@@ -1,0 +1,21 @@
+[package]
+name = "panorama-stitcher"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+description = "Memory-bounded, disk-streaming full-resolution panorama and 360-degree Photo Sphere stitching engine with Immich-compatible GPano XMP output."
+publish = false
+
+[lib]
+name = "panorama_stitcher"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+# MIT OR Apache-2.0 pure-Rust image decoding (JPEG/PNG) & fast header dimension probing.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

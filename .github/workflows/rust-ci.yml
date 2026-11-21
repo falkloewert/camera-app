@@ -1,0 +1,62 @@
+name: Rust Stitching Core CI
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "rust/**"
+      - "scripts/check-rust.sh"
+      - "docker/rust-builder.Dockerfile"
+      - ".github/workflows/rust-ci.yml"
+  push:
+    branches: [master]
+    paths:
+      - "rust/**"
+      - "scripts/check-rust.sh"
+      - "docker/rust-builder.Dockerfile"
+      - ".github/workflows/rust-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-check:
+    name: Rust fmt, clippy & test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust/panorama-stitcher
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (1.88 + rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/panorama-stitcher/target/
+          key: ${{ runner.os }}-cargo-pano-${{ hashFiles('rust/panorama-stitcher/Cargo.toml', 'rust/panorama-stitcher/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-pano-
+
+      - name: Check formatting (cargo fmt)
+        run: cargo fmt --check
+
+      - name: Run Clippy lints (deny warnings)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run unit & integration tests
+        run: cargo test -- --nocapture
