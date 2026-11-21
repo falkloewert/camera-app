@@ -28,13 +28,15 @@ Docker-Image neu bauen (z. B. nach Änderungen an `docker/android-builder.Docker
 ```
 
 ### Erwartete Ausgaben
-- **Debug-APK:** `app/build/outputs/apk/debug/app-debug.apk`
-- **Unit-Test-Ergebnisse:** `app/build/test-results/testDebugUnitTest/TEST-*.xml` (muss `0 failed, 0 errors` sein)
-- **Android Lint:** `app/build/reports/lint-results-debug.html` & `.xml` (keine neuen Errors einführen)
+- **Debug-APKs:** `app/build/outputs/apk/debug/app-debug.apk` (und `spike/build/outputs/apk/debug/spike-debug.apk` für den Hardware-Spike `de.falkloewert.cameraapp.spike`)
+- **Unit-Test-Ergebnisse:** `app/build/test-results/testDebugUnitTest/TEST-*.xml` und `spike/build/test-results/testDebugUnitTest/TEST-*.xml` (müssen `0 failed, 0 errors` sein)
+- **Android Lint:** `app/build/reports/lint-results-debug.html` (keine neuen Errors) und `spike/build/reports/lint-results-debug.html` (**0 Errors**, `abortOnError true`)
 
 ## 2. Neue JVM-Unit-Tests schreiben
 
-- Ablage: `app/src/test/java/net/sourceforge/opencamera/test/`
+- Ablage:
+  - Legacy-App: `app/src/test/java/net/sourceforge/opencamera/test/`
+  - Kotlin/Compose Hardware-Spike: `spike/src/test/java/de/falkloewert/cameraapp/spike/` (`CapabilityModelsTest.kt`, `GpanoXmpInjectorTest.kt`)
 - Vorhandene Suites:
   - `UnitTest.java` (Basis- & Kamera-Logik: Formatierung, Video/Panorama-Auflösungen, Hysterese, Weißabgleich, Zoom-Ratios)
   - `PanoramaLogicTest.java` (Panorama Sample-Size-Budget, GPano-XMP-Metadaten horizontal 360° & vertikal 180°)

@@ -71,39 +71,43 @@ fi
 print_summary() {
   echo ""
   echo "=== camera-app check summary ==="
-  local apk="${ROOT_DIR}/app/build/outputs/apk/debug/app-debug.apk"
-  if [[ -f "$apk" ]]; then
-    local apk_size
-    apk_size="$(du -h "$apk" | cut -f1)"
-    echo "APK:        $apk ($apk_size)"
-  fi
+  for mod in app spike; do
+    local apk="${ROOT_DIR}/${mod}/build/outputs/apk/debug/${mod}-debug.apk"
+    if [[ -f "$apk" ]]; then
+      local apk_size
+      apk_size="$(du -h "$apk" | cut -f1)"
+      echo "APK (${mod}):        $apk ($apk_size)"
+    fi
 
-  local test_dir="${ROOT_DIR}/app/build/test-results/testDebugUnitTest"
-  if [[ -d "$test_dir" ]] && compgen -G "${test_dir}/TEST-*.xml" >/dev/null; then
-    python3 - "$test_dir" <<'PY' 2>/dev/null || true
+    local test_dir="${ROOT_DIR}/${mod}/build/test-results/testDebugUnitTest"
+    if [[ -d "$test_dir" ]] && compgen -G "${test_dir}/TEST-*.xml" >/dev/null; then
+      python3 - "$mod" "$test_dir" <<'PY' 2>/dev/null || true
 import glob, os, sys, xml.etree.ElementTree as ET
+mod, test_dir = sys.argv[1], sys.argv[2]
 total = failures = errors = skipped = 0
-for path in glob.glob(os.path.join(sys.argv[1], "TEST-*.xml")):
+for path in glob.glob(os.path.join(test_dir, "TEST-*.xml")):
     root = ET.parse(path).getroot()
     total += int(root.attrib.get("tests", 0))
     failures += int(root.attrib.get("failures", 0))
     errors += int(root.attrib.get("errors", 0))
     skipped += int(root.attrib.get("skipped", 0))
-print(f"Unit tests: {total} run, {failures} failed, {errors} errors, {skipped} skipped")
+print(f"Unit tests ({mod}): {total} run, {failures} failed, {errors} errors, {skipped} skipped")
 PY
-  fi
+    fi
 
-  local lint_xml="${ROOT_DIR}/app/build/reports/lint-results-debug.xml"
-  if [[ -f "$lint_xml" ]]; then
-    python3 - "$lint_xml" <<'PY' 2>/dev/null || true
+    local lint_xml="${ROOT_DIR}/${mod}/build/reports/lint-results-debug.xml"
+    if [[ -f "$lint_xml" ]]; then
+      python3 - "$mod" "$lint_xml" <<'PY' 2>/dev/null || true
 import sys, xml.etree.ElementTree as ET
-root = ET.parse(sys.argv[1]).getroot()
+mod, lint_xml = sys.argv[1], sys.argv[2]
+root = ET.parse(lint_xml).getroot()
 issues = root.findall("issue")
 errors = sum(1 for i in issues if i.attrib.get("severity") in ("Error", "Fatal"))
 warnings = sum(1 for i in issues if i.attrib.get("severity") == "Warning")
-print(f"Lint:       {errors} errors, {warnings} warnings (report: app/build/reports/lint-results-debug.html)")
+print(f"Lint ({mod}):       {errors} errors, {warnings} warnings (report: {mod}/build/reports/lint-results-debug.html)")
 PY
-  fi
+    fi
+  done
 }
 
 if [[ "$MODE" == "local" ]]; then
