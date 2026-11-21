@@ -1,0 +1,18 @@
+services:
+  builder:
+    build:
+      context: .
+      dockerfile: docker/android-builder.Dockerfile
+    image: camera-app-builder:local
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - camera-app-gradle-cache:/gradle-cache
+    environment:
+      GRADLE_OPTS: "-Duser.home=/gradle-cache -Dorg.gradle.jvmargs=-Xmx2048m -Dorg.gradle.daemon=false"
+    mem_limit: 4g
+    cpus: 2.0
+
+volumes:
+  camera-app-gradle-cache:
+    name: camera-app-gradle-cache
