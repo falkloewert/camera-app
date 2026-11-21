@@ -1,0 +1,116 @@
+name: Quality Milestone Check (Every 5 Merged PRs)
+
+on:
+  pull_request:
+    branches: [master]
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force creating a quality check issue regardless of PR count"
+        required: false
+        default: "false"
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  check-milestone:
+    name: Open Quality Check Issue Every 5 Merged PRs
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+
+    steps:
+      - name: Count merged PRs since last quality milestone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_THRESHOLD: "5"
+          FORCE_RUN: ${{ github.event.inputs.force || 'false' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          repo = os.environ["REPO"]
+          threshold = int(os.environ["PR_THRESHOLD"])
+          force_run = os.environ.get("FORCE_RUN", "false").lower() == "true"
+
+          def gh_json(args):
+              out = subprocess.check_output(["gh"] + args, text=True)
+              return json.loads(out)
+
+          # 1) Never spam if an open quality-milestone issue already exists
+          open_milestones = gh_json([
+              "issue", "list", "-R", repo,
+              "--label", "quality-milestone",
+              "--state", "open",
+              "--json", "number,url"
+          ])
+          if open_milestones and not force_run:
+              print(f"Open quality-milestone issue already exists: #{open_milestones[0]['number']} — skipping.")
+              sys.exit(0)
+
+          # 2) Determine cutoff timestamp from the most recent quality-milestone issue (closed or open)
+          all_milestones = gh_json([
+              "issue", "list", "-R", repo,
+              "--label", "quality-milestone",
+              "--state", "all",
+              "--limit", "5",
+              "--json", "number,createdAt"
+          ])
+          since = max((m["createdAt"] for m in all_milestones), default="1970-01-01T00:00:00Z")
+
+          # 3) Count merged PRs to master since that timestamp
+          merged_prs = gh_json([
+              "pr", "list", "-R", repo,
+              "--base", "master",
+              "--state", "merged",
+              "--limit", "50",
+              "--json", "number,title,mergedAt,url"
+          ])
+          recent = [pr for pr in merged_prs if pr.get("mergedAt") and pr["mergedAt"] > since]
+          recent.sort(key=lambda p: p["mergedAt"])
+
+          print(f"Merged PRs since {since}: {len(recent)} / threshold {threshold}")
+          if len(recent) < threshold and not force_run:
+              print("Threshold not reached yet — nothing to do.")
+              sys.exit(0)
+
+          pr_lines = "\n".join(f"- #{p['number']}: {p['title']}" for p in recent[-threshold:])
+          body = f"""Automatisch ausgelöst nach **{len(recent)} gemergten PRs** seit dem letzten Qualitäts-Check (kein fester Wochentag – bei Pause passiert nichts).
+
+          ### Zuletzt gemergte PRs
+          {pr_lines or '- (manuell ausgelöst)'}
+
+          ### Vorgeschlagener Check (max. 1 kleiner PR)
+          - [ ] `./scripts/check.sh` ausführen und Lint-Trend / Build-Zeit prüfen
+          - [ ] Prüfen, ob neue Logik aus den letzten PRs zusätzliche JVM-Unit-Tests braucht
+          - [ ] Prüfen, ob `.agents/skills/test-camera-app.md` und `scripts/emulator-smoke.sh` noch aktuell sind
+          - [ ] Maximal **1 gezielten, messbaren Verbesserungs-PR** erstellen (Vorher/Nachher-Zahl im PR)
+          """
+
+          title = f"[Factory] Qualitäts- & Verbesserungs-Check (nach {len(recent)} PRs)"
+          issue_url = subprocess.check_output([
+              "gh", "issue", "create", "-R", repo,
+              "--title", title,
+              "--label", "quality-milestone,enhancement",
+              "--body", body
+          ], text=True).strip()
+          print(f"Created milestone issue: {issue_url}")
+
+          # Optional Telegram ping
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+          if token and chat_id:
+              msg = f"🛠️ camera-app: {len(recent)} PRs seit dem letzten Check gemergt — Qualitäts-Check-Issue angelegt:\n{issue_url}"
+              subprocess.run([
+                  "curl", "-fsS", "-X", "POST",
+                  f"https://api.telegram.org/bot{token}/sendMessage",
+                  "--data-urlencode", f"chat_id={chat_id}",
+                  "--data-urlencode", f"text={msg}",
+                  "--data-urlencode", "disable_web_page_preview=true"
+              ], check=False, stdout=subprocess.DEVNULL)
+          PY
