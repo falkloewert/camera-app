@@ -1,0 +1,44 @@
+# camera-app — Agenten- & Software-Factory-Regeln
+
+Fork von Open Camera (Java, GPLv3), Zielgerät Google Pixel 9 Pro (Android 17 / API 37, `compileSdk = 36`), nur Eigengebrauch.
+Produkt-Spec: `docs/SPEC.md` · Historie: `docs/changelog.md` · Testgrenzen: `docs/testing-boundaries.md` · Test-Skill: `.agents/skills/test-camera-app.md`.
+
+## 1. Arbeitsmodell: Mini-Software-Factory (seit 2026-11-21)
+
+- **Autonom End-to-End:** Der Nutzer möchte die App vor allem nutzen und testen – nicht manuell Einzelchats verwalten. Agenten arbeiten eigenständig von **GitHub Issue → Branch/Worktree → Umsetzung → Tests/Beweis → Pull Request**.
+- **Eskalation nur wenn wirklich nötig:** Den Nutzer nur fragen bei echten Produktentscheidungen, fehlenden Zugangsdaten oder für die finale Hardware-Abnahme am Pixel 9 Pro.
+- **Kleine, prüfbare PRs:** Pro Aufgabe genau ein fokussierter Branch/Worktree und ein PR (mit `Closes #<Issue>`).
+
+## 2. Git & Pull Requests
+
+- **Kein direkter Push auf `master` bei autonomen Läufen:** Immer eigenen Branch anlegen (`feat/...`, `fix/...`, `factory/...`, `chore/...`), testen und als Pull Request gegen `master` einreichen.
+- **Explizite Dateipfade beim Commit:** Immer `git commit -m "…" -- <Dateien>`, nie pfadlos (`git add -A`), damit keine fremden oder temporären Dateien mitrutschen.
+- **Parallele Arbeit:** Jede Aufgabe nutzt idealerweise einen eigenen Git-Worktree; vor Änderungen `git status` und `git fetch origin` prüfen.
+- **Reine Infrastruktur-/Test-/Doku-PRs** ohne App-Verhaltensänderung dürfen nach grüner CI direkt gemergt werden. **App-Feature-/Bugfix-PRs** bleiben mit fertiger Debug-APK (CI-Artifact `camera-app-debug-apk`) und UI-Beweis (`ui-evidence-bundle`) zur kurzen Abnahme bereit.
+
+## 3. Pflicht-Checks & Selbstpflege
+
+- Vor jedem PR lokal ausführen:
+  ```bash
+  ./scripts/check.sh
+  ```
+  (Startet bei Bedarf automatisch den Docker-Builder mit JDK 17 + Android SDK 36; führt `assembleDebug`, `testDebugUnitTest` und `lintDebug` aus.)
+- **Beweis-Prinzip:** Jeder PR dokumentiert ausgeführte Checks, Unit-Test-Ergebnis und (bei App-Änderungen) ob ein Hardware-Test am Pixel 9 Pro nötig ist.
+- **Selbstpflegende Tests & Skills:** Wer neue hardware-unabhängige Logik baut, ergänzt JVM-Unit-Tests (`app/src/test/...`). Wer neue Kern-UI oder Modi baut, aktualisiert im selben PR `.agents/skills/test-camera-app.md` (und bei Bedarf `scripts/emulator-smoke.sh`).
+
+## 4. Abo-Kontingent schonen (keine API-Kosten)
+
+- **Deterministik vor Tokens:** Build, Unit-Tests, Lint und Emulator-Smoke-Tests laufen über Docker und GitHub Actions (0 KI-Tokens).
+- **Modellwahl:** Sparsames Standard-Modell zuerst; großes Modell nur bei nachgewiesenem Blocker oder komplexer Architektur.
+- **Gezielt lesen & kurz schreiben:** Nur relevante Dateien/Abschnitte lesen; kurze Antworten, knappe Changelog-Einträge (≤ 10 Zeilen).
+- **Nacht-Jobs:** Geplante Läufe (Verbesserungs-Report, Qualitäts-Jobs) laufen im ungenutzten Nacht-Abofenster mit hartem Limit (max. 1 kleiner PR pro Lauf; Verbesserungs-Report ist strikt Read-Only).
+
+## 5. Gerät & Package-ID (ADB / Emulator)
+
+- Immer die eigene Package-ID verwenden: **`de.falkloewert.cameraapp`** (Activity `net.sourceforge.opencamera.MainActivity`).
+- **Nie** die Upstream-App `net.sourceforge.opencamera` starten oder testen.
+
+## 6. Graphify (optional, wenn lokal installiert)
+
+- `graphify-out/` bleibt git-ignoriert. Falls `graphify` verfügbar ist: vor breiten Codebase-Fragen `graphify query "<Frage>"`, nach Codeänderungen `graphify update .`.
+- `.graphifyignore` nicht löschen (schließt ~360 Icon-Dateien aus).

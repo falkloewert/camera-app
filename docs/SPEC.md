@@ -35,26 +35,12 @@ zu können (`git fetch upstream`).
 
 ## 2. Workflow / Projektstruktur
 
-- Ein Chat pro Feature, gestartet mit einem Kickoff aus `docs/kickoff/`. Ein
-  PM-Chat plant, pflegt dieses Dokument, schreibt Kickoffs. Modell: Sonnet (Opus nur bei
-  nachgewiesenem Scheitern).
+> **Aktualisiert am 2026-11-21 (Software-Factory-Modus):** Maßgeblich für alle KI-Agenten sind [`AGENTS.md`](../AGENTS.md), [`CLAUDE.md`](../CLAUDE.md) und der Test-Skill [`.agents/skills/test-camera-app.md`](../.agents/skills/test-camera-app.md). Die frühere manuelle Aufteilung in getrennte PM- und Feature-Chats sowie direktes Pushen auf `master` ist abgelöst.
 
-### 2.1 Rolle & Abschlussprotokoll für Feature-Chats
-
-- **Rolle:** nur das zugewiesene Feature; keine Entscheidungen über Reihenfolge/andere
-  Features (→ PM-Liste in 4.5).
-- **Session-Titel:** `set_session_title` (`session_id: "self"`) → `camera-app – <Name>`.
-- **Vorgehen:** Kickoff lesen (nur die dort genannten Abschnitte), bauen, Falk am Pixel
-  9 Pro testen lassen (gebündelt, nicht nach jedem Handgriff), committen. Keine
-  Erklärungen, keine Zwischenstände.
-- **Nur eine Sitzung gleichzeitig im Repo:** vor Codeänderungen `git status` + `git fetch`;
-  fremde unfertige Dateien nicht anfassen. App-weite Themen nicht selbst entscheiden,
-  sondern in die PM-Liste (4.5) eintragen.
-- **Abschlussprotokoll**, sobald das Feature fertig und von Falk bestätigt ist:
-  1. `docs/SPEC.md` 4.5 (Stand, PM-Liste) + `docs/changelog.md` (Eintrag ≤ 10 Zeilen) +
-     die im Kickoff genannten Abschnitte der `ui-spezifikation.md`.
-  2. `graphify update .`, Commit (mit Dateipfaden) + Push.
-  3. Drei Zeilen für den PM-Chat. Kein nächstes Feature beginnen.
+- **Ablauf pro Aufgabe:** GitHub Issue → eigener Branch / Git-Worktree → Umsetzung → lokale Prüfung via `./scripts/check.sh` (Docker-Sandbox mit JDK 17 + Android SDK 36) → Pull Request gegen `master`.
+- **Automatische Beweise (0 KI-Tokens):** GitHub Actions baut zu jedem PR automatisch die Debug-APK (`camera-app-debug-apk`), führt JVM-Unit-Tests + Lint aus und erzeugt bei App-Code-Änderungen Screenshots & Video im Headless-Emulator (`ui-evidence-bundle`).
+- **Menschliche Rolle:** Falk entscheidet nur bei Produktfragen und macht bei hardware-relevanten Änderungen die kurze finale Abnahme am Pixel 9 Pro (siehe `docs/testing-boundaries.md`).
+- **Abschluss eines App-Features:** `docs/SPEC.md` (Status in Abschnitt 3/4.x) + `docs/changelog.md` (≤ 10 Zeilen) + ggf. Test-Skill im selben PR aktualisieren.
 
 ---
 
@@ -523,11 +509,11 @@ Verlauf und Recherche: `docs/changelog.md` (Abschnitt „Verlauf 4.5").
     (Serienbild-Anzahl wäre mit Kickoff 3.5 „unbegrenzt, solange gehalten" zu verbinden),
     streichen oder bewusst so lassen. Fokus-Bracketing selbst ist ohnehin ein Fotomodus und
     damit bis zum Karussell unerreichbar.
-14. **`./gradlew build` bricht beim Konfigurieren ab** (2026-09-22): `Could not create task
-    ':app:testDebugUnitTest' … Type T not present` – Gradle 8.13/AGP 8.13.2 gegen JDK 25.0.3.
-    `assembleDebug`, `assembleDebugAndroidTest` und `compileDebugUnitTestJavaWithJavac` laufen;
-    nur die Test-Tasks lassen sich nicht anlegen. Entscheidung nötig: Wrapper auf Gradle 9
-    hochziehen oder ein JDK 21 für Gradle setzen.
+14. ~~**`./gradlew build` bricht beim Konfigurieren ab** (2026-09-22): `Could not create task
+    ':app:testDebugUnitTest' … Type T not present` – Gradle 8.13/AGP 8.13.2 gegen JDK 25.0.3.~~
+    **Erledigt (2026-11-21, PR #7):** Reproduzierbare Docker-Build-Sandbox (`scripts/check.sh`)
+    und GitHub Actions CI pinnen JDK 17 + Android SDK 36; `testDebugUnitTest` läuft wieder
+    vollständig grün.
 16. **Naht am Panorama-Ende** (2026-09-25, aus der Nacharbeit in 4.4): Falk „der Schnitt am
     Ende nicht sehr schön zusammengebaut, aber ok" – so abgenommen. Übrig bleibt die
     Restdrift der kumulierten Stitch-Verschiebung (`align_x` in
