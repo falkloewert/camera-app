@@ -31,7 +31,8 @@ Produkt-Spec: `docs/SPEC.md` · Historie: `docs/changelog.md` · Testgrenzen: `d
 - **Deterministik vor Tokens:** Build, Unit-Tests, Lint und Emulator-Smoke-Tests laufen über Docker und GitHub Actions (0 KI-Tokens).
 - **Modellwahl:** Sparsames Standard-Modell zuerst; großes Modell nur bei nachgewiesenem Blocker oder komplexer Architektur.
 - **Gezielt lesen & kurz schreiben:** Nur relevante Dateien/Abschnitte lesen; kurze Antworten, knappe Changelog-Einträge (≤ 10 Zeilen).
-- **Nacht-Jobs:** Geplante Läufe (Verbesserungs-Report, Qualitäts-Jobs) laufen im ungenutzten Nacht-Abofenster mit hartem Limit (max. 1 kleiner PR pro Lauf; Verbesserungs-Report ist strikt Read-Only).
+- **Event-gesteuerte Qualitäts-Checks (On-Off-Projekt):** Keine sturen Wochen-PRs bei Projektpause. Stattdessen legt `.github/workflows/quality-milestone.yml` automatisch alle **5 gemergten PRs** ein Qualitäts-Check-Issue (`quality-milestone`) an; der Read-Only Verbesserungs-Report läuft nur, wenn es in den letzten 7 Tagen echte Commits/PRs gab.
+- **1-Tap-APK-Auslieferung:** `.github/workflows/ci.yml` nutzt einen konsistenten Debug-Keystore (`ANDROID_DEBUG_KEYSTORE_B64`), und `.github/workflows/pr-notify.yml` liefert fertige Debug-APKs sowie Emulator-Screenshots bei konfiguriertem Telegram direkt aufs Handy.
 
 ## 5. Gerät & Package-ID (ADB / Emulator)
 
