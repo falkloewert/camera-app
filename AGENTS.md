@@ -1,8 +1,8 @@
 # camera-app — Agenten- & Software-Factory-Regeln
 
-Aktuell noch Open-Camera-Fork (Java, GPLv3), im Übergang zum eigenen **Kotlin/Jetpack-Compose/CameraX/Media3-Neubau** (Beschluss 2026-11-21: Option C → B, siehe `docs/ARCHITECTURE-AUDIT.md`).
+Aktuell noch Open-Camera-Fork (Java, GPLv3), im Übergang zum eigenen **Kotlin/Jetpack-Compose/CameraX/Media3 + Rust-Stitching-Neubau** (Beschluss 2026-11-21: Option C → B, siehe `docs/ARCHITECTURE-AUDIT.md`).
 Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristiges Ziel: **Public-Ready** (spätere Veröffentlichung für andere Android-Nutzer offenhalten).
-Produkt-Spec: `docs/SPEC.md` · Architektur-Audit: `docs/ARCHITECTURE-AUDIT.md` · Historie: `docs/changelog.md` · Testgrenzen: `docs/testing-boundaries.md` · Test-Skill: `.agents/skills/test-camera-app.md`.
+**Single Source of Truth (`docs/`):** Produkt-Spec `docs/SPEC.md` · Ziel-Architektur `docs/ARCHITECTURE.md` · UI & Maße `docs/DESIGN-SYSTEM.md` · Audit `docs/ARCHITECTURE-AUDIT.md` · Testgrenzen `docs/testing-boundaries.md` · Historie `docs/changelog.md` · Test-Skill `.agents/skills/test-camera-app.md`. *(Historisches liegt in `docs/archive/` und muss im Normalfall nicht gelesen werden.)*
 
 ## 1. Arbeitsmodell: Mini-Software-Factory (seit 2026-11-21)
 

@@ -1,16 +1,32 @@
 # camera-app
 
-Persönlicher Fork von [Open Camera](https://opencamera.org.uk/) für das Google Pixel 9 Pro,
-erweitert um eigene Features (360°-Foto-Stitching, Clip-Tagebuch-Modus, Dual-Kamera mit
-unabhängigem Zoom, u. a.).
+Android-Kamera-App im klaren Material-3-Look (dunkel, Salbei-Akzent) — aktuell im Übergang vom Open-Camera-Fork (`:app`, Java) zum eigenen modularen **Kotlin / Jetpack-Compose / CameraX 1.6 / Media3 + Rust-Stitching-Neubau** (Beschluss 2026-11-21, Option C → B).
 
-Nur für den persönlichen Gebrauch gedacht – kein Release, kein Play-Store-Eintrag geplant.
+- **Primäres Testgerät:** Google Pixel 9 Pro (Android 17 / API 37)
+- **Zielrichtung ab Neubau:** **Public-Ready** (`minSdk = 31`, dynamische Capability-Discovery, 100 % eigener Code & Assets)
+- **Geplante Kern-Features:** Vollauflösungs-Panorama & 360°-Photo-Sphere (Immich-kompatibel, Rust-Kern), Filmchen-Clip-Tagebuch (Media3), Dual-Kamera mit unabhängigem Zoom, Zeitraffer/Zeitlupe und Pro-Steuerung
 
-Alle Details, offene Fragen und der Projektstand: [`docs/SPEC.md`](docs/SPEC.md)
+## Dokumentation (Single Source of Truth)
 
-## Basis
+| Datei | Inhalt |
+|---|---|
+| [`docs/SPEC.md`](docs/SPEC.md) | Aktuelle Produkt-Spec, offene Features & Roadmap |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Verbindliche Modul- & Schnittstellen-Landkarte (Kotlin + Rust-Kern) |
+| [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md) | Konsolidierte UI-Spezifikation (Farben, dp-Maße, Drehmodell, Roboto Flex, Branding) |
+| [`docs/ARCHITECTURE-AUDIT.md`](docs/ARCHITECTURE-AUDIT.md) | Bestands-Scan & Grundsatzentscheidung (2026-11-21) |
+| [`docs/testing-boundaries.md`](docs/testing-boundaries.md) | Prüf- & Beweis-Schichten (Docker/CI, Emulator, Pixel 9 Pro) |
+| [`docs/changelog.md`](docs/changelog.md) | Schlankes Änderungsprotokoll ab 2026-11-21 |
 
-Diese App basiert auf dem Quellcode von Open Camera (SourceForge,
-`https://git.code.sf.net/p/opencamera/code`), lizenziert unter der GNU General Public
-License v3 (siehe [`gpl-3.0.txt`](gpl-3.0.txt)). Diese Lizenz gilt entsprechend auch für
-diesen Fork.
+Visuelle Pixel-Referenzbilder liegen in [`docs/design-reference/`](docs/design-reference/), historische Protokolle und alte Kickoffs in [`docs/archive/`](docs/archive/). Arbeitsregeln für KI-Agenten stehen in [`AGENTS.md`](AGENTS.md).
+
+## Bauen & Prüfen
+
+```bash
+./scripts/check.sh
+```
+
+Führt lokal oder automatisch in der Docker-Sandbox (JDK 17 + Android SDK 36) `assembleDebug`, `testDebugUnitTest` und `lintDebug` für `:app` und `:spike` aus.
+
+## Lizenz-Hinweis
+
+Das noch enthaltene Legacy-Modul `:app` basiert auf [Open Camera](https://opencamera.org.uk/) und steht unter der **GNU General Public License v3** (siehe [`gpl-3.0.txt`](gpl-3.0.txt)). Neue Module ab dem Hardware-Spike (`:spike`) und dem v2-Neubau bestehen zu 100 % aus eigenem Code und sauber lizenzierten Bibliotheken/Assets (u. a. Material Symbols Apache-2.0, Roboto Flex OFL).

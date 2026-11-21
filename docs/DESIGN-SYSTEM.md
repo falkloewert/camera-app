@@ -1,0 +1,204 @@
+# Design-System & UI-Spezifikation (`camera-app`)
+
+> **Verbindliche Single Source of Truth für alle UI- und Compose-Arbeiten.**
+> Konsolidiert alle gemessenen Pixel-Referenzwerte (`960 × 2142 px` @ `2,25 px/dp` = `427 × 952 dp`), Design-Entscheidungen aus v1 (Schritte A–N) und das Branding aus Issue #16.
+> Referenzbilder: [`docs/design-reference/`](design-reference/) (4 Kern-PNGs) · Historische Einzel-Analysen: [`docs/archive/design-reference/`](archive/design-reference/).
+
+---
+
+## 1. Grundregeln & Design-Prinzipien
+
+1. **Fest dunkel (Material 3 Dark):** Kein `DayNight`, kein System-Hellmodus, kein `DynamicColors` — die Kamera-Oberfläche sieht immer konsistent aus.
+2. **Gemessene Werte schlagen Schätzwerte:** Alle dp-Maße unten stammen aus Pixel-Referenzmessungen (2,25 px/dp) und sind für `:core-ui` verbindlich.
+3. **Keine schwebenden Layout-Sprünge:** Die drei Fußzeilen (Dock, Moduswahl, Auslöser) hängen **einzeln am unteren Bildschirmrand**, niemals aneinander gekettet. Beim Ausblenden während einer Aufnahme bleibt der Platz reserviert.
+4. **Minimalismus bei Bewegung & Text:** Keine Info-Toasts (nur echte Fehler). Nur fünf gezielte Animationen sind erlaubt (§8).
+5. **100 % eigene, lizenzsaubere Assets:** Icons ausschließlich aus **Material Symbols** (Apache-2.0) oder eigene Vektor-Drawables (kein Pixel-/Open-Camera-Asset übernehmen).
+
+---
+
+## 2. Farbpalette & Tokens
+
+### 2.1 Kamera-Chrome (Sucher-Ansicht – gemessen & abgenommen)
+
+| Token / Rolle | Hex / Alpha | Verwendung |
+|---|---|---|
+| `cameraChromeBackground` | `#000000` | Kopfband, Fußfläche, Fensterhintergrund (rein schwarz, kein Verlauf) |
+| `overlayContainer` | `#A6141414` (`rgba(20,20,20,0.65)`) | Zoom-Pille, Zoom-Rad, Pro-Regler-Pille, Tempo-/Stärke-Leiste *(optionaler Blur API 31+ nur als spätere Ergänzung)* |
+| `shutterRowScrim` | `#99000000` (`rgba(0,0,0,0.60)`) | Auslöser-Außenring, Kamera-Wechsel-Squircle, Galerie-Rahmen *(PM-6: Kontrast auf reinem Schwarz im Blick behalten)* |
+| `cameraAccent` *(Salbei hell)* | `#D3E8D8` | Aktive Auswahl-Flächen auf Kamera-Chrome & Sheet-Knöpfen (aktive Zoom-Stufe, aktive Modus-Pille, gewählter Sheet-Button) |
+| `cameraOnAccent` | `#000000` | Text & Icons auf `cameraAccent` |
+| `primaryGlyph` | `#FFFFFF` | Foto-Auslöser-Kern, Primär-Icons, Titel, Kopf-Chip-Füllung, Wertzeilen |
+| `secondaryGlyph` | `#C4C7C5` | Inaktive Icons & Sekundärtext (z. B. inaktive Zoom-Stufen) |
+| `modeBarInactive` | `#8E918F` | Inaktive Einträge im Modus-Karussell & Tempo-Chips *(bei hellem Sucher-Hintergrund auf Kontrast achten)* |
+| `videoAccent` | `#E53935` | Video-Auslöser-Kern, Aufnahme-Stopp-Quadrat, Aufnahme-Timer |
+| `levelerFocusSignal` | `#FEE75C` | Fokus-Ring, eingerastete Wasserwaage / Ziel-Fadenkreuz |
+| `gridLine` | `#40FFFFFF` (`rgba(255,255,255,0.25)`) | 3×3-Drittelraster |
+| `dockControlFill` | `#333333` | Linker/rechter Dock-Kreis, Foto/Video-Umschalter-Pille, Stärke-Pille |
+| `sheetPanel` | `#EB000000` | Einstellungs-Blatt-Hintergrund (Sucher dahinter **nicht** abgedunkelt) |
+| `sheetButtonInactive` | `#1F1F1F` | Inaktive Options-Quadrate im Blatt & Pro-Panel-Kacheln (Glyph `#E2E2E2`) |
+| `sheetTabActive` / `Inactive` | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (bleiben weiß statt Salbei) |
+| `sheetHandleOutline` | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
+| `proDivider` | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
+
+### 2.2 Material-3-Brand-Tokens (v2-Screens: Filmchen, volle Einstellungen, Spike & App-Icon)
+
+Für Nicht-Sucher-Screens (Listen, Projekt-Übersicht, Mini-Editor, Einstellungen) und das App-Branding gelten die aus `:spike` (`SpikeTheme.kt`) und Issue #16 festgelegten Salbei-auf-Dunkel-Tokens:
+
+| M3-Token | Hex | Verwendung |
+|---|---|---|
+| `primary` | `#A8DAB5` | Primär-Akzent, aktive Switches/Buttons, äußerer Blendenring im App-Icon |
+| `onPrimary` | `#0E2917` | Text/Icons auf `primary` |
+| `primaryContainer` | `#20382A` | Container-Hervorhebung, innerer Linsen-Kern im App-Icon |
+| `onPrimaryContainer` | `#CBE9D3` | Text/Icons auf `primaryContainer`, innerer Akzentring im App-Icon |
+| `secondary` / `onSecondary` | `#B7CCB9` / `#223526` | Sekundär-Akzente |
+| `background` / `surface` / `surfaceVariant` | `#111412` / `#181C19` / `#242A26` | App-Flächen abseits des Suchers (`#111412` = Icon-Hintergrund) |
+| `onSurface` / `onSurfaceVariant` / `outline` | `#E2E5E2` / `#9AA39C` / `#3E4942` | Texte, Untertitel, Trenner |
+| `error` / `onError` | `#FFB4AB` / `#690005` | Fehlerzustände |
+
+---
+
+## 3. Typografie & Zahlenformat
+
+- **Schriftfamilie:** **Roboto Flex** (SIL OFL, Lizenz [`roboto_flex_OFL.txt`](../roboto_flex_OFL.txt)), app-weit im Theme gesetzt.
+- **Schriftgewichte:** Aktiv/hervorgehoben **600 (SemiBold)** statt `BOLD` (700); inaktive Labels/Reiter **500 (Medium)**.
+- **Größen-Skala:**
+  - Blatt-Titel: `24 sp`, Gewicht 600 *(Container-Höhe flexibel statt starrer 32-dp-Box, damit Unterlängen wie „g“ nicht abschneiden!)*
+  - Blatt-Wertzeile: `18 sp` *(bewusst 18 statt 20 sp, damit System-`fontScale = 1,15` sauber ins 56-dp-Raster passt)*
+  - Blatt-Reiter: `16 sp`, Gewicht 500
+  - Modus-Karussell & Blatt-Label: `14 sp` (inaktiv 500 / aktiv 600)
+  - Zoom-Stufen & Zoom-Badge: `13 sp`, Gewicht 600
+  - Zoom-Rad-Zahlen: `12 sp`, 60 % Weiß (`#99FFFFFF`)
+  - Kopfzeilen-Chips: `9 dp` (zweizeilig z. B. `12 MP`, Zeilenabstand `0.7`)
+- **Zahlenformatierung:** Lokalisiert (DE: Dezimal-Komma, Malzeichen **`×`** statt `x`):
+  - Unter `1`: führende Null entfällt (`,5`, `,9`, `,7×`)
+  - `1..9,9`: maximal eine Nachkommastelle (`1×`, `6,7×`)
+  - Ab `10`: ganzzahlig (`17×`), damit jeder Wert sicher in den 44-dp-Zoom-Kreis passt
+  - Nur die **aktive** Zoom-Stufe trägt das `×` (`,5 · 1× · 2 · 5`).
+
+---
+
+## 4. Branding & App-Icon (Issue #16)
+
+- **Icon-Stil (bestätigt 2026-11-21):** Minimalistische Material-3-Kamera-Blende / Linse in Salbei-Grün auf Dunkel als **Adaptive Icon** (`mipmap-anydpi-v26/ic_launcher.xml` + `ic_launcher_round.xml`):
+  - Hintergrund: `#111412`
+  - Äußerer Linsenring & 6 stilisierte Blendenlamellen: `#A8DAB5`
+  - Innerer Blendenring: Fläche `#20382A`, Kontur `#CBE9D3`
+  - Dezenter Lichtreflex (Glint): `#E6F4EA`
+  - Referenz-Vektor liegt bereits in `spike/src/main/res/drawable/ic_launcher_foreground.xml`.
+- **App-Name:** Vorläufig **„Falks Kamera“** in der privaten Bauphase; vor einem Public Release Wechsel auf einen neutralen Markennamen. Keine `Open Camera`-Strings oder `net.sourceforge.opencamera`-Shortcuts übernehmen.
+
+---
+
+## 5. Pixel-Drehmodell (verbindlich)
+
+- **Fenster fest auf Hochformat (`portrait`) gesperrt**, inklusive `windowLayoutInDisplayCutoutMode = shortEdges` (bis in die Display-Aussparung).
+- **Ortsfestes Layout:** Position und Größe von Sucher, Kopfband, Zoom-Pille, Auslöser, Karussell und Dock ändern sich beim Drehen **nie**.
+- **Isolierte Glyphen-Drehung:** Ein Orientierungssensor (60°-Hysterese, 0° / 90° / 180° / 270°) dreht ausschließlich die Glyphen (Icons, Zoom-Ziffern, Galerie-Thumbnail, Auslöser-Symbol, Umschalter-Icons, Zoom-Badge, Kopf-Chips) um die eigene Achse — **300 ms**, Easing `cubic-bezier(0.2, 0, 0, 1)`.
+- **Modus-Beschriftungen:** Bleiben in der Leiste gedreht (quer lesbar, wie gedruckt).
+- **Einstellungs-Blatt:** Dreht sich als gesamtes Paneel in die physische Unterkante (`ui_rotation`), alle Inhalte stehen aufrecht zum Nutzer.
+- **Dateien:** EXIF-Orientierung (Fotos) und Video-Rotations-Hint folgen immer der realen physischen Orientierung.
+
+---
+
+## 6. Layout-Geometrie & Komponenten-Maße
+
+Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koordinatensystem gemessen (Referenz mit ~24 dp Gesten-Inset):
+
+```text
+┌─────────────────────────────────────┐  y = 0 dp
+│  Kopfband (70,7 dp, #000000)        │  Chips auf Achse y = 42,9 dp
+├─────────────────────────────────────┤
+│                                     │
+│  Sucher (4:3 endet 178 dp über      │  3×3-Raster + Wasserwaage + Fokus-Ring
+│  Unterkante; 16:9 reicht tiefer;    │  (kein 28-dp-Clipping)
+│  kein Scrim hinter SettingsSheet)   │
+│                                     │
+│       [ ,5  (1×)  2  5 ]            │  Zoom-Pille: Mitte 344 dp von unten
+│   [Gal]     (  ●  )     [Flip]      │  Auslöser-Zeile: Mitte 241 dp von unten
+│       Panorama · [Foto] · Porträt   │  Modus-Karussell: Mitte 149 dp von unten
+│   (⚙)      [(📷) 🎥]      (🎚)      │  Dock: Mitte 85 dp von unten
+└─────────────────────────────────────┘  y = Display-Unterkante
+```
+
+### 6.1 Kopfband (Top Bar)
+- Höhe **70,7 dp**, blickdicht `#000000`; während laufender Aufnahme komplett ausgeblendet.
+- **Einheitliches Chip-Maß (verbindlich für alle Chips):** weißer Kasten `#FFFFFF`, Inhalt `#000000`, Eckenradius **2 dp**, 3 dp Innenabstand, **18 × 18 dp** (`FHD` `21,3 × 16,0 dp`), vertikale Mittelachse **42,9 dp** von oben.
+- **Links (Achse x 38,0 dp, 4 dp Lücke):** Modus-Chip (nur wenn aktiv, z. B. HDR/DRO, nie im Video) · Auflösungs-Chip (`12 MP`, `9 MP`, `4K`, `FHD`) · Video-Aufnahmerate (`30`, `60`, `120`, `240`, nur im Video). Kein `?`-Hilfe-Icon, kein Makro-Chip.
+- **Rechts (16 dp Rand, auf derselben Achse):** Zustands-Chips nur wenn aktiv/relevant — RAW (nur wenn an), GPS, Ausrichtungssperre, Textstempel, Gesichtserkennung, Auto-Ausrichten, Ton aus, **Timer (tippbar: aus → 3 → 5 → 10 → aus, nicht im Panorama)**, **Blitz/Mond/Taschenlampe** (im Foto immer sichtbar; bei Nacht Mond statt Blitz; im Video Taschenlampe).
+
+### 6.2 Sucher & Sucher-Overlays
+- **Sucher-Lage:** 4:3 endet **178 dp** über der Bildschirmunterkante (Bedienelemente liegen darüber); **kein** 28-dp-Eckradius-Clipping.
+- **3×3-Drittelraster:** Standard **an**, 1 dp Strichstärke, `rgba(255,255,255,0.25)`.
+- **Fokus-Ring:** ⌀ **64 dp**, Kontur **1,5 dp** Signalgelb `#FEE75C`, Puls `1,15 → 1,0` (250 ms), verschwindet nach 4 s ohne Eingriff. *(v2 Feature 10 / PM-19: Helligkeits- und Warm/Kalt-Regler docken direkt am Ring an.)*
+- **Dual-Mode-Wasserwaage (Standard an):**
+  - *Modus A (aufrecht):* Zweigeteilte horizontale Linie + Mittelmarke + Gradzahl; erscheint ab `0,6°`, verschwindet über `45°`; rastet bei `≤ 1°` (Hysterese `2,5°`) ein → verschmilzt, `#FEE75C` + Haptik `CONFIRM`.
+  - *Modus B (Top-Down):* Weißes Fadenkreuz `12 × 12 dp` (1,5 dp Strich), Toleranzkreis `r = 34 dp` (1 dp, 60 % Weiß), gelbes Neigungs-Fadenkreuz rastet im Zentrum ein + `CONFIRM`.
+
+### 6.3 Zoom-Pille & Feinjustier-Rad (`ZoomStepper` / `ZoomWheel`)
+- **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#A6141414`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`#D3E8D8` / Text `#000000`) in 48-dp-Zelle.
+- **Stufen:**
+  - Rückkamera: **`,5 · 1× · 2 · 5`** (immer genau diese 4 Stufen; Weitwinkel-Wert aus Capability-Discovery).
+  - Frontkamera: **`,9 · 1 · 2 · 5`** (Stufe `1` entspricht `1,25×` als Startstufe; Rad bis Kameramaximum).
+  - Manuelle Objektivwahl (nur im Foto): **`WW · NO · TE`** (physische Linsen nach FOV absteigend; Start `NO`; Rad gesperrt, Pinch bleibt aktiv).
+  - Panorama: Direktes Linsenpaar **`0,5× · 1×`** (stufenloser Zoom aus).
+- **Feinjustier-Rad:** Ausgelöst durch seitliches Ziehen auf der Pille oder Pinch im Sucher. Morpht in **120 ms** auf **300 × 48 dp** (40 dp Alpha-Fade an beiden Enden), logarithmische Skala (**80 dp je Verdopplung**), Hauptmarken **`,5 · 1 · 2 · 5 · 10 · 30`** (1,5 dp breit / 14 dp hoch), Zwischenstriche (0,75 dp / 9 dp, ~10 dp Abstand), fester weißer Mittelzeiger (2 × 18 dp + 6 dp Glow 25 % Weiß).
+- **Zoom-Badge:** **28 dp** hoch, 12 dp horizontales Padding, 12 dp über dem Rad, zeigt aktuellen Wert (`6,7×`).
+- **Rückkehr:** Nach Loslassen kehrt das Rad **immer** zur 4-Stufen-Pille zurück (auch über 5×); der logarithmisch nächste Slot zeigt den exakten Wert (`17×`), erneuter Tipp darauf springt auf den Nennwert zurück. Während Videoaufnahme bleibt die Zoom-Pille sichtbar.
+
+### 6.4 Auslöser-Zeile
+- Vertikale Mitte **241 dp** von unten.
+- **Auslöser:** Touch-Fläche 100 dp, Außenring **6 dp** (außen ⌀ **86 dp**) `#99000000`.
+  - Foto: Kern ⌀ **74 dp** `#FFFFFF`.
+  - Video / Zeitlupe / Zeitraffer: Kern ⌀ **62 dp** `#E53935` (in Zeitlupe/Zeitraffer mit weißem 30-dp-Modus-Symbol darin). Während Aufnahme Morph auf **32 × 32 dp** (Radius 8 dp).
+- **Galerie (links) & Kamera-Wechsel (rechts):** Je **56 × 56 dp** Squircle (Eckradius **12 dp**), Hintergrund `#99000000`, Zentren **±124 dp** vom Auslöser-Zentrum. Galerie mit 2-dp-Rahmen & `centerCrop`; während Videoaufnahme durch Pause-/Schnappschuss-Knöpfe ersetzt.
+
+### 6.5 Modus-Karussell & Unterstes Dock
+- **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
+  - Foto-Welt: `Foto · Panorama · Porträt` *(später + `360°`, `Dual`)*
+  - Video-Welt: `Video · Zeitlupe · Zeitraffer` *(später + `Filmchen`, `Dual`)*
+  - Umschalten erst beim Einrasten; während Aufnahme unsichtbar (`INVISIBLE`, Platz bleibt).
+- **Unterstes Dock:** Mitte **85 dp** von unten:
+  - **Links:** Settings-Button ⌀ **48 dp** `#333333` (`settings_photo_camera`) → öffnet Einstellungs-Blatt.
+  - **Mitte:** Foto/Video-Umschalter — Pille **92 × 40 dp** `#333333`, weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
+  - **Rechts:** Pro-Panel-Button ⌀ **48 dp** `#333333` (`ms_tune`). In Zeitlupe/Zeitraffer sitzt die dunkle **Stärke-Pille** (`5×` / `1/4×`) **72 dp** links neben dem Pro-Button und öffnet das Pro-Panel direkt auf dem Reiter „Geschwindigkeit“.
+
+### 6.6 Einstellungs-Blatt (`SettingsSheet`)
+- **Öffnen:** Linker Dock-Button oder Swipe-Down auf dem Sucher (immer in Fenster-`+y`-Richtung). **Sucher dahinter bleibt hell (keine Abdunklung).**
+- **Maße:** Hochformat volle Breite × **538 dp** (obere Ecken Radius 24 dp); Querformat **470,7 dp** breit (36 dp sucherseitig + 394,7 dp Inhalt + 40 dp außen, alle y-Maße 20 dp höher). Füllung `#EB000000`.
+- **Kopf:** Ziehgriff `36 × 4 dp` (`#919191`, 16 dp oben), Titel (`24 sp`), rechts „…“-Button (`52 × 40 dp`, Radius 20, 1 dp Kontur `#919191`, öffnet volle Einstellungen).
+- **Reiter:** Höhe **44 dp**, Radius 22 dp, 16 dp Rand, 2 dp Lücke; Umschalten ohne Animation; beim Öffnen immer linker Reiter aktiv.
+- **Zeilen:** 56-dp-Raster, links Label (`14 sp`, `#E2E2E2`) + Wert (`18 sp`, `#FFFFFF`), rechts **40 × 40 dp** Options-Knöpfe im 48-dp-Raster (20 dp zum rechten Rand): aktiv = `#D3E8D8`-Kreis mit `#000000`-Glyph, inaktiv = `#1F1F1F`-Quadrat (Radius 12 dp) mit `#E2E2E2`-Glyph.
+- **Inhalte:**
+  - *Foto → Allgemein:* **Mehr Licht** (`Nichts · Auto Nacht · Auto Blitz · Nacht an · Blitz an`, exakt 1 aktiv, Nacht schlägt Blitz) · **Timer** (`Aus · 3 s · 5 s · 10 s`, entfällt im Panorama) · **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama).
+  - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, im Panorama `Automatisch · Weitwinkel`).
+  - *Video → Allgemein:* **Taschenlampe** (`Aus · An`, kein Auto) · **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability).
+  - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
+
+### 6.7 Pro-Panel (`ProPanel` & `RulerSlider`)
+- **Regler-Pille (über Auslöser):** **288 × 48 dp**, Radius 24 dp, `#A6141414`, fester weißer Mittelbalken (4,4 × 16 dp), Teilstriche im 8-dp-Abstand (jeder 4. hoch), Endsymbole 19 dp (links `−`, rechts `+`), **Reset-Rundknopf ⌀ 48 dp** (`ms_restart_alt`, Zurück-Pfeil statt „Auto“) rechts daneben.
+- **Wert-Blase:** **36 dp** hoch, erscheint nur beim Verstellen über dem Regler *(in Compose vertikal sauber so positionieren, dass die `0°`-Wasserwaage im Sucher nie überlappt wird!)*.
+- **Tab-Reihe (unten, auf 174-dp-Dunkelfläche):** Ziehgriff `36 × 3 dp` zum Wischen-Schließen, Kacheln **56 × 56 dp** (Abstand 20 dp, Radius 16 dp, aktiver Kreis ⌀ **55 dp**), Trennstrich `2 × 28 dp` `#575757` hinter „Alle zurücksetzen“:
+  - *Foto:* `[Alle zurücksetzen] | [Belichtung] [Weißabgleich] [Fokus (+Peaking)] [ISO] [Verschlusszeit]`
+  - *Video:* `[Alle zurücksetzen] | [Belichtung] [Weißabgleich]`
+  - *Zeitlupe/Zeitraffer:* `[Alle zurücksetzen] [Geschwindigkeit] | [Belichtung] [Weißabgleich]` (auf „Geschwindigkeit“ stehen die Raten-Chips über dem Auslöser statt der Regler-Pille).
+
+---
+
+## 7. Gesten, Animationen & Haptik
+
+| Bereich | Verbindliche Regel |
+|---|---|
+| **Gesten** | **Pinch** → öffnet Zoom-Rad · **Swipe-Down** (Sucher, Fenster-+y) → öffnet Settings-Blatt · **Wisch nach unten** am Pro-Panel-Griff → schließt Pro-Panel · **Doppeltipp Sucher** → Kamera wechseln (Feature 8 / Issue #11) · **Tippen Sucher** → Fokus-Ring (+ Feature 10 Regler). |
+| **Erlaubte Animationen** | 1. Auslöser-Tap-Feder (`scale 0.92`, Stiffness 300, Dämpfung 0,58) + Foto/Video-Aufnahme-Morph · 2. Glyphen-Drehung (300 ms, `cubic-bezier(0.2, 0, 0, 1)`) · 3. Zoom-Pille ↔ Rad (120 ms + 100 ms Button-Fade) · 4. Einstellungs-Blatt Gleiten (250 ms auf / 200 ms zu) · 5. Modus-Karussell-Snap (300 ms) & Umschalter-Knopf-Feder. **Keine** Galerie-Flug-Animation, **keine** Kamera-Flip-180°-Rotation. |
+| **Haptik** | **`CONFIRM`** bei jedem Auslösen (Foto/Video/Panorama) sowie beim Einrasten von Horizont/Fadenkreuz · **`CLOCK_TICK`** bei Zoom-Stufen, Ruler-Strichen und Karussell-Snap. **Während aktiver Videoaufnahme keine Zoom-Haptik** (Mikrofon-Schutz). |
+
+---
+
+## 8. Referenzbilder (`docs/design-reference/`)
+
+Nur 4 wesentliche Pixel-Referenzbilder bleiben aktiv im Repo (alle älteren App-Screenshots und Einzel-Notizen liegen in [`docs/archive/design-reference/`](archive/design-reference/)):
+
+- [`pixel-original-hochformat.png`](design-reference/pixel-original-hochformat.png) — Hauptansicht Hochformat (Kopfband, Sucher, Zoom-Pille, Auslöser, Karussell, Dock)
+- [`pixel-original-querformat.png`](design-reference/pixel-original-querformat.png) — Hauptansicht Querformat (Drehmodell-Referenz)
+- [`pixel-sheet-allgemein-hochformat.png`](design-reference/pixel-sheet-allgemein-hochformat.png) — Einstellungs-Blatt Reiter „Allgemein“
+- [`pixel-sheet-pro-hochformat.png`](design-reference/pixel-sheet-pro-hochformat.png) — Einstellungs-Blatt Reiter „Pro“
