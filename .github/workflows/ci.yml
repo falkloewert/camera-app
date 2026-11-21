@@ -54,38 +54,41 @@ jobs:
           {
             echo "## Android CI Summary"
             echo ""
-            if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
-              APK_SIZE=$(du -h app/build/outputs/apk/debug/app-debug.apk | cut -f1)
-              echo "- **Debug APK:** built (\`${APK_SIZE}\`) — available as workflow artifact \`camera-app-debug-apk\`"
-            else
-              echo "- **Debug APK:** not produced"
-            fi
-            if ls app/build/test-results/testDebugUnitTest/TEST-*.xml >/dev/null 2>&1; then
-              python3 - <<'PY'
-          import glob, xml.etree.ElementTree as ET
+            for MOD in app spike; do
+              APK_PATH="${MOD}/build/outputs/apk/debug/${MOD}-debug.apk"
+              if [ -f "$APK_PATH" ]; then
+                APK_SIZE=$(du -h "$APK_PATH" | cut -f1)
+                echo "- **Debug APK (\`${MOD}\`):** built (\`${APK_SIZE}\`)"
+              fi
+              if ls "${MOD}/build/test-results/testDebugUnitTest"/TEST-*.xml >/dev/null 2>&1; then
+                python3 - "$MOD" <<'PY'
+          import glob, sys, xml.etree.ElementTree as ET
+          mod = sys.argv[1]
           total = failures = errors = skipped = 0
-          for p in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"):
+          for p in glob.glob(f"{mod}/build/test-results/testDebugUnitTest/TEST-*.xml"):
               r = ET.parse(p).getroot()
               total += int(r.attrib.get("tests", 0))
               failures += int(r.attrib.get("failures", 0))
               errors += int(r.attrib.get("errors", 0))
               skipped += int(r.attrib.get("skipped", 0))
-          print(f"- **Unit Tests:** {total} run, {failures} failed, {errors} errors, {skipped} skipped")
+          print(f"- **Unit Tests (\`{mod}\`):** {total} run, {failures} failed, {errors} errors, {skipped} skipped")
           PY
-            fi
-            if [ -f app/build/reports/lint-results-debug.xml ]; then
-              python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-          r = ET.parse("app/build/reports/lint-results-debug.xml").getroot()
+              fi
+              if [ -f "${MOD}/build/reports/lint-results-debug.xml" ]; then
+                python3 - "$MOD" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          mod = sys.argv[1]
+          r = ET.parse(f"{mod}/build/reports/lint-results-debug.xml").getroot()
           issues = r.findall("issue")
           errors = sum(1 for i in issues if i.attrib.get("severity") in ("Error", "Fatal"))
           warnings = sum(1 for i in issues if i.attrib.get("severity") == "Warning")
-          print(f"- **Android Lint:** {errors} errors, {warnings} warnings")
+          print(f"- **Android Lint (\`{mod}\`):** {errors} errors, {warnings} warnings")
           PY
-            fi
+              fi
+            done
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Debug APK
+      - name: Upload Debug APK (app)
         if: success()
         uses: actions/upload-artifact@v4
         with:
@@ -93,6 +96,15 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
           if-no-files-found: error
+
+      - name: Upload Debug APK (spike)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: camera-spike-debug-apk
+          path: spike/build/outputs/apk/debug/*.apk
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload Test & Lint Reports
         if: always()
@@ -104,5 +116,9 @@ jobs:
             app/build/test-results/testDebugUnitTest/
             app/build/reports/lint-results-debug.html
             app/build/reports/lint-results-debug.xml
+            spike/build/reports/tests/testDebugUnitTest/
+            spike/build/test-results/testDebugUnitTest/
+            spike/build/reports/lint-results-debug.html
+            spike/build/reports/lint-results-debug.xml
           retention-days: 14
           if-no-files-found: ignore

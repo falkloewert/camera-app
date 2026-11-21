@@ -63,23 +63,57 @@ jobs:
 
           # 1) Android CI passed -> deliver 1-tap Debug APK directly in Telegram
           if [ "$WORKFLOW_NAME" = "Android CI" ]; then
-            mkdir -p /tmp/apk-dl
-            if gh run download "$RUN_ID" -R "$REPO" -n camera-app-debug-apk -D /tmp/apk-dl; then
-              APK_SRC="$(find /tmp/apk-dl -name '*.apk' | head -n 1)"
-              if [ -n "$APK_SRC" ] && [ -f "$APK_SRC" ]; then
-                SAFE_TAG="PR${PR_NUMBER:-build}"
-                APK_OUT="/tmp/FalksKamera-${SAFE_TAG}.apk"
-                cp "$APK_SRC" "$APK_OUT"
-                CAPTION="✅ ${HEADER} bereit zum Testen!
+            SAFE_TAG="PR${PR_NUMBER:-build}"
+            SENT_ANY=0
+            PR_FILES=""
+            if [ -n "$PR_NUMBER" ]; then
+              PR_FILES="$(gh pr view "$PR_NUMBER" -R "$REPO" --json files --jq '.files[].path' 2>/dev/null || true)"
+            fi
+
+            # Deliver Spike APK if this PR touched spike/ and camera-spike-debug-apk artifact exists
+            if printf '%s\n' "$PR_FILES" | grep -q '^spike/'; then
+              mkdir -p /tmp/spike-dl
+              if gh run download "$RUN_ID" -R "$REPO" -n camera-spike-debug-apk -D /tmp/spike-dl 2>/dev/null; then
+                SPIKE_SRC="$(find /tmp/spike-dl -name '*.apk' | head -n 1)"
+                if [ -n "$SPIKE_SRC" ] && [ -f "$SPIKE_SRC" ]; then
+                  SPIKE_OUT="/tmp/KameraSpike-${SAFE_TAG}.apk"
+                  cp "$SPIKE_SRC" "$SPIKE_OUT"
+                  CAPTION="🧪 ${HEADER} — Hardware-Spike bereit zum Testen!
+          ${PR_TITLE}
+          1-Tap parallel installieren (de.falkloewert.cameraapp.spike)
+          ${PR_URL}"
+                  curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+                    -F "chat_id=${TELEGRAM_CHAT_ID}" \
+                    -F "document=@${SPIKE_OUT}" \
+                    -F "caption=${CAPTION:0:1000}" >/dev/null
+                  SENT_ANY=1
+                fi
+              fi
+            fi
+
+            # Deliver main App APK if app/ was modified or no Spike APK was sent
+            if [ "$SENT_ANY" -eq 0 ] || printf '%s\n' "$PR_FILES" | grep -q '^app/'; then
+              mkdir -p /tmp/apk-dl
+              if gh run download "$RUN_ID" -R "$REPO" -n camera-app-debug-apk -D /tmp/apk-dl; then
+                APK_SRC="$(find /tmp/apk-dl -name '*.apk' | head -n 1)"
+                if [ -n "$APK_SRC" ] && [ -f "$APK_SRC" ]; then
+                  APK_OUT="/tmp/FalksKamera-${SAFE_TAG}.apk"
+                  cp "$APK_SRC" "$APK_OUT"
+                  CAPTION="✅ ${HEADER} bereit zum Testen!
           ${PR_TITLE}
           1-Tap installieren/aktualisieren (de.falkloewert.cameraapp)
           ${PR_URL}"
-                curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
-                  -F "chat_id=${TELEGRAM_CHAT_ID}" \
-                  -F "document=@${APK_OUT}" \
-                  -F "caption=${CAPTION:0:1000}" >/dev/null
-                exit 0
+                  curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+                    -F "chat_id=${TELEGRAM_CHAT_ID}" \
+                    -F "document=@${APK_OUT}" \
+                    -F "caption=${CAPTION:0:1000}" >/dev/null
+                  SENT_ANY=1
+                fi
               fi
+            fi
+
+            if [ "$SENT_ANY" -eq 1 ]; then
+              exit 0
             fi
           fi
 

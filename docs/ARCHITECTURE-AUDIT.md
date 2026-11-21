@@ -268,14 +268,16 @@ docs/
 - **Meilenstein 2 (Parallel in getrennten Worktrees!):**
   - **PR-Strang A (`:feature-filmchen`):** Projekt-Liste, Persistenz, 30-Tage-Papierkorb, Clip-Aufnahme, Mini-Editor (Sortieren + Trimmen), Media3-Final-Export & CapCut-Ordner-Export.
   - **PR-Strang B (`:feature-dualcam`):** Selfie-Bubble mit unabhängigem Zoom auf Basis der gemessenen Spike-Parameter.
-- **Meilenstein 3 (Gemeinsame native Stitching-Engine):**
-  - **`:feature-panorama360`:** Disk-gestützte C++/NDK-Stitching-Pipeline löst **PM-17 (Vollauflösungs-Panorama), PM-18 (vertikales Panorama) und Feature 1 (360°-Photo-Sphere + Immich-Viewer)** aus einem Guss.
+- **Meilenstein 3 (Gemeinsame native Rust-Stitching-Engine):**
+  - **`:feature-panorama360`:** Disk-gestützte **Rust-Stitching-Engine (Android NDK)** löst **PM-17 (Vollauflösungs-Panorama), PM-18 (vertikales Panorama) und Feature 1 (360°-Photo-Sphere + Immich-Viewer)** aus einem Guss — außerhalb des Java-Heaps, speichersicher und per `cargo test` prüfbar.
 
 ---
 
 ## 6. Getroffene Grundsatzentscheidungen (Falk, 2026-11-21)
 
-1. **Basis-Weg beschlossen: Option C → Option B.** Wir starten sofort mit dem kurzen Pixel-9-Pro-Hardware-Spike und ziehen bei grünem Ergebnis den sauberen modularen Kotlin/Compose/CameraX/Media3-Neubau durch.
+1. **Basis-Weg beschlossen: Option C → Option B (Hybrid Kotlin + Rust-Kern).** Wir starten sofort mit dem kurzen Pixel-9-Pro-Hardware-Spike und ziehen bei grünem Ergebnis den sauberen modularen Neubau komplett ohne Open Camera durch:
+   - **Kamera-Engine, Dual-Cam, Filmchen/Media3 & UI:** **Kotlin + Jetpack Compose + CameraX + Media3** (nativ auf Android, voller Zugriff auf Pixel Vendor Extensions & Ultra HDR).
+   - **Schwere Bildberechnung (Voll-Panorama & 360°-Stitching):** **Rust-Kern (Android NDK)** statt Java oder C++ (speichersicher, ohne Java-Heap-OOM, per `cargo test` testbar).
 2. **Neues Entscheidungsmodell (verankert in `AGENTS.md`):** Alle technischen/Backend-/Architektur-Entscheidungen (Frameworks, Package-IDs für Spikes, Modulstruktur, Refactorings, Aufräumen) treffen die Agenten autonom. Falk entscheidet ausschließlich bei Produkt-/Feature-Wünschen, sichtbarem Branding/Design und der kurzen Praxis-Abnahme am Pixel 9 Pro.
 3. **Neues strategisches Ziel — „Public-Ready“:** Die App soll perspektivisch so sauber und reif aufgebaut werden, dass sie später öffentlich geteilt/veröffentlicht werden kann. Konkrete Architektur-Folgen ab Tag 1:
    - **100 % eigener Code & eigene Assets:** Neubau befreit das Projekt sauber von Open Cameras GPLv3-Altlast und fremden Ressourcen.
