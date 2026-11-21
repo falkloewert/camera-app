@@ -243,14 +243,14 @@ docs/
 
 **Zusätzlich im Repo-Root:**
 - `_docs/` (32 Open-Camera-Hilfedateien) und `opencamera_source.txt` / `makesrcarchive.bat` entfernen (im Neubau sowieso weg; die komplette Open-Camera-Phase bleibt als Git-Tag `v1-opencamera-archive` jederzeit wiederherstellbar!).
-- Bei **Option B/C-Neubau:** Alte `app/` sauber ersetzen (oder während der kurzen Übergangsphase als Tag `v1-opencamera-archive` sichern), `minSdk = 35` (Android 15+, Pixel 9 Pro), nur Deutsch/Englisch → **0 Lint-Errors ab Tag 1**, und `abortOnError true` in `lint {}` aktivieren, damit Lint künftig wirklich schützt!
+- Bei **Option B/C-Neubau:** Alte `app/` sauber ersetzen (vorher als Git-Tag `v1-opencamera-archive` sichern), **`minSdk = 31`** (Android 12+ für spätere Public-Release-Kompatibilität statt `35`, mit Capability-Discovery statt Pixel-Hardcoding), Deutsch/Englisch als gepflegte Basissprachen → **0 Lint-Errors ab Tag 1**, und `abortOnError true` in `lint {}` aktivieren, damit Lint künftig wirklich schützt!
 
 ---
 
-## 5. Konkrete nächste 3 Schritte nach deiner Entscheidung
+## 5. Konkrete nächste 3 Schritte (beschlossen 2026-11-21)
 
 ### Schritt 1: Hardware-Machbarkeits-Spike am Pixel 9 Pro (Option C — 1 kurzer PR)
-- Eine winzige, isolierte **Kotlin + Compose + CameraX 1.5/1.6 Spike-App** (oder eigene Spike-Diagnose-APK, direkt über CI + Telegram auf dein Pixel 9 Pro installiert; alter `Falks Kamera`-Stand bleibt unberührt).
+- Eine winzige, isolierte **Kotlin + Compose + CameraX 1.5/1.6 Spike-App** unter eigener Package-ID `de.falkloewert.cameraapp.spike` (parallel installierbar, direkt über CI + Telegram auf dein Pixel 9 Pro; alter `Falks Kamera`-Stand bleibt unberührt).
 - Du machst einmalig **5 Minuten Praxistest am Pixel 9 Pro** und wir erhalten harte Antworten + echte Vergleichsfotos zu:
   1. **Fotoqualität:** CameraX `AUTO` / `HDR` / `NIGHT` / `BOKEH` + **Ultra HDR** vs. Google Pixel Camera & aktuelle `Falks Kamera`.
   2. **Dual-Kamera (`ConcurrentCamera`):** Live-Vorschau + Aufnahme Front & Back gleichzeitig, maximale Auflösung/fps, **unabhängiger Zoom** pro Kamera (inkl. Test, ob Zoomen stabil bleibt und ob optischer Linsenwechsel gesperrt ist).
@@ -260,7 +260,7 @@ docs/
 ### Schritt 2: Fundament & Repo-Aufräumung (nach grünem Spike-Ergebnis)
 - Aktuellen Open-Camera-Stand als Git-Tag `v1-opencamera-archive` einfrieren (nichts geht verloren!).
 - `docs/` nach dem Plan aus Abschnitt 4 entschlacken und `docs/ARCHITECTURE.md` festschreiben.
-- Neues Multi-Modul-Fundament (`:core-camera`, `:core-media`, `:core-ui`, `:app`) mit **Kotlin, Jetpack Compose, Material 3, `minSdk 35`, 0 Lint-Errors (`abortOnError true`), eigenem Branding/Logo (Issue #16)** und voll grüner Software-Factory (`./scripts/check.sh`, CI, Emulator-Screenshots, Telegram-APK) aufsetzen.
+- Neues Multi-Modul-Fundament (`:core-camera`, `:core-media`, `:core-ui`, `:app`) mit **Kotlin, Jetpack Compose, Material 3, `minSdk 31` + Capability-Discovery (Public-Ready!), 100 % eigenem Code ohne GPLv3-Altlast, 0 Lint-Errors (`abortOnError true`), eigenem Branding/Logo (Issue #16)** und voll grüner Software-Factory (`./scripts/check.sh`, CI, Emulator-Screenshots, Telegram-APK) aufsetzen.
 
 ### Schritt 3: Gestaffelter Aufbau & parallele Feature-Pipeline
 - **Meilenstein 1 (Alltags-Kamera-Parität, ~3–4 fokussierte PRs):**
@@ -273,8 +273,15 @@ docs/
 
 ---
 
-## 6. Offene Entscheidungen für Falk
+## 6. Getroffene Grundsatzentscheidungen (Falk, 2026-11-21)
 
-1. **Basis-Weg:** Sollen wir mit **Option C** starten (erst 1–2-tägiger Hardware-Spike am Pixel 9 Pro, danach grünes Licht für den sauberen Kotlin/Compose-Neubau **Option B**)?
-2. **Übergangs-Strategie bei Neubau:** Soll der Neubau im selben Repo `falkloewert/camera-app` erfolgen (mit Git-Tag `v1-opencamera-archive` für die alte Open-Camera-Version und derselben Package-ID `de.falkloewert.cameraapp` – oder während des Spikes/Übergangs unter zweiter Package-ID `de.falkloewert.cameraapp.spike`, damit deine jetzige App parallel auf dem Handy installiert bleiben kann)? *(Empfehlung: Spike unter `.spike` parallel installierbar!)*
-3. **App-Name & Icon-Stil (für Issue #16 direkt beim Fundament-Setup):** Soll der Name dauerhaft **„Falks Kamera“** bleiben (oder ein neuer Name) und passt ein minimalistisches **Material-3-Kamera-/Blenden-Icon in Salbei-Grün auf Dunkel**?
+1. **Basis-Weg beschlossen: Option C → Option B.** Wir starten sofort mit dem kurzen Pixel-9-Pro-Hardware-Spike und ziehen bei grünem Ergebnis den sauberen modularen Kotlin/Compose/CameraX/Media3-Neubau durch.
+2. **Neues Entscheidungsmodell (verankert in `AGENTS.md`):** Alle technischen/Backend-/Architektur-Entscheidungen (Frameworks, Package-IDs für Spikes, Modulstruktur, Refactorings, Aufräumen) treffen die Agenten autonom. Falk entscheidet ausschließlich bei Produkt-/Feature-Wünschen, sichtbarem Branding/Design und der kurzen Praxis-Abnahme am Pixel 9 Pro.
+3. **Neues strategisches Ziel — „Public-Ready“:** Die App soll perspektivisch so sauber und reif aufgebaut werden, dass sie später öffentlich geteilt/veröffentlicht werden kann. Konkrete Architektur-Folgen ab Tag 1:
+   - **100 % eigener Code & eigene Assets:** Neubau befreit das Projekt sauber von Open Cameras GPLv3-Altlast und fremden Ressourcen.
+   - **Breite Android-Kompatibilität:** `minSdk = 31` (Android 12+) + dynamische CameraX-Capability-Erkennung statt Pixel-9-Pro-Hardcoding.
+   - **Saubere Release-Grundlagen:** R8/ProGuard-Fähigkeit, kein privater Ballast im Code, eigener Release-Keystore bei Veröffentlichung.
+4. **Branding & Name (Issue #16):**
+   - **Icon-Richtung bestätigt:** Minimalistisches Material-3-Blenden-/Linsen-Icon in Salbei-Grün auf Dunkel.
+   - **App-Name:** Bleibt während der privaten Bauphase vorläufig **„Falks Kamera“**; für ein späteres Public Release wird ein neutraler, eigenständiger Markenname gewählt.
+   - **Übergang am Handy:** Spike läuft parallel unter `de.falkloewert.cameraapp.spike`, damit nichts Bestehendes überschrieben wird.

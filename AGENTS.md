@@ -1,12 +1,20 @@
 # camera-app — Agenten- & Software-Factory-Regeln
 
-Fork von Open Camera (Java, GPLv3), Zielgerät Google Pixel 9 Pro (Android 17 / API 37, `compileSdk = 36`), nur Eigengebrauch.
-Produkt-Spec: `docs/SPEC.md` · Historie: `docs/changelog.md` · Testgrenzen: `docs/testing-boundaries.md` · Test-Skill: `.agents/skills/test-camera-app.md`.
+Aktuell noch Open-Camera-Fork (Java, GPLv3), im Übergang zum eigenen **Kotlin/Jetpack-Compose/CameraX/Media3-Neubau** (Beschluss 2026-11-21: Option C → B, siehe `docs/ARCHITECTURE-AUDIT.md`).
+Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristiges Ziel: **Public-Ready** (spätere Veröffentlichung für andere Android-Nutzer offenhalten).
+Produkt-Spec: `docs/SPEC.md` · Architektur-Audit: `docs/ARCHITECTURE-AUDIT.md` · Historie: `docs/changelog.md` · Testgrenzen: `docs/testing-boundaries.md` · Test-Skill: `.agents/skills/test-camera-app.md`.
 
 ## 1. Arbeitsmodell: Mini-Software-Factory (seit 2026-11-21)
 
-- **Autonom End-to-End:** Der Nutzer möchte die App vor allem nutzen und testen – nicht manuell Einzelchats verwalten. Agenten arbeiten eigenständig von **GitHub Issue → Branch/Worktree → Umsetzung → Tests/Beweis → Pull Request**.
-- **Eskalation nur wenn wirklich nötig:** Den Nutzer nur fragen bei echten Produktentscheidungen, fehlenden Zugangsdaten oder für die finale Hardware-Abnahme am Pixel 9 Pro.
+- **Autonom End-to-End:** Der Nutzer (Falk) ist kein Entwickler – er gibt Produkt-/Feature-Wünsche vor und testet am Pixel 9 Pro. Agenten arbeiten eigenständig von **GitHub Issue → Branch/Worktree → Umsetzung → Tests/Beweis → Pull Request**.
+- **Klare Entscheidungs-Grenze (Falks Regel vom 2026-11-21):**
+  - **Agenten entscheiden selbst** (ohne Rückfrage, sobald es eine klare Profi-Empfehlung gibt): Architektur, Frameworks/Bibliotheken, Modulstruktur, `minSdk`/Gradle/CI, Package-IDs für Spikes, Code- & Doku-Aufräumen, Refactoring und Bugfixes.
+  - **Nur bei echten Produktfragen an Falk eskalieren:** neue Feature-Wünsche/Prioritäten, sichtbarer Design-/Branding-Geschmack (Name, Logo, UX-Abwägung), fehlende Zugangsdaten oder die kurze finale Praxis-Abnahme am Pixel 9 Pro.
+  - **Kurz & direkt kommunizieren:** Kein unnötiges Technik-Gerede – kurz sagen, was gebaut/entschieden wurde und nur echte Produktfragen stellen.
+- **Public-Ready von Tag 1 (ab Neubau):**
+  - **100 % eigener Code & eigene Assets** (keine GPLv3-Altlast, keine fremden Pixel-/Open-Camera-Ressourcen; nur sauber lizenzierte Bibliotheken/Material-Symbols Apache-2.0).
+  - **Kein Pixel-Hardcoding:** `minSdk = 31` (Android 12+) und konsequente **Capability-Discovery** über CameraX/Camera2 zur Laufzeit, damit die App später auch auf anderen Android-Geräten stabil läuft.
+  - **Saubere Release-Basis:** Keine privaten Daten/Pfade im Code, R8/ProGuard-tauglich, neutrale Architektur für spätere Veröffentlichung.
 - **Kleine, prüfbare PRs:** Pro Aufgabe genau ein fokussierter Branch/Worktree und ein PR (mit `Closes #<Issue>`).
 
 ## 2. Git & Pull Requests
