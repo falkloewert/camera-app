@@ -33,6 +33,18 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
+      - name: Restore consistent debug keystore (for 1-tap APK updates)
+        env:
+          ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$ANDROID_DEBUG_KEYSTORE_B64" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Restored consistent debug keystore to $HOME/.android/debug.keystore"
+          else
+            echo "No ANDROID_DEBUG_KEYSTORE_B64 secret configured; Gradle will generate an ephemeral debug keystore."
+          fi
+
       - name: Build Debug APK, run Unit Tests & Lint
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
 

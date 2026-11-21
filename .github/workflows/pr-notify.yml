@@ -1,49 +1,125 @@
-name: PR Telegram Notification (Optional)
+name: PR Telegram Notification & APK Delivery (Optional)
 
 on:
   workflow_run:
     workflows: ["Android CI", "UI Evidence (Emulator Smoke)"]
     types: [completed]
 
+permissions:
+  actions: read
+  pull-requests: read
+  contents: read
+
 jobs:
   notify:
-    name: Send Telegram Summary (if configured)
+    name: Send Telegram APK / Screenshots (if configured)
     runs-on: ubuntu-latest
     if: github.event.workflow_run.event == 'pull_request'
 
     steps:
-      - name: Send Telegram message if secrets are configured
+      - name: Deliver APK, Emulator Screenshots & Status to Telegram
         env:
+          GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
           REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "Telegram secrets not configured — skipping notification."
             exit 0
           fi
 
-          ICON="✅"
-          if [ "$CONCLUSION" != "success" ]; then
-            ICON="❌"
-          fi
-
-          PR_LINE=""
+          PR_TITLE=""
+          PR_URL=""
           if [ -n "$PR_NUMBER" ]; then
-            PR_LINE="PR: https://github.com/${REPO}/pull/${PR_NUMBER}"$'\n'
+            PR_URL="https://github.com/${REPO}/pull/${PR_NUMBER}"
+            PR_TITLE="$(gh pr view "$PR_NUMBER" -R "$REPO" --json title --jq .title 2>/dev/null || true)"
           fi
 
-          MSG="${ICON} camera-app | ${WORKFLOW_NAME}: ${CONCLUSION}
-          Branch: ${HEAD_BRANCH}
-          ${PR_LINE}Artifacts/Run: ${RUN_URL}"
+          HEADER="camera-app"
+          if [ -n "$PR_NUMBER" ]; then
+            HEADER="camera-app PR #${PR_NUMBER}"
+          fi
 
+          if [ "$CONCLUSION" != "success" ]; then
+            MSG="❌ ${HEADER} | ${WORKFLOW_NAME}: ${CONCLUSION}
+          ${PR_TITLE}
+          Branch: ${HEAD_BRANCH}
+          ${PR_URL}
+          Logs: ${RUN_URL}"
+            curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=${MSG}" \
+              --data-urlencode "disable_web_page_preview=true" >/dev/null
+            exit 0
+          fi
+
+          # 1) Android CI passed -> deliver 1-tap Debug APK directly in Telegram
+          if [ "$WORKFLOW_NAME" = "Android CI" ]; then
+            mkdir -p /tmp/apk-dl
+            if gh run download "$RUN_ID" -R "$REPO" -n camera-app-debug-apk -D /tmp/apk-dl; then
+              APK_SRC="$(find /tmp/apk-dl -name '*.apk' | head -n 1)"
+              if [ -n "$APK_SRC" ] && [ -f "$APK_SRC" ]; then
+                SAFE_TAG="PR${PR_NUMBER:-build}"
+                APK_OUT="/tmp/FalksKamera-${SAFE_TAG}.apk"
+                cp "$APK_SRC" "$APK_OUT"
+                CAPTION="✅ ${HEADER} bereit zum Testen!
+          ${PR_TITLE}
+          1-Tap installieren/aktualisieren (de.falkloewert.cameraapp)
+          ${PR_URL}"
+                curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+                  -F "chat_id=${TELEGRAM_CHAT_ID}" \
+                  -F "document=@${APK_OUT}" \
+                  -F "caption=${CAPTION:0:1000}" >/dev/null
+                exit 0
+              fi
+            fi
+          fi
+
+          # 2) UI Evidence passed -> send Emulator screenshots as a photo album
+          if [ "$WORKFLOW_NAME" = "UI Evidence (Emulator Smoke)" ]; then
+            mkdir -p /tmp/ui-dl
+            if gh run download "$RUN_ID" -R "$REPO" -n ui-evidence-bundle -D /tmp/ui-dl; then
+              mapfile -t SHOTS < <(find /tmp/ui-dl/screenshots -maxdepth 1 -name '*.png' 2>/dev/null | sort | head -n 4)
+              if [ "${#SHOTS[@]}" -gt 0 ]; then
+                CAPTION="📸 ${HEADER} — Emulator-Beweis grün (${#SHOTS[@]} Screens)
+          ${PR_TITLE}
+          ${PR_URL}"
+                python3 - "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID" "$CAPTION" "${SHOTS[@]}" <<'PY'
+          import json, subprocess, sys
+          token, chat_id, caption = sys.argv[1], sys.argv[2], sys.argv[3][:1000]
+          shots = sys.argv[4:]
+          media = []
+          cmd = ["curl", "-fsS", "-X", "POST", f"https://api.telegram.org/bot{token}/sendMediaGroup",
+                 "-F", f"chat_id={chat_id}"]
+          for idx, path in enumerate(shots):
+              field = f"photo{idx}"
+              item = {"type": "photo", "media": f"attach://{field}"}
+              if idx == 0:
+                  item["caption"] = caption
+              media.append(item)
+              cmd += ["-F", f"{field}=@{path}"]
+          cmd += ["-F", f"media={json.dumps(media)}"]
+          subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
+          PY
+                exit 0
+              fi
+            fi
+          fi
+
+          # Fallback text notification
+          MSG="✅ ${HEADER} | ${WORKFLOW_NAME}: success
+          ${PR_TITLE}
+          ${PR_URL}
+          Run: ${RUN_URL}"
           curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
             --data-urlencode "text=${MSG}" \
-            --data-urlencode "disable_web_page_preview=true" \
-            >/dev/null
+            --data-urlencode "disable_web_page_preview=true" >/dev/null
