@@ -38,6 +38,7 @@ Docker-Image neu bauen (z. B. nach Änderungen an `docker/android-builder.Docker
 - Vorhandene Suites:
   - `UnitTest.java` (Basis- & Kamera-Logik: Formatierung, Video/Panorama-Auflösungen, Hysterese, Weißabgleich, Zoom-Ratios)
   - `PanoramaLogicTest.java` (Panorama Sample-Size-Budget, GPano-XMP-Metadaten horizontal 360° & vertikal 180°)
+  - `DoubleTapCameraSwitchTest.java` (Feature 8: Doppeltippen auf Sucher wechselt Kamera inkl. Sperr-Regeln)
 - **Muster:** Hardware-unabhängige Berechnungen als `public static` (oder package-private static) Hilfsmethoden auslagern und ohne Android-Device-Abhängigkeit testen.
 - **Achtung:** `MyDebug.LOG` muss `false` bleiben (Android `Log.d` ist in reinen JVM-Tests nicht gemockt).
 

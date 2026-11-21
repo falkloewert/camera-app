@@ -3350,6 +3350,17 @@ public class MyApplicationInterface extends BasicApplicationInterface {
         main_activity.takePicture(false);
     }
 
+    @Override
+    public void requestSwitchCamera() {
+        if( MyDebug.LOG )
+            Log.d(TAG, "requestSwitchCamera");
+        if( gyroSensor.isRecording() ) {
+            // Do not switch cameras while a panorama capture is actively recording
+            return;
+        }
+        main_activity.clickedSwitchCamera(null);
+    }
+
     /** Switch to the first available camera that is front or back facing as desired.
      * @param front_facing Whether to switch to a front or back facing camera.
      */

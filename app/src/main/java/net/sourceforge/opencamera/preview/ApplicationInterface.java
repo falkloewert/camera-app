@@ -235,6 +235,7 @@ public interface ApplicationInterface {
     // methods that request actions
     void multitouchZoom(int new_zoom); // indicates that the zoom has changed due to multitouch gesture on preview
     void requestTakePhoto(); // requesting taking a photo (due to single/double tap, if either getTouchCapturePref(), getDoubleTouchCapturePref() options are enabled)
+    void requestSwitchCamera(); // requesting switching between front and back camera (e.g. double-tap on preview)
     // the set/clear*Pref() methods are called if Preview decides to override the requested pref (because Camera device doesn't support requested pref) (clear*Pref() is called if the feature isn't supported at all)
     // the application can use this information to update its preferences
     void setCameraIdPref(int cameraId, String cameraIdSPhysical);

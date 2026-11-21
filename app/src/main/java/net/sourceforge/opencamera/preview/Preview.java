@@ -748,9 +748,9 @@ private boolean has_flash_unit; // whether the camera has a flash, before any se
             }
         }
 
-        if( takePhotoOnDoubleTap() ) {
-            // need to wait until onSingleTapConfirmed() before calling handleSingleTouch(), e.g., don't
-            // want to do touch-to-focus if this is part of a double tap
+        if( switchCameraOnDoubleTap() ) {
+            // Wait until onSingleTapConfirmed() before calling handleSingleTouch(), so a
+            // double-tap camera switch does not flash touch-to-focus on the first tap.
             return true;
         }
 
@@ -928,31 +928,42 @@ private boolean has_flash_unit; // whether the camera has a flash, before any se
         }
     }
 
-    /** Returns whether we will take a photo on a double tap.
+    public enum DoubleTapAction {
+        SWITCH_CAMERA,
+        NONE
+    }
+
+    /** Resolves what a double tap on the viewfinder should trigger (Feature 8).
      */
-    private boolean takePhotoOnDoubleTap() {
-        return applicationInterface.getDoubleTapCapturePref();
+    public static DoubleTapAction resolveDoubleTapAction(boolean touchCaptureEnabled, boolean previewPaused, boolean canSwitchCamera) {
+        if( touchCaptureEnabled || previewPaused || !canSwitchCamera ) {
+            return DoubleTapAction.NONE;
+        }
+        return DoubleTapAction.SWITCH_CAMERA;
+    }
+
+    /** Returns whether a double tap on the viewfinder switches front/back camera.
+     */
+    private boolean switchCameraOnDoubleTap() {
+        return !applicationInterface.getTouchCapturePref();
     }
 
     @SuppressWarnings("SameReturnValue")
     public boolean onDoubleTap() {
         if( MyDebug.LOG )
             Log.d(TAG, "onDoubleTap()");
-        if( takePhotoOnDoubleTap() ) {
+        DoubleTapAction action = resolveDoubleTapAction(
+                applicationInterface.getTouchCapturePref(),
+                isPreviewPaused(),
+                canSwitchCamera());
+        if( action == DoubleTapAction.SWITCH_CAMERA ) {
             if( MyDebug.LOG )
-                Log.d(TAG, "double-tap to capture");
-            // Interpret as if user had clicked take photo/video button.
-            // We go via ApplicationInterface instead of going direct to Preview.takePicturePressed(), so that
-            // the application can handle same as if user had pressed shutter button (needed so that this works
-            // correctly in Panorama mode).
-            applicationInterface.requestTakePhoto();
-            return true;
+                Log.d(TAG, "double-tap to switch camera");
+            applicationInterface.requestSwitchCamera();
         }
-        if( applicationInterface.getTouchCapturePref() ) {
-            // return true to disable double-tap-drag zoom gesture, as we don't want this when using single tap to capture either
-            return true;
-        }
-        return false; // important, so that double-tap-drag zoom gesture works
+        // Always consume double-tap (disables legacy double-tap-capture and double-tap-drag zoom;
+        // pinch-to-zoom remains handled by scaleGestureDetector).
+        return true;
     }
 
     private class DoubleTapListener extends GestureDetector.SimpleOnGestureListener {
@@ -960,13 +971,7 @@ private boolean has_flash_unit; // whether the camera has a flash, before any se
         public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
             if( MyDebug.LOG )
                 Log.d(TAG, "onSingleTapConfirmed");
-            // If we're taking a photo on double tap, then for single taps we need to wait until these are confirmed
-            // otherwise we handle via Preview.touchEvent().
-            // Arguably we could handle everything via onSingleTapConfirmed(), but want to avoid
-            // unexpected changes of behaviour - plus it would mean a slight delay for touch to
-            // focus (since onSingleTapConfirmed obviously has to wait to be sure this isn't a
-            // double tap).
-            if( takePhotoOnDoubleTap() ) {
+            if( switchCameraOnDoubleTap() ) {
                 // now safe to handle the single touch
                 //boolean was_paused = !is_preview_started;
                 boolean was_paused = preview_started_state != PREVIEW_STARTED;

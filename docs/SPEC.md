@@ -54,7 +54,7 @@ zu können (`git fetch upstream`).
 | 4 | Panorama mit Weitwinkel-Option | **Fertig** | Niedrig-Mittel |
 | 5 | Kamera während Videoaufnahme umdrehen | **Abgeblasen** (2026-10-11), für später gemerkt – siehe 4.7 | Niedrig (Einschätzung war zu optimistisch) |
 | 7 | Zeitraffer & Zeitlupe (Video-Modi wie in der Pixel-App, siehe 4.6) | **Fertig** (2026-09-21) | Mittel |
-| 8 | Doppeltippen auf den Sucher wechselt die Kamera (Selfie ↔ hinten) | Idee (2026-09-21) | Niedrig |
+| 8 | Doppeltippen auf den Sucher wechselt die Kamera (Selfie ↔ hinten) | **In Abnahme** (Pilot-PR, 2026-11-21) | Niedrig |
 | 9 | Serienbilder als Stapel in der Galerie statt einzelner Bilder | Idee (2026-09-21, Recherche nötig) | Mittel |
 | 10 | Fokus-Tippen: Helligkeit + Warm/Kalt (Regler an der getippten Stelle, wie Google) | Idee (2026-10-11) – siehe PM-Punkt 19 | Mittel |
 | 6 | Material-3-Redesign (komplettes UI, absorbiert die alte Feature-6-Idee "Zoom-Stufen-Buttons + Moduswahl-Leiste") | **In Arbeit** – Theme/ConstraintLayout, Zoom-Stufen, Moduswahl, Auslöser-Zeile, Pixel-Drehmodell (Hochformat-Sperre, Glyphen drehen, Datei-Prüfung abgeschlossen), **Feinjustier-Rad** (2026-09-18), Einstellungen-Blätter + Pro-Panel (2026-09-21) und **Kopfzeile; alte Icon-Leiste + Drei-Punkte-Popup entfernt** (Schritt C, 2026-09-22) gebaut, dazu **Karussell, Licht-Zeile, Chips, Stärke im Pro-Panel** (Schritte D–K, abgenommen 2026-09-23) und **Sucher-Overlays: Fokus-Ring, Drittel-Raster, Wasserwaage, Sucher-Lage** (Schritt L, abgenommen 2026-09-24) und **Farben/Blur/Schrift** (Schritt N, `ui-spezifikation.md` 7.3, abgenommen 2026-10-06) – damit ist die Redesign-Restliste leer, siehe 4.5 | Hoch (app-weit, Design-Fundament für alle Folge-Features) |

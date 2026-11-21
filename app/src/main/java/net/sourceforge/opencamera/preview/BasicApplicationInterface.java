@@ -552,6 +552,10 @@ public abstract class BasicApplicationInterface implements ApplicationInterface 
     }
 
     @Override
+    public void requestSwitchCamera() {
+    }
+
+    @Override
     public void setCameraIdPref(int cameraId, String cameraIdSPhysical) {
 
     }
