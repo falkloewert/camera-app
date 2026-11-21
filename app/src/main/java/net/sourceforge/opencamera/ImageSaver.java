@@ -1864,6 +1864,21 @@ public class ImageSaver extends Thread {
      *  copies it makes on the way.
      *  @return a power of two, 1 (full resolution) when everything fits.
      */
+    public static int computePanoramaSampleSize(int width, int height, int frames, long maxMemoryBytes) {
+        if( frames <= 0 || width <= 0 || height <= 0 )
+            return 1;
+        final long budget = maxMemoryBytes / 2;
+        final long needed = (long)width * height * 4 * frames;
+        int sample_size = 1;
+        // inSampleSize works in powers of two and divides each side by it, so the memory by its
+        // square. Capped at 16 (a 4K frame is then 240x135): below that a stitched panorama would
+        // not be worth keeping, and running out of heap is the honest answer.
+        while( sample_size < 16 && needed / ((long)sample_size * sample_size) > budget ) {
+            sample_size *= 2;
+        }
+        return sample_size;
+    }
+
     private int computePanoramaSampleSize(List<byte []> jpeg_images) {
         final int frames = jpeg_images.size();
         if( frames == 0 )
@@ -1874,16 +1889,11 @@ public class ImageSaver extends Thread {
         BitmapFactory.decodeByteArray(first, 0, first.length, bounds);
         if( bounds.outWidth <= 0 || bounds.outHeight <= 0 )
             return 1; // no header read - load them full and let the OutOfMemoryError catch decide
-        final long budget = Runtime.getRuntime().maxMemory() / 2;
-        final long needed = (long)bounds.outWidth * bounds.outHeight * 4 * frames;
-        int sample_size = 1;
-        // inSampleSize works in powers of two and divides each side by it, so the memory by its
-        // square. Capped at 16 (a 4K frame is then 240x135): below that a stitched panorama would
-        // not be worth keeping, and running out of heap is the honest answer.
-        while( sample_size < 16 && needed / ((long)sample_size * sample_size) > budget ) {
-            sample_size *= 2;
-        }
+        final long max_memory = Runtime.getRuntime().maxMemory();
+        int sample_size = computePanoramaSampleSize(bounds.outWidth, bounds.outHeight, frames, max_memory);
         if( sample_size > 1 && MyDebug.LOG ) {
+            final long budget = max_memory / 2;
+            final long needed = (long)bounds.outWidth * bounds.outHeight * 4 * frames;
             Log.d(TAG, "panorama frames: " + frames + " at " + bounds.outWidth + "x" + bounds.outHeight
                     + ", budget " + budget + ", needed " + needed + " - sample size " + sample_size);
         }
@@ -2381,29 +2391,28 @@ public class ImageSaver extends Thread {
         return success;
     }
 
-    private void savePanoramaBitmap(Bitmap bitmap, Bitmap.CompressFormat compress_format, int quality, int n_pics, boolean vertical, OutputStream outputStream) throws IOException {
-        // need to write to a temporary stream, so we can insert XMP tags
-        ByteArrayOutputStream jpegStream = new ByteArrayOutputStream();
-        bitmap.compress(compress_format, quality, jpegStream);
-        byte [] jpegData = jpegStream.toByteArray();
+    public static final class PanoramaXmpMetadata {
+        public final float totalAngle;
+        public final int width;
+        public final int height;
+        public final int fullWidth;
+        public final int fullHeight;
+        public final int croppedLeft;
+        public final int croppedTop;
 
-        if( jpegData[0] != (byte) 0xFF || jpegData[1] != (byte) 0xD8 ) {
-            // invalid jpeg header?! best not to mess with it
-            if( MyDebug.LOG )
-                Log.d(TAG, "invalid jpeg header, skip adding panorama xmp");
-            outputStream.write(jpegData, 0, jpegData.length);
-            return;
+        public PanoramaXmpMetadata(float totalAngle, int width, int height, int fullWidth, int fullHeight, int croppedLeft, int croppedTop) {
+            this.totalAngle = totalAngle;
+            this.width = width;
+            this.height = height;
+            this.fullWidth = fullWidth;
+            this.fullHeight = fullHeight;
+            this.croppedLeft = croppedLeft;
+            this.croppedTop = croppedTop;
         }
+    }
 
-        int width = bitmap.getWidth();
-        int height = bitmap.getHeight();
-
-        // see code in MyApplicationInterface.setNextPanoramaPoint(). Die Schwenkrichtung läuft in
-        // beiden Achsen über die kurze Bildseite (hochkant die Bildbreite, quer nach der
-        // EXIF-Drehung ebenfalls die Breite des normalisierten Bildes), der Bildwinkel ist also
-        // immer getViewAngleY.
-        float camera_angle = main_activity.getPreview().getViewAngleY(false); // angle spanned by one image across the sweep direction
-        float angle_per_pic = camera_angle / MyApplicationInterface.getPanoramaPicsPerScreen(); // extra angle per extra pic
+    public static PanoramaXmpMetadata computePanoramaXmp(int width, int height, float camera_angle, float pics_per_screen, int n_pics, boolean vertical) {
+        float angle_per_pic = camera_angle / pics_per_screen; // extra angle per extra pic
         // Falk 2026-09-25: der Bildwinkel des *Ergebnisses* ist bilder*Schritt, nicht
         // camera_angle + Schritt*(bilder-1). Die alte Formel lieferte bei 17 Bildern 395.8 Grad,
         // also FullPanoWidthPixels 10148 < Bildbreite 11158 und ein negatives CroppedAreaLeftPixels -
@@ -2442,32 +2451,63 @@ public class ImageSaver extends Thread {
             cropped_left = (full_width - width)/2;
             cropped_top = (full_height - height)/2;
         }
-        if( MyDebug.LOG ) {
-            Log.d(TAG, "camera_angle: " + camera_angle);
-            Log.d(TAG, "angle_per_pic: " + angle_per_pic);
-            Log.d(TAG, "total_angle: " + total_angle);
-            Log.d(TAG, "width: " + width);
-            Log.d(TAG, "full_width: " + full_width);
-            Log.d(TAG, "height: " + height);
-            Log.d(TAG, "full_height: " + full_height);
-            Log.d(TAG, "cropped_left: " + cropped_left);
-            Log.d(TAG, "cropped_top: " + cropped_top);
+        return new PanoramaXmpMetadata(total_angle, width, height, full_width, full_height, cropped_left, cropped_top);
+    }
+
+    public static String buildPanoramaXmpXml(PanoramaXmpMetadata meta) {
+        return "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">" +
+                " <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+                "  <rdf:Description xmlns:GPano=\"http://ns.google.com/photos/1.0/panorama/\"" +
+                "    GPano:ProjectionType=\"equirectangular\"" +
+                "    GPano:FullPanoWidthPixels=\"" + meta.fullWidth + "\"" +
+                "    GPano:FullPanoHeightPixels=\"" + meta.fullHeight + "\"" +
+                "    GPano:CroppedAreaImageWidthPixels=\"" + meta.width + "\"" +
+                "    GPano:CroppedAreaImageHeightPixels=\"" + meta.height + "\"" +
+                "    GPano:CroppedAreaLeftPixels=\"" + meta.croppedLeft + "\"" +
+                "    GPano:CroppedAreaTopPixels=\"" + meta.croppedTop + "\"" +
+                "/>" +
+                " </rdf:RDF>" +
+                "</x:xmpmeta>";
+    }
+
+    private void savePanoramaBitmap(Bitmap bitmap, Bitmap.CompressFormat compress_format, int quality, int n_pics, boolean vertical, OutputStream outputStream) throws IOException {
+        // need to write to a temporary stream, so we can insert XMP tags
+        ByteArrayOutputStream jpegStream = new ByteArrayOutputStream();
+        bitmap.compress(compress_format, quality, jpegStream);
+        byte [] jpegData = jpegStream.toByteArray();
+
+        if( jpegData[0] != (byte) 0xFF || jpegData[1] != (byte) 0xD8 ) {
+            // invalid jpeg header?! best not to mess with it
+            if( MyDebug.LOG )
+                Log.d(TAG, "invalid jpeg header, skip adding panorama xmp");
+            outputStream.write(jpegData, 0, jpegData.length);
+            return;
         }
 
-        String xmp =
-                "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">" +
-                        " <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
-                        "  <rdf:Description xmlns:GPano=\"http://ns.google.com/photos/1.0/panorama/\"" +
-                        "    GPano:ProjectionType=\"equirectangular\"" +
-                        "    GPano:FullPanoWidthPixels=\"" + full_width + "\"" +
-                        "    GPano:FullPanoHeightPixels=\"" + full_height + "\"" +
-                        "    GPano:CroppedAreaImageWidthPixels=\"" + width + "\"" +
-                        "    GPano:CroppedAreaImageHeightPixels=\"" + height + "\"" +
-                        "    GPano:CroppedAreaLeftPixels=\"" + cropped_left + "\"" +
-                        "    GPano:CroppedAreaTopPixels=\"" + cropped_top + "\"" +
-                        "/>" +
-                        " </rdf:RDF>" +
-                        "</x:xmpmeta>";
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+
+        // see code in MyApplicationInterface.setNextPanoramaPoint(). Die Schwenkrichtung läuft in
+        // beiden Achsen über die kurze Bildseite (hochkant die Bildbreite, quer nach der
+        // EXIF-Drehung ebenfalls die Breite des normalisierten Bildes), der Bildwinkel ist also
+        // immer getViewAngleY.
+        float camera_angle = main_activity.getPreview().getViewAngleY(false); // angle spanned by one image across the sweep direction
+        float pics_per_screen = MyApplicationInterface.getPanoramaPicsPerScreen();
+        PanoramaXmpMetadata meta = computePanoramaXmp(width, height, camera_angle, pics_per_screen, n_pics, vertical);
+        if( MyDebug.LOG ) {
+            float angle_per_pic = camera_angle / pics_per_screen;
+            Log.d(TAG, "camera_angle: " + camera_angle);
+            Log.d(TAG, "angle_per_pic: " + angle_per_pic);
+            Log.d(TAG, "total_angle: " + meta.totalAngle);
+            Log.d(TAG, "width: " + meta.width);
+            Log.d(TAG, "full_width: " + meta.fullWidth);
+            Log.d(TAG, "height: " + meta.height);
+            Log.d(TAG, "full_height: " + meta.fullHeight);
+            Log.d(TAG, "cropped_left: " + meta.croppedLeft);
+            Log.d(TAG, "cropped_top: " + meta.croppedTop);
+        }
+
+        String xmp = buildPanoramaXmpXml(meta);
 
         String xmpPacket = "http://ns.adobe.com/xap/1.0/\u0000" + xmp;
 
