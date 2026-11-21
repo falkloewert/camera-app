@@ -100,7 +100,12 @@ adb shell am force-stop "$APP_PKG" || true
 adb shell am start -W -n "$MAIN_ACTIVITY"
 sleep 5
 
-# Dismiss any system first-run/permission dialog if present
+# Dismiss Open Camera first-run welcome dialog ("OK" -> android:id/button1) if shown
+if dump_and_tap_id "button1"; then
+  echo "[smoke] Dismissed first-run dialog"
+  sleep 2
+fi
+
 adb shell uiautomator dump /sdcard/ui-dump.xml >/dev/null 2>&1 || true
 adb pull /sdcard/ui-dump.xml "${OUT_DIR}/ui-hierarchy-initial.xml" >/dev/null 2>&1 || true
 
