@@ -13,6 +13,25 @@ services:
     mem_limit: 4g
     cpus: 2.0
 
+  telegram-bot:
+    profiles: ["bot"]
+    build:
+      context: .
+      dockerfile: docker/telegram-bot.Dockerfile
+    image: camera-app-telegram-bot:local
+    container_name: camera-app-telegram-bot
+    restart: unless-stopped
+    volumes:
+      - ${HOME}/.config/camera-app/telegram.env:/config/telegram.env:ro
+      - camera-app-bot-state:/state
+    environment:
+      GITHUB_REPO: "falkloewert/camera-app"
+      CAMERA_APP_TELEGRAM_ENV: "/config/telegram.env"
+    mem_limit: 128m
+    cpus: 0.25
+
 volumes:
   camera-app-gradle-cache:
     name: camera-app-gradle-cache
+  camera-app-bot-state:
+    name: camera-app-bot-state
