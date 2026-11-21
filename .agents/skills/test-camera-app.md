@@ -1,0 +1,66 @@
+---
+name: test-camera-app
+description: Bauen, Unit-Tests, Lint und Headless-Emulator-UI-Beweise für camera-app (de.falkloewert.cameraapp) ausführen und aktuell halten.
+---
+
+# Skill: `camera-app` bauen, testen & Beweise erzeugen
+
+> **Selbstpflege-Pflicht:** Wenn du neue Screens, Buttons, Modi oder wichtige Prüf-Logik einbaust, aktualisiere diese Datei (und bei neuen Kern-UI-Flows `scripts/emulator-smoke.sh`) im selben PR.
+
+## 1. Schneller Pflicht-Check (Build + Unit-Tests + Lint)
+
+Ein einziger Befehl – erkennt automatisch lokales Android SDK (API 36) oder startet die reproduzierbare Docker-Sandbox (`camera-app-builder:local`, JDK 17 + Android SDK 36):
+
+```bash
+./scripts/check.sh
+```
+
+Schnell-Lauf nur für Kompilieren + JVM-Unit-Tests (~15–30 s mit warmem Cache):
+
+```bash
+./scripts/check.sh assembleDebug testDebugUnitTest
+```
+
+Docker-Image neu bauen (z. B. nach Änderungen an `docker/android-builder.Dockerfile`):
+
+```bash
+./scripts/check.sh --rebuild-image
+```
+
+### Erwartete Ausgaben
+- **Debug-APK:** `app/build/outputs/apk/debug/app-debug.apk`
+- **Unit-Test-Ergebnisse:** `app/build/test-results/testDebugUnitTest/TEST-*.xml` (muss `0 failed, 0 errors` sein)
+- **Android Lint:** `app/build/reports/lint-results-debug.html` & `.xml` (keine neuen Errors einführen)
+
+## 2. Neue JVM-Unit-Tests schreiben
+
+- Ablage: `app/src/test/java/net/sourceforge/opencamera/test/`
+- Vorhandene Suites:
+  - `UnitTest.java` (Basis- & Kamera-Logik: Formatierung, Video/Panorama-Auflösungen, Hysterese, Weißabgleich, Zoom-Ratios)
+  - `PanoramaLogicTest.java` (Panorama Sample-Size-Budget, GPano-XMP-Metadaten horizontal 360° & vertikal 180°)
+- **Muster:** Hardware-unabhängige Berechnungen als `public static` (oder package-private static) Hilfsmethoden auslagern und ohne Android-Device-Abhängigkeit testen.
+- **Achtung:** `MyDebug.LOG` muss `false` bleiben (Android `Log.d` ist in reinen JVM-Tests nicht gemockt).
+
+## 3. Visueller UI-Beweis (Emulator Smoke-Test)
+
+Lokal (sofern ein Emulator/ADB-Gerät verbunden ist) oder automatisch in GitHub Actions (`.github/workflows/ui-evidence.yml` bei PRs mit Änderungen unter `app/src/**`):
+
+```bash
+./scripts/emulator-smoke.sh app/build/outputs/apk/debug/app-debug.apk build/ui-evidence
+```
+
+Der Lauf prüft für **`de.falkloewert.cameraapp`**:
+1. Installation mit automatisch erteilten Berechtigungen (`adb install -r -g`)
+2. Absturzfreien Start (`pidof` + `logcat` ohne `FATAL EXCEPTION`)
+3. Interaktion & Screenshots:
+   - `01-viewfinder.png` (Start / Sucher)
+   - `02-settings-sheet.png` (Tipp auf `settings_sheet_button`)
+   - `03-pro-panel.png` (Tipp auf `pro_panel_button`)
+   - `04-panorama-mode.png` (Tipp auf `mode_bar_panorama`)
+4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps
+
+## 4. Wann ist ein Pixel-9-Pro-Hardware-Test nötig?
+
+Siehe `docs/testing-boundaries.md`. Kurzregel:
+- **Nein** bei reinen CI/Docker/Doku/Unit-Test-Änderungen oder reiner Logik mit voller Testabdeckung.
+- **Ja** (mit 2–3 kurzen Prüfschritten im PR) bei Änderungen an Kamera-HAL, Linsenwahl, High-Speed/Video, echtem Panorama-Schwenk, Fokus-Gesten oder Layout-Feintuning am echten Display.

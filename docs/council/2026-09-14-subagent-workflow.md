@@ -1,5 +1,7 @@
 # Council-Transkript: coder-Subagenten statt manueller Feature-Chats?
 
+> **Historisch / Überholt (2026-11-21):** Diese Entscheidung galt für die frühere manuelle Lern-Arbeitsweise ohne Worktrees, Docker-Sandbox und CI. Ab **2026-11-21** gilt der autonome Software-Factory-Workflow mit isolierten Branches/Worktrees, Pull Requests und automatischen Tests (siehe [`AGENTS.md`](../../AGENTS.md) und [`CLAUDE.md`](../../CLAUDE.md)).
+
 **Datum:** 2026-09-14
 **Auslöser:** Falk kehrte nach 3 Wochen Pause zurück, inzwischen mit global konfigurierten
 Claude-Code-Subagenten (coder, reviewer, evaluator, researcher, gemini, server-ops) und
