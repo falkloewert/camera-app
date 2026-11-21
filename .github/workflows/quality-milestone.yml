@@ -27,20 +27,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_THRESHOLD: "5"
+          COOLDOWN_DAYS: "3"
           FORCE_RUN: ${{ github.event.inputs.force || 'false' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python3 - <<'PY'
-          import json, os, subprocess, sys
+          import datetime, json, os, subprocess, sys
 
           repo = os.environ["REPO"]
           threshold = int(os.environ["PR_THRESHOLD"])
+          cooldown_days = int(os.environ["COOLDOWN_DAYS"])
           force_run = os.environ.get("FORCE_RUN", "false").lower() == "true"
 
           def gh_json(args):
               out = subprocess.check_output(["gh"] + args, text=True)
               return json.loads(out)
+
+          def parse_iso(ts):
+              return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
           # 1) Never spam if an open quality-milestone issue already exists
           open_milestones = gh_json([
@@ -63,6 +68,13 @@ jobs:
           ])
           since = max((m["createdAt"] for m in all_milestones), default="1970-01-01T00:00:00Z")
 
+          # 2b) Enforce cooldown so rapid PR bursts don't create multiple check issues
+          if all_milestones and not force_run:
+              age = datetime.datetime.now(datetime.timezone.utc) - parse_iso(since)
+              if age < datetime.timedelta(days=cooldown_days):
+                  print(f"Cooldown active ({age.total_seconds()/3600:.1f}h < {cooldown_days}d since {since}) — skipping.")
+                  sys.exit(0)
+
           # 3) Count merged PRs to master since that timestamp
           merged_prs = gh_json([
               "pr", "list", "-R", repo,
@@ -80,7 +92,7 @@ jobs:
               sys.exit(0)
 
           pr_lines = "\n".join(f"- #{p['number']}: {p['title']}" for p in recent[-threshold:])
-          body = f"""Automatisch ausgelöst nach **{len(recent)} gemergten PRs** seit dem letzten Qualitäts-Check (kein fester Wochentag – bei Pause passiert nichts).
+          body = f"""Automatisch ausgelöst nach **{len(recent)} gemergten PRs** und mind. {cooldown_days} Tagen Abstand seit dem letzten Qualitäts-Check (bei Projektpause passiert nichts).
 
           ### Zuletzt gemergte PRs
           {pr_lines or '- (manuell ausgelöst)'}
