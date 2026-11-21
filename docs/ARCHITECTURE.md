@@ -1,0 +1,112 @@
+# Architektur & Modul-Landkarte (`camera-app`)
+
+> **Verbindliche Architektur-Referenz für den Neubau (Option C → B, beschlossen 2026-11-21).**
+> Ersetzt die veraltete Diagramm-Notiz (archiviert unter [`docs/archive/architecture-diagrams.md`](archive/architecture-diagrams.md)).
+> Produktziele: [`docs/SPEC.md`](SPEC.md) · UI-System: [`docs/DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md) · Audit: [`docs/ARCHITECTURE-AUDIT.md`](ARCHITECTURE-AUDIT.md).
+
+---
+
+## 1. Status Quo vs. Ziel-Architektur
+
+| Phase | Module im Repo | Rolle |
+|---|---|---|
+| **Übergang (heute)** | `:app` (Java, Open-Camera-Fork, GPLv3) · `:spike` (Kotlin/Compose/CameraX 1.6, PR #21) | `:app` bleibt als tägliche Referenz bis Meilenstein 1; `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
+| **Vorarbeit (parallel)** | `rust/panorama-stitcher/` (Issue #23) | Eigenständiger, offline getesteter Rust-Stitching-Kern für Vollauflösungs-Panorama & 360°-Photo-Sphere. |
+| **v2-Neubau (Ziel)** | `:app`, `:feature-*`, `:core-*` + `rust/panorama-stitcher/` | Vor Ablösung von `:app` wird der Open-Camera-Stand als Git-Tag `v1-opencamera-archive` eingefroren. Ab v2 **100 % eigener Code**, `minSdk = 31`, Public-Ready. |
+
+---
+
+## 2. Ziel-Modul-Landkarte (Gradle + Rust-Workspace)
+
+Abhängigkeiten zeigen streng **von oben nach unten**. Feature-Module hängen **nie** voneinander ab — so können mehrere KI-Agenten konfliktfrei in parallelen Git-Worktrees arbeiten.
+
+```text
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  :app  (App-Hülle: Navigation, DI, Permissions, Branding/Icon #16)          │
+└───────────┬──────────────────┬───────────────────┬──────────────────────────┘
+            │                  │                   │
+ ┌──────────▼────────┐ ┌───────▼─────────┐ ┌───────▼──────────┐ ┌────────────┐
+ │ :feature-camera   │ │ :feature-       │ │ :feature-dualcam │ │ :feature-  │
+ │ Foto, Video,      │ │  filmchen       │ │ Selfie-Bubble +  │ │ panorama360│
+ │ Zeitlupe/Raffer,  │ │ Projekte, Trash,│ │ unabhängiger Zoom│ │ Voll-Pano  │
+ │ Pro-Panel, Fokus, │ │ Mini-Editor,    │ │ (ConcurrentCam)  │ │ + 360° +   │
+ │ Doppeltippen (#11)│ │ Media3 / CapCut │ │                  │ │ Viewer     │
+ └──────────┬────────┘ └───────┬─────────┘ └───────┬──────────┘ └──────┬─────┘
+            │                  │                   │                   │
+            ▼                  ▼                   ▼                   │
+┌──────────────────────────────────────────────────────────────────┐   │
+│  :core-ui  (Jetpack Compose Material 3 – reines UI, kein Kamera- │   │
+│  zugriff! Shutter, ZoomWheel, ProPanel, SettingsSheet, Leveler,  │   │
+│  Drehmodell, Salbei-Theme – Spec: docs/DESIGN-SYSTEM.md)         │   │
+└───────────────────────────────┬──────────────────────────────────┘   │
+                                │  Fester Vertrag:                     │ JNI /
+                                │  CameraUiState + CameraAction        │ C-ABI
+            ┌───────────────────┴───────────────────┐                  │
+            ▼                                       ▼                  ▼
+┌──────────────────────────────┐  ┌────────────────────────────┐  ┌──────────┐
+│ :core-camera                 │  │ :core-media                │  │ rust/    │
+│ CameraX 1.6 + Camera2Interop │  │ MediaStore, EXIF,          │  │ panorama-│
+│ Extensions, Ultra HDR,       │  │ GPano-XMP, Media3          │  │ stitcher/│
+│ HighSpeedVideoSessionConfig, │  │ Transformer/ExoPlayer,     │  │ (NDK .so)│
+│ ConcurrentCamera, Sensors,   │  │ Filmchen-JSON-Persistenz   │  │ Disk-    │
+│ Capability-Discovery         │  │ & 30-Tage-Papierkorb       │  │ Streaming│
+└──────────────────────────────┘  └────────────────────────────┘  └──────────┘
+```
+
+### Modul-Verantwortlichkeiten
+
+| Modul | Sprache / Stack | Verantwortung | Darf NICHT enthalten |
+|---|---|---|---|
+| `:app` | Kotlin, Compose | `MainActivity`, Top-Level-Navigation, DI-Verdrahtung, Laufzeitrechte, Adaptive Icon & Branding (#16) | Kamera-Logik, Stitching, direkte Camera2-Aufrufe |
+| `:core-camera` | Kotlin, CameraX 1.6, Camera2Interop | Kamera-Lifecycle, dynamische `CameraCapabilities`, Extensions (`AUTO`/`HDR`/`NIGHT`/`BOKEH`), Ultra HDR, `HighSpeedVideoSessionConfig`, `ConcurrentCamera`, manuelle Pro-Werte, Gyro/Orientierung/Wasserwaage | Compose/Android-Views, Farben, UI-Strings |
+| `:core-media` | Kotlin, Media3 | `MediaStore`-Speicherung, EXIF-Orientierung, GPano-XMP-Injektion, Video-Trimming/Muxing (Media3 Transformer), Clip-Manifest-Speicher & 30-Tage-Papierkorb | Kamera-Sessions, Compose-UI |
+| `:core-ui` | Kotlin, Jetpack Compose (M3) | Design-System-Tokens, `ShutterButton`, `ZoomWheel`, `ModeBar`, `SettingsSheet`, `ProPanel`, `RulerSlider`, Sucher-Overlays, Pixel-Drehmodell | `CameraX`-/HAL-Aufrufe, Disk-I/O, Business-Logik |
+| `:feature-camera` | Kotlin, Compose | Foto, Video, Zeitlupe, Zeitraffer, Pro-Steuerung, Fokus-Tippen-Regler (#10), Doppeltippen-Flip (#11) | Direkte Camera2-Hacks (läuft über `:core-camera`) |
+| `:feature-filmchen` | Kotlin, Compose, Media3 | Multi-Projekt-Liste, Clip-Aufnahme, Mini-Editor (Sortieren/Trimmen), 30-Tage-Papierkorb, Final-MP4- & CapCut-Ordner-Export | Eingriffe in normale Foto-/Video-Modi |
+| `:feature-dualcam` | Kotlin, Compose | Front+Back-Vorschau/Aufnahme, Selfie-Bubble, unabhängige Zoom-Steuerung pro Kamera | Hardcodierte Pixel-Auflösungen (nutzt `CameraCapabilities`) |
+| `:feature-panorama360` | Kotlin, Compose, JNI | Schwenk-/Kugel-Führung (Rotation-Vector), Frame-Capture direkt auf Disk, JNI-Aufruf an Rust-Kern, interaktiver 360°-Viewer | Java-Heap-Stitching von Vollauflösungs-Bitmaps |
+| `rust/panorama-stitcher/` | Rust (2021+, `cargo-ndk`) | Disk-gestützte Vollauflösungs-Stitching-Engine: Proxy-Alignment, horizontale (360° + Drift-Ausgleich), vertikale (180° hochkant) & sphärische (360°) Projektion, Kachel-Blending, GPano-XMP-APP1-Writer, C-ABI/JNI-Fassade | Android-UI-Abhängigkeiten, unbegrenztes RAM-Buffering |
+
+---
+
+## 3. Verbindliche Schnittstellen (Verträge)
+
+### 3.1 Kamera-Vertrag (`:core-camera` ↔ `:feature-*` / `:core-ui`)
+
+Alle Features konsumieren ausschließlich unveränderliche Zustände und senden typisierte Aktionen:
+
+```kotlin
+interface CameraEngine {
+    val capabilities: StateFlow<CameraCapabilities>
+    val state: StateFlow<CameraUiState>
+    val sensorTelemetry: StateFlow<LevelerState>
+    fun dispatch(action: CameraAction)
+}
+```
+
+- **`CameraCapabilities` (Capability-Discovery statt Pixel-Hardcoding):** Ermittelt zur Laufzeit verfügbare physische Linsen (`WW`/`NO`/`TE` inkl. realem FOV-Verhältnis), Zoom-Grenzen pro Kamera, unterstützte `ExtensionMode`s, Ultra-HDR-Support, High-Speed-Profile (120/240 fps), RAW-Support und `ConcurrentCamera`-Paare samt maximalen Auflösungen.
+- **Testbarkeit:** `:core-camera` liefert ein deterministisches `FakeCameraEngine` (oder Test-Double-Artifact), sodass `:feature-*` und `:core-ui` hunderte Zustands-, Modus- und Compose-UI-Tests in Sekunden per `./scripts/check.sh` ohne echtes Gerät prüfen können.
+
+### 3.2 Rust-Stitching-Vertrag (`:feature-panorama360` ↔ `rust/panorama-stitcher/`)
+
+- **Prinzip „Disk first, RAM bounded“:** Kotlin speichert aufgenommene Vollauflösungs-Frames direkt als Dateien in einem Session-Arbeitsordner (inkl. Orientierungs-/FOV-Metadaten) — **niemals** als Liste voller `Bitmap`-Objekte im Java-Heap.
+- **FFI-/JNI-Grenze:**
+  - **Eingabe:** `StitchRequest` (Pfad-Liste der Eingabe-Frames + Sensor-Pose/FOV, Modus `Horizontal360 | Vertical180 | Sphere360`, Zielpfad, maximales RAM-Budget).
+  - **Fortschritt/Abbruch:** Leichtgewichtiger Progress-Callback (`0..100 %`, Phase) + Cancellation-Token.
+  - **Ausgabe:** Fertiges Vollauflösungs-JPEG auf Disk mit eingebettetem, Immich-konformem **GPano-XMP** (`ProjectionType="equirectangular"`, `UsePanoramaViewer="True"`, exakte `FullPano*`/`CroppedArea*`-Dimensionen) und strukturierter Ergebnis-Diagnose (Breite, Höhe, Nahtfehler, Laufzeit, Peak-RAM).
+- **Offline-Qualitätssicherung:** Der gesamte Rust-Kern wird über `cargo fmt --check`, `cargo clippy -- -D warnings` und `cargo test` mit synthetischen Testbildern (horizontal, vertikal, 360°-Sphäre, XMP-Roundtrip, RAM-Budget) getestet — ohne Android-Gerät.
+
+### 3.3 Medien- & Filmchen-Vertrag (`:core-media`)
+
+- **`MediaRepository`:** Einheitliches Speichern in `MediaStore` (Fotos, Videos, Zeitlupe/Zeitraffer, Panoramen, 360°), Thumbnail-Quelle für die Galerie-Vorschau, EXIF-/GPano-Writer.
+- **`FilmchenProjectStore`:** Atomares Schreiben/Lesen der Projekt-Manifeste (JSON), Verwaltung der Clip-Dateien im App-Speicher, automatischer 30-Tage-Papierkorb-Cleanup, getrennte Export-Pipelines (Media3-Final-MP4 vs. CapCut-Ordner-Export ohne Löschen der Quelldateien).
+
+---
+
+## 4. Verbindliche Architektur-Leitplanken (Public-Ready)
+
+1. **SDK & Zielplattform:** `minSdk = 31` (Android 12+), `compileSdk` / `targetSdk = 36+`. Keine Android-<12-Workarounds, kein gerätespezifisches `Build.MODEL`-Hardcoding.
+2. **Lizenz- & Asset-Hygiene:** 100 % eigener Code; Abhängigkeiten nur unter kompatiblen Open-Source-Lizenzen (Apache-2.0, MIT, BSD, OFL für Roboto Flex). Keine GPLv3-Reste im v2-Neubau.
+3. **Qualitäts-Gate ab Tag 1:** `./scripts/check.sh` prüft alle Android-Module (`assembleDebug`, `testDebugUnitTest`, `lintDebug`) mit **`abortOnError true`** und **0 Lint-Errors** in allen neuen Modulen (wie bereits in `:spike` aktiv). Für `rust/panorama-stitcher/` ergänzt `.github/workflows/rust-ci.yml` die Rust-Checks.
+4. **Release-Tauglichkeit:** R8/ProGuard-Regeln pro Modul sauber pflegen; keine persönlichen Pfade, Namen oder Server-URLs im Code; App-Name und Branding zentral konfigurierbar.
+5. **Keine Gott-Klassen:** Klare Datei- und Klassengrenzen, unidirektionaler Datenfluss (`StateFlow` → Compose → `Action`), keine kreuzweisen Activity-/Preview-Referenzen.

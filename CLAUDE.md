@@ -12,4 +12,4 @@
 - **Beweise & Selbstpflege:** Hardware-unabhängige Logik mit JVM-Unit-Tests absichern; bei neuen UI-Flows `.agents/skills/test-camera-app.md` mitpflegen.
 - **Abo-Kontingent schonen:** Keine Pay-per-Token-API; Standard-Modell zuerst, gezielt lesen, kurze Antworten, deterministische Checks über Docker/CI laufen lassen.
 - **App-Package:** Immer `de.falkloewert.cameraapp` (`net.sourceforge.opencamera.MainActivity`) — nie Upstream `net.sourceforge.opencamera`.
-- **Produkt-Spec:** `docs/SPEC.md` · **Testgrenzen:** `docs/testing-boundaries.md` · **Historie:** `docs/changelog.md`.
+- **Single Source of Truth (`docs/`):** [`docs/SPEC.md`](docs/SPEC.md) (Produkt & Roadmap) · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (Module & Schnittstellen) · [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md) (UI, Farben, dp-Maße) · [`docs/ARCHITECTURE-AUDIT.md`](docs/ARCHITECTURE-AUDIT.md) (Entscheidungsbasis) · [`docs/testing-boundaries.md`](docs/testing-boundaries.md) (Prüfgrenzen) · [`docs/changelog.md`](docs/changelog.md) (Historie ab 2026-11-21; Alt-Historie in `docs/archive/`).
