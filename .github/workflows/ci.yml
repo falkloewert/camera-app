@@ -46,7 +46,7 @@ jobs:
           fi
 
       - name: Build Debug APK, run Unit Tests & Lint
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
+        run: ./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m" assembleDebug testDebugUnitTest lintDebug
 
       - name: Write build summary
         if: always()
