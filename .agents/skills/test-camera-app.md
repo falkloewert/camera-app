@@ -43,6 +43,17 @@ Docker-Image neu bauen (z. B. nach Änderungen an `docker/android-builder.Docker
 - **Muster:** Hardware-unabhängige Berechnungen als `public static` (oder package-private static) Hilfsmethoden auslagern und ohne Android-Device-Abhängigkeit testen.
 - **Achtung:** `MyDebug.LOG` muss `false` bleiben (Android `Log.d` ist in reinen JVM-Tests nicht gemockt).
 
+## 2b. Rust-Stitching-Kern (`rust/panorama-stitcher/`)
+
+Offline-Check für Formatierung, Clippy-Lints (`-D warnings`) sowie synthetische Panorama-/360°- und FFI-Tests (nutzt lokales `cargo` oder fällt automatisch auf die Docker-Sandbox `camera-app-rust-builder:local` zurück):
+
+```bash
+./scripts/check-rust.sh
+```
+
+- Läuft in GitHub Actions automatisch über `.github/workflows/rust-ci.yml` bei Änderungen unter `rust/**` oder `scripts/check-rust.sh`.
+- Enthält u. a. Tests für horizontales 360°-Panorama mit Naht-Ausgleich, vertikales Panorama (hochkant/unverzerrt), mehrreihige 360°-Sphäre (2:1), Disk-Streaming mit engem RAM-Budget, GPano-XMP-JPEG-Roundtrip und die C-ABI-FFI-Schicht.
+
 ## 3. Visueller UI-Beweis (Emulator Smoke-Test)
 
 Lokal (sofern ein Emulator/ADB-Gerät verbunden ist) oder automatisch in GitHub Actions (`.github/workflows/ui-evidence.yml` bei PRs mit Änderungen unter `app/src/**`):
