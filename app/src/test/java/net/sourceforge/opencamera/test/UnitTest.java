@@ -513,7 +513,7 @@ public class UnitTest {
             CameraController.Size chosen_size = MyApplicationInterface.choosePanoramaResolution(sizes);
             assertEquals(chosen_size, new CameraController.Size(3456, 3456));
         }
-        // Schritt E: was im Blatt gewaehlt wurde, schiesst das Panorama auch - 4K eingeschlossen
+        // Falk 2026-09-25: Panorama nimmt immer 4:3; wanted dient nur noch als Orientierungs-Hinweis
         {
             List<CameraController.Size> sizes = new ArrayList<>();
             sizes.add(new CameraController.Size(4640, 3480));
@@ -521,18 +521,17 @@ public class UnitTest {
             sizes.add(new CameraController.Size(3456, 3456));
             sizes.add(new CameraController.Size(1920, 1080));
             sizes.add(new CameraController.Size(1440, 1080));
+            sizes.add(new CameraController.Size(1080, 1440));
 
-            assertEquals(new CameraController.Size(3840, 2160), MyApplicationInterface.panoramaResolution(
+            // 16:9-Vorgabe (Querformat) waehlt groesstes passendes 4:3-Querformat
+            assertEquals(new CameraController.Size(1440, 1080), MyApplicationInterface.panoramaResolution(
                     new CameraController.Size(3840, 2160), sizes));
             assertEquals(new CameraController.Size(1440, 1080), MyApplicationInterface.panoramaResolution(
-                    new CameraController.Size(1440, 1080), sizes));
-            // 16:9 stays 16:9, 4:3 stays 4:3 - die zwei Zeilen sind unabhaengig
-            assertEquals(new CameraController.Size(1920, 1080), MyApplicationInterface.panoramaResolution(
                     new CameraController.Size(1920, 1080), sizes));
-            // eine Groesse, die die Kamera nicht (mehr) anbietet, faellt auf die alte Regel zurueck
-            assertEquals(new CameraController.Size(1440, 1080), MyApplicationInterface.panoramaResolution(
-                    new CameraController.Size(2000, 1500), sizes));
-            // ohne gespeicherte Wahl ebenso
+            // Hochformat-Vorgabe bevorzugt 3:4-Hochformat
+            assertEquals(new CameraController.Size(1080, 1440), MyApplicationInterface.panoramaResolution(
+                    new CameraController.Size(1080, 1920), sizes));
+            // ohne gespeicherte Wahl: Standard 4:3
             assertEquals(new CameraController.Size(1440, 1080), MyApplicationInterface.panoramaResolution(null, sizes));
         }
     }
