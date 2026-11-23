@@ -10,7 +10,7 @@
 
 | Phase | Module im Repo | Rolle |
 |---|---|---|
-| **Übergang (heute)** | `:app` (Java, Open-Camera-Fork, GPLv3) · `:spike` (Kotlin/Compose/CameraX 1.6, PR #21) | `:app` bleibt als tägliche Referenz bis Meilenstein 1; `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
+| **Übergang (heute)** | `:app` (Java, Open-Camera-Fork, GPLv3) · `:app-v2` (Kotlin/Compose, Issue #39) · `:spike` (Kotlin/Compose/CameraX 1.6, PR #21) · `:core-camera` · `:core-ui` | `:app` bleibt als tägliche Referenz bis Meilenstein 1; `:app-v2` (`de.falkloewert.cameraapp.v2`, „Falks Kamera“, Material 3) ist die erste eigene Kamera-App auf `:core-camera`/`:core-ui` und wird zu Meilenstein 1 zum neuen `:app`; `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
 | **Vorarbeit (parallel)** | `rust/panorama-stitcher/` (Issue #23) | Eigenständiger, offline getesteter Rust-Stitching-Kern für Vollauflösungs-Panorama & 360°-Photo-Sphere. |
 | **v2-Neubau (Ziel)** | `:app`, `:feature-*`, `:core-*` + `rust/panorama-stitcher/` | Vor Ablösung von `:app` wird der Open-Camera-Stand als Git-Tag `v1-opencamera-archive` eingefroren. Ab v2 **100 % eigener Code**, `minSdk = 31`, Public-Ready. |
 

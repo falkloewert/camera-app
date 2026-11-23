@@ -1,0 +1,45 @@
+package de.falkloewert.cameraapp.v2
+
+import android.app.Application
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import de.falkloewert.cameraapp.core.camera.CameraXEngine
+import de.falkloewert.cameraapp.core.camera.media.MediaConfig
+import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+
+/** Single activity: edge-to-edge Compose host, locked to portrait in the manifest. */
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: CameraViewModel by viewModels { cameraViewModelFactory }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Light system bar icons over the always dark viewfinder.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        setContent {
+            CameraAppTheme {
+                CameraApp(viewModel)
+            }
+        }
+    }
+}
+
+/** Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera`, released with the ViewModel. */
+private val cameraViewModelFactory = viewModelFactory {
+    initializer {
+        val application = checkNotNull(this[APPLICATION_KEY]) as Application
+        val engine = CameraXEngine(application, MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK"))
+        CameraViewModel(engine, onRelease = engine::release)
+    }
+}

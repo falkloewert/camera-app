@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Falks Kamera</string>
+
+    <string name="permission_title">Kamerazugriff nötig</string>
+    <string name="permission_body">Falks Kamera braucht die Kamera für Fotos und Videos. Das Mikrofon ist optional und nimmt nur den Ton von Videos auf.</string>
+    <string name="permission_allow">Kamera erlauben</string>
+    <string name="permission_retry_body">Ohne Kamerazugriff kann die App nichts aufnehmen.</string>
+    <string name="permission_retry">Erneut versuchen</string>
+    <string name="permission_settings_body">Der Kamerazugriff ist dauerhaft blockiert. Erlaube ihn in den App-Einstellungen unter Berechtigungen, Kamera.</string>
+    <string name="permission_open_settings">Einstellungen öffnen</string>
+
+    <string name="mic_hint">Ohne Ton</string>
+    <string name="mic_hint_description">Mikrofon nicht erlaubt, Videos werden ohne Ton aufgenommen. Tippen zum Erlauben.</string>
+
+    <string name="mode_photo">Foto</string>
+    <string name="mode_video">Video</string>
+    <string name="mode_slow_motion">Zeitlupe</string>
+
+    <string name="switch_camera">Kamera wechseln</string>
+    <string name="open_last_capture">Letzte Aufnahme öffnen</string>
+    <string name="no_capture_yet">Noch keine Aufnahme</string>
+    <string name="zoom_to">Zoom %1$s</string>
+
+    <string name="notice_in_use_title">Kamera belegt</string>
+    <string name="notice_in_use_body">Eine andere App verwendet die Kamera. Schließe sie, dann geht es hier automatisch weiter.</string>
+    <string name="notice_disabled_title">Kamera deaktiviert</string>
+    <string name="notice_disabled_body">Die Kamera ist durch das System oder eine Richtlinie ausgeschaltet.</string>
+    <string name="notice_dnd_title">Kamera gesperrt</string>
+    <string name="notice_dnd_body">Die Kamera ist gesperrt, solange „Nicht stören“ aktiv ist.</string>
+    <string name="notice_fatal_title">Kamerafehler</string>
+    <string name="notice_fatal_body">Die Kamera meldet einen schweren Fehler. Schließe die App und öffne sie neu.</string>
+    <string name="notice_error_title">Kamera nicht verfügbar</string>
+    <string name="notice_error_body">Die Kamera ist gerade nicht verfügbar. Versuche es gleich noch einmal.</string>
+    <string name="notice_bind_failed_title">Kamera konnte nicht starten</string>
+    <string name="notice_bind_failed_body">Beim Starten der Kamera ist etwas schiefgelaufen.</string>
+    <string name="notice_retry">Erneut versuchen</string>
+
+    <string name="message_photo_failed">Foto konnte nicht gespeichert werden</string>
+    <string name="message_recording_failed">Aufnahme fehlgeschlagen</string>
+    <string name="message_recording_interrupted">Aufnahme vorzeitig beendet, das Video wurde gespeichert</string>
+    <string name="message_not_ready">Gerade nicht möglich</string>
+    <string name="message_unsupported">Von dieser Kamera nicht unterstützt</string>
+    <string name="message_no_viewer">Keine Galerie-App gefunden</string>
+    <string name="message_generic">Etwas ist schiefgelaufen</string>
+</resources>

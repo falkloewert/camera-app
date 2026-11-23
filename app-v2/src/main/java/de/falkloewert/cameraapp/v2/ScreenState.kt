@@ -1,0 +1,169 @@
+package de.falkloewert.cameraapp.v2
+
+import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.CameraError
+import de.falkloewert.cameraapp.core.camera.CameraErrorCode
+import de.falkloewert.cameraapp.core.camera.CameraResult
+import de.falkloewert.cameraapp.core.camera.CameraUiState
+import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
+import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
+import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import java.util.Locale
+
+/** What the host knows about one runtime permission. */
+data class PermissionCheck(val granted: Boolean, val showRationale: Boolean)
+
+/**
+ * Where a runtime permission stands. [ASK] means nothing was requested yet in this process, [RETRY] a
+ * denial the system still lets us ask again, [SETTINGS] a permanent denial that only the app settings fix.
+ */
+enum class CameraAccess { UNKNOWN, GRANTED, ASK, RETRY, SETTINGS }
+
+fun resolveAccess(check: PermissionCheck, requestedBefore: Boolean): CameraAccess = when {
+    check.granted -> CameraAccess.GRANTED
+    !requestedBefore -> CameraAccess.ASK
+    check.showRationale -> CameraAccess.RETRY
+    else -> CameraAccess.SETTINGS
+}
+
+/** A dead or missing viewfinder that needs an explanation instead of a snackbar. */
+enum class ViewfinderNotice { CAMERA_IN_USE, CAMERA_DISABLED, DO_NOT_DISTURB, CAMERA_FATAL, CAMERA_ERROR, BIND_FAILED }
+
+/** Short feedback for failures and rejected actions, shown as a snackbar. Successes show nothing. */
+enum class MessageKind {
+    PHOTO_FAILED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, UNSUPPORTED, NO_VIEWER, GENERIC
+}
+
+/** [id] is unique per message, so the same kind twice in a row still shows twice. */
+data class UiMessage(val id: Long, val kind: MessageKind)
+
+/** Last saved capture, for the thumbnail and the gallery link. [uri] is the MediaStore content URI. */
+data class SavedMedia(val uri: String, val mode: CaptureMode)
+
+/** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
+data class CameraScreenState(
+    val access: CameraAccess = CameraAccess.UNKNOWN,
+    val micAccess: CameraAccess = CameraAccess.UNKNOWN,
+    val mode: CaptureMode = CaptureMode.PHOTO,
+    val modes: List<CaptureMode> = listOf(CaptureMode.PHOTO, CaptureMode.VIDEO),
+    val canSwitchLens: Boolean = false,
+    val shutter: ShutterButtonState = ShutterButtonState.PhotoIdle,
+    val shutterEnabled: Boolean = false,
+    val isRecording: Boolean = false,
+    /** [monotonicMillis] when the running recording started. */
+    val recordingStartedAt: Long? = null,
+    val zoomChips: List<ZoomChip> = emptyList(),
+    val notice: ViewfinderNotice? = null,
+    /** Video mode without microphone permission: the clip would be silent. */
+    val showMicHint: Boolean = false,
+    val lastSaved: SavedMedia? = null,
+    val message: UiMessage? = null,
+    /** `graphicsLayer.rotationZ` for control glyphs, see [DeviceRotation]. */
+    val glyphRotation: Float = 0f,
+)
+
+/** State that lives next to the engine state: permissions, sensor angle, feedback bookkeeping. */
+internal data class LocalState(
+    val access: CameraAccess = CameraAccess.UNKNOWN,
+    val micAccess: CameraAccess = CameraAccess.UNKNOWN,
+    val requestedBefore: Boolean = false,
+    val snappedDegrees: Float = 0f,
+    val recordingStartedAt: Long? = null,
+    val lastSaved: SavedMedia? = null,
+    val message: UiMessage? = null,
+    val messageCount: Long = 0,
+    val seenResultSeq: Long = 0,
+    val seenRejectionSeq: Long = 0,
+)
+
+/** Monotonic clock in milliseconds, the time base of [CameraScreenState.recordingStartedAt]. */
+fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
+
+internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, local: LocalState): CameraScreenState {
+    val slowMotion = caps.forFacing(engine.lens)?.supportsSlowMotion == true
+    val zoomRange = caps.forFacing(engine.lens)?.zoomRange ?: engine.zoomRange
+    val bothLenses = caps.forFacing(LensFacing.BACK) != null && caps.forFacing(LensFacing.FRONT) != null
+    return CameraScreenState(
+        access = local.access,
+        micAccess = local.micAccess,
+        mode = engine.mode,
+        modes = buildList {
+            add(CaptureMode.PHOTO)
+            add(CaptureMode.VIDEO)
+            if (slowMotion) add(CaptureMode.SLOW_MOTION)
+        },
+        canSwitchLens = caps.isScanned && bothLenses && !engine.isRecording,
+        shutter = shutterState(engine.mode, engine.isRecording),
+        shutterEnabled = local.access == CameraAccess.GRANTED && engine.binding == BindingStatus.BOUND,
+        isRecording = engine.isRecording,
+        recordingStartedAt = local.recordingStartedAt,
+        zoomChips = ZoomStops.chips(zoomRange, engine.zoomRatio),
+        notice = noticeFor(engine),
+        showMicHint = engine.mode == CaptureMode.VIDEO && local.micAccess != CameraAccess.GRANTED,
+        lastSaved = local.lastSaved,
+        message = local.message,
+        glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees),
+    )
+}
+
+internal fun shutterState(mode: CaptureMode, isRecording: Boolean): ShutterButtonState = when {
+    mode == CaptureMode.PHOTO -> ShutterButtonState.PhotoIdle
+    isRecording -> ShutterButtonState.VideoRecording
+    else -> ShutterButtonState.VideoIdle
+}
+
+internal fun noticeFor(engine: CameraUiState): ViewfinderNotice? = when (engine.binding) {
+    BindingStatus.FAILED -> ViewfinderNotice.BIND_FAILED
+    BindingStatus.UNAVAILABLE -> when (engine.cameraError?.code) {
+        CameraErrorCode.CAMERA_IN_USE, CameraErrorCode.MAX_CAMERAS_IN_USE -> ViewfinderNotice.CAMERA_IN_USE
+        CameraErrorCode.CAMERA_DISABLED -> ViewfinderNotice.CAMERA_DISABLED
+        CameraErrorCode.DO_NOT_DISTURB -> ViewfinderNotice.DO_NOT_DISTURB
+        CameraErrorCode.CAMERA_FATAL_ERROR -> ViewfinderNotice.CAMERA_FATAL
+        else -> ViewfinderNotice.CAMERA_ERROR
+    }
+    else -> null
+}
+
+/** Snackbar for a finished capture or recording; null for successes and for bind failures (see [noticeFor]). */
+internal fun messageFor(result: CameraResult): MessageKind? = when (result) {
+    is CameraResult.Saved -> if (result.endReason != null) MessageKind.RECORDING_INTERRUPTED else null
+    is CameraResult.Failed -> when (result.error.code) {
+        CameraErrorCode.CAPTURE_FAILED -> MessageKind.PHOTO_FAILED
+        CameraErrorCode.RECORDING_FAILED -> MessageKind.RECORDING_FAILED
+        CameraErrorCode.BIND_FAILED, CameraErrorCode.PERMISSION_MISSING -> null
+        else -> MessageKind.GENERIC
+    }
+}
+
+internal fun messageFor(rejection: CameraError): MessageKind = when (rejection.code) {
+    CameraErrorCode.NOT_READY -> MessageKind.NOT_READY
+    CameraErrorCode.UNSUPPORTED -> MessageKind.UNSUPPORTED
+    else -> MessageKind.GENERIC
+}
+
+/** Mode bar id of a mode ([ModeBarDefaults] ids, shared with `:core-ui`). */
+fun CaptureMode.modeBarId(): String = when (this) {
+    CaptureMode.PHOTO -> ModeBarDefaults.MODE_PHOTO
+    CaptureMode.VIDEO -> ModeBarDefaults.MODE_VIDEO
+    CaptureMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
+}
+
+/** Mode bar entries for [modes]; [label] supplies the localized text. */
+fun modeBarItems(modes: List<CaptureMode>, label: (CaptureMode) -> String): List<CameraModeItem> =
+    modes.map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
+
+/** `mm:ss`, or `h:mm:ss` from one hour on. */
+fun formatElapsed(elapsedMs: Long): String {
+    val total = elapsedMs.coerceAtLeast(0) / 1000
+    val hours = total / 3600
+    val minutes = total % 3600 / 60
+    val seconds = total % 60
+    return if (hours > 0) {
+        String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+    }
+}

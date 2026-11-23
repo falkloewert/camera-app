@@ -16,8 +16,7 @@ import de.falkloewert.cameraapp.core.ui.R
  * Roboto Flex variable font family bundled under SIL Open Font License 1.1
  * (see `roboto_flex_OFL.txt` in repository root and `docs/DESIGN-SYSTEM.md` §3).
  *
- * Emphasized camera controls use weight 600 ([FontWeight.SemiBold]) rather than 700,
- * while inactive labels and tabs use weight 500 ([FontWeight.Medium]).
+ * Used by the Material 3 type scale [CameraAppTypography] and the camera-specific [CameraTextStyles].
  */
 @OptIn(ExperimentalTextApi::class)
 val RobotoFlexFontFamily: FontFamily = FontFamily(
@@ -52,46 +51,11 @@ val RobotoFlexFontFamily: FontFamily = FontFamily(
 )
 
 /**
- * Domain-specific camera typography tokens from `docs/DESIGN-SYSTEM.md` §3.
+ * Camera-specific text styles that the Material 3 type scale does not cover
+ * (`docs/DESIGN-SYSTEM.md` §3). Everything else uses `MaterialTheme.typography`.
  */
 @Immutable
 data class CameraTextStyles(
-    val sheetTitle: TextStyle = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
-    ),
-    val sheetValue: TextStyle = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-    ),
-    val sheetTab: TextStyle = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-    ),
-    val modeBarActive: TextStyle = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    val modeBarInactive: TextStyle = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
-    val sheetLabel: TextStyle = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-    ),
     val zoomStop: TextStyle = TextStyle(
         fontFamily = RobotoFlexFontFamily,
         fontWeight = FontWeight.SemiBold,
@@ -116,29 +80,29 @@ val DefaultCameraTextStyles: CameraTextStyles = CameraTextStyles()
 
 val LocalCameraTextStyles = staticCompositionLocalOf { DefaultCameraTextStyles }
 
-/**
- * Material 3 typography scale wired to [RobotoFlexFontFamily] and aligned with
- * `docs/DESIGN-SYSTEM.md` §3.
- */
+private fun m3(size: Int, line: Int, weight: FontWeight, tracking: Double) = TextStyle(
+    fontFamily = RobotoFlexFontFamily,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    letterSpacing = tracking.sp,
+)
+
+/** Complete Material 3 type scale (baseline sizes, line heights and tracking) set in Roboto Flex. */
 val CameraAppTypography: Typography = Typography(
-    headlineSmall = DefaultCameraTextStyles.sheetTitle,
-    titleLarge = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-    ),
-    titleMedium = DefaultCameraTextStyles.sheetValue,
-    titleSmall = DefaultCameraTextStyles.sheetTab,
-    bodyLarge = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-    ),
-    bodyMedium = DefaultCameraTextStyles.sheetLabel,
-    bodySmall = DefaultCameraTextStyles.zoomWheelNumber,
-    labelLarge = DefaultCameraTextStyles.modeBarActive,
-    labelMedium = DefaultCameraTextStyles.zoomStop,
-    labelSmall = DefaultCameraTextStyles.zoomWheelNumber,
+    displayLarge = m3(57, 64, FontWeight.Normal, -0.25),
+    displayMedium = m3(45, 52, FontWeight.Normal, 0.0),
+    displaySmall = m3(36, 44, FontWeight.Normal, 0.0),
+    headlineLarge = m3(32, 40, FontWeight.Normal, 0.0),
+    headlineMedium = m3(28, 36, FontWeight.Normal, 0.0),
+    headlineSmall = m3(24, 32, FontWeight.Normal, 0.0),
+    titleLarge = m3(22, 28, FontWeight.Normal, 0.0),
+    titleMedium = m3(16, 24, FontWeight.Medium, 0.15),
+    titleSmall = m3(14, 20, FontWeight.Medium, 0.1),
+    bodyLarge = m3(16, 24, FontWeight.Normal, 0.5),
+    bodyMedium = m3(14, 20, FontWeight.Normal, 0.25),
+    bodySmall = m3(12, 16, FontWeight.Normal, 0.4),
+    labelLarge = m3(14, 20, FontWeight.Medium, 0.1),
+    labelMedium = m3(12, 16, FontWeight.Medium, 0.5),
+    labelSmall = m3(11, 16, FontWeight.Medium, 0.5),
 )

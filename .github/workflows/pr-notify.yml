@@ -67,9 +67,32 @@ jobs:
             SENT_ANY=0
             TOUCHED_SPIKE=0
             TOUCHED_APP=0
+            TOUCHED_V2=0
             PR_FILES=""
             if [ -n "$PR_NUMBER" ]; then
               PR_FILES="$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files" --jq '.[].filename' 2>/dev/null || gh pr view "$PR_NUMBER" -R "$REPO" --json files --jq '.files[].path' 2>/dev/null || true)"
+            fi
+
+            # Deliver the v2 app APK if this PR touched :app-v2 or the modules it is built from
+            if grep -qE '^(app-v2|core-camera|core-ui)/' <<< "$PR_FILES"; then
+              TOUCHED_V2=1
+              mkdir -p /tmp/v2-dl
+              if gh run download "$RUN_ID" -R "$REPO" -n camera-app-v2-debug-apk -D /tmp/v2-dl 2>/dev/null; then
+                V2_SRC="$(find /tmp/v2-dl -name '*.apk' | head -n 1)"
+                if [ -n "$V2_SRC" ] && [ -f "$V2_SRC" ]; then
+                  V2_OUT="/tmp/FalksKameraV2-${SAFE_TAG}.apk"
+                  cp "$V2_SRC" "$V2_OUT"
+                  CAPTION="✅ ${HEADER} | Falks Kamera v2 bereit zum Testen!
+          ${PR_TITLE}
+          1-Tap parallel installieren/aktualisieren (de.falkloewert.cameraapp.v2)
+          ${PR_URL}"
+                  curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+                    -F "chat_id=${TELEGRAM_CHAT_ID}" \
+                    -F "document=@${V2_OUT}" \
+                    -F "caption=${CAPTION:0:1000}" >/dev/null
+                  SENT_ANY=1
+                fi
+              fi
             fi
 
             # Deliver Spike APK only if this PR touched spike/
@@ -120,7 +143,7 @@ jobs:
               exit 0
             fi
 
-            if [ "$TOUCHED_APP" -eq 0 ] && [ "$TOUCHED_SPIKE" -eq 0 ]; then
+            if [ "$TOUCHED_APP" -eq 0 ] && [ "$TOUCHED_SPIKE" -eq 0 ] && [ "$TOUCHED_V2" -eq 0 ]; then
               MSG="✅ ${HEADER} | Android CI grün (keine APK-Änderung)
           ${PR_TITLE}
           ${PR_URL}

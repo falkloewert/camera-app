@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -64,7 +65,8 @@ object ShutterButtonDefaults {
     const val TAP_SPRING_STIFFNESS: Float = 300f
     const val TAP_SPRING_DAMPING_RATIO: Float = 0.58f
     const val MORPH_DURATION_MS: Int = 200
-    const val DISABLED_ALPHA: Float = 0.45f
+    /** Material 3 disabled opacity. */
+    const val DISABLED_ALPHA: Float = 0.38f
     const val CAPTURING_ALPHA: Float = 0.78f
 }
 
@@ -75,8 +77,9 @@ object ShutterButtonDefaults {
  * - Photo idle: 64 dp white circle (`#FFFFFF`).
  * - Video idle: 62 dp red circle (`#E53935`).
  * - Video recording: animated morph into a 32 × 32 dp red rounded square (8 dp corner radius).
- * - Tap spring animation (`scale = 0.92`, stiffness `300`, damping `0.58`).
- * - Disabled and photo-capturing states with accessible `contentDescription`.
+ * - Tap spring animation (`scale = 0.92`, stiffness `300`, damping `0.58`) plus a circular ripple as
+ *   the Material 3 pressed/focused state layer.
+ * - Disabled (38 % opacity) and photo-capturing states with accessible `contentDescription`.
  */
 @Composable
 fun ShutterButton(
@@ -169,7 +172,11 @@ fun ShutterButton(
             .semantics { this.contentDescription = resolvedDescription }
             .clickable(
                 interactionSource = interactionSource,
-                indication = null,
+                indication = ripple(
+                    bounded = false,
+                    radius = ShutterButtonDefaults.OuterRingDiameter / 2,
+                    color = chrome.primaryGlyph,
+                ),
                 enabled = isInteractive,
                 role = Role.Button,
                 onClick = onClick,

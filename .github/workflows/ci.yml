@@ -130,6 +130,15 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Upload Debug APK (app-v2)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: camera-app-v2-debug-apk
+          path: app-v2/build/outputs/apk/debug/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Upload Debug APK (spike)
         if: success()
         uses: actions/upload-artifact@v4
