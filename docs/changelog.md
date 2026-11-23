@@ -25,3 +25,6 @@
 
 - **2026-11-23 (Spike: echte 240-fps-Zeitlupe am Pixel 9 Pro, Refs #20):**
   Per WLAN-adb am Pixel getestet: CameraX 1.6.2 verwirft High-Speed mit Vorschau (`No available output size`, obwohl Video, Vorschau und Sensor 1920×1080 anbieten), `setResolutionSelector()` ist im High-Speed-Modus verboten, und ohne Vorschau hängt CameraX eine 640×480-Hilfsfläche an, sodass keine Bilder ankommen (`ERROR_NO_VALID_DATA`). `:spike` nutzt jetzt CameraX **1.7.0-alpha03**: Vorschau + 1080p @ [240, 240] bindet, Testclip 1983 Frames, 30-fps-Wiedergabe (8× Zeitlupe). Video-only-Fallback entfernt.
+
+- **2026-11-23 (CI: wirklich gleicher Debug-Schlüssel für Telegram-APKs):**
+  Jede CI-APK war mit einem frisch erzeugten Debug-Schlüssel signiert (Zertifikatsdatum = Build-Zeit), obwohl `ANDROID_DEBUG_KEYSTORE_B64` nach `~/.android/` geschrieben wurde. Folge: Updates aus Telegram scheiterten mit „App nicht installiert“. Jetzt setzt `build.gradle` die Debug-Signatur explizit aus `CAMERA_APP_DEBUG_KEYSTORE`; die CI exportiert den Pfad nur, wenn der Schlüssel mit dem Standard-Alias `androiddebugkey` öffnet (sonst Warnung, Build läuft weiter). Lokal unverändert.

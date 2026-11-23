@@ -17,3 +17,24 @@ allprojects {
         mavenCentral()
     }
 }
+
+// CI signs all debug APKs with one shared key (secret ANDROID_DEBUG_KEYSTORE_B64) so APKs from Telegram
+// install over each other. AGP ignored ~/.android/debug.keystore on the runner and generated a fresh key
+// per build, hence the explicit path. Unset locally: AGP's default debug key is used.
+def sharedDebugKeystore = System.getenv('CAMERA_APP_DEBUG_KEYSTORE')
+subprojects {
+    plugins.withId('com.android.application') {
+        if (sharedDebugKeystore && new File(sharedDebugKeystore).exists()) {
+            android {
+                signingConfigs {
+                    debug {
+                        storeFile new File(sharedDebugKeystore)
+                        storePassword 'android'
+                        keyAlias 'androiddebugkey'
+                        keyPassword 'android'
+                    }
+                }
+            }
+        }
+    }
+}
