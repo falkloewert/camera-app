@@ -62,8 +62,8 @@ import java.util.concurrent.TimeUnit
 
 private const val FOCUS_AUTO_CANCEL_SECONDS = 3L
 
-/** Measured on the Pixel 9 Pro: start sound and haptic end in the clip within 0.5 s. */
-private const val START_CUE_MUTE_MS = 700L
+/** Pixel 9 Pro: the start sound lasts until about 0.45 s into the clip, which starts about 0.3 s after start(). */
+private const val START_CUE_MUTE_MS = 1000L
 
 /**
  * CameraX implementation of [CameraEngine]. All calls and state changes happen on the main thread.
@@ -415,7 +415,7 @@ class CameraXEngine(
         // Callbacks arrive asynchronously, so `started` is assigned before the first one runs.
         lateinit var started: Recording
         started = try {
-            (if (withAudio) pending.withAudioEnabled() else pending).start(mainExecutor) { event ->
+            (if (withAudio) pending.withAudioEnabled(initialMuted = true) else pending).start(mainExecutor) { event ->
                 if (event is VideoRecordEvent.Finalize) {
                     // A late finalize of an old recording must neither drop nor end a newer one in the state.
                     val newerRunning = recording != null && recording !== started
@@ -435,8 +435,8 @@ class CameraXEngine(
         }
         recording = started
         if (withAudio) {
-            // The app's start sound and haptic play while the recorder already listens: keep them out of the clip.
-            started.mute(true)
+            // The app's start sound and haptic play while the recorder already listens: the clip starts muted.
+            // (mute(true) right after start() is ignored, the recording is still pending then.)
             scope.launch {
                 delay(START_CUE_MUTE_MS)
                 if (recording === started) runCatching { started.mute(false) }
