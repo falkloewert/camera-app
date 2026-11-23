@@ -16,9 +16,12 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.HighSpeedVideoSessionConfig
 import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import de.falkloewert.cameraapp.spike.camera.HighSpeedPlanner
 import de.falkloewert.cameraapp.spike.camera.await
 import de.falkloewert.cameraapp.spike.media.SphereTestImageGenerator
 import de.falkloewert.cameraapp.spike.model.CapabilityFormatters
@@ -133,6 +137,7 @@ fun ProHighSpeedSphereTab(
     }
 
     LaunchedEffect(highSpeedMode) {
+        val wantHighSpeed = highSpeedMode
         try {
             val provider = ProcessCameraProvider.getInstance(context).await(context.mainExecutor)
             cameraProviderRef = provider
@@ -140,7 +145,7 @@ fun ProHighSpeedSphereTab(
             highSpeedCapture = null
 
             val selector = CameraSelector.DEFAULT_BACK_CAMERA
-            if (highSpeedMode) {
+            if (wantHighSpeed) {
                 val cameraInfo = provider.getCameraInfo(selector)
                 val hsCaps = Recorder.getHighSpeedVideoCapabilities(cameraInfo)
                 if (hsCaps == null) {
@@ -150,38 +155,64 @@ fun ProHighSpeedSphereTab(
                     return@LaunchedEffect
                 }
                 val qualities = hsCaps.getSupportedQualities(DynamicRange.SDR)
-                val pickedQuality = qualities.firstOrNull()
-                if (pickedQuality == null) {
+                val attempts = HighSpeedPlanner.orderAttempts(qualities, listOf(Quality.FHD, Quality.HD))
+                if (attempts.isEmpty()) {
                     highSpeedInfo = "Keine High-Speed-Qualität für SDR gemeldet"
                     onHighSpeedStatus(highSpeedInfo)
                     highSpeedMode = false
                     return@LaunchedEffect
                 }
-                val recorder = Recorder.Builder()
-                    .setQualitySelector(QualitySelector.from(pickedQuality))
-                    .build()
-                val vc = VideoCapture.withOutput(recorder)
-                val preview = Preview.Builder().build().also {
-                    it.surfaceProvider = previewView.surfaceProvider
+                val failures = mutableListOf<String>()
+                for (attempt in attempts) {
+                    val label = "${attempt.quality}${if (attempt.withPreview) "" else " ohne Vorschau"}"
+                    try {
+                        val recorder = Recorder.Builder()
+                            .setQualitySelector(QualitySelector.from(attempt.quality))
+                            .build()
+                        val vc = VideoCapture.withOutput(recorder)
+                        val preview = if (attempt.withPreview) {
+                            Preview.Builder()
+                                .setResolutionSelector(
+                                    ResolutionSelector.Builder()
+                                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                                        .build(),
+                                )
+                                .build()
+                                .also { it.surfaceProvider = previewView.surfaceProvider }
+                        } else {
+                            null
+                        }
+                        val probeConfig = HighSpeedVideoSessionConfig(vc, preview)
+                        // Highest fps first; among equal maxima prefer the fixed range (e.g. [240, 240]).
+                        val bestFps = cameraInfo.getSupportedFrameRateRanges(probeConfig)
+                            .sortedWith(compareBy({ it.upper }, { it.lower }))
+                            .lastOrNull()
+                        val sessionConfig = if (bestFps != null) {
+                            HighSpeedVideoSessionConfig(
+                                videoCapture = vc,
+                                preview = preview,
+                                frameRateRange = bestFps,
+                                isSlowMotionEnabled = true,
+                            )
+                        } else {
+                            probeConfig
+                        }
+                        activeCamera = provider.bindToLifecycle(lifecycleOwner, selector, sessionConfig)
+                        highSpeedCapture = vc
+                        val skipped = if (failures.isEmpty()) "" else " · vorher fehlgeschlagen: ${failures.joinToString("; ")}"
+                        highSpeedInfo = "High-Speed gebunden: $label @ ${bestFps ?: "default"} (SlowMo=true)$skipped"
+                        onHighSpeedStatus(highSpeedInfo)
+                        break
+                    } catch (t: Throwable) {
+                        provider.unbindAll()
+                        failures += "$label: ${t::class.simpleName}: ${t.message}"
+                    }
                 }
-                val probeConfig = HighSpeedVideoSessionConfig(vc, preview)
-                val fpsRanges = cameraInfo.getSupportedFrameRateRanges(probeConfig)
-                val bestFps = fpsRanges.maxByOrNull { it.upper }
-                val sessionConfig = if (bestFps != null) {
-                    HighSpeedVideoSessionConfig(
-                        videoCapture = vc,
-                        preview = preview,
-                        frameRateRange = bestFps,
-                        isSlowMotionEnabled = true,
-                    )
-                } else {
-                    probeConfig
+                if (highSpeedCapture == null) {
+                    // Rebinds the normal preview so the viewfinder is not left black.
+                    highSpeedMode = false
+                    error("Kein High-Speed-Versuch hat gebunden (${failures.joinToString(" | ")})")
                 }
-                val cam = provider.bindToLifecycle(lifecycleOwner, selector, sessionConfig)
-                activeCamera = cam
-                highSpeedCapture = vc
-                highSpeedInfo = "High-Speed gebunden: $pickedQuality @ ${bestFps ?: "default"} (SlowMo=true)"
-                onHighSpeedStatus(highSpeedInfo)
             } else {
                 val previewBuilder = Preview.Builder()
                 Camera2Interop.Extender(previewBuilder).setSessionCaptureCallback(
@@ -212,8 +243,8 @@ fun ProHighSpeedSphereTab(
                 activeCamera = provider.bindToLifecycle(lifecycleOwner, selector, preview)
             }
         } catch (t: Throwable) {
-            val err = "Fehler (${if (highSpeedMode) "HighSpeed" else "Pro"}): ${t::class.simpleName}: ${t.message}"
-            if (highSpeedMode) {
+            val err = "Fehler (${if (wantHighSpeed) "HighSpeed" else "Pro"}): ${t::class.simpleName}: ${t.message}"
+            if (wantHighSpeed) {
                 highSpeedInfo = err
                 onHighSpeedStatus(err)
             } else {

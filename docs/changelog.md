@@ -19,3 +19,6 @@
 
 - **2026-11-23 (Rust-Stitcher: EXIF-Orientierung, Abbruch-Token & Doku-Sync, Refs #27):**
   EXIF-Orientierung (`1..=8`, Little-Endian `II` & Big-Endian `MM`) konsistent in `probe_descriptors()` (Header-only, post-orientation Maße) und `decode_frame()` ergänzt, damit Android-Hochkant-JPEGs (Orientation `6`) unverzerrt gestitcht werden. Thread-sicheres `CancellationToken` + C-FFI (`panorama_session_cancel`, `PanoramaCancelToken`, `PanoramaStatus::Cancelled = 7`, ohne Rust-Aliasing-UB) inkl. automatischem Entfernen partieller Ausgabe-JPEGs und Regressionstests ergänzt; `docs/SPEC.md` auf aktuellen Stand gebracht.
+
+- **2026-11-23 (Spike: High-Speed-Fallback nach Pixel-Praxistest, Refs #20):**
+  Praxistest am Pixel 9 Pro: Fotos, Dual-Kamera und Pro-Regler ok; High-Speed scheiterte mit `No available output size is found for VideoCaptureConfig` (CameraX schneidet Video-, Vorschau- und 240-fps-Größen, die zuerst gemeldete Qualität lag nicht in der Schnittmenge), dadurch blieb „SlowMo aufnehmen“ grau. Neu: `HighSpeedPlanner` probiert FHD → HD → Rest, je mit 16:9-Vorschau und ohne Vorschau, und meldet alle Fehlversuche im Report; bei Totalausfall kehrt der Tab zur normalen Vorschau zurück. 360°-Testbild ist in Immich korrekt als `EQUIRECTANGULAR` erkannt (DB geprüft).
