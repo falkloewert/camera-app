@@ -52,6 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -60,6 +61,9 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 private const val FOCUS_AUTO_CANCEL_SECONDS = 3L
+
+/** Measured on the Pixel 9 Pro: start sound and haptic end in the clip within 0.5 s. */
+private const val START_CUE_MUTE_MS = 700L
 
 /**
  * CameraX implementation of [CameraEngine]. All calls and state changes happen on the main thread.
@@ -430,6 +434,14 @@ class CameraXEngine(
             return emit(failure(CameraErrorCode.RECORDING_FAILED, e.message))
         }
         recording = started
+        if (withAudio) {
+            // The app's start sound and haptic play while the recorder already listens: keep them out of the clip.
+            started.mute(true)
+            scope.launch {
+                delay(START_CUE_MUTE_MS)
+                if (recording === started) runCatching { started.mute(false) }
+            }
+        }
     }
 
     private fun contentValues(mode: CaptureMode, rootDir: String) = ContentValues().apply {
