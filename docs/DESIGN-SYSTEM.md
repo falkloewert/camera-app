@@ -4,6 +4,8 @@
 > Konsolidiert alle gemessenen Pixel-Referenzwerte (`960 × 2142 px` @ `2,25 px/dp` = `427 × 952 dp`), Design-Entscheidungen aus v1 (Schritte A–N) und das Branding aus Issue #16.
 > Referenzbilder: [`docs/design-reference/`](design-reference/) (4 Kern-PNGs) · Historische Einzel-Analysen: [`docs/archive/design-reference/`](archive/design-reference/).
 
+> **Designsprache ab 2026-11-23 (Falks Entscheidung): [Material 3](https://m3.material.io/) von Google.** Komponenten, Farbrollen (aus Salbei-Seed generiert), Typografie, Abstände, Formen, Motion und Barrierefreiheit folgen den M3-Richtlinien und den Compose-Material3-Standardkomponenten. Die v1-Messwerte und -Entscheidungen unten sind **nur noch Orientierung** für kamera-spezifische Elemente, die M3 nicht abdeckt (Sucher-Overlays, Zoom-Rad, Auslöser). **Bei Widerspruch gewinnt M3.**
+
 ---
 
 ## 1. Grundregeln & Design-Prinzipien
