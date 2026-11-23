@@ -2,7 +2,7 @@ name: PR Telegram Notification & APK Delivery (Optional)
 
 on:
   workflow_run:
-    workflows: ["Android CI", "UI Evidence (Emulator Smoke)"]
+    workflows: ["Android CI", "Rust Stitching Core CI", "UI Evidence (Emulator Smoke)"]
     types: [completed]
 
 permissions:
@@ -61,17 +61,20 @@ jobs:
             exit 0
           fi
 
-          # 1) Android CI passed -> deliver 1-tap Debug APK directly in Telegram
+          # 1) Android CI passed -> deliver 1-tap Debug APK only for modified APK modules
           if [ "$WORKFLOW_NAME" = "Android CI" ]; then
             SAFE_TAG="PR${PR_NUMBER:-build}"
             SENT_ANY=0
+            TOUCHED_SPIKE=0
+            TOUCHED_APP=0
             PR_FILES=""
             if [ -n "$PR_NUMBER" ]; then
-              PR_FILES="$(gh pr view "$PR_NUMBER" -R "$REPO" --json files --jq '.files[].path' 2>/dev/null || true)"
+              PR_FILES="$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files" --jq '.[].filename' 2>/dev/null || gh pr view "$PR_NUMBER" -R "$REPO" --json files --jq '.files[].path' 2>/dev/null || true)"
             fi
 
-            # Deliver Spike APK if this PR touched spike/ and camera-spike-debug-apk artifact exists
-            if printf '%s\n' "$PR_FILES" | grep -q '^spike/'; then
+            # Deliver Spike APK only if this PR touched spike/
+            if grep -q '^spike/' <<< "$PR_FILES"; then
+              TOUCHED_SPIKE=1
               mkdir -p /tmp/spike-dl
               if gh run download "$RUN_ID" -R "$REPO" -n camera-spike-debug-apk -D /tmp/spike-dl 2>/dev/null; then
                 SPIKE_SRC="$(find /tmp/spike-dl -name '*.apk' | head -n 1)"
@@ -91,8 +94,9 @@ jobs:
               fi
             fi
 
-            # Deliver main App APK if app/ was modified or no Spike APK was sent
-            if [ "$SENT_ANY" -eq 0 ] || printf '%s\n' "$PR_FILES" | grep -q '^app/'; then
+            # Deliver main App APK only if this PR touched app/
+            if grep -q '^app/' <<< "$PR_FILES"; then
+              TOUCHED_APP=1
               mkdir -p /tmp/apk-dl
               if gh run download "$RUN_ID" -R "$REPO" -n camera-app-debug-apk -D /tmp/apk-dl; then
                 APK_SRC="$(find /tmp/apk-dl -name '*.apk' | head -n 1)"
@@ -113,6 +117,18 @@ jobs:
             fi
 
             if [ "$SENT_ANY" -eq 1 ]; then
+              exit 0
+            fi
+
+            if [ "$TOUCHED_APP" -eq 0 ] && [ "$TOUCHED_SPIKE" -eq 0 ]; then
+              MSG="✅ ${HEADER} | Android CI grün (keine APK-Änderung)
+          ${PR_TITLE}
+          ${PR_URL}
+          Run: ${RUN_URL}"
+              curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+                --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+                --data-urlencode "text=${MSG}" \
+                --data-urlencode "disable_web_page_preview=true" >/dev/null
               exit 0
             fi
           fi
