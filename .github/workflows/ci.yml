@@ -54,9 +54,15 @@ jobs:
           ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
         run: |
           if [ -n "$ANDROID_DEBUG_KEYSTORE_B64" ]; then
-            mkdir -p "$HOME/.android"
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-            echo "Restored consistent debug keystore to $HOME/.android/debug.keystore"
+            KS="$RUNNER_TEMP/debug.keystore"
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 -d > "$KS"
+            # build.gradle expects the standard debug alias/passwords; only use the key if it opens with them.
+            if keytool -list -keystore "$KS" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "CAMERA_APP_DEBUG_KEYSTORE=$KS" >> "$GITHUB_ENV"
+              echo "Using shared debug keystore (alias androiddebugkey)."
+            else
+              echo "::warning::ANDROID_DEBUG_KEYSTORE_B64 does not open with alias androiddebugkey / password android; falling back to an ephemeral debug key."
+            fi
           else
             echo "No ANDROID_DEBUG_KEYSTORE_B64 secret configured; Gradle will generate an ephemeral debug keystore."
           fi
