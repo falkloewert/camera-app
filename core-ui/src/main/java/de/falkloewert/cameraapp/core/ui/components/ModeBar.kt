@@ -65,8 +65,8 @@ object ModeBarDefaults {
  * (`docs/DESIGN-SYSTEM.md` §6.5, m3.material.io/components/segmented-buttons):
  * - Selected segment on `secondaryContainer`, unselected on a translucent `surfaceContainer` so labels
  *   stay readable over any viewfinder content; every segment is at least 48 dp high.
- * - Meant for two to four modes; more would need chips or a menu. No check icon, the container
- *   color alone marks the selection, so three labels fit a compact phone width.
+ * - Meant for two to four modes; more would need chips or a menu. The selected segment keeps the M3
+ *   check icon: the container color alone measured only 1.1 to 1.6:1 against the other segments.
  * - Setting [visible] to `false` hides the bar while preserving its vertical space (no layout jump
  *   during active recording).
  */
@@ -112,7 +112,6 @@ fun ModeBar(
                     .semantics { contentDescription = mode.contentDescription },
                 enabled = visible && enabled && mode.enabled,
                 colors = colors,
-                icon = {},
                 label = {
                     Text(
                         text = mode.label,

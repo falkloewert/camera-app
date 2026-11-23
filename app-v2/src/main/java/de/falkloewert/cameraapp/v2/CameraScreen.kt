@@ -177,7 +177,7 @@ fun CameraScreen(
         ) {
             Box(Modifier.heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
                 when {
-                    state.isRecording -> RecordingTimer(state.recordingStartedAt)
+                    state.isRecording -> RecordingTimer(state.recordingStartedAt, state.mode)
                     state.showMicHint -> MicHint(onMicHintClick)
                 }
             }
@@ -261,16 +261,21 @@ private fun Controls(
                 enabled = state.shutterEnabled,
                 glyphRotationDegrees = state.glyphRotation,
             )
-            FilledTonalIconButton(
-                onClick = viewModel::switchLens,
-                enabled = state.canSwitchLens,
-                modifier = Modifier.size(SIDE_CONTROL_SIZE),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_flip_camera),
-                    contentDescription = stringResource(R.string.switch_camera),
-                    modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
-                )
+            // Switching is impossible while recording, so the button leaves instead of sitting there grey.
+            if (state.isRecording) {
+                Spacer(Modifier.size(SIDE_CONTROL_SIZE))
+            } else {
+                FilledTonalIconButton(
+                    onClick = viewModel::switchLens,
+                    enabled = state.canSwitchLens,
+                    modifier = Modifier.size(SIDE_CONTROL_SIZE),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_flip_camera),
+                        contentDescription = stringResource(R.string.switch_camera),
+                        modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+                    )
+                }
             }
         }
     }
@@ -285,8 +290,9 @@ private fun ZoomChips(chips: List<ZoomChip>, onZoom: (Float) -> Unit) {
     val colors = FilterChipDefaults.filterChipColors(
         containerColor = overlayContainer(),
         labelColor = scheme.onSurface,
-        selectedContainerColor = scheme.secondaryContainer,
-        selectedLabelColor = scheme.onSecondaryContainer,
+        // primary instead of the M3 default secondaryContainer: the active zoom has to stand out over any image.
+        selectedContainerColor = scheme.primary,
+        selectedLabelColor = scheme.onPrimary,
     )
     Row(
         horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm),
@@ -368,9 +374,9 @@ private fun LastCaptureThumbnail(
     }
 }
 
-/** Red dot and running time, ticking from the recording start the ViewModel noted. */
+/** Red dot and running time, ticking from the recording start the ViewModel noted; slow motion says so. */
 @Composable
-private fun RecordingTimer(startedAt: Long?) {
+private fun RecordingTimer(startedAt: Long?, mode: CaptureMode) {
     val elapsed by produceState(initialValue = 0L, startedAt) {
         while (startedAt != null) {
             value = monotonicMillis() - startedAt
@@ -389,6 +395,13 @@ private fun RecordingTimer(startedAt: Long?) {
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            if (mode == CaptureMode.SLOW_MOTION) {
+                Text(
+                    text = stringResource(R.string.mode_slow_motion),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 }
