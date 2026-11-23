@@ -1,0 +1,65 @@
+package de.falkloewert.cameraapp.core.camera.capability
+
+/** Front and back only; external cameras need CameraX' experimental lens-facing API and are not in the MVP. */
+enum class LensFacing { BACK, FRONT }
+
+/** Physical lens class relative to the main lens, device-agnostic (no Pixel hardcoding). */
+enum class LensKind { ULTRA_WIDE, MAIN, TELE }
+
+/** Own quality enum so the model stays free of CameraX types (JVM-testable). */
+enum class VideoQuality { SD, HD, FHD, UHD }
+
+data class FpsRange(val lower: Int, val upper: Int)
+
+/** Zoom ratio limits of one camera; [clamp] is the single place that enforces them. */
+data class ZoomRange(val min: Float, val max: Float) {
+    init {
+        require(min <= max) { "min ($min) must not exceed max ($max)" }
+    }
+
+    fun clamp(ratio: Float): Float = ratio.coerceIn(min, max)
+
+    companion object {
+        val FIXED = ZoomRange(1f, 1f)
+    }
+}
+
+data class PhysicalLens(
+    val physicalId: String,
+    val focalLengthMm: Float,
+    /** Focal length relative to the main lens, e.g. 0.5 (ultra wide) or 5.0 (tele). */
+    val relativeZoom: Float,
+    val kind: LensKind,
+)
+
+/** One high-speed (slow motion) quality with the frame-rate ranges CameraX offers for it. */
+data class HighSpeedProfile(val quality: VideoQuality, val fpsRanges: List<FpsRange>)
+
+data class CameraCapability(
+    val cameraId: String,
+    val facing: LensFacing,
+    val zoomRange: ZoomRange,
+    val physicalLenses: List<PhysicalLens> = emptyList(),
+    val highSpeed: List<HighSpeedProfile> = emptyList(),
+    val supportsUltraHdr: Boolean = false,
+    val supportsRaw: Boolean = false,
+) {
+    val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
+}
+
+/**
+ * Result of the runtime hardware discovery. [isScanned] is false until the first scan finished,
+ * so UIs can tell "not known yet" from "no camera".
+ */
+data class CameraCapabilities(
+    val cameras: List<CameraCapability> = emptyList(),
+    val isScanned: Boolean = false,
+    val scanError: String? = null,
+) {
+    /** First camera with this facing, which is the one CameraX' default selectors bind. */
+    fun forFacing(facing: LensFacing): CameraCapability? = cameras.firstOrNull { it.facing == facing }
+
+    companion object {
+        val NOT_SCANNED = CameraCapabilities()
+    }
+}

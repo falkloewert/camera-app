@@ -28,3 +28,6 @@
 
 - **2026-11-23 (CI: wirklich gleicher Debug-Schlüssel für Telegram-APKs):**
   Jede CI-APK war mit einem frisch erzeugten Debug-Schlüssel signiert (Zertifikatsdatum = Build-Zeit), obwohl `ANDROID_DEBUG_KEYSTORE_B64` nach `~/.android/` geschrieben wurde. Folge: Updates aus Telegram scheiterten mit „App nicht installiert“. Jetzt setzt `build.gradle` die Debug-Signatur explizit aus `CAMERA_APP_DEBUG_KEYSTORE`; die CI exportiert den Pfad nur, wenn der Schlüssel mit dem Standard-Alias `androiddebugkey` öffnet (sonst Warnung, Build läuft weiter). Lokal unverändert.
+
+- **2026-11-23 (Neues Modul `:core-camera`, MVP, Closes #36):**
+  Kamera-Motor nach ARCHITECTURE §3.1 (`CameraEngine`, `CameraAction`, `CameraUiState`, CameraX 1.7.0-alpha03, `minSdk 31`, ohne Compose): Vorschau binden, Front/Rück, Zoom, Foto, Video, 240-fps-Zeitlupe (mit Vorschau, FHD/FPS-Wahl per `HighSpeedPlanner`), Speicherung per MediaStore (Album-Name per Parameter). `CameraXCapabilityScanner` entdeckt Zoom, Linsen, High-Speed, Ultra HDR, RAW zur Laufzeit; `FakeCameraEngine` für JVM-Tests der Features. Gleiche Reducer-Logik für echte und Fake-Engine, 77 JVM-Tests, Gerätetest unter `androidTest`. Nicht enthalten: `sensorTelemetry`, Extensions, ConcurrentCamera, Pro-Werte.
