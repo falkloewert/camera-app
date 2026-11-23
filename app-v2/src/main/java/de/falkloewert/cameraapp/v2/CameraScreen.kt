@@ -133,6 +133,9 @@ fun CameraScreen(
     val currentState by rememberUpdatedState(state)
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
     var focusTap by remember { mutableStateOf<FocusTap?>(null) }
+    // A rebind (mode or lens change) cancels the focus, so the ring goes too.
+    LaunchedEffect(state.mode) { focusTap = null }
+    LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
 
     Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground)) {
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {

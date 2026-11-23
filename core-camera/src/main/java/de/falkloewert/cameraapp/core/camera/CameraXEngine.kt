@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import android.util.Range
 import androidx.annotation.MainThread
 import androidx.camera.core.Camera
@@ -104,6 +105,9 @@ class CameraXEngine(
     private var videoCapture: VideoCapture<Recorder>? = null
     private var recording: Recording? = null
     private var released = false
+
+    /** Lenses where Ultra HDR failed once (bind or capture); they stay on plain JPEG until the engine ends. */
+    private val ultraHdrFailed = mutableSetOf<LensFacing>()
 
     private var cameraStateSource: LiveData<CameraState>? = null
     private val cameraStateObserver = Observer<CameraState> { cameraState ->
@@ -214,7 +218,8 @@ class CameraXEngine(
                     target,
                     selector,
                     current.targetRotation,
-                    ultraHdr = caps.forFacing(current.lens)?.supportsUltraHdr == true,
+                    current.lens,
+                    ultraHdr = caps.forFacing(current.lens)?.supportsUltraHdr == true && current.lens !in ultraHdrFailed,
                 )
                 CaptureMode.VIDEO -> {
                     // ponytail: HIGHEST quality, no user choice; add a quality action when the UI needs one.
@@ -252,6 +257,7 @@ class CameraXEngine(
         target: Attachment,
         selector: CameraSelector,
         rotation: Int,
+        lens: LensFacing,
         ultraHdr: Boolean,
     ): Camera {
         val ratio = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
@@ -269,6 +275,8 @@ class CameraXEngine(
         return try {
             bindWith(true)
         } catch (e: RuntimeException) {
+            Log.w(TAG, "Ultra HDR bind failed for $lens, using JPEG", e)
+            ultraHdrFailed += lens
             cameraProvider.unbindAll()
             bindWith(false)
         }
@@ -365,6 +373,13 @@ class CameraXEngine(
 
                 override fun onError(exception: ImageCaptureException) {
                     emit(failure(CameraErrorCode.CAPTURE_FAILED, exception.message))
+                    // A failing Ultra HDR pipeline would fail every shot: fall back to JPEG for this lens.
+                    if (capture.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) {
+                        val lens = _state.value.lens
+                        Log.w(TAG, "Ultra HDR capture failed for $lens, rebinding with JPEG", exception)
+                        ultraHdrFailed += lens
+                        if (imageCapture === capture) bindRequests.trySend(Unit)
+                    }
                 }
             },
         )
@@ -438,3 +453,5 @@ class CameraXEngine(
         LensFacing.FRONT -> CameraSelector.LENS_FACING_FRONT
     }
 }
+
+private const val TAG = "CameraXEngine"

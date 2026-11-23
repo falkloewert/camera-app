@@ -1,7 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
 import android.media.MediaActionSound
-import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -65,10 +64,7 @@ internal class ShutterSounds {
         },
     )
 
-    // release() exists from API 36; before that the sound pool is freed with the process.
-    fun release() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) sound.release()
-    }
+    fun release() = sound.release()
 }
 
 /**
