@@ -6,6 +6,18 @@ import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 
 enum class CaptureMode { PHOTO, VIDEO, SLOW_MOTION }
 
+/** What the user just triggered, for instant feedback (sound, flash, haptic) before any result exists. */
+enum class ShutterTrigger {
+    /** A photo capture was accepted. */
+    PHOTO,
+
+    /** A recording start was accepted. */
+    RECORDING_START,
+
+    /** A recording ended and its file is closed, so a sound can no longer end up in the clip. */
+    RECORDING_STOP,
+}
+
 /**
  * [UNAVAILABLE]: bound, but the camera reports an error (see [CameraUiState.cameraError]), the preview is
  * dead until it recovers to [BOUND].
@@ -74,6 +86,10 @@ data class CameraUiState(
     val lastResult: CameraResult? = null,
     /** Counts [lastResult] updates, so two equal results in a row still arrive as new state. */
     val resultSeq: Long = 0,
+    /** Last [ShutterTrigger]; the capture start, not the save result (saving takes time). */
+    val lastTrigger: ShutterTrigger? = null,
+    /** Counts [lastTrigger] updates, same purpose as [resultSeq]. */
+    val triggerSeq: Long = 0,
     /** Last rejected action (wrong mode, unsupported, not ready); separate so it keeps [lastResult]. */
     val lastRejection: CameraError? = null,
     /** Counts [lastRejection] updates, same purpose as [resultSeq]. */

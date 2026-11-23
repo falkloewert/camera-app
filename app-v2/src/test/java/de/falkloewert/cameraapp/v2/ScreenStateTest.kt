@@ -124,6 +124,48 @@ class ScreenStateTest {
     }
 
     @Test
+    fun slowMotionChipsStartAtOneXEvenOnAWideCamera() {
+        val photo = buildScreenState(bound(CaptureMode.PHOTO), caps, granted)
+        val slow = buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted)
+
+        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), photo.zoomChips.map { it.ratio })
+        assertEquals(listOf(1f, 2f, 5f, 10f), slow.zoomChips.map { it.ratio })
+        assertEquals(ZoomRange(1f, 30f), zoomRangeFor(CaptureMode.SLOW_MOTION, ZoomRange(0.5f, 30f)))
+        assertEquals(ZoomRange(0.5f, 30f), zoomRangeFor(CaptureMode.VIDEO, ZoomRange(0.5f, 30f)))
+    }
+
+    @Test
+    fun frontCameraGetsItsWidestZoomAsAChip() {
+        val wideFront = caps.copy(
+            cameras = caps.cameras.map {
+                if (it.facing == LensFacing.FRONT) it.copy(zoomRange = ZoomRange(0.896f, 10f)) else it
+            },
+        )
+
+        val state = buildScreenState(bound().copy(lens = LensFacing.FRONT), wideFront, granted)
+
+        assertEquals(listOf(0.9f, 1f, 2f, 5f, 10f), state.zoomChips.map { it.ratio })
+    }
+
+    @Test
+    fun viewfinderShapeFollowsTheMode() {
+        assertEquals(3f / 4f, viewfinderAspect(CaptureMode.PHOTO), 0f)
+        assertEquals(9f / 16f, viewfinderAspect(CaptureMode.VIDEO), 0f)
+        assertEquals(9f / 16f, viewfinderAspect(CaptureMode.SLOW_MOTION), 0f)
+        assertEquals(3f / 4f, buildScreenState(bound(), caps, granted).viewfinderAspect, 0f)
+        assertEquals(9f / 16f, buildScreenState(bound(CaptureMode.VIDEO), caps, granted).viewfinderAspect, 0f)
+    }
+
+    @Test
+    fun tapsFocusOnlyWhileTheCameraIsBound() {
+        assertTrue(buildScreenState(bound(), caps, granted).canFocus)
+        assertTrue(buildScreenState(bound(CaptureMode.VIDEO, recording = true), caps, granted).canFocus)
+        for (binding in listOf(BindingStatus.UNBOUND, BindingStatus.BINDING, BindingStatus.UNAVAILABLE, BindingStatus.FAILED)) {
+            assertFalse(buildScreenState(bound().copy(binding = binding), caps, granted).canFocus)
+        }
+    }
+
+    @Test
     fun zoomChipsFallBackToTheBoundRangeBeforeTheScan() {
         val state = buildScreenState(bound(), CameraCapabilities.NOT_SCANNED, granted)
 

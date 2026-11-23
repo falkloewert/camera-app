@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.v2
 
 import android.view.Surface
 import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
@@ -13,6 +14,7 @@ import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import kotlinx.coroutines.Dispatchers
@@ -146,6 +148,129 @@ class CameraViewModelTest {
 
         val lenses = engine.actions.filterIsInstance<CameraAction.SelectLens>().map { it.facing }
         assertEquals(listOf(LensFacing.FRONT, LensFacing.BACK), lenses)
+    }
+
+    @Test
+    fun doubleTapOnTheViewfinderSwitchesTheLens() {
+        startSession()
+
+        vm.onViewfinderDoubleTap()
+        assertEquals(LensFacing.FRONT, engine.state.value.lens)
+
+        vm.onViewfinderDoubleTap()
+        assertEquals(LensFacing.BACK, engine.state.value.lens)
+    }
+
+    @Test
+    fun doubleTapDoesNothingWhileRecordingAndShowsNoMessage() {
+        startSession()
+        vm.selectMode(CaptureMode.VIDEO)
+        vm.onShutter()
+
+        vm.onViewfinderDoubleTap()
+
+        assertEquals(LensFacing.BACK, engine.state.value.lens)
+        assertTrue(engine.actions.none { it is CameraAction.SelectLens })
+        assertNull(state.message)
+    }
+
+    // Focus
+
+    @Test
+    fun tapFocusReachesTheEngineOnlyWhenBound() {
+        val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f)
+        assertFalse(state.canFocus)
+
+        startSession()
+        assertTrue(state.canFocus)
+        vm.focusAt(point)
+
+        assertEquals(CameraAction.FocusAt(point), engine.actions.last())
+        assertNull(state.message)
+    }
+
+    @Test
+    fun focusOnADeadViewfinderIsSilent() {
+        startSession()
+        engine.simulateCameraUnavailable(CameraErrorCode.CAMERA_IN_USE)
+
+        assertFalse(state.canFocus)
+        vm.focusAt(SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f))
+
+        assertNull(state.message)
+    }
+
+    // Viewfinder shape
+
+    @Test
+    fun viewfinderIsPortraitThreeByFourInPhotoAndNineBySixteenInVideo() {
+        startSession()
+        assertEquals(3f / 4f, state.viewfinderAspect, 0f)
+
+        vm.selectMode(CaptureMode.VIDEO)
+        assertEquals(9f / 16f, state.viewfinderAspect, 0f)
+
+        vm.selectMode(CaptureMode.SLOW_MOTION)
+        assertEquals(9f / 16f, state.viewfinderAspect, 0f)
+    }
+
+    // Shutter feedback
+
+    @Test
+    fun photoShutterQueuesOneCueUntilItIsHandled() {
+        startSession()
+        assertNull(state.cue)
+
+        vm.onShutter()
+
+        val cue = state.cue!!
+        assertEquals(ShutterTrigger.PHOTO, cue.trigger)
+        vm.onCueHandled(cue.id)
+        assertNull(state.cue)
+    }
+
+    @Test
+    fun staleAckKeepsANewerCue() {
+        startSession()
+        vm.onShutter()
+        val first = state.cue!!
+        vm.onShutter()
+
+        vm.onCueHandled(first.id)
+
+        assertNotEquals(first.id, state.cue!!.id)
+        assertEquals(ShutterTrigger.PHOTO, state.cue!!.trigger)
+    }
+
+    @Test
+    fun recordingGivesAStartCueAndAStopCueWhenTheClipIsClosed() {
+        startSession()
+        vm.selectMode(CaptureMode.VIDEO)
+
+        vm.onShutter()
+        assertEquals(ShutterTrigger.RECORDING_START, state.cue!!.trigger)
+        vm.onCueHandled(state.cue!!.id)
+
+        vm.onShutter()
+        assertEquals(ShutterTrigger.RECORDING_STOP, state.cue!!.trigger)
+    }
+
+    @Test
+    fun rejectedShutterGivesNoCue() {
+        // Not bound yet: the engine rejects the capture.
+        vm.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        vm.onShutter()
+        assertNull(state.cue)
+    }
+
+    @Test
+    fun cueFromBeforeTheViewModelWasCreatedIsNotReplayed() {
+        engine.dispatch(CameraAction.BindPreview(Preview.SurfaceProvider { }, NoLifecycle))
+        engine.dispatch(CameraAction.CapturePhoto)
+
+        vm = newViewModel()
+
+        assertNull(state.cue)
     }
 
     // Shutter
@@ -420,6 +545,21 @@ class CameraViewModelTest {
         vm.pinchZoom(1.5f)
         assertEquals(3f, engine.state.value.zoomRatio)
         assertEquals(3f, state.zoomChips.single { it.active }.ratio)
+    }
+
+    @Test
+    fun slowMotionOffersNoZoomBelowOneX() {
+        startSession()
+        vm.setZoom(0.5f)
+        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), state.zoomChips.map { it.ratio })
+
+        vm.selectMode(CaptureMode.SLOW_MOTION)
+
+        assertEquals(1f, engine.state.value.zoomRatio)
+        assertEquals(listOf(1f, 2f, 5f, 10f), state.zoomChips.map { it.ratio })
+        assertEquals(1f, state.zoomChips.single { it.active }.ratio)
+        vm.pinchZoom(0.1f)
+        assertEquals(1f, engine.state.value.zoomRatio)
     }
 
     @Test

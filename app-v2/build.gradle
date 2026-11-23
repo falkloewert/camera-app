@@ -33,6 +33,11 @@ android {
         abortOnError true
         checkReleaseBuilds false
     }
+
+    testOptions {
+        // MeteringPoint (FocusAt) is built by CameraX through android.graphics.PointF, a stub in JVM tests.
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {

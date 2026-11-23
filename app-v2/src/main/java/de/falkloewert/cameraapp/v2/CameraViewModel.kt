@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
@@ -33,6 +34,7 @@ class CameraViewModel(
         LocalState(
             seenResultSeq = engine.state.value.resultSeq,
             seenRejectionSeq = engine.state.value.rejectionSeq,
+            seenTriggerSeq = engine.state.value.triggerSeq,
         ),
     )
 
@@ -59,6 +61,12 @@ class CameraViewModel(
             if (result is CameraResult.Saved) next = next.copy(lastSaved = SavedMedia(result.uri, result.mode))
             if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
         }
+        if (state.triggerSeq != s.seenTriggerSeq) {
+            next = next.copy(
+                seenTriggerSeq = state.triggerSeq,
+                cue = state.lastTrigger?.let { ShutterCue(state.triggerSeq, it) },
+            )
+        }
         if (state.rejectionSeq != s.seenRejectionSeq) {
             next = next.copy(seenRejectionSeq = state.rejectionSeq)
             state.lastRejection?.let { next = next.withMessage(messageFor(it)) }
@@ -71,6 +79,9 @@ class CameraViewModel(
 
     /** The UI shows the message [id]; a newer message stays. */
     fun onMessageShown(id: Long) = local.update { if (it.message?.id == id) it.copy(message = null) else it }
+
+    /** The UI played the cue [id]; a newer cue stays. */
+    fun onCueHandled(id: Long) = local.update { if (it.cue?.id == id) it.copy(cue = null) else it }
 
     /** The gallery intent found no app. */
     fun onViewerMissing() = local.update { it.withMessage(MessageKind.NO_VIEWER) }
@@ -111,6 +122,14 @@ class CameraViewModel(
     fun switchLens() {
         val other = if (engine.state.value.lens == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK
         engine.dispatch(CameraAction.SelectLens(other))
+    }
+
+    /** Tap on the viewfinder; [point] comes from the preview view and already accounts for crop and mirroring. */
+    fun focusAt(point: MeteringPoint) = engine.dispatch(CameraAction.FocusAt(point))
+
+    /** Double tap on the viewfinder: the lens button, except while it is disabled (recording, one lens). */
+    fun onViewfinderDoubleTap() {
+        if (uiState.value.canSwitchLens) switchLens()
     }
 
     fun setZoom(ratio: Float) = engine.dispatch(CameraAction.SetZoom(ratio))

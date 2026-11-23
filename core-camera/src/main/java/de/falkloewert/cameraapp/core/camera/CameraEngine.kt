@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
  * Call [dispatch] on the main thread.
  *
  * TODO(later issue): `sensorTelemetry: StateFlow<LevelerState>` (gyro/level), plus extensions,
- * Ultra HDR capture, concurrent camera and manual Pro values.
+ * concurrent camera and manual Pro values.
  */
 interface CameraEngine {
     val capabilities: StateFlow<CameraCapabilities>

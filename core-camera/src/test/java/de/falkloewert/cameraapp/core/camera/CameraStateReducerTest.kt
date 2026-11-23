@@ -258,6 +258,89 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun focusIsAcceptedOnlyWhileBoundAndNeverRejectedLoudly() {
+        val point = meteringPoint()
+        assertTrue(reduce(bound(), CameraAction.FocusAt(point)).accepted)
+        assertTrue(reduce(bound(mode = CaptureMode.VIDEO, recording = true), CameraAction.FocusAt(point)).accepted)
+        assertTrue(reduce(bound(mode = CaptureMode.SLOW_MOTION), CameraAction.FocusAt(point)).accepted)
+
+        val dead = bound().copy(binding = BindingStatus.UNAVAILABLE)
+        for (state in listOf(CameraUiState(), bound().copy(binding = BindingStatus.BINDING), dead)) {
+            val r = reduce(state, CameraAction.FocusAt(point))
+            assertFalse(r.accepted)
+            // A tap on a dead viewfinder must not turn into a snackbar.
+            assertEquals(state.rejectionSeq, r.state.rejectionSeq)
+        }
+    }
+
+    @Test
+    fun acceptedPhotoAndRecordingStartCountAsShutterTriggers() {
+        val photo = reduce(bound(), CameraAction.CapturePhoto).state
+        assertEquals(ShutterTrigger.PHOTO, photo.lastTrigger)
+        assertEquals(1, photo.triggerSeq)
+        assertEquals(2, reduce(photo, CameraAction.CapturePhoto).state.triggerSeq)
+
+        val start = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.StartRecording).state
+        assertEquals(ShutterTrigger.RECORDING_START, start.lastTrigger)
+        assertEquals(1, start.triggerSeq)
+    }
+
+    @Test
+    fun rejectedActionsAreNoShutterTriggers() {
+        val photoInVideo = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.CapturePhoto).state
+        val recordInPhoto = reduce(bound(), CameraAction.StartRecording).state
+        for (state in listOf(photoInVideo, recordInPhoto)) {
+            assertNull(state.lastTrigger)
+            assertEquals(0, state.triggerSeq)
+        }
+    }
+
+    @Test
+    fun recordingStopTriggersWhenTheFileIsClosedNotOnTheStopRequest() {
+        val running = bound(mode = CaptureMode.VIDEO, recording = true)
+        assertEquals(0, reduce(running, CameraAction.StopRecording).state.triggerSeq)
+
+        val saved = CameraResult.Saved("content://x/1", CaptureMode.VIDEO)
+        val after = CameraStateReducer.reduce(running, CameraEvent.Finished(saved))
+        assertEquals(ShutterTrigger.RECORDING_STOP, after.lastTrigger)
+        assertEquals(1, after.triggerSeq)
+    }
+
+    @Test
+    fun photoResultsAreNoStopTrigger() {
+        val photo = reduce(bound(), CameraAction.CapturePhoto).state
+        val after = CameraStateReducer.reduce(photo, CameraEvent.Finished(CameraResult.Saved("content://x/1", CaptureMode.PHOTO)))
+        assertEquals(ShutterTrigger.PHOTO, after.lastTrigger)
+        assertEquals(1, after.triggerSeq)
+    }
+
+    @Test
+    fun slowMotionDropsAZoomOutFromTheOtherModes() {
+        val r = reduce(bound(zoom = 0.5f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
+        assertTrue(r.accepted)
+        assertEquals(1f, r.state.zoomRatio, 0f)
+        assertEquals(ZoomRange(1f, 30f), r.state.zoomRange)
+        // Zoom in is untouched.
+        assertEquals(3f, reduce(bound(zoom = 3f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION)).state.zoomRatio, 0f)
+    }
+
+    @Test
+    fun slowMotionStaysAtOrAboveOneXWhateverTheCameraReportsOnBind() {
+        val binding = bound(mode = CaptureMode.SLOW_MOTION, zoom = 0.5f).copy(binding = BindingStatus.BINDING)
+        val after = CameraStateReducer.reduce(binding, CameraEvent.Bound(back))
+        assertEquals(ZoomRange(1f, 30f), after.zoomRange)
+        assertEquals(1f, after.zoomRatio, 0f)
+        assertEquals(1f, reduce(after, CameraAction.SetZoom(0.5f)).state.zoomRatio, 0f)
+        assertEquals(5f, reduce(after, CameraAction.SetZoom(5f)).state.zoomRatio, 0f)
+    }
+
+    @Test
+    fun otherModesKeepTheFullRangeAfterSlowMotion() {
+        val binding = bound(mode = CaptureMode.PHOTO).copy(binding = BindingStatus.BINDING)
+        assertEquals(back, CameraStateReducer.reduce(binding, CameraEvent.Bound(back)).zoomRange)
+    }
+
+    @Test
     fun bindFailedEventKeepsTypedError() {
         val error = CameraError(CameraErrorCode.BIND_FAILED, "boom")
         val after = CameraStateReducer.reduce(

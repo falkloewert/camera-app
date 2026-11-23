@@ -42,6 +42,39 @@ class FakeCameraEngineTest {
     }
 
     @Test
+    fun focusIsLoggedAndChangesNothing() {
+        val before = bound().state.value
+        val point = meteringPoint()
+        engine.dispatch(CameraAction.FocusAt(point))
+        assertEquals(CameraAction.FocusAt(point), engine.actions.last())
+        assertEquals(before, engine.state.value)
+    }
+
+    @Test
+    fun shutterTriggersFollowPhotoAndRecording() {
+        bound().dispatch(CameraAction.CapturePhoto)
+        assertEquals(ShutterTrigger.PHOTO, engine.state.value.lastTrigger)
+        engine.dispatch(CameraAction.SelectMode(CaptureMode.VIDEO))
+        engine.dispatch(CameraAction.StartRecording)
+        assertEquals(ShutterTrigger.RECORDING_START, engine.state.value.lastTrigger)
+        engine.dispatch(CameraAction.StopRecording)
+        assertEquals(ShutterTrigger.RECORDING_STOP, engine.state.value.lastTrigger)
+        assertEquals(3, engine.state.value.triggerSeq)
+    }
+
+    @Test
+    fun slowMotionHasNoZoomOutAndOtherModesGetItBack() {
+        bound().dispatch(CameraAction.SetZoom(0.5f))
+        engine.dispatch(CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
+        assertEquals(1f, engine.state.value.zoomRatio, 0f)
+        assertEquals(ZoomRange(1f, 30f), engine.state.value.zoomRange)
+        engine.dispatch(CameraAction.SetZoom(0.5f))
+        assertEquals(1f, engine.state.value.zoomRatio, 0f)
+        engine.dispatch(CameraAction.SelectMode(CaptureMode.PHOTO))
+        assertEquals(ZoomRange(0.5f, 30f), engine.state.value.zoomRange)
+    }
+
+    @Test
     fun slowMotionRecordingRoundTrip() {
         bound()
         engine.dispatch(CameraAction.SelectMode(CaptureMode.SLOW_MOTION))

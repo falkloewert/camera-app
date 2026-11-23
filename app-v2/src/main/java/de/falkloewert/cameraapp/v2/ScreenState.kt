@@ -7,8 +7,10 @@ import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
@@ -53,6 +55,9 @@ data class UiMessage(val id: Long, val kind: MessageKind)
 /** Last saved capture, for the thumbnail and the gallery link. [uri] is the MediaStore content URI. */
 data class SavedMedia(val uri: String, val mode: CaptureMode)
 
+/** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
+data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
+
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
 data class CameraScreenState(
     val access: CameraAccess = CameraAccess.UNKNOWN,
@@ -66,6 +71,12 @@ data class CameraScreenState(
     /** [monotonicMillis] when the running recording started. */
     val recordingStartedAt: Long? = null,
     val zoomChips: List<ZoomChip> = emptyList(),
+    /** Width to height of the viewfinder, see [viewfinderAspect]. */
+    val viewfinderAspect: Float = PHOTO_VIEWFINDER_ASPECT,
+    /** Taps may focus; false while no preview is bound. */
+    val canFocus: Boolean = false,
+    /** Pending feedback, cleared by the UI after playing it, see [CameraViewModel.onCueHandled]. */
+    val cue: ShutterCue? = null,
     val notice: ViewfinderNotice? = null,
     /** Video mode without microphone permission: the clip would be silent. */
     val showMicHint: Boolean = false,
@@ -89,7 +100,15 @@ internal data class LocalState(
     val messageCount: Long = 0,
     val seenResultSeq: Long = 0,
     val seenRejectionSeq: Long = 0,
+    val cue: ShutterCue? = null,
+    val seenTriggerSeq: Long = 0,
 )
+
+/** Photo viewfinder 3:4 portrait, the 4:3 frame the capture saves. */
+const val PHOTO_VIEWFINDER_ASPECT = 3f / 4f
+
+/** Video and slow motion viewfinder 9:16 portrait, the 16:9 frame of the clip. */
+const val VIDEO_VIEWFINDER_ASPECT = 9f / 16f
 
 /** Monotonic clock in milliseconds, the time base of [CameraScreenState.recordingStartedAt]. */
 fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
@@ -114,7 +133,10 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             (engine.binding == BindingStatus.BOUND || engine.isRecording),
         isRecording = engine.isRecording,
         recordingStartedAt = local.recordingStartedAt,
-        zoomChips = ZoomStops.chips(zoomRange, engine.zoomRatio),
+        zoomChips = ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange), engine.zoomRatio),
+        viewfinderAspect = viewfinderAspect(engine.mode),
+        canFocus = engine.binding == BindingStatus.BOUND,
+        cue = local.cue,
         notice = noticeFor(engine),
         showMicHint = engine.mode == CaptureMode.VIDEO && local.micAccess != CameraAccess.GRANTED,
         lastSaved = local.lastSaved,
@@ -122,6 +144,13 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
     )
 }
+
+internal fun viewfinderAspect(mode: CaptureMode): Float =
+    if (mode == CaptureMode.PHOTO) PHOTO_VIEWFINDER_ASPECT else VIDEO_VIEWFINDER_ASPECT
+
+/** The high-speed session runs on the main camera only, so slow motion offers nothing below 1x. */
+internal fun zoomRangeFor(mode: CaptureMode, range: ZoomRange): ZoomRange =
+    if (mode == CaptureMode.SLOW_MOTION) range.withFloor(1f) else range
 
 internal fun shutterState(mode: CaptureMode, isRecording: Boolean): ShutterButtonState = when {
     mode == CaptureMode.PHOTO -> ShutterButtonState.PhotoIdle

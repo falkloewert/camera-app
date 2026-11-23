@@ -13,9 +13,13 @@ import androidx.annotation.MainThread
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.video.HighSpeedVideoSessionConfig
@@ -52,11 +56,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.util.concurrent.TimeUnit
+
+private const val FOCUS_AUTO_CANCEL_SECONDS = 3L
 
 /**
  * CameraX implementation of [CameraEngine]. All calls and state changes happen on the main thread.
  * Which use cases get bound depends on the mode: photo = preview + image capture, video = preview +
  * video capture, slow motion = high-speed session (preview + video capture, always with preview).
+ * Photo (4:3) and video (16:9) bind their preview with the aspect of the capture, so the viewfinder shows
+ * what the file contains.
  * Captures are stored through MediaStore as configured by [mediaConfig].
  * The host app grants CAMERA (and RECORD_AUDIO for sound) before binding.
  * Call [release] when the engine is no longer needed.
@@ -143,6 +152,7 @@ class CameraXEngine(
             is CameraAction.SetZoom -> camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
+            is CameraAction.FocusAt -> focusAt(action.point)
             CameraAction.StartRecording -> startRecording()
             CameraAction.StopRecording -> recording?.stop()
         }
@@ -199,17 +209,20 @@ class CameraXEngine(
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
         try {
             camera = when (current.mode) {
-                CaptureMode.PHOTO -> {
-                    val capture = ImageCapture.Builder().setTargetRotation(current.targetRotation).build()
-                        .also { imageCapture = it }
-                    cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, newPreview(target), capture)
-                }
+                CaptureMode.PHOTO -> bindPhoto(
+                    cameraProvider,
+                    target,
+                    selector,
+                    current.targetRotation,
+                    ultraHdr = caps.forFacing(current.lens)?.supportsUltraHdr == true,
+                )
                 CaptureMode.VIDEO -> {
                     // ponytail: HIGHEST quality, no user choice; add a quality action when the UI needs one.
                     val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HIGHEST)).build()
                     val capture = VideoCapture.withOutput(recorder).also { videoCapture = it }
                     capture.targetRotation = current.targetRotation
-                    cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, newPreview(target), capture)
+                    val preview = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                    cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
                 }
                 CaptureMode.SLOW_MOTION ->
                     bindSlowMotion(cameraProvider, target, selector, caps, current.lens, current.targetRotation)
@@ -227,6 +240,38 @@ class CameraXEngine(
         bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
         // A bind can succeed and still end with a dead preview (camera in use, disabled, ...).
         cameraStateSource = bound.cameraInfo.cameraState.also { it.observeForever(cameraStateObserver) }
+    }
+
+    /**
+     * Preview and image capture share the 4:3 ratio. With [ultraHdr] the capture is a JPEG_R (a JPEG
+     * container, so MediaStore keeps image/jpeg). Not every stream combination takes it, so a rejected bind
+     * falls back to a plain JPEG instead of a dead viewfinder.
+     */
+    private fun bindPhoto(
+        cameraProvider: ProcessCameraProvider,
+        target: Attachment,
+        selector: CameraSelector,
+        rotation: Int,
+        ultraHdr: Boolean,
+    ): Camera {
+        val ratio = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+        fun bindWith(ultraHdr: Boolean): Camera {
+            val capture = ImageCapture.Builder()
+                .setTargetRotation(rotation)
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
+                .apply { if (ultraHdr) setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) }
+                .build()
+            return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, newPreview(target, ratio), capture)
+                .also { imageCapture = capture }
+        }
+        if (!ultraHdr) return bindWith(false)
+        return try {
+            bindWith(true)
+        } catch (e: RuntimeException) {
+            cameraProvider.unbindAll()
+            bindWith(false)
+        }
     }
 
     /**
@@ -272,8 +317,14 @@ class CameraXEngine(
         error("high-speed binding failed (${failures.joinToString(" | ")})")
     }
 
-    private fun newPreview(target: Attachment) =
-        Preview.Builder().build().also { it.surfaceProvider = target.surfaceProvider }
+    /** [aspect] null leaves the choice to CameraX, which the high-speed session needs (a selector throws there). */
+    private fun newPreview(target: Attachment, aspect: AspectRatioStrategy? = null) =
+        Preview.Builder()
+            .apply {
+                if (aspect != null) setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(aspect).build())
+            }
+            .build()
+            .also { it.surfaceProvider = target.surfaceProvider }
 
     private fun applyRotation(rotation: Int) {
         imageCapture?.targetRotation = rotation
@@ -317,6 +368,17 @@ class CameraXEngine(
                 }
             },
         )
+    }
+
+    private fun focusAt(point: MeteringPoint) {
+        val bound = camera ?: return
+        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+            .setAutoCancelDuration(FOCUS_AUTO_CANCEL_SECONDS, TimeUnit.SECONDS)
+            .build()
+        // Without any region the camera supports (fixed focus, some high-speed sessions) the call would fail.
+        if (!bound.cameraInfo.isFocusMeteringSupported(action)) return
+        // The result future is not observed: a newer tap cancels the older one, which is meant.
+        bound.cameraControl.startFocusAndMetering(action)
     }
 
     // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
