@@ -48,7 +48,7 @@ suspend fun <T> ListenableFuture<T>.await(executor: Executor): T =
  */
 object HardwareCapabilityScanner {
 
-    private const val CAMERAX_VERSION = "1.6.2"
+    private const val CAMERAX_VERSION = "1.7.0-alpha03"
 
     private val EXTENSION_MODES = listOf(
         "AUTO" to ExtensionMode.AUTO,

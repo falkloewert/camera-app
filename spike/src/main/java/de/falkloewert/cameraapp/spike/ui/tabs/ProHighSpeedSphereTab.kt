@@ -16,8 +16,6 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange
 import androidx.camera.core.Preview
-import androidx.camera.core.resolutionselector.AspectRatioStrategy
-import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.HighSpeedVideoSessionConfig
 import androidx.camera.video.MediaStoreOutputOptions
@@ -155,33 +153,24 @@ fun ProHighSpeedSphereTab(
                     return@LaunchedEffect
                 }
                 val qualities = hsCaps.getSupportedQualities(DynamicRange.SDR)
-                val attempts = HighSpeedPlanner.orderAttempts(qualities, listOf(Quality.FHD, Quality.HD))
-                if (attempts.isEmpty()) {
+                val candidates = HighSpeedPlanner.orderQualities(qualities, listOf(Quality.FHD, Quality.HD))
+                if (candidates.isEmpty()) {
                     highSpeedInfo = "Keine High-Speed-Qualität für SDR gemeldet"
                     onHighSpeedStatus(highSpeedInfo)
                     highSpeedMode = false
                     return@LaunchedEffect
                 }
                 val failures = mutableListOf<String>()
-                for (attempt in attempts) {
-                    val label = "${attempt.quality}${if (attempt.withPreview) "" else " ohne Vorschau"}"
+                for (quality in candidates) {
+                    val label = quality.toString()
                     try {
                         val recorder = Recorder.Builder()
-                            .setQualitySelector(QualitySelector.from(attempt.quality))
+                            .setQualitySelector(QualitySelector.from(quality))
                             .build()
                         val vc = VideoCapture.withOutput(recorder)
-                        val preview = if (attempt.withPreview) {
-                            Preview.Builder()
-                                .setResolutionSelector(
-                                    ResolutionSelector.Builder()
-                                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
-                                        .build(),
-                                )
-                                .build()
-                                .also { it.surfaceProvider = previewView.surfaceProvider }
-                        } else {
-                            null
-                        }
+                        // No ResolutionSelector: CameraX rejects it for high-speed. Preview is mandatory in practice,
+                        // video-only adds a 640x480 MeteringRepeating stream and records no frames (Pixel 9 Pro).
+                        val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
                         val probeConfig = HighSpeedVideoSessionConfig(vc, preview)
                         // Highest fps first; among equal maxima prefer the fixed range (e.g. [240, 240]).
                         val bestFps = cameraInfo.getSupportedFrameRateRanges(probeConfig)
@@ -393,7 +382,7 @@ fun ProHighSpeedSphereTab(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "B. Zeitlupe / High-Speed (CameraX 1.6)",
+                    "B. Zeitlupe / High-Speed (CameraX 1.7)",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,

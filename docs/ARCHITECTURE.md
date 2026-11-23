@@ -58,7 +58,7 @@ Abhängigkeiten zeigen streng **von oben nach unten**. Feature-Module hängen **
 | Modul | Sprache / Stack | Verantwortung | Darf NICHT enthalten |
 |---|---|---|---|
 | `:app` | Kotlin, Compose | `MainActivity`, Top-Level-Navigation, DI-Verdrahtung, Laufzeitrechte, Adaptive Icon & Branding (#16) | Kamera-Logik, Stitching, direkte Camera2-Aufrufe |
-| `:core-camera` | Kotlin, CameraX 1.6, Camera2Interop | Kamera-Lifecycle, dynamische `CameraCapabilities`, Extensions (`AUTO`/`HDR`/`NIGHT`/`BOKEH`), Ultra HDR, `HighSpeedVideoSessionConfig`, `ConcurrentCamera`, manuelle Pro-Werte, Gyro/Orientierung/Wasserwaage | Compose/Android-Views, Farben, UI-Strings |
+| `:core-camera` | Kotlin, CameraX 1.6, Camera2Interop | Kamera-Lifecycle, dynamische `CameraCapabilities`, Extensions (`AUTO`/`HDR`/`NIGHT`/`BOKEH`), Ultra HDR, `HighSpeedVideoSessionConfig` (Vorschau + 240 fps erst ab CameraX 1.7.0-alpha03, 1.6.2 verwirft die Kombination am Pixel 9 Pro), `ConcurrentCamera`, manuelle Pro-Werte, Gyro/Orientierung/Wasserwaage | Compose/Android-Views, Farben, UI-Strings |
 | `:core-media` | Kotlin, Media3 | `MediaStore`-Speicherung, EXIF-Orientierung, GPano-XMP-Injektion, Video-Trimming/Muxing (Media3 Transformer), Clip-Manifest-Speicher & 30-Tage-Papierkorb | Kamera-Sessions, Compose-UI |
 | `:core-ui` | Kotlin, Jetpack Compose (M3) | Design-System-Tokens, `ShutterButton`, `ZoomWheel`, `ModeBar`, `SettingsSheet`, `ProPanel`, `RulerSlider`, Sucher-Overlays, Pixel-Drehmodell | `CameraX`-/HAL-Aufrufe, Disk-I/O, Business-Logik |
 | `:feature-camera` | Kotlin, Compose | Foto, Video, Zeitlupe, Zeitraffer, Pro-Steuerung, Fokus-Tippen-Regler (#10), Doppeltippen-Flip (#11) | Direkte Camera2-Hacks (läuft über `:core-camera`) |
