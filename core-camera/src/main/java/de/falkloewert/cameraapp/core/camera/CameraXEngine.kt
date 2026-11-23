@@ -1,0 +1,378 @@
+package de.falkloewert.cameraapp.core.camera
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Range
+import androidx.annotation.MainThread
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
+import androidx.camera.video.HighSpeedVideoSessionConfig
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.Observer
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.CameraXCapabilityScanner
+import de.falkloewert.cameraapp.core.camera.capability.HighSpeedPlanner
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import de.falkloewert.cameraapp.core.camera.capability.toCameraXQuality
+import de.falkloewert.cameraapp.core.camera.media.MediaConfig
+import de.falkloewert.cameraapp.core.camera.media.MediaNaming
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+/**
+ * CameraX implementation of [CameraEngine]. All calls and state changes happen on the main thread.
+ * Which use cases get bound depends on the mode: photo = preview + image capture, video = preview +
+ * video capture, slow motion = high-speed session (preview + video capture, always with preview).
+ * Captures are stored through MediaStore as configured by [mediaConfig].
+ * The host app grants CAMERA (and RECORD_AUDIO for sound) before binding.
+ * Call [release] when the engine is no longer needed.
+ */
+class CameraXEngine(
+    context: Context,
+    private val mediaConfig: MediaConfig,
+) : CameraEngine {
+
+    private val context = context.applicationContext
+    private val mainExecutor = this.context.mainExecutor
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _capabilities = MutableStateFlow(CameraCapabilities.NOT_SCANNED)
+    private val _state = MutableStateFlow(CameraUiState())
+    override val capabilities: StateFlow<CameraCapabilities> = _capabilities
+    override val state: StateFlow<CameraUiState> = _state
+
+    /** Preview target plus owner; ends itself like an unbind when the owner is destroyed. */
+    private inner class Attachment(val surfaceProvider: Preview.SurfaceProvider, val lifecycleOwner: LifecycleOwner) {
+        private val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY && attachment === this) dispatch(CameraAction.UnbindPreview)
+        }
+
+        init {
+            lifecycleOwner.lifecycle.addObserver(observer)
+        }
+
+        fun close() = lifecycleOwner.lifecycle.removeObserver(observer)
+    }
+
+    private var attachment: Attachment? = null
+    private var provider: ProcessCameraProvider? = null
+    private var camera: Camera? = null
+    private var imageCapture: ImageCapture? = null
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var recording: Recording? = null
+    private var released = false
+
+    private var cameraStateSource: LiveData<CameraState>? = null
+    private val cameraStateObserver = Observer<CameraState> { cameraState ->
+        CameraHealth.evaluate(cameraState.type == CameraState.Type.OPEN, cameraState.error?.code)?.let(::emit)
+    }
+
+    /** Conflated: several quick actions collapse into one rebind with the latest state. */
+    private val bindRequests = Channel<Unit>(Channel.CONFLATED)
+
+    init {
+        scope.launch { _capabilities.value = CameraXCapabilityScanner.scan(this@CameraXEngine.context) }
+        scope.launch { for (request in bindRequests) bind() }
+    }
+
+    @MainThread
+    override fun dispatch(action: CameraAction) {
+        if (released) {
+            val s = _state.value
+            _state.value = s.copy(
+                lastRejection = CameraError(CameraErrorCode.NOT_READY, "engine released"),
+                rejectionSeq = s.rejectionSeq + 1,
+            )
+            return
+        }
+        val reduction = CameraStateReducer.reduce(_state.value, action, _capabilities.value)
+        _state.value = reduction.state
+        if (!reduction.accepted) return
+
+        when (action) {
+            is CameraAction.BindPreview -> {
+                detach()
+                // A destroyed owner never sends ON_DESTROY again, so attaching it would leak it.
+                if (action.lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
+                    return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, "lifecycle owner already destroyed")))
+                }
+                attachment = Attachment(action.surfaceProvider, action.lifecycleOwner)
+                bindRequests.trySend(Unit)
+            }
+            CameraAction.UnbindPreview -> {
+                detach()
+                recording?.stop()
+                unbind()
+            }
+            is CameraAction.SelectLens, is CameraAction.SelectMode ->
+                if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
+            is CameraAction.SetZoom -> camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
+            is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
+            CameraAction.CapturePhoto -> takePhoto()
+            CameraAction.StartRecording -> startRecording()
+            CameraAction.StopRecording -> recording?.stop()
+        }
+    }
+
+    /**
+     * Unbinds the camera, drops owner and surface references and cancels the engine's coroutines; the
+     * engine is unusable afterwards. A running recording still reports its result on [state].
+     */
+    @MainThread
+    fun release() {
+        released = true
+        bindRequests.close()
+        detach()
+        recording?.stop()
+        unbind()
+        _state.value = CameraStateReducer.reduce(_state.value, CameraAction.UnbindPreview, _capabilities.value).state
+        scope.cancel()
+    }
+
+    private fun detach() {
+        attachment?.close()
+        attachment = null
+    }
+
+    /**
+     * Binds the use cases of the current mode. Everything that may suspend comes first; from the reads of
+     * state and attachment on, nothing suspends, so no action can change them in between.
+     */
+    private suspend fun bind() {
+        var caps = _capabilities.first { it.isScanned }
+        if (caps.scanError != null) {
+            // A failed scan is not kept forever: every bind tries again.
+            caps = CameraXCapabilityScanner.scan(context)
+            _capabilities.value = caps
+        }
+        val cameraProvider = try {
+            provider ?: ProcessCameraProvider.awaitInstance(context).also { provider = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            return fail(CameraErrorCode.BIND_FAILED, t)
+        }
+
+        val target = attachment ?: return
+        val current = _state.value
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.PERMISSION_MISSING, "CAMERA not granted")))
+        }
+        caps.scanError?.let { return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, it))) }
+
+        recording?.stop()
+        unbind()
+        val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
+        try {
+            camera = when (current.mode) {
+                CaptureMode.PHOTO -> {
+                    val capture = ImageCapture.Builder().setTargetRotation(current.targetRotation).build()
+                        .also { imageCapture = it }
+                    cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, newPreview(target), capture)
+                }
+                CaptureMode.VIDEO -> {
+                    // ponytail: HIGHEST quality, no user choice; add a quality action when the UI needs one.
+                    val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HIGHEST)).build()
+                    val capture = VideoCapture.withOutput(recorder).also { videoCapture = it }
+                    capture.targetRotation = current.targetRotation
+                    cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, newPreview(target), capture)
+                }
+                CaptureMode.SLOW_MOTION ->
+                    bindSlowMotion(cameraProvider, target, selector, caps, current.lens, current.targetRotation)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            unbind()
+            return fail(CameraErrorCode.BIND_FAILED, t)
+        }
+
+        val bound = camera ?: return
+        val zoom = bound.cameraInfo.zoomState.value
+        emit(CameraEvent.Bound(zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED))
+        bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
+        // A bind can succeed and still end with a dead preview (camera in use, disabled, ...).
+        cameraStateSource = bound.cameraInfo.cameraState.also { it.observeForever(cameraStateObserver) }
+    }
+
+    /**
+     * High-speed session, tried per planned quality. Always with preview and without a ResolutionSelector
+     * (measured on the Pixel 9 Pro: video-only records nothing, a selector throws).
+     */
+    private fun bindSlowMotion(
+        cameraProvider: ProcessCameraProvider,
+        target: Attachment,
+        selector: CameraSelector,
+        caps: CameraCapabilities,
+        lens: LensFacing,
+        rotation: Int,
+    ): Camera {
+        val plans = HighSpeedPlanner.plan(caps.forFacing(lens)?.highSpeed.orEmpty())
+        require(plans.isNotEmpty()) { "no high-speed quality reported for $lens" }
+        val failures = mutableListOf<String>()
+        for (plan in plans) {
+            val recorder = Recorder.Builder()
+                .setQualitySelector(QualitySelector.from(plan.quality.toCameraXQuality()))
+                .build()
+            val capture = VideoCapture.withOutput(recorder).also { it.targetRotation = rotation }
+            val preview = newPreview(target)
+            val config = if (plan.fps != null) {
+                HighSpeedVideoSessionConfig(
+                    videoCapture = capture,
+                    preview = preview,
+                    frameRateRange = Range(plan.fps.lower, plan.fps.upper),
+                    isSlowMotionEnabled = true,
+                )
+            } else {
+                HighSpeedVideoSessionConfig(videoCapture = capture, preview = preview, isSlowMotionEnabled = true)
+            }
+            try {
+                return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, config).also {
+                    videoCapture = capture
+                }
+            } catch (t: Throwable) {
+                cameraProvider.unbindAll()
+                failures += "${plan.quality}: ${t::class.simpleName}: ${t.message}"
+            }
+        }
+        error("high-speed binding failed (${failures.joinToString(" | ")})")
+    }
+
+    private fun newPreview(target: Attachment) =
+        Preview.Builder().build().also { it.surfaceProvider = target.surfaceProvider }
+
+    private fun applyRotation(rotation: Int) {
+        imageCapture?.targetRotation = rotation
+        videoCapture?.targetRotation = rotation
+    }
+
+    private fun unbind() {
+        cameraStateSource?.removeObserver(cameraStateObserver)
+        cameraStateSource = null
+        provider?.unbindAll()
+        camera = null
+        imageCapture = null
+        videoCapture = null
+        recording = null
+    }
+
+    private fun takePhoto() {
+        val capture = imageCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no image capture bound"))
+        val options = ImageCapture.OutputFileOptions.Builder(
+            context.contentResolver,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES),
+        ).build()
+        capture.takePicture(
+            options,
+            mainExecutor,
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                    val uri = outputFileResults.savedUri
+                    emit(
+                        if (uri != null) {
+                            CameraEvent.Finished(CameraResult.Saved(uri.toString(), CaptureMode.PHOTO))
+                        } else {
+                            failure(CameraErrorCode.CAPTURE_FAILED, "no URI returned")
+                        },
+                    )
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    emit(failure(CameraErrorCode.CAPTURE_FAILED, exception.message))
+                }
+            },
+        )
+    }
+
+    // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
+    @SuppressLint("MissingPermission")
+    private fun startRecording() {
+        val capture = videoCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no video capture bound"))
+        val mode = _state.value.mode
+        val options = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .setContentValues(contentValues(mode, Environment.DIRECTORY_MOVIES))
+            .build()
+        val pending = capture.output.prepareRecording(context, options)
+        // High-speed clips carry no audio.
+        val withAudio = mode == CaptureMode.VIDEO &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        // Callbacks arrive asynchronously, so `started` is assigned before the first one runs.
+        lateinit var started: Recording
+        started = try {
+            (if (withAudio) pending.withAudioEnabled() else pending).start(mainExecutor) { event ->
+                if (event is VideoRecordEvent.Finalize) {
+                    // A late finalize of an old recording must neither drop nor end a newer one in the state.
+                    val newerRunning = recording != null && recording !== started
+                    if (recording === started) recording = null
+                    val uri = event.outputResults.outputUri.takeIf { it != Uri.EMPTY }?.toString()
+                    val resolution = RecordingOutcome.resolve(event.error, uri, mode, event.cause?.message)
+                    if (resolution.deleteFile && uri != null) {
+                        // CameraX leaves a failed recording's file to the app.
+                        runCatching { context.contentResolver.delete(uri.toUri(), null, null) }
+                    }
+                    if (!newerRunning) emit(CameraEvent.Finished(resolution.result))
+                }
+            }
+        } catch (e: RuntimeException) {
+            // start()/withAudioEnabled() throw on an unusable recorder state instead of reporting.
+            return emit(failure(CameraErrorCode.RECORDING_FAILED, e.message))
+        }
+        recording = started
+    }
+
+    private fun contentValues(mode: CaptureMode, rootDir: String) = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, MediaNaming.fileName(mediaConfig, mode, Instant.now()))
+        put(MediaStore.MediaColumns.MIME_TYPE, MediaNaming.mimeType(mode))
+        put(MediaStore.MediaColumns.RELATIVE_PATH, MediaNaming.relativePath(rootDir, mediaConfig))
+    }
+
+    private fun emit(event: CameraEvent) {
+        _state.value = CameraStateReducer.reduce(_state.value, event)
+    }
+
+    private fun failure(code: CameraErrorCode, message: String?) =
+        CameraEvent.Finished(CameraResult.Failed(CameraError(code, message)))
+
+    private fun fail(code: CameraErrorCode, t: Throwable) =
+        emit(CameraEvent.BindFailed(CameraError(code, "${t::class.simpleName}: ${t.message}")))
+
+    private fun LensFacing.toCameraX(): Int = when (this) {
+        LensFacing.BACK -> CameraSelector.LENS_FACING_BACK
+        LensFacing.FRONT -> CameraSelector.LENS_FACING_FRONT
+    }
+}

@@ -1,0 +1,155 @@
+package de.falkloewert.cameraapp.core.camera
+
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+
+/** Asynchronous outcomes reported by an engine back into the reducer. */
+sealed interface CameraEvent {
+    data class Bound(val zoomRange: ZoomRange) : CameraEvent
+    data class BindFailed(val error: CameraError) : CameraEvent
+
+    /** The bound camera reports an error, e.g. in use by another app. */
+    data class CameraUnavailable(val error: CameraError) : CameraEvent
+
+    /** The camera is open again without error. */
+    data object CameraRecovered : CameraEvent
+
+    /** A capture or recording ended; also ends a running recording. */
+    data class Finished(val result: CameraResult) : CameraEvent
+}
+
+/** [accepted] false means the action was rejected: the state carries the reason, nothing must be done. */
+data class Reduction(val state: CameraUiState, val accepted: Boolean)
+
+/** Hardware-independent state logic shared by [CameraXEngine] and [FakeCameraEngine]. */
+object CameraStateReducer {
+
+    private val ROTATIONS = 0..3 // Surface.ROTATION_0..ROTATION_270
+
+    fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
+        when (action) {
+            is CameraAction.BindPreview ->
+                accept(state.copy(binding = BindingStatus.BINDING, cameraError = null))
+
+            CameraAction.UnbindPreview ->
+                accept(state.copy(binding = BindingStatus.UNBOUND, cameraError = null))
+
+            is CameraAction.SelectLens -> when {
+                action.facing == state.lens -> ignore(state)
+                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                caps.forFacing(action.facing) == null ->
+                    reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.facing} camera")
+                else -> accept(
+                    rebinding(
+                        state.copy(
+                            lens = action.facing,
+                            zoomRatio = state.zoomRange.clamp(1f),
+                            // Slow motion is not offered by every lens, fall back to normal video.
+                            mode = if (state.mode == CaptureMode.SLOW_MOTION &&
+                                caps.forFacing(action.facing)?.supportsSlowMotion != true
+                            ) {
+                                CaptureMode.VIDEO
+                            } else {
+                                state.mode
+                            },
+                        ),
+                    ),
+                )
+            }
+
+            is CameraAction.SelectMode -> when {
+                action.mode == state.mode -> ignore(state)
+                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                action.mode == CaptureMode.SLOW_MOTION && !caps.isScanned ->
+                    reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.mode == CaptureMode.SLOW_MOTION &&
+                    caps.forFacing(state.lens)?.supportsSlowMotion != true ->
+                    reject(state, CameraErrorCode.UNSUPPORTED, "no slow motion on ${state.lens}")
+                else -> accept(rebinding(state.copy(mode = action.mode)))
+            }
+
+            is CameraAction.SetZoom -> {
+                val zoom = state.zoomRange.clamp(action.ratio)
+                if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
+            }
+
+            is CameraAction.SetTargetRotation -> when {
+                action.rotation !in ROTATIONS ->
+                    reject(state, CameraErrorCode.INVALID_ARGUMENT, "invalid rotation ${action.rotation}")
+                action.rotation == state.targetRotation -> ignore(state)
+                else -> accept(state.copy(targetRotation = action.rotation))
+            }
+
+            CameraAction.CapturePhoto -> when {
+                state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
+                    reject(state, CameraErrorCode.NOT_READY, "photo needs bound photo mode")
+                else -> accept(state)
+            }
+
+            CameraAction.StartRecording -> when {
+                state.mode == CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
+                    reject(state, CameraErrorCode.NOT_READY, "recording needs bound video mode")
+                else -> accept(state.copy(isRecording = true))
+            }
+
+            // Stays "recording" until the engine reports Finished (stopping is asynchronous).
+            // Unbind and rebind end a running recording the same way, see [BindPreview]/[UnbindPreview].
+            CameraAction.StopRecording -> if (state.isRecording) accept(state) else ignore(state)
+        }
+
+    fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
+        is CameraEvent.Bound -> state.copy(
+            binding = BindingStatus.BOUND,
+            cameraError = null,
+            zoomRange = event.zoomRange,
+            zoomRatio = event.zoomRange.clamp(state.zoomRatio),
+        )
+        is CameraEvent.BindFailed -> state.copy(
+            binding = BindingStatus.FAILED,
+            cameraError = null,
+            isRecording = false,
+            lastResult = CameraResult.Failed(event.error),
+            resultSeq = state.resultSeq + 1,
+        )
+        // Late camera state callbacks of an already released binding must not change anything.
+        is CameraEvent.CameraUnavailable ->
+            if (state.binding == BindingStatus.BOUND || state.binding == BindingStatus.UNAVAILABLE) {
+                state.copy(binding = BindingStatus.UNAVAILABLE, cameraError = event.error)
+            } else {
+                state
+            }
+        CameraEvent.CameraRecovered ->
+            if (state.binding == BindingStatus.UNAVAILABLE) {
+                state.copy(binding = BindingStatus.BOUND, cameraError = null)
+            } else {
+                state
+            }
+        is CameraEvent.Finished -> state.copy(
+            isRecording = false,
+            lastResult = event.result,
+            resultSeq = state.resultSeq + 1,
+        )
+    }
+
+    /** Only an attached preview has a binding to redo. */
+    private fun rebinding(state: CameraUiState): CameraUiState =
+        if (state.binding == BindingStatus.UNBOUND) {
+            state
+        } else {
+            state.copy(binding = BindingStatus.BINDING, cameraError = null)
+        }
+
+    private fun accept(state: CameraUiState) = Reduction(state, accepted = true)
+
+    private fun ignore(state: CameraUiState) = Reduction(state, accepted = false)
+
+    private fun reject(state: CameraUiState, code: CameraErrorCode, message: String) =
+        Reduction(
+            state.copy(
+                lastRejection = CameraError(code, message),
+                rejectionSeq = state.rejectionSeq + 1,
+            ),
+            accepted = false,
+        )
+}

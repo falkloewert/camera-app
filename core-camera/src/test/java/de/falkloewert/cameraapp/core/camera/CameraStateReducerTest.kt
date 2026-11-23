@@ -1,0 +1,282 @@
+package de.falkloewert.cameraapp.core.camera
+
+import android.view.Surface
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CameraStateReducerTest {
+
+    private val caps = FakeCameraEngine.DEFAULT_CAPABILITIES
+    private val back = ZoomRange(0.5f, 30f)
+
+    private fun bound(
+        mode: CaptureMode = CaptureMode.PHOTO,
+        lens: LensFacing = LensFacing.BACK,
+        zoom: Float = 1f,
+        recording: Boolean = false,
+    ) = CameraUiState(
+        binding = BindingStatus.BOUND,
+        lens = lens,
+        mode = mode,
+        zoomRatio = zoom,
+        zoomRange = back,
+        isRecording = recording,
+    )
+
+    private fun reduce(state: CameraUiState, action: CameraAction) = CameraStateReducer.reduce(state, action, caps)
+
+    private fun errorCode(state: CameraUiState) = state.lastRejection!!.code
+
+    @Test
+    fun bindPreviewStartsBinding() {
+        val r = reduce(CameraUiState(), bindPreviewAction())
+        assertTrue(r.accepted)
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+    }
+
+    @Test
+    fun unbindClearsBinding() {
+        assertEquals(BindingStatus.UNBOUND, reduce(bound(), CameraAction.UnbindPreview).state.binding)
+    }
+
+    @Test
+    fun selectLensResetsZoomAndRebinds() {
+        val r = reduce(bound(zoom = 5f), CameraAction.SelectLens(LensFacing.FRONT))
+        assertTrue(r.accepted)
+        assertEquals(LensFacing.FRONT, r.state.lens)
+        assertEquals(1f, r.state.zoomRatio, 0f)
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+    }
+
+    @Test
+    fun selectLensWhileUnboundOnlyStoresLens() {
+        val r = reduce(CameraUiState(), CameraAction.SelectLens(LensFacing.FRONT))
+        assertEquals(LensFacing.FRONT, r.state.lens)
+        assertEquals(BindingStatus.UNBOUND, r.state.binding)
+    }
+
+    @Test
+    fun selectSameLensIsIgnoredSilently() {
+        val r = reduce(bound(), CameraAction.SelectLens(LensFacing.BACK))
+        assertFalse(r.accepted)
+        assertNull(r.state.lastRejection)
+    }
+
+    @Test
+    fun selectLensWithoutCameraIsUnsupported() {
+        val backOnly = caps.copy(cameras = caps.cameras.filter { it.facing == LensFacing.BACK })
+        val r = CameraStateReducer.reduce(bound(), CameraAction.SelectLens(LensFacing.FRONT), backOnly)
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(r.state))
+        assertEquals(LensFacing.BACK, r.state.lens)
+    }
+
+    @Test
+    fun switchingToLensWithoutSlowMotionFallsBackToVideo() {
+        val r = reduce(bound(mode = CaptureMode.SLOW_MOTION), CameraAction.SelectLens(LensFacing.FRONT))
+        assertEquals(CaptureMode.VIDEO, r.state.mode)
+    }
+
+    @Test
+    fun selectModeRebinds() {
+        val r = reduce(bound(), CameraAction.SelectMode(CaptureMode.VIDEO))
+        assertTrue(r.accepted)
+        assertEquals(CaptureMode.VIDEO, r.state.mode)
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+    }
+
+    @Test
+    fun slowMotionNeedsHighSpeedOnTheLens() {
+        val ok = reduce(bound(), CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
+        assertTrue(ok.accepted)
+        val rejected = reduce(bound(lens = LensFacing.FRONT), CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
+        assertFalse(rejected.accepted)
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(rejected.state))
+    }
+
+    @Test
+    fun slowMotionIsRejectedBeforeCapabilitiesAreScanned() {
+        val r = CameraStateReducer.reduce(
+            bound(),
+            CameraAction.SelectMode(CaptureMode.SLOW_MOTION),
+            CameraCapabilities.NOT_SCANNED,
+        )
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+    }
+
+    @Test
+    fun lensChangeIsNotReadyBeforeCapabilitiesAreScanned() {
+        val r = CameraStateReducer.reduce(bound(), CameraAction.SelectLens(LensFacing.FRONT), CameraCapabilities.NOT_SCANNED)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+    }
+
+    @Test
+    fun rejectionKeepsLastSavedResult() {
+        val saved = CameraResult.Saved("content://x/1", CaptureMode.PHOTO)
+        val state = bound(mode = CaptureMode.VIDEO).copy(lastResult = saved, resultSeq = 4)
+        val r = reduce(state, CameraAction.CapturePhoto)
+        assertEquals(saved, r.state.lastResult)
+        assertEquals(4L, r.state.resultSeq)
+        assertEquals(1L, r.state.rejectionSeq)
+    }
+
+    @Test
+    fun equalResultsInARowGetNewSequenceNumbers() {
+        val saved = CameraResult.Saved("content://x/1", CaptureMode.PHOTO)
+        val first = CameraStateReducer.reduce(bound(), CameraEvent.Finished(saved))
+        val second = CameraStateReducer.reduce(first, CameraEvent.Finished(saved))
+        assertEquals(first.lastResult, second.lastResult)
+        assertEquals(1L, first.resultSeq)
+        assertEquals(2L, second.resultSeq)
+    }
+
+    @Test
+    fun repeatedRejectionsGetNewSequenceNumbers() {
+        val first = reduce(CameraUiState(), CameraAction.CapturePhoto).state
+        val second = reduce(first, CameraAction.CapturePhoto).state
+        assertEquals(first.lastRejection, second.lastRejection)
+        assertEquals(listOf(1L, 2L), listOf(first.rejectionSeq, second.rejectionSeq))
+    }
+
+    @Test
+    fun targetRotationIsStoredWithoutRebind() {
+        val r = reduce(bound(), CameraAction.SetTargetRotation(Surface.ROTATION_90))
+        assertTrue(r.accepted)
+        assertEquals(Surface.ROTATION_90, r.state.targetRotation)
+        assertEquals(BindingStatus.BOUND, r.state.binding)
+    }
+
+    @Test
+    fun targetRotationSameValueIsIgnoredAndInvalidIsRejected() {
+        assertFalse(reduce(bound(), CameraAction.SetTargetRotation(Surface.ROTATION_0)).accepted)
+        val invalid = reduce(bound(), CameraAction.SetTargetRotation(7))
+        assertFalse(invalid.accepted)
+        assertEquals(CameraErrorCode.INVALID_ARGUMENT, errorCode(invalid.state))
+    }
+
+    private val inUse = CameraError(CameraErrorCode.CAMERA_IN_USE)
+
+    @Test
+    fun boundCameraErrorMakesBindingUnavailableUntilRecovered() {
+        val unavailable = CameraStateReducer.reduce(bound(), CameraEvent.CameraUnavailable(inUse))
+        assertEquals(BindingStatus.UNAVAILABLE, unavailable.binding)
+        assertEquals(inUse, unavailable.cameraError)
+        // Photo is not offered while the preview is dead.
+        assertFalse(reduce(unavailable, CameraAction.CapturePhoto).accepted)
+
+        val recovered = CameraStateReducer.reduce(unavailable, CameraEvent.CameraRecovered)
+        assertEquals(BindingStatus.BOUND, recovered.binding)
+        assertNull(recovered.cameraError)
+    }
+
+    @Test
+    fun cameraEventsAreIgnoredWithoutAnActiveBinding() {
+        for (binding in listOf(BindingStatus.UNBOUND, BindingStatus.BINDING, BindingStatus.FAILED)) {
+            val state = CameraUiState(binding = binding)
+            assertEquals(state, CameraStateReducer.reduce(state, CameraEvent.CameraUnavailable(inUse)))
+        }
+        val bound = bound()
+        assertEquals(bound, CameraStateReducer.reduce(bound, CameraEvent.CameraRecovered))
+    }
+
+    @Test
+    fun rebindAndUnbindClearTheCameraError() {
+        val unavailable = CameraStateReducer.reduce(bound(), CameraEvent.CameraUnavailable(inUse))
+        assertNull(reduce(unavailable, CameraAction.SelectMode(CaptureMode.VIDEO)).state.cameraError)
+        assertNull(reduce(unavailable, CameraAction.UnbindPreview).state.cameraError)
+        assertNull(reduce(unavailable, bindPreviewAction()).state.cameraError)
+        assertNull(CameraStateReducer.reduce(unavailable, CameraEvent.Bound(back)).cameraError)
+    }
+
+    @Test
+    fun unbindAndRebindKeepRecordingFlagUntilFinished() {
+        val running = bound(mode = CaptureMode.VIDEO, recording = true)
+        assertTrue(reduce(running, CameraAction.UnbindPreview).state.isRecording)
+        assertTrue(reduce(running, bindPreviewAction()).state.isRecording)
+    }
+
+    @Test
+    fun modeAndLensChangesAreBlockedWhileRecording() {
+        val state = bound(mode = CaptureMode.VIDEO, recording = true)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(state, CameraAction.SelectMode(CaptureMode.PHOTO)).state))
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(state, CameraAction.SelectLens(LensFacing.FRONT)).state))
+    }
+
+    @Test
+    fun zoomIsClampedToRange() {
+        assertEquals(30f, reduce(bound(), CameraAction.SetZoom(99f)).state.zoomRatio, 0f)
+        assertEquals(0.5f, reduce(bound(), CameraAction.SetZoom(0.1f)).state.zoomRatio, 0f)
+        assertEquals(3f, reduce(bound(), CameraAction.SetZoom(3f)).state.zoomRatio, 0f)
+    }
+
+    @Test
+    fun zoomToSameValueIsIgnored() {
+        assertFalse(reduce(bound(zoom = 2f), CameraAction.SetZoom(2f)).accepted)
+    }
+
+    @Test
+    fun photoNeedsBoundPhotoMode() {
+        assertTrue(reduce(bound(), CameraAction.CapturePhoto).accepted)
+        val video = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.CapturePhoto)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(video.state))
+        val unbound = reduce(CameraUiState(), CameraAction.CapturePhoto)
+        assertFalse(unbound.accepted)
+    }
+
+    @Test
+    fun recordingStartsOnlyInVideoModes() {
+        val started = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.StartRecording)
+        assertTrue(started.accepted)
+        assertTrue(started.state.isRecording)
+        assertFalse(reduce(bound(mode = CaptureMode.PHOTO), CameraAction.StartRecording).accepted)
+        assertFalse(reduce(started.state, CameraAction.StartRecording).accepted)
+    }
+
+    @Test
+    fun stopKeepsRecordingFlagUntilFinished() {
+        val running = bound(mode = CaptureMode.VIDEO, recording = true)
+        val r = reduce(running, CameraAction.StopRecording)
+        assertTrue(r.accepted)
+        assertTrue(r.state.isRecording)
+        assertFalse(reduce(bound(), CameraAction.StopRecording).accepted)
+    }
+
+    @Test
+    fun boundEventClampsZoomToNewRange() {
+        val state = CameraUiState(binding = BindingStatus.BINDING, zoomRatio = 5f)
+        val after = CameraStateReducer.reduce(state, CameraEvent.Bound(ZoomRange(1f, 4f)))
+        assertEquals(BindingStatus.BOUND, after.binding)
+        assertEquals(4f, after.zoomRatio, 0f)
+        assertEquals(ZoomRange(1f, 4f), after.zoomRange)
+    }
+
+    @Test
+    fun bindFailedEventKeepsTypedError() {
+        val error = CameraError(CameraErrorCode.BIND_FAILED, "boom")
+        val after = CameraStateReducer.reduce(
+            bound(mode = CaptureMode.VIDEO, recording = true),
+            CameraEvent.BindFailed(error),
+        )
+        assertEquals(BindingStatus.FAILED, after.binding)
+        assertFalse(after.isRecording)
+        assertEquals(CameraResult.Failed(error), after.lastResult)
+    }
+
+    @Test
+    fun finishedEventEndsRecordingAndStoresResult() {
+        val saved = CameraResult.Saved("content://x/1", CaptureMode.VIDEO)
+        val after = CameraStateReducer.reduce(
+            bound(mode = CaptureMode.VIDEO, recording = true),
+            CameraEvent.Finished(saved),
+        )
+        assertFalse(after.isRecording)
+        assertEquals(saved, after.lastResult)
+    }
+}

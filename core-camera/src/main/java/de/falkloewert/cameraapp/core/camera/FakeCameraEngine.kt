@@ -1,0 +1,116 @@
+package de.falkloewert.cameraapp.core.camera
+
+import androidx.camera.video.VideoRecordEvent.Finalize
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
+import de.falkloewert.cameraapp.core.camera.capability.FpsRange
+import de.falkloewert.cameraapp.core.camera.capability.HighSpeedProfile
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Deterministic [CameraEngine] without hardware for JVM tests of `:feature-*` and `:core-ui`.
+ * Runs the same [CameraStateReducer] as the real engine; every accepted action completes synchronously.
+ * Lives in main (not testFixtures) so Compose previews can use it too.
+ * ponytail: move to testFixtures once it grows beyond this scripted behaviour.
+ */
+class FakeCameraEngine(
+    caps: CameraCapabilities = DEFAULT_CAPABILITIES,
+    initialState: CameraUiState = CameraUiState(),
+) : CameraEngine {
+
+    private val _capabilities = MutableStateFlow(caps)
+    private val _state = MutableStateFlow(initialState)
+    private val _actions = mutableListOf<CameraAction>()
+    private var photoCount = 0
+    private var videoCount = 0
+
+    override val capabilities: StateFlow<CameraCapabilities> = _capabilities
+    override val state: StateFlow<CameraUiState> = _state
+
+    /** Every dispatched action in order, accepted or not. */
+    val actions: List<CameraAction> get() = _actions
+
+    /** Makes the next bind, photo or recording stop fail with this error (consumed once). */
+    var nextFailure: CameraError? = null
+
+    override fun dispatch(action: CameraAction) {
+        _actions += action
+        val wasRecording = _state.value.isRecording
+        val reduction = CameraStateReducer.reduce(_state.value, action, _capabilities.value)
+        _state.value = reduction.state
+        if (!reduction.accepted) return
+
+        // Like the real engine, which stops the recording before it unbinds: the clip ends cleanly.
+        if (wasRecording && (action is CameraAction.UnbindPreview || action is CameraAction.BindPreview)) {
+            finish(_state.value.mode, "content://fake/video/${++videoCount}", scripted = false)
+        }
+
+        if (_state.value.binding == BindingStatus.BINDING) {
+            val failure = takeFailure()
+            _state.value = if (failure != null) {
+                CameraStateReducer.reduce(_state.value, CameraEvent.BindFailed(failure))
+            } else {
+                val range = _capabilities.value.forFacing(_state.value.lens)?.zoomRange ?: ZoomRange.FIXED
+                CameraStateReducer.reduce(_state.value, CameraEvent.Bound(range))
+            }
+            return
+        }
+        when (action) {
+            CameraAction.CapturePhoto -> finish(CaptureMode.PHOTO, "content://fake/photo/${++photoCount}")
+            CameraAction.StopRecording ->
+                finish(_state.value.mode, "content://fake/video/${++videoCount}")
+            else -> Unit
+        }
+    }
+
+    /** [scripted] false keeps [nextFailure] for the action that follows (a rebind). */
+    private fun finish(mode: CaptureMode, uri: String, scripted: Boolean = true) {
+        val failure = if (scripted) takeFailure() else null
+        val result = if (failure != null) CameraResult.Failed(failure) else CameraResult.Saved(uri, mode)
+        _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(result))
+    }
+
+    /** Lifecycle stop without an explicit stop (home button, screen off): the clip survives as interrupted. */
+    fun simulateLifecycleStop() {
+        if (!_state.value.isRecording) return
+        val saved = CameraResult.Saved(
+            "content://fake/video/${++videoCount}",
+            _state.value.mode,
+            CameraError(CameraErrorCode.RECORDING_INTERRUPTED, "error ${Finalize.ERROR_SOURCE_INACTIVE}"),
+        )
+        _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(saved))
+    }
+
+    /** The bound camera reports an error, e.g. [CameraErrorCode.CAMERA_IN_USE]. */
+    fun simulateCameraUnavailable(code: CameraErrorCode) {
+        _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.CameraUnavailable(CameraError(code)))
+    }
+
+    fun simulateCameraRecovered() {
+        _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.CameraRecovered)
+    }
+
+    private fun takeFailure(): CameraError? = nextFailure.also { nextFailure = null }
+
+    companion object {
+        /** Back 0.5x to 30x with 240 fps slow motion, front 1x to 4x without. Values are test data only. */
+        val DEFAULT_CAPABILITIES = CameraCapabilities(
+            cameras = listOf(
+                CameraCapability(
+                    cameraId = "0",
+                    facing = LensFacing.BACK,
+                    zoomRange = ZoomRange(0.5f, 30f),
+                    highSpeed = listOf(
+                        HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(120, 240), FpsRange(240, 240))),
+                    ),
+                ),
+                CameraCapability(cameraId = "1", facing = LensFacing.FRONT, zoomRange = ZoomRange(1f, 4f)),
+            ),
+            isScanned = true,
+        )
+    }
+}

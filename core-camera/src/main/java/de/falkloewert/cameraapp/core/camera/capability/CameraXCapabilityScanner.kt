@@ -1,0 +1,126 @@
+package de.falkloewert.cameraapp.core.camera.capability
+
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.CameraInfo
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.DynamicRange
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
+import androidx.camera.video.HighSpeedVideoSessionConfig
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.VideoCapture
+import kotlinx.coroutines.CancellationException
+
+/** Runtime hardware discovery on top of CameraX and Camera2, no device-specific values. */
+object CameraXCapabilityScanner {
+
+    /**
+     * Never throws: failures are reported in [CameraCapabilities.scanError]. A camera that fails to scan is
+     * skipped, the others are still reported; the error is set only if no camera could be scanned.
+     */
+    suspend fun scan(context: Context): CameraCapabilities = try {
+        scanCameras(context)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        CameraCapabilities(isScanned = true, scanError = "${t::class.simpleName}: ${t.message}")
+    }
+
+    private suspend fun scanCameras(context: Context): CameraCapabilities {
+        val provider = ProcessCameraProvider.awaitInstance(context)
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val errors = mutableListOf<String>()
+
+        val cameras = provider.availableCameraInfos.mapNotNull { info ->
+            try {
+                scanCamera(manager, info)
+            } catch (t: Exception) {
+                errors += "${t::class.simpleName}: ${t.message}"
+                null
+            }
+        }
+        return CameraCapabilities(
+            cameras = cameras,
+            isScanned = true,
+            scanError = if (cameras.isEmpty()) errors.firstOrNull() else null,
+        )
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun scanCamera(manager: CameraManager, info: CameraInfo): CameraCapability? {
+        val facing = when (info.lensFacing) {
+            CameraSelector.LENS_FACING_BACK -> LensFacing.BACK
+            CameraSelector.LENS_FACING_FRONT -> LensFacing.FRONT
+            else -> return null
+        }
+        val cameraId = Camera2CameraInfo.from(info).cameraId
+        val chars = manager.getCameraCharacteristics(cameraId)
+        val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
+
+        val zoom = info.zoomState.value
+        return CameraCapability(
+            cameraId = cameraId,
+            facing = facing,
+            zoomRange = zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
+            physicalLenses = LensClassifier.classifyAll(physicalLenses(manager, chars)),
+            highSpeed = highSpeedProfiles(info),
+            supportsUltraHdr = ImageCapture.getImageCaptureCapabilities(info)
+                .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),
+            supportsRaw = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW),
+        )
+    }
+
+    private fun physicalLenses(manager: CameraManager, chars: CameraCharacteristics): List<RawLens> =
+        chars.physicalCameraIds.sorted().mapNotNull { id ->
+            runCatching {
+                val focal = manager.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+                focal?.let { RawLens(id, it) }
+            }.getOrNull()
+        }
+
+    /**
+     * Qualities CameraX offers for high-speed SDR video, each with the frame-rate ranges of a session
+     * built from a video capture plus preview (the only combination that binds, see HighSpeedPlanner).
+     */
+    private fun highSpeedProfiles(info: CameraInfo): List<HighSpeedProfile> {
+        val capabilities = Recorder.getHighSpeedVideoCapabilities(info) ?: return emptyList()
+        return capabilities.getSupportedQualities(DynamicRange.SDR).mapNotNull { quality ->
+            val q = quality.toVideoQuality() ?: return@mapNotNull null
+            val ranges = runCatching {
+                val videoCapture = VideoCapture.withOutput(
+                    Recorder.Builder().setQualitySelector(QualitySelector.from(quality)).build(),
+                )
+                info.getSupportedFrameRateRanges(HighSpeedVideoSessionConfig(videoCapture, Preview.Builder().build()))
+                    .map { FpsRange(it.lower, it.upper) }
+                    .sortedWith(compareBy({ it.upper }, { it.lower }))
+            }.getOrDefault(emptyList())
+            HighSpeedProfile(q, ranges)
+        }
+    }
+}
+
+internal fun Quality.toVideoQuality(): VideoQuality? = when (this) {
+    Quality.SD -> VideoQuality.SD
+    Quality.HD -> VideoQuality.HD
+    Quality.FHD -> VideoQuality.FHD
+    Quality.UHD -> VideoQuality.UHD
+    else -> null
+}
+
+internal fun VideoQuality.toCameraXQuality(): Quality = when (this) {
+    VideoQuality.SD -> Quality.SD
+    VideoQuality.HD -> Quality.HD
+    VideoQuality.FHD -> Quality.FHD
+    VideoQuality.UHD -> Quality.UHD
+}

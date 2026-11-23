@@ -1,0 +1,81 @@
+package de.falkloewert.cameraapp.core.camera
+
+import android.view.Surface
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+
+enum class CaptureMode { PHOTO, VIDEO, SLOW_MOTION }
+
+/**
+ * [UNAVAILABLE]: bound, but the camera reports an error (see [CameraUiState.cameraError]), the preview is
+ * dead until it recovers to [BOUND].
+ */
+enum class BindingStatus { UNBOUND, BINDING, BOUND, UNAVAILABLE, FAILED }
+
+enum class CameraErrorCode {
+    /** CAMERA permission missing. */
+    PERMISSION_MISSING,
+    BIND_FAILED,
+    CAPTURE_FAILED,
+    RECORDING_FAILED,
+
+    /** Recording ended early (source inactive, storage full, limit reached) but the file is usable. */
+    RECORDING_INTERRUPTED,
+
+    /** A parameter is outside its valid values (e.g. rotation). */
+    INVALID_ARGUMENT,
+
+    // Camera state errors after a successful bind (CameraX CameraState.StateError):
+    CAMERA_IN_USE,
+    MAX_CAMERAS_IN_USE,
+    CAMERA_DISABLED,
+    CAMERA_FATAL_ERROR,
+    DO_NOT_DISTURB,
+
+    /** Any other camera error reported by CameraX (recoverable or stream config). */
+    CAMERA_ERROR,
+
+    /** Lens or mode is not offered by the device (per capabilities). */
+    UNSUPPORTED,
+
+    /** Wrong mode, not bound yet, capabilities not scanned yet, or a recording is running. */
+    NOT_READY,
+}
+
+data class CameraError(val code: CameraErrorCode, val message: String? = null)
+
+/** Outcome of a capture, recording or bind. */
+sealed interface CameraResult {
+    /**
+     * [uri] is the MediaStore content URI as string, kept free of android.net.Uri for JVM tests.
+     * [endReason] is set when a recording ended early but the file is usable.
+     */
+    data class Saved(
+        val uri: String,
+        val mode: CaptureMode,
+        val endReason: CameraError? = null,
+    ) : CameraResult
+    data class Failed(val error: CameraError) : CameraResult
+}
+
+data class CameraUiState(
+    val binding: BindingStatus = BindingStatus.UNBOUND,
+    /** Set while [binding] is [BindingStatus.UNAVAILABLE]. */
+    val cameraError: CameraError? = null,
+    val lens: LensFacing = LensFacing.BACK,
+    val mode: CaptureMode = CaptureMode.PHOTO,
+    val zoomRatio: Float = 1f,
+    /** Limits of the bound camera, fixed 1x until the first successful bind. */
+    val zoomRange: ZoomRange = ZoomRange.FIXED,
+    val isRecording: Boolean = false,
+    /** Rotation applied to captures, `Surface.ROTATION_*`. */
+    val targetRotation: Int = Surface.ROTATION_0,
+    /** Last capture, recording or bind outcome; never overwritten by rejected actions. */
+    val lastResult: CameraResult? = null,
+    /** Counts [lastResult] updates, so two equal results in a row still arrive as new state. */
+    val resultSeq: Long = 0,
+    /** Last rejected action (wrong mode, unsupported, not ready); separate so it keeps [lastResult]. */
+    val lastRejection: CameraError? = null,
+    /** Counts [lastRejection] updates, same purpose as [resultSeq]. */
+    val rejectionSeq: Long = 0,
+)
