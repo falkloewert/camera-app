@@ -22,3 +22,6 @@
 
 - **2026-11-23 (Spike: High-Speed-Fallback nach Pixel-Praxistest, Refs #20):**
   Praxistest am Pixel 9 Pro: Fotos, Dual-Kamera und Pro-Regler ok; High-Speed scheiterte mit `No available output size is found for VideoCaptureConfig` (CameraX schneidet Video-, Vorschau- und 240-fps-Größen, die zuerst gemeldete Qualität lag nicht in der Schnittmenge), dadurch blieb „SlowMo aufnehmen“ grau. Neu: `HighSpeedPlanner` probiert FHD → HD → Rest, je mit 16:9-Vorschau und ohne Vorschau, und meldet alle Fehlversuche im Report; bei Totalausfall kehrt der Tab zur normalen Vorschau zurück. 360°-Testbild ist in Immich korrekt als `EQUIRECTANGULAR` erkannt (DB geprüft).
+
+- **2026-11-23 (Spike: echte 240-fps-Zeitlupe am Pixel 9 Pro, Refs #20):**
+  Per WLAN-adb am Pixel getestet: CameraX 1.6.2 verwirft High-Speed mit Vorschau (`No available output size`, obwohl Video, Vorschau und Sensor 1920×1080 anbieten), `setResolutionSelector()` ist im High-Speed-Modus verboten, und ohne Vorschau hängt CameraX eine 640×480-Hilfsfläche an, sodass keine Bilder ankommen (`ERROR_NO_VALID_DATA`). `:spike` nutzt jetzt CameraX **1.7.0-alpha03**: Vorschau + 1080p @ [240, 240] bindet, Testclip 1983 Frames, 30-fps-Wiedergabe (8× Zeitlupe). Video-only-Fallback entfernt.
