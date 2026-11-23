@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer minimalist lens ring (Material 3 Sage Green #A8DAB5, docs/DESIGN-SYSTEM.md §4 / Issue #16) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#A8DAB5"
+        android:strokeWidth="4.5"
+        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z" />
+    <!-- Inner subtle aperture ring (fill #20382A, stroke #CBE9D3) -->
+    <path
+        android:fillColor="#20382A"
+        android:strokeColor="#CBE9D3"
+        android:strokeWidth="2.2"
+        android:pathData="M54,41 A13,13 0 1,1 53.99,41 Z" />
+    <!-- 6 stylized aperture blades (#A8DAB5) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#A8DAB5"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,28 L61,42 M76.5,41 L64,49 M76.5,67 L62,62 M54,80 L47,66 M31.5,67 L44,59 M31.5,41 L46,46" />
+    <!-- Subtle specular glint (#E6F4EA) -->
+    <path
+        android:fillColor="#E6F4EA"
+        android:pathData="M48.5,47.5 A3,3 0 1,1 48.49,47.5 Z" />
+</vector>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_ui_brand_mark_description">Camera aperture emblem</string>
+    <string name="core_ui_shutter_take_photo">Take photo</string>
+    <string name="core_ui_shutter_capturing_photo">Capturing photo</string>
+    <string name="core_ui_shutter_start_video">Start video recording</string>
+    <string name="core_ui_shutter_stop_video">Stop video recording</string>
+</resources>
