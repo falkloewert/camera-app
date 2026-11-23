@@ -72,6 +72,19 @@ Der Lauf prüft für **`de.falkloewert.cameraapp`**:
    - `04-panorama-mode.png` (Tipp auf `mode_bar_panorama`)
 4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps
 
+## 3b. v2-App am Gerät testen (`:app-v2`)
+
+- Package `de.falkloewert.cameraapp.v2`, Activity `.MainActivity` (läuft parallel zur alten App, nie mit `de.falkloewert.cameraapp` verwechseln). APK: `app-v2/build/outputs/apk/debug/app-v2-debug.apk` oder CI-Artefakt `camera-app-v2-debug-apk`.
+- Installieren und starten, Rechte vorab erteilen (überspringt den Dialog):
+  ```bash
+  adb install -r -g app-v2/build/outputs/apk/debug/app-v2-debug.apk
+  adb shell am start -n de.falkloewert.cameraapp.v2/.MainActivity
+  ```
+- Rechte-Ablauf prüfen: `adb shell pm revoke de.falkloewert.cameraapp.v2 android.permission.CAMERA`, App neu starten (Dialog, dann Erklärseite, nach zweitem „Nicht erlauben“ der Link in die Einstellungen).
+- Aufnahmen landen in `Pictures/Falks Kamera` und `Movies/Falks Kamera` (`adb shell ls /sdcard/Pictures/"Falks Kamera"`). Absturzfrei? `adb logcat -d | grep -c "FATAL EXCEPTION"` muss `0` sein.
+- Prüfpfad: Foto, Video (Timer läuft, Stopp), Zeitlupe, Kamerawechsel, Pinch-Zoom und Zoom-Stufen, Vorschaubild tippen (Galerie öffnet), Gerät drehen (Glyphen drehen, Layout bleibt). Screenshot: `adb exec-out screencap -p > /tmp/v2.png`.
+- JVM-Logik (ViewModel, Zoom-Stufen, Rechte, Meldungen) liegt in `app-v2/src/test/java/de/falkloewert/cameraapp/v2/` und braucht kein Gerät.
+
 ## 4. Wann ist ein Pixel-9-Pro-Hardware-Test nötig?
 
 Siehe `docs/testing-boundaries.md`. Kurzregel:

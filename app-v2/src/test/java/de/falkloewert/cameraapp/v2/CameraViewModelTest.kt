@@ -1,0 +1,474 @@
+package de.falkloewert.cameraapp.v2
+
+import android.view.Surface
+import androidx.camera.core.Preview
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.CameraAction
+import de.falkloewert.cameraapp.core.camera.CameraError
+import de.falkloewert.cameraapp.core.camera.CameraErrorCode
+import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CameraViewModelTest {
+
+    private val engine = FakeCameraEngine()
+    private var now = 10_000L
+    private var releases = 0
+    private lateinit var vm: CameraViewModel
+
+    private val state get() = vm.uiState.value
+    private val allowed = PermissionCheck(granted = true, showRationale = false)
+    private fun denied(rationale: Boolean) = PermissionCheck(granted = false, showRationale = rationale)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        vm = newViewModel()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun newViewModel() = CameraViewModel(engine, clock = { now }, onRelease = { releases++ })
+
+    /** Permissions granted and the preview bound, the state of a normal session. */
+    private fun startSession() {
+        vm.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        vm.bind(Preview.SurfaceProvider { }, NoLifecycle)
+    }
+
+    private object NoLifecycle : LifecycleOwner {
+        override val lifecycle: Lifecycle get() = throw UnsupportedOperationException("not used in JVM tests")
+    }
+
+    // Start and lifecycle
+
+    @Test
+    fun startsUnknownAndNotShootable() {
+        assertEquals(CameraAccess.UNKNOWN, state.access)
+        assertEquals(CaptureMode.PHOTO, state.mode)
+        assertFalse(state.shutterEnabled)
+        assertNull(state.message)
+        assertNull(state.lastSaved)
+    }
+
+    @Test
+    fun bindingMakesTheShutterAvailable() {
+        startSession()
+
+        assertEquals(BindingStatus.BOUND, engine.state.value.binding)
+        assertTrue(state.shutterEnabled)
+        assertEquals(CameraAccess.GRANTED, state.access)
+    }
+
+    @Test
+    fun unbindReleasesTheCameraButNotTheEngine() {
+        startSession()
+        vm.unbind()
+
+        assertEquals(CameraAction.UnbindPreview, engine.actions.last())
+        assertEquals(0, releases)
+    }
+
+    @Test
+    fun clearingTheViewModelReleasesTheEngineOnce() {
+        val store = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = newViewModel() as T
+        }
+        ViewModelProvider(store, factory)[CameraViewModel::class.java]
+
+        store.clear()
+        store.clear()
+
+        assertEquals(1, releases)
+    }
+
+    // Modes and lens
+
+    @Test
+    fun modeSwitchReachesTheEngineAndTheShutterFollows() {
+        startSession()
+
+        vm.selectMode(CaptureMode.VIDEO)
+        assertEquals(CaptureMode.VIDEO, state.mode)
+        assertEquals(ShutterButtonState.VideoIdle, state.shutter)
+
+        vm.selectMode(CaptureMode.SLOW_MOTION)
+        assertEquals(CaptureMode.SLOW_MOTION, state.mode)
+
+        vm.selectMode(CaptureMode.PHOTO)
+        assertEquals(ShutterButtonState.PhotoIdle, state.shutter)
+    }
+
+    @Test
+    fun slowMotionIsMissingOnTheFrontCameraAndAFallbackToVideoHappens() {
+        startSession()
+        vm.selectMode(CaptureMode.SLOW_MOTION)
+
+        vm.switchLens()
+
+        assertEquals(LensFacing.FRONT, engine.state.value.lens)
+        assertEquals(CaptureMode.VIDEO, state.mode)
+        assertFalse(CaptureMode.SLOW_MOTION in state.modes)
+    }
+
+    @Test
+    fun lensSwitchTogglesBetweenBackAndFront() {
+        startSession()
+
+        vm.switchLens()
+        vm.switchLens()
+
+        val lenses = engine.actions.filterIsInstance<CameraAction.SelectLens>().map { it.facing }
+        assertEquals(listOf(LensFacing.FRONT, LensFacing.BACK), lenses)
+    }
+
+    // Shutter
+
+    @Test
+    fun photoShutterSavesAndSetsTheThumbnailWithoutAMessage() {
+        startSession()
+
+        vm.onShutter()
+
+        assertEquals(CameraAction.CapturePhoto, engine.actions.last())
+        assertEquals(SavedMedia("content://fake/photo/1", CaptureMode.PHOTO), state.lastSaved)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun videoShutterStartsAndStopsWithTheRunningTimeNoted() {
+        startSession()
+        vm.selectMode(CaptureMode.VIDEO)
+
+        vm.onShutter()
+        assertTrue(state.isRecording)
+        assertEquals(ShutterButtonState.VideoRecording, state.shutter)
+        assertEquals(10_000L, state.recordingStartedAt)
+        assertFalse(state.canSwitchLens)
+
+        now = 14_500L
+        vm.onShutter()
+        assertEquals(CameraAction.StopRecording, engine.actions.last())
+        assertFalse(state.isRecording)
+        assertNull(state.recordingStartedAt)
+        assertEquals(SavedMedia("content://fake/video/1", CaptureMode.VIDEO), state.lastSaved)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun slowMotionShutterRecordsLikeVideo() {
+        startSession()
+        vm.selectMode(CaptureMode.SLOW_MOTION)
+
+        vm.onShutter()
+        vm.onShutter()
+
+        assertEquals(SavedMedia("content://fake/video/1", CaptureMode.SLOW_MOTION), state.lastSaved)
+    }
+
+    @Test
+    fun recordingEndedByTheLifecycleKeepsTheClipAndSaysSo() {
+        startSession()
+        vm.selectMode(CaptureMode.VIDEO)
+        vm.onShutter()
+
+        engine.simulateLifecycleStop()
+
+        assertFalse(state.isRecording)
+        assertEquals(MessageKind.RECORDING_INTERRUPTED, state.message?.kind)
+        assertEquals(CaptureMode.VIDEO, state.lastSaved?.mode)
+    }
+
+    // Feedback
+
+    @Test
+    fun failedPhotoShowsAMessageAndKeepsTheOldThumbnail() {
+        startSession()
+        vm.onShutter()
+        engine.nextFailure = CameraError(CameraErrorCode.CAPTURE_FAILED, "disk full")
+
+        vm.onShutter()
+
+        assertEquals(MessageKind.PHOTO_FAILED, state.message?.kind)
+        assertEquals("content://fake/photo/1", state.lastSaved?.uri)
+    }
+
+    @Test
+    fun failedRecordingShowsAMessage() {
+        startSession()
+        vm.selectMode(CaptureMode.VIDEO)
+        vm.onShutter()
+        engine.nextFailure = CameraError(CameraErrorCode.RECORDING_FAILED)
+
+        vm.onShutter()
+
+        assertEquals(MessageKind.RECORDING_FAILED, state.message?.kind)
+        assertNull(state.lastSaved)
+    }
+
+    @Test
+    fun rejectedActionsBecomeMessages() {
+        startSession()
+        vm.switchLens()
+
+        // Slow motion is unsupported on the front lens: the engine rejects, the user is told.
+        vm.selectMode(CaptureMode.SLOW_MOTION)
+
+        assertEquals(MessageKind.UNSUPPORTED, state.message?.kind)
+        assertEquals(CaptureMode.PHOTO, state.mode)
+    }
+
+    @Test
+    fun shutterBeforeTheCameraIsBoundIsRejectedWithAMessage() {
+        vm.onPermissionsChecked(allowed, allowed, afterRequest = false)
+
+        vm.onShutter()
+
+        assertEquals(MessageKind.NOT_READY, state.message?.kind)
+        assertNull(state.lastSaved)
+    }
+
+    @Test
+    fun repeatedIdenticalRejectionsStayDistinctMessages() {
+        startSession()
+        vm.selectMode(CaptureMode.VIDEO)
+        vm.onShutter()
+        vm.selectMode(CaptureMode.PHOTO)
+        val first = state.message
+        vm.selectMode(CaptureMode.PHOTO)
+        val second = state.message
+
+        assertEquals(MessageKind.NOT_READY, first?.kind)
+        assertEquals(MessageKind.NOT_READY, second?.kind)
+        assertNotEquals(first?.id, second?.id)
+    }
+
+    @Test
+    fun shownMessageIsClearedButANewerOneSurvivesAStaleAck() {
+        startSession()
+        vm.onShutter()
+        engine.nextFailure = CameraError(CameraErrorCode.CAPTURE_FAILED)
+        vm.onShutter()
+        val old = checkNotNull(state.message)
+        engine.nextFailure = CameraError(CameraErrorCode.CAPTURE_FAILED)
+        vm.onShutter()
+        val newer = checkNotNull(state.message)
+
+        vm.onMessageShown(old.id)
+        assertEquals(newer, state.message)
+
+        vm.onMessageShown(newer.id)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun missingGalleryAppIsAMessage() {
+        vm.onViewerMissing()
+
+        assertEquals(MessageKind.NO_VIEWER, state.message?.kind)
+    }
+
+    @Test
+    fun failedBindShowsTheNoticeWithoutASnackbarAndRetryRecovers() {
+        vm.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        engine.nextFailure = CameraError(CameraErrorCode.BIND_FAILED, "boom")
+
+        vm.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        assertEquals(ViewfinderNotice.BIND_FAILED, state.notice)
+        assertNull(state.message)
+        assertFalse(state.shutterEnabled)
+
+        vm.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        assertNull(state.notice)
+        assertTrue(state.shutterEnabled)
+    }
+
+    @Test
+    fun cameraInUseIsShownAsNoticeAndClearsWhenTheCameraRecovers() {
+        startSession()
+
+        engine.simulateCameraUnavailable(CameraErrorCode.CAMERA_IN_USE)
+        assertEquals(ViewfinderNotice.CAMERA_IN_USE, state.notice)
+        assertFalse(state.shutterEnabled)
+        assertNull(state.message)
+
+        engine.simulateCameraRecovered()
+        assertNull(state.notice)
+        assertTrue(state.shutterEnabled)
+    }
+
+    @Test
+    fun missingThumbnailMediumDropsTheLastCapture() {
+        startSession()
+        vm.onShutter()
+
+        vm.onThumbnailMissing("content://fake/photo/1")
+
+        assertNull(state.lastSaved)
+    }
+
+    @Test
+    fun missingThumbnailOfAnOlderCaptureKeepsTheNewerOne() {
+        startSession()
+        vm.onShutter()
+        vm.onShutter()
+
+        vm.onThumbnailMissing("content://fake/photo/1")
+
+        assertEquals("content://fake/photo/2", state.lastSaved?.uri)
+    }
+
+    @Test
+    fun recordingCanBeStoppedAfterTheCameraDiedUnderIt() {
+        startSession()
+        vm.selectMode(CaptureMode.VIDEO)
+        vm.onShutter()
+
+        engine.simulateCameraUnavailable(CameraErrorCode.CAMERA_IN_USE)
+        assertTrue(state.shutterEnabled)
+
+        vm.onShutter()
+        assertEquals(CameraAction.StopRecording, engine.actions.last())
+        assertFalse(state.isRecording)
+        assertFalse(state.shutterEnabled)
+    }
+
+    // Permissions
+
+    @Test
+    fun firstCheckWithoutGrantAsksThenRetryThenSettings() {
+        vm.onPermissionsChecked(denied(false), denied(false), afterRequest = false)
+        assertEquals(CameraAccess.ASK, state.access)
+
+        vm.onPermissionsChecked(denied(true), denied(true), afterRequest = true)
+        assertEquals(CameraAccess.RETRY, state.access)
+
+        vm.onPermissionsChecked(denied(false), denied(false), afterRequest = true)
+        assertEquals(CameraAccess.SETTINGS, state.access)
+    }
+
+    @Test
+    fun aPermanentDenialStaysAfterTheNextPlainCheck() {
+        vm.onPermissionsChecked(denied(false), denied(false), afterRequest = true)
+
+        // E.g. back from the settings screen without having changed anything.
+        vm.onPermissionsChecked(denied(false), denied(false), afterRequest = false)
+
+        assertEquals(CameraAccess.SETTINGS, state.access)
+    }
+
+    @Test
+    fun grantingInTheSettingsOpensTheCamera() {
+        vm.onPermissionsChecked(denied(false), denied(false), afterRequest = true)
+
+        vm.onPermissionsChecked(allowed, allowed, afterRequest = false)
+
+        assertEquals(CameraAccess.GRANTED, state.access)
+    }
+
+    @Test
+    fun microphoneIsOptional() {
+        vm.onPermissionsChecked(allowed, denied(true), afterRequest = true)
+        vm.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        vm.selectMode(CaptureMode.VIDEO)
+
+        assertEquals(CameraAccess.GRANTED, state.access)
+        assertEquals(CameraAccess.RETRY, state.micAccess)
+        assertTrue(state.showMicHint)
+        assertTrue(state.shutterEnabled)
+
+        vm.onShutter()
+        assertTrue(state.isRecording)
+    }
+
+    // Zoom and rotation
+
+    @Test
+    fun zoomChipSelectionAndPinchReachTheEngine() {
+        startSession()
+
+        vm.setZoom(2f)
+        assertEquals(2f, engine.state.value.zoomRatio)
+        assertEquals(2f, state.zoomChips.single { it.active }.ratio)
+
+        vm.pinchZoom(1.5f)
+        assertEquals(3f, engine.state.value.zoomRatio)
+        assertEquals(3f, state.zoomChips.single { it.active }.ratio)
+    }
+
+    @Test
+    fun pinchBeyondTheRangeIsClampedByTheEngine() {
+        startSession()
+
+        vm.pinchZoom(100f)
+        assertEquals(30f, engine.state.value.zoomRatio)
+
+        vm.pinchZoom(0.0001f)
+        assertEquals(0.5f, engine.state.value.zoomRatio)
+    }
+
+    @Test
+    fun quarterTurnSetsTheTargetRotationAndTheGlyphAngle() {
+        startSession()
+
+        vm.onDeviceOrientation(90)
+
+        assertEquals(Surface.ROTATION_270, engine.state.value.targetRotation)
+        assertEquals(270f, state.glyphRotation)
+
+        vm.onDeviceOrientation(0)
+        assertEquals(Surface.ROTATION_0, engine.state.value.targetRotation)
+        assertEquals(0f, state.glyphRotation)
+    }
+
+    @Test
+    fun displayRotationShiftsTheGlyphsButNotTheCameraRotation() {
+        startSession()
+
+        vm.onDeviceOrientation(90)
+        vm.onDisplayRotation(Surface.ROTATION_270)
+
+        assertEquals(0f, state.glyphRotation)
+        assertEquals(Surface.ROTATION_270, engine.state.value.targetRotation)
+    }
+
+    @Test
+    fun jitterInsideTheHysteresisDoesNotReachTheCamera() {
+        startSession()
+        vm.onDeviceOrientation(90)
+        val before = engine.actions.size
+
+        vm.onDeviceOrientation(100)
+        vm.onDeviceOrientation(75)
+        vm.onDeviceOrientation(-1)
+
+        assertEquals(before, engine.actions.size)
+        assertEquals(270f, state.glyphRotation)
+    }
+}

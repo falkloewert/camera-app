@@ -31,3 +31,7 @@
 
 - **2026-11-23 (Neues Modul `:core-camera`, MVP, Closes #36):**
   Kamera-Motor nach ARCHITECTURE §3.1 (`CameraEngine`, `CameraAction`, `CameraUiState`, CameraX 1.7.0-alpha03, `minSdk 31`, ohne Compose): Vorschau binden, Front/Rück, Zoom, Foto, Video, 240-fps-Zeitlupe (mit Vorschau, FHD/FPS-Wahl per `HighSpeedPlanner`), Speicherung per MediaStore (Album-Name per Parameter). `CameraXCapabilityScanner` entdeckt Zoom, Linsen, High-Speed, Ultra HDR, RAW zur Laufzeit; `FakeCameraEngine` für JVM-Tests der Features. Gleiche Reducer-Logik für echte und Fake-Engine, 77 JVM-Tests, Gerätetest unter `androidTest`. Nicht enthalten: `sensorTelemetry`, Extensions, ConcurrentCamera, Pro-Werte.
+
+- **2026-11-23 (Erste eigene App `:app-v2`, Closes #39):**
+  Neues Modul `:app-v2` (`de.falkloewert.cameraapp.v2`, „Falks Kamera“, Material 3): Rechte-Ablauf, Vollbild-Sucher mit Pinch-/Stufen-Zoom, Foto/Video/Zeitlupe, Aufnahme-Timer, Kamerawechsel, Vorschaubild öffnet die Galerie, Snackbars und Hinweiskarte für Fehler, Glyphen-Drehung bei gesperrtem Hochformat. `:core-ui` an M3 angeglichen: echtes `darkColorScheme` aus dem Salbei-Seed `#A8DAB5` (Tonwerte mit material-color-utilities berechnet), komplette M3-Typografie, Formen, Abstände, `ModeBar` als Segmented-Button, Ripple am Auslöser.
+  59 JVM-Tests (`FakeCameraEngine`), 0 Lint-Errors. CI-Artefakt `camera-app-v2-debug-apk` und Telegram-Auslieferung. Pixel-Abnahme steht aus.

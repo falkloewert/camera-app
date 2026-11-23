@@ -1,0 +1,243 @@
+package de.falkloewert.cameraapp.v2
+
+import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.CameraError
+import de.falkloewert.cameraapp.core.camera.CameraErrorCode
+import de.falkloewert.cameraapp.core.camera.CameraResult
+import de.falkloewert.cameraapp.core.camera.CameraUiState
+import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
+import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScreenStateTest {
+
+    private val caps = FakeCameraEngine.DEFAULT_CAPABILITIES
+    private val granted = LocalState(access = CameraAccess.GRANTED, micAccess = CameraAccess.GRANTED)
+    private fun bound(mode: CaptureMode = CaptureMode.PHOTO, recording: Boolean = false) = CameraUiState(
+        binding = BindingStatus.BOUND,
+        mode = mode,
+        zoomRange = ZoomRange(0.5f, 30f),
+        isRecording = recording,
+    )
+
+    // Permissions
+
+    @Test
+    fun grantedWinsOverEverything() {
+        assertEquals(CameraAccess.GRANTED, resolveAccess(PermissionCheck(true, true), requestedBefore = true))
+    }
+
+    @Test
+    fun neverRequestedMeansAsk() {
+        assertEquals(CameraAccess.ASK, resolveAccess(PermissionCheck(false, false), requestedBefore = false))
+    }
+
+    @Test
+    fun deniedWithRationaleMeansRetry() {
+        assertEquals(CameraAccess.RETRY, resolveAccess(PermissionCheck(false, true), requestedBefore = true))
+    }
+
+    @Test
+    fun deniedWithoutRationaleAfterARequestMeansSettings() {
+        assertEquals(CameraAccess.SETTINGS, resolveAccess(PermissionCheck(false, false), requestedBefore = true))
+    }
+
+    @Test
+    fun settingsOpenOnlyWhenTheRetryFromSettingsIsStillDeniedWithoutRationale() {
+        assertTrue(opensSettingsAfterRequest(true, PermissionCheck(false, false)))
+        // Dialog showed and the user said no once: the system still asks, stay on the explanation screen.
+        assertFalse(opensSettingsAfterRequest(true, PermissionCheck(false, true)))
+        assertFalse(opensSettingsAfterRequest(true, PermissionCheck(true, false)))
+        assertFalse(opensSettingsAfterRequest(false, PermissionCheck(false, false)))
+    }
+
+    // Derived screen state
+
+    @Test
+    fun slowMotionIsOfferedOnlyWhenTheLensReportsHighSpeed() {
+        val back = buildScreenState(bound(), caps, granted)
+        val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
+
+        assertEquals(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO, CaptureMode.SLOW_MOTION), back.modes)
+        assertEquals(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO), front.modes)
+    }
+
+    @Test
+    fun shutterStateFollowsModeAndRecording() {
+        assertEquals(ShutterButtonState.PhotoIdle, shutterState(CaptureMode.PHOTO, false))
+        assertEquals(ShutterButtonState.VideoIdle, shutterState(CaptureMode.VIDEO, false))
+        assertEquals(ShutterButtonState.VideoIdle, shutterState(CaptureMode.SLOW_MOTION, false))
+        assertEquals(ShutterButtonState.VideoRecording, shutterState(CaptureMode.VIDEO, true))
+        assertEquals(ShutterButtonState.VideoRecording, shutterState(CaptureMode.SLOW_MOTION, true))
+    }
+
+    @Test
+    fun shutterIsEnabledOnlyWhenBoundAndPermitted() {
+        assertTrue(buildScreenState(bound(), caps, granted).shutterEnabled)
+        assertFalse(buildScreenState(CameraUiState(binding = BindingStatus.BINDING), caps, granted).shutterEnabled)
+        assertFalse(buildScreenState(bound(), caps, LocalState(access = CameraAccess.RETRY)).shutterEnabled)
+    }
+
+    @Test
+    fun runningRecordingStaysStoppableWhenTheCameraDies() {
+        val dying = bound(CaptureMode.VIDEO, recording = true).copy(binding = BindingStatus.UNAVAILABLE)
+
+        assertTrue(buildScreenState(dying, caps, granted).shutterEnabled)
+        assertFalse(buildScreenState(dying.copy(isRecording = false), caps, granted).shutterEnabled)
+        assertFalse(buildScreenState(dying, caps, LocalState(access = CameraAccess.SETTINGS)).shutterEnabled)
+    }
+
+    @Test
+    fun glyphRotationFollowsSensorAndDisplayRotation() {
+        val local = granted.copy(snappedDegrees = 90f, displayRotation = android.view.Surface.ROTATION_270)
+
+        assertEquals(0f, buildScreenState(bound(), caps, local).glyphRotation)
+        assertEquals(270f, buildScreenState(bound(), caps, granted.copy(snappedDegrees = 90f)).glyphRotation)
+    }
+
+    @Test
+    fun lensSwitchNeedsBothLensesScannedAndNoRecording() {
+        assertTrue(buildScreenState(bound(), caps, granted).canSwitchLens)
+        assertFalse(buildScreenState(bound(recording = true), caps, granted).canSwitchLens)
+        assertFalse(buildScreenState(bound(), CameraCapabilities.NOT_SCANNED, granted).canSwitchLens)
+        val backOnly = caps.copy(cameras = caps.cameras.filter { it.facing == LensFacing.BACK })
+        assertFalse(buildScreenState(bound(), backOnly, granted).canSwitchLens)
+    }
+
+    @Test
+    fun zoomChipsComeFromTheCapabilitiesOfTheCurrentLens() {
+        val back = buildScreenState(bound(), caps, granted)
+        val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
+
+        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), back.zoomChips.map { it.ratio })
+        assertEquals(listOf(1f, 2f), front.zoomChips.map { it.ratio })
+    }
+
+    @Test
+    fun zoomChipsFallBackToTheBoundRangeBeforeTheScan() {
+        val state = buildScreenState(bound(), CameraCapabilities.NOT_SCANNED, granted)
+
+        assertEquals(5, state.zoomChips.size)
+    }
+
+    @Test
+    fun micHintOnlyInVideoWithoutMicrophone() {
+        val noMic = granted.copy(micAccess = CameraAccess.RETRY)
+
+        assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, noMic).showMicHint)
+        assertFalse(buildScreenState(bound(CaptureMode.VIDEO), caps, granted).showMicHint)
+        assertFalse(buildScreenState(bound(CaptureMode.PHOTO), caps, noMic).showMicHint)
+        assertFalse(buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, noMic).showMicHint)
+    }
+
+    // Notices and messages
+
+    @Test
+    fun cameraInUseIsAViewfinderNoticeNotASnackbar() {
+        val state = CameraUiState(
+            binding = BindingStatus.UNAVAILABLE,
+            cameraError = CameraError(CameraErrorCode.CAMERA_IN_USE),
+        )
+
+        assertEquals(ViewfinderNotice.CAMERA_IN_USE, noticeFor(state))
+    }
+
+    @Test
+    fun everyCameraStateErrorHasANotice() {
+        fun notice(code: CameraErrorCode) =
+            noticeFor(CameraUiState(binding = BindingStatus.UNAVAILABLE, cameraError = CameraError(code)))
+
+        assertEquals(ViewfinderNotice.CAMERA_IN_USE, notice(CameraErrorCode.MAX_CAMERAS_IN_USE))
+        assertEquals(ViewfinderNotice.CAMERA_DISABLED, notice(CameraErrorCode.CAMERA_DISABLED))
+        assertEquals(ViewfinderNotice.DO_NOT_DISTURB, notice(CameraErrorCode.DO_NOT_DISTURB))
+        assertEquals(ViewfinderNotice.CAMERA_FATAL, notice(CameraErrorCode.CAMERA_FATAL_ERROR))
+        assertEquals(ViewfinderNotice.CAMERA_ERROR, notice(CameraErrorCode.CAMERA_ERROR))
+    }
+
+    @Test
+    fun failedBindIsANoticeWithRetryAndHealthyStatesHaveNone() {
+        assertEquals(ViewfinderNotice.BIND_FAILED, noticeFor(CameraUiState(binding = BindingStatus.FAILED)))
+        assertNull(noticeFor(CameraUiState(binding = BindingStatus.BOUND)))
+        assertNull(noticeFor(CameraUiState(binding = BindingStatus.BINDING)))
+        assertNull(noticeFor(CameraUiState(binding = BindingStatus.UNBOUND)))
+    }
+
+    @Test
+    fun resultsMapToMessagesAndSuccessesStaySilent() {
+        fun failed(code: CameraErrorCode) = CameraResult.Failed(CameraError(code))
+
+        assertNull(messageFor(CameraResult.Saved("content://x", CaptureMode.PHOTO)))
+        assertEquals(
+            MessageKind.RECORDING_INTERRUPTED,
+            messageFor(
+                CameraResult.Saved(
+                    "content://x",
+                    CaptureMode.VIDEO,
+                    CameraError(CameraErrorCode.RECORDING_INTERRUPTED),
+                ),
+            ),
+        )
+        assertEquals(MessageKind.PHOTO_FAILED, messageFor(failed(CameraErrorCode.CAPTURE_FAILED)))
+        assertEquals(MessageKind.RECORDING_FAILED, messageFor(failed(CameraErrorCode.RECORDING_FAILED)))
+        assertEquals(MessageKind.GENERIC, messageFor(failed(CameraErrorCode.NOT_READY)))
+        // A failed bind already shows the notice card.
+        assertNull(messageFor(failed(CameraErrorCode.BIND_FAILED)))
+        assertNull(messageFor(failed(CameraErrorCode.PERMISSION_MISSING)))
+    }
+
+    @Test
+    fun rejectionsMapToMessages() {
+        assertEquals(MessageKind.NOT_READY, messageFor(CameraError(CameraErrorCode.NOT_READY)))
+        assertEquals(MessageKind.UNSUPPORTED, messageFor(CameraError(CameraErrorCode.UNSUPPORTED)))
+        assertEquals(MessageKind.GENERIC, messageFor(CameraError(CameraErrorCode.INVALID_ARGUMENT)))
+    }
+
+    // Mode bar glue and timer
+
+    @Test
+    fun modeBarIdsMatchTheCoreUiPresets() {
+        assertEquals(ModeBarDefaults.MODE_PHOTO, CaptureMode.PHOTO.modeBarId())
+        assertEquals(ModeBarDefaults.MODE_VIDEO, CaptureMode.VIDEO.modeBarId())
+        assertEquals(ModeBarDefaults.MODE_SLOW_MOTION, CaptureMode.SLOW_MOTION.modeBarId())
+
+        val items = modeBarItems(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO)) { it.name }
+        assertEquals(listOf("PHOTO", "VIDEO"), items.map { it.label })
+        assertEquals(listOf(ModeBarDefaults.MODE_PHOTO, ModeBarDefaults.MODE_VIDEO), items.map { it.id })
+    }
+
+    @Test
+    fun elapsedTimeIsFormattedAsMinutesAndSeconds() {
+        assertEquals("00:00", formatElapsed(0))
+        assertEquals("00:09", formatElapsed(9_999))
+        assertEquals("01:05", formatElapsed(65_000))
+        assertEquals("59:59", formatElapsed(3_599_000))
+        assertEquals("1:00:00", formatElapsed(3_600_000))
+        assertEquals("00:00", formatElapsed(-5))
+    }
+
+    @Test
+    fun capabilitiesWithoutSlowMotionOnBothLensesNeverOfferIt() {
+        val noHighSpeed = CameraCapabilities(
+            cameras = listOf(
+                CameraCapability("0", LensFacing.BACK, ZoomRange(1f, 8f)),
+                CameraCapability("1", LensFacing.FRONT, ZoomRange(1f, 2f)),
+            ),
+            isScanned = true,
+        )
+
+        assertEquals(
+            listOf(CaptureMode.PHOTO, CaptureMode.VIDEO),
+            buildScreenState(bound(), noHighSpeed, granted).modes,
+        )
+    }
+}

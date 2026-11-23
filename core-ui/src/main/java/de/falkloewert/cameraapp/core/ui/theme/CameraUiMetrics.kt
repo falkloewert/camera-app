@@ -38,8 +38,7 @@ object CameraUiMetrics {
 
     // Mode carousel (§6.5)
     val ModeBarCenterFromBottom = 149.dp
-    val ModeBarHeight = 32.dp
-    val ModeBarEdgeFadeWidth = 40.dp
+    val ModeBarHeight = 48.dp
 
     // Bottom dock (§6.5)
     val DockCenterFromBottom = 85.dp

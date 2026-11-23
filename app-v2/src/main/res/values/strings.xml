@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Falks Kamera v2</string>
+
+    <string name="permission_title">Camera access needed</string>
+    <string name="permission_body">Falks Kamera needs the camera for photos and videos. The microphone is optional and only records the sound of videos.</string>
+    <string name="permission_allow">Allow camera</string>
+    <string name="permission_retry_body">Without camera access the app cannot record anything.</string>
+    <string name="permission_retry">Try again</string>
+    <string name="permission_settings_body">Camera access is blocked permanently. Allow it in the app settings under Permissions, Camera.</string>
+    <string name="permission_open_settings">Open settings</string>
+
+    <string name="mic_hint">No sound</string>
+    <string name="mic_hint_description">Microphone not allowed, videos are recorded without sound. Tap to allow.</string>
+
+    <string name="mode_photo">Photo</string>
+    <string name="mode_video">Video</string>
+    <string name="mode_slow_motion">Slow motion</string>
+
+    <string name="switch_camera">Switch camera</string>
+    <string name="open_last_capture">Open last capture</string>
+    <string name="no_capture_yet">No capture yet</string>
+    <string name="zoom_to">Zoom %1$s</string>
+
+    <string name="notice_in_use_title">Camera in use</string>
+    <string name="notice_in_use_body">Another app is using the camera. Close it and the viewfinder resumes automatically.</string>
+    <string name="notice_disabled_title">Camera disabled</string>
+    <string name="notice_disabled_body">The camera is turned off by the system or a policy.</string>
+    <string name="notice_dnd_title">Camera blocked</string>
+    <string name="notice_dnd_body">The camera is blocked while Do Not Disturb is on.</string>
+    <string name="notice_fatal_title">Camera error</string>
+    <string name="notice_fatal_body">The camera reported a serious error. Close the app and open it again.</string>
+    <string name="notice_error_title">Camera unavailable</string>
+    <string name="notice_error_body">The camera is not available right now. Try again in a moment.</string>
+    <string name="notice_bind_failed_title">Camera could not start</string>
+    <string name="notice_bind_failed_body">Something went wrong while starting the camera.</string>
+    <string name="notice_retry">Try again</string>
+
+    <string name="message_photo_failed">Photo could not be saved</string>
+    <string name="message_recording_failed">Recording failed</string>
+    <string name="message_recording_interrupted">Recording ended early, the video was saved</string>
+    <string name="message_not_ready">Not possible right now</string>
+    <string name="message_unsupported">Not supported by this camera</string>
+    <string name="message_no_viewer">No gallery app found</string>
+    <string name="message_generic">Something went wrong</string>
+</resources>

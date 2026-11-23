@@ -1,0 +1,141 @@
+package de.falkloewert.cameraapp.v2
+
+import androidx.camera.core.Preview
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import de.falkloewert.cameraapp.core.camera.CameraAction
+import de.falkloewert.cameraapp.core.camera.CameraEngine
+import de.falkloewert.cameraapp.core.camera.CameraResult
+import de.falkloewert.cameraapp.core.camera.CameraUiState
+import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
+ * [onRelease] runs once in [onCleared] (the production factory passes `CameraXEngine::release`).
+ * [clock] is injectable for tests.
+ */
+class CameraViewModel(
+    private val engine: CameraEngine,
+    private val clock: () -> Long = ::monotonicMillis,
+    private val onRelease: () -> Unit = {},
+) : ViewModel() {
+
+    private val local = MutableStateFlow(
+        LocalState(
+            seenResultSeq = engine.state.value.resultSeq,
+            seenRejectionSeq = engine.state.value.rejectionSeq,
+        ),
+    )
+
+    val uiState: StateFlow<CameraScreenState> =
+        combine(engine.state, engine.capabilities, local, ::buildScreenState).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = buildScreenState(engine.state.value, engine.capabilities.value, local.value),
+        )
+
+    init {
+        viewModelScope.launch { engine.state.collect(::onEngineState) }
+    }
+
+    /** Derives feedback from the engine's counters; successes only update the thumbnail. */
+    private fun onEngineState(state: CameraUiState) = local.update { s ->
+        var next = s
+        if (state.isRecording && s.recordingStartedAt == null) next = next.copy(recordingStartedAt = clock())
+        if (!state.isRecording && s.recordingStartedAt != null) next = next.copy(recordingStartedAt = null)
+
+        if (state.resultSeq != s.seenResultSeq) {
+            next = next.copy(seenResultSeq = state.resultSeq)
+            val result = state.lastResult
+            if (result is CameraResult.Saved) next = next.copy(lastSaved = SavedMedia(result.uri, result.mode))
+            if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
+        }
+        if (state.rejectionSeq != s.seenRejectionSeq) {
+            next = next.copy(seenRejectionSeq = state.rejectionSeq)
+            state.lastRejection?.let { next = next.withMessage(messageFor(it)) }
+        }
+        next
+    }
+
+    private fun LocalState.withMessage(kind: MessageKind) =
+        copy(message = UiMessage(messageCount + 1, kind), messageCount = messageCount + 1)
+
+    /** The UI shows the message [id]; a newer message stays. */
+    fun onMessageShown(id: Long) = local.update { if (it.message?.id == id) it.copy(message = null) else it }
+
+    /** The gallery intent found no app. */
+    fun onViewerMissing() = local.update { it.withMessage(MessageKind.NO_VIEWER) }
+
+    /**
+     * [afterRequest] is true once the system dialog ran; only then does a missing grant with
+     * no rationale mean "blocked for good" instead of "not asked yet".
+     */
+    fun onPermissionsChecked(camera: PermissionCheck, mic: PermissionCheck, afterRequest: Boolean) =
+        local.update {
+            val requested = it.requestedBefore || afterRequest
+            it.copy(
+                requestedBefore = requested,
+                access = resolveAccess(camera, requested),
+                micAccess = resolveAccess(mic, requested),
+            )
+        }
+
+    fun bind(surfaceProvider: Preview.SurfaceProvider, owner: LifecycleOwner) =
+        engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner))
+
+    fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
+
+    fun selectMode(mode: CaptureMode) = engine.dispatch(CameraAction.SelectMode(mode))
+
+    /** Photo: capture. Video and slow motion: start, or stop while recording. */
+    fun onShutter() {
+        val state = engine.state.value
+        engine.dispatch(
+            when {
+                state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
+                state.isRecording -> CameraAction.StopRecording
+                else -> CameraAction.StartRecording
+            },
+        )
+    }
+
+    fun switchLens() {
+        val other = if (engine.state.value.lens == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK
+        engine.dispatch(CameraAction.SelectLens(other))
+    }
+
+    fun setZoom(ratio: Float) = engine.dispatch(CameraAction.SetZoom(ratio))
+
+    /** [factor] is the scale change of one pinch step; the engine clamps to the zoom range. */
+    fun pinchZoom(factor: Float) = setZoom(engine.state.value.zoomRatio * factor)
+
+    /** Raw `OrientationEventListener` angle; only a change of the snapped quarter turn reaches the camera. */
+    fun onDeviceOrientation(sensorDegrees: Int) {
+        val current = local.value.snappedDegrees
+        val snapped = DeviceRotation.snap(sensorDegrees, current)
+        if (snapped == current) return
+        local.update { it.copy(snappedDegrees = snapped) }
+        engine.dispatch(CameraAction.SetTargetRotation(DeviceRotation.surfaceRotation(snapped)))
+    }
+
+    /** Window rotation (`Surface.ROTATION_*`), reported after a configuration change. */
+    fun onDisplayRotation(rotation: Int) = local.update { it.copy(displayRotation = rotation) }
+
+    /**
+     * The thumbnail of [uri] could not be loaded because the medium is gone (deleted in the gallery): drop it,
+     * so no dead link stays clickable. A newer capture is kept.
+     */
+    fun onThumbnailMissing(uri: String) =
+        local.update { if (it.lastSaved?.uri == uri) it.copy(lastSaved = null) else it }
+
+    override fun onCleared() = onRelease()
+}

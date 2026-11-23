@@ -1,39 +1,21 @@
 package de.falkloewert.cameraapp.core.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 
@@ -49,14 +31,14 @@ data class CameraModeItem(
 )
 
 /**
- * Measured constants and canonical mode presets for [ModeBar] (`docs/DESIGN-SYSTEM.md` §6.5).
+ * Constants and canonical mode presets for [ModeBar] (`docs/DESIGN-SYSTEM.md` §6.5).
  */
 object ModeBarDefaults {
+    /** Material 3 minimum touch target; the M3 segmented button itself is 40 dp. */
     val Height = CameraUiMetrics.ModeBarHeight
-    val EdgeFadeWidth = CameraUiMetrics.ModeBarEdgeFadeWidth
-    val ItemSpacing = 6.dp
-    val PillHorizontalPadding = 16.dp
-    const val DISABLED_ITEM_ALPHA: Float = 0.5f
+
+    /** Opacity of the unselected segments over a live viewfinder. */
+    const val INACTIVE_CONTAINER_ALPHA: Float = 0.72f
 
     const val MODE_PHOTO = "photo"
     const val MODE_PANORAMA = "panorama"
@@ -79,13 +61,12 @@ object ModeBarDefaults {
 }
 
 /**
- * Horizontal camera mode carousel implementing `docs/DESIGN-SYSTEM.md` §2.1, §3 & §6.5:
- * - Active mode uses the light sage pill (`cameraAccent` `#D3E8D8`) with `#000000` SemiBold (600)
- *   text.
- * - Inactive modes render over a subtle translucent dark scrim with a soft text shadow and
- *   high-contrast Medium (500) text so labels remain readable even over bright viewfinder areas
- *   (PM-6 / bright-viewfinder contrast requirement).
- * - 40 dp edge alpha fade on both horizontal edges.
+ * Camera mode selector as a Material 3 single-choice segmented button row
+ * (`docs/DESIGN-SYSTEM.md` §6.5, m3.material.io/components/segmented-buttons):
+ * - Selected segment on `secondaryContainer`, unselected on a translucent `surfaceContainer` so labels
+ *   stay readable over any viewfinder content; every segment is at least 48 dp high.
+ * - Meant for two to four modes; more would need chips or a menu. No check icon, the container
+ *   color alone marks the selection, so three labels fit a compact phone width.
  * - Setting [visible] to `false` hides the bar while preserving its vertical space (no layout jump
  *   during active recording).
  */
@@ -98,122 +79,64 @@ fun ModeBar(
     visible: Boolean = true,
     enabled: Boolean = true,
 ) {
-    val chrome = CameraAppTheme.chromeColors
-    val textStyles = CameraAppTheme.textStyles
-    val listState = rememberLazyListState()
-
-    val selectedIndex = modes.indexOfFirst { it.id == selectedModeId }
-    LaunchedEffect(selectedIndex, modes.size) {
-        if (selectedIndex in modes.indices) {
-            listState.animateScrollToItem(index = selectedIndex)
-        }
-    }
-
-    val inactiveShadow = Shadow(
-        color = Color(0xCC000000),
-        offset = Offset(0f, 1f),
-        blurRadius = 4f,
+    val scheme = MaterialTheme.colorScheme
+    val colors = SegmentedButtonDefaults.colors(
+        activeContainerColor = scheme.secondaryContainer,
+        activeContentColor = scheme.onSecondaryContainer,
+        activeBorderColor = scheme.secondaryContainer,
+        inactiveContainerColor = scheme.surfaceContainer.copy(alpha = ModeBarDefaults.INACTIVE_CONTAINER_ALPHA),
+        inactiveContentColor = scheme.onSurface,
+        inactiveBorderColor = scheme.outline,
+        disabledActiveContainerColor = scheme.secondaryContainer.copy(alpha = DISABLED_CONTAINER_ALPHA),
+        disabledActiveContentColor = scheme.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA),
+        disabledActiveBorderColor = scheme.secondaryContainer.copy(alpha = DISABLED_CONTAINER_ALPHA),
+        disabledInactiveContainerColor = scheme.surfaceContainer.copy(alpha = DISABLED_CONTAINER_ALPHA),
+        disabledInactiveContentColor = scheme.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA),
+        disabledInactiveBorderColor = scheme.outline.copy(alpha = DISABLED_CONTAINER_ALPHA),
     )
 
-    Box(
+    SingleChoiceSegmentedButtonRow(
         modifier = modifier
             .fillMaxWidth()
-            .height(ModeBarDefaults.Height)
-            .graphicsLayer {
-                alpha = if (visible) 1f else 0f
-            },
-        contentAlignment = Alignment.Center,
+            .graphicsLayer { alpha = if (visible) 1f else 0f }
+            // Invisible but space-keeping: hide it from TalkBack as well.
+            .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
     ) {
-        LazyRow(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(ModeBarDefaults.Height)
-                .selectableGroup()
-                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithContent {
-                    drawContent()
-                    val fadePx = ModeBarDefaults.EdgeFadeWidth.toPx()
-                    if (size.width > fadePx * 2f) {
-                        val fadeFraction = (fadePx / size.width).coerceIn(0f, 0.45f)
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color.Transparent,
-                                    fadeFraction to Color.Black,
-                                    (1f - fadeFraction) to Color.Black,
-                                    1f to Color.Transparent,
-                                ),
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    }
-                },
-            horizontalArrangement = Arrangement.spacedBy(
-                space = ModeBarDefaults.ItemSpacing,
-                alignment = Alignment.CenterHorizontally,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            contentPadding = PaddingValues(horizontal = ModeBarDefaults.EdgeFadeWidth),
-            userScrollEnabled = visible && enabled,
-        ) {
-            items(
-                items = modes,
-                key = { it.id },
-            ) { mode ->
-                val isSelected = mode.id == selectedModeId
-                val isItemEnabled = visible && enabled && mode.enabled
-                val pillBackground = when {
-                    isSelected -> chrome.cameraAccent
-                    else -> chrome.modeBarInactiveScrim
-                }
-                val labelColor = when {
-                    isSelected -> chrome.cameraOnAccent
-                    !mode.enabled -> chrome.modeBarInactive.copy(alpha = ModeBarDefaults.DISABLED_ITEM_ALPHA)
-                    else -> chrome.modeBarInactiveOnScrim
-                }
-                val textStyle = if (isSelected) {
-                    textStyles.modeBarActive
-                } else {
-                    textStyles.modeBarInactive.copy(shadow = inactiveShadow)
-                }
-
-                Box(
-                    modifier = Modifier
-                        .height(ModeBarDefaults.Height)
-                        .clip(CircleShape)
-                        .background(pillBackground)
-                        .semantics { this.contentDescription = mode.contentDescription }
-                        .selectable(
-                            selected = isSelected,
-                            enabled = isItemEnabled,
-                            role = Role.Tab,
-                            onClick = { onModeSelected(mode) },
-                        )
-                        .padding(horizontal = ModeBarDefaults.PillHorizontalPadding),
-                    contentAlignment = Alignment.Center,
-                ) {
+        modes.forEachIndexed { index, mode ->
+            SegmentedButton(
+                selected = mode.id == selectedModeId,
+                onClick = { onModeSelected(mode) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                modifier = Modifier
+                    .heightIn(min = ModeBarDefaults.Height)
+                    .semantics { contentDescription = mode.contentDescription },
+                enabled = visible && enabled && mode.enabled,
+                colors = colors,
+                icon = {},
+                label = {
                     Text(
                         text = mode.label,
-                        color = labelColor,
-                        style = textStyle,
+                        style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
-                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
+                },
+            )
         }
     }
 }
+
+/** M3 disabled state: content at 38 %, containers at 12 %. */
+private const val DISABLED_CONTENT_ALPHA = 0.38f
+private const val DISABLED_CONTAINER_ALPHA = 0.12f
 
 @Preview(showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun ModeBarDarkPreview() {
     CameraAppTheme {
         ModeBar(
-            modes = ModeBarDefaults.DefaultPhotoModes,
-            selectedModeId = ModeBarDefaults.MODE_PHOTO,
+            modes = ModeBarDefaults.DefaultVideoModes,
+            selectedModeId = ModeBarDefaults.MODE_VIDEO,
             onModeSelected = {},
         )
     }
@@ -224,8 +147,8 @@ private fun ModeBarDarkPreview() {
 private fun ModeBarBrightViewfinderPreview() {
     CameraAppTheme {
         ModeBar(
-            modes = ModeBarDefaults.DefaultVideoModes,
-            selectedModeId = ModeBarDefaults.MODE_VIDEO,
+            modes = ModeBarDefaults.DefaultPhotoModes,
+            selectedModeId = ModeBarDefaults.MODE_PHOTO,
             onModeSelected = {},
         )
     }

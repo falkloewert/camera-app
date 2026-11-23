@@ -42,25 +42,28 @@
 | `sheetHandleOutline` | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
 | `proDivider` | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
 
-### 2.2 Material-3-Brand-Tokens (v2-Screens: Filmchen, volle Einstellungen, Spike & App-Icon)
+### 2.2 Material-3-Farbschema (Salbei-Seed, seit Issue #39)
 
-Für Nicht-Sucher-Screens (Listen, Projekt-Übersicht, Mini-Editor, Einstellungen) und das App-Branding gelten die aus `:spike` (`SpikeTheme.kt`) und Issue #16 festgelegten Salbei-auf-Dunkel-Tokens:
+Für die App-Oberflächen (Sucher-Bedienelemente, Rechte-Seite, Hinweiskarten, spätere Listen/Einstellungen) gilt ein echtes M3-`darkColorScheme` aus dem Seed `#A8DAB5` (Salbei-Ring des App-Icons). Berechnet **einmalig** mit der Referenzimplementierung `@material/material-color-utilities` 0.4.0 (`SchemeTonalSpot`, dunkel, Kontrast 0) und als Konstanten in `CameraBrandColors` hinterlegt, alle Rollen gesetzt. Kein Dynamic Color. Ein Test prüft für alle Vorder-/Hintergrund-Paare WCAG-AA (≥ 4,5:1).
 
-| M3-Token | Hex | Verwendung |
+| M3-Rolle | Hex | Verwendung |
 |---|---|---|
-| `primary` | `#A8DAB5` | Primär-Akzent, aktive Switches/Buttons, äußerer Blendenring im App-Icon |
-| `onPrimary` | `#0E2917` | Text/Icons auf `primary` |
-| `primaryContainer` | `#20382A` | Container-Hervorhebung, innerer Linsen-Kern im App-Icon |
-| `onPrimaryContainer` | `#CBE9D3` | Text/Icons auf `primaryContainer`, innerer Akzentring im App-Icon |
-| `secondary` / `onSecondary` | `#B7CCB9` / `#223526` | Sekundär-Akzente |
-| `background` / `surface` / `surfaceVariant` | `#111412` / `#181C19` / `#242A26` | App-Flächen abseits des Suchers (`#111412` = Icon-Hintergrund) |
-| `onSurface` / `onSurfaceVariant` / `outline` | `#E2E5E2` / `#9AA39C` / `#3E4942` | Texte, Untertitel, Trenner |
+| `primary` / `onPrimary` | `#95D5A8` / `#00391D` | Primär-Akzent, Buttons, Fokus |
+| `primaryContainer` / `onPrimaryContainer` | `#0F512F` / `#B0F1C3` | Container-Hervorhebung |
+| `secondaryContainer` / `onSecondaryContainer` | `#384B3D` / `#D1E8D4` | Gewählter Modus, aktive Zoom-Stufe, tonale Buttons |
+| `surface` / `background` | `#0F1511` | App-Flächen abseits des Suchers |
+| `surfaceContainer` / `…High` / `…Highest` | `#1C211C` / `#262B27` / `#313631` | Karten, Chips und Bedienelemente über dem Sucher (mit Alpha) |
+| `onSurface` / `onSurfaceVariant` | `#DFE4DD` / `#C0C9BF` | Texte, Untertitel |
+| `outline` / `outlineVariant` | `#8B938A` / `#414942` | Konturen, Trenner |
 | `error` / `onError` | `#FFB4AB` / `#690005` | Fehlerzustände |
+
+Das App-Icon behält seine Marken-Hexwerte (§4), sie sind nicht Teil des Schemas.
 
 ---
 
 ## 3. Typografie & Zahlenformat
 
+- **M3-Typoskala (seit Issue #39):** `CameraAppTypography` ist die komplette Material-3-Skala (Display bis Label) in Roboto Flex. Die Größen unten gelten nur noch für kamera-spezifische Texte (`CameraTextStyles`: Zoom-Stufen, Zoom-Rad, Kopfzeilen-Chips).
 - **Schriftfamilie:** **Roboto Flex** (SIL OFL, Lizenz [`roboto_flex_OFL.txt`](../roboto_flex_OFL.txt)), app-weit im Theme gesetzt.
 - **Schriftgewichte:** Aktiv/hervorgehoben **600 (SemiBold)** statt `BOLD` (700); inaktive Labels/Reiter **500 (Medium)**.
 - **Größen-Skala:**
