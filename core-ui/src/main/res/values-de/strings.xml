@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_ui_brand_mark_description">Kamera-Blenden-Symbol</string>
+    <string name="core_ui_shutter_take_photo">Foto aufnehmen</string>
+    <string name="core_ui_shutter_capturing_photo">Foto wird aufgenommen</string>
+    <string name="core_ui_shutter_start_video">Videoaufnahme starten</string>
+    <string name="core_ui_shutter_stop_video">Videoaufnahme stoppen</string>
+</resources>
