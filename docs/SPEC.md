@@ -29,12 +29,12 @@
 
 | # | Feature / Baustein | Status | Ziel-Modul (v2) | Referenz |
 |---|---|---|---|---|
-| 0 | **Hardware-Machbarkeits-Spike** (Extensions, Ultra HDR, Dual-Cam, Pro/240 fps, Immich 360°) | **Gebaut (PR #21)**, 5-Min.-Praxistest am Pixel 9 Pro offen | `:spike` | Issue #20 |
+| 0 | **Hardware-Machbarkeits-Spike** (Extensions, Ultra HDR, Dual-Cam, Pro/240 fps, Immich 360°) | **Abgeschlossen (2026-11-23)**: am Pixel 9 Pro bestätigt, Ergebnisse in Issue #20 | `:spike` | Issue #20 |
 | R | **Rust-Stitching-Kern** (Voll-Pano, Vertikal-Fix, 360°-Sphäre, GPano-XMP, EXIF & Abbruch) | **Gebaut & gemergt (PR #25, Issue #27)**, NDK-Anbindung in M3 | `rust/panorama-stitcher/` | Issue #23, #27 |
 | B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Offen** (direkt im v2-Fundament) | `:app`, `:core-*` | Issue #16 |
 | 1 | **360°-Photo-Sphere + interaktiver Viewer + Immich** | **Offen** | `:feature-panorama360` | §4.1 |
 | 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **Offen** | `:feature-filmchen` | §4.2 |
-| 3 | **Dual-Kamera** (Selfie-Bubble mit unabhängigem Zoom je Kamera) | **Offen** (Spike-Werte abwarten) | `:feature-dualcam` | §4.3 |
+| 3 | **Dual-Kamera** (Selfie-Bubble mit unabhängigem Zoom je Kamera) | **Offen** (Spike: Front+Back parallel, Zoom 0.5–30× / 0.9–10×, Dual-Video ok) | `:feature-dualcam` | §4.3 |
 | 4 | **Panorama (Weitwinkel, waagerecht/senkrecht, Selfie)** | **v1 teilweise** – **PM-17 (volle Auflösung)** & **PM-18 (vertikal)** offen → Neubau auf Rust-Kern | `:feature-panorama360` | §4.4 |
 | 5 | **Kamera während Videoaufnahme umdrehen** | **Abgeblasen (2026-10-11)** – für später gemerkt | – | §4.7 |
 | 6 | **Material-3-UI (Kamera-Chrome, Zoom-Rad, Blätter, Pro-Panel, Overlays)** | **In v1 abgenommen (2026-10-06)**; verbindliche Spec für Compose-Neubau | `:core-ui`, `:feature-camera` | `DESIGN-SYSTEM.md` |
@@ -47,7 +47,7 @@
 
 ## 3. Roadmap (Reihenfolge ab 2026-11-21)
 
-1. **Schritt 1 – Hardware-Spike auswerten (Issue #20, PR #21 gemergt):** 5-Min.-Test der Spike-APK (`de.falkloewert.cameraapp.spike`) am Pixel 9 Pro → Fotoqualität (Extensions + Ultra HDR), Concurrent-Camera-Limits & unabhängiger Zoom, Pro/240 fps und 1 Immich-360°-Testupload mit Fakten abschließen.
+1. **Schritt 1 – Hardware-Spike auswerten (Issue #20, erledigt 2026-11-23):** Fotos, Dual-Kamera, Pro-Regler, 240-fps-Zeitlupe (ab CameraX 1.7.0-alpha03) und Immich-360° (Web ja, Mobil-App noch ohne Viewer) bestätigt. Ursprünglich: 5-Min.-Test der Spike-APK (`de.falkloewert.cameraapp.spike`) am Pixel 9 Pro → Fotoqualität (Extensions + Ultra HDR), Concurrent-Camera-Limits & unabhängiger Zoom, Pro/240 fps und 1 Immich-360°-Testupload mit Fakten abschließen.
 2. **Schritt 2 – Aufräumen & Offline-Vorarbeit (parallel):**
    - **2a (Issue #22):** `docs/` auf Single Source of Truth verschlanken & `_docs/` entfernen.
    - **2b (Issue #23 & #27, PR #25 gemergt – erledigt):** Offline **Rust-Stitching-Kern** (`rust/panorama-stitcher/`) mit Disk-Streaming, Vollauflösung, Vertikal-Projektion, 360°-Sphäre, GPano-XMP, EXIF-Orientierung, Abbruch-Token und `cargo test`-CI aufgebaut.
