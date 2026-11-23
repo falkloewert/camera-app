@@ -89,7 +89,7 @@ jobs:
                   curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
                     -F "chat_id=${TELEGRAM_CHAT_ID}" \
                     -F "document=@${V2_OUT}" \
-                    -F "caption=${CAPTION:0:1000}" >/dev/null
+                    --form-string "caption=${CAPTION:0:1000}" >/dev/null
                   SENT_ANY=1
                 fi
               fi
@@ -111,7 +111,7 @@ jobs:
                   curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
                     -F "chat_id=${TELEGRAM_CHAT_ID}" \
                     -F "document=@${SPIKE_OUT}" \
-                    -F "caption=${CAPTION:0:1000}" >/dev/null
+                    --form-string "caption=${CAPTION:0:1000}" >/dev/null
                   SENT_ANY=1
                 fi
               fi
@@ -133,7 +133,7 @@ jobs:
                   curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
                     -F "chat_id=${TELEGRAM_CHAT_ID}" \
                     -F "document=@${APK_OUT}" \
-                    -F "caption=${CAPTION:0:1000}" >/dev/null
+                    --form-string "caption=${CAPTION:0:1000}" >/dev/null
                   SENT_ANY=1
                 fi
               fi

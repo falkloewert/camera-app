@@ -73,6 +73,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.FileNotFoundException
 
 private const val THUMBNAIL_REQUEST_PX = 256
 private const val TIMER_TICK_MS = 250L
@@ -210,6 +211,7 @@ private fun Controls(
                 media = state.lastSaved,
                 glyphAngle = glyphAngle,
                 onClick = { media -> if (!openInGallery(context, media)) viewModel.onViewerMissing() },
+                onMissing = viewModel::onThumbnailMissing,
             )
             ShutterButton(
                 state = state.shutter,
@@ -271,19 +273,27 @@ private fun ZoomChips(chips: List<ZoomChip>, onZoom: (Float) -> Unit) {
 
 /** Thumbnail of the last capture; tap opens it in the gallery. Counter-rotates with the glyphs. */
 @Composable
-private fun LastCaptureThumbnail(media: SavedMedia?, glyphAngle: State<Float>, onClick: (SavedMedia) -> Unit) {
+private fun LastCaptureThumbnail(
+    media: SavedMedia?,
+    glyphAngle: State<Float>,
+    onClick: (SavedMedia) -> Unit,
+    onMissing: (String) -> Unit,
+) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val bitmap by produceState<ImageBitmap?>(initialValue = null, media?.uri) {
         value = media?.let { m ->
-            withContext(Dispatchers.IO) {
+            val loaded = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver
                         .loadThumbnail(m.uri.toUri(), Size(THUMBNAIL_REQUEST_PX, THUMBNAIL_REQUEST_PX), null)
                         .asImageBitmap()
-                }.getOrNull()
+                }
             }
+            // Medium deleted meanwhile; other failures only leave the placeholder.
+            if (loaded.exceptionOrNull() is FileNotFoundException) onMissing(m.uri)
+            loaded.getOrNull()
         }
     }
     val description = stringResource(if (media != null) R.string.open_last_capture else R.string.no_capture_yet)

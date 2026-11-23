@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,7 +98,9 @@ fun ModeBar(
     SingleChoiceSegmentedButtonRow(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = if (visible) 1f else 0f },
+            .graphicsLayer { alpha = if (visible) 1f else 0f }
+            // Invisible but space-keeping: hide it from TalkBack as well.
+            .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
     ) {
         modes.forEachIndexed { index, mode ->
             SegmentedButton(

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Falks Kamera</string>
+    <string name="app_name">Falks Kamera v2</string>
 
     <string name="permission_title">Kamerazugriff nötig</string>
     <string name="permission_body">Falks Kamera braucht die Kamera für Fotos und Videos. Das Mikrofon ist optional und nimmt nur den Ton von Videos auf.</string>

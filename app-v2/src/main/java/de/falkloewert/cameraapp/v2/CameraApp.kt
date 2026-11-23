@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -45,15 +48,31 @@ fun CameraApp(viewModel: CameraViewModel) {
         afterRequest = afterRequest,
     )
 
+    // Permission that was asked again from the SETTINGS state: no rationale after it means the system really
+    // will not ask, only then the settings open (a dismissed dialog also looks like "denied, no rationale").
+    var askedFromSettings by remember { mutableStateOf<String?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refreshPermissions(afterRequest = true)
+        val permission = askedFromSettings
+        askedFromSettings = null
+        if (permission != null && opensSettingsAfterRequest(true, activity.permissionCheck(permission))) {
+            activity.openAppSettings()
+        }
     }
     val requestPermissions = { launcher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
+    fun askAgainThenSettings(permission: String) {
+        askedFromSettings = permission
+        requestPermissions()
+    }
 
     // Also catches the return from the system settings.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshPermissions(afterRequest = false) }
     // First start: ask right away, the explanation screen behind the dialog only matters after a denial.
     LaunchedEffect(state.access) { if (state.access == CameraAccess.ASK) requestPermissions() }
+
+    // The activity handles configuration changes itself; a window the system rotated shifts the glyph angle.
+    val configuration = LocalConfiguration.current
+    LaunchedEffect(configuration) { viewModel.onDisplayRotation(activity.display.rotation) }
 
     LifecycleStartEffect(activity) {
         val listener = object : OrientationEventListener(activity) {
@@ -69,13 +88,17 @@ fun CameraApp(viewModel: CameraViewModel) {
             viewModel = viewModel,
             state = state,
             onMicHintClick = {
-                if (state.micAccess == CameraAccess.SETTINGS) activity.openAppSettings() else requestPermissions()
+                if (state.micAccess == CameraAccess.SETTINGS) {
+                    askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    requestPermissions()
+                }
             },
         )
         else -> PermissionScreen(
             access = state.access,
             onAllow = requestPermissions,
-            onOpenSettings = activity::openAppSettings,
+            onOpenSettings = { askAgainThenSettings(Manifest.permission.CAMERA) },
         )
     }
 }

@@ -127,5 +127,15 @@ class CameraViewModel(
         engine.dispatch(CameraAction.SetTargetRotation(DeviceRotation.surfaceRotation(snapped)))
     }
 
+    /** Window rotation (`Surface.ROTATION_*`), reported after a configuration change. */
+    fun onDisplayRotation(rotation: Int) = local.update { it.copy(displayRotation = rotation) }
+
+    /**
+     * The thumbnail of [uri] could not be loaded because the medium is gone (deleted in the gallery): drop it,
+     * so no dead link stays clickable. A newer capture is kept.
+     */
+    fun onThumbnailMissing(uri: String) =
+        local.update { if (it.lastSaved?.uri == uri) it.copy(lastSaved = null) else it }
+
     override fun onCleared() = onRelease()
 }

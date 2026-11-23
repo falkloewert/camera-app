@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
@@ -18,7 +19,9 @@ data class PermissionCheck(val granted: Boolean, val showRationale: Boolean)
 
 /**
  * Where a runtime permission stands. [ASK] means nothing was requested yet in this process, [RETRY] a
- * denial the system still lets us ask again, [SETTINGS] a permanent denial that only the app settings fix.
+ * denial the system still lets us ask again, [SETTINGS] a denial without rationale. That is a permanent
+ * denial, but also a dismissed dialog or "ask every time", so the UI asks once more before it opens the
+ * settings, see [opensSettingsAfterRequest].
  */
 enum class CameraAccess { UNKNOWN, GRANTED, ASK, RETRY, SETTINGS }
 
@@ -28,6 +31,13 @@ fun resolveAccess(check: PermissionCheck, requestedBefore: Boolean): CameraAcces
     check.showRationale -> CameraAccess.RETRY
     else -> CameraAccess.SETTINGS
 }
+
+/**
+ * After a request that was started from the [CameraAccess.SETTINGS] state: only a denial that still has no
+ * rationale proves the system will not ask again, then the app settings are the way forward.
+ */
+fun opensSettingsAfterRequest(fromSettingsState: Boolean, check: PermissionCheck): Boolean =
+    fromSettingsState && !check.granted && !check.showRationale
 
 /** A dead or missing viewfinder that needs an explanation instead of a snackbar. */
 enum class ViewfinderNotice { CAMERA_IN_USE, CAMERA_DISABLED, DO_NOT_DISTURB, CAMERA_FATAL, CAMERA_ERROR, BIND_FAILED }
@@ -71,6 +81,8 @@ internal data class LocalState(
     val micAccess: CameraAccess = CameraAccess.UNKNOWN,
     val requestedBefore: Boolean = false,
     val snappedDegrees: Float = 0f,
+    /** `Surface.ROTATION_*` of the window; differs from 0 only where the portrait lock is ignored. */
+    val displayRotation: Int = Surface.ROTATION_0,
     val recordingStartedAt: Long? = null,
     val lastSaved: SavedMedia? = null,
     val message: UiMessage? = null,
@@ -97,7 +109,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         },
         canSwitchLens = caps.isScanned && bothLenses && !engine.isRecording,
         shutter = shutterState(engine.mode, engine.isRecording),
-        shutterEnabled = local.access == CameraAccess.GRANTED && engine.binding == BindingStatus.BOUND,
+        // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
+        shutterEnabled = local.access == CameraAccess.GRANTED &&
+            (engine.binding == BindingStatus.BOUND || engine.isRecording),
         isRecording = engine.isRecording,
         recordingStartedAt = local.recordingStartedAt,
         zoomChips = ZoomStops.chips(zoomRange, engine.zoomRatio),
@@ -105,7 +119,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         showMicHint = engine.mode == CaptureMode.VIDEO && local.micAccess != CameraAccess.GRANTED,
         lastSaved = local.lastSaved,
         message = local.message,
-        glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees),
+        glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
     )
 }
 

@@ -23,6 +23,26 @@ class DeviceRotationTest {
     }
 
     @Test
+    fun displayDegreesUseTheSensorConvention() {
+        assertEquals(0f, DeviceRotation.displayDegrees(Surface.ROTATION_0))
+        assertEquals(270f, DeviceRotation.displayDegrees(Surface.ROTATION_90))
+        assertEquals(180f, DeviceRotation.displayDegrees(Surface.ROTATION_180))
+        assertEquals(90f, DeviceRotation.displayDegrees(Surface.ROTATION_270))
+    }
+
+    @Test
+    fun glyphsOnlyApplyTheDifferenceToAWindowTheSystemRotated() {
+        // Window rotated 90 (phone lying with its top to the left, sensor 270): upright already.
+        assertEquals(0f, DeviceRotation.glyphRotation(270f, Surface.ROTATION_90))
+        // Same window, phone held upright again: the window content is turned 90 clockwise, glyphs turn back.
+        assertEquals(270f, DeviceRotation.glyphRotation(0f, Surface.ROTATION_90))
+        assertEquals(0f, DeviceRotation.glyphRotation(90f, Surface.ROTATION_270))
+        assertEquals(0f, DeviceRotation.glyphRotation(180f, Surface.ROTATION_180))
+        // Portrait window keeps the plain counter-rotation.
+        assertEquals(270f, DeviceRotation.glyphRotation(90f, Surface.ROTATION_0))
+    }
+
+    @Test
     fun snapKeepsTheCurrentQuarterTurnInsideTheHysteresisBand() {
         assertEquals(0f, DeviceRotation.snap(50, currentSnapped = 0f))
         assertEquals(90f, DeviceRotation.snap(70, currentSnapped = 0f))

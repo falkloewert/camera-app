@@ -323,6 +323,42 @@ class CameraViewModelTest {
         assertTrue(state.shutterEnabled)
     }
 
+    @Test
+    fun missingThumbnailMediumDropsTheLastCapture() {
+        startSession()
+        vm.onShutter()
+
+        vm.onThumbnailMissing("content://fake/photo/1")
+
+        assertNull(state.lastSaved)
+    }
+
+    @Test
+    fun missingThumbnailOfAnOlderCaptureKeepsTheNewerOne() {
+        startSession()
+        vm.onShutter()
+        vm.onShutter()
+
+        vm.onThumbnailMissing("content://fake/photo/1")
+
+        assertEquals("content://fake/photo/2", state.lastSaved?.uri)
+    }
+
+    @Test
+    fun recordingCanBeStoppedAfterTheCameraDiedUnderIt() {
+        startSession()
+        vm.selectMode(CaptureMode.VIDEO)
+        vm.onShutter()
+
+        engine.simulateCameraUnavailable(CameraErrorCode.CAMERA_IN_USE)
+        assertTrue(state.shutterEnabled)
+
+        vm.onShutter()
+        assertEquals(CameraAction.StopRecording, engine.actions.last())
+        assertFalse(state.isRecording)
+        assertFalse(state.shutterEnabled)
+    }
+
     // Permissions
 
     @Test
@@ -409,6 +445,17 @@ class CameraViewModelTest {
         vm.onDeviceOrientation(0)
         assertEquals(Surface.ROTATION_0, engine.state.value.targetRotation)
         assertEquals(0f, state.glyphRotation)
+    }
+
+    @Test
+    fun displayRotationShiftsTheGlyphsButNotTheCameraRotation() {
+        startSession()
+
+        vm.onDeviceOrientation(90)
+        vm.onDisplayRotation(Surface.ROTATION_270)
+
+        assertEquals(0f, state.glyphRotation)
+        assertEquals(Surface.ROTATION_270, engine.state.value.targetRotation)
     }
 
     @Test

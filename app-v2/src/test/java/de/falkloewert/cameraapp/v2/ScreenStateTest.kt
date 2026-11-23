@@ -52,6 +52,15 @@ class ScreenStateTest {
         assertEquals(CameraAccess.SETTINGS, resolveAccess(PermissionCheck(false, false), requestedBefore = true))
     }
 
+    @Test
+    fun settingsOpenOnlyWhenTheRetryFromSettingsIsStillDeniedWithoutRationale() {
+        assertTrue(opensSettingsAfterRequest(true, PermissionCheck(false, false)))
+        // Dialog showed and the user said no once: the system still asks, stay on the explanation screen.
+        assertFalse(opensSettingsAfterRequest(true, PermissionCheck(false, true)))
+        assertFalse(opensSettingsAfterRequest(true, PermissionCheck(true, false)))
+        assertFalse(opensSettingsAfterRequest(false, PermissionCheck(false, false)))
+    }
+
     // Derived screen state
 
     @Test
@@ -77,6 +86,23 @@ class ScreenStateTest {
         assertTrue(buildScreenState(bound(), caps, granted).shutterEnabled)
         assertFalse(buildScreenState(CameraUiState(binding = BindingStatus.BINDING), caps, granted).shutterEnabled)
         assertFalse(buildScreenState(bound(), caps, LocalState(access = CameraAccess.RETRY)).shutterEnabled)
+    }
+
+    @Test
+    fun runningRecordingStaysStoppableWhenTheCameraDies() {
+        val dying = bound(CaptureMode.VIDEO, recording = true).copy(binding = BindingStatus.UNAVAILABLE)
+
+        assertTrue(buildScreenState(dying, caps, granted).shutterEnabled)
+        assertFalse(buildScreenState(dying.copy(isRecording = false), caps, granted).shutterEnabled)
+        assertFalse(buildScreenState(dying, caps, LocalState(access = CameraAccess.SETTINGS)).shutterEnabled)
+    }
+
+    @Test
+    fun glyphRotationFollowsSensorAndDisplayRotation() {
+        val local = granted.copy(snappedDegrees = 90f, displayRotation = android.view.Surface.ROTATION_270)
+
+        assertEquals(0f, buildScreenState(bound(), caps, local).glyphRotation)
+        assertEquals(270f, buildScreenState(bound(), caps, granted.copy(snappedDegrees = 90f)).glyphRotation)
     }
 
     @Test

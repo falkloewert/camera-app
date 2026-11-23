@@ -20,6 +20,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation|locale|layoutDirection|fontScale"
             android:exported="true"
             android:screenOrientation="portrait">
             <intent-filter>

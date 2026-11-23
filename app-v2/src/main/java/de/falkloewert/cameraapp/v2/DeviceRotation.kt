@@ -22,6 +22,22 @@ object DeviceRotation {
         else -> Surface.ROTATION_0
     }
 
-    /** Angle for `graphicsLayer.rotationZ` that keeps a glyph upright for the user. */
-    fun glyphRotation(snapped: Float): Float = RotationPolicy.glyphRotationForDeviceOrientation(snapped)
+    /** Device orientation (sensor convention, clockwise) in which the window of [displayRotation] stands upright. */
+    fun displayDegrees(displayRotation: Int): Float = when (displayRotation) {
+        Surface.ROTATION_90 -> 270f
+        Surface.ROTATION_180 -> 180f
+        Surface.ROTATION_270 -> 90f
+        else -> 0f
+    }
+
+    /**
+     * Angle for `graphicsLayer.rotationZ` that keeps a glyph upright for the user. Relative to the window:
+     * when the system already rotated it ([displayRotation], e.g. a large screen that ignores the portrait
+     * lock) only the remaining difference to the device orientation is applied. The camera's target
+     * rotation stays on the raw sensor value, see [surfaceRotation].
+     */
+    fun glyphRotation(snapped: Float, displayRotation: Int = Surface.ROTATION_0): Float =
+        RotationPolicy.glyphRotationForDeviceOrientation(
+            RotationPolicy.normalizeDegrees(snapped - displayDegrees(displayRotation)),
+        )
 }
