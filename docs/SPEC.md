@@ -37,7 +37,7 @@
 | 3 | **Dual-Kamera** (Selfie-Bubble mit unabhängigem Zoom je Kamera) | **Offen** (Spike: Front+Back parallel, Zoom 0.5–30× / 0.9–10×, Dual-Video ok) | `:feature-dualcam` | §4.3 |
 | 4 | **Panorama (Weitwinkel, waagerecht/senkrecht, Selfie)** | **v1 teilweise** – **PM-17 (volle Auflösung)** & **PM-18 (vertikal)** offen → Neubau auf Rust-Kern | `:feature-panorama360` | §4.4 |
 | 5 | **Kamera während Videoaufnahme umdrehen** | **Abgeblasen (2026-10-11)** – für später gemerkt | – | §4.7 |
-| 6 | **Material-3-UI (Kamera-Chrome, Zoom-Rad, Blätter, Pro-Panel, Overlays)** | **In v1 abgenommen (2026-10-06)**; verbindliche Spec für Compose-Neubau | `:core-ui`, `:feature-camera` | `DESIGN-SYSTEM.md` |
+| 6 | **Material-3-UI (Kamera-Chrome, Zoom-Rad, Blätter, Pro-Panel, Overlays)** | **Designsprache Material 3 (m3.material.io, Entscheidung 2026-11-23)**; v1-Werte nur Orientierung für Kamera-Spezifisches | `:core-ui`, `:feature-camera` | `DESIGN-SYSTEM.md` |
 | 7 | **Zeitraffer & Zeitlupe (120/240 fps)** | **In v1 fertig (2026-09-21)**; v2 über `HighSpeedVideoSessionConfig` | `:feature-camera` | §4.5 |
 | 8 | **Doppeltippen auf Sucher wechselt Kamera (Selfie ↔ hinten)** | **Offen** | `:feature-camera` | Issue #11 |
 | 9 | **Serienbilder als Galerie-/Immich-Stapel** | **Offen** (Format-Recherche nötig) | `:feature-camera`, `:core-media` | §4.6 |
