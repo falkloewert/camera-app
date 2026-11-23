@@ -3,8 +3,24 @@ name: Android CI
 on:
   pull_request:
     branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - 'rust/**'
+      - 'scripts/check-rust.sh'
+      - 'docker/rust-builder.Dockerfile'
+      - '.github/workflows/rust-ci.yml'
+      - '*.md'
+      - '.graphifyignore'
   push:
     branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - 'rust/**'
+      - 'scripts/check-rust.sh'
+      - 'docker/rust-builder.Dockerfile'
+      - '.github/workflows/rust-ci.yml'
+      - '*.md'
+      - '.graphifyignore'
   workflow_dispatch:
 
 concurrency:
@@ -54,26 +70,37 @@ jobs:
           {
             echo "## Android CI Summary"
             echo ""
-            for MOD in app spike; do
-              APK_PATH="${MOD}/build/outputs/apk/debug/${MOD}-debug.apk"
-              if [ -f "$APK_PATH" ]; then
-                APK_SIZE=$(du -h "$APK_PATH" | cut -f1)
-                echo "- **Debug APK (\`${MOD}\`):** built (\`${APK_SIZE}\`)"
+            mapfile -t MODULES < <(
+              find . -mindepth 2 -maxdepth 3 \
+                \( -name .git -o -name .gradle -o -name build -o -name buildSrc -o -name gradle -o -name rust -o -name docs -o -name scripts -o -name docker \) -prune \
+                -o -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -print \
+                | sed -E 's|^\./||; s|/build\.gradle(\.kts)?$||' \
+                | sort -u
+            )
+            for MOD in "${MODULES[@]}"; do
+              [ -d "${MOD}/build" ] || continue
+              if [ -d "${MOD}/build/outputs/apk/debug" ]; then
+                while IFS= read -r APK_PATH; do
+                  APK_SIZE=$(du -h "$APK_PATH" | cut -f1)
+                  echo "- **Debug APK (\`${MOD}\`):** \`$(basename "$APK_PATH")\` (\`${APK_SIZE}\`)"
+                done < <(find "${MOD}/build/outputs/apk/debug" -maxdepth 1 -type f -name '*.apk' | sort)
               fi
-              if ls "${MOD}/build/test-results/testDebugUnitTest"/TEST-*.xml >/dev/null 2>&1; then
-                python3 - "$MOD" <<'PY'
-          import glob, sys, xml.etree.ElementTree as ET
-          mod = sys.argv[1]
+              for TEST_DIR in "${MOD}/build/test-results/testDebugUnitTest" "${MOD}/build/test-results/test"; do
+                if ls "${TEST_DIR}"/TEST-*.xml >/dev/null 2>&1; then
+                  python3 - "$MOD" "$TEST_DIR" <<'PY'
+          import glob, os, sys, xml.etree.ElementTree as ET
+          mod, test_dir = sys.argv[1], sys.argv[2]
           total = failures = errors = skipped = 0
-          for p in glob.glob(f"{mod}/build/test-results/testDebugUnitTest/TEST-*.xml"):
+          for p in glob.glob(os.path.join(test_dir, "TEST-*.xml")):
               r = ET.parse(p).getroot()
               total += int(r.attrib.get("tests", 0))
               failures += int(r.attrib.get("failures", 0))
               errors += int(r.attrib.get("errors", 0))
               skipped += int(r.attrib.get("skipped", 0))
-          print(f"- **Unit Tests (\`{mod}\`):** {total} run, {failures} failed, {errors} errors, {skipped} skipped")
+          print(f"- **Unit Tests (`{mod}`):** {total} run, {failures} failed, {errors} errors, {skipped} skipped")
           PY
-              fi
+                fi
+              done
               if [ -f "${MOD}/build/reports/lint-results-debug.xml" ]; then
                 python3 - "$MOD" <<'PY'
           import sys, xml.etree.ElementTree as ET
@@ -82,7 +109,7 @@ jobs:
           issues = r.findall("issue")
           errors = sum(1 for i in issues if i.attrib.get("severity") in ("Error", "Fatal"))
           warnings = sum(1 for i in issues if i.attrib.get("severity") == "Warning")
-          print(f"- **Android Lint (\`{mod}\`):** {errors} errors, {warnings} warnings")
+          print(f"- **Android Lint (`{mod}`):** {errors} errors, {warnings} warnings")
           PY
               fi
             done
@@ -112,13 +139,17 @@ jobs:
         with:
           name: test-and-lint-reports
           path: |
-            app/build/reports/tests/testDebugUnitTest/
-            app/build/test-results/testDebugUnitTest/
-            app/build/reports/lint-results-debug.html
-            app/build/reports/lint-results-debug.xml
-            spike/build/reports/tests/testDebugUnitTest/
-            spike/build/test-results/testDebugUnitTest/
-            spike/build/reports/lint-results-debug.html
-            spike/build/reports/lint-results-debug.xml
+            */build/reports/tests/testDebugUnitTest/
+            */build/test-results/testDebugUnitTest/
+            */build/reports/tests/test/
+            */build/test-results/test/
+            */build/reports/lint-results-debug.html
+            */build/reports/lint-results-debug.xml
+            */*/build/reports/tests/testDebugUnitTest/
+            */*/build/test-results/testDebugUnitTest/
+            */*/build/reports/tests/test/
+            */*/build/test-results/test/
+            */*/build/reports/lint-results-debug.html
+            */*/build/reports/lint-results-debug.xml
           retention-days: 14
           if-no-files-found: ignore
