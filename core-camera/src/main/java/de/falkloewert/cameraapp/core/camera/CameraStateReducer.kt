@@ -26,6 +26,13 @@ object CameraStateReducer {
 
     private val ROTATIONS = 0..3 // Surface.ROTATION_0..ROTATION_270
 
+    /** The high-speed session runs on the main camera only, so there is nothing to zoom out to. */
+    private const val SLOW_MOTION_MIN_ZOOM = 1f
+
+    /** Zoom limits of [range] as usable in [mode]. */
+    private fun limits(mode: CaptureMode, range: ZoomRange): ZoomRange =
+        if (mode == CaptureMode.SLOW_MOTION) range.withFloor(SLOW_MOTION_MIN_ZOOM) else range
+
     fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
@@ -66,7 +73,15 @@ object CameraStateReducer {
                 action.mode == CaptureMode.SLOW_MOTION &&
                     caps.forFacing(state.lens)?.supportsSlowMotion != true ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no slow motion on ${state.lens}")
-                else -> accept(rebinding(state.copy(mode = action.mode)))
+                else -> {
+                    // A zoom-out from the previous mode must not carry into slow motion.
+                    val range = limits(action.mode, state.zoomRange)
+                    accept(
+                        rebinding(
+                            state.copy(mode = action.mode, zoomRange = range, zoomRatio = range.clamp(state.zoomRatio)),
+                        ),
+                    )
+                }
             }
 
             is CameraAction.SetZoom -> {
@@ -84,13 +99,16 @@ object CameraStateReducer {
             CameraAction.CapturePhoto -> when {
                 state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
                     reject(state, CameraErrorCode.NOT_READY, "photo needs bound photo mode")
-                else -> accept(state)
+                else -> accept(triggered(state, ShutterTrigger.PHOTO))
             }
+
+            // A tap on a dead or not yet bound viewfinder is no error, there is just nothing to focus.
+            is CameraAction.FocusAt -> if (state.binding == BindingStatus.BOUND) accept(state) else ignore(state)
 
             CameraAction.StartRecording -> when {
                 state.mode == CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
                     reject(state, CameraErrorCode.NOT_READY, "recording needs bound video mode")
-                else -> accept(state.copy(isRecording = true))
+                else -> accept(triggered(state, ShutterTrigger.RECORDING_START).copy(isRecording = true))
             }
 
             // Stays "recording" until the engine reports Finished (stopping is asynchronous).
@@ -99,12 +117,15 @@ object CameraStateReducer {
         }
 
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
-        is CameraEvent.Bound -> state.copy(
-            binding = BindingStatus.BOUND,
-            cameraError = null,
-            zoomRange = event.zoomRange,
-            zoomRatio = event.zoomRange.clamp(state.zoomRatio),
-        )
+        is CameraEvent.Bound -> {
+            val range = limits(state.mode, event.zoomRange)
+            state.copy(
+                binding = BindingStatus.BOUND,
+                cameraError = null,
+                zoomRange = range,
+                zoomRatio = range.clamp(state.zoomRatio),
+            )
+        }
         is CameraEvent.BindFailed -> state.copy(
             binding = BindingStatus.FAILED,
             cameraError = null,
@@ -129,8 +150,11 @@ object CameraStateReducer {
             isRecording = false,
             lastResult = event.result,
             resultSeq = state.resultSeq + 1,
-        )
+        ).let { if (state.isRecording) triggered(it, ShutterTrigger.RECORDING_STOP) else it }
     }
+
+    private fun triggered(state: CameraUiState, trigger: ShutterTrigger) =
+        state.copy(lastTrigger = trigger, triggerSeq = state.triggerSeq + 1)
 
     /** Only an attached preview has a binding to redo. */
     private fun rebinding(state: CameraUiState): CameraUiState =

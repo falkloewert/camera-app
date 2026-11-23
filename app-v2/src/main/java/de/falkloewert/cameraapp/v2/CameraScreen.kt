@@ -7,9 +7,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,11 +42,16 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -78,13 +85,17 @@ import java.io.FileNotFoundException
 private const val THUMBNAIL_REQUEST_PX = 256
 private const val TIMER_TICK_MS = 250L
 
+/** A tap that started focusing, at [offset] in viewfinder pixels. Identity, not value, tells taps apart. */
+private class FocusTap(val offset: Offset)
+
 /** Container color of controls floating over the live viewfinder. */
 @Composable
 private fun overlayContainer(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
 
 /**
- * The camera screen: full-bleed viewfinder (pinch to zoom) with the controls on a scrim at the bottom,
- * recording timer and snackbar on top, and a notice card when the camera is dead.
+ * The camera screen: viewfinder in the shape of the saved frame, top-aligned like Google Camera (3:4 photo,
+ * 9:16 video) with pinch to zoom, tap to focus and double tap to switch the lens, the controls on a scrim
+ * at the bottom, recording timer and snackbar on top, and a notice card when the camera is dead.
  */
 @Composable
 fun CameraScreen(
@@ -94,11 +105,12 @@ fun CameraScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    // Fills the screen, so the frame is cropped to the screen shape. ponytail: capture is 4:3 (photo) or
-    // 16:9 (video), so the image can show more than the viewfinder; add an aspect choice if it bothers.
+    // The viewfinder box has the aspect of the capture (4:3 photo, 16:9 video, both portrait) and the engine
+    // binds the preview with the same ratio, so FIT shows the saved frame without cropping. Slow motion
+    // takes no resolution selector and may deliver another ratio, FIT then letterboxes instead of cropping.
     val previewView = remember {
         PreviewView(context).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+            scaleType = PreviewView.ScaleType.FIT_CENTER
             keepScreenOn = true
         }
     }
@@ -117,14 +129,47 @@ fun CameraScreen(
 
     val glyphAngle = rememberAnimatedGlyphRotation(state.glyphRotation)
     val chrome = CameraAppTheme.chromeColors
+    val flashAlpha = rememberShutterFeedback(state.cue, viewModel::onCueHandled)
+    val currentState by rememberUpdatedState(state)
+    // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
+    var focusTap by remember { mutableStateOf<FocusTap?>(null) }
+    // A rebind (mode or lens change) cancels the focus, so the ring goes too.
+    LaunchedEffect(state.mode) { focusTap = null }
+    LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
 
     Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground)) {
-        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-        Box(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) viewModel.pinchZoom(zoom) }
-            },
-        )
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+            val aspect = state.viewfinderAspect
+            val width = minOf(maxWidth, maxHeight * aspect)
+            Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
+                AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        // Tap first, pinch second: the later modifier sees the events first and consumes
+                        // the moves of a pinch, which cancels the tap detector in front of it. In the
+                        // other order the lifted finger of a pinch would count as a tap.
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { offset ->
+                                    if (currentState.canFocus) {
+                                        focusTap = FocusTap(offset)
+                                        viewModel.focusAt(previewView.meteringPointFactory.createPoint(offset.x, offset.y))
+                                    }
+                                },
+                                onDoubleTap = { viewModel.onViewfinderDoubleTap() },
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) viewModel.pinchZoom(zoom) }
+                        },
+                )
+                focusTap?.let { tap ->
+                    key(tap) { FocusRing(tap.offset, onGone = { if (focusTap === tap) focusTap = null }) }
+                }
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
+            }
+        }
 
         Column(
             modifier = Modifier
@@ -135,7 +180,7 @@ fun CameraScreen(
         ) {
             Box(Modifier.heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
                 when {
-                    state.isRecording -> RecordingTimer(state.recordingStartedAt)
+                    state.isRecording -> RecordingTimer(state.recordingStartedAt, state.mode)
                     state.showMicHint -> MicHint(onMicHintClick)
                 }
             }
@@ -219,16 +264,21 @@ private fun Controls(
                 enabled = state.shutterEnabled,
                 glyphRotationDegrees = state.glyphRotation,
             )
-            FilledTonalIconButton(
-                onClick = viewModel::switchLens,
-                enabled = state.canSwitchLens,
-                modifier = Modifier.size(SIDE_CONTROL_SIZE),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_flip_camera),
-                    contentDescription = stringResource(R.string.switch_camera),
-                    modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
-                )
+            // Switching is impossible while recording, so the button leaves instead of sitting there grey.
+            if (state.isRecording) {
+                Spacer(Modifier.size(SIDE_CONTROL_SIZE))
+            } else {
+                FilledTonalIconButton(
+                    onClick = viewModel::switchLens,
+                    enabled = state.canSwitchLens,
+                    modifier = Modifier.size(SIDE_CONTROL_SIZE),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_flip_camera),
+                        contentDescription = stringResource(R.string.switch_camera),
+                        modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+                    )
+                }
             }
         }
     }
@@ -243,8 +293,9 @@ private fun ZoomChips(chips: List<ZoomChip>, onZoom: (Float) -> Unit) {
     val colors = FilterChipDefaults.filterChipColors(
         containerColor = overlayContainer(),
         labelColor = scheme.onSurface,
-        selectedContainerColor = scheme.secondaryContainer,
-        selectedLabelColor = scheme.onSecondaryContainer,
+        // primary instead of the M3 default secondaryContainer: the active zoom has to stand out over any image.
+        selectedContainerColor = scheme.primary,
+        selectedLabelColor = scheme.onPrimary,
     )
     Row(
         horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm),
@@ -326,9 +377,9 @@ private fun LastCaptureThumbnail(
     }
 }
 
-/** Red dot and running time, ticking from the recording start the ViewModel noted. */
+/** Red dot and running time, ticking from the recording start the ViewModel noted; slow motion says so. */
 @Composable
-private fun RecordingTimer(startedAt: Long?) {
+private fun RecordingTimer(startedAt: Long?, mode: CaptureMode) {
     val elapsed by produceState(initialValue = 0L, startedAt) {
         while (startedAt != null) {
             value = monotonicMillis() - startedAt
@@ -347,6 +398,13 @@ private fun RecordingTimer(startedAt: Long?) {
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            if (mode == CaptureMode.SLOW_MOTION) {
+                Text(
+                    text = stringResource(R.string.mode_slow_motion),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 }

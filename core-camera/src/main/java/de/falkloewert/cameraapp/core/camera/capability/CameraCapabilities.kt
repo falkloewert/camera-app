@@ -19,6 +19,9 @@ data class ZoomRange(val min: Float, val max: Float) {
 
     fun clamp(ratio: Float): Float = ratio.coerceIn(min, max)
 
+    /** Same range without zoom-out below [floor], e.g. 1x where only the main camera runs. */
+    fun withFloor(floor: Float) = ZoomRange(min.coerceAtLeast(floor), max.coerceAtLeast(floor))
+
     companion object {
         val FIXED = ZoomRange(1f, 1f)
     }

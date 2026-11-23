@@ -83,6 +83,13 @@ Der Lauf prüft für **`de.falkloewert.cameraapp`**:
 - Rechte-Ablauf prüfen: `adb shell pm revoke de.falkloewert.cameraapp.v2 android.permission.CAMERA`, App neu starten (Dialog, dann Erklärseite, nach zweitem „Nicht erlauben“ der Link in die Einstellungen).
 - Aufnahmen landen in `Pictures/Falks Kamera` und `Movies/Falks Kamera` (`adb shell ls /sdcard/Pictures/"Falks Kamera"`). Absturzfrei? `adb logcat -d | grep -c "FATAL EXCEPTION"` muss `0` sein.
 - Prüfpfad: Foto, Video (Timer läuft, Stopp), Zeitlupe, Kamerawechsel, Pinch-Zoom und Zoom-Stufen, Vorschaubild tippen (Galerie öffnet), Gerät drehen (Glyphen drehen, Layout bleibt). Screenshot: `adb exec-out screencap -p > /tmp/v2.png`.
+- Gesten und Sucher (Issue #41):
+  - Sucher-Form: Foto 3:4 oben unter der Statusleiste, Bedienelemente darunter auf Schwarz; Video und Zeitlupe 9:16. Das Foto in der Galerie zeigt genau den Sucher-Ausschnitt (kein Mehr an den Rändern), das Video ebenso.
+  - Antippen: Fokus-Ring (gelb, 64 dp) erscheint an der Tippstelle, pulst, verschwindet nach ca. 3 s; Fokus und Helligkeit folgen sichtbar. Der Ring kommt wegen der Doppeltipp-Erkennung ca. 0,3 s nach dem Tippen. Nach Pinch darf kein Ring erscheinen.
+  - Doppeltippen: wechselt Front/Rück, nicht während einer Aufnahme (dort passiert nichts, keine Meldung). Pinch-Zoom geht weiter, auch kurz nach einem Tippen.
+  - Auslöse-Feedback (Ton an, Medienlautstärke hoch): Foto = Sucher blitzt kurz schwarz, Auslöseton, kurzer Haptik-Tick. Video Start und Stopp haben Ton und Haptik; im fertigen Clip darf weder Klick noch Brummen zu hören sein (sonst Stopp-Ton streichen).
+  - Frontkamera: erste Zoom-Stufe ist `,9` (Pixel meldet 0,896), Stufe antippen zoomt aus. Zeitlupe: keine Stufe unter `1`; 0,5× vor dem Wechsel in Zeitlupe wird zu 1×.
+  - Fotoqualität: Foto in der Galerie öffnen, Ultra HDR zeigt „HDR“ bzw. hellere Lichter und die Datei ist spürbar größer als vorher. Ein Rückfall auf normales JPEG (Bind mit Ultra HDR abgelehnt) ist am Fehlen von HDR zu sehen, Absturz prüfen wie oben.
 - JVM-Logik (ViewModel, Zoom-Stufen, Rechte, Meldungen) liegt in `app-v2/src/test/java/de/falkloewert/cameraapp/v2/` und braucht kein Gerät.
 
 ## 4. Wann ist ein Pixel-9-Pro-Hardware-Test nötig?

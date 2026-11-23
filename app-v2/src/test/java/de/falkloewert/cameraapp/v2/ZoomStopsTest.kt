@@ -16,7 +16,43 @@ class ZoomStopsTest {
     fun onlyStopsInsideTheReportedRangeAreOffered() {
         assertEquals(listOf(1f, 2f), ZoomStops.stops(ZoomRange(1f, 4f)))
         assertEquals(listOf(1f, 2f, 5f), ZoomStops.stops(ZoomRange(1f, 7f)))
-        assertEquals(listOf(1f, 2f, 5f, 10f), ZoomStops.stops(ZoomRange(0.6f, 10f)))
+    }
+
+    @Test
+    fun widestZoomBelowOneXBecomesAnExtraFirstStopWhenNoStandardOneFits() {
+        // Pixel front camera: 0.896 rounds up to 0.9, never below what the camera can do.
+        assertEquals(listOf(0.9f, 1f, 2f, 5f, 10f), ZoomStops.stops(ZoomRange(0.896f, 10f)))
+        assertEquals(listOf(0.6f, 1f, 2f, 5f, 10f), ZoomStops.stops(ZoomRange(0.6f, 10f)))
+        assertEquals(listOf(0.6f, 1f, 2f), ZoomStops.stops(ZoomRange(0.55f, 2.5f)))
+        assertEquals(listOf(0.9f, 1f, 2f), ZoomStops.stops(ZoomRange(0.9f, 4f)))
+    }
+
+    @Test
+    fun roundedWidestStopNeverLiesBelowTheRange() {
+        for (min in listOf(0.55f, 0.6f, 0.73f, 0.896f, 0.9f)) {
+            assertTrue(ZoomStops.stops(ZoomRange(min, 10f)).first() >= min - 0.01f)
+        }
+    }
+
+    @Test
+    fun noWideStopWhenTheCameraBarelyZoomsOut() {
+        assertEquals(listOf(1f, 2f), ZoomStops.stops(ZoomRange(0.95f, 4f)))
+        assertEquals(listOf(1f, 2f), ZoomStops.stops(ZoomRange(0.91f, 4f)))
+        assertEquals(listOf(1f, 2f), ZoomStops.stops(ZoomRange(1f, 4f)))
+    }
+
+    @Test
+    fun standardWideStopIsNotDoubled() {
+        assertEquals(listOf(0.5f, 1f), ZoomStops.stops(ZoomRange(0.5f, 1.2f)))
+        assertEquals(listOf(0.5f, 1f, 2f), ZoomStops.stops(ZoomRange(0.4f, 2f)))
+    }
+
+    @Test
+    fun wideFrontCameraChipFollowsItsRange() {
+        val chips = ZoomStops.chips(ZoomRange(0.896f, 10f), 1f)
+
+        assertEquals(listOf(0.9f, 1f, 2f, 5f, 10f), chips.map { it.ratio })
+        assertEquals(1f, chips.single { it.active }.ratio)
     }
 
     @Test

@@ -44,7 +44,7 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
 
 ## 5. Gerät & Package-ID (ADB / Emulator)
 
-- Immer die eigene Package-ID verwenden: **`de.falkloewert.cameraapp`** (Activity `net.sourceforge.opencamera.MainActivity`).
+- Immer die eigene Package-ID verwenden: **`de.falkloewert.cameraapp`** (Activity `net.sourceforge.opencamera.MainActivity`), für den Neubau `:app-v2` **`de.falkloewert.cameraapp.v2`** (Activity `.MainActivity`).
 - **Nie** die Upstream-App `net.sourceforge.opencamera` starten oder testen.
 
 ## 6. Graphify (optional, wenn lokal installiert)

@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.camera
 
+import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -24,6 +25,12 @@ sealed interface CameraAction {
      */
     data class SetTargetRotation(val rotation: Int) : CameraAction
     data object CapturePhoto : CameraAction
+
+    /**
+     * Focus and meter (AF + AE) on [point], e.g. from `PreviewView.meteringPointFactory`, which already
+     * accounts for crop, rotation and front mirroring. Ignored while no camera is bound.
+     */
+    data class FocusAt(val point: MeteringPoint) : CameraAction
     data object StartRecording : CameraAction
     data object StopRecording : CameraAction
 }
