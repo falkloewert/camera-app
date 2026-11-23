@@ -11,17 +11,27 @@
 use std::ffi::{c_void, CStr, CString};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use image::{ImageFormat, RgbImage};
+use image::codecs::jpeg::JpegEncoder;
+use image::{DynamicImage, ImageFormat, RgbImage};
 use panorama_stitcher::ffi::{
-    panorama_session_add_frame_file, panorama_session_create, panorama_session_destroy,
-    panorama_session_last_error, panorama_session_stitch_to_jpeg, panorama_stitcher_version,
-    PanoramaBlendModeC, PanoramaConfigC, PanoramaModeC, PanoramaStatsC, PanoramaStatus,
+    panorama_cancel_token_cancel, panorama_cancel_token_create, panorama_cancel_token_destroy,
+    panorama_cancel_token_is_cancelled, panorama_cancel_token_reset,
+    panorama_session_add_frame_file, panorama_session_cancel, panorama_session_create,
+    panorama_session_create_cancel_token, panorama_session_destroy, panorama_session_last_error,
+    panorama_session_reset_cancel, panorama_session_stitch_to_jpeg,
+    panorama_session_stitch_to_jpeg_cancellable, panorama_stitcher_version, PanoramaBlendModeC,
+    PanoramaCancelToken, PanoramaConfigC, PanoramaModeC, PanoramaSessionHandle, PanoramaStatsC,
+    PanoramaStatus,
 };
+use panorama_stitcher::frame::{probe_descriptors, FrameInput};
 use panorama_stitcher::gpano::{extract_xmp_from_jpeg, inject_xmp_into_jpeg, GpanoMetadata};
 use panorama_stitcher::math::{dir_to_yaw_pitch, CameraModel, CameraPose, OutputProjection, Vec3};
-use panorama_stitcher::{BlendMode, PanoramaMode, StitchConfig, StitchSession};
+use panorama_stitcher::{BlendMode, PanoramaMode, StitchConfig, StitchError, StitchSession};
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -652,5 +662,537 @@ fn c_abi_ffi_session_lifecycle_and_error_handling() {
     unsafe {
         panorama_session_destroy(handle);
         panorama_session_destroy(std::ptr::null_mut());
+    }
+}
+
+fn build_exif_orientation_app1(orientation: u16, big_endian: bool) -> Vec<u8> {
+    let mut tiff = Vec::with_capacity(26);
+    let push_u16 = |buf: &mut Vec<u8>, v: u16| {
+        if big_endian {
+            buf.extend_from_slice(&v.to_be_bytes());
+        } else {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+    };
+    let push_u32 = |buf: &mut Vec<u8>, v: u32| {
+        if big_endian {
+            buf.extend_from_slice(&v.to_be_bytes());
+        } else {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+    };
+
+    tiff.extend_from_slice(if big_endian { b"MM" } else { b"II" });
+    push_u16(&mut tiff, 42);
+    push_u32(&mut tiff, 8);
+    push_u16(&mut tiff, 1); // 1 IFD0 entry
+    push_u16(&mut tiff, 0x0112); // Orientation tag
+    push_u16(&mut tiff, 3); // SHORT
+    push_u32(&mut tiff, 1); // count = 1
+    push_u16(&mut tiff, orientation);
+    push_u16(&mut tiff, 0);
+    push_u32(&mut tiff, 0); // next IFD offset = 0
+
+    let seg_len = (2 + 6 + tiff.len()) as u16;
+    let mut seg = Vec::with_capacity(2 + seg_len as usize);
+    seg.extend_from_slice(&[0xFF, 0xE1]);
+    seg.extend_from_slice(&seg_len.to_be_bytes());
+    seg.extend_from_slice(b"Exif\0\0");
+    seg.extend_from_slice(&tiff);
+    seg
+}
+
+/// Saves an upright RGB24 frame as a JPEG transformed by the inverse of `exif_orientation` and
+/// tagged with a real APP1 Exif header (Little-Endian `II` or Big-Endian `MM`).
+fn save_jpeg_with_exif_orientation(
+    path: &Path,
+    upright_w: u32,
+    upright_h: u32,
+    upright_rgb: Vec<u8>,
+    exif_orientation: u8,
+    big_endian: bool,
+) {
+    let upright = DynamicImage::ImageRgb8(
+        RgbImage::from_raw(upright_w, upright_h, upright_rgb).expect("valid upright rgb"),
+    );
+    let stored = match exif_orientation {
+        1 => upright,
+        3 => upright.rotate180(),
+        6 => upright.rotate270(),
+        8 => upright.rotate90(),
+        other => panic!("unsupported test orientation {other}"),
+    };
+
+    let mut raw_jpeg = Vec::new();
+    {
+        let mut enc = JpegEncoder::new_with_quality(&mut raw_jpeg, 96);
+        enc.encode_image(&stored).expect("encode exif test jpeg");
+    }
+    assert_eq!(&raw_jpeg[0..2], &[0xFF, 0xD8]);
+
+    let exif_app1 = build_exif_orientation_app1(u16::from(exif_orientation), big_endian);
+    let mut out = Vec::with_capacity(raw_jpeg.len() + exif_app1.len());
+    out.extend_from_slice(&raw_jpeg[0..2]);
+    out.extend_from_slice(&exif_app1);
+    out.extend_from_slice(&raw_jpeg[2..]);
+    fs::write(path, out).expect("write exif jpeg to disk");
+}
+
+#[test]
+fn exif_orientation_6_portrait_jpegs_stitch_upright_vertical_panorama() {
+    let tmp = TempDirGuard::new("exif_vertical");
+    let upright_w = 240u32;
+    let upright_h = 320u32;
+    let hfov_deg = 48.0;
+    let pitches = [-56.0, -26.0, 4.0, 34.0, 64.0];
+
+    let cfg = StitchConfig {
+        mode: PanoramaMode::Vertical,
+        blend_mode: BlendMode::Feather,
+        enable_alignment: true,
+        enable_gain_compensation: true,
+        ..StitchConfig::default()
+    };
+    let mut exif_session = StitchSession::new(cfg.clone());
+    let mut ref_session = StitchSession::new(cfg);
+    let mut file_inputs = Vec::new();
+
+    for (idx, &pitch) in pitches.iter().enumerate() {
+        let pose = CameraPose::new(15.0, pitch, 0.0);
+        let upright_rgb = render_synthetic_frame(upright_w, upright_h, hfov_deg, pose, 1.0);
+
+        // Save Android/Pixel-style landscape sensor pixels (320x240) with EXIF Orientation=6
+        // (alternating Little-Endian II and Big-Endian MM).
+        let exif_path = tmp.path().join(format!("portrait_orient6_{idx}.jpg"));
+        save_jpeg_with_exif_orientation(
+            &exif_path,
+            upright_w,
+            upright_h,
+            upright_rgb.clone(),
+            6,
+            idx % 2 == 1,
+        );
+        file_inputs.push(FrameInput::from_file(&exif_path, pose, hfov_deg));
+        exif_session.add_frame_file(&exif_path, pose, hfov_deg);
+
+        // Reference unrotated JPEG (EXIF Orientation=1).
+        let ref_path = tmp.path().join(format!("portrait_ref_{idx}.jpg"));
+        save_jpeg_with_exif_orientation(&ref_path, upright_w, upright_h, upright_rgb, 1, false);
+        ref_session.add_frame_file(&ref_path, pose, hfov_deg);
+    }
+
+    // Verify header-only probing swaps stored 320x240 -> upright 240x320.
+    let descriptors = probe_descriptors(&file_inputs).expect("probe orientation-6 files");
+    for d in &descriptors {
+        assert_eq!((d.width, d.height), (upright_w, upright_h));
+    }
+
+    let (stitched, stats) = exif_session
+        .stitch_to_rgb(None)
+        .expect("stitch EXIF-6 vertical panorama");
+    let (reference, ref_stats) = ref_session
+        .stitch_to_rgb(None)
+        .expect("stitch reference vertical panorama");
+
+    assert_eq!(
+        (stats.output_width, stats.output_height),
+        (ref_stats.output_width, ref_stats.output_height),
+        "EXIF-6 stitch dimensions must match unrotated portrait reference"
+    );
+    assert!(
+        stats.output_height > stats.output_width * 2,
+        "EXIF-6 vertical panorama must be tall portrait, got {}x{}",
+        stats.output_width,
+        stats.output_height
+    );
+
+    // Top band must be blue sky, bottom band warm ground (upright, undistorted PM-18).
+    let w = stitched.width as usize;
+    let h = stitched.height as usize;
+    let avg_band = |y0: usize, y1: usize| -> (f64, f64) {
+        let (mut r, mut b, mut n) = (0u64, 0u64, 0u64);
+        for y in y0..y1 {
+            for x in (w / 4)..(3 * w / 4) {
+                let idx = (y * w + x) * 3;
+                r += u64::from(stitched.rgb[idx]);
+                b += u64::from(stitched.rgb[idx + 2]);
+                n += 1;
+            }
+        }
+        (r as f64 / n as f64, b as f64 / n as f64)
+    };
+    let (top_r, top_b) = avg_band(h / 12, h / 6);
+    let (bot_r, bot_b) = avg_band(5 * h / 6, 11 * h / 12);
+    assert!(
+        top_b > top_r + 60.0,
+        "top of EXIF-6 vertical panorama must be blue sky: R={top_r:.1}, B={top_b:.1}"
+    );
+    assert!(
+        bot_r > bot_b + 50.0,
+        "bottom of EXIF-6 vertical panorama must be warm ground: R={bot_r:.1}, B={bot_b:.1}"
+    );
+
+    let mae: f64 = stitched
+        .rgb
+        .iter()
+        .zip(reference.rgb.iter())
+        .map(|(&a, &b)| f64::from(a.abs_diff(b)))
+        .sum::<f64>()
+        / stitched.rgb.len() as f64;
+    assert!(
+        mae < 5.0,
+        "EXIF-6 vertical stitch diverged from upright reference: MAE={mae:.2}"
+    );
+}
+
+#[test]
+fn exif_mixed_orientations_1_3_6_8_stitch_horizontal_panorama_matching_reference() {
+    let tmp = TempDirGuard::new("exif_mixed_horiz");
+    let upright_w = 200u32;
+    let upright_h = 260u32;
+    let hfov_deg = 48.0;
+    let yaws = [-45.0, -15.0, 15.0, 45.0];
+    let orientations = [(1u8, false), (3u8, true), (6u8, false), (8u8, true)];
+
+    let cfg = StitchConfig {
+        mode: PanoramaMode::Horizontal,
+        blend_mode: BlendMode::MultiBand,
+        enable_alignment: true,
+        enable_gain_compensation: true,
+        enable_360_loop_closure: false,
+        ..StitchConfig::default()
+    };
+    let mut mixed_session = StitchSession::new(cfg.clone());
+    let mut ref_session = StitchSession::new(cfg);
+
+    for (idx, (&yaw, &(orient, big_endian))) in yaws.iter().zip(orientations.iter()).enumerate() {
+        let pose = CameraPose::new(yaw, 0.0, 0.0);
+        let rgb = render_synthetic_frame(upright_w, upright_h, hfov_deg, pose, 1.0);
+
+        let mixed_path = tmp.path().join(format!("mixed_o{orient}_{idx}.jpg"));
+        save_jpeg_with_exif_orientation(
+            &mixed_path,
+            upright_w,
+            upright_h,
+            rgb.clone(),
+            orient,
+            big_endian,
+        );
+        mixed_session.add_frame_file(&mixed_path, pose, hfov_deg);
+
+        let ref_path = tmp.path().join(format!("ref_{idx}.jpg"));
+        save_jpeg_with_exif_orientation(&ref_path, upright_w, upright_h, rgb, 1, false);
+        ref_session.add_frame_file(&ref_path, pose, hfov_deg);
+    }
+
+    let (mixed_img, mixed_stats) = mixed_session
+        .stitch_to_rgb(None)
+        .expect("stitch mixed EXIF orientations");
+    let (ref_img, ref_stats) = ref_session
+        .stitch_to_rgb(None)
+        .expect("stitch unrotated reference");
+
+    assert_eq!(
+        (mixed_stats.output_width, mixed_stats.output_height),
+        (ref_stats.output_width, ref_stats.output_height)
+    );
+    let mae: f64 = mixed_img
+        .rgb
+        .iter()
+        .zip(ref_img.rgb.iter())
+        .map(|(&a, &b)| f64::from(a.abs_diff(b)))
+        .sum::<f64>()
+        / mixed_img.rgb.len() as f64;
+    assert!(
+        mae < 5.0,
+        "mixed EXIF 1/3/6/8 horizontal stitch diverged from reference: MAE={mae:.2}"
+    );
+}
+
+#[test]
+fn cancellation_via_progress_callback_aborts_mid_stitch_and_removes_partial_jpeg() {
+    let tmp = TempDirGuard::new("cancel_rust");
+    let frame_w = 320u32;
+    let frame_h = 240u32;
+    let hfov_deg = 60.0;
+
+    let cfg = StitchConfig {
+        mode: PanoramaMode::Horizontal,
+        blend_mode: BlendMode::Feather,
+        // Small RAM budget forces multiple streaming strips so cancellation hits mid-JPEG write.
+        memory_budget_bytes: 1024 * 1024,
+        enable_alignment: true,
+        enable_gain_compensation: false,
+        enable_360_loop_closure: false,
+        ..StitchConfig::default()
+    };
+    let mut session = StitchSession::new(cfg);
+
+    for (idx, &yaw) in [-60.0, -30.0, 0.0, 30.0, 60.0].iter().enumerate() {
+        let pose = CameraPose::new(yaw, 0.0, 0.0);
+        let rgb = render_synthetic_frame(frame_w, frame_h, hfov_deg, pose, 1.0);
+        let path = tmp.path().join(format!("frame_{idx}.png"));
+        save_rgb_png(&path, frame_w, frame_h, rgb);
+        session.add_frame_file(path, pose, hfov_deg);
+    }
+
+    let cancel_handle = session.cancel_handle();
+    let out_jpeg = tmp.path().join("cancelled_mid_strip.jpg");
+    let mut saw_strip_progress = false;
+
+    let mut progress_cb = |p: f32| {
+        if p > 0.25 && !saw_strip_progress {
+            saw_strip_progress = true;
+            cancel_handle.cancel();
+        }
+    };
+
+    let err = session
+        .stitch_to_jpeg_file(&out_jpeg, Some(&mut progress_cb))
+        .expect_err("mid-stitch cancellation must return Err(StitchError::Cancelled)");
+    assert!(
+        matches!(err, StitchError::Cancelled),
+        "expected StitchError::Cancelled, got {err:?}"
+    );
+    assert!(
+        saw_strip_progress,
+        "test must trigger cancellation after strip rendering has begun"
+    );
+    assert!(
+        !out_jpeg.exists(),
+        "partially written output JPEG must be removed on cancellation"
+    );
+
+    // Resetting cancellation allows the same session to complete cleanly.
+    session.reset_cancel();
+    assert!(!session.is_cancelled());
+    let stats = session
+        .stitch_to_jpeg_file(&out_jpeg, None)
+        .expect("re-running stitch after reset_cancel must succeed");
+    assert!(out_jpeg.exists());
+    assert!(stats.strips_rendered > 1);
+}
+
+struct FfiCancelCallbackCtx {
+    session: *const PanoramaSessionHandle,
+    triggered: AtomicBool,
+}
+
+extern "C" fn ffi_cancel_on_strip_cb(progress: f32, user_data: *mut c_void) {
+    if progress > 0.25 && !user_data.is_null() {
+        // SAFETY: Test passes pointer to live FfiCancelCallbackCtx.
+        let ctx = unsafe { &*(user_data as *const FfiCancelCallbackCtx) };
+        if !ctx.triggered.swap(true, Ordering::AcqRel) {
+            unsafe {
+                panorama_session_cancel(ctx.session);
+            }
+        }
+    }
+}
+
+struct ThreadSyncCallbackCtx {
+    render_started: Arc<AtomicBool>,
+    cancel_posted: Arc<AtomicBool>,
+}
+
+extern "C" fn ffi_wait_for_bg_cancel_cb(progress: f32, user_data: *mut c_void) {
+    if progress > 0.25 && !user_data.is_null() {
+        // SAFETY: Test passes pointer to live ThreadSyncCallbackCtx.
+        let ctx = unsafe { &*(user_data as *const ThreadSyncCallbackCtx) };
+        ctx.render_started.store(true, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !ctx.cancel_posted.load(Ordering::Acquire) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
+struct SendTokenPtr(*const PanoramaCancelToken);
+// SAFETY: `PanoramaCancelToken` wraps a lock-free `Arc<AtomicBool>` designed for cross-thread use.
+unsafe impl Send for SendTokenPtr {}
+
+#[test]
+fn c_abi_ffi_cancellation_via_session_cancel_and_concurrent_tokens_cleans_up_file() {
+    let tmp = TempDirGuard::new("ffi_cancel");
+
+    // Null-safety checks for all new cancellation FFI functions.
+    unsafe {
+        panorama_session_cancel(std::ptr::null());
+        panorama_session_reset_cancel(std::ptr::null());
+        panorama_cancel_token_cancel(std::ptr::null());
+        panorama_cancel_token_reset(std::ptr::null());
+        assert!(!panorama_cancel_token_is_cancelled(std::ptr::null()));
+        assert!(panorama_session_create_cancel_token(std::ptr::null()).is_null());
+        panorama_cancel_token_destroy(std::ptr::null_mut());
+    }
+
+    let cfg = PanoramaConfigC {
+        mode: PanoramaModeC::Horizontal,
+        blend_mode: PanoramaBlendModeC::Feather,
+        memory_budget_bytes: 1024 * 1024,
+        jpeg_quality: 88,
+        output_scale: 1.0,
+        max_output_width: 0,
+        enable_alignment: false,
+        enable_gain_compensation: false,
+        enable_360_loop_closure: false,
+        write_gpano_xmp: 1,
+        pose_heading_deg: 0.0,
+    };
+    let handle = unsafe { panorama_session_create(&cfg) };
+    assert!(!handle.is_null());
+
+    for (idx, &yaw) in [-60.0f32, -30.0, 0.0, 30.0, 60.0].iter().enumerate() {
+        let rgb = render_synthetic_frame(
+            320,
+            240,
+            60.0,
+            CameraPose::new(f64::from(yaw), 0.0, 0.0),
+            1.0,
+        );
+        let fpath = tmp.path().join(format!("ffi_cancel_frame_{idx}.png"));
+        save_rgb_png(&fpath, 320, 240, rgb);
+        let fpath_c = CString::new(fpath.to_str().unwrap()).unwrap();
+        let st = unsafe {
+            panorama_session_add_frame_file(handle, fpath_c.as_ptr(), yaw, 0.0, 0.0, 60.0)
+        };
+        assert_eq!(st, PanoramaStatus::Ok);
+    }
+
+    // 1. Pre-cancelled session returns Cancelled immediately without creating output file.
+    let out_pre = tmp.path().join("pre_cancelled.jpg");
+    let out_pre_c = CString::new(out_pre.to_str().unwrap()).unwrap();
+    unsafe { panorama_session_cancel(handle) };
+    let status_pre = unsafe {
+        panorama_session_stitch_to_jpeg(
+            handle,
+            out_pre_c.as_ptr(),
+            None,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(status_pre, PanoramaStatus::Cancelled);
+    assert!(!out_pre.exists());
+    let err_str = unsafe { CStr::from_ptr(panorama_session_last_error(handle)) }
+        .to_str()
+        .unwrap();
+    assert!(
+        err_str.contains("cancelled"),
+        "expected cancellation error message, got: {err_str}"
+    );
+    unsafe { panorama_session_reset_cancel(handle) };
+
+    // 2. Mid-stitch cancellation directly from inside progress callback (lock-free, no deadlock).
+    let out_cb = tmp.path().join("cb_cancelled.jpg");
+    let out_cb_c = CString::new(out_cb.to_str().unwrap()).unwrap();
+    let cb_ctx = FfiCancelCallbackCtx {
+        session: handle,
+        triggered: AtomicBool::new(false),
+    };
+    let status_cb = unsafe {
+        panorama_session_stitch_to_jpeg(
+            handle,
+            out_cb_c.as_ptr(),
+            Some(ffi_cancel_on_strip_cb),
+            (&cb_ctx as *const FfiCancelCallbackCtx) as *mut c_void,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(status_cb, PanoramaStatus::Cancelled);
+    assert!(cb_ctx.triggered.load(Ordering::Acquire));
+    assert!(!out_cb.exists());
+    unsafe { panorama_session_reset_cancel(handle) };
+
+    // 3. Cross-thread mid-stitch cancellation via `panorama_session_create_cancel_token`.
+    let session_token = unsafe { panorama_session_create_cancel_token(handle) };
+    assert!(!session_token.is_null());
+    assert!(!unsafe { panorama_cancel_token_is_cancelled(session_token) });
+
+    let render_started = Arc::new(AtomicBool::new(false));
+    let cancel_posted = Arc::new(AtomicBool::new(false));
+    let bg_started = Arc::clone(&render_started);
+    let bg_posted = Arc::clone(&cancel_posted);
+    let bg_token = SendTokenPtr(session_token);
+
+    let bg_thread = thread::spawn(move || {
+        let token_ptr = bg_token;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !bg_started.load(Ordering::Acquire) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+        unsafe { panorama_cancel_token_cancel(token_ptr.0) };
+        bg_posted.store(true, Ordering::Release);
+    });
+
+    let out_thread = tmp.path().join("thread_cancelled.jpg");
+    let out_thread_c = CString::new(out_thread.to_str().unwrap()).unwrap();
+    let sync_ctx = ThreadSyncCallbackCtx {
+        render_started,
+        cancel_posted,
+    };
+    let status_thread = unsafe {
+        panorama_session_stitch_to_jpeg(
+            handle,
+            out_thread_c.as_ptr(),
+            Some(ffi_wait_for_bg_cancel_cb),
+            (&sync_ctx as *const ThreadSyncCallbackCtx) as *mut c_void,
+            std::ptr::null_mut(),
+        )
+    };
+    bg_thread.join().expect("join cancel thread");
+    assert_eq!(status_thread, PanoramaStatus::Cancelled);
+    assert!(unsafe { panorama_cancel_token_is_cancelled(session_token) });
+    assert!(!out_thread.exists());
+    unsafe { panorama_cancel_token_reset(session_token) };
+    assert!(!unsafe { panorama_cancel_token_is_cancelled(session_token) });
+
+    // 4. Standalone external `PanoramaCancelToken` via `panorama_session_stitch_to_jpeg_cancellable`.
+    let ext_token = panorama_cancel_token_create();
+    assert!(!ext_token.is_null());
+
+    let render_started_2 = Arc::new(AtomicBool::new(false));
+    let cancel_posted_2 = Arc::new(AtomicBool::new(false));
+    let bg_started_2 = Arc::clone(&render_started_2);
+    let bg_posted_2 = Arc::clone(&cancel_posted_2);
+    let bg_ext_token = SendTokenPtr(ext_token);
+
+    let bg_thread_2 = thread::spawn(move || {
+        let token_ptr = bg_ext_token;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !bg_started_2.load(Ordering::Acquire) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+        unsafe { panorama_cancel_token_cancel(token_ptr.0) };
+        bg_posted_2.store(true, Ordering::Release);
+    });
+
+    let out_ext = tmp.path().join("ext_token_cancelled.jpg");
+    let out_ext_c = CString::new(out_ext.to_str().unwrap()).unwrap();
+    let sync_ctx_2 = ThreadSyncCallbackCtx {
+        render_started: render_started_2,
+        cancel_posted: cancel_posted_2,
+    };
+    let status_ext = unsafe {
+        panorama_session_stitch_to_jpeg_cancellable(
+            handle,
+            out_ext_c.as_ptr(),
+            ext_token,
+            Some(ffi_wait_for_bg_cancel_cb),
+            (&sync_ctx_2 as *const ThreadSyncCallbackCtx) as *mut c_void,
+            std::ptr::null_mut(),
+        )
+    };
+    bg_thread_2.join().expect("join ext cancel thread");
+    assert_eq!(status_ext, PanoramaStatus::Cancelled);
+    assert!(!out_ext.exists());
+
+    // Destroying the session BEFORE cancelling/destroying `session_token` must remain memory-safe!
+    unsafe {
+        panorama_session_destroy(handle);
+        panorama_cancel_token_cancel(session_token);
+        assert!(panorama_cancel_token_is_cancelled(session_token));
+        panorama_cancel_token_destroy(session_token);
+        panorama_cancel_token_destroy(ext_token);
     }
 }
