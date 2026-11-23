@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 typedef struct PanoramaSessionHandle PanoramaSessionHandle;
+typedef struct PanoramaCancelToken PanoramaCancelToken;
 
 typedef enum PanoramaStatus {
     PANORAMA_STATUS_OK = 0,
@@ -17,7 +18,8 @@ typedef enum PanoramaStatus {
     PANORAMA_STATUS_DECODE_ERROR = 3,
     PANORAMA_STATUS_ENCODE_ERROR = 4,
     PANORAMA_STATUS_INSUFFICIENT_FRAMES = 5,
-    PANORAMA_STATUS_INTERNAL_ERROR = 6
+    PANORAMA_STATUS_INTERNAL_ERROR = 6,
+    PANORAMA_STATUS_CANCELLED = 7
 } PanoramaStatus;
 
 typedef enum PanoramaModeC {
@@ -61,7 +63,23 @@ typedef void (*PanoramaProgressCallback)(float progress, void *user_data);
 
 const char *panorama_stitcher_version(void);
 
+PanoramaCancelToken *panorama_cancel_token_create(void);
+
+PanoramaCancelToken *panorama_session_create_cancel_token(const PanoramaSessionHandle *session);
+
+void panorama_cancel_token_cancel(const PanoramaCancelToken *token);
+
+void panorama_cancel_token_reset(const PanoramaCancelToken *token);
+
+bool panorama_cancel_token_is_cancelled(const PanoramaCancelToken *token);
+
+void panorama_cancel_token_destroy(PanoramaCancelToken *token);
+
 PanoramaSessionHandle *panorama_session_create(const PanoramaConfigC *config);
+
+void panorama_session_cancel(const PanoramaSessionHandle *session);
+
+void panorama_session_reset_cancel(const PanoramaSessionHandle *session);
 
 PanoramaStatus panorama_session_add_frame_file(
     PanoramaSessionHandle *session,
@@ -75,6 +93,15 @@ PanoramaStatus panorama_session_add_frame_file(
 PanoramaStatus panorama_session_stitch_to_jpeg(
     PanoramaSessionHandle *session,
     const char *output_path_utf8,
+    PanoramaProgressCallback progress_cb,
+    void *user_data,
+    PanoramaStatsC *out_stats
+);
+
+PanoramaStatus panorama_session_stitch_to_jpeg_cancellable(
+    PanoramaSessionHandle *session,
+    const char *output_path_utf8,
+    const PanoramaCancelToken *cancel_token,
     PanoramaProgressCallback progress_cb,
     void *user_data,
     PanoramaStatsC *out_stats

@@ -8,7 +8,7 @@ use std::f64::consts::PI;
 
 use crate::frame::{FrameDescriptor, ProxyFrame};
 use crate::math::{sample_luma_bilinear, wrap_pi, CameraModel, CameraPose, Vec3};
-use crate::PanoramaMode;
+use crate::{CancelGuard, CancellationToken, PanoramaMode, StitchError};
 
 /// Configuration for the proxy alignment and exposure-compensation pass.
 #[derive(Debug, Clone)]
@@ -67,6 +67,35 @@ pub fn align_and_compensate(
     mode: PanoramaMode,
     config: &AlignmentConfig,
 ) -> AlignmentResult {
+    align_and_compensate_with_cancel(descriptors, proxies, mode, config, CancelGuard::none())
+        .expect("uncancellable alignment cannot be cancelled")
+}
+
+/// Cancellable variant of [`align_and_compensate`].
+pub fn align_and_compensate_cancellable(
+    descriptors: &[FrameDescriptor],
+    proxies: &[ProxyFrame],
+    mode: PanoramaMode,
+    config: &AlignmentConfig,
+    cancel: Option<&CancellationToken>,
+) -> Result<AlignmentResult, StitchError> {
+    align_and_compensate_with_cancel(
+        descriptors,
+        proxies,
+        mode,
+        config,
+        CancelGuard::single(cancel),
+    )
+}
+
+pub(crate) fn align_and_compensate_with_cancel(
+    descriptors: &[FrameDescriptor],
+    proxies: &[ProxyFrame],
+    mode: PanoramaMode,
+    config: &AlignmentConfig,
+    cancel: CancelGuard<'_>,
+) -> Result<AlignmentResult, StitchError> {
+    cancel.check()?;
     let n = descriptors.len();
     let initial_poses: Vec<CameraPose> = descriptors.iter().map(|d| d.pose).collect();
     let mut refined_poses = initial_poses.clone();
@@ -80,15 +109,17 @@ pub fn align_and_compensate(
             .map(|(d, p)| CameraModel::new(p.width, p.height, d.hfov_deg, d.pose))
             .collect();
 
-        let constraints = detect_and_match_pairs(descriptors, proxies, &proxy_cams, mode, config);
+        let constraints =
+            detect_and_match_pairs(descriptors, proxies, &proxy_cams, mode, config, cancel)?;
         pairs_matched = constraints.len();
         loop_closure_applied = constraints.iter().any(|c| c.is_loop_closure);
 
         if !constraints.is_empty() {
-            refined_poses = solve_pose_graph(&initial_poses, &constraints, mode);
+            refined_poses = solve_pose_graph(&initial_poses, &constraints, mode, cancel)?;
         }
     }
 
+    cancel.check()?;
     let mut max_correction_deg = 0.0f64;
     for (init, refn) in initial_poses.iter().zip(refined_poses.iter()) {
         let dy = wrap_pi((refn.yaw_deg - init.yaw_deg).to_radians())
@@ -105,18 +136,18 @@ pub fn align_and_compensate(
             .zip(refined_poses.iter())
             .map(|((d, p), &pose)| CameraModel::new(p.width, p.height, d.hfov_deg, pose))
             .collect();
-        compute_exposure_gains(proxies, &aligned_proxy_cams)
+        compute_exposure_gains(proxies, &aligned_proxy_cams, cancel)?
     } else {
         vec![1.0f32; n]
     };
 
-    AlignmentResult {
+    Ok(AlignmentResult {
         poses: refined_poses,
         gains,
         pairs_matched,
         loop_closure_applied,
         max_correction_deg,
-    }
+    })
 }
 
 fn detect_and_match_pairs(
@@ -125,14 +156,17 @@ fn detect_and_match_pairs(
     cams: &[CameraModel],
     mode: PanoramaMode,
     config: &AlignmentConfig,
-) -> Vec<PairConstraint> {
+    cancel: CancelGuard<'_>,
+) -> Result<Vec<PairConstraint>, StitchError> {
     let n = descriptors.len();
     let mut constraints = Vec::new();
 
     for i in 0..n {
+        cancel.check()?;
         let fwd_i = descriptors[i].pose.forward();
         let diag_i = cams[i].half_diag_rad();
         for j in (i + 1)..n {
+            cancel.check()?;
             let fwd_j = descriptors[j].pose.forward();
             let diag_j = cams[j].half_diag_rad();
 
@@ -181,7 +215,7 @@ fn detect_and_match_pairs(
         }
     }
 
-    constraints
+    Ok(constraints)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -374,7 +408,8 @@ fn solve_pose_graph(
     initial: &[CameraPose],
     constraints: &[PairConstraint],
     mode: PanoramaMode,
-) -> Vec<CameraPose> {
+    cancel: CancelGuard<'_>,
+) -> Result<Vec<CameraPose>, StitchError> {
     let n = initial.len();
     let mut yaws: Vec<f64> = initial
         .iter()
@@ -402,6 +437,7 @@ fn solve_pose_graph(
     let damping = 0.7;
 
     for _iter in 0..160 {
+        cancel.check()?;
         for idx in 0..n {
             if adj[idx].is_empty() {
                 continue;
@@ -441,7 +477,7 @@ fn solve_pose_graph(
         }
     }
 
-    initial
+    Ok(initial
         .iter()
         .enumerate()
         .map(|(i, p)| CameraPose {
@@ -449,20 +485,25 @@ fn solve_pose_graph(
             pitch_deg: pitches[i].to_degrees(),
             roll_deg: p.roll_deg,
         })
-        .collect()
+        .collect())
 }
 
 /// Computes per-frame multiplicative exposure gains in `[0.72, 1.38]` from aligned proxy overlaps.
-fn compute_exposure_gains(proxies: &[ProxyFrame], cams: &[CameraModel]) -> Vec<f32> {
+fn compute_exposure_gains(
+    proxies: &[ProxyFrame],
+    cams: &[CameraModel],
+    cancel: CancelGuard<'_>,
+) -> Result<Vec<f32>, StitchError> {
     let n = proxies.len();
     if n < 2 {
-        return vec![1.0; n];
+        return Ok(vec![1.0; n]);
     }
 
     // Accumulate pairwise log-luminance ratios: log(g_i) - log(g_j) ≈ log(mean_j / mean_i).
     let mut adj: Vec<Vec<(usize, f64, f64)>> = vec![Vec::new(); n];
 
     for i in 0..n {
+        cancel.check()?;
         let diag_i = cams[i].half_diag_rad();
         let fwd_i = cams[i].pixel_to_world(cams[i].cx, cams[i].cy);
         for j in (i + 1)..n {
@@ -522,6 +563,7 @@ fn compute_exposure_gains(proxies: &[ProxyFrame], cams: &[CameraModel]) -> Vec<f
     let mut log_g = vec![0.0f64; n];
     let prior_w = 0.08;
     for _ in 0..80 {
+        cancel.check()?;
         for i in 0..n {
             if adj[i].is_empty() {
                 continue;
@@ -541,8 +583,8 @@ fn compute_exposure_gains(proxies: &[ProxyFrame], cams: &[CameraModel]) -> Vec<f
         }
     }
 
-    log_g
+    Ok(log_g
         .into_iter()
         .map(|lg| lg.exp().clamp(0.72, 1.38) as f32)
-        .collect()
+        .collect())
 }

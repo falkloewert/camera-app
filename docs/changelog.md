@@ -11,5 +11,11 @@
 - **2026-11-21 (Hardware-Machbarkeits-Spike, PR #21, Refs #20):**
   Isoliertes Gradle-Modul `:spike` (`de.falkloewert.cameraapp.spike`, Kotlin + Compose + CameraX 1.6.2, `minSdk 31`, 0 Lint-Errors) gebaut und gemergt: dynamische Capability-Discovery, CameraX Extensions + Ultra HDR, `ConcurrentCamera` mit unabhängigem Zoom, `Camera2Interop` Pro-Kontrollen + 120/240 fps High-Speed sowie synthetischer Immich-360°-GPano-XMP-Export. Praxistest am Pixel 9 Pro steht noch aus.
 
-- **2026-11-21 (Doku-Single-Source-of-Truth & Aufräumung, Issue #22):**
+- **2026-11-21 (Doku-Single-Source-of-Truth & Aufräumung, PR #24, Closes #22):**
   `docs/` auf 6 schlanke Wahrheits-Dateien konsolidiert (`SPEC.md`, `ARCHITECTURE.md`, `DESIGN-SYSTEM.md`, `ARCHITECTURE-AUDIT.md`, `testing-boundaries.md`, `changelog.md`) plus 4 Kern-Referenz-PNGs in `docs/design-reference/`. Alle 33 alten Kickoffs, Reviews, Council-Notizen, alte Einzel-Specs/App-Screenshots und die 872-Zeilen-Historie nach `docs/archive/` verschoben; 32 ungenutzte Open-Camera-Hilfedateien unter `_docs/` entfernt; Verweise in `AGENTS.md`, `CLAUDE.md`, `README.md` und `.graphifyignore` aktualisiert.
+
+- **2026-11-21 (Offline Rust-Stitching-Kern, PR #25, Closes #23):**
+  Eigenständige Apache-2.0-Crate `rust/panorama-stitcher/` (`rlib`/`cdylib`/`staticlib`) gebaut und gemergt: Disk-Streaming mit strikt begrenztem RAM-Budget (`FrameCache`) und 16-Zeilen-MCU-Streaming-JPEG-Encoder (PM-17), transverse Vertikal-Projektion bis 180° (PM-18), 360°-Loop-Closure (PM-16), mehrreihige 2:1-Photo-Sphere mit Immich-GPano-XMP sowie panic-sichere C-ABI-FFI (`include/panorama_stitcher.h`) inkl. Docker-Check-Skript (`scripts/check-rust.sh`) und GitHub-Actions-CI.
+
+- **2026-11-23 (Rust-Stitcher: EXIF-Orientierung, Abbruch-Token & Doku-Sync, Refs #27):**
+  EXIF-Orientierung (`1..=8`, Little-Endian `II` & Big-Endian `MM`) konsistent in `probe_descriptors()` (Header-only, post-orientation Maße) und `decode_frame()` ergänzt, damit Android-Hochkant-JPEGs (Orientation `6`) unverzerrt gestitcht werden. Thread-sicheres `CancellationToken` + C-FFI (`panorama_session_cancel`, `PanoramaCancelToken`, `PanoramaStatus::Cancelled = 7`, ohne Rust-Aliasing-UB) inkl. automatischem Entfernen partieller Ausgabe-JPEGs und Regressionstests ergänzt; `docs/SPEC.md` auf aktuellen Stand gebracht.

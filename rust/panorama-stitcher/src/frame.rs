@@ -4,13 +4,14 @@
 //! Alignment operates exclusively on compact downsampled proxies (PM-17).
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use image::RgbImage;
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage};
 
 use crate::math::CameraPose;
-use crate::StitchError;
+use crate::{CancelGuard, CancellationToken, StitchError};
 
 /// Backing storage for an input frame.
 #[derive(Debug, Clone)]
@@ -122,10 +123,64 @@ impl DecodedFrame {
     }
 }
 
-/// Probes frame dimensions from headers without decoding full pixel buffers.
+#[inline]
+fn oriented_dimensions((width, height): (u32, u32), orientation: Orientation) -> (u32, u32) {
+    match orientation {
+        Orientation::Rotate90
+        | Orientation::Rotate270
+        | Orientation::Rotate90FlipH
+        | Orientation::Rotate270FlipH => (height, width),
+        Orientation::NoTransforms
+        | Orientation::Rotate180
+        | Orientation::FlipHorizontal
+        | Orientation::FlipVertical => (width, height),
+    }
+}
+
+/// Probes post-EXIF-orientation `(width, height)` from image headers without decoding full pixels.
+fn probe_file_dimensions_oriented(path: &Path) -> Result<(u32, u32), StitchError> {
+    let mut decoder = ImageReader::open(path)
+        .map_err(|e| StitchError::Decode(format!("Failed to open {}: {e}", path.display())))?
+        .with_guessed_format()
+        .map_err(|e| {
+            StitchError::Decode(format!(
+                "Failed to detect format of {}: {e}",
+                path.display()
+            ))
+        })?
+        .into_decoder()
+        .map_err(|e| {
+            StitchError::Decode(format!(
+                "Failed to probe dimensions of {}: {e}",
+                path.display()
+            ))
+        })?;
+    let raw_dims = decoder.dimensions();
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    Ok(oriented_dimensions(raw_dims, orientation))
+}
+
+/// Probes frame dimensions from headers (applying EXIF orientation to reported dimensions)
+/// without decoding full pixel buffers.
 pub fn probe_descriptors(inputs: &[FrameInput]) -> Result<Vec<FrameDescriptor>, StitchError> {
+    probe_descriptors_with_cancel(inputs, CancelGuard::none())
+}
+
+/// Cancellable variant of [`probe_descriptors`].
+pub fn probe_descriptors_cancellable(
+    inputs: &[FrameInput],
+    cancel: Option<&CancellationToken>,
+) -> Result<Vec<FrameDescriptor>, StitchError> {
+    probe_descriptors_with_cancel(inputs, CancelGuard::single(cancel))
+}
+
+pub(crate) fn probe_descriptors_with_cancel(
+    inputs: &[FrameInput],
+    cancel: CancelGuard<'_>,
+) -> Result<Vec<FrameDescriptor>, StitchError> {
     let mut out = Vec::with_capacity(inputs.len());
     for (index, input) in inputs.iter().enumerate() {
+        cancel.check()?;
         if !(5.0..=165.0).contains(&input.hfov_deg) || !input.hfov_deg.is_finite() {
             return Err(StitchError::InvalidConfig(format!(
                 "Frame {index} has invalid hfov_deg: {}",
@@ -133,12 +188,7 @@ pub fn probe_descriptors(inputs: &[FrameInput]) -> Result<Vec<FrameDescriptor>, 
             )));
         }
         let (width, height) = match &input.source {
-            FrameSource::File(path) => image::image_dimensions(path).map_err(|e| {
-                StitchError::Decode(format!(
-                    "Failed to probe dimensions of {}: {e}",
-                    path.display()
-                ))
-            })?,
+            FrameSource::File(path) => probe_file_dimensions_oriented(path)?,
             FrameSource::Memory { width, height, .. } => (*width, *height),
         };
         if width == 0 || height == 0 {
@@ -163,13 +213,32 @@ pub fn build_proxies_streaming(
     inputs: &[FrameInput],
     max_dim: u32,
 ) -> Result<(Vec<ProxyFrame>, u64), StitchError> {
+    build_proxies_streaming_with_cancel(inputs, max_dim, CancelGuard::none())
+}
+
+/// Cancellable variant of [`build_proxies_streaming`].
+pub fn build_proxies_streaming_cancellable(
+    inputs: &[FrameInput],
+    max_dim: u32,
+    cancel: Option<&CancellationToken>,
+) -> Result<(Vec<ProxyFrame>, u64), StitchError> {
+    build_proxies_streaming_with_cancel(inputs, max_dim, CancelGuard::single(cancel))
+}
+
+pub(crate) fn build_proxies_streaming_with_cancel(
+    inputs: &[FrameInput],
+    max_dim: u32,
+    cancel: CancelGuard<'_>,
+) -> Result<(Vec<ProxyFrame>, u64), StitchError> {
     let max_dim = max_dim.max(32);
     let mut proxies = Vec::with_capacity(inputs.len());
     let mut peak_temp_bytes: u64 = 0;
     let mut total_proxy_bytes: u64 = 0;
 
     for input in inputs {
+        cancel.check()?;
         let decoded = decode_frame(input)?;
+        cancel.check()?;
         let decoded_bytes = decoded.bytes();
         let proxy = downsample_to_proxy(&decoded, max_dim);
         total_proxy_bytes += proxy.memory_bytes();
@@ -181,14 +250,32 @@ pub fn build_proxies_streaming(
     Ok((proxies, peak_temp_bytes))
 }
 
-/// Decodes a single full-resolution frame from disk (or shares the Arc for memory frames).
+/// Decodes a single full-resolution frame from disk (applying EXIF orientation 1..=8 so output
+/// dimensions and pixels are upright) or shares the Arc for memory frames.
 pub fn decode_frame(input: &FrameInput) -> Result<DecodedFrame, StitchError> {
     match &input.source {
         FrameSource::File(path) => {
-            let img = image::open(path).map_err(|e| {
+            let mut decoder = ImageReader::open(path)
+                .map_err(|e| {
+                    StitchError::Decode(format!("Failed to open {}: {e}", path.display()))
+                })?
+                .with_guessed_format()
+                .map_err(|e| {
+                    StitchError::Decode(format!(
+                        "Failed to detect format of {}: {e}",
+                        path.display()
+                    ))
+                })?
+                .into_decoder()
+                .map_err(|e| {
+                    StitchError::Decode(format!("Failed to decode {}: {e}", path.display()))
+                })?;
+            let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+            let mut img = DynamicImage::from_decoder(decoder).map_err(|e| {
                 StitchError::Decode(format!("Failed to decode {}: {e}", path.display()))
             })?;
-            let rgb: RgbImage = img.to_rgb8();
+            img.apply_orientation(orientation);
+            let rgb: RgbImage = img.into_rgb8();
             let (width, height) = rgb.dimensions();
             Ok(DecodedFrame {
                 width,
@@ -345,5 +432,282 @@ impl<'a> FrameCache<'a> {
 
     pub fn stats(&self) -> FrameCacheStats {
         self.stats
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::codecs::jpeg::JpegEncoder;
+    use std::fs;
+    use std::io::Cursor;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static FRAME_TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_file(name: &str) -> PathBuf {
+        let id = FRAME_TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "camera_app_frame_test_{}_{}",
+            std::process::id(),
+            id
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir.join(name)
+    }
+
+    fn build_exif_app1(orientation: u16, big_endian: bool, include_extra_tag: bool) -> Vec<u8> {
+        let mut tiff = Vec::new();
+        let push_u16 = |buf: &mut Vec<u8>, v: u16| {
+            if big_endian {
+                buf.extend_from_slice(&v.to_be_bytes());
+            } else {
+                buf.extend_from_slice(&v.to_le_bytes());
+            }
+        };
+        let push_u32 = |buf: &mut Vec<u8>, v: u32| {
+            if big_endian {
+                buf.extend_from_slice(&v.to_be_bytes());
+            } else {
+                buf.extend_from_slice(&v.to_le_bytes());
+            }
+        };
+
+        // TIFF header: byte order ("MM" or "II"), magic 42, IFD0 offset = 8.
+        tiff.extend_from_slice(if big_endian { b"MM" } else { b"II" });
+        push_u16(&mut tiff, 42);
+        push_u32(&mut tiff, 8);
+
+        let entry_count = if include_extra_tag { 2u16 } else { 1u16 };
+        push_u16(&mut tiff, entry_count);
+
+        if include_extra_tag {
+            // Dummy ImageWidth tag (0x0100, SHORT, count=1, value=96) before Orientation.
+            push_u16(&mut tiff, 0x0100);
+            push_u16(&mut tiff, 3);
+            push_u32(&mut tiff, 1);
+            push_u16(&mut tiff, 96);
+            push_u16(&mut tiff, 0);
+        }
+
+        // Tag 0x0112 (Orientation), type SHORT (3), count 1, left-justified value + 2-byte pad.
+        push_u16(&mut tiff, 0x0112);
+        push_u16(&mut tiff, 3);
+        push_u32(&mut tiff, 1);
+        push_u16(&mut tiff, orientation);
+        push_u16(&mut tiff, 0);
+
+        // Next IFD offset = 0.
+        push_u32(&mut tiff, 0);
+
+        let payload_len = 6 + tiff.len();
+        let seg_len = (payload_len + 2) as u16;
+        let mut seg = Vec::with_capacity(2 + seg_len as usize);
+        seg.extend_from_slice(&[0xFF, 0xE1]);
+        seg.extend_from_slice(&seg_len.to_be_bytes());
+        seg.extend_from_slice(b"Exif\0\0");
+        seg.extend_from_slice(&tiff);
+        seg
+    }
+
+    fn encode_jpeg_with_exif(
+        img: &DynamicImage,
+        orientation: u16,
+        big_endian: bool,
+        include_xmp: bool,
+    ) -> Vec<u8> {
+        let mut raw = Vec::new();
+        {
+            let mut enc = JpegEncoder::new_with_quality(&mut raw, 98);
+            enc.encode_image(img).expect("encode jpeg");
+        }
+        assert_eq!(&raw[0..2], &[0xFF, 0xD8]);
+
+        let exif_app1 = build_exif_app1(orientation, big_endian, true);
+        let mut out = Vec::with_capacity(raw.len() + exif_app1.len() + 128);
+        out.extend_from_slice(&raw[0..2]);
+        if include_xmp {
+            // Place a dummy XMP APP1 before Exif APP1 to verify multi-APP1 JPEG parsing.
+            let xmp_seg = crate::gpano::build_app1_xmp_segment("<x:xmpmeta/>").unwrap();
+            out.extend_from_slice(&xmp_seg);
+        }
+        out.extend_from_slice(&exif_app1);
+        out.extend_from_slice(&raw[2..]);
+        out
+    }
+
+    /// Creates an asymmetric portrait reference image (64x96) whose 4 quadrants + corner marker
+    /// distinguish all 8 dihedral EXIF orientations unambiguously.
+    fn asymmetric_reference_image() -> DynamicImage {
+        let w = 64u32;
+        let h = 96u32;
+        let mut img = RgbImage::new(w, h);
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            let color = match (x < w / 2, y < h / 2) {
+                (true, true) => [230, 35, 35],    // Top-left: red
+                (false, true) => [35, 220, 45],   // Top-right: green
+                (true, false) => [40, 65, 235],   // Bottom-left: blue
+                (false, false) => [235, 215, 35], // Bottom-right: yellow
+            };
+            *px = image::Rgb(color);
+        }
+        // Bright white marker near top-left inner corner for extra asymmetry.
+        for y in 8..20 {
+            for x in 8..16 {
+                img.put_pixel(x, y, image::Rgb([245, 245, 245]));
+            }
+        }
+        DynamicImage::ImageRgb8(img)
+    }
+
+    fn apply_inverse_exif(reference: &DynamicImage, orientation: u8) -> DynamicImage {
+        match orientation {
+            1 => reference.clone(),
+            2 => reference.fliph(),
+            3 => reference.rotate180(),
+            4 => reference.flipv(),
+            5 => reference.fliph().rotate270(),
+            6 => reference.rotate270(),
+            7 => reference.fliph().rotate90(),
+            8 => reference.rotate90(),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn exif_orientation_all_8_values_little_and_big_endian_probe_and_decode() {
+        let reference = asymmetric_reference_image();
+        let ref_rgb = reference.to_rgb8();
+        let (ref_w, ref_h) = ref_rgb.dimensions();
+
+        for orientation in 1u8..=8 {
+            for big_endian in [false, true] {
+                let stored = apply_inverse_exif(&reference, orientation);
+                let expected_raw_dims = if orientation >= 5 {
+                    (ref_h, ref_w)
+                } else {
+                    (ref_w, ref_h)
+                };
+                assert_eq!(
+                    (stored.width(), stored.height()),
+                    expected_raw_dims,
+                    "raw pre-orientation dims mismatch for orientation {orientation}"
+                );
+
+                // Also test extensionless/tmp filename + multi-APP1 (XMP + Exif) on odd orientations.
+                let jpeg_bytes = encode_jpeg_with_exif(
+                    &stored,
+                    u16::from(orientation),
+                    big_endian,
+                    orientation % 2 == 1,
+                );
+                let fname = if orientation == 6 && !big_endian {
+                    "android_portrait_frame.tmp"
+                } else {
+                    "exif_frame.jpg"
+                };
+                let path = temp_file(fname);
+                fs::write(&path, &jpeg_bytes).expect("write exif jpeg");
+
+                let input = FrameInput::from_file(&path, CameraPose::new(0.0, 0.0, 0.0), 50.0);
+                let descs = probe_descriptors(std::slice::from_ref(&input)).expect("probe");
+                assert_eq!(
+                    (descs[0].width, descs[0].height),
+                    (ref_w, ref_h),
+                    "probe_descriptors must return post-orientation dims for orient={orientation} be={big_endian}"
+                );
+
+                let decoded = decode_frame(&input).expect("decode");
+                assert_eq!(
+                    (decoded.width, decoded.height),
+                    (ref_w, ref_h),
+                    "decode_frame must return upright dims for orient={orientation} be={big_endian}"
+                );
+
+                let ref_raw = ref_rgb.as_raw();
+                let mae: f64 = decoded
+                    .rgb
+                    .iter()
+                    .zip(ref_raw.iter())
+                    .map(|(&a, &b)| f64::from(a.abs_diff(b)))
+                    .sum::<f64>()
+                    / ref_raw.len() as f64;
+                assert!(
+                    mae < 5.0,
+                    "decoded upright image mismatch for orient={orientation} be={big_endian}: MAE={mae:.2}"
+                );
+
+                let _ = fs::remove_dir_all(path.parent().unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn probe_descriptors_reads_exif_header_only_without_decoding_pixels() {
+        // Minimal header-only JPEG: SOI + APP1 Exif(6) + SOF0(96x64) + SOS + EOI,
+        // intentionally omitting DQT/DHT tables and scan entropy data so full pixel decoding
+        // MUST fail while header-only probing succeeds with post-orientation dimensions (64x96).
+        let mut header_only = Vec::new();
+        header_only.extend_from_slice(&[0xFF, 0xD8]); // SOI
+        header_only.extend_from_slice(&build_exif_app1(6, false, false)); // Orientation 6 (90° CW)
+        header_only.extend_from_slice(&[
+            0xFF, 0xC0, 0x00, 0x11, // SOF0, length=17
+            8,    // precision
+            0x00, 64, // raw height = 64
+            0x00, 96, // raw width = 96
+            3,  // 3 components (Y, Cb, Cr)
+            1, 0x11, 0, // Y
+            2, 0x11, 1, // Cb
+            3, 0x11, 1, // Cr
+        ]);
+        header_only.extend_from_slice(&[
+            0xFF, 0xDA, 0x00, 0x0C, // SOS, length=12
+            3, 1, 0x00, 2, 0x11, 3, 0x11, 0x00, 0x3F, 0x00,
+        ]);
+        header_only.extend_from_slice(&[0xFF, 0xD9]); // EOI
+
+        let path = temp_file("header_only_orient6.jpg");
+        fs::write(&path, &header_only).expect("write header-only jpeg");
+
+        let input = FrameInput::from_file(&path, CameraPose::new(0.0, 0.0, 0.0), 50.0);
+        let descs = probe_descriptors(std::slice::from_ref(&input))
+            .expect("header-only probe must succeed on valid headers + EXIF");
+        assert_eq!((descs[0].width, descs[0].height), (64, 96));
+
+        // Full pixel decode on the same header-only JPEG must fail (no DQT/DHT/scan pixels).
+        let mut reader = Cursor::new(&header_only);
+        assert!(
+            image::codecs::jpeg::JpegDecoder::new(&mut reader).is_ok(),
+            "header construction succeeds"
+        );
+        assert!(
+            decode_frame(&input).is_err(),
+            "full pixel decode must fail on header-only JPEG without tables/scan data"
+        );
+
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn probe_and_proxy_extraction_respect_cancellation_token() {
+        let input = FrameInput::from_rgb(
+            32,
+            24,
+            vec![128u8; 32 * 24 * 3],
+            CameraPose::new(0.0, 0.0, 0.0),
+            60.0,
+        )
+        .unwrap();
+        let token = CancellationToken::new();
+        token.cancel();
+
+        assert!(matches!(
+            probe_descriptors_cancellable(std::slice::from_ref(&input), Some(&token)),
+            Err(StitchError::Cancelled)
+        ));
+        assert!(matches!(
+            build_proxies_streaming_cancellable(std::slice::from_ref(&input), 64, Some(&token)),
+            Err(StitchError::Cancelled)
+        ));
     }
 }

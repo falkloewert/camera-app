@@ -30,7 +30,7 @@
 | # | Feature / Baustein | Status | Ziel-Modul (v2) | Referenz |
 |---|---|---|---|---|
 | 0 | **Hardware-Machbarkeits-Spike** (Extensions, Ultra HDR, Dual-Cam, Pro/240 fps, Immich 360°) | **Gebaut (PR #21)**, 5-Min.-Praxistest am Pixel 9 Pro offen | `:spike` | Issue #20 |
-| R | **Rust-Stitching-Kern** (Voll-Pano, Vertikal-Fix, 360°-Sphäre, GPano-XMP) | **In Planung / Vorarbeit** | `rust/panorama-stitcher/` | Issue #23 |
+| R | **Rust-Stitching-Kern** (Voll-Pano, Vertikal-Fix, 360°-Sphäre, GPano-XMP, EXIF & Abbruch) | **Gebaut & gemergt (PR #25, Issue #27)**, NDK-Anbindung in M3 | `rust/panorama-stitcher/` | Issue #23, #27 |
 | B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Offen** (direkt im v2-Fundament) | `:app`, `:core-*` | Issue #16 |
 | 1 | **360°-Photo-Sphere + interaktiver Viewer + Immich** | **Offen** | `:feature-panorama360` | §4.1 |
 | 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **Offen** | `:feature-filmchen` | §4.2 |
@@ -50,7 +50,7 @@
 1. **Schritt 1 – Hardware-Spike auswerten (Issue #20, PR #21 gemergt):** 5-Min.-Test der Spike-APK (`de.falkloewert.cameraapp.spike`) am Pixel 9 Pro → Fotoqualität (Extensions + Ultra HDR), Concurrent-Camera-Limits & unabhängiger Zoom, Pro/240 fps und 1 Immich-360°-Testupload mit Fakten abschließen.
 2. **Schritt 2 – Aufräumen & Offline-Vorarbeit (parallel):**
    - **2a (Issue #22):** `docs/` auf Single Source of Truth verschlanken & `_docs/` entfernen.
-   - **2b (Issue #23):** Offline **Rust-Stitching-Kern** (`rust/panorama-stitcher/`) mit Disk-Streaming, Vollauflösung, Vertikal-Projektion, 360°-Sphäre, GPano-XMP und `cargo test`-CI aufbauen.
+   - **2b (Issue #23 & #27, PR #25 gemergt – erledigt):** Offline **Rust-Stitching-Kern** (`rust/panorama-stitcher/`) mit Disk-Streaming, Vollauflösung, Vertikal-Projektion, 360°-Sphäre, GPano-XMP, EXIF-Orientierung, Abbruch-Token und `cargo test`-CI aufgebaut.
 3. **Schritt 3 – v2-Fundament aufsetzen:** Aktuellen Open-Camera-Stand als Git-Tag `v1-opencamera-archive` einfrieren; neues Multi-Modul-Fundament (`:core-camera`, `:core-media`, `:core-ui`, `:app`) in Kotlin/Compose/CameraX 1.6 mit `minSdk = 31`, eigenem Branding/Logo (Issue #16) und 0 Lint-Errors (`abortOnError true`) etablieren.
 4. **Meilenstein 1 – Alltags-Kamera-Parität (`:feature-camera`):** Foto, Video, Zeitlupe/Zeitraffer, Material-3-Kamera-UI aus [`docs/DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md), Doppeltippen (Feature 8 / Issue #11) und Fokus-Regler Helligkeit/Warm-Kalt (Feature 10 / PM-19) → kurze Abnahme am Pixel 9 Pro.
 5. **Meilenstein 2 – Parallele Feature-Module (getrennte Worktrees):**

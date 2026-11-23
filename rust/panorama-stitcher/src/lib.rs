@@ -21,10 +21,12 @@ use std::fmt;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
-use alignment::{align_and_compensate, AlignmentConfig};
-use blend::{plan_output_projection, render_streaming_strips};
-use frame::{build_proxies_streaming, probe_descriptors};
+use alignment::{align_and_compensate_with_cancel, AlignmentConfig};
+use blend::{plan_output_projection, render_streaming_strips_with_cancel};
+use frame::{build_proxies_streaming_with_cancel, probe_descriptors_with_cancel};
 use math::OutputProjection;
 use streaming_jpeg::StreamingJpegEncoder;
 
@@ -135,6 +137,7 @@ pub enum StitchError {
     Io(std::io::Error),
     Decode(String),
     Encode(String),
+    Cancelled,
 }
 
 impl fmt::Display for StitchError {
@@ -145,6 +148,7 @@ impl fmt::Display for StitchError {
             Self::Io(err) => write!(f, "I/O error: {err}"),
             Self::Decode(msg) => write!(f, "image decode error: {msg}"),
             Self::Encode(msg) => write!(f, "image encode error: {msg}"),
+            Self::Cancelled => write!(f, "stitching cancelled"),
         }
     }
 }
@@ -157,19 +161,124 @@ impl From<std::io::Error> for StitchError {
     }
 }
 
+/// Thread-safe, clonable cancellation token for aborting long-running full-resolution stitches.
+///
+/// Obtain a handle via [`StitchSession::cancel_handle`] before starting a stitch on a worker
+/// thread, or create a standalone token with [`CancellationToken::new`]. Calling
+/// [`CancellationToken::cancel`] from any thread (or from inside a progress callback) causes the
+/// active stitch to abort cleanly at the next checkpoint with [`StitchError::Cancelled`] and
+/// remove any partially written output JPEG file.
+#[derive(Debug, Clone, Default)]
+pub struct CancellationToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl CancellationToken {
+    pub fn new() -> Self {
+        Self {
+            cancelled: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Signals cancellation to any stitch observing this token.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    /// Resets the cancellation flag so the token (or session) can be reused for a new stitch.
+    pub fn reset(&self) {
+        self.cancelled.store(false, Ordering::Release);
+    }
+
+    /// Returns `true` if cancellation has been requested.
+    #[inline]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    /// Returns `Err(StitchError::Cancelled)` when cancellation has been requested.
+    #[inline]
+    pub fn check(&self) -> Result<(), StitchError> {
+        if self.is_cancelled() {
+            Err(StitchError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Lightweight internal view checking up to two cancellation tokens (session-bound + optional
+/// caller-supplied external token).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct CancelGuard<'a> {
+    primary: Option<&'a CancellationToken>,
+    secondary: Option<&'a CancellationToken>,
+}
+
+impl<'a> CancelGuard<'a> {
+    #[inline]
+    pub(crate) fn none() -> Self {
+        Self {
+            primary: None,
+            secondary: None,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn single(token: Option<&'a CancellationToken>) -> Self {
+        Self {
+            primary: token,
+            secondary: None,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn pair(
+        primary: &'a CancellationToken,
+        secondary: Option<&'a CancellationToken>,
+    ) -> Self {
+        Self {
+            primary: Some(primary),
+            secondary,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn is_cancelled(self) -> bool {
+        self.primary.is_some_and(CancellationToken::is_cancelled)
+            || self.secondary.is_some_and(CancellationToken::is_cancelled)
+    }
+
+    #[inline]
+    pub(crate) fn check(self) -> Result<(), StitchError> {
+        if self.is_cancelled() {
+            Err(StitchError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// Stateful stitching session collecting disk or memory frames and streaming out a finished
 /// panorama or 360° Photo Sphere.
 #[derive(Debug, Clone)]
 pub struct StitchSession {
     config: StitchConfig,
     frames: Vec<FrameInput>,
+    cancel_token: CancellationToken,
 }
 
 impl StitchSession {
     pub fn new(config: StitchConfig) -> Self {
+        Self::with_cancel_token(config, CancellationToken::new())
+    }
+
+    /// Creates a new stitching session bound to an existing [`CancellationToken`].
+    pub fn with_cancel_token(config: StitchConfig, cancel_token: CancellationToken) -> Self {
         Self {
             config,
             frames: Vec::new(),
+            cancel_token,
         }
     }
 
@@ -179,6 +288,26 @@ impl StitchSession {
 
     pub fn frame_count(&self) -> usize {
         self.frames.len()
+    }
+
+    /// Returns a thread-safe clone of this session's [`CancellationToken`].
+    pub fn cancel_handle(&self) -> CancellationToken {
+        self.cancel_token.clone()
+    }
+
+    /// Requests cancellation of any in-flight or upcoming stitch on this session.
+    pub fn cancel(&self) {
+        self.cancel_token.cancel();
+    }
+
+    /// Clears a previous cancellation request so this session can run another stitch.
+    pub fn reset_cancel(&self) {
+        self.cancel_token.reset();
+    }
+
+    /// Returns `true` if cancellation has been requested for this session.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel_token.is_cancelled()
     }
 
     /// Registers a full-resolution image file on disk for streaming stitching.
@@ -209,14 +338,45 @@ impl StitchSession {
 
     /// Stitches all registered frames and streams the full-resolution JPEG (including GPano XMP
     /// APP1 when enabled) directly to `output_path` without buffering the full uncompressed output.
+    ///
+    /// If cancelled via [`Self::cancel`] or [`Self::cancel_handle`], any partially written output
+    /// file is removed before returning [`StitchError::Cancelled`].
     pub fn stitch_to_jpeg_file(
         &self,
         output_path: impl AsRef<Path>,
         progress: Option<&mut dyn FnMut(f32)>,
     ) -> Result<StitchStats, StitchError> {
-        let file = File::create(output_path)?;
-        let (_file, stats) = self.stitch_to_jpeg_writer(file, progress)?;
-        Ok(stats)
+        self.stitch_to_jpeg_file_cancellable(output_path, None, progress)
+    }
+
+    /// Like [`Self::stitch_to_jpeg_file`], additionally observing an external
+    /// [`CancellationToken`] alongside the session's built-in token.
+    pub fn stitch_to_jpeg_file_cancellable(
+        &self,
+        output_path: impl AsRef<Path>,
+        external_cancel: Option<&CancellationToken>,
+        mut progress: Option<&mut dyn FnMut(f32)>,
+    ) -> Result<StitchStats, StitchError> {
+        let output_path = output_path.as_ref();
+        let cancel = CancelGuard::pair(&self.cancel_token, external_cancel);
+        cancel.check()?;
+
+        let prepared = self.prepare_pipeline(&mut progress, cancel)?;
+        cancel.check()?;
+
+        let write_result = {
+            let file = File::create(output_path)?;
+            self.stitch_prepared_to_jpeg_writer(prepared, file, progress, cancel)
+        };
+        match write_result {
+            Ok((_file, stats)) => Ok(stats),
+            Err(err) => {
+                if matches!(err, StitchError::Cancelled) {
+                    let _ = std::fs::remove_file(output_path);
+                }
+                Err(err)
+            }
+        }
     }
 
     /// Stitches all registered frames into an in-memory JPEG byte vector with GPano XMP APP1.
@@ -233,7 +393,19 @@ impl StitchSession {
         writer: W,
         mut progress: Option<&mut dyn FnMut(f32)>,
     ) -> Result<(W, StitchStats), StitchError> {
-        let prepared = self.prepare_pipeline(&mut progress)?;
+        let cancel = CancelGuard::pair(&self.cancel_token, None);
+        let prepared = self.prepare_pipeline(&mut progress, cancel)?;
+        self.stitch_prepared_to_jpeg_writer(prepared, writer, progress, cancel)
+    }
+
+    fn stitch_prepared_to_jpeg_writer<W: Write>(
+        &self,
+        prepared: PreparedPipeline,
+        writer: W,
+        progress: Option<&mut dyn FnMut(f32)>,
+        cancel: CancelGuard<'_>,
+    ) -> Result<(W, StitchStats), StitchError> {
+        cancel.check()?;
         let mut encoder = StreamingJpegEncoder::new(
             writer,
             prepared.projection.width(),
@@ -242,7 +414,7 @@ impl StitchSession {
             prepared.gpano.as_ref(),
         )?;
 
-        let render_report = render_streaming_strips(
+        let render_report = render_streaming_strips_with_cancel(
             &self.frames,
             &prepared.descriptors,
             &prepared.poses,
@@ -250,9 +422,11 @@ impl StitchSession {
             &prepared.projection,
             &self.config,
             progress,
+            cancel,
             |strip_rgb, strip_rows| encoder.write_rows(strip_rgb, strip_rows),
         )?;
 
+        cancel.check()?;
         let inner_writer = encoder.finish()?;
         let stats = prepared.into_stats(render_report);
         Ok((inner_writer, stats))
@@ -264,12 +438,13 @@ impl StitchSession {
         &self,
         mut progress: Option<&mut dyn FnMut(f32)>,
     ) -> Result<(StitchedRgbImage, StitchStats), StitchError> {
-        let prepared = self.prepare_pipeline(&mut progress)?;
+        let cancel = CancelGuard::pair(&self.cancel_token, None);
+        let prepared = self.prepare_pipeline(&mut progress, cancel)?;
         let width = prepared.projection.width();
         let height = prepared.projection.height();
         let mut rgb = Vec::with_capacity((width as usize) * (height as usize) * 3);
 
-        let render_report = render_streaming_strips(
+        let render_report = render_streaming_strips_with_cancel(
             &self.frames,
             &prepared.descriptors,
             &prepared.poses,
@@ -277,12 +452,14 @@ impl StitchSession {
             &prepared.projection,
             &self.config,
             progress,
+            cancel,
             |strip_rgb, _strip_rows| {
                 rgb.extend_from_slice(strip_rgb);
                 Ok(())
             },
         )?;
 
+        cancel.check()?;
         let stats = prepared.into_stats(render_report);
         Ok((StitchedRgbImage { width, height, rgb }, stats))
     }
@@ -290,7 +467,9 @@ impl StitchSession {
     fn prepare_pipeline(
         &self,
         progress: &mut Option<&mut dyn FnMut(f32)>,
+        cancel: CancelGuard<'_>,
     ) -> Result<PreparedPipeline, StitchError> {
+        cancel.check()?;
         if self.frames.is_empty() {
             return Err(StitchError::InsufficientFrames(
                 "No input frames were added to the stitch session".to_string(),
@@ -302,10 +481,11 @@ impl StitchSession {
             ));
         }
 
-        let descriptors = probe_descriptors(&self.frames)?;
+        let descriptors = probe_descriptors_with_cancel(&self.frames, cancel)?;
         if let Some(cb) = progress.as_mut() {
             cb(0.05);
         }
+        cancel.check()?;
 
         let (
             poses,
@@ -317,15 +497,24 @@ impl StitchSession {
         ) = if self.frames.len() >= 2
             && (self.config.enable_alignment || self.config.enable_gain_compensation)
         {
-            let (proxies, peak_bytes) =
-                build_proxies_streaming(&self.frames, self.config.proxy_max_dim)?;
+            let (proxies, peak_bytes) = build_proxies_streaming_with_cancel(
+                &self.frames,
+                self.config.proxy_max_dim,
+                cancel,
+            )?;
             let align_cfg = AlignmentConfig {
                 enable_alignment: self.config.enable_alignment,
                 enable_gain_compensation: self.config.enable_gain_compensation,
                 enable_360_loop_closure: self.config.enable_360_loop_closure,
                 ..AlignmentConfig::default()
             };
-            let res = align_and_compensate(&descriptors, &proxies, self.config.mode, &align_cfg);
+            let res = align_and_compensate_with_cancel(
+                &descriptors,
+                &proxies,
+                self.config.mode,
+                &align_cfg,
+                cancel,
+            )?;
             (
                 res.poses,
                 res.gains,
@@ -343,6 +532,7 @@ impl StitchSession {
         if let Some(cb) = progress.as_mut() {
             cb(0.20);
         }
+        cancel.check()?;
 
         let projection = plan_output_projection(&descriptors, &poses, &self.config)?;
         let gpano = build_gpano_for_projection(&projection, &self.config, self.frames.len() as u32);

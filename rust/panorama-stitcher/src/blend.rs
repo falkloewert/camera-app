@@ -14,7 +14,7 @@ use crate::math::{
     dir_to_yaw_pitch, sample_camera_grid, sample_rgb_bilinear, wrap_pi, CameraModel, CameraPose,
     CanvasFootprint, Mat3, OutputProjection,
 };
-use crate::{BlendMode, PanoramaMode, StitchConfig, StitchError};
+use crate::{BlendMode, CancelGuard, CancellationToken, PanoramaMode, StitchConfig, StitchError};
 
 /// Summary metrics emitted by the streaming strip renderer.
 #[derive(Debug, Clone, Copy)]
@@ -284,12 +284,70 @@ pub fn render_streaming_strips<F>(
     gains: &[f32],
     projection: &OutputProjection,
     config: &StitchConfig,
+    progress_cb: Option<&mut dyn FnMut(f32)>,
+    on_strip: F,
+) -> Result<RenderReport, StitchError>
+where
+    F: FnMut(&[u8], u32) -> Result<(), StitchError>,
+{
+    render_streaming_strips_with_cancel(
+        inputs,
+        descriptors,
+        poses,
+        gains,
+        projection,
+        config,
+        progress_cb,
+        CancelGuard::none(),
+        on_strip,
+    )
+}
+
+/// Cancellable variant of [`render_streaming_strips`].
+#[allow(clippy::too_many_arguments)]
+pub fn render_streaming_strips_cancellable<F>(
+    inputs: &[FrameInput],
+    descriptors: &[FrameDescriptor],
+    poses: &[CameraPose],
+    gains: &[f32],
+    projection: &OutputProjection,
+    config: &StitchConfig,
+    progress_cb: Option<&mut dyn FnMut(f32)>,
+    cancel: Option<&CancellationToken>,
+    on_strip: F,
+) -> Result<RenderReport, StitchError>
+where
+    F: FnMut(&[u8], u32) -> Result<(), StitchError>,
+{
+    render_streaming_strips_with_cancel(
+        inputs,
+        descriptors,
+        poses,
+        gains,
+        projection,
+        config,
+        progress_cb,
+        CancelGuard::single(cancel),
+        on_strip,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_streaming_strips_with_cancel<F>(
+    inputs: &[FrameInput],
+    descriptors: &[FrameDescriptor],
+    poses: &[CameraPose],
+    gains: &[f32],
+    projection: &OutputProjection,
+    config: &StitchConfig,
     mut progress_cb: Option<&mut dyn FnMut(f32)>,
+    cancel: CancelGuard<'_>,
     mut on_strip: F,
 ) -> Result<RenderReport, StitchError>
 where
     F: FnMut(&[u8], u32) -> Result<(), StitchError>,
 {
+    cancel.check()?;
     let out_w = projection.width() as usize;
     let out_h = projection.height();
     let wrap_x = projection.wraps_horizontally();
@@ -344,6 +402,7 @@ where
     let mut y0 = 0u32;
 
     while y0 < out_h {
+        cancel.check()?;
         let y1 = (y0 + strip_height).min(out_h);
         let cur_h = (y1 - y0) as usize;
         let strip_pixels = out_w * cur_h;
@@ -354,6 +413,7 @@ where
         }
 
         for i in 0..inputs.len() {
+            cancel.check()?;
             let fp = footprints[i];
             if !fp.overlaps_strip(y0, y1) {
                 continue;
@@ -400,6 +460,7 @@ where
             }
         }
 
+        cancel.check()?;
         // Finalize strip pixels to RGB24.
         let strip_rgb = &mut out_strip_rgb[..strip_pixels * 3];
         match config.blend_mode {
@@ -447,6 +508,7 @@ where
             let frac = 0.2 + 0.8 * (f32::from(y0 as u16) / f32::from((out_h as u16).max(1)));
             cb(frac.clamp(0.0, 1.0));
         }
+        cancel.check()?;
     }
 
     let cache_stats = cache.stats();
