@@ -8,8 +8,11 @@ import kotlin.math.pow
  */
 object WarmthGains {
 
-    /** Gain change of red and blue at full warmth, in stops, in opposite directions. */
-    const val MAX_STOPS = 0.4f
+    /**
+     * Gain change of red and blue at full warmth, in stops, in opposite directions. Measured on the Pixel 9
+     * Pro: its tone curve amplifies the shift, 0.4 turned blue to almost black at full warmth.
+     */
+    const val MAX_STOPS = 0.15f
 
     /**
      * Warm raises red and lowers blue, cold the other way; green stays. No gain ends below 1 (a lower gain
