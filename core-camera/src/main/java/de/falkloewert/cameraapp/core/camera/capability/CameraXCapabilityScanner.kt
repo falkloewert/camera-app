@@ -4,9 +4,7 @@ import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
-import androidx.annotation.OptIn
-import androidx.camera.camera2.interop.Camera2CameraInfo
-import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.camera2.interop.cameraId
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange
@@ -62,14 +60,13 @@ object CameraXCapabilityScanner {
         )
     }
 
-    @OptIn(ExperimentalCamera2Interop::class)
     private fun scanCamera(manager: CameraManager, info: CameraInfo, extensions: ExtensionsManager?): CameraCapability? {
         val facing = when (info.lensFacing) {
             CameraSelector.LENS_FACING_BACK -> LensFacing.BACK
             CameraSelector.LENS_FACING_FRONT -> LensFacing.FRONT
             else -> return null
         }
-        val cameraId = Camera2CameraInfo.from(info).cameraId
+        val cameraId = info.cameraId
         val chars = manager.getCameraCharacteristics(cameraId)
         val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
 

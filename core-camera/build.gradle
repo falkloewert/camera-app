@@ -34,8 +34,8 @@ android {
 }
 
 dependencies {
-    // 1.7.0-alpha03 like :spike: 1.6.2 rejects high-speed together with a preview on the Pixel 9 Pro.
-    def cameraxVersion = '1.7.0-alpha03'
+    // 1.7 or newer: 1.6.2 rejects high-speed together with a preview on the Pixel 9 Pro (:spike stays on alpha03).
+    def cameraxVersion = '1.7.0'
 
     // Public API types: Preview.SurfaceProvider, LifecycleOwner, StateFlow
     api "androidx.camera:camera-core:${cameraxVersion}"
