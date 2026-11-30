@@ -119,10 +119,17 @@ class CameraViewModel(
 
     /** Foto/Video switch: photo, or the video mode used last (video if it is gone, e.g. on the other lens). */
     fun selectWorld(world: CaptureWorld) {
-        val available = uiState.value.modes
+        // Straight from the engine: the screen state may lag one frame behind a lens switch.
+        val camera = engine.capabilities.value.forFacing(engine.state.value.lens)
+        val last = local.value.lastVideoMode
+        val available = when (last) {
+            CaptureMode.SLOW_MOTION -> camera?.supportsSlowMotion == true
+            CaptureMode.TIME_LAPSE -> camera?.supportsTimeLapse == true
+            else -> true
+        }
         val target = when (world) {
             CaptureWorld.PHOTO -> CaptureMode.PHOTO
-            CaptureWorld.VIDEO -> local.value.lastVideoMode.takeIf { it in available } ?: CaptureMode.VIDEO
+            CaptureWorld.VIDEO -> if (available) last else CaptureMode.VIDEO
         }
         selectMode(target)
     }

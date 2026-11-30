@@ -29,9 +29,10 @@ enum class Control(val label: String, val place: Place) {
 data class ModeEntry(val mode: CaptureMode, val label: String, val world: CaptureWorld, val controls: Set<Control>)
 
 /**
- * The single source of truth for what the camera screen shows where. The screen state asks [allows] before
- * offering a control, and docs/DESIGN-SYSTEM.md carries the same table ([markdownTable], kept in sync by a
- * test). A new feature changes this map first, so its place is decided once and visible in one diff.
+ * The single place that decides which mode belongs to which world and which control may appear where: the
+ * screen shows at most what this map allows, the camera (capabilities, night or high-speed session) may still
+ * withhold a control. docs/DESIGN-SYSTEM.md carries the same table ([markdownTable], kept in sync by a test).
+ * A new feature changes this map first, so its place is decided once and visible in one diff.
  */
 object ControlMap {
 

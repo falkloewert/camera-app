@@ -1,11 +1,16 @@
 package de.falkloewert.cameraapp.v2
 
+import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+
+private const val START = "<!-- control-map:start -->"
+private const val END = "<!-- control-map:end -->"
 
 class ControlMapTest {
 
@@ -21,22 +26,30 @@ class ControlMapTest {
     }
 
     @Test
-    fun controlsOnlyWhereTheSessionCanHaveThem() {
-        // The high-speed session takes no manual white balance; time lapse and slow motion record no sound.
-        assertFalse(ControlMap.allows(CaptureMode.SLOW_MOTION, Control.WARMTH))
-        assertFalse(ControlMap.allows(CaptureMode.SLOW_MOTION, Control.MIC_HINT))
-        assertFalse(ControlMap.allows(CaptureMode.TIME_LAPSE, Control.MIC_HINT))
-        // Mode-specific strengths stay in their mode.
-        assertTrue(ControlMap.entries.single { Control.NIGHT in it.controls }.mode == CaptureMode.PHOTO)
-        assertTrue(ControlMap.entries.single { Control.SLOW_MOTION_RATE in it.controls }.mode == CaptureMode.SLOW_MOTION)
-        assertTrue(ControlMap.entries.single { Control.TIME_LAPSE_FACTOR in it.controls }.mode == CaptureMode.TIME_LAPSE)
+    fun theMapMatchesWhatTheCameraSessionsCanDo() {
+        // A tick where the session cannot deliver would make the map lie: the screen would show nothing.
+        val camera = FakeCameraEngine.DEFAULT_CAPABILITIES.forFacing(LensFacing.BACK)
+        for (mode in CaptureMode.entries) {
+            assertEquals(
+                "warmth in $mode",
+                CameraStateReducer.warmthSupported(mode, nightSession = false, camera = camera),
+                ControlMap.allows(mode, Control.WARMTH),
+            )
+        }
+        // Night is a photo processing; the mode strengths belong to their own mode.
+        assertEquals(CaptureMode.PHOTO, ControlMap.entries.single { Control.NIGHT in it.controls }.mode)
+        assertEquals(CaptureMode.SLOW_MOTION, ControlMap.entries.single { Control.SLOW_MOTION_RATE in it.controls }.mode)
+        assertEquals(CaptureMode.TIME_LAPSE, ControlMap.entries.single { Control.TIME_LAPSE_FACTOR in it.controls }.mode)
+        // High-speed and time-lapse clips carry no sound.
+        assertEquals(CaptureMode.VIDEO, ControlMap.entries.single { Control.MIC_HINT in it.controls }.mode)
     }
 
     @Test
     fun designSystemCarriesTheSameTable() {
         // Unit tests run in the module directory.
-        val doc = File("../docs/DESIGN-SYSTEM.md").readText()
-        val table = doc.substringAfter("<!-- control-map:start -->\n").substringBefore("<!-- control-map:end -->")
+        val doc = File("../docs/DESIGN-SYSTEM.md").readText().replace("\r\n", "\n")
+        assertTrue("table markers missing in DESIGN-SYSTEM.md", START in doc && END in doc)
+        val table = doc.substringAfter("$START\n").substringBefore(END)
         assertEquals(
             "docs/DESIGN-SYSTEM.md §6.5a differs from ControlMap; copy ControlMap.markdownTable() there",
             ControlMap.markdownTable(),

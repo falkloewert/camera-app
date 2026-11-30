@@ -328,8 +328,8 @@ private fun Controls(
 
 private val SIDE_CONTROL_SIZE = 56.dp
 
-// Foto/Video switch per docs/DESIGN-SYSTEM.md §6.5: 92 x 40 dp pill, 48 dp knob on the active side.
-private val WORLD_SWITCH_WIDTH = 92.dp
+// Foto/Video switch per docs/DESIGN-SYSTEM.md §6.5: 96 x 40 dp pill (two 48 dp touch targets), 48 dp knob.
+private val WORLD_SWITCH_WIDTH = 96.dp
 private val WORLD_SWITCH_HEIGHT = 40.dp
 private val WORLD_SWITCH_KNOB = 48.dp
 private val WORLD_SWITCH_GLYPH = 20.dp

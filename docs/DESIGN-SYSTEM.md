@@ -164,11 +164,11 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
   - Umschalten erst beim Einrasten; während Aufnahme unsichtbar (`INVISIBLE`, Platz bleibt).
 - **Unterstes Dock:** Mitte **85 dp** von unten:
   - **Links:** Settings-Button ⌀ **48 dp** `#333333` (`settings_photo_camera`) → öffnet Einstellungs-Blatt.
-  - **Mitte:** Foto/Video-Umschalter — Pille **92 × 40 dp** `#333333`, weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
+  - **Mitte:** Foto/Video-Umschalter — Pille **96 × 40 dp** (zwei 48-dp-Touchziele) `#333333`, weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
   - **Rechts:** Pro-Panel-Button ⌀ **48 dp** `#333333` (`ms_tune`). In Zeitlupe/Zeitraffer sitzt die dunkle **Stärke-Pille** (`5×` / `1/4×`) **72 dp** links neben dem Pro-Button und öffnet das Pro-Panel direkt auf dem Reiter „Geschwindigkeit“.
 
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
-Einzige Wahrheit dafür, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheint. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich. Jedes Element erscheint zusätzlich nur, wenn die Kamera es meldet (Capability-Discovery). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
+Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
 
 <!-- control-map:start -->
 | Bedienelement | Ort | Foto (Foto) | Video (Video) | Zeitlupe (Video) | Zeitraffer (Video) |
