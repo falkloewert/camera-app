@@ -47,4 +47,29 @@ class HighSpeedPlannerTest {
     fun planOfNothingIsEmpty() {
         assertTrue(HighSpeedPlanner.plan(emptyList()).isEmpty())
     }
+
+    private val pixelLike = listOf(
+        HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(30, 120), FpsRange(120, 120), FpsRange(30, 240), FpsRange(240, 240))),
+    )
+
+    @Test
+    fun planTakesRangeOfTargetFpsPreferringFixed() {
+        assertEquals(FpsRange(120, 120), HighSpeedPlanner.plan(pixelLike, targetFps = 120).single().fps)
+    }
+
+    @Test
+    fun planFallsBackToBestWhenTargetIsNotOffered() {
+        assertEquals(FpsRange(240, 240), HighSpeedPlanner.plan(pixelLike, targetFps = 960).single().fps)
+    }
+
+    @Test
+    fun ratesAreDistinctUpperBoundsOfFirstPlannedQuality() {
+        val profiles = pixelLike + HighSpeedProfile(VideoQuality.HD, listOf(FpsRange(480, 480)))
+        assertEquals(listOf(120, 240), HighSpeedPlanner.rates(profiles))
+    }
+
+    @Test
+    fun ratesOfNothingAreEmpty() {
+        assertTrue(HighSpeedPlanner.rates(emptyList()).isEmpty())
+    }
 }

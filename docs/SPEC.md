@@ -39,7 +39,7 @@
 | 5 | **Kamera während Videoaufnahme umdrehen** | **Abgeblasen (2026-10-11)** – für später gemerkt | – | §4.7 |
 | 6 | **Material-3-UI (Kamera-Chrome, Zoom-Rad, Blätter, Pro-Panel, Overlays)** | **Designsprache Material 3 (m3.material.io, Entscheidung 2026-11-23)**; v1-Werte nur Orientierung für Kamera-Spezifisches | `:core-ui`, `:feature-camera` | `DESIGN-SYSTEM.md` |
 | 7 | **Zeitraffer & Zeitlupe (120/240 fps)** | **In v1 fertig (2026-09-21)**; v2 über `HighSpeedVideoSessionConfig` | `:feature-camera` | §4.5 |
-| 8 | **Doppeltippen auf Sucher wechselt Kamera (Selfie ↔ hinten)** | **Offen** | `:feature-camera` | Issue #11 |
+| 8 | **Doppeltippen auf Sucher wechselt Kamera (Selfie ↔ hinten)** | **Erledigt (2026-11-23, `:app-v2`)** | `:app-v2` | Issue #11, PR #43 |
 | 9 | **Serienbilder als Galerie-/Immich-Stapel** | **Offen** (Format-Recherche nötig) | `:feature-camera`, `:core-media` | §4.6 |
 | 10 | **Fokus-Tippen: Helligkeit + Warm/Kalt direkt am Fokus-Ring** (PM-19) | **Offen** | `:feature-camera`, `:core-ui` | §4.6 |
 

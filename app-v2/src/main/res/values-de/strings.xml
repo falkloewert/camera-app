@@ -21,6 +21,7 @@
     <string name="open_last_capture">Letzte Aufnahme öffnen</string>
     <string name="no_capture_yet">Noch keine Aufnahme</string>
     <string name="zoom_to">Zoom %1$s</string>
+    <string name="slow_motion_rate">%1$d-fach langsamer</string>
 
     <string name="notice_in_use_title">Kamera belegt</string>
     <string name="notice_in_use_body">Eine andere App verwendet die Kamera. Schließe sie, dann geht es hier automatisch weiter.</string>

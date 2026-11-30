@@ -19,6 +19,9 @@ sealed interface CameraAction {
     data class SelectMode(val mode: CaptureMode) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction
 
+    /** Slow-motion capture rate in fps, one of the lens's `slowMotionRates`; rebinds in slow motion. */
+    data class SetSlowMotionRate(val fps: Int) : CameraAction
+
     /**
      * Rotation for captures and recordings (`Surface.ROTATION_*`), applied without rebind. The host app
      * sets it from its orientation listener.

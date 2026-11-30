@@ -58,6 +58,9 @@ data class SavedMedia(val uri: String, val mode: CaptureMode)
 /** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
 data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
 
+/** One slow-motion speed button: the clip plays [factor] times slower than real time. */
+data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean)
+
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
 data class CameraScreenState(
     val access: CameraAccess = CameraAccess.UNKNOWN,
@@ -71,6 +74,8 @@ data class CameraScreenState(
     /** [monotonicMillis] when the running recording started. */
     val recordingStartedAt: Long? = null,
     val zoomChips: List<ZoomChip> = emptyList(),
+    /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
+    val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
     /** Width to height of the viewfinder, see [viewfinderAspect]. */
     val viewfinderAspect: Float = PHOTO_VIEWFINDER_ASPECT,
     /** Taps may focus; false while no preview is bound. */
@@ -110,6 +115,9 @@ const val PHOTO_VIEWFINDER_ASPECT = 3f / 4f
 /** Video and slow motion viewfinder 9:16 portrait, the 16:9 frame of the clip. */
 const val VIDEO_VIEWFINDER_ASPECT = 9f / 16f
 
+/** Slow-motion clips play at 30 fps, so a 120 fps capture is 4x and 240 fps 8x slower. */
+const val SLOW_MOTION_PLAYBACK_FPS = 30
+
 /** Monotonic clock in milliseconds, the time base of [CameraScreenState.recordingStartedAt]. */
 fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
 
@@ -134,6 +142,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         isRecording = engine.isRecording,
         recordingStartedAt = local.recordingStartedAt,
         zoomChips = ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange), engine.zoomRatio),
+        slowMotionRates = slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty()),
         viewfinderAspect = viewfinderAspect(engine.mode),
         canFocus = engine.binding == BindingStatus.BOUND,
         cue = local.cue,
@@ -143,6 +152,17 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
     )
+}
+
+/**
+ * Buttons only in slow motion before recording, and only when there is a choice. Without a choice yet the
+ * highest rate is active, as the engine then binds the highest.
+ */
+internal fun slowMotionRateChips(engine: CameraUiState, rates: List<Int>): List<SlowMotionRateChip> {
+    val slower = rates.filter { it >= 2 * SLOW_MOTION_PLAYBACK_FPS }
+    if (engine.mode != CaptureMode.SLOW_MOTION || engine.isRecording || slower.size < 2) return emptyList()
+    val active = engine.slowMotionFps?.takeIf { it in slower } ?: slower.last()
+    return slower.map { SlowMotionRateChip(it, it / SLOW_MOTION_PLAYBACK_FPS, active = it == active) }
 }
 
 internal fun viewfinderAspect(mode: CaptureMode): Float =

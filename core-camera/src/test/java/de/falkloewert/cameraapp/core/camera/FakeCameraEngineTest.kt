@@ -184,4 +184,13 @@ class FakeCameraEngineTest {
         bound().dispatch(CameraAction.SetZoom(100f))
         assertEquals(30f, engine.state.value.zoomRatio, 0f)
     }
+
+    @Test
+    fun slowMotionRateRebindsToBound() {
+        val e = bound()
+        e.dispatch(CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
+        e.dispatch(CameraAction.SetSlowMotionRate(120))
+        assertEquals(120, e.state.value.slowMotionFps)
+        assertEquals(BindingStatus.BOUND, e.state.value.binding)
+    }
 }

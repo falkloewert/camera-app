@@ -182,6 +182,8 @@ fun CameraScreen(
                 when {
                     state.isRecording -> RecordingTimer(state.recordingStartedAt, state.mode)
                     state.showMicHint -> MicHint(onMicHintClick)
+                    state.slowMotionRates.isNotEmpty() ->
+                        SlowMotionRates(state.slowMotionRates, onRate = viewModel::setSlowMotionRate)
                 }
             }
             SnackbarHost(snackbarHostState)
@@ -315,6 +317,30 @@ private fun ZoomChips(chips: List<ZoomChip>, onZoom: (Float) -> Unit) {
                         textAlign = TextAlign.Center,
                     )
                 },
+                colors = colors,
+                modifier = Modifier.semantics { contentDescription = description },
+            )
+        }
+    }
+}
+
+/** Slow-motion speed as playback fraction (`1/4×`, `1/8×`), styled like the zoom buttons. */
+@Composable
+private fun SlowMotionRates(chips: List<SlowMotionRateChip>, onRate: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val colors = FilterChipDefaults.filterChipColors(
+        containerColor = overlayContainer(),
+        labelColor = scheme.onSurface,
+        selectedContainerColor = scheme.primary,
+        selectedLabelColor = scheme.onPrimary,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
+        chips.forEach { chip ->
+            val description = stringResource(R.string.slow_motion_rate, chip.factor)
+            FilterChip(
+                selected = chip.active,
+                onClick = { onRate(chip.fps) },
+                label = { Text("1/${chip.factor}${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
                 colors = colors,
                 modifier = Modifier.semantics { contentDescription = description },
             )

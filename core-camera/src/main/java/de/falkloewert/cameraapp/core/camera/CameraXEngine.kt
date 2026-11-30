@@ -155,7 +155,7 @@ class CameraXEngine(
                 recording?.stop()
                 unbind()
             }
-            is CameraAction.SelectLens, is CameraAction.SelectMode ->
+            is CameraAction.SelectLens, is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             is CameraAction.SetZoom -> camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
@@ -234,7 +234,7 @@ class CameraXEngine(
                     cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
                 }
                 CaptureMode.SLOW_MOTION ->
-                    bindSlowMotion(cameraProvider, target, selector, caps, current.lens, current.targetRotation)
+                    bindSlowMotion(cameraProvider, target, selector, caps, current.lens, current.targetRotation, current.slowMotionFps)
             }
         } catch (e: CancellationException) {
             throw e
@@ -297,8 +297,9 @@ class CameraXEngine(
         caps: CameraCapabilities,
         lens: LensFacing,
         rotation: Int,
+        targetFps: Int?,
     ): Camera {
-        val plans = HighSpeedPlanner.plan(caps.forFacing(lens)?.highSpeed.orEmpty())
+        val plans = HighSpeedPlanner.plan(caps.forFacing(lens)?.highSpeed.orEmpty(), targetFps)
         require(plans.isNotEmpty()) { "no high-speed quality reported for $lens" }
         val failures = mutableListOf<String>()
         for (plan in plans) {

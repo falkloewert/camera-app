@@ -15,10 +15,21 @@ object HighSpeedPlanner {
     fun bestFps(ranges: List<FpsRange>): FpsRange? =
         ranges.maxWithOrNull(compareBy<FpsRange> { it.upper }.thenBy { it.lower })
 
-    /** Binding attempts in order: FHD, HD, then the remaining qualities as reported. */
-    fun plan(profiles: List<HighSpeedProfile>): List<HighSpeedPlan> {
-        val ordered = PREFERRED.mapNotNull { q -> profiles.firstOrNull { it.quality == q } } +
+    /**
+     * Binding attempts in order: FHD, HD, then the remaining qualities as reported. With [targetFps] each
+     * quality takes a range ending at that rate if it has one, otherwise its best.
+     */
+    fun plan(profiles: List<HighSpeedProfile>, targetFps: Int? = null): List<HighSpeedPlan> =
+        ordered(profiles).map { profile ->
+            val matching = profile.fpsRanges.filter { it.upper == targetFps }
+            HighSpeedPlan(profile.quality, bestFps(matching.ifEmpty { profile.fpsRanges }))
+        }
+
+    /** Capture rates to choose from (120 plays 4x slower, 240 8x), those of the first planned quality. */
+    fun rates(profiles: List<HighSpeedProfile>): List<Int> =
+        ordered(profiles).firstOrNull()?.fpsRanges?.map { it.upper }?.distinct()?.sorted().orEmpty()
+
+    private fun ordered(profiles: List<HighSpeedProfile>): List<HighSpeedProfile> =
+        PREFERRED.mapNotNull { q -> profiles.firstOrNull { it.quality == q } } +
             profiles.filter { it.quality !in PREFERRED }
-        return ordered.map { HighSpeedPlan(it.quality, bestFps(it.fpsRanges)) }
-    }
 }

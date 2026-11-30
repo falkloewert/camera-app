@@ -21,6 +21,7 @@
     <string name="open_last_capture">Open last capture</string>
     <string name="no_capture_yet">No capture yet</string>
     <string name="zoom_to">Zoom %1$s</string>
+    <string name="slow_motion_rate">%1$dx slower</string>
 
     <string name="notice_in_use_title">Camera in use</string>
     <string name="notice_in_use_body">Another app is using the camera. Close it and the viewfinder resumes automatically.</string>

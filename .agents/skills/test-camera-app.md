@@ -89,6 +89,7 @@ Der Lauf prüft für **`de.falkloewert.cameraapp`**:
   - Doppeltippen: wechselt Front/Rück, nicht während einer Aufnahme (dort passiert nichts, keine Meldung). Pinch-Zoom geht weiter, auch kurz nach einem Tippen.
   - Auslöse-Feedback (Ton an, Medienlautstärke hoch): Foto = Sucher blitzt kurz schwarz, Auslöseton, kurzer Haptik-Tick. Video Start und Stopp haben Ton und Haptik; im fertigen Clip darf weder Klick noch Brummen zu hören sein (sonst Stopp-Ton streichen).
   - Frontkamera: erste Zoom-Stufe ist `,9` (Pixel meldet 0,896), Stufe antippen zoomt aus. Zeitlupe: keine Stufe unter `1`; 0,5× vor dem Wechsel in Zeitlupe wird zu 1×.
+  - Zeitlupen-Tempo: in Zeitlupe stehen oben `1/4×` und `1/8×` (nur Raten, die die Kamera meldet), `1/8×` ist vorgewählt, während der Aufnahme ausgeblendet. Prüfen per `ffprobe`: Clip 30 fps, Länge etwa 4× bzw. 8× der Aufnahmezeit.
   - Fotoqualität: Foto in der Galerie öffnen, Ultra HDR zeigt „HDR“ bzw. hellere Lichter und die Datei ist spürbar größer als vorher. Ein Rückfall auf normales JPEG (Bind mit Ultra HDR abgelehnt) ist am Fehlen von HDR zu sehen, Absturz prüfen wie oben.
 - JVM-Logik (ViewModel, Zoom-Stufen, Rechte, Meldungen) liegt in `app-v2/src/test/java/de/falkloewert/cameraapp/v2/` und braucht kein Gerät.
 

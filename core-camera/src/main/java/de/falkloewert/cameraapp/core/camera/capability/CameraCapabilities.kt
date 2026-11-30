@@ -48,6 +48,9 @@ data class CameraCapability(
     val supportsRaw: Boolean = false,
 ) {
     val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
+
+    /** Slow-motion capture rates in fps, ascending, see [HighSpeedPlanner.rates]. */
+    val slowMotionRates: List<Int> get() = HighSpeedPlanner.rates(highSpeed)
 }
 
 /**

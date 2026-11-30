@@ -79,6 +79,8 @@ data class CameraUiState(
     val zoomRatio: Float = 1f,
     /** Limits of the bound camera, fixed 1x until the first successful bind. */
     val zoomRange: ZoomRange = ZoomRange.FIXED,
+    /** Chosen slow-motion capture rate in fps; null takes the highest the camera offers. */
+    val slowMotionFps: Int? = null,
     val isRecording: Boolean = false,
     /** Rotation applied to captures, `Surface.ROTATION_*`. */
     val targetRotation: Int = Surface.ROTATION_0,
