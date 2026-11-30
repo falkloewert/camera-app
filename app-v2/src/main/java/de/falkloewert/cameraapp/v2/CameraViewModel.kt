@@ -127,7 +127,7 @@ class CameraViewModel(
     /** Tap on the viewfinder; [point] comes from the preview view and already accounts for crop and mirroring. */
     fun focusAt(point: MeteringPoint) = engine.dispatch(CameraAction.FocusAt(point))
 
-    /** Double tap on the viewfinder: the lens button, except while it is disabled (recording, one lens). */
+    /** Double tap on the viewfinder: the lens button, except while it is disabled (slow-motion recording, one lens). */
     fun onViewfinderDoubleTap() {
         if (uiState.value.canSwitchLens) switchLens()
     }

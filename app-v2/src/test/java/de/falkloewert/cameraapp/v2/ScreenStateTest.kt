@@ -106,9 +106,10 @@ class ScreenStateTest {
     }
 
     @Test
-    fun lensSwitchNeedsBothLensesScannedAndNoRecording() {
+    fun lensSwitchNeedsBothLensesScannedAndNoSlowMotionRecording() {
         assertTrue(buildScreenState(bound(), caps, granted).canSwitchLens)
-        assertFalse(buildScreenState(bound(recording = true), caps, granted).canSwitchLens)
+        assertTrue(buildScreenState(bound(CaptureMode.VIDEO, recording = true), caps, granted).canSwitchLens)
+        assertFalse(buildScreenState(bound(CaptureMode.SLOW_MOTION, recording = true), caps, granted).canSwitchLens)
         assertFalse(buildScreenState(bound(), CameraCapabilities.NOT_SCANNED, granted).canSwitchLens)
         val backOnly = caps.copy(cameras = caps.cameras.filter { it.facing == LensFacing.BACK })
         assertFalse(buildScreenState(bound(), backOnly, granted).canSwitchLens)

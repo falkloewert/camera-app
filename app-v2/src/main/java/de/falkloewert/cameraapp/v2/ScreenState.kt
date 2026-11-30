@@ -134,7 +134,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             add(CaptureMode.VIDEO)
             if (slowMotion) add(CaptureMode.SLOW_MOTION)
         },
-        canSwitchLens = caps.isScanned && bothLenses && !engine.isRecording,
+        // A video recording continues with the other lens, the high-speed session runs on one lens only.
+        canSwitchLens = caps.isScanned && bothLenses && !(engine.isRecording && engine.mode != CaptureMode.VIDEO),
         shutter = shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
         shutterEnabled = local.access == CameraAccess.GRANTED &&

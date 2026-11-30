@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
 import androidx.annotation.MainThread
+import androidx.annotation.OptIn
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -23,6 +24,7 @@ import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
+import androidx.camera.video.ExperimentalPersistentRecording
 import androidx.camera.video.HighSpeedVideoSessionConfig
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
@@ -71,6 +73,8 @@ private const val START_CUE_MUTE_MS = 1000L
  * video capture, slow motion = high-speed session (preview + video capture, always with preview).
  * Photo (4:3) and video (16:9) bind their preview with the aspect of the capture, so the viewfinder shows
  * what the file contains.
+ * A video recording is persistent: a lens switch rebinds the same video capture, so the clip goes on with
+ * the other camera. Leaving the foreground (lifecycle stop) ends it, as it would a normal recording.
  * Captures are stored through MediaStore as configured by [mediaConfig].
  * The host app grants CAMERA (and RECORD_AUDIO for sound) before binding.
  * Call [release] when the engine is no longer needed.
@@ -89,10 +93,18 @@ class CameraXEngine(
     override val capabilities: StateFlow<CameraCapabilities> = _capabilities
     override val state: StateFlow<CameraUiState> = _state
 
-    /** Preview target plus owner; ends itself like an unbind when the owner is destroyed. */
+    /**
+     * Preview target plus owner; ends itself like an unbind when the owner is destroyed. A persistent
+     * recording ignores the lifecycle, so the stop ends it here instead of letting it run on without frames.
+     */
     private inner class Attachment(val surfaceProvider: Preview.SurfaceProvider, val lifecycleOwner: LifecycleOwner) {
         private val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_DESTROY && attachment === this) dispatch(CameraAction.UnbindPreview)
+            if (attachment !== this) return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_STOP -> recording?.stop()
+                Lifecycle.Event.ON_DESTROY -> dispatch(CameraAction.UnbindPreview)
+                else -> Unit
+            }
         }
 
         init {
@@ -142,6 +154,8 @@ class CameraXEngine(
 
         when (action) {
             is CameraAction.BindPreview -> {
+                // A new preview target or a retry starts fresh, only a lens switch carries the clip over.
+                recording?.stop()
                 detach()
                 // A destroyed owner never sends ON_DESTROY again, so attaching it would leak it.
                 if (action.lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
@@ -208,12 +222,16 @@ class CameraXEngine(
         val target = attachment ?: return
         val current = _state.value
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.PERMISSION_MISSING, "CAMERA not granted")))
+            return bindFailed(CameraError(CameraErrorCode.PERMISSION_MISSING, "CAMERA not granted"))
         }
-        caps.scanError?.let { return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, it))) }
+        caps.scanError?.let { return bindFailed(CameraError(CameraErrorCode.BIND_FAILED, it)) }
 
-        recording?.stop()
+        // A running video recording moves on to the new binding (lens switch), anything else ends here.
+        val kept = recording.takeIf { current.isRecording && current.mode == CaptureMode.VIDEO }
+        val keptCapture = videoCapture.takeIf { kept != null }
+        if (kept == null) recording?.stop()
         unbind()
+        recording = kept
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
         try {
             camera = when (current.mode) {
@@ -226,9 +244,9 @@ class CameraXEngine(
                     ultraHdr = caps.forFacing(current.lens)?.supportsUltraHdr == true && current.lens !in ultraHdrFailed,
                 )
                 CaptureMode.VIDEO -> {
-                    // ponytail: HIGHEST quality, no user choice; add a quality action when the UI needs one.
-                    val recorder = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HIGHEST)).build()
-                    val capture = VideoCapture.withOutput(recorder).also { videoCapture = it }
+                    // ponytail: the kept recorder keeps its first resolution; check other lenses with a
+                    // different HIGHEST quality if a device ever stalls after a switch.
+                    val capture = (keptCapture ?: VideoCapture.withOutput(recorder())).also { videoCapture = it }
                     capture.targetRotation = current.targetRotation
                     val preview = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                     cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
@@ -239,6 +257,7 @@ class CameraXEngine(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
+            recording?.stop()
             unbind()
             return fail(CameraErrorCode.BIND_FAILED, t)
         }
@@ -333,6 +352,9 @@ class CameraXEngine(
         error("high-speed binding failed (${failures.joinToString(" | ")})")
     }
 
+    // ponytail: HIGHEST quality, no user choice; add a quality action when the UI needs one.
+    private fun recorder() = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HIGHEST)).build()
+
     /** [aspect] null leaves the choice to CameraX, which the high-speed session needs (a selector throws there). */
     private fun newPreview(target: Attachment, aspect: AspectRatioStrategy? = null) =
         Preview.Builder()
@@ -406,6 +428,7 @@ class CameraXEngine(
 
     // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
     @SuppressLint("MissingPermission")
+    @OptIn(ExperimentalPersistentRecording::class)
     private fun startRecording() {
         val capture = videoCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no video capture bound"))
         val mode = _state.value.mode
@@ -413,6 +436,7 @@ class CameraXEngine(
             .setContentValues(contentValues(mode, Environment.DIRECTORY_MOVIES))
             .build()
         val pending = capture.output.prepareRecording(context, options)
+            .let { if (mode == CaptureMode.VIDEO) it.asPersistentRecording() else it }
         // High-speed clips carry no audio.
         val withAudio = mode == CaptureMode.VIDEO &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -461,8 +485,14 @@ class CameraXEngine(
     private fun failure(code: CameraErrorCode, message: String?) =
         CameraEvent.Finished(CameraResult.Failed(CameraError(code, message)))
 
+    /** Also ends a recording a lens switch wanted to carry over; the state drops it with the failed bind. */
+    private fun bindFailed(error: CameraError) {
+        recording?.stop()
+        emit(CameraEvent.BindFailed(error))
+    }
+
     private fun fail(code: CameraErrorCode, t: Throwable) =
-        emit(CameraEvent.BindFailed(CameraError(code, "${t::class.simpleName}: ${t.message}")))
+        bindFailed(CameraError(code, "${t::class.simpleName}: ${t.message}"))
 
     private fun LensFacing.toCameraX(): Int = when (this) {
         LensFacing.BACK -> CameraSelector.LENS_FACING_BACK
