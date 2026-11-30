@@ -4,7 +4,7 @@
 > Konsolidiert alle gemessenen Pixel-Referenzwerte (`960 × 2142 px` @ `2,25 px/dp` = `427 × 952 dp`), Design-Entscheidungen aus v1 (Schritte A–N) und das Branding aus Issue #16.
 > Referenzbilder: [`docs/design-reference/`](design-reference/) (4 Kern-PNGs) · Historische Einzel-Analysen: [`docs/archive/design-reference/`](archive/design-reference/).
 
-> **Designsprache ab 2026-11-23 (Falks Entscheidung): [Material 3](https://m3.material.io/) von Google.** Komponenten, Farbrollen (aus Salbei-Seed generiert), Typografie, Abstände, Formen, Motion und Barrierefreiheit folgen den M3-Richtlinien und den Compose-Material3-Standardkomponenten. Die v1-Messwerte und -Entscheidungen unten sind **nur noch Orientierung** für kamera-spezifische Elemente, die M3 nicht abdeckt (Sucher-Overlays, Zoom-Rad, Auslöser). **Bei Widerspruch gewinnt M3.**
+> **Designsprache ab 2026-11-23 (Falks Entscheidung): [Material 3](https://m3.material.io/) von Google.** Komponenten, Farbrollen (neutrales Schwarz-Weiß-Schema, seit 2026-11-30), Typografie, Abstände, Formen, Motion und Barrierefreiheit folgen den M3-Richtlinien und den Compose-Material3-Standardkomponenten. Die v1-Messwerte und -Entscheidungen unten sind **nur noch Orientierung** für kamera-spezifische Elemente, die M3 nicht abdeckt (Sucher-Overlays, Zoom-Rad, Auslöser). **Bei Widerspruch gewinnt M3.**
 
 ---
 
@@ -27,7 +27,7 @@
 | `cameraChromeBackground` | `#000000` | Kopfband, Fußfläche, Fensterhintergrund (rein schwarz, kein Verlauf) |
 | `overlayContainer` | `#A6141414` (`rgba(20,20,20,0.65)`) | Zoom-Pille, Zoom-Rad, Pro-Regler-Pille, Tempo-/Stärke-Leiste *(optionaler Blur API 31+ nur als spätere Ergänzung)* |
 | `shutterRowScrim` | `#99000000` (`rgba(0,0,0,0.60)`) | Auslöser-Außenring, Kamera-Wechsel-Squircle, Galerie-Rahmen *(PM-6: Kontrast auf reinem Schwarz im Blick behalten)* |
-| `cameraAccent` *(Salbei hell)* | `#D3E8D8` | Aktive Auswahl-Flächen auf Kamera-Chrome & Sheet-Knöpfen (aktive Zoom-Stufe, aktive Modus-Pille, gewählter Sheet-Button) |
+| `cameraAccent` | `#FFFFFF` | Aktive Auswahl-Flächen auf Kamera-Chrome & Sheet-Knöpfen (aktive Zoom-Stufe, aktive Modus-Pille, gewählter Sheet-Button) |
 | `cameraOnAccent` | `#000000` | Text & Icons auf `cameraAccent` |
 | `primaryGlyph` | `#FFFFFF` | Foto-Auslöser-Kern, Primär-Icons, Titel, Kopf-Chip-Füllung, Wertzeilen |
 | `secondaryGlyph` | `#C4C7C5` | Inaktive Icons & Sekundärtext (z. B. inaktive Zoom-Stufen) |
@@ -38,16 +38,30 @@
 | `dockControlFill` | `#333333` | Linker/rechter Dock-Kreis, Foto/Video-Umschalter-Pille, Stärke-Pille |
 | `sheetPanel` | `#EB000000` | Einstellungs-Blatt-Hintergrund (Sucher dahinter **nicht** abgedunkelt) |
 | `sheetButtonInactive` | `#1F1F1F` | Inaktive Options-Quadrate im Blatt & Pro-Panel-Kacheln (Glyph `#E2E2E2`) |
-| `sheetTabActive` / `Inactive` | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (bleiben weiß statt Salbei) |
+| `sheetTabActive` / `Inactive` | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (weiß wie `cameraAccent`) |
 | `sheetHandleOutline` | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
 | `proDivider` | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
 
-### 2.2 Material-3-Farbschema (Salbei-Seed, seit Issue #39)
+### 2.2 Material-3-Farbschema (neutral Schwarz-Weiß, seit 2026-11-30)
 
-Für die App-Oberflächen (Sucher-Bedienelemente, Rechte-Seite, Hinweiskarten, spätere Listen/Einstellungen) gilt ein echtes M3-`darkColorScheme` aus dem Seed `#A8DAB5` (Salbei-Ring des App-Icons). Berechnet **einmalig** mit der Referenzimplementierung `@material/material-color-utilities` 0.4.0 (`SchemeTonalSpot`, dunkel, Kontrast 0) und als Konstanten in `CameraBrandColors` hinterlegt, alle Rollen gesetzt. Kein Dynamic Color. Ein Test prüft für alle Vorder-/Hintergrund-Paare WCAG-AA (≥ 4,5:1).
+**Falks Entscheidung 2026-11-30:** Erst eine saubere, schlichte Basis in Schwarz-Weiß nach M3, kein eigenes Marken-Farbdesign. Der Salbei-Seed aus Issue #39 ist damit abgelöst.
+
+Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**, berechnet **einmalig** mit der Referenzimplementierung `@material/material-color-utilities` 0.4.0 (dunkel, Kontrast 0) und als Konstanten in `CameraBrandColors` hinterlegt, alle Rollen gesetzt. Kein Dynamic Color. Ein Test prüft für alle Vorder-/Hintergrund-Paare WCAG-AA (≥ 4,5:1). Eine spätere Markenfarbe tauscht nur diesen Konstantenblock (z. B. `SchemeTonalSpot(seed)`), sonst nichts.
 
 | M3-Rolle | Hex | Verwendung |
 |---|---|---|
+| `primary` / `onPrimary` | `#FFFFFF` / `#1B1B1B` | Primär-Akzent, Buttons, Fokus |
+| `primaryContainer` / `onPrimaryContainer` | `#D4D4D4` / `#000000` | Container-Hervorhebung |
+| `secondaryContainer` / `onSecondaryContainer` | `#474747` / `#E2E2E2` | Gewählter Modus, tonale Buttons |
+| `surface` / `background` | `#131313` | App-Flächen abseits des Suchers |
+| `surfaceContainer` / `…High` / `…Highest` | `#1F1F1F` / `#2A2A2A` / `#353535` | Karten, Chips und Bedienelemente über dem Sucher (mit Alpha) |
+| `onSurface` / `onSurfaceVariant` | `#E2E2E2` / `#C6C6C6` | Texte, Untertitel |
+| `outline` / `outlineVariant` | `#919191` / `#474747` | Konturen, Trenner |
+| `error` / `onError` | `#FFB4AB` / `#690005` | Fehlerzustände |
+
+**Funktionsfarben bleiben farbig** (sie sind Signale, kein Branding): Aufnahme-Rot `videoAccent` `#E53935`, Fokus/Wasserwaage-Gelb `levelerFocusSignal` `#FEE75C`, Fehler-Rot aus dem Schema.
+
+---|---|---|
 | `primary` / `onPrimary` | `#95D5A8` / `#00391D` | Primär-Akzent, Buttons, Fokus |
 | `primaryContainer` / `onPrimaryContainer` | `#0F512F` / `#B0F1C3` | Container-Hervorhebung |
 | `secondaryContainer` / `onSecondaryContainer` | `#384B3D` / `#D1E8D4` | Gewählter Modus, aktive Zoom-Stufe, tonale Buttons |
@@ -84,13 +98,13 @@ Das App-Icon behält seine Marken-Hexwerte (§4), sie sind nicht Teil des Schema
 
 ## 4. Branding & App-Icon (Issue #16)
 
-- **Icon-Stil (bestätigt 2026-11-21):** Minimalistische Material-3-Kamera-Blende / Linse in Salbei-Grün auf Dunkel als **Adaptive Icon** (`mipmap-anydpi-v26/ic_launcher.xml` + `ic_launcher_round.xml`):
-  - Hintergrund: `#111412`
-  - Äußerer Linsenring & 6 stilisierte Blendenlamellen: `#A8DAB5`
-  - Innerer Blendenring: Fläche `#20382A`, Kontur `#CBE9D3`
-  - Dezenter Lichtreflex (Glint): `#E6F4EA`
-  - Referenz-Vektor liegt bereits in `spike/src/main/res/drawable/ic_launcher_foreground.xml`.
-- **App-Name:** Vorläufig **„Falks Kamera“** in der privaten Bauphase; vor einem Public Release Wechsel auf einen neutralen Markennamen. Keine `Open Camera`-Strings oder `net.sourceforge.opencamera`-Shortcuts übernehmen.
+- **Icon (Falks Entscheidung 2026-11-30):** Neutrale Kamera-Blende, **weiß auf Schwarz**, als **Adaptive Icon** ([`app-v2/…/mipmap-anydpi/ic_launcher.xml`](../app-v2/src/main/res/mipmap-anydpi/ic_launcher.xml)):
+  - Hintergrund `ic_camera_brand_background`: `#000000`
+  - Vordergrund `ic_camera_brand_foreground` (`:core-ui`): 6 weiße Lamellen als gefüllte Flächen um eine Sechseck-Öffnung, Fugen ausgespart (Scheibe r = 27, Öffnung r = 10,5, Fuge 2,4 im 108er-Raster, ganz in der 66-dp-Sicherheitszone).
+  - Monochrom-Ebene `ic_launcher_monochrome` (Android 13+ „Designte Symbole“): dieselben Lamellen-Flächen, das System färbt ein.
+  - Keine PNG-Fallbacks und kein eigenes `roundIcon` nötig: ab `minSdk 31` erzeugt Android alle Masken aus dem Adaptive Icon.
+- **App-Name:** Vorläufig **„Falks Kamera v2“**, solange die Alt-App `:app` („Falks Kamera“) parallel installiert ist; vor einem Public Release Wechsel auf einen neutralen Markennamen. Keine `Open Camera`-Strings oder `net.sourceforge.opencamera`-Verweise.
+- **Spätere Marke:** Farbe kommt über §2.2 (ein Konstantenblock), Icon über die drei Drawables oben. Keine weitere Stelle im Code kennt Markenwerte.
 
 ---
 
@@ -140,7 +154,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
   - *Modus B (Top-Down):* Weißes Fadenkreuz `12 × 12 dp` (1,5 dp Strich), Toleranzkreis `r = 34 dp` (1 dp, 60 % Weiß), gelbes Neigungs-Fadenkreuz rastet im Zentrum ein + `CONFIRM`.
 
 ### 6.3 Zoom-Pille & Feinjustier-Rad (`ZoomStepper` / `ZoomWheel`)
-- **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#A6141414`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`#D3E8D8` / Text `#000000`) in 48-dp-Zelle.
+- **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#A6141414`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
 - **Stufen:**
   - Rückkamera: **`,5 · 1× · 2 · 5`** (immer genau diese 4 Stufen; Weitwinkel-Wert aus Capability-Discovery).
   - Frontkamera: **`,9 · 1 · 2 · 5`** (Stufe `1` entspricht `1,25×` als Startstufe; Rad bis Kameramaximum).
@@ -172,7 +186,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Maße:** Hochformat volle Breite × **538 dp** (obere Ecken Radius 24 dp); Querformat **470,7 dp** breit (36 dp sucherseitig + 394,7 dp Inhalt + 40 dp außen, alle y-Maße 20 dp höher). Füllung `#EB000000`.
 - **Kopf:** Ziehgriff `36 × 4 dp` (`#919191`, 16 dp oben), Titel (`24 sp`), rechts „…“-Button (`52 × 40 dp`, Radius 20, 1 dp Kontur `#919191`, öffnet volle Einstellungen).
 - **Reiter:** Höhe **44 dp**, Radius 22 dp, 16 dp Rand, 2 dp Lücke; Umschalten ohne Animation; beim Öffnen immer linker Reiter aktiv.
-- **Zeilen:** 56-dp-Raster, links Label (`14 sp`, `#E2E2E2`) + Wert (`18 sp`, `#FFFFFF`), rechts **40 × 40 dp** Options-Knöpfe im 48-dp-Raster (20 dp zum rechten Rand): aktiv = `#D3E8D8`-Kreis mit `#000000`-Glyph, inaktiv = `#1F1F1F`-Quadrat (Radius 12 dp) mit `#E2E2E2`-Glyph.
+- **Zeilen:** 56-dp-Raster, links Label (`14 sp`, `#E2E2E2`) + Wert (`18 sp`, `#FFFFFF`), rechts **40 × 40 dp** Options-Knöpfe im 48-dp-Raster (20 dp zum rechten Rand): aktiv = `#FFFFFF`-Kreis mit `#000000`-Glyph, inaktiv = `#1F1F1F`-Quadrat (Radius 12 dp) mit `#E2E2E2`-Glyph.
 - **Inhalte:**
   - *Foto → Allgemein:* **Mehr Licht** (`Nichts · Auto Nacht · Auto Blitz · Nacht an · Blitz an`, exakt 1 aktiv, Nacht schlägt Blitz) · **Timer** (`Aus · 3 s · 5 s · 10 s`, entfällt im Panorama) · **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama).
   - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, im Panorama `Automatisch · Weitwinkel`).

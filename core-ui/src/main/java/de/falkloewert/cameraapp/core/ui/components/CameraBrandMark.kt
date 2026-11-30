@@ -27,7 +27,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 private const val ADAPTIVE_ICON_MASK_SCALE = 108f / 72f
 
 /**
- * Reusable minimalist sage-green-on-dark 6-blade aperture brand emblem (`docs/DESIGN-SYSTEM.md` §4,
+ * Reusable minimalist white-on-black 6-blade aperture brand emblem (`docs/DESIGN-SYSTEM.md` §4,
  * Issue #16) backed by `ic_camera_brand_background` and `ic_camera_brand_foreground`.
  */
 @Composable

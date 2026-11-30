@@ -8,7 +8,7 @@
 
 ## 1. Produktvision & Leitplanken
 
-- **Was:** Eigene, moderne Android-Kamera-App im klaren Material-3-Kamera-Look (dunkel, Salbei-Akzent) mit Wunsch-Features, die keine bestehende Kamera-App zusammen bietet: **Vollauflösungs-Panorama + 360°-Photo-Sphere (Immich-tauglich)**, **Filmchen-Clip-Tagebuch**, **Dual-Kamera mit unabhängigem Zoom** sowie **Zeitraffer/Zeitlupe** und **Pro-Steuerung**.
+- **Was:** Eigene, moderne Android-Kamera-App im klaren Material-3-Kamera-Look (dunkel, neutral Schwarz-Weiß) mit Wunsch-Features, die keine bestehende Kamera-App zusammen bietet: **Vollauflösungs-Panorama + 360°-Photo-Sphere (Immich-tauglich)**, **Filmchen-Clip-Tagebuch**, **Dual-Kamera mit unabhängigem Zoom** sowie **Zeitraffer/Zeitlupe** und **Pro-Steuerung**.
 - **Architektur-Beschluss (2026-11-21, Option C → B):** Übergang vom bisherigen Java-/Open-Camera-Fork (`:app`, GPLv3) zu einem sauberen modularen Neubau als **Hybrid-Stack**:
   - **UI, Kamera-Engine, Dual-Cam & Filmchen:** **Kotlin + Jetpack Compose + CameraX 1.6 (`Camera2Interop`, Extensions, Ultra HDR, `ConcurrentCamera`, `HighSpeedVideoSessionConfig`) + AndroidX Media3**.
   - **Vollauflösungs-Panorama & 360°-Stitching:** Eigener **Rust-Stitching-Kern** unter `rust/panorama-stitcher/` (Android NDK, Disk-Streaming statt Java-Heap-OOM, offline per `cargo test` prüfbar).
@@ -19,7 +19,7 @@
 - **Primäres Testgerät:** Google Pixel 9 Pro (Android 17 / API 37).
 - **Branding (Issue #16, entschieden 2026-11-21):**
   - **App-Name:** Bleibt während der privaten Bauphase vorläufig **„Falks Kamera“**; für ein späteres Public Release wird ein neutraler, eigenständiger Markenname gewählt.
-  - **Icon-Stil:** Minimalistisches Material-3-Blenden-/Linsen-Icon in Salbei-Grün auf Dunkel (Details in [`docs/DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md)).
+  - **Icon-Stil (geändert 2026-11-30):** Neutrale Blende weiß auf Schwarz, App-Farben M3 Schwarz-Weiß als schlichte Basis für ein späteres Branding (Details in [`docs/DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md) §2.2 und §4).
   - **Package-IDs:** Produktiv `de.falkloewert.cameraapp` · Hardware-Spike parallel `de.falkloewert.cameraapp.spike`.
 - **Arbeitsmodell:** Autonome Mini-Software-Factory (GitHub Issue → Branch/Worktree → `./scripts/check.sh` → PR → CI/Emulator-Beweis → kurze Pixel-Abnahme bei Hardware-Änderungen). Maßgeblich: [`AGENTS.md`](../AGENTS.md).
 
