@@ -14,6 +14,9 @@ sealed interface CameraEvent {
     /** The camera is open again without error. */
     data object CameraRecovered : CameraEvent
 
+    /** Processing progress of a running photo capture in percent (extensions such as night report it). */
+    data class CaptureProgress(val percent: Int) : CameraEvent
+
     /** A capture or recording ended; also ends a running recording. */
     data class Finished(val result: CameraResult) : CameraEvent
 }
@@ -44,7 +47,7 @@ object CameraStateReducer {
 
             // Pending captures fail with the closed camera; resetting keeps a lost callback from sticking.
             CameraAction.UnbindPreview ->
-                accept(state.copy(binding = BindingStatus.UNBOUND, cameraError = null, photosInProgress = 0))
+                accept(state.copy(binding = BindingStatus.UNBOUND, cameraError = null).withoutPendingPhotos())
 
             is CameraAction.SelectLens -> when {
                 action.facing == state.lens -> ignore(state)
@@ -127,6 +130,9 @@ object CameraStateReducer {
             CameraAction.CapturePhoto -> when {
                 state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
                     reject(state, CameraErrorCode.NOT_READY, "photo needs bound photo mode")
+                nightActive(state, caps) -> accept(
+                    state.copy(photosInProgress = state.photosInProgress + 1, nightCaptureRunning = true, captureProgress = null),
+                )
                 else -> accept(triggered(state, ShutterTrigger.PHOTO).copy(photosInProgress = state.photosInProgress + 1))
             }
 
@@ -174,18 +180,30 @@ object CameraStateReducer {
             } else {
                 state
             }
-        is CameraEvent.Finished -> state.copy(
-            isRecording = false,
+        is CameraEvent.CaptureProgress ->
+            if (state.nightCaptureRunning) state.copy(captureProgress = event.percent.coerceIn(0, 100)) else state
+        is CameraEvent.Finished -> {
             // No photo is accepted while recording, so a result outside a recording that is no clip is a photo.
-            photosInProgress = if (!state.isRecording && !isClip(event.result)) {
-                (state.photosInProgress - 1).coerceAtLeast(0)
-            } else {
-                state.photosInProgress
-            },
-            lastResult = event.result,
-            resultSeq = state.resultSeq + 1,
-        ).let { if (state.isRecording) triggered(it, ShutterTrigger.RECORDING_STOP) else it }
+            val photo = !state.isRecording && !isClip(event.result)
+            val pending = if (photo) (state.photosInProgress - 1).coerceAtLeast(0) else state.photosInProgress
+            val next = state.copy(
+                isRecording = false,
+                photosInProgress = pending,
+                lastResult = event.result,
+                resultSeq = state.resultSeq + 1,
+            ).let { if (pending == 0) it.withoutPendingPhotos() else it }
+            when {
+                state.isRecording -> triggered(next, ShutterTrigger.RECORDING_STOP)
+                // The night shot's sound and flash say "done".
+                photo && state.nightCaptureRunning && event.result is CameraResult.Saved ->
+                    triggered(next, ShutterTrigger.PHOTO)
+                else -> next
+            }
+        }
     }
+
+    private fun CameraUiState.withoutPendingPhotos() =
+        copy(photosInProgress = 0, nightCaptureRunning = false, captureProgress = null)
 
     private fun isClip(result: CameraResult) = result is CameraResult.Saved && result.mode != CaptureMode.PHOTO
 

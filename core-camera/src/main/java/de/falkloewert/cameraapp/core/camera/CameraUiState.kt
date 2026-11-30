@@ -89,6 +89,13 @@ data class CameraUiState(
     val isRecording: Boolean = false,
     /** Accepted photo captures whose result is still pending (a night shot takes seconds). */
     val photosInProgress: Int = 0,
+    /**
+     * The pending photos are night shots: their [ShutterTrigger.PHOTO] comes when the photo is saved, not on
+     * the shutter press, since the phone has to stay still until then.
+     */
+    val nightCaptureRunning: Boolean = false,
+    /** Processing progress of the pending night shot in percent, null while the camera reports none. */
+    val captureProgress: Int? = null,
     /** Rotation applied to captures, `Surface.ROTATION_*`. */
     val targetRotation: Int = Surface.ROTATION_0,
     /** Last capture, recording or bind outcome; never overwritten by rejected actions. */

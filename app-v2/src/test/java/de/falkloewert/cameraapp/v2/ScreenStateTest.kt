@@ -98,11 +98,17 @@ class ScreenStateTest {
     }
 
     @Test
-    fun holdStillOnlyWhileANightPhotoIsPending() {
-        val pending = bound().copy(photosInProgress = 1)
-        assertTrue(buildScreenState(pending.copy(nightMode = true), caps, granted).holdStill)
-        assertFalse(buildScreenState(pending, caps, granted).holdStill)
-        assertFalse(buildScreenState(bound().copy(nightMode = true), caps, granted).holdStill)
+    fun holdStillWithRingOnlyWhileANightPhotoIsPending() {
+        val night = bound().copy(nightMode = true, photosInProgress = 1, nightCaptureRunning = true, captureProgress = 40)
+        val screen = buildScreenState(night, caps, granted)
+        assertTrue(screen.holdStill)
+        assertEquals(0.4f, screen.captureProgress!!, 0.001f)
+        assertEquals(ShutterButtonState.PhotoCapturing, screen.shutter)
+        assertNull(buildScreenState(night.copy(captureProgress = null), caps, granted).captureProgress)
+        // A normal photo in flight shows nothing extra.
+        val normal = buildScreenState(bound().copy(photosInProgress = 1), caps, granted)
+        assertFalse(normal.holdStill)
+        assertEquals(ShutterButtonState.PhotoIdle, normal.shutter)
     }
 
     @Test

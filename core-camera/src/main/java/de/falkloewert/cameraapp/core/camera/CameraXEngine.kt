@@ -455,6 +455,8 @@ class CameraXEngine(
             options,
             mainExecutor,
             object : ImageCapture.OnImageSavedCallback {
+                override fun onCaptureProcessProgressed(progress: Int) = emit(CameraEvent.CaptureProgress(progress))
+
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
                     val uri = outputFileResults.savedUri
                     emit(
