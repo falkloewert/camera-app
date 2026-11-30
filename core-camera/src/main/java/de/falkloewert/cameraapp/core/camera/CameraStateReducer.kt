@@ -21,6 +21,12 @@ sealed interface CameraEvent {
     /** The camera is open again without error. */
     data object CameraRecovered : CameraEvent
 
+    /**
+     * The app left the foreground (lifecycle stop): CameraX detaches the use cases and drops the exposure
+     * compensation, so the adjustments end here too.
+     */
+    data object Stopped : CameraEvent
+
     /** Processing progress of a running photo capture in percent (extensions such as night report it). */
     data class CaptureProgress(val percent: Int) : CameraEvent
 
@@ -215,7 +221,8 @@ object CameraStateReducer {
             } else {
                 state
             }
-        // The reopened camera starts neutral again (CameraX resets the exposure of a closed camera).
+        CameraEvent.Stopped -> state.copy(exposureIndex = 0, warmth = 0f)
+        // Like after a stop: whatever closed the camera, the reopened one starts neutral.
         CameraEvent.CameraRecovered ->
             if (state.binding == BindingStatus.UNAVAILABLE) {
                 state.copy(binding = BindingStatus.BOUND, cameraError = null, exposureIndex = 0, warmth = 0f)

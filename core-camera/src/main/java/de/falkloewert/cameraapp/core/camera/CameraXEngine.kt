@@ -119,7 +119,10 @@ class CameraXEngine(
         private val observer = LifecycleEventObserver { _, event ->
             if (attachment !== this) return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_STOP -> interruptRecording()
+                Lifecycle.Event.ON_STOP -> {
+                    interruptRecording()
+                    emit(CameraEvent.Stopped)
+                }
                 Lifecycle.Event.ON_DESTROY -> dispatch(CameraAction.UnbindPreview)
                 else -> Unit
             }
@@ -176,10 +179,19 @@ class CameraXEngine(
     @Volatile
     private var autoWhiteBalance: AutoWhiteBalance? = null
 
-    /** Keeps the latest auto white balance; frames under a manual shift do not count. */
-    private val whiteBalanceWatcher = object : CameraCaptureSession.CaptureCallback() {
+    /** Counts unbinds, so late results of a released session cannot set [autoWhiteBalance]. */
+    @Volatile
+    private var session = 0
+
+    /**
+     * Keeps the latest settled auto white balance of the session bound now; frames under a manual shift or
+     * while the camera still searches do not count.
+     */
+    private fun whiteBalanceWatcher(owner: Int) = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            if (owner != this@CameraXEngine.session) return
             if (result.get(CaptureResult.CONTROL_AWB_MODE) != CaptureResult.CONTROL_AWB_MODE_AUTO) return
+            if (result.get(CaptureResult.CONTROL_AWB_STATE) == CaptureResult.CONTROL_AWB_STATE_SEARCHING) return
             val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS) ?: return
             val transform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM) ?: return
             autoWhiteBalance = AutoWhiteBalance(gains, transform)
@@ -487,7 +499,7 @@ class CameraXEngine(
         Preview.Builder()
             .apply {
                 if (aspect != null) setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(aspect).build())
-                if (watchWhiteBalance) Camera2Interop.Extender(this).setSessionCaptureCallback(whiteBalanceWatcher)
+                if (watchWhiteBalance) Camera2Interop.Extender(this).setSessionCaptureCallback(whiteBalanceWatcher(session))
             }
             .build()
             .also { it.surfaceProvider = target.surfaceProvider }
@@ -503,6 +515,7 @@ class CameraXEngine(
         camera?.takeIf { appliedWarmth != 0f }?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
         appliedExposure = 0
         appliedWarmth = 0f
+        session++
         autoWhiteBalance = null
         cameraStateSource?.removeObserver(cameraStateObserver)
         cameraStateSource = null
@@ -586,8 +599,7 @@ class CameraXEngine(
             appliedExposure = state.exposureIndex
         }
         if (state.warmth != appliedWarmth) {
-            applyWarmth(bound, state.warmth)
-            appliedWarmth = state.warmth
+            if (applyWarmth(bound, state.warmth)) appliedWarmth = state.warmth
         }
     }
 
@@ -596,15 +608,15 @@ class CameraXEngine(
      * gains, shifted by [WarmthGains], stay fixed with the auto color transform.
      */
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun applyWarmth(bound: Camera, warmth: Float) {
+    private fun applyWarmth(bound: Camera, warmth: Float): Boolean {
         val control = Camera2CameraControl.from(bound.cameraControl)
         if (warmth == 0f) {
             control.clearCaptureRequestOptions()
-            return
+            return true
         }
-        // ponytail: no auto frame seen yet (within the first frames of a session) means no shift; cache the
-        // wish and apply it on the first result if a slider move that early ever goes missing.
-        val base = autoWhiteBalance ?: return
+        // ponytail: no settled auto frame yet (first frames of a session) means no shift, the next slider move
+        // tries again; apply a cached wish on the first result if that ever shows as a dead first move.
+        val base = autoWhiteBalance ?: return false
         val g = base.gains
         val shifted = WarmthGains.shift(floatArrayOf(g.red, g.greenEven, g.greenOdd, g.blue), warmth)
         control.setCaptureRequestOptions(
@@ -621,6 +633,7 @@ class CameraXEngine(
                 .setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_TRANSFORM, base.transform)
                 .build(),
         )
+        return true
     }
 
     // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
@@ -683,8 +696,8 @@ class CameraXEngine(
 
     private fun emit(event: CameraEvent) {
         _state.value = CameraStateReducer.reduce(_state.value, event)
-        // A recovered camera starts neutral again.
-        if (event is CameraEvent.CameraRecovered) syncAdjustments()
+        // Stopped and recovered cameras start neutral again.
+        syncAdjustments()
     }
 
     private fun failure(code: CameraErrorCode, message: String?) =

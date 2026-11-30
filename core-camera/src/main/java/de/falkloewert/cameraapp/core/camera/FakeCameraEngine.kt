@@ -89,6 +89,7 @@ class FakeCameraEngine(
 
     /** Lifecycle stop without an explicit stop (home button, screen off): the clip survives as interrupted. */
     fun simulateLifecycleStop() {
+        _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Stopped)
         if (!_state.value.isRecording) return
         val saved = CameraResult.Saved(
             "content://fake/video/${++videoCount}",

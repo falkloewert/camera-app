@@ -627,6 +627,11 @@ class CameraStateReducerTest {
         assertNeutral(unbound)
         assertNull(unbound.exposureRange)
 
+        // Home and back: CameraX drops the exposure on stop, the state follows; the offer stays.
+        val stopped = CameraStateReducer.reduce(adjusted(), CameraEvent.Stopped)
+        assertNeutral(stopped)
+        assertEquals(exposure, stopped.exposureRange)
+
         val dead = CameraStateReducer.reduce(adjusted(), CameraEvent.CameraUnavailable(CameraError(CameraErrorCode.CAMERA_IN_USE)))
         val back = CameraStateReducer.reduce(dead, CameraEvent.CameraRecovered)
         assertNeutral(back)

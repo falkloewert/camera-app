@@ -57,6 +57,7 @@ import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
@@ -161,7 +162,20 @@ internal fun FocusControls(
     var moves by remember { mutableIntStateOf(0) }
     val exposureDrag = remember { MutableInteractionSource() }
     val warmthDrag = remember { MutableInteractionSource() }
-    val dragging = exposureDrag.collectIsDraggedAsState().value || warmthDrag.collectIsDraggedAsState().value
+    // Both read unconditionally: a short-circuit would drop the second collector from composition.
+    val exposureDragged by exposureDrag.collectIsDraggedAsState()
+    val warmthDragged by warmthDrag.collectIsDraggedAsState()
+    val dragging = exposureDragged || warmthDragged
+    // Thumb positions: continuous, the camera takes rounded values (whole exposure steps, warmth steps).
+    var exposurePosition by remember { mutableFloatStateOf(exposure?.index?.toFloat() ?: 0f) }
+    var warmthPosition by remember { mutableFloatStateOf(warmth ?: 0f) }
+    // A reset from outside (app left the foreground, rebind after a failed capture) moves the thumbs back
+    // to neutral. Not while dragging: the camera value lags a frame behind the finger there.
+    LaunchedEffect(exposure?.index, warmth, dragging) {
+        if (dragging) return@LaunchedEffect
+        if (exposure?.index == 0 && exposurePosition.roundToInt() != 0) exposurePosition = 0f
+        if (warmth == 0f && abs(warmthPosition) * WARMTH_STEPS >= 0.5f) warmthPosition = 0f
+    }
     LaunchedEffect(Unit) { pulse.animateTo(1f, tween(FOCUS_RING_PULSE_MS, easing = EmphasizedDecelerate)) }
     LaunchedEffect(moves, adjusted, dragging) {
         alpha.snapTo(1f)
@@ -187,11 +201,11 @@ internal fun FocusControls(
         if (exposure == null && warmth == null) return@Box
         Row(Modifier.besideRing(center)) {
             if (exposure != null) {
-                // Continuous for a smooth drag, the camera takes whole steps.
                 FocusSlider(
-                    initial = exposure.index.toFloat(),
+                    position = exposurePosition,
                     range = exposure.min.toFloat()..exposure.max.toFloat(),
-                    onValueChange = {
+                    onMove = {
+                        exposurePosition = it
                         moves++
                         onExposure(it.roundToInt())
                     },
@@ -202,9 +216,10 @@ internal fun FocusControls(
             }
             if (warmth != null) {
                 FocusSlider(
-                    initial = warmth,
+                    position = warmthPosition,
                     range = -1f..1f,
-                    onValueChange = {
+                    onMove = {
+                        warmthPosition = it
                         moves++
                         onWarmth(it)
                     },
@@ -219,15 +234,14 @@ internal fun FocusControls(
 
 /**
  * Compact vertical slider in Google Camera style: thin track with a neutral mark in the middle, the part
- * between neutral and the thumb in signal yellow, the glyph below. The thumb follows the finger (top = more:
- * brighter, warmer) and ticks when it crosses neutral. It keeps its own position: the values only change
- * from outside with a new tap, which composes a new slider.
+ * between neutral and the thumb at [position] in signal yellow, the glyph below. The thumb follows the
+ * finger (top = more: brighter, warmer) and ticks when it crosses or reaches neutral.
  */
 @Composable
 private fun FocusSlider(
-    initial: Float,
+    position: Float,
     range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
+    onMove: (Float) -> Unit,
     @DrawableRes icon: Int,
     @StringRes label: Int,
     interactionSource: MutableInteractionSource,
@@ -235,20 +249,25 @@ private fun FocusSlider(
     val signal = CameraAppTheme.chromeColors.levelerFocusSignal
     val haptics = LocalHapticFeedback.current
     val description = stringResource(label)
-    var position by remember { mutableFloatStateOf(initial.coerceIn(range)) }
     val radiusPx = with(LocalDensity.current) { FOCUS_SLIDER_THUMB_RADIUS.toPx() }
     var trackPx by remember { mutableFloatStateOf(1f) }
     val span = range.endInclusive - range.start
+    // Several drag deltas can arrive within one frame, before [position] comes back recomposed.
+    val latest = remember { floatArrayOf(position) }
+    latest[0] = position
 
     fun moveTo(next: Float) {
+        val from = latest[0]
         val clamped = next.coerceIn(range)
-        if (clamped == position) return
-        if (sign(clamped) != sign(position)) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        position = clamped
-        onValueChange(clamped)
+        if (clamped == from) return
+        if (from != 0f && (clamped == 0f || sign(clamped) != sign(from))) {
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }
+        latest[0] = clamped
+        onMove(clamped)
     }
 
-    val drag = rememberDraggableState { delta -> moveTo(position - delta / trackPx * span) }
+    val drag = rememberDraggableState { delta -> moveTo(latest[0] - delta / trackPx * span) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(
             Modifier
@@ -258,7 +277,10 @@ private fun FocusSlider(
                 .semantics {
                     contentDescription = description
                     progressBarRangeInfo = ProgressBarRangeInfo(position, range)
-                    setProgress { moveTo(it); true }
+                    setProgress {
+                        moveTo(it)
+                        true
+                    }
                 },
         ) {
             val radius = radiusPx
