@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 
 private const val FOCUS_AUTO_CANCEL_SECONDS = 3L
@@ -153,9 +154,6 @@ class CameraXEngine(
     /** Frame dropping of the bound time-lapse session, closed on unbind. */
     private var timeLapseEffect: OverlayEffect? = null
 
-    /** Thread of [timeLapseEffect]'s GL work; started on the first time-lapse bind. */
-    private var effectThread: HandlerThread? = null
-
     /** Read on [effectThread] for every camera frame, replaced (not changed) from the main thread. */
     @Volatile
     private var frameSelector = FrameSelector(TimeLapse.frameIntervalNanos(TimeLapse.DEFAULT_FACTOR))
@@ -188,6 +186,12 @@ class CameraXEngine(
     private val bindRequests = Channel<Unit>(Channel.CONFLATED)
 
     init {
+        // Left by a process that died while recording or saving; no clip of this process exists yet.
+        if (staleClipsCleared.compareAndSet(false, true)) {
+            fileScope.launch {
+                context.cacheDir.listFiles { f -> f.name.startsWith(TIME_LAPSE_FILE_PREFIX) }?.forEach { it.delete() }
+            }
+        }
         scope.launch { _capabilities.value = CameraXCapabilityScanner.scan(this@CameraXEngine.context) }
         scope.launch { for (request in bindRequests) bind() }
     }
@@ -249,7 +253,6 @@ class CameraXEngine(
         detach()
         recording?.stop()
         unbind()
-        effectThread?.quitSafely()
         _state.value = CameraStateReducer.reduce(_state.value, CameraAction.UnbindPreview, _capabilities.value).state
         scope.cancel()
     }
@@ -451,12 +454,8 @@ class CameraXEngine(
         selector: CameraSelector,
         rotation: Int,
     ): Camera {
-        val thread = effectThread ?: HandlerThread("TimeLapseEffect").also {
-            it.start()
-            effectThread = it
-        }
         // ponytail: an effect error only logs, the clip then misses frames; report it if a device ever fails.
-        val effect = OverlayEffect(CameraEffect.VIDEO_CAPTURE, 0, Handler(thread.looper)) {
+        val effect = OverlayEffect(CameraEffect.VIDEO_CAPTURE, 0, effectHandler) {
             Log.e(TAG, "Time-lapse effect failed", it)
         }
         timeLapseEffect = effect
@@ -572,9 +571,12 @@ class CameraXEngine(
         val factor = _state.value.timeLapseFactor
         val values = contentValues(mode, Environment.DIRECTORY_MOVIES)
         // A time lapse records into the cache first and lands in MediaStore once retimed.
-        val timeLapseFile = if (mode == CaptureMode.TIME_LAPSE) File(context.cacheDir, "time-lapse-${System.nanoTime()}.mp4") else null
+        val timeLapseFile =
+            if (mode == CaptureMode.TIME_LAPSE) File(context.cacheDir, "$TIME_LAPSE_FILE_PREFIX${System.nanoTime()}.mp4") else null
         val pending = if (timeLapseFile != null) {
-            capture.output.prepareRecording(context, FileOutputOptions.Builder(timeLapseFile).build())
+            // Cache and MediaStore share the storage and the clip is copied once: the recording may take half of it.
+            val limit = ((context.cacheDir.usableSpace - COPY_RESERVE_BYTES) / 2).coerceAtLeast(COPY_RESERVE_BYTES)
+            capture.output.prepareRecording(context, FileOutputOptions.Builder(timeLapseFile).setFileSizeLimit(limit).build())
         } else {
             val options = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
                 .setContentValues(values)
@@ -641,9 +643,10 @@ class CameraXEngine(
             val result = try {
                 val uri = TimeLapseClip.save(context, file, values)
                 CameraResult.Saved(uri.toString(), CaptureMode.TIME_LAPSE, recorded.endReason)
-            } catch (e: Exception) {
-                Log.w(TAG, "Time-lapse clip could not be saved", e)
-                CameraResult.Failed(CameraError(CameraErrorCode.RECORDING_FAILED, "${e::class.simpleName}: ${e.message}"))
+            } catch (t: Throwable) {
+                // Also errors (out of memory): the recording must end in the state either way.
+                Log.w(TAG, "Time-lapse clip could not be saved", t)
+                CameraResult.Failed(CameraError(CameraErrorCode.RECORDING_FAILED, "${t::class.simpleName}: ${t.message}"))
             } finally {
                 file.delete()
             }
@@ -680,3 +683,16 @@ class CameraXEngine(
 }
 
 private const val TAG = "CameraXEngine"
+
+private const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
+
+/** Free space kept beside a time-lapse recording and its copy (the recorder itself stops below 50 MB). */
+private const val COPY_RESERVE_BYTES = 100L * 1024 * 1024
+
+private val staleClipsCleared = AtomicBoolean(false)
+
+/**
+ * GL thread of the time-lapse effects, one per process and never quit: CameraX releases an effect's input
+ * surface on it after the camera let go, which can be after the engine is released.
+ */
+private val effectHandler: Handler by lazy { Handler(HandlerThread("TimeLapseEffect").apply { start() }.looper) }

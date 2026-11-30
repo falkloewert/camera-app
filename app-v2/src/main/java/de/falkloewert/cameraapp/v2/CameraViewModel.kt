@@ -53,7 +53,10 @@ class CameraViewModel(
     private fun onEngineState(state: CameraUiState) = local.update { s ->
         var next = s
         if (state.isRecording && s.recordingStartedAt == null) next = next.copy(recordingStartedAt = clock())
-        if (!state.isRecording && s.recordingStartedAt != null) next = next.copy(recordingStartedAt = null)
+        if (!state.isRecording && s.recordingStartedAt != null) {
+            next = next.copy(recordingStartedAt = null, recordingStoppedAt = null)
+        }
+        if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
 
         if (state.resultSeq != s.seenResultSeq) {
             next = next.copy(seenResultSeq = state.resultSeq)

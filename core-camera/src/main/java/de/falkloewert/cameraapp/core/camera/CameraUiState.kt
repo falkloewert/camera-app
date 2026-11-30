@@ -89,6 +89,8 @@ data class CameraUiState(
      */
     val nightMode: Boolean = false,
     val isRecording: Boolean = false,
+    /** A stop was accepted; the recording ends (and a time lapse is saved, which takes a while) with Finished. */
+    val isStopping: Boolean = false,
     /** Accepted photo captures whose result is still pending (a night shot takes seconds). */
     val photosInProgress: Int = 0,
     /**

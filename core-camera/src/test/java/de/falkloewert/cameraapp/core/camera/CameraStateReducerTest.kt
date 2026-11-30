@@ -369,7 +369,11 @@ class CameraStateReducerTest {
         val r = reduce(running, CameraAction.StopRecording)
         assertTrue(r.accepted)
         assertTrue(r.state.isRecording)
+        assertTrue(r.state.isStopping)
+        assertFalse(reduce(r.state, CameraAction.StopRecording).accepted)
         assertFalse(reduce(bound(), CameraAction.StopRecording).accepted)
+        val done = CameraStateReducer.reduce(r.state, CameraEvent.Finished(CameraResult.Saved("content://x/1", CaptureMode.VIDEO)))
+        assertFalse(done.isStopping)
     }
 
     @Test
@@ -552,6 +556,12 @@ class CameraStateReducerTest {
         val r = CameraStateReducer.reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SelectLens(LensFacing.FRONT), backOnly)
         assertEquals(CaptureMode.VIDEO, r.state.mode)
         assertEquals(CaptureMode.TIME_LAPSE, reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SelectLens(LensFacing.FRONT)).state.mode)
+    }
+
+    @Test
+    fun lensSwitchWhileAVideoStopsIsBlocked() {
+        val stopping = bound(mode = CaptureMode.VIDEO, recording = true).copy(isStopping = true)
+        assertFalse(reduce(stopping, CameraAction.SelectLens(LensFacing.FRONT)).accepted)
     }
 
     @Test

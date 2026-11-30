@@ -77,6 +77,10 @@ data class CameraScreenState(
     val isRecording: Boolean = false,
     /** [monotonicMillis] when the running recording started. */
     val recordingStartedAt: Long? = null,
+    /** [monotonicMillis] of the stop; the timer stands still while the clip is finished (a time lapse is saved). */
+    val recordingStoppedAt: Long? = null,
+    /** A stop is running: the shutter waits for the finished file. */
+    val isStopping: Boolean = false,
     val zoomChips: List<ZoomChip> = emptyList(),
     /** A night photo is being taken: the phone has to stay still until it is saved. */
     val holdStill: Boolean = false,
@@ -114,6 +118,7 @@ internal data class LocalState(
     /** `Surface.ROTATION_*` of the window; differs from 0 only where the portrait lock is ignored. */
     val displayRotation: Int = Surface.ROTATION_0,
     val recordingStartedAt: Long? = null,
+    val recordingStoppedAt: Long? = null,
     val lastSaved: SavedMedia? = null,
     val message: UiMessage? = null,
     val messageCount: Long = 0,
@@ -151,13 +156,16 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             if (timeLapse) add(CaptureMode.TIME_LAPSE)
         },
         // A video recording continues with the other lens, slow motion and time lapse record on one lens only.
-        canSwitchLens = caps.isScanned && bothLenses && !(engine.isRecording && engine.mode != CaptureMode.VIDEO),
+        canSwitchLens = caps.isScanned && bothLenses &&
+            !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)),
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
-        shutterEnabled = local.access == CameraAccess.GRANTED &&
+        shutterEnabled = local.access == CameraAccess.GRANTED && !engine.isStopping &&
             (engine.binding == BindingStatus.BOUND || engine.isRecording),
         isRecording = engine.isRecording,
         recordingStartedAt = local.recordingStartedAt,
+        recordingStoppedAt = local.recordingStoppedAt,
+        isStopping = engine.isStopping,
         zoomChips = ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange), engine.zoomRatio),
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },

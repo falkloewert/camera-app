@@ -185,7 +185,8 @@ fun CameraScreen(
         ) {
             Box(Modifier.heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
                 when {
-                    state.isRecording -> RecordingTimer(state.recordingStartedAt, state.mode, state.timeLapseFactor)
+                    state.isRecording ->
+                        RecordingTimer(state.recordingStartedAt, state.recordingStoppedAt, state.mode, state.timeLapseFactor)
                     state.showMicHint -> MicHint(onMicHintClick)
                     state.slowMotionRates.isNotEmpty() ->
                         SlowMotionRates(state.slowMotionRates, onRate = viewModel::setSlowMotionRate)
@@ -278,8 +279,9 @@ private fun Controls(
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
                 )
-                // Night shot: the ring runs round the shutter until the photo is saved.
+                // Night shot: the ring runs round the shutter until the photo is saved; same while a clip is finished.
                 if (state.holdStill) NightCaptureRing(state.captureProgress)
+                if (state.isStopping) NightCaptureRing(null)
             }
             // A slow-motion or time-lapse recording cannot switch, so the button leaves instead of sitting there grey.
             if (state.isRecording && !state.canSwitchLens) {
@@ -509,13 +511,14 @@ private fun LastCaptureThumbnail(
 }
 
 /**
- * Red dot and running time, ticking from the recording start the ViewModel noted; slow motion says so, a time
- * lapse ([timeLapseFactor]) adds the clip length so far.
+ * Red dot and running time, ticking from the recording start the ViewModel noted and standing still from
+ * [stoppedAt]; slow motion says so, a time lapse ([timeLapseFactor]) adds the clip length so far.
  */
 @Composable
-private fun RecordingTimer(startedAt: Long?, mode: CaptureMode, timeLapseFactor: Int?) {
-    val elapsed by produceState(initialValue = 0L, startedAt) {
-        while (startedAt != null) {
+private fun RecordingTimer(startedAt: Long?, stoppedAt: Long?, mode: CaptureMode, timeLapseFactor: Int?) {
+    val elapsed by produceState(initialValue = 0L, startedAt, stoppedAt) {
+        if (startedAt != null && stoppedAt != null) value = stoppedAt - startedAt
+        while (startedAt != null && stoppedAt == null) {
             value = monotonicMillis() - startedAt
             delay(TIMER_TICK_MS)
         }

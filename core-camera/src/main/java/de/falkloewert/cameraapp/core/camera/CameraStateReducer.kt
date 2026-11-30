@@ -64,7 +64,7 @@ object CameraStateReducer {
                 action.facing == state.lens -> ignore(state)
                 // A video recording survives the rebind (persistent recording); slow motion and time lapse
                 // record on one lens only.
-                state.isRecording && state.mode != CaptureMode.VIDEO ->
+                state.isRecording && (state.mode != CaptureMode.VIDEO || state.isStopping) ->
                     reject(state, CameraErrorCode.NOT_READY, "${state.mode} recording running")
                 !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 caps.forFacing(action.facing) == null ->
@@ -160,7 +160,8 @@ object CameraStateReducer {
 
             // Stays "recording" until the engine reports Finished (stopping is asynchronous).
             // Unbind and rebind end a running recording the same way, see [BindPreview]/[UnbindPreview].
-            CameraAction.StopRecording -> if (state.isRecording) accept(state) else ignore(state)
+            CameraAction.StopRecording ->
+                if (state.isRecording && !state.isStopping) accept(state.copy(isStopping = true)) else ignore(state)
         }
 
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
@@ -201,6 +202,7 @@ object CameraStateReducer {
             val pending = if (photo) (state.photosInProgress - 1).coerceAtLeast(0) else state.photosInProgress
             val next = state.copy(
                 isRecording = false,
+                isStopping = false,
                 photosInProgress = pending,
                 lastResult = event.result,
                 resultSeq = state.resultSeq + 1,
