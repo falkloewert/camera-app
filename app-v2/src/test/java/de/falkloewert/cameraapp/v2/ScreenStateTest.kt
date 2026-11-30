@@ -68,8 +68,37 @@ class ScreenStateTest {
         val back = buildScreenState(bound(), caps, granted)
         val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
 
-        assertEquals(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO, CaptureMode.SLOW_MOTION), back.modes)
-        assertEquals(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO), front.modes)
+        assertEquals(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO, CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE), back.modes)
+        assertEquals(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO, CaptureMode.TIME_LAPSE), front.modes)
+    }
+
+    @Test
+    fun timeLapseIsOfferedOnlyWhenTheLensRecordsVideo() {
+        val noVideo = caps.copy(cameras = caps.cameras.map { it.copy(supportsTimeLapse = false) })
+        assertFalse(CaptureMode.TIME_LAPSE in buildScreenState(bound(), noVideo, granted).modes)
+    }
+
+    @Test
+    fun timeLapseChipsOnlyBeforeRecording() {
+        val idle = buildScreenState(bound(CaptureMode.TIME_LAPSE).copy(timeLapseFactor = 30), caps, granted)
+        assertEquals(
+            listOf(TimeLapseChip(5, false), TimeLapseChip(10, false), TimeLapseChip(30, true), TimeLapseChip(120, false)),
+            idle.timeLapseFactors,
+        )
+        assertEquals(30, idle.timeLapseFactor)
+        val recording = buildScreenState(bound(CaptureMode.TIME_LAPSE, recording = true), caps, granted)
+        assertTrue(recording.timeLapseFactors.isEmpty())
+        assertEquals(5, recording.timeLapseFactor)
+        val video = buildScreenState(bound(CaptureMode.VIDEO), caps, granted)
+        assertTrue(video.timeLapseFactors.isEmpty())
+        assertNull(video.timeLapseFactor)
+        assertFalse(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, granted).showMicHint)
+    }
+
+    @Test
+    fun timeLapseTimerShowsTheClipLength() {
+        assertEquals("02:30 \u2192 00:30", formatTimeLapse(150_000, 5))
+        assertEquals("1:00:00 \u2192 00:30", formatTimeLapse(3_600_000, 120))
     }
 
     @Test
@@ -274,6 +303,7 @@ class ScreenStateTest {
         assertEquals(ModeBarDefaults.MODE_PHOTO, CaptureMode.PHOTO.modeBarId())
         assertEquals(ModeBarDefaults.MODE_VIDEO, CaptureMode.VIDEO.modeBarId())
         assertEquals(ModeBarDefaults.MODE_SLOW_MOTION, CaptureMode.SLOW_MOTION.modeBarId())
+        assertEquals(ModeBarDefaults.MODE_TIME_LAPSE, CaptureMode.TIME_LAPSE.modeBarId())
 
         val items = modeBarItems(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO)) { it.name }
         assertEquals(listOf("PHOTO", "VIDEO"), items.map { it.label })

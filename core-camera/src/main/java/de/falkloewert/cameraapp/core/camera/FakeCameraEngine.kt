@@ -99,7 +99,10 @@ class FakeCameraEngine(
     private fun takeFailure(): CameraError? = nextFailure.also { nextFailure = null }
 
     companion object {
-        /** Back 0.5x to 30x with 120 and 240 fps slow motion, front 1x to 4x without. Values are test data only. */
+        /**
+         * Back 0.5x to 30x with 120 and 240 fps slow motion, front 1x to 4x without; both with time lapse.
+         * Values are test data only.
+         */
         val DEFAULT_CAPABILITIES = CameraCapabilities(
             cameras = listOf(
                 CameraCapability(
@@ -107,11 +110,12 @@ class FakeCameraEngine(
                     facing = LensFacing.BACK,
                     zoomRange = ZoomRange(0.5f, 30f),
                     supportsNight = true,
+                    supportsTimeLapse = true,
                     highSpeed = listOf(
                         HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(120, 120), FpsRange(120, 240), FpsRange(240, 240))),
                     ),
                 ),
-                CameraCapability(cameraId = "1", facing = LensFacing.FRONT, zoomRange = ZoomRange(1f, 4f)),
+                CameraCapability(cameraId = "1", facing = LensFacing.FRONT, zoomRange = ZoomRange(1f, 4f), supportsTimeLapse = true),
             ),
             isScanned = true,
         )

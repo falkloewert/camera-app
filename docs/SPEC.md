@@ -36,9 +36,9 @@
 | 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **Offen** | `:feature-filmchen` | §4.2 |
 | 3 | **Dual-Kamera** (Selfie-Bubble mit unabhängigem Zoom je Kamera) | **Offen** (Spike: Front+Back parallel, Zoom 0.5–30× / 0.9–10×, Dual-Video ok) | `:feature-dualcam` | §4.3 |
 | 4 | **Panorama (Weitwinkel, waagerecht/senkrecht, Selfie)** | **v1 teilweise** – **PM-17 (volle Auflösung)** & **PM-18 (vertikal)** offen → Neubau auf Rust-Kern | `:feature-panorama360` | §4.4 |
-| 5 | **Kamera während Videoaufnahme umdrehen** | **Abgeblasen (2026-10-11)** – für später gemerkt | – | §4.7 |
+| 5 | **Kamera während Videoaufnahme umdrehen** | **Erledigt (`:app-v2`, PR #47)**: CameraX-Persistent-Recording, ein Clip mit beiden Kameras | `:app-v2` | PR #47 |
 | 6 | **Material-3-UI (Kamera-Chrome, Zoom-Rad, Blätter, Pro-Panel, Overlays)** | **Designsprache Material 3 (m3.material.io, Entscheidung 2026-11-23)**; v1-Werte nur Orientierung für Kamera-Spezifisches | `:core-ui`, `:feature-camera` | `DESIGN-SYSTEM.md` |
-| 7 | **Zeitraffer & Zeitlupe (120/240 fps)** | **In v1 fertig (2026-09-21)**; v2 über `HighSpeedVideoSessionConfig` | `:feature-camera` | §4.5 |
+| 7 | **Zeitraffer & Zeitlupe (120/240 fps)** | **Erledigt (`:app-v2`)**: Zeitlupe 4×/8× (`HighSpeedVideoSessionConfig`), Zeitraffer 5×–120× (Issue #53) | `:app-v2` | §4.5 |
 | 8 | **Doppeltippen auf Sucher wechselt Kamera (Selfie ↔ hinten)** | **Erledigt (2026-11-23, `:app-v2`)** | `:app-v2` | Issue #11, PR #43 |
 | 9 | **Serienbilder als Galerie-/Immich-Stapel** | **Offen** (Format-Recherche nötig) | `:feature-camera`, `:core-media` | §4.6 |
 | 10 | **Fokus-Tippen: Helligkeit + Warm/Kalt direkt am Fokus-Ring** (PM-19) | **Offen** | `:feature-camera`, `:core-ui` | §4.6 |
@@ -101,6 +101,7 @@
 - Video-Untermodi im Karussell: `Video · Zeitlupe · Zeitraffer` (nur anbieten, wenn Hardware High-Speed bzw. Modus unterstützt).
 - Stärken fest beim Start gewählt (kein „Autom.“): **Zeitraffer** `5× · 10× · 30× · 120×` (Vorgabe `5×`), **Zeitlupe** geräteabhängig aus High-Speed-HAL (Pixel 9 Pro: `1/8× · 1/4×`, Vorgabe `1/4×`).
 - Effekt steckt direkt als Aufnahmerate/Playback-Rate im gespeicherten Standard-MP4 (spielt in Galerie & Immich korrekt ab); Ton automatisch aus; gespeicherte Standard-Videoauflösung bleibt unberührt.
+- Zeitraffer in v2 (Issue #53): CameraX 1.7 bietet keinen. Ein `OverlayEffect` lässt nur jedes n-te Kamerabild zum Encoder (5× = 6 Bilder/s, 120× = alle 4 s), danach schreibt `TimeLapseClip` die Zeitstempel ohne Neukodierung auf 30 fps um. Timer zeigt Aufnahmezeit und Cliplänge (`02:30 → 00:30`), Dateipräfix `FK_TLP_`.
 
 ### 4.6 Features 8, 9, 10 (Alltags-Wünsche für v2)
 - **Feature 8 (Issue #11) – Doppeltippen wechselt Kamera:** Doppeltippen auf den Sucher wechselt direkt zwischen Front- und Rückkamera (ersetzt das alte Open-Camera-Fotoauslösen auf Doppeltipp).
@@ -111,7 +112,6 @@
 
 | Punkt | Thema | Stand / Behandlung in v2 |
 |---|---|---|
-| **Feature 5** | Kamera während Videoaufnahme umdrehen | Am 2026-10-11 nach instabilem `MediaCodec`-Versuch abgeblasen. Später nur prüfen, falls CameraX/Media3 es stabil ohne Eigen-Engine erlauben. |
 | **PM-6** | Kontrast von Ring/Squircles & inaktivem Karussell auf Schwarz/hellem Sucher | Im Compose-`:core-ui` sauber mit Scrim/Kontrast prüfen und feinjustieren. |
 | **PM-8** | ~1 s Tele-Verzögerung beim „5“-Knopf | Im `:core-camera`-Neubau über CameraX/Camera2-Linsenwechsel bewerten (Automatik vs. direkter physischer Pin). |
 | **PM-11** | Selbstauslöser-Countdown dreht mit, Videozeit fest | In `:core-ui` einheitlich festlegen (beides nicht drehend oder klar konsistent). |

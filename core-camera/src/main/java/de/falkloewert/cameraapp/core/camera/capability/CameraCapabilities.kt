@@ -48,6 +48,8 @@ data class CameraCapability(
     val supportsRaw: Boolean = false,
     /** The vendor's night photo processing, offered as CameraX extension NIGHT. */
     val supportsNight: Boolean = false,
+    /** The lens records normal video, which time lapse builds on (frame selection in an effect). */
+    val supportsTimeLapse: Boolean = false,
 ) {
     val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
 

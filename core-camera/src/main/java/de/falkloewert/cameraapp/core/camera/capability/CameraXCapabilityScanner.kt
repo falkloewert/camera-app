@@ -81,6 +81,7 @@ object CameraXCapabilityScanner {
                 .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),
             supportsRaw = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW),
             supportsNight = extensions?.isExtensionAvailable(info.cameraSelector, ExtensionMode.NIGHT) == true,
+            supportsTimeLapse = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR).isNotEmpty(),
         )
     }
 

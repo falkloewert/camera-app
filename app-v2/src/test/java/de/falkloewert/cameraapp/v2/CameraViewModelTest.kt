@@ -10,8 +10,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraAction
+import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
+import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
@@ -19,6 +21,7 @@ import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -616,5 +619,33 @@ class CameraViewModelTest {
 
         assertEquals(before, engine.actions.size)
         assertEquals(270f, state.glyphRotation)
+    }
+
+    @Test
+    fun timerStandsStillWhileTheStoppedClipIsSaved() {
+        // The fake finishes synchronously; this engine shows the time between stop and saved file.
+        val engineState = MutableStateFlow(
+            CameraUiState(binding = BindingStatus.BOUND, mode = CaptureMode.TIME_LAPSE, isRecording = true),
+        )
+        val slowEngine = object : CameraEngine {
+            override val capabilities = MutableStateFlow(FakeCameraEngine.DEFAULT_CAPABILITIES)
+            override val state = engineState
+            override fun dispatch(action: CameraAction) = Unit
+        }
+        val model = CameraViewModel(slowEngine, clock = { now })
+        model.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        assertEquals(10_000L, model.uiState.value.recordingStartedAt)
+
+        now = 40_000L
+        engineState.value = engineState.value.copy(isStopping = true)
+        assertEquals(40_000L, model.uiState.value.recordingStoppedAt)
+        assertTrue(model.uiState.value.isStopping)
+        assertFalse(model.uiState.value.shutterEnabled)
+
+        now = 50_000L
+        engineState.value = engineState.value.copy(isRecording = false, isStopping = false)
+        assertNull(model.uiState.value.recordingStoppedAt)
+        assertNull(model.uiState.value.recordingStartedAt)
+        assertTrue(model.uiState.value.shutterEnabled)
     }
 }
