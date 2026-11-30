@@ -621,6 +621,48 @@ class CameraViewModelTest {
         assertEquals(270f, state.glyphRotation)
     }
 
+    // Feature 10: brightness and warmth at the focus ring
+
+    @Test
+    fun slidersAppearOnlyWhereTheSessionOffersThem() {
+        assertNull(state.exposure)
+        assertNull(state.warmth)
+
+        startSession()
+        assertEquals(ExposureSlider(0, -12, 12), state.exposure)
+        assertEquals(0f, state.warmth)
+
+        vm.selectMode(CaptureMode.SLOW_MOTION)
+        assertEquals(ExposureSlider(0, -12, 12), state.exposure)
+        assertNull(state.warmth)
+
+        vm.selectMode(CaptureMode.PHOTO)
+        vm.switchLens()
+        assertNull(state.warmth)
+    }
+
+    @Test
+    fun sliderValuesLastUntilTheNextTap() {
+        startSession()
+        vm.setExposure(4)
+        vm.setWarmth(0.33f)
+        assertEquals(4, state.exposure?.index)
+        assertEquals(0.35f, state.warmth!!, 1e-6f)
+
+        vm.focusAt(SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f))
+        assertEquals(0, state.exposure?.index)
+        assertEquals(0f, state.warmth)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun warmthIsRoundedToSliderStepsSoTinyMovesSendNothing() {
+        startSession()
+        vm.setWarmth(0.01f)
+        assertEquals(CameraAction.SetWarmth(0f), engine.actions.last())
+        assertEquals(0f, state.warmth)
+    }
+
     @Test
     fun timerStandsStillWhileTheStoppedClipIsSaved() {
         // The fake finishes synchronously; this engine shows the time between stop and saved file.

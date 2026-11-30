@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Thermometer: tube with a filled bulb. Own drawing, tinted by the Icon composable. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M10,14.2 L10,5 A2,2 0 0,1 14,5 L14,14.2 A4,4 0 1,1 10,14.2 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11,10 L13,10 L13,15.3 A2.2,2.2 0 1,1 11,15.3 Z" />
+</vector>

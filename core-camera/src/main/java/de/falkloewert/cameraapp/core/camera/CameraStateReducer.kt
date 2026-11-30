@@ -1,12 +1,19 @@
 package de.falkloewert.cameraapp.core.camera
 
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
+import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 
 /** Asynchronous outcomes reported by an engine back into the reducer. */
 sealed interface CameraEvent {
-    data class Bound(val zoomRange: ZoomRange) : CameraEvent
+    /** [exposureRange] and [warmthAvailable] describe what the bound session takes, see [CameraUiState]. */
+    data class Bound(
+        val zoomRange: ZoomRange,
+        val exposureRange: ExposureRange? = null,
+        val warmthAvailable: Boolean = false,
+    ) : CameraEvent
     data class BindFailed(val error: CameraError) : CameraEvent
 
     /** The bound camera reports an error, e.g. in use by another app. */
@@ -14,6 +21,12 @@ sealed interface CameraEvent {
 
     /** The camera is open again without error. */
     data object CameraRecovered : CameraEvent
+
+    /**
+     * The app left the foreground (lifecycle stop): CameraX detaches the use cases and drops the exposure
+     * compensation, so the adjustments end here too.
+     */
+    data object Stopped : CameraEvent
 
     /** Processing progress of a running photo capture in percent (extensions such as night report it). */
     data class CaptureProgress(val percent: Int) : CameraEvent
@@ -51,14 +64,22 @@ object CameraStateReducer {
     fun nightActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
         state.nightMode && state.mode == CaptureMode.PHOTO && caps.forFacing(state.lens)?.supportsNight == true
 
+    /**
+     * Whether a session of [mode] on [camera] can shift the white balance: the high-speed session and the
+     * night extension take no manual white balance.
+     */
+    fun warmthSupported(mode: CaptureMode, nightSession: Boolean, camera: CameraCapability?): Boolean =
+        camera?.supportsManualWhiteBalance == true && mode != CaptureMode.SLOW_MOTION && !nightSession
+
     fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
-                accept(state.copy(binding = BindingStatus.BINDING, cameraError = null))
+                accept(state.copy(binding = BindingStatus.BINDING, cameraError = null).withoutAdjustments())
 
             // Pending captures fail with the closed camera; resetting keeps a lost callback from sticking.
-            CameraAction.UnbindPreview ->
-                accept(state.copy(binding = BindingStatus.UNBOUND, cameraError = null).withoutPendingPhotos())
+            CameraAction.UnbindPreview -> accept(
+                state.copy(binding = BindingStatus.UNBOUND, cameraError = null).withoutPendingPhotos().withoutAdjustments(),
+            )
 
             is CameraAction.SelectLens -> when {
                 action.facing == state.lens -> ignore(state)
@@ -150,7 +171,30 @@ object CameraStateReducer {
             }
 
             // A tap on a dead or not yet bound viewfinder is no error, there is just nothing to focus.
-            is CameraAction.FocusAt -> if (state.binding == BindingStatus.BOUND) accept(state) else ignore(state)
+            // Exposure and warmth belong to one tap (Falk's decision 2026-11-30): the next tap starts neutral.
+            is CameraAction.FocusAt ->
+                if (state.binding == BindingStatus.BOUND) accept(state.copy(exposureIndex = 0, warmth = 0f)) else ignore(state)
+
+            // Like a tap, a late slider move on a dead or rebinding viewfinder is no error.
+            is CameraAction.SetExposure -> {
+                val range = state.exposureRange
+                when {
+                    state.binding != BindingStatus.BOUND -> ignore(state)
+                    range == null -> reject(state, CameraErrorCode.UNSUPPORTED, "no exposure compensation")
+                    else -> range.clamp(action.index).let {
+                        if (it == state.exposureIndex) ignore(state) else accept(state.copy(exposureIndex = it))
+                    }
+                }
+            }
+
+            is CameraAction.SetWarmth -> when {
+                action.warmth.isNaN() -> reject(state, CameraErrorCode.INVALID_ARGUMENT, "warmth is NaN")
+                state.binding != BindingStatus.BOUND -> ignore(state)
+                !state.warmthAvailable -> reject(state, CameraErrorCode.UNSUPPORTED, "no white balance shift")
+                else -> action.warmth.coerceIn(-1f, 1f).let {
+                    if (it == state.warmth) ignore(state) else accept(state.copy(warmth = it))
+                }
+            }
 
             CameraAction.StartRecording -> when {
                 state.mode == CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
@@ -165,6 +209,7 @@ object CameraStateReducer {
         }
 
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
+        // A fresh session starts with the camera's own exposure and white balance.
         is CameraEvent.Bound -> {
             val range = limits(state.mode, event.zoomRange)
             state.copy(
@@ -172,10 +217,12 @@ object CameraStateReducer {
                 cameraError = null,
                 zoomRange = range,
                 zoomRatio = range.clamp(state.zoomRatio),
-            )
+                exposureRange = event.exposureRange,
+                warmthAvailable = event.warmthAvailable,
+            ).withoutAdjustments(keepOffer = true)
         }
         // A running recording stays until its Finished: the engine stops it, the clip is still saved.
-        is CameraEvent.BindFailed -> state.copy(
+        is CameraEvent.BindFailed -> state.withoutAdjustments().copy(
             binding = BindingStatus.FAILED,
             cameraError = null,
             lastResult = CameraResult.Failed(event.error),
@@ -188,9 +235,11 @@ object CameraStateReducer {
             } else {
                 state
             }
+        CameraEvent.Stopped -> state.copy(exposureIndex = 0, warmth = 0f)
+        // Like after a stop: whatever closed the camera, the reopened one starts neutral.
         CameraEvent.CameraRecovered ->
             if (state.binding == BindingStatus.UNAVAILABLE) {
-                state.copy(binding = BindingStatus.BOUND, cameraError = null)
+                state.copy(binding = BindingStatus.BOUND, cameraError = null, exposureIndex = 0, warmth = 0f)
             } else {
                 state
             }
@@ -220,17 +269,25 @@ object CameraStateReducer {
     private fun CameraUiState.withoutPendingPhotos() =
         copy(photosInProgress = 0, nightCaptureRunning = false, captureProgress = null)
 
+    /** Neutral exposure and warmth; without [keepOffer] also nothing to adjust until the next [CameraEvent.Bound]. */
+    private fun CameraUiState.withoutAdjustments(keepOffer: Boolean = false) =
+        if (keepOffer) {
+            copy(exposureIndex = 0, warmth = 0f)
+        } else {
+            copy(exposureIndex = 0, warmth = 0f, exposureRange = null, warmthAvailable = false)
+        }
+
     private fun isClip(result: CameraResult) = result is CameraResult.Saved && result.mode != CaptureMode.PHOTO
 
     private fun triggered(state: CameraUiState, trigger: ShutterTrigger) =
         state.copy(lastTrigger = trigger, triggerSeq = state.triggerSeq + 1)
 
-    /** Only an attached preview has a binding to redo. */
+    /** Only an attached preview has a binding to redo; the new session starts neutral, see [CameraEvent.Bound]. */
     private fun rebinding(state: CameraUiState): CameraUiState =
         if (state.binding == BindingStatus.UNBOUND) {
             state
         } else {
-            state.copy(binding = BindingStatus.BINDING, cameraError = null)
+            state.copy(binding = BindingStatus.BINDING, cameraError = null).withoutAdjustments()
         }
 
     private fun accept(state: CameraUiState) = Reduction(state, accepted = true)

@@ -26,6 +26,8 @@
     <string name="time_lapse_factor">%1$d-fach schneller</string>
     <string name="night_mode">Nacht</string>
     <string name="night_hold_still">Ruhig halten</string>
+    <string name="focus_brightness">Helligkeit</string>
+    <string name="focus_warmth">Warm oder kalt</string>
 
     <string name="notice_in_use_title">Kamera belegt</string>
     <string name="notice_in_use_body">Eine andere App verwendet die Kamera. Schließe sie, dann geht es hier automatisch weiter.</string>

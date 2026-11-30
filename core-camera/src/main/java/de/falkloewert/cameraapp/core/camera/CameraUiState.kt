@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
 import android.view.Surface
+import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 
@@ -100,6 +101,17 @@ data class CameraUiState(
     val nightCaptureRunning: Boolean = false,
     /** Processing progress of the pending night shot in percent, null while the camera reports none. */
     val captureProgress: Int? = null,
+    /** Exposure compensation the bound session offers; null where it offers none (or nothing is bound). */
+    val exposureRange: ExposureRange? = null,
+    /**
+     * Chosen exposure compensation index within [exposureRange], 0 = neutral. Like [warmth] it lasts until the
+     * next viewfinder tap, mode or lens change (or any other rebind), then it is neutral again.
+     */
+    val exposureIndex: Int = 0,
+    /** The bound session can shift the white balance (not in slow motion or a night session). */
+    val warmthAvailable: Boolean = false,
+    /** White balance shift, -1 (cold) to 1 (warm); 0 is the camera's auto white balance. */
+    val warmth: Float = 0f,
     /** Rotation applied to captures, `Surface.ROTATION_*`. */
     val targetRotation: Int = Surface.ROTATION_0,
     /** Last capture, recording or bind outcome; never overwritten by rejected actions. */

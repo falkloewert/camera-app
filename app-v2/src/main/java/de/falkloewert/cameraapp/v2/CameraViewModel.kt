@@ -18,6 +18,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Steps of the warm/cold slider per side, see [CameraViewModel.setWarmth]. */
+internal const val WARMTH_STEPS = 20
 
 /**
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
@@ -134,6 +138,13 @@ class CameraViewModel(
     fun onViewfinderDoubleTap() {
         if (uiState.value.canSwitchLens) switchLens()
     }
+
+    /** Brightness slider: exposure compensation index, the engine clamps to the range. */
+    fun setExposure(index: Int) = engine.dispatch(CameraAction.SetExposure(index))
+
+    /** Warm/cold slider, -1 to 1, rounded to [WARMTH_STEPS] steps per side: fewer camera requests while dragging. */
+    fun setWarmth(warmth: Float) =
+        engine.dispatch(CameraAction.SetWarmth((warmth * WARMTH_STEPS).roundToInt() / WARMTH_STEPS.toFloat()))
 
     fun setZoom(ratio: Float) = engine.dispatch(CameraAction.SetZoom(ratio))
 

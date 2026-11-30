@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.core.camera
 
 import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import org.junit.Assert.assertEquals
@@ -528,6 +529,130 @@ class CameraStateReducerTest {
         val r = reduce(state, CameraAction.SetSlowMotionRate(240))
         assertFalse(r.accepted)
         assertEquals(state, r.state)
+    }
+
+    // Feature 10: brightness and warmth at the focus ring
+
+    private val exposure = ExposureRange(-12, 12, 1f / 6)
+
+    /** Bound with exposure and warmth on offer, set to [index] and [warmth]. */
+    private fun adjusted(mode: CaptureMode = CaptureMode.PHOTO, index: Int = 3, warmth: Float = 0.5f) =
+        bound(mode = mode).copy(exposureRange = exposure, exposureIndex = index, warmthAvailable = true, warmth = warmth)
+
+    private fun assertNeutral(state: CameraUiState) {
+        assertEquals(0, state.exposureIndex)
+        assertEquals(0f, state.warmth, 0f)
+    }
+
+    @Test
+    fun exposureIsClampedToTheRangeOfTheBoundSession() {
+        val start = adjusted(index = 0)
+        assertEquals(5, reduce(start, CameraAction.SetExposure(5)).state.exposureIndex)
+        assertEquals(12, reduce(start, CameraAction.SetExposure(40)).state.exposureIndex)
+        assertEquals(-12, reduce(start, CameraAction.SetExposure(-40)).state.exposureIndex)
+        assertFalse(reduce(adjusted(index = 12), CameraAction.SetExposure(13)).accepted)
+    }
+
+    @Test
+    fun warmthIsClampedAndNaNRejected() {
+        val start = adjusted(warmth = 0f)
+        assertEquals(1f, reduce(start, CameraAction.SetWarmth(3f)).state.warmth, 0f)
+        assertEquals(-1f, reduce(start, CameraAction.SetWarmth(-3f)).state.warmth, 0f)
+        val nan = reduce(start, CameraAction.SetWarmth(Float.NaN))
+        assertFalse(nan.accepted)
+        assertEquals(CameraErrorCode.INVALID_ARGUMENT, errorCode(nan.state))
+    }
+
+    @Test
+    fun adjustmentsTheSessionDoesNotOfferAreRejected() {
+        val none = bound()
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(none, CameraAction.SetExposure(1)).state))
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(none, CameraAction.SetWarmth(0.5f)).state))
+    }
+
+    @Test
+    fun lateSliderMovesOnADeadOrRebindingViewfinderAreSilent() {
+        for (binding in listOf(BindingStatus.BINDING, BindingStatus.UNAVAILABLE, BindingStatus.UNBOUND)) {
+            val state = adjusted().copy(binding = binding)
+            for (action in listOf(CameraAction.SetExposure(1), CameraAction.SetWarmth(0.2f))) {
+                val r = reduce(state, action)
+                assertFalse(r.accepted)
+                assertEquals(state, r.state)
+            }
+        }
+    }
+
+    @Test
+    fun nextTapStartsNeutral() {
+        val r = reduce(adjusted(), CameraAction.FocusAt(meteringPoint()))
+        assertTrue(r.accepted)
+        assertNeutral(r.state)
+        // The offer stays, the sliders appear again at the new ring.
+        assertEquals(exposure, r.state.exposureRange)
+        assertTrue(r.state.warmthAvailable)
+    }
+
+    @Test
+    fun modeAndLensChangeResetToNeutral() {
+        assertNeutral(reduce(adjusted(), CameraAction.SelectMode(CaptureMode.VIDEO)).state)
+        assertNeutral(reduce(adjusted(), CameraAction.SelectLens(LensFacing.FRONT)).state)
+        // Also during a video recording, which goes on with the other lens.
+        val recording = adjusted(mode = CaptureMode.VIDEO).copy(isRecording = true)
+        assertNeutral(reduce(recording, CameraAction.SelectLens(LensFacing.FRONT)).state)
+    }
+
+    @Test
+    fun zoomAndCapturesKeepTheAdjustments() {
+        val zoomed = reduce(adjusted(), CameraAction.SetZoom(2f)).state
+        assertEquals(3, zoomed.exposureIndex)
+        assertEquals(0.5f, zoomed.warmth, 0f)
+        val shot = reduce(adjusted(), CameraAction.CapturePhoto).state
+        val saved = CameraStateReducer.reduce(shot, CameraEvent.Finished(CameraResult.Saved("content://p/1", CaptureMode.PHOTO)))
+        assertEquals(3, saved.exposureIndex)
+        assertEquals(0.5f, saved.warmth, 0f)
+    }
+
+    @Test
+    fun aRebindOffersNothingUntilTheNewSessionReports() {
+        val rebinding = reduce(adjusted(), CameraAction.SelectMode(CaptureMode.SLOW_MOTION)).state
+        assertNull(rebinding.exposureRange)
+        assertFalse(rebinding.warmthAvailable)
+
+        // High speed: brightness only, as the session reports.
+        val bound = CameraStateReducer.reduce(rebinding, CameraEvent.Bound(back, exposure, warmthAvailable = false))
+        assertEquals(exposure, bound.exposureRange)
+        assertFalse(bound.warmthAvailable)
+        assertNeutral(bound)
+    }
+
+    @Test
+    fun leavingAndRecoveringTheCameraStartNeutral() {
+        val unbound = reduce(adjusted(), CameraAction.UnbindPreview).state
+        assertNeutral(unbound)
+        assertNull(unbound.exposureRange)
+
+        // Home and back: CameraX drops the exposure on stop, the state follows; the offer stays.
+        val stopped = CameraStateReducer.reduce(adjusted(), CameraEvent.Stopped)
+        assertNeutral(stopped)
+        assertEquals(exposure, stopped.exposureRange)
+
+        val dead = CameraStateReducer.reduce(adjusted(), CameraEvent.CameraUnavailable(CameraError(CameraErrorCode.CAMERA_IN_USE)))
+        val back = CameraStateReducer.reduce(dead, CameraEvent.CameraRecovered)
+        assertNeutral(back)
+        assertEquals(exposure, back.exposureRange)
+    }
+
+    @Test
+    fun warmthNeedsAPhotoOrVideoSessionWithManualWhiteBalance() {
+        val camera = caps.forFacing(LensFacing.BACK)
+        assertTrue(CameraStateReducer.warmthSupported(CaptureMode.PHOTO, nightSession = false, camera = camera))
+        assertTrue(CameraStateReducer.warmthSupported(CaptureMode.VIDEO, nightSession = false, camera = camera))
+        assertTrue(CameraStateReducer.warmthSupported(CaptureMode.TIME_LAPSE, nightSession = false, camera = camera))
+        assertFalse(CameraStateReducer.warmthSupported(CaptureMode.SLOW_MOTION, nightSession = false, camera = camera))
+        assertFalse(CameraStateReducer.warmthSupported(CaptureMode.PHOTO, nightSession = true, camera = camera))
+        assertFalse(
+            CameraStateReducer.warmthSupported(CaptureMode.PHOTO, nightSession = false, camera = caps.forFacing(LensFacing.FRONT)),
+        )
     }
 
     // Time lapse

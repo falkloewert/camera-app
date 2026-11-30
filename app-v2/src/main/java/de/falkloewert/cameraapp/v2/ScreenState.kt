@@ -10,6 +10,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
@@ -62,6 +63,9 @@ data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
 /** One slow-motion speed button: the clip plays [factor] times slower than real time. */
 data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean)
 
+/** Brightness slider at the focus ring: exposure compensation [index] in [min]..[max]; 0 is neutral. */
+data class ExposureSlider(val index: Int, val min: Int, val max: Int)
+
 /** One time-lapse speed button: the clip plays [factor] times faster than real time. */
 data class TimeLapseChip(val factor: Int, val active: Boolean)
 
@@ -98,6 +102,10 @@ data class CameraScreenState(
     val viewfinderAspect: Float = PHOTO_VIEWFINDER_ASPECT,
     /** Taps may focus; false while no preview is bound. */
     val canFocus: Boolean = false,
+    /** Brightness slider at the focus ring; null where the bound session offers no exposure compensation. */
+    val exposure: ExposureSlider? = null,
+    /** Warm/cold slider value, -1 to 1; null where the bound session cannot shift the white balance. */
+    val warmth: Float? = null,
     /** Pending feedback, cleared by the UI after playing it, see [CameraViewModel.onCueHandled]. */
     val cue: ShutterCue? = null,
     val notice: ViewfinderNotice? = null,
@@ -136,6 +144,9 @@ const val VIDEO_VIEWFINDER_ASPECT = 9f / 16f
 
 /** Slow-motion clips play at 30 fps, so a 120 fps capture is 4x and 240 fps 8x slower. */
 const val SLOW_MOTION_PLAYBACK_FPS = 30
+
+/** Largest brightness change the focus slider offers, in EV. */
+const val EXPOSURE_SLIDER_EV = 2f
 
 /** Monotonic clock in milliseconds, the time base of [CameraScreenState.recordingStartedAt]. */
 fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
@@ -177,6 +188,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         viewfinderAspect = viewfinderAspect(engine.mode),
         canFocus = engine.binding == BindingStatus.BOUND,
+        exposure = engine.exposureRange?.let { exposureSlider(engine.exposureIndex, it) },
+        warmth = engine.warmth.takeIf { engine.warmthAvailable },
         cue = local.cue,
         notice = noticeFor(engine),
         showMicHint = engine.mode == CaptureMode.VIDEO && local.micAccess != CameraAccess.GRANTED,
@@ -201,6 +214,15 @@ internal fun slowMotionRateChips(engine: CameraUiState, rates: List<Int>): List<
 internal fun timeLapseChips(engine: CameraUiState): List<TimeLapseChip> {
     if (engine.mode != CaptureMode.TIME_LAPSE || engine.isRecording) return emptyList()
     return TimeLapse.FACTORS.map { TimeLapseChip(it, active = it == engine.timeLapseFactor) }
+}
+
+/**
+ * The slider spans at most [EXPOSURE_SLIDER_EV] either way, like Google Camera: the Pixel 9 Pro offers
+ * ±4 EV, and -4 EV turns a lit room black.
+ */
+internal fun exposureSlider(index: Int, range: ExposureRange): ExposureSlider {
+    val limit = (EXPOSURE_SLIDER_EV / range.stepEv).toInt()
+    return ExposureSlider(index, range.min.coerceAtLeast(-limit), range.max.coerceAtMost(limit))
 }
 
 internal fun viewfinderAspect(mode: CaptureMode): Float =

@@ -26,6 +26,8 @@
     <string name="time_lapse_factor">%1$dx faster</string>
     <string name="night_mode">Night</string>
     <string name="night_hold_still">Hold still</string>
+    <string name="focus_brightness">Brightness</string>
+    <string name="focus_warmth">Warm or cold</string>
 
     <string name="notice_in_use_title">Camera in use</string>
     <string name="notice_in_use_body">Another app is using the camera. Close it and the viewfinder resumes automatically.</string>

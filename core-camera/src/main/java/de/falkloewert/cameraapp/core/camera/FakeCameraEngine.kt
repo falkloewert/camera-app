@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.core.camera
 import androidx.camera.video.VideoRecordEvent.Finalize
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
+import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.FpsRange
 import de.falkloewert.cameraapp.core.camera.capability.HighSpeedProfile
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -56,8 +57,18 @@ class FakeCameraEngine(
                 // Like the real engine: a recording carried into a failed lens switch ends, the clip is saved.
                 if (_state.value.isRecording) finish(_state.value.mode, "content://fake/video/${++videoCount}", scripted = false)
             } else {
-                val range = _capabilities.value.forFacing(_state.value.lens)?.zoomRange ?: ZoomRange.FIXED
-                _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Bound(range))
+                val caps = _capabilities.value
+                val camera = caps.forFacing(_state.value.lens)
+                val bound = CameraEvent.Bound(
+                    zoomRange = camera?.zoomRange ?: ZoomRange.FIXED,
+                    exposureRange = EXPOSURE_RANGE,
+                    warmthAvailable = CameraStateReducer.warmthSupported(
+                        _state.value.mode,
+                        CameraStateReducer.nightActive(_state.value, caps),
+                        camera,
+                    ),
+                )
+                _state.value = CameraStateReducer.reduce(_state.value, bound)
             }
             return
         }
@@ -78,6 +89,7 @@ class FakeCameraEngine(
 
     /** Lifecycle stop without an explicit stop (home button, screen off): the clip survives as interrupted. */
     fun simulateLifecycleStop() {
+        _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Stopped)
         if (!_state.value.isRecording) return
         val saved = CameraResult.Saved(
             "content://fake/video/${++videoCount}",
@@ -99,9 +111,12 @@ class FakeCameraEngine(
     private fun takeFailure(): CameraError? = nextFailure.also { nextFailure = null }
 
     companion object {
+        /** Every bind offers -2 to +2 EV in 1/6 steps. Test data only. */
+        val EXPOSURE_RANGE = ExposureRange(-12, 12, 1f / 6)
+
         /**
-         * Back 0.5x to 30x with 120 and 240 fps slow motion, front 1x to 4x without; both with time lapse.
-         * Values are test data only.
+         * Back 0.5x to 30x with 120 and 240 fps slow motion and manual white balance, front 1x to 4x without
+         * either; both with time lapse. Values are test data only.
          */
         val DEFAULT_CAPABILITIES = CameraCapabilities(
             cameras = listOf(
@@ -110,6 +125,7 @@ class FakeCameraEngine(
                     facing = LensFacing.BACK,
                     zoomRange = ZoomRange(0.5f, 30f),
                     supportsNight = true,
+                    supportsManualWhiteBalance = true,
                     supportsTimeLapse = true,
                     highSpeed = listOf(
                         HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(120, 120), FpsRange(120, 240), FpsRange(240, 240))),
