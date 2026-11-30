@@ -43,7 +43,9 @@ object CameraStateReducer {
 
             is CameraAction.SelectLens -> when {
                 action.facing == state.lens -> ignore(state)
-                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                // A video recording survives the rebind (persistent recording); high speed runs on one lens only.
+                state.isRecording && state.mode != CaptureMode.VIDEO ->
+                    reject(state, CameraErrorCode.NOT_READY, "slow-motion recording running")
                 !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 caps.forFacing(action.facing) == null ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.facing} camera")
@@ -136,10 +138,10 @@ object CameraStateReducer {
                 zoomRatio = range.clamp(state.zoomRatio),
             )
         }
+        // A running recording stays until its Finished: the engine stops it, the clip is still saved.
         is CameraEvent.BindFailed -> state.copy(
             binding = BindingStatus.FAILED,
             cameraError = null,
-            isRecording = false,
             lastResult = CameraResult.Failed(event.error),
             resultSeq = state.resultSeq + 1,
         )

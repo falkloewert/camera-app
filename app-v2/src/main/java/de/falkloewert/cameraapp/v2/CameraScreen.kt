@@ -266,8 +266,8 @@ private fun Controls(
                 enabled = state.shutterEnabled,
                 glyphRotationDegrees = state.glyphRotation,
             )
-            // Switching is impossible while recording, so the button leaves instead of sitting there grey.
-            if (state.isRecording) {
+            // A slow-motion recording cannot switch, so the button leaves instead of sitting there grey.
+            if (state.isRecording && !state.canSwitchLens) {
                 Spacer(Modifier.size(SIDE_CONTROL_SIZE))
             } else {
                 FilledTonalIconButton(

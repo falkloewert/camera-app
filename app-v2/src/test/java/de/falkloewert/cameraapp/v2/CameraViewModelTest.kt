@@ -162,9 +162,9 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun doubleTapDoesNothingWhileRecordingAndShowsNoMessage() {
+    fun doubleTapDoesNothingWhileSlowMotionRecordingAndShowsNoMessage() {
         startSession()
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(CaptureMode.SLOW_MOTION)
         vm.onShutter()
 
         vm.onViewfinderDoubleTap()
@@ -295,7 +295,13 @@ class CameraViewModelTest {
         assertTrue(state.isRecording)
         assertEquals(ShutterButtonState.VideoRecording, state.shutter)
         assertEquals(10_000L, state.recordingStartedAt)
-        assertFalse(state.canSwitchLens)
+        assertTrue(state.canSwitchLens)
+
+        // Double tap switches the lens mid-clip; the timer runs on.
+        vm.onViewfinderDoubleTap()
+        assertEquals(CameraAction.SelectLens(LensFacing.FRONT), engine.actions.last())
+        assertTrue(state.isRecording)
+        assertEquals(10_000L, state.recordingStartedAt)
 
         now = 14_500L
         vm.onShutter()

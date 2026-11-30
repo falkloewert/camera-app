@@ -203,10 +203,43 @@ class CameraStateReducerTest {
     }
 
     @Test
-    fun modeAndLensChangesAreBlockedWhileRecording() {
+    fun modeChangeIsBlockedWhileRecording() {
         val state = bound(mode = CaptureMode.VIDEO, recording = true)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(state, CameraAction.SelectMode(CaptureMode.PHOTO)).state))
-        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(state, CameraAction.SelectLens(LensFacing.FRONT)).state))
+    }
+
+    @Test
+    fun lensSwitchDuringVideoRecordingRebindsAndKeepsRecording() {
+        val r = reduce(bound(mode = CaptureMode.VIDEO, zoom = 5f, recording = true), CameraAction.SelectLens(LensFacing.FRONT))
+        assertTrue(r.accepted)
+        assertEquals(LensFacing.FRONT, r.state.lens)
+        assertEquals(CaptureMode.VIDEO, r.state.mode)
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+        assertEquals(1f, r.state.zoomRatio, 0f)
+        assertTrue(r.state.isRecording)
+        // The ongoing clip is no new start: no trigger, no result.
+        assertEquals(0L, r.state.triggerSeq)
+        assertNull(r.state.lastResult)
+    }
+
+    @Test
+    fun lensSwitchDuringSlowMotionRecordingIsBlocked() {
+        val r = reduce(bound(mode = CaptureMode.SLOW_MOTION, recording = true), CameraAction.SelectLens(LensFacing.FRONT))
+        assertFalse(r.accepted)
+        assertEquals(LensFacing.BACK, r.state.lens)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+    }
+
+    @Test
+    fun failedLensSwitchKeepsRecordingUntilItsClipIsSaved() {
+        val switching = reduce(bound(mode = CaptureMode.VIDEO, recording = true), CameraAction.SelectLens(LensFacing.FRONT)).state
+        val failed = CameraStateReducer.reduce(switching, CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED)))
+        assertTrue(failed.isRecording)
+        assertEquals(BindingStatus.FAILED, failed.binding)
+        val saved = CameraStateReducer.reduce(failed, CameraEvent.Finished(CameraResult.Saved("content://v", CaptureMode.VIDEO)))
+        assertFalse(saved.isRecording)
+        assertEquals(ShutterTrigger.RECORDING_STOP, saved.lastTrigger)
+        assertEquals(BindingStatus.FAILED, saved.binding)
     }
 
     @Test
@@ -348,7 +381,7 @@ class CameraStateReducerTest {
             CameraEvent.BindFailed(error),
         )
         assertEquals(BindingStatus.FAILED, after.binding)
-        assertFalse(after.isRecording)
+        assertTrue(after.isRecording)
         assertEquals(CameraResult.Failed(error), after.lastResult)
     }
 

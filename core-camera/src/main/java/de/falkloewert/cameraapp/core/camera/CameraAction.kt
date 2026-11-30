@@ -15,6 +15,7 @@ sealed interface CameraAction {
     /** Releases the camera; a running recording is stopped. */
     data object UnbindPreview : CameraAction
 
+    /** Also while a video (not slow-motion) recording runs: the clip continues with the other lens. */
     data class SelectLens(val facing: LensFacing) : CameraAction
     data class SelectMode(val mode: CaptureMode) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction

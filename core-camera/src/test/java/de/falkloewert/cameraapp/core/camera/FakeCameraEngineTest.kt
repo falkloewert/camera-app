@@ -34,6 +34,31 @@ class FakeCameraEngineTest {
     }
 
     @Test
+    fun switchingLensDuringVideoRecordingGivesOneClip() {
+        bound().dispatch(CameraAction.SelectMode(CaptureMode.VIDEO))
+        engine.dispatch(CameraAction.StartRecording)
+        engine.dispatch(CameraAction.SelectLens(LensFacing.FRONT))
+        assertEquals(BindingStatus.BOUND, engine.state.value.binding)
+        assertTrue(engine.state.value.isRecording)
+        engine.dispatch(CameraAction.SelectLens(LensFacing.BACK))
+        engine.dispatch(CameraAction.StopRecording)
+        assertEquals(false, engine.state.value.isRecording)
+        assertEquals(CameraResult.Saved("content://fake/video/1", CaptureMode.VIDEO), engine.state.value.lastResult)
+    }
+
+    @Test
+    fun failedLensSwitchSavesTheRunningClip() {
+        bound().dispatch(CameraAction.SelectMode(CaptureMode.VIDEO))
+        engine.dispatch(CameraAction.StartRecording)
+        engine.nextFailure = CameraError(CameraErrorCode.BIND_FAILED)
+        engine.dispatch(CameraAction.SelectLens(LensFacing.FRONT))
+        assertEquals(BindingStatus.FAILED, engine.state.value.binding)
+        assertEquals(false, engine.state.value.isRecording)
+        assertEquals(CameraResult.Saved("content://fake/video/1", CaptureMode.VIDEO), engine.state.value.lastResult)
+        assertEquals(ShutterTrigger.RECORDING_STOP, engine.state.value.lastTrigger)
+    }
+
+    @Test
     fun photoGivesDeterministicUris() {
         bound()
         engine.dispatch(CameraAction.CapturePhoto)
