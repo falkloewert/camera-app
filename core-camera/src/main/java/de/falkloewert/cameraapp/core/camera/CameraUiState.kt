@@ -87,6 +87,8 @@ data class CameraUiState(
      */
     val nightMode: Boolean = false,
     val isRecording: Boolean = false,
+    /** Accepted photo captures whose result is still pending (a night shot takes seconds). */
+    val photosInProgress: Int = 0,
     /** Rotation applied to captures, `Surface.ROTATION_*`. */
     val targetRotation: Int = Surface.ROTATION_0,
     /** Last capture, recording or bind outcome; never overwritten by rejected actions. */

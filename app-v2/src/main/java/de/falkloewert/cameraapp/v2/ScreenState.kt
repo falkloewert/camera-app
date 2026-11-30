@@ -5,6 +5,7 @@ import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraResult
+import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
@@ -74,6 +75,8 @@ data class CameraScreenState(
     /** [monotonicMillis] when the running recording started. */
     val recordingStartedAt: Long? = null,
     val zoomChips: List<ZoomChip> = emptyList(),
+    /** A night photo is being taken: the phone has to stay still until it is saved. */
+    val holdStill: Boolean = false,
     /** Night photo switch: null where the lens offers no night mode or outside photo mode, else on/off. */
     val nightMode: Boolean? = null,
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
@@ -145,6 +148,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         isRecording = engine.isRecording,
         recordingStartedAt = local.recordingStartedAt,
         zoomChips = ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange), engine.zoomRatio),
+        holdStill = engine.photosInProgress > 0 && CameraStateReducer.nightActive(engine, caps),
         nightMode = engine.nightMode.takeIf {
             engine.mode == CaptureMode.PHOTO && caps.forFacing(engine.lens)?.supportsNight == true
         },

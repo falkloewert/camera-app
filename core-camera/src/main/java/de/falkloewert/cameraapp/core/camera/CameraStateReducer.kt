@@ -42,8 +42,9 @@ object CameraStateReducer {
             is CameraAction.BindPreview ->
                 accept(state.copy(binding = BindingStatus.BINDING, cameraError = null))
 
+            // Pending captures fail with the closed camera; resetting keeps a lost callback from sticking.
             CameraAction.UnbindPreview ->
-                accept(state.copy(binding = BindingStatus.UNBOUND, cameraError = null))
+                accept(state.copy(binding = BindingStatus.UNBOUND, cameraError = null, photosInProgress = 0))
 
             is CameraAction.SelectLens -> when {
                 action.facing == state.lens -> ignore(state)
@@ -126,7 +127,7 @@ object CameraStateReducer {
             CameraAction.CapturePhoto -> when {
                 state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
                     reject(state, CameraErrorCode.NOT_READY, "photo needs bound photo mode")
-                else -> accept(triggered(state, ShutterTrigger.PHOTO))
+                else -> accept(triggered(state, ShutterTrigger.PHOTO).copy(photosInProgress = state.photosInProgress + 1))
             }
 
             // A tap on a dead or not yet bound viewfinder is no error, there is just nothing to focus.
@@ -175,10 +176,18 @@ object CameraStateReducer {
             }
         is CameraEvent.Finished -> state.copy(
             isRecording = false,
+            // No photo is accepted while recording, so a result outside a recording that is no clip is a photo.
+            photosInProgress = if (!state.isRecording && !isClip(event.result)) {
+                (state.photosInProgress - 1).coerceAtLeast(0)
+            } else {
+                state.photosInProgress
+            },
             lastResult = event.result,
             resultSeq = state.resultSeq + 1,
         ).let { if (state.isRecording) triggered(it, ShutterTrigger.RECORDING_STOP) else it }
     }
+
+    private fun isClip(result: CameraResult) = result is CameraResult.Saved && result.mode != CaptureMode.PHOTO
 
     private fun triggered(state: CameraUiState, trigger: ShutterTrigger) =
         state.copy(lastTrigger = trigger, triggerSeq = state.triggerSeq + 1)

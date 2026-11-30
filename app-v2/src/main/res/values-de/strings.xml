@@ -23,6 +23,7 @@
     <string name="zoom_to">Zoom %1$s</string>
     <string name="slow_motion_rate">%1$d-fach langsamer</string>
     <string name="night_mode">Nacht</string>
+    <string name="night_hold_still">Ruhig halten</string>
 
     <string name="notice_in_use_title">Kamera belegt</string>
     <string name="notice_in_use_body">Eine andere App verwendet die Kamera. Schließe sie, dann geht es hier automatisch weiter.</string>
