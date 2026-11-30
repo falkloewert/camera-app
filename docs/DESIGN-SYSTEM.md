@@ -61,18 +61,6 @@ Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**,
 
 **Funktionsfarben bleiben farbig** (sie sind Signale, kein Branding): Aufnahme-Rot `videoAccent` `#E53935`, Fokus/Wasserwaage-Gelb `levelerFocusSignal` `#FEE75C`, Fehler-Rot aus dem Schema.
 
----|---|---|
-| `primary` / `onPrimary` | `#95D5A8` / `#00391D` | Primär-Akzent, Buttons, Fokus |
-| `primaryContainer` / `onPrimaryContainer` | `#0F512F` / `#B0F1C3` | Container-Hervorhebung |
-| `secondaryContainer` / `onSecondaryContainer` | `#384B3D` / `#D1E8D4` | Gewählter Modus, aktive Zoom-Stufe, tonale Buttons |
-| `surface` / `background` | `#0F1511` | App-Flächen abseits des Suchers |
-| `surfaceContainer` / `…High` / `…Highest` | `#1C211C` / `#262B27` / `#313631` | Karten, Chips und Bedienelemente über dem Sucher (mit Alpha) |
-| `onSurface` / `onSurfaceVariant` | `#DFE4DD` / `#C0C9BF` | Texte, Untertitel |
-| `outline` / `outlineVariant` | `#8B938A` / `#414942` | Konturen, Trenner |
-| `error` / `onError` | `#FFB4AB` / `#690005` | Fehlerzustände |
-
-Das App-Icon behält seine Marken-Hexwerte (§4), sie sind nicht Teil des Schemas.
-
 ---
 
 ## 3. Typografie & Zahlenformat
