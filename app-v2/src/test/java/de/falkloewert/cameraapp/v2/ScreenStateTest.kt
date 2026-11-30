@@ -282,4 +282,22 @@ class ScreenStateTest {
             buildScreenState(bound(), noHighSpeed, granted).modes,
         )
     }
+
+    @Test
+    fun slowMotionRatesOnlyInSlowMotionBeforeRecording() {
+        val slow = buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted)
+        assertEquals(
+            listOf(SlowMotionRateChip(120, 4, active = false), SlowMotionRateChip(240, 8, active = true)),
+            slow.slowMotionRates,
+        )
+        assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, granted).slowMotionRates.isEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.SLOW_MOTION, recording = true), caps, granted).slowMotionRates.isEmpty())
+    }
+
+    @Test
+    fun chosenSlowMotionRateIsActiveAndASingleRateIsNoChoice() {
+        val chosen = bound(CaptureMode.SLOW_MOTION).copy(slowMotionFps = 120)
+        assertEquals(listOf(true, false), slowMotionRateChips(chosen, listOf(120, 240)).map { it.active })
+        assertTrue(slowMotionRateChips(bound(CaptureMode.SLOW_MOTION), listOf(30, 240)).isEmpty())
+    }
 }

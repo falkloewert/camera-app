@@ -89,6 +89,16 @@ object CameraStateReducer {
                 if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
             }
 
+            is CameraAction.SetSlowMotionRate -> when {
+                action.fps == state.slowMotionFps -> ignore(state)
+                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                action.fps !in caps.forFacing(state.lens)?.slowMotionRates.orEmpty() ->
+                    reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.fps} fps slow motion on ${state.lens}")
+                else -> state.copy(slowMotionFps = action.fps).let {
+                    accept(if (state.mode == CaptureMode.SLOW_MOTION) rebinding(it) else it)
+                }
+            }
+
             is CameraAction.SetTargetRotation -> when {
                 action.rotation !in ROTATIONS ->
                     reject(state, CameraErrorCode.INVALID_ARGUMENT, "invalid rotation ${action.rotation}")

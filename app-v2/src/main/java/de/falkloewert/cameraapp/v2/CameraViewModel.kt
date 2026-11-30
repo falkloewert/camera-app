@@ -134,6 +134,8 @@ class CameraViewModel(
 
     fun setZoom(ratio: Float) = engine.dispatch(CameraAction.SetZoom(ratio))
 
+    fun setSlowMotionRate(fps: Int) = engine.dispatch(CameraAction.SetSlowMotionRate(fps))
+
     /** [factor] is the scale change of one pinch step; the engine clamps to the zoom range. */
     fun pinchZoom(factor: Float) = setZoom(engine.state.value.zoomRatio * factor)
 

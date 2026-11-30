@@ -362,4 +362,43 @@ class CameraStateReducerTest {
         assertFalse(after.isRecording)
         assertEquals(saved, after.lastResult)
     }
+
+    @Test
+    fun slowMotionRateInSlowMotionRebinds() {
+        val r = reduce(bound(mode = CaptureMode.SLOW_MOTION), CameraAction.SetSlowMotionRate(120))
+        assertTrue(r.accepted)
+        assertEquals(120, r.state.slowMotionFps)
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+    }
+
+    @Test
+    fun slowMotionRateInOtherModeIsOnlyStored() {
+        val r = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.SetSlowMotionRate(120))
+        assertTrue(r.accepted)
+        assertEquals(120, r.state.slowMotionFps)
+        assertEquals(BindingStatus.BOUND, r.state.binding)
+    }
+
+    @Test
+    fun slowMotionRateNotOfferedIsRejected() {
+        val r = reduce(bound(mode = CaptureMode.SLOW_MOTION), CameraAction.SetSlowMotionRate(960))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(r.state))
+        assertNull(r.state.slowMotionFps)
+    }
+
+    @Test
+    fun slowMotionRateWhileRecordingIsRejected() {
+        val r = reduce(bound(mode = CaptureMode.SLOW_MOTION, recording = true), CameraAction.SetSlowMotionRate(120))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+    }
+
+    @Test
+    fun sameSlowMotionRateIsIgnored() {
+        val state = bound(mode = CaptureMode.SLOW_MOTION).copy(slowMotionFps = 240)
+        val r = reduce(state, CameraAction.SetSlowMotionRate(240))
+        assertFalse(r.accepted)
+        assertEquals(state, r.state)
+    }
 }
