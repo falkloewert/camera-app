@@ -75,6 +75,7 @@ Der Lauf prüft für **`de.falkloewert.cameraapp`**:
 ## 3b. v2-App am Gerät testen (`:app-v2`)
 
 - Package `de.falkloewert.cameraapp.v2`, Activity `.MainActivity` (läuft parallel zur alten App, nie mit `de.falkloewert.cameraapp` verwechseln). APK: `app-v2/build/outputs/apk/debug/app-v2-debug.apk` oder CI-Artefakt `camera-app-v2-debug-apk`.
+- Pixel von docker01 aus erreichen: per Tailscale `adb connect 100.106.47.27:5555` (gilt nach einmaligem `adb tcpip 5555` bis zum Neustart des Handys, auch unterwegs). Sonst im Heim-WLAN den WLAN-Debugging-Port suchen (`adb mdns services` oder Portscan 30000–50000 auf die Handy-IP).
 - Installieren und starten, Rechte vorab erteilen (überspringt den Dialog):
   ```bash
   adb install -r -g app-v2/build/outputs/apk/debug/app-v2-debug.apk
