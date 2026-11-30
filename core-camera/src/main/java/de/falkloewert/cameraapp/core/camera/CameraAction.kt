@@ -20,6 +20,9 @@ sealed interface CameraAction {
     data class SelectMode(val mode: CaptureMode) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction
 
+    /** Night photo processing on or off; a wish that applies where it works, see [CameraUiState.nightMode]. */
+    data class SetNightMode(val enabled: Boolean) : CameraAction
+
     /** Slow-motion capture rate in fps, one of the lens's `slowMotionRates`; rebinds in slow motion. */
     data class SetSlowMotionRate(val fps: Int) : CameraAction
 

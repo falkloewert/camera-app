@@ -184,6 +184,7 @@ fun CameraScreen(
                     state.showMicHint -> MicHint(onMicHintClick)
                     state.slowMotionRates.isNotEmpty() ->
                         SlowMotionRates(state.slowMotionRates, onRate = viewModel::setSlowMotionRate)
+                    state.nightMode != null -> NightModeChip(state.nightMode, onToggle = viewModel::setNightMode)
                 }
             }
             SnackbarHost(snackbarHostState)
@@ -346,6 +347,32 @@ private fun SlowMotionRates(chips: List<SlowMotionRateChip>, onRate: (Int) -> Un
             )
         }
     }
+}
+
+/** Night photo switch, styled like the zoom buttons: primary while on. */
+@Composable
+private fun NightModeChip(enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    FilterChip(
+        selected = enabled,
+        onClick = { onToggle(!enabled) },
+        label = { Text(stringResource(R.string.night_mode), style = MaterialTheme.typography.labelLarge) },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_night),
+                contentDescription = null,
+                modifier = Modifier.size(FilterChipDefaults.IconSize),
+            )
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = overlayContainer(),
+            labelColor = scheme.onSurface,
+            iconColor = scheme.onSurface,
+            selectedContainerColor = scheme.primary,
+            selectedLabelColor = scheme.onPrimary,
+            selectedLeadingIconColor = scheme.onPrimary,
+        ),
+    )
 }
 
 /** Thumbnail of the last capture; tap opens it in the gallery. Counter-rotates with the glyphs. */

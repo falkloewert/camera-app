@@ -46,6 +46,8 @@ data class CameraCapability(
     val highSpeed: List<HighSpeedProfile> = emptyList(),
     val supportsUltraHdr: Boolean = false,
     val supportsRaw: Boolean = false,
+    /** The vendor's night photo processing, offered as CameraX extension NIGHT. */
+    val supportsNight: Boolean = false,
 ) {
     val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
 

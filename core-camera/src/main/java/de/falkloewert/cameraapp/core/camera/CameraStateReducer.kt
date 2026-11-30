@@ -33,6 +33,10 @@ object CameraStateReducer {
     private fun limits(mode: CaptureMode, range: ZoomRange): ZoomRange =
         if (mode == CaptureMode.SLOW_MOTION) range.withFloor(SLOW_MOTION_MIN_ZOOM) else range
 
+    /** Whether the photo binding of [state] runs the night extension. */
+    fun nightActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
+        state.nightMode && state.mode == CaptureMode.PHOTO && caps.forFacing(state.lens)?.supportsNight == true
+
     fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
@@ -89,6 +93,17 @@ object CameraStateReducer {
             is CameraAction.SetZoom -> {
                 val zoom = state.zoomRange.clamp(action.ratio)
                 if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
+            }
+
+            is CameraAction.SetNightMode -> when {
+                action.enabled == state.nightMode -> ignore(state)
+                action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && caps.forFacing(state.lens)?.supportsNight != true ->
+                    reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
+                else -> state.copy(nightMode = action.enabled).let {
+                    // Only the photo binding changes; elsewhere the wish waits for photo mode.
+                    accept(if (nightActive(it, caps) != nightActive(state, caps)) rebinding(it) else it)
+                }
             }
 
             is CameraAction.SetSlowMotionRate -> when {

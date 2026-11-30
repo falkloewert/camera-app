@@ -12,6 +12,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
+import androidx.camera.extensions.ExtensionMode
+import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.video.HighSpeedVideoSessionConfig
@@ -40,10 +42,14 @@ object CameraXCapabilityScanner {
         val provider = ProcessCameraProvider.awaitInstance(context)
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val errors = mutableListOf<String>()
+        // Without vendor extensions the device simply has no night mode.
+        val extensions = runCatching { ExtensionsManager.getInstance(context, provider) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
 
         val cameras = provider.availableCameraInfos.mapNotNull { info ->
             try {
-                scanCamera(manager, info)
+                scanCamera(manager, info, extensions)
             } catch (t: Exception) {
                 errors += "${t::class.simpleName}: ${t.message}"
                 null
@@ -57,7 +63,7 @@ object CameraXCapabilityScanner {
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun scanCamera(manager: CameraManager, info: CameraInfo): CameraCapability? {
+    private fun scanCamera(manager: CameraManager, info: CameraInfo, extensions: ExtensionsManager?): CameraCapability? {
         val facing = when (info.lensFacing) {
             CameraSelector.LENS_FACING_BACK -> LensFacing.BACK
             CameraSelector.LENS_FACING_FRONT -> LensFacing.FRONT
@@ -77,6 +83,7 @@ object CameraXCapabilityScanner {
             supportsUltraHdr = ImageCapture.getImageCaptureCapabilities(info)
                 .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),
             supportsRaw = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW),
+            supportsNight = extensions?.isExtensionAvailable(info.cameraSelector, ExtensionMode.NIGHT) == true,
         )
     }
 

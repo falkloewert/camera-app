@@ -106,6 +106,7 @@ class FakeCameraEngine(
                     cameraId = "0",
                     facing = LensFacing.BACK,
                     zoomRange = ZoomRange(0.5f, 30f),
+                    supportsNight = true,
                     highSpeed = listOf(
                         HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(120, 120), FpsRange(120, 240), FpsRange(240, 240))),
                     ),

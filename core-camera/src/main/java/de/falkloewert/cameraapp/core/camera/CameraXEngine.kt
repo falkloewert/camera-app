@@ -22,6 +22,9 @@ import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.extensions.ExtensionMode
+import androidx.camera.extensions.ExtensionSessionConfig
+import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.video.ExperimentalPersistentRecording
@@ -69,7 +72,8 @@ private const val START_CUE_MUTE_MS = 1000L
 
 /**
  * CameraX implementation of [CameraEngine]. All calls and state changes happen on the main thread.
- * Which use cases get bound depends on the mode: photo = preview + image capture, video = preview +
+ * Which use cases get bound depends on the mode: photo = preview + image capture (in an extension NIGHT
+ * session while night mode is active), video = preview +
  * video capture, slow motion = high-speed session (preview + video capture, always with preview).
  * Photo (4:3) and video (16:9) bind their preview with the aspect of the capture, so the viewfinder shows
  * what the file contains.
@@ -117,6 +121,7 @@ class CameraXEngine(
 
     private var attachment: Attachment? = null
     private var provider: ProcessCameraProvider? = null
+    private var extensions: ExtensionsManager? = null
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
@@ -126,12 +131,24 @@ class CameraXEngine(
     /** Lenses where Ultra HDR failed once (bind or capture); they stay on plain JPEG until the engine ends. */
     private val ultraHdrFailed = mutableSetOf<LensFacing>()
 
+    /** Same for the night extension: such lenses take normal photos until the engine ends. */
+    private val nightFailed = mutableSetOf<LensFacing>()
+
+    /** The bound photo session runs the night extension. */
+    private var boundNight = false
+
     private var cameraStateSource: LiveData<CameraState>? = null
     private val cameraStateObserver = Observer<CameraState> { cameraState ->
         CameraHealth.evaluate(cameraState.type == CameraState.Type.OPEN, cameraState.error?.code)?.let {
             // A persistent recording would run on without frames.
             if (it is CameraEvent.CameraUnavailable) interruptRecording()
             emit(it)
+            // The vendor may reject the night session only after the bind, as stream config error.
+            if (boundNight && cameraState.error?.code == CameraState.ERROR_STREAM_CONFIG) {
+                Log.w(TAG, "Night session rejected for ${_state.value.lens}, rebinding without")
+                nightFailed += _state.value.lens
+                bindRequests.trySend(Unit)
+            }
         }
     }
 
@@ -183,7 +200,9 @@ class CameraXEngine(
                 recording?.stop()
                 unbind()
             }
-            is CameraAction.SelectLens, is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate ->
+            is CameraAction.SelectLens, is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
+            is CameraAction.SetNightMode,
+            ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             is CameraAction.SetZoom -> camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
@@ -232,6 +251,12 @@ class CameraXEngine(
         } catch (t: Throwable) {
             return fail(CameraErrorCode.BIND_FAILED, t)
         }
+        val night = CameraStateReducer.nightActive(_state.value, caps)
+        if (night && extensions == null) {
+            extensions = runCatching { ExtensionsManager.getInstance(context, cameraProvider) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+        }
 
         val target = attachment ?: return
         val current = _state.value
@@ -256,6 +281,10 @@ class CameraXEngine(
                     current.targetRotation,
                     current.lens,
                     ultraHdr = caps.forFacing(current.lens)?.supportsUltraHdr == true && current.lens !in ultraHdrFailed,
+                    // Read from current, not from `night` above: an action may have changed it while suspended.
+                    night = extensions.takeIf {
+                        CameraStateReducer.nightActive(current, caps) && current.lens !in nightFailed
+                    },
                 )
                 CaptureMode.VIDEO -> {
                     // ponytail: the kept recorder keeps its first resolution; check other lenses with a
@@ -287,7 +316,8 @@ class CameraXEngine(
     /**
      * Preview and image capture share the 4:3 ratio. With [ultraHdr] the capture is a JPEG_R (a JPEG
      * container, so MediaStore keeps image/jpeg). Not every stream combination takes it, so a rejected bind
-     * falls back to a plain JPEG instead of a dead viewfinder.
+     * falls back to a plain JPEG instead of a dead viewfinder. With [night] (its manager) the session runs
+     * the NIGHT extension, as plain JPEG; a rejected night bind falls back to the normal photo session.
      */
     private fun bindPhoto(
         cameraProvider: ProcessCameraProvider,
@@ -296,15 +326,33 @@ class CameraXEngine(
         rotation: Int,
         lens: LensFacing,
         ultraHdr: Boolean,
+        night: ExtensionsManager?,
     ): Camera {
         val ratio = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+        fun newCapture(ultraHdr: Boolean) = ImageCapture.Builder()
+            .setTargetRotation(rotation)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
+            .apply { if (ultraHdr) setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) }
+            .build()
+        if (night != null) {
+            try {
+                val capture = newCapture(ultraHdr = false)
+                val session = ExtensionSessionConfig(ExtensionMode.NIGHT, night, newPreview(target, ratio), capture)
+                return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, session).also {
+                    imageCapture = capture
+                    boundNight = true
+                }
+            } catch (e: RuntimeException) {
+                // ponytail: the toggle still shows night on; report it in the state if a device ever lists
+                // NIGHT and rejects it.
+                Log.w(TAG, "Night bind failed for $lens, using the normal photo session", e)
+                nightFailed += lens
+                cameraProvider.unbindAll()
+            }
+        }
         fun bindWith(ultraHdr: Boolean): Camera {
-            val capture = ImageCapture.Builder()
-                .setTargetRotation(rotation)
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
-                .apply { if (ultraHdr) setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) }
-                .build()
+            val capture = newCapture(ultraHdr)
             return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, newPreview(target, ratio), capture)
                 .also { imageCapture = capture }
         }
@@ -388,6 +436,7 @@ class CameraXEngine(
         cameraStateSource = null
         provider?.unbindAll()
         camera = null
+        boundNight = false
         imageCapture = null
         videoCapture = null
         recording = null
@@ -395,6 +444,8 @@ class CameraXEngine(
 
     private fun takePhoto() {
         val capture = imageCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no image capture bound"))
+        val night = boundNight
+        val lens = _state.value.lens
         val options = ImageCapture.OutputFileOptions.Builder(
             context.contentResolver,
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -417,9 +468,18 @@ class CameraXEngine(
 
                 override fun onError(exception: ImageCaptureException) {
                     emit(failure(CameraErrorCode.CAPTURE_FAILED, exception.message))
-                    // A failing Ultra HDR pipeline would fail every shot: fall back to JPEG for this lens.
-                    if (capture.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) {
-                        val lens = _state.value.lens
+                    // A failing Ultra HDR or night pipeline would fail every shot: fall back for this lens.
+                    // A closed camera (home, lens switch) or full storage says nothing about the pipeline.
+                    if (exception.imageCaptureError != ImageCapture.ERROR_CAPTURE_FAILED &&
+                        exception.imageCaptureError != ImageCapture.ERROR_UNKNOWN
+                    ) {
+                        return
+                    }
+                    if (night) {
+                        Log.w(TAG, "Night capture failed for $lens, rebinding without", exception)
+                        nightFailed += lens
+                        if (imageCapture === capture) bindRequests.trySend(Unit)
+                    } else if (capture.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) {
                         Log.w(TAG, "Ultra HDR capture failed for $lens, rebinding with JPEG", exception)
                         ultraHdrFailed += lens
                         if (imageCapture === capture) bindRequests.trySend(Unit)
