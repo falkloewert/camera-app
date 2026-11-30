@@ -1,0 +1,86 @@
+package de.falkloewert.cameraapp.v2
+
+import de.falkloewert.cameraapp.core.camera.CaptureMode
+
+/** The half of the camera a mode belongs to; the Foto/Video switch picks one (docs/DESIGN-SYSTEM.md §6.5). */
+enum class CaptureWorld { PHOTO, VIDEO }
+
+/** Where on the camera screen a control sits. */
+enum class Place(val label: String) {
+    TOP_BAR("Kopfzeile"),
+    FOCUS_RING("am Fokus-Ring"),
+    ABOVE_SHUTTER("über dem Auslöser"),
+    SHUTTER_ROW("Auslöser-Zeile"),
+}
+
+/** Every control the camera screen can show, each at exactly one [place]. */
+enum class Control(val label: String, val place: Place) {
+    NIGHT("Nacht", Place.TOP_BAR),
+    SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
+    TIME_LAPSE_FACTOR("Zeitraffer-Stärke", Place.TOP_BAR),
+    MIC_HINT("Hinweis „Kein Ton“", Place.TOP_BAR),
+    BRIGHTNESS("Helligkeit", Place.FOCUS_RING),
+    WARMTH("Warm/Kalt", Place.FOCUS_RING),
+    ZOOM("Zoom-Stufen", Place.ABOVE_SHUTTER),
+    LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
+}
+
+/** One mode: its world and the controls it may show (each still only where the camera supports it). */
+data class ModeEntry(val mode: CaptureMode, val label: String, val world: CaptureWorld, val controls: Set<Control>)
+
+/**
+ * The single source of truth for what the camera screen shows where. The screen state asks [allows] before
+ * offering a control, and docs/DESIGN-SYSTEM.md carries the same table ([markdownTable], kept in sync by a
+ * test). A new feature changes this map first, so its place is decided once and visible in one diff.
+ */
+object ControlMap {
+
+    val entries: List<ModeEntry> = listOf(
+        ModeEntry(
+            CaptureMode.PHOTO, "Foto", CaptureWorld.PHOTO,
+            setOf(Control.NIGHT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH),
+        ),
+        ModeEntry(
+            CaptureMode.VIDEO, "Video", CaptureWorld.VIDEO,
+            setOf(Control.MIC_HINT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH),
+        ),
+        // The high-speed session takes no manual white balance.
+        ModeEntry(
+            CaptureMode.SLOW_MOTION, "Zeitlupe", CaptureWorld.VIDEO,
+            setOf(Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH),
+        ),
+        // Time-lapse clips carry no sound, so no microphone hint.
+        ModeEntry(
+            CaptureMode.TIME_LAPSE, "Zeitraffer", CaptureWorld.VIDEO,
+            setOf(Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH),
+        ),
+    )
+
+    private val byMode = entries.associateBy { it.mode }
+
+    fun entry(mode: CaptureMode): ModeEntry = checkNotNull(byMode[mode]) { "$mode missing in ControlMap" }
+
+    fun allows(mode: CaptureMode, control: Control): Boolean = control in entry(mode).controls
+
+    fun world(mode: CaptureMode): CaptureWorld = entry(mode).world
+
+    /** Modes of [world] in the order of the mode bar. */
+    fun modes(world: CaptureWorld): List<CaptureMode> = entries.filter { it.world == world }.map { it.mode }
+
+    /** The table as it stands in docs/DESIGN-SYSTEM.md: one row per control, one column per mode. */
+    fun markdownTable(): String = buildString {
+        appendLine("| Bedienelement | Ort | " + entries.joinToString(" | ") { "${it.label} (${worldLabel(it.world)})" } + " |")
+        appendLine("|---|---|" + entries.joinToString("") { "---|" })
+        Control.entries.forEach { control ->
+            appendLine(
+                "| ${control.label} | ${control.place.label} | " +
+                    entries.joinToString(" | ") { if (control in it.controls) "✓" else "–" } + " |",
+            )
+        }
+    }
+
+    private fun worldLabel(world: CaptureWorld) = when (world) {
+        CaptureWorld.PHOTO -> "Foto"
+        CaptureWorld.VIDEO -> "Video"
+    }
+}
