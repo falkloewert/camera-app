@@ -690,4 +690,35 @@ class CameraViewModelTest {
         assertNull(model.uiState.value.recordingStartedAt)
         assertTrue(model.uiState.value.shutterEnabled)
     }
+
+    // Foto/Video switch
+
+    @Test
+    fun worldSwitchReturnsToTheLastVideoMode() {
+        startSession()
+        assertEquals(CaptureWorld.PHOTO, state.world)
+        assertEquals(listOf(CaptureMode.PHOTO), state.worldModes)
+
+        vm.selectWorld(CaptureWorld.VIDEO)
+        assertEquals(CaptureMode.VIDEO, state.mode)
+        assertEquals(listOf(CaptureMode.VIDEO, CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE), state.worldModes)
+
+        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectWorld(CaptureWorld.PHOTO)
+        assertEquals(CaptureMode.PHOTO, state.mode)
+        vm.selectWorld(CaptureWorld.VIDEO)
+        assertEquals(CaptureMode.SLOW_MOTION, state.mode)
+    }
+
+    @Test
+    fun worldSwitchFallsBackToVideoWhereTheLastModeIsMissing() {
+        startSession()
+        vm.selectWorld(CaptureWorld.VIDEO)
+        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectWorld(CaptureWorld.PHOTO)
+        vm.switchLens() // front: no slow motion
+        vm.selectWorld(CaptureWorld.VIDEO)
+        assertEquals(CaptureMode.VIDEO, state.mode)
+        assertNull(state.message)
+    }
 }

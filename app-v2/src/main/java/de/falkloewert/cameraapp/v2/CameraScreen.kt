@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.v2
 import android.util.Size
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,15 +17,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -66,6 +71,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -239,8 +245,8 @@ private fun Controls(
     val video = stringResource(R.string.mode_video)
     val slowMotion = stringResource(R.string.mode_slow_motion)
     val timeLapse = stringResource(R.string.mode_time_lapse)
-    val modeItems = remember(state.modes, photo, video, slowMotion, timeLapse) {
-        modeBarItems(state.modes) {
+    val modeItems = remember(state.worldModes, photo, video, slowMotion, timeLapse) {
+        modeBarItems(state.worldModes) {
             when (it) {
                 CaptureMode.PHOTO -> photo
                 CaptureMode.VIDEO -> video
@@ -267,7 +273,8 @@ private fun Controls(
                 state.modes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectMode)
             },
             modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
-            visible = !state.isRecording,
+            // Space kept also for a single mode, so the shutter does not jump when the world changes.
+            visible = !state.isRecording && state.worldModes.size > 1,
         )
         Spacer(Modifier.height(CameraSpacing.Md))
         Row(
@@ -309,10 +316,90 @@ private fun Controls(
                 }
             }
         }
+        Spacer(Modifier.height(CameraSpacing.Sm))
+        WorldSwitch(
+            world = state.world,
+            onSelect = viewModel::selectWorld,
+            visible = !state.isRecording,
+            glyphAngle = glyphAngle,
+        )
     }
 }
 
 private val SIDE_CONTROL_SIZE = 56.dp
+
+// Foto/Video switch per docs/DESIGN-SYSTEM.md §6.5: 96 x 40 dp pill (two 48 dp touch targets), 48 dp knob.
+private val WORLD_SWITCH_WIDTH = 96.dp
+private val WORLD_SWITCH_HEIGHT = 40.dp
+private val WORLD_SWITCH_KNOB = 48.dp
+private val WORLD_SWITCH_GLYPH = 20.dp
+
+/**
+ * Foto/Video switch below the shutter row: the knob sits on the active half. Tapping either half selects
+ * its world. Invisible (space kept) while recording, like the mode bar.
+ */
+@Composable
+private fun WorldSwitch(
+    world: CaptureWorld,
+    onSelect: (CaptureWorld) -> Unit,
+    visible: Boolean,
+    glyphAngle: State<Float>,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val knobX by animateDpAsState(
+        targetValue = if (world == CaptureWorld.PHOTO) 0.dp else WORLD_SWITCH_WIDTH - WORLD_SWITCH_KNOB,
+        label = "worldKnob",
+    )
+    Box(
+        Modifier
+            .size(WORLD_SWITCH_WIDTH, WORLD_SWITCH_KNOB)
+            .graphicsLayer { alpha = if (visible) 1f else 0f }
+            .then(if (visible) Modifier.selectableGroup() else Modifier.clearAndSetSemantics {}),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .size(WORLD_SWITCH_WIDTH, WORLD_SWITCH_HEIGHT)
+                .clip(CircleShape)
+                .background(scheme.surfaceContainerHighest),
+        )
+        Box(
+            Modifier
+                .offset(x = knobX)
+                .size(WORLD_SWITCH_KNOB)
+                .clip(CircleShape)
+                .background(scheme.inverseSurface),
+        )
+        Row(Modifier.matchParentSize()) {
+            for ((option, icon, label) in listOf(
+                Triple(CaptureWorld.PHOTO, R.drawable.ic_mode_photo, R.string.world_photo),
+                Triple(CaptureWorld.VIDEO, R.drawable.ic_mode_video, R.string.world_video),
+            )) {
+                val selected = option == world
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .selectable(
+                            selected = selected,
+                            enabled = visible,
+                            role = Role.Tab,
+                            onClick = { if (!selected) onSelect(option) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(icon),
+                        contentDescription = stringResource(label),
+                        tint = if (selected) scheme.inverseOnSurface else scheme.onSurface,
+                        modifier = Modifier.size(WORLD_SWITCH_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ZoomChips(chips: List<ZoomChip>, onZoom: (Float) -> Unit) {

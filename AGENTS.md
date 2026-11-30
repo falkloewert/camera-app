@@ -32,6 +32,7 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
   ```
   (Startet bei Bedarf automatisch den Docker-Builder mit JDK 17 + Android SDK 36; führt `assembleDebug`, `testDebugUnitTest` und `lintDebug` aus.)
 - **Beweis-Prinzip:** Jeder PR dokumentiert ausgeführte Checks, Unit-Test-Ergebnis und (bei App-Änderungen) ob ein Hardware-Test am Pixel 9 Pro nötig ist.
+- **Bedien-Landkarte zuerst (seit 2026-11-30):** Neue Modi, Regler oder Einstellungen werden zuerst in `ControlMap` (`:app-v2`) und der Tabelle in `docs/DESIGN-SYSTEM.md` §6.5a eingetragen (Welt, Ort, in welchen Modi). Der Test `ControlMapTest` hält beide gleich und prüft sie gegen die Kamera-Regeln; die Oberfläche zeigt höchstens, was die Landkarte erlaubt.
 - **Selbstpflegende Tests & Skills:** Wer neue hardware-unabhängige Logik baut, ergänzt JVM-Unit-Tests (`app/src/test/...`). Wer neue Kern-UI oder Modi baut, aktualisiert im selben PR `.agents/skills/test-camera-app.md` (und bei Bedarf `scripts/emulator-smoke.sh`).
 
 ## 4. Abo-Kontingent schonen (keine API-Kosten)

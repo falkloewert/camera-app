@@ -75,6 +75,10 @@ data class CameraScreenState(
     val micAccess: CameraAccess = CameraAccess.UNKNOWN,
     val mode: CaptureMode = CaptureMode.PHOTO,
     val modes: List<CaptureMode> = listOf(CaptureMode.PHOTO, CaptureMode.VIDEO),
+    /** Half of the camera the Foto/Video switch shows, see [ControlMap]. */
+    val world: CaptureWorld = CaptureWorld.PHOTO,
+    /** The available modes of [world], for the mode bar; one mode alone needs no bar. */
+    val worldModes: List<CaptureMode> = listOf(CaptureMode.PHOTO),
     val canSwitchLens: Boolean = false,
     val shutter: ShutterButtonState = ShutterButtonState.PhotoIdle,
     val shutterEnabled: Boolean = false,
@@ -127,6 +131,8 @@ internal data class LocalState(
     val displayRotation: Int = Surface.ROTATION_0,
     val recordingStartedAt: Long? = null,
     val recordingStoppedAt: Long? = null,
+    /** Video mode to return to when the switch goes back to video. */
+    val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
     val lastSaved: SavedMedia? = null,
     val message: UiMessage? = null,
     val messageCount: Long = 0,
@@ -156,18 +162,23 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     val timeLapse = caps.forFacing(engine.lens)?.supportsTimeLapse == true
     val zoomRange = caps.forFacing(engine.lens)?.zoomRange ?: engine.zoomRange
     val bothLenses = caps.forFacing(LensFacing.BACK) != null && caps.forFacing(LensFacing.FRONT) != null
+    val modes = buildList {
+        add(CaptureMode.PHOTO)
+        add(CaptureMode.VIDEO)
+        if (slowMotion) add(CaptureMode.SLOW_MOTION)
+        if (timeLapse) add(CaptureMode.TIME_LAPSE)
+    }
+    val world = ControlMap.world(engine.mode)
+    fun allows(control: Control) = ControlMap.allows(engine.mode, control)
     return CameraScreenState(
         access = local.access,
         micAccess = local.micAccess,
         mode = engine.mode,
-        modes = buildList {
-            add(CaptureMode.PHOTO)
-            add(CaptureMode.VIDEO)
-            if (slowMotion) add(CaptureMode.SLOW_MOTION)
-            if (timeLapse) add(CaptureMode.TIME_LAPSE)
-        },
+        modes = modes,
+        world = world,
+        worldModes = ControlMap.modes(world).filter { it in modes },
         // A video recording continues with the other lens, slow motion and time lapse record on one lens only.
-        canSwitchLens = caps.isScanned && bothLenses &&
+        canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
             !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)),
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
@@ -177,22 +188,24 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         recordingStartedAt = local.recordingStartedAt,
         recordingStoppedAt = local.recordingStoppedAt,
         isStopping = engine.isStopping,
-        zoomChips = ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange), engine.zoomRatio),
+        zoomChips = if (allows(Control.ZOOM)) ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange), engine.zoomRatio) else emptyList(),
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
-        nightMode = engine.nightMode.takeIf {
-            engine.mode == CaptureMode.PHOTO && caps.forFacing(engine.lens)?.supportsNight == true
+        nightMode = engine.nightMode.takeIf { allows(Control.NIGHT) && caps.forFacing(engine.lens)?.supportsNight == true },
+        slowMotionRates = if (allows(Control.SLOW_MOTION_RATE)) {
+            slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
+        } else {
+            emptyList()
         },
-        slowMotionRates = slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty()),
-        timeLapseFactors = timeLapseChips(engine),
+        timeLapseFactors = if (allows(Control.TIME_LAPSE_FACTOR)) timeLapseChips(engine) else emptyList(),
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         viewfinderAspect = viewfinderAspect(engine.mode),
         canFocus = engine.binding == BindingStatus.BOUND,
-        exposure = engine.exposureRange?.let { exposureSlider(engine.exposureIndex, it) },
-        warmth = engine.warmth.takeIf { engine.warmthAvailable },
+        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) }?.let { exposureSlider(engine.exposureIndex, it) },
+        warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
         cue = local.cue,
         notice = noticeFor(engine),
-        showMicHint = engine.mode == CaptureMode.VIDEO && local.micAccess != CameraAccess.GRANTED,
+        showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED,
         lastSaved = local.lastSaved,
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
