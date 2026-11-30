@@ -130,6 +130,12 @@ def tg_send(token: str, chat_id: str, text: str) -> None:
         )
 
 
+def tg_react(token: str, chat_id: str, message_id: Any) -> None:
+    """Silent receipt: a 👀 reaction instead of a confirmation message."""
+    reaction = json.dumps([{"type": "emoji", "emoji": "👀"}])
+    tg_api(token, "setMessageReaction", {"chat_id": chat_id, "message_id": message_id, "reaction": reaction}, timeout=20)
+
+
 def github_get_json(url: str) -> Any:
     req = urllib.request.Request(
         url,
@@ -221,7 +227,7 @@ def handle_message(msg: dict[str, Any], cfg: dict[str, str]) -> str:
     payload = build_webhook_payload(msg, cfg["repo"])
     ok, info = forward_to_t3_webhook(cfg["webhook_url"], cfg["webhook_secret"], payload)
     if ok:
-        return "👀 Verstanden – an T3 Code (`camera-app`) übergeben. Antwort kommt gleich hier zurück (und steht auch in T3 Code)."
+        return ""  # the agent answers itself; run_loop only marks the message with 👀
     return f"⚠️ Konnte T3-Code-Webhook gerade nicht erreichen ({info})."
 
 
@@ -281,7 +287,10 @@ def run_loop(cfg: dict[str, str]) -> None:
                     continue
                 try:
                     reply = handle_message(msg, cfg)
-                    tg_send(token, chat_id, reply)
+                    if reply:
+                        tg_send(token, chat_id, reply)
+                    else:
+                        tg_react(token, chat_id, msg.get("message_id"))
                 except Exception as exc:  # noqa: BLE001
                     print(f"[bot] Error handling message: {exc}", flush=True)
                     try:

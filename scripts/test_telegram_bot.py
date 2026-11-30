@@ -61,7 +61,7 @@ class TelegramBotTest(unittest.TestCase):
                 cfg,
             )
             mocked.assert_called_once()
-            self.assertIn("T3 Code", reply)
+            self.assertEqual("", reply)
 
 
 if __name__ == "__main__":
