@@ -116,7 +116,7 @@ class FakeCameraEngine(
 
         /**
          * Back 0.5x to 30x with 120 and 240 fps slow motion and manual white balance, front 1x to 4x without
-         * either. Values are test data only.
+         * either; both with time lapse. Values are test data only.
          */
         val DEFAULT_CAPABILITIES = CameraCapabilities(
             cameras = listOf(
@@ -126,11 +126,12 @@ class FakeCameraEngine(
                     zoomRange = ZoomRange(0.5f, 30f),
                     supportsNight = true,
                     supportsManualWhiteBalance = true,
+                    supportsTimeLapse = true,
                     highSpeed = listOf(
                         HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(120, 120), FpsRange(120, 240), FpsRange(240, 240))),
                     ),
                 ),
-                CameraCapability(cameraId = "1", facing = LensFacing.FRONT, zoomRange = ZoomRange(1f, 4f)),
+                CameraCapability(cameraId = "1", facing = LensFacing.FRONT, zoomRange = ZoomRange(1f, 4f), supportsTimeLapse = true),
             ),
             isScanned = true,
         )

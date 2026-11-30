@@ -62,6 +62,8 @@ data class CameraCapability(
     val supportsNight: Boolean = false,
     /** Auto white balance can be switched off for manual color gains (Camera2 MANUAL_POST_PROCESSING). */
     val supportsManualWhiteBalance: Boolean = false,
+    /** The lens records normal video, which time lapse builds on (frame selection in an effect). */
+    val supportsTimeLapse: Boolean = false,
 ) {
     val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
 

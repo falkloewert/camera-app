@@ -85,6 +85,7 @@ object CameraXCapabilityScanner {
                 caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING) &&
                     chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
                         ?.contains(CameraMetadata.CONTROL_AWB_MODE_OFF) == true,
+            supportsTimeLapse = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR).isNotEmpty(),
         )
     }
 

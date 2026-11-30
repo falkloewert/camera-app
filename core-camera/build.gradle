@@ -45,6 +45,8 @@ dependencies {
     implementation "androidx.camera:camera-lifecycle:${cameraxVersion}"
     implementation "androidx.camera:camera-video:${cameraxVersion}"
     implementation "androidx.camera:camera-extensions:${cameraxVersion}"
+    // OverlayEffect: drops the frames a time lapse skips before they reach the encoder.
+    implementation "androidx.camera:camera-effects:${cameraxVersion}"
     implementation 'androidx.core:core-ktx:1.16.0'
 
     testImplementation 'junit:junit:4.13.2'

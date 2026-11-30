@@ -13,6 +13,8 @@ import android.hardware.camera2.params.ColorSpaceTransform
 import android.hardware.camera2.params.RggbChannelVector
 import android.net.Uri
 import android.os.Environment
+import android.os.Handler
+import android.os.HandlerThread
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
@@ -23,6 +25,7 @@ import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.FocusMeteringAction
@@ -30,14 +33,17 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.effects.OverlayEffect
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionSessionConfig
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.video.ExperimentalPersistentRecording
+import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.HighSpeedVideoSessionConfig
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
@@ -62,6 +68,7 @@ import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.camera.capability.toCameraXQuality
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
+import de.falkloewert.cameraapp.core.camera.media.TimeLapseClip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +80,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 
 private const val FOCUS_AUTO_CANCEL_SECONDS = 3L
@@ -85,7 +95,8 @@ private const val START_CUE_MUTE_MS = 1000L
  * CameraX implementation of [CameraEngine]. All calls and state changes happen on the main thread.
  * Which use cases get bound depends on the mode: photo = preview + image capture (in an extension NIGHT
  * session while night mode is active), video = preview +
- * video capture, slow motion = high-speed session (preview + video capture, always with preview).
+ * video capture, slow motion = high-speed session (preview + video capture, always with preview), time lapse =
+ * preview + video capture behind an effect that passes only the frames the clip keeps.
  * Photo (4:3) and video (16:9) bind their preview with the aspect of the capture, so the viewfinder shows
  * what the file contains.
  * A video recording is persistent: a lens switch rebinds the same video capture, so the clip goes on with
@@ -105,6 +116,9 @@ class CameraXEngine(
     private val context = context.applicationContext
     private val mainExecutor = this.context.mainExecutor
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** Writes finished time-lapse clips; outlives [release], so a stopped clip is still saved. */
+    private val fileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _capabilities = MutableStateFlow(CameraCapabilities.NOT_SCANNED)
     private val _state = MutableStateFlow(CameraUiState())
@@ -152,6 +166,13 @@ class CameraXEngine(
 
     /** The bound photo session runs the night extension. */
     private var boundNight = false
+
+    /** Frame dropping of the bound time-lapse session, closed on unbind. */
+    private var timeLapseEffect: OverlayEffect? = null
+
+    /** Read on [effectThread] for every camera frame, replaced (not changed) from the main thread. */
+    @Volatile
+    private var frameSelector = FrameSelector(TimeLapse.frameIntervalNanos(TimeLapse.DEFAULT_FACTOR))
 
     private var cameraStateSource: LiveData<CameraState>? = null
     private val cameraStateObserver = Observer<CameraState> { cameraState ->
@@ -211,6 +232,12 @@ class CameraXEngine(
     private val bindRequests = Channel<Unit>(Channel.CONFLATED)
 
     init {
+        // Left by a process that died while recording or saving; no clip of this process exists yet.
+        if (staleClipsCleared.compareAndSet(false, true)) {
+            fileScope.launch {
+                context.cacheDir.listFiles { f -> f.name.startsWith(TIME_LAPSE_FILE_PREFIX) }?.forEach { it.delete() }
+            }
+        }
         scope.launch { _capabilities.value = CameraXCapabilityScanner.scan(this@CameraXEngine.context) }
         scope.launch { for (request in bindRequests) bind() }
     }
@@ -250,6 +277,8 @@ class CameraXEngine(
             is CameraAction.SetNightMode,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
+            // The factor is read when the recording starts.
+            is CameraAction.SetTimeLapseFactor -> Unit
             is CameraAction.SetZoom -> camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
@@ -347,6 +376,8 @@ class CameraXEngine(
                 }
                 CaptureMode.SLOW_MOTION ->
                     bindSlowMotion(cameraProvider, target, selector, caps, current.lens, current.targetRotation, current.slowMotionFps)
+                CaptureMode.TIME_LAPSE ->
+                    bindTimeLapse(cameraProvider, target, selector, current.targetRotation, watchWhiteBalance)
             }
         } catch (e: CancellationException) {
             throw e
@@ -487,6 +518,35 @@ class CameraXEngine(
         error("high-speed binding failed (${failures.joinToString(" | ")})")
     }
 
+    /**
+     * Video binding whose recording gets only the frames [frameSelector] keeps, with their real timestamps;
+     * the preview stays live. The effect's queue depth 0 decides per frame as it arrives.
+     */
+    private fun bindTimeLapse(
+        cameraProvider: ProcessCameraProvider,
+        target: Attachment,
+        selector: CameraSelector,
+        rotation: Int,
+        watchWhiteBalance: Boolean,
+    ): Camera {
+        // ponytail: an effect error only logs, the clip then misses frames; report it if a device ever fails.
+        val effect = OverlayEffect(CameraEffect.VIDEO_CAPTURE, 0, effectHandler) {
+            Log.e(TAG, "Time-lapse effect failed", it)
+        }
+        timeLapseEffect = effect
+        effect.setOnDrawListener { frame -> frameSelector.keep(frame.timestampNanos) }
+        val capture = VideoCapture.withOutput(recorder()).also {
+            it.targetRotation = rotation
+            videoCapture = it
+        }
+        val group = UseCaseGroup.Builder()
+            .addUseCase(newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY, watchWhiteBalance))
+            .addUseCase(capture)
+            .addEffect(effect)
+            .build()
+        return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, group)
+    }
+
     // ponytail: HIGHEST quality, no user choice; add a quality action when the UI needs one.
     private fun recorder() = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HIGHEST)).build()
 
@@ -520,6 +580,8 @@ class CameraXEngine(
         cameraStateSource?.removeObserver(cameraStateObserver)
         cameraStateSource = null
         provider?.unbindAll()
+        timeLapseEffect?.close()
+        timeLapseEffect = null
         camera = null
         boundNight = false
         imageCapture = null
@@ -642,18 +704,33 @@ class CameraXEngine(
     private fun startRecording() {
         val capture = videoCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no video capture bound"))
         val mode = _state.value.mode
-        val options = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-            .setContentValues(contentValues(mode, Environment.DIRECTORY_MOVIES))
-            .build()
-        val pending = capture.output.prepareRecording(context, options)
-            .let { if (mode == CaptureMode.VIDEO) it.asPersistentRecording() else it }
-        // High-speed clips carry no audio.
+        val factor = _state.value.timeLapseFactor
+        val values = contentValues(mode, Environment.DIRECTORY_MOVIES)
+        // A time lapse records into the cache first and lands in MediaStore once retimed.
+        val timeLapseFile =
+            if (mode == CaptureMode.TIME_LAPSE) File(context.cacheDir, "$TIME_LAPSE_FILE_PREFIX${System.nanoTime()}.mp4") else null
+        val pending = if (timeLapseFile != null) {
+            // Cache and MediaStore share the storage and the clip is copied once: the recording may take half of it.
+            val limit = ((context.cacheDir.usableSpace - COPY_RESERVE_BYTES) / 2).coerceAtLeast(COPY_RESERVE_BYTES)
+            capture.output.prepareRecording(context, FileOutputOptions.Builder(timeLapseFile).setFileSizeLimit(limit).build())
+        } else {
+            val options = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+                .setContentValues(values)
+                .build()
+            capture.output.prepareRecording(context, options)
+                .let { if (mode == CaptureMode.VIDEO) it.asPersistentRecording() else it }
+        }
+        // High-speed and time-lapse clips carry no audio.
         val withAudio = mode == CaptureMode.VIDEO &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         // Callbacks arrive asynchronously, so `started` is assigned before the first one runs.
         lateinit var started: Recording
         started = try {
             (if (withAudio) pending.withAudioEnabled(initialMuted = true) else pending).start(mainExecutor) { event ->
+                // The clip starts with the next frame, not up to one interval (4 s at 120x) later.
+                if (event is VideoRecordEvent.Start && timeLapseFile != null) {
+                    frameSelector = FrameSelector(TimeLapse.frameIntervalNanos(factor))
+                }
                 if (event is VideoRecordEvent.Finalize) {
                     // A late finalize of an old recording must neither drop nor end a newer one in the state.
                     val newerRunning = recording != null && recording !== started
@@ -666,6 +743,7 @@ class CameraXEngine(
                     }
                     if (interrupted === started) interrupted = null
                     val resolution = RecordingOutcome.resolve(error, uri, mode, event.cause?.message)
+                    if (timeLapseFile != null) return@start finishTimeLapse(timeLapseFile, resolution.result, values)
                     if (resolution.deleteFile && uri != null) {
                         // CameraX leaves a failed recording's file to the app.
                         runCatching { context.contentResolver.delete(uri.toUri(), null, null) }
@@ -685,6 +763,30 @@ class CameraXEngine(
                 delay(START_CUE_MUTE_MS)
                 if (recording === started) runCatching { started.mute(false) }
             }
+        }
+    }
+
+    /**
+     * Saves the retimed clip of a time-lapse [recorded] into MediaStore. The recording stays running in the
+     * state until then, so the stop cue comes with the finished file.
+     */
+    private fun finishTimeLapse(file: File, recorded: CameraResult, values: ContentValues) {
+        if (recorded !is CameraResult.Saved) {
+            file.delete()
+            return emit(CameraEvent.Finished(recorded))
+        }
+        fileScope.launch {
+            val result = try {
+                val uri = TimeLapseClip.save(context, file, values)
+                CameraResult.Saved(uri.toString(), CaptureMode.TIME_LAPSE, recorded.endReason)
+            } catch (t: Throwable) {
+                // Also errors (out of memory): the recording must end in the state either way.
+                Log.w(TAG, "Time-lapse clip could not be saved", t)
+                CameraResult.Failed(CameraError(CameraErrorCode.RECORDING_FAILED, "${t::class.simpleName}: ${t.message}"))
+            } finally {
+                file.delete()
+            }
+            withContext(Dispatchers.Main) { emit(CameraEvent.Finished(result)) }
         }
     }
 
@@ -719,3 +821,16 @@ class CameraXEngine(
 }
 
 private const val TAG = "CameraXEngine"
+
+private const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
+
+/** Free space kept beside a time-lapse recording and its copy (the recorder itself stops below 50 MB). */
+private const val COPY_RESERVE_BYTES = 100L * 1024 * 1024
+
+private val staleClipsCleared = AtomicBoolean(false)
+
+/**
+ * GL thread of the time-lapse effects, one per process and never quit: CameraX releases an effect's input
+ * surface on it after the camera let go, which can be after the engine is released.
+ */
+private val effectHandler: Handler by lazy { Handler(HandlerThread("TimeLapseEffect").apply { start() }.looper) }

@@ -370,7 +370,11 @@ class CameraStateReducerTest {
         val r = reduce(running, CameraAction.StopRecording)
         assertTrue(r.accepted)
         assertTrue(r.state.isRecording)
+        assertTrue(r.state.isStopping)
+        assertFalse(reduce(r.state, CameraAction.StopRecording).accepted)
         assertFalse(reduce(bound(), CameraAction.StopRecording).accepted)
+        val done = CameraStateReducer.reduce(r.state, CameraEvent.Finished(CameraResult.Saved("content://x/1", CaptureMode.VIDEO)))
+        assertFalse(done.isStopping)
     }
 
     @Test
@@ -643,10 +647,93 @@ class CameraStateReducerTest {
         val camera = caps.forFacing(LensFacing.BACK)
         assertTrue(CameraStateReducer.warmthSupported(CaptureMode.PHOTO, nightSession = false, camera = camera))
         assertTrue(CameraStateReducer.warmthSupported(CaptureMode.VIDEO, nightSession = false, camera = camera))
+        assertTrue(CameraStateReducer.warmthSupported(CaptureMode.TIME_LAPSE, nightSession = false, camera = camera))
         assertFalse(CameraStateReducer.warmthSupported(CaptureMode.SLOW_MOTION, nightSession = false, camera = camera))
         assertFalse(CameraStateReducer.warmthSupported(CaptureMode.PHOTO, nightSession = true, camera = camera))
         assertFalse(
             CameraStateReducer.warmthSupported(CaptureMode.PHOTO, nightSession = false, camera = caps.forFacing(LensFacing.FRONT)),
         )
+    }
+
+    // Time lapse
+
+    @Test
+    fun timeLapseNeedsVideoOnTheLens() {
+        assertTrue(reduce(bound(), CameraAction.SelectMode(CaptureMode.TIME_LAPSE)).accepted)
+        val noVideo = caps.copy(cameras = caps.cameras.map { it.copy(supportsTimeLapse = false) })
+        val rejected = CameraStateReducer.reduce(bound(), CameraAction.SelectMode(CaptureMode.TIME_LAPSE), noVideo)
+        assertFalse(rejected.accepted)
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(rejected.state))
+    }
+
+    @Test
+    fun timeLapseIsRejectedBeforeCapabilitiesAreScanned() {
+        val r = CameraStateReducer.reduce(bound(), CameraAction.SelectMode(CaptureMode.TIME_LAPSE), CameraCapabilities.NOT_SCANNED)
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+    }
+
+    @Test
+    fun timeLapseFallsBackToVideoOnALensWithout() {
+        val backOnly = caps.copy(
+            cameras = caps.cameras.map { if (it.facing == LensFacing.FRONT) it.copy(supportsTimeLapse = false) else it },
+        )
+        val r = CameraStateReducer.reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SelectLens(LensFacing.FRONT), backOnly)
+        assertEquals(CaptureMode.VIDEO, r.state.mode)
+        assertEquals(CaptureMode.TIME_LAPSE, reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SelectLens(LensFacing.FRONT)).state.mode)
+    }
+
+    @Test
+    fun lensSwitchWhileAVideoStopsIsBlocked() {
+        val stopping = bound(mode = CaptureMode.VIDEO, recording = true).copy(isStopping = true)
+        assertFalse(reduce(stopping, CameraAction.SelectLens(LensFacing.FRONT)).accepted)
+    }
+
+    @Test
+    fun lensSwitchDuringTimeLapseRecordingIsBlocked() {
+        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.SelectLens(LensFacing.FRONT))
+        assertFalse(r.accepted)
+        assertEquals(LensFacing.BACK, r.state.lens)
+    }
+
+    @Test
+    fun timeLapseDefaultsToFiveTimes() {
+        assertEquals(5, CameraUiState().timeLapseFactor)
+    }
+
+    @Test
+    fun timeLapseFactorIsStoredWithoutRebind() {
+        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(120))
+        assertTrue(r.accepted)
+        assertEquals(120, r.state.timeLapseFactor)
+        assertEquals(BindingStatus.BOUND, r.state.binding)
+    }
+
+    @Test
+    fun timeLapseFactorOutsideTheChoiceIsRejected() {
+        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(7))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.INVALID_ARGUMENT, errorCode(r.state))
+        assertEquals(5, r.state.timeLapseFactor)
+    }
+
+    @Test
+    fun timeLapseFactorIsFixedWhileRecording() {
+        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.SetTimeLapseFactor(30))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+        assertEquals(5, r.state.timeLapseFactor)
+    }
+
+    @Test
+    fun timeLapseRecordsAndEndsLikeVideo() {
+        val started = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.StartRecording)
+        assertTrue(started.accepted)
+        assertTrue(started.state.isRecording)
+        val saved = CameraResult.Saved("content://clip", CaptureMode.TIME_LAPSE)
+        val done = CameraStateReducer.reduce(started.state, CameraEvent.Finished(saved))
+        assertFalse(done.isRecording)
+        assertEquals(ShutterTrigger.RECORDING_STOP, done.lastTrigger)
+        assertEquals(saved, done.lastResult)
     }
 }

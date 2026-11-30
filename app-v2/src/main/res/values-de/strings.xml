@@ -16,12 +16,14 @@
     <string name="mode_photo">Foto</string>
     <string name="mode_video">Video</string>
     <string name="mode_slow_motion">Zeitlupe</string>
+    <string name="mode_time_lapse">Zeitraffer</string>
 
     <string name="switch_camera">Kamera wechseln</string>
     <string name="open_last_capture">Letzte Aufnahme öffnen</string>
     <string name="no_capture_yet">Noch keine Aufnahme</string>
     <string name="zoom_to">Zoom %1$s</string>
     <string name="slow_motion_rate">%1$d-fach langsamer</string>
+    <string name="time_lapse_factor">%1$d-fach schneller</string>
     <string name="night_mode">Nacht</string>
     <string name="night_hold_still">Ruhig halten</string>
     <string name="focus_brightness">Helligkeit</string>
