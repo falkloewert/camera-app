@@ -61,6 +61,9 @@ data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
 /** One slow-motion speed button: the clip plays [factor] times slower than real time. */
 data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean)
 
+/** Brightness slider at the focus ring: exposure compensation [index] in [min]..[max]; 0 is neutral. */
+data class ExposureSlider(val index: Int, val min: Int, val max: Int)
+
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
 data class CameraScreenState(
     val access: CameraAccess = CameraAccess.UNKNOWN,
@@ -86,6 +89,10 @@ data class CameraScreenState(
     val viewfinderAspect: Float = PHOTO_VIEWFINDER_ASPECT,
     /** Taps may focus; false while no preview is bound. */
     val canFocus: Boolean = false,
+    /** Brightness slider at the focus ring; null where the bound session offers no exposure compensation. */
+    val exposure: ExposureSlider? = null,
+    /** Warm/cold slider value, -1 to 1; null where the bound session cannot shift the white balance. */
+    val warmth: Float? = null,
     /** Pending feedback, cleared by the UI after playing it, see [CameraViewModel.onCueHandled]. */
     val cue: ShutterCue? = null,
     val notice: ViewfinderNotice? = null,
@@ -157,6 +164,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         slowMotionRates = slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty()),
         viewfinderAspect = viewfinderAspect(engine.mode),
         canFocus = engine.binding == BindingStatus.BOUND,
+        exposure = engine.exposureRange?.let { ExposureSlider(engine.exposureIndex, it.min, it.max) },
+        warmth = engine.warmth.takeIf { engine.warmthAvailable },
         cue = local.cue,
         notice = noticeFor(engine),
         showMicHint = engine.mode == CaptureMode.VIDEO && local.micAccess != CameraAccess.GRANTED,

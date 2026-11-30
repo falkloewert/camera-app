@@ -27,6 +27,18 @@ data class ZoomRange(val min: Float, val max: Float) {
     }
 }
 
+/**
+ * Exposure compensation of a bound camera in index steps of [stepEv] (CameraX `ExposureState`); 0 is neutral.
+ * Depends on the session (extensions and high speed may offer less), so it comes with every bind.
+ */
+data class ExposureRange(val min: Int, val max: Int, val stepEv: Float) {
+    init {
+        require(min <= 0 && 0 <= max) { "range $min..$max must contain 0" }
+    }
+
+    fun clamp(index: Int): Int = index.coerceIn(min, max)
+}
+
 data class PhysicalLens(
     val physicalId: String,
     val focalLengthMm: Float,
@@ -48,6 +60,8 @@ data class CameraCapability(
     val supportsRaw: Boolean = false,
     /** The vendor's night photo processing, offered as CameraX extension NIGHT. */
     val supportsNight: Boolean = false,
+    /** Auto white balance can be switched off for manual color gains (Camera2 MANUAL_POST_PROCESSING). */
+    val supportsManualWhiteBalance: Boolean = false,
 ) {
     val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
 

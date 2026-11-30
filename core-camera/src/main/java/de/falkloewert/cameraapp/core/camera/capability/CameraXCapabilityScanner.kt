@@ -81,6 +81,10 @@ object CameraXCapabilityScanner {
                 .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),
             supportsRaw = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW),
             supportsNight = extensions?.isExtensionAvailable(info.cameraSelector, ExtensionMode.NIGHT) == true,
+            supportsManualWhiteBalance =
+                caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING) &&
+                    chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+                        ?.contains(CameraMetadata.CONTROL_AWB_MODE_OFF) == true,
         )
     }
 

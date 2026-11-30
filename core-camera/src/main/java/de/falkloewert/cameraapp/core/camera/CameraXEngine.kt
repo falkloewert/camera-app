@@ -5,6 +5,12 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.ColorSpaceTransform
+import android.hardware.camera2.params.RggbChannelVector
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -12,6 +18,10 @@ import android.util.Log
 import android.util.Range
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -45,6 +55,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraXCapabilityScanner
+import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.HighSpeedPlanner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
@@ -80,6 +91,8 @@ private const val START_CUE_MUTE_MS = 1000L
  * A video recording is persistent: a lens switch rebinds the same video capture, so the clip goes on with
  * the other camera. Leaving the foreground (lifecycle stop) or a camera error ends it as interrupted, as
  * CameraX would end a normal recording.
+ * Exposure compensation goes through CameraX, the warmth shift through Camera2 interop: auto white balance
+ * off with the last auto gains shifted (see [WarmthGains]), only in photo and video sessions.
  * Captures are stored through MediaStore as configured by [mediaConfig].
  * The host app grants CAMERA (and RECORD_AUDIO for sound) before binding.
  * Call [release] when the engine is no longer needed.
@@ -152,6 +165,27 @@ class CameraXEngine(
         }
     }
 
+    /** Exposure index and warmth the bound camera has, so [syncAdjustments] only sends changes. */
+    private var appliedExposure = 0
+    private var appliedWarmth = 0f
+
+    /** Gains and color transform of the auto white balance, the base of a warmth shift. */
+    private class AutoWhiteBalance(val gains: RggbChannelVector, val transform: ColorSpaceTransform)
+
+    /** Written on the camera thread by [whiteBalanceWatcher], read on the main thread. */
+    @Volatile
+    private var autoWhiteBalance: AutoWhiteBalance? = null
+
+    /** Keeps the latest auto white balance; frames under a manual shift do not count. */
+    private val whiteBalanceWatcher = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            if (result.get(CaptureResult.CONTROL_AWB_MODE) != CaptureResult.CONTROL_AWB_MODE_AUTO) return
+            val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS) ?: return
+            val transform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM) ?: return
+            autoWhiteBalance = AutoWhiteBalance(gains, transform)
+        }
+    }
+
     /** Recording stopped by [interruptRecording]; its clip is reported as interrupted, not as a normal stop. */
     private var interrupted: Recording? = null
 
@@ -208,9 +242,12 @@ class CameraXEngine(
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
             is CameraAction.FocusAt -> focusAt(action.point)
+            is CameraAction.SetExposure, is CameraAction.SetWarmth -> Unit
             CameraAction.StartRecording -> startRecording()
             CameraAction.StopRecording -> recording?.stop()
         }
+        // Also before a rebind: a manual white balance must not reach the next session.
+        syncAdjustments()
     }
 
     /**
@@ -272,6 +309,7 @@ class CameraXEngine(
         unbind()
         recording = kept
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
+        val watchWhiteBalance = caps.forFacing(current.lens)?.supportsManualWhiteBalance == true
         try {
             camera = when (current.mode) {
                 CaptureMode.PHOTO -> bindPhoto(
@@ -285,13 +323,14 @@ class CameraXEngine(
                     night = extensions.takeIf {
                         CameraStateReducer.nightActive(current, caps) && current.lens !in nightFailed
                     },
+                    watchWhiteBalance = watchWhiteBalance,
                 )
                 CaptureMode.VIDEO -> {
                     // ponytail: the kept recorder keeps its first resolution; check other lenses with a
                     // different HIGHEST quality if a device ever stalls after a switch.
                     val capture = (keptCapture ?: VideoCapture.withOutput(recorder())).also { videoCapture = it }
                     capture.targetRotation = current.targetRotation
-                    val preview = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                    val preview = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY, watchWhiteBalance)
                     cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
                 }
                 CaptureMode.SLOW_MOTION ->
@@ -307,7 +346,27 @@ class CameraXEngine(
 
         val bound = camera ?: return
         val zoom = bound.cameraInfo.zoomState.value
-        emit(CameraEvent.Bound(zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED))
+        // The session decides (extensions and high speed may offer less), so ask the bound camera.
+        val exposure = bound.cameraInfo.exposureState.takeIf { it.isExposureCompensationSupported }?.let {
+            val range = it.exposureCompensationRange
+            if (range.lower < 0 && range.upper > 0) {
+                ExposureRange(range.lower, range.upper, it.exposureCompensationStep.toFloat())
+            } else {
+                null
+            }
+        }
+        // The Bound state starts neutral; a camera that kept values from an earlier session drops them.
+        if (bound.cameraInfo.exposureState.exposureCompensationIndex != 0) bound.cameraControl.setExposureCompensationIndex(0)
+        appliedExposure = 0
+        appliedWarmth = 0f
+        emit(
+            CameraEvent.Bound(
+                zoomRange = zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
+                exposureRange = exposure,
+                warmthAvailable = watchWhiteBalance &&
+                    CameraStateReducer.warmthSupported(current.mode, boundNight, caps.forFacing(current.lens)),
+            ),
+        )
         bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
         // A bind can succeed and still end with a dead preview (camera in use, disabled, ...).
         cameraStateSource = bound.cameraInfo.cameraState.also { it.observeForever(cameraStateObserver) }
@@ -327,6 +386,7 @@ class CameraXEngine(
         lens: LensFacing,
         ultraHdr: Boolean,
         night: ExtensionsManager?,
+        watchWhiteBalance: Boolean,
     ): Camera {
         val ratio = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
         fun newCapture(ultraHdr: Boolean) = ImageCapture.Builder()
@@ -353,7 +413,8 @@ class CameraXEngine(
         }
         fun bindWith(ultraHdr: Boolean): Camera {
             val capture = newCapture(ultraHdr)
-            return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, newPreview(target, ratio), capture)
+            val preview = newPreview(target, ratio, watchWhiteBalance)
+            return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
                 .also { imageCapture = capture }
         }
         if (!ultraHdr) return bindWith(false)
@@ -417,11 +478,16 @@ class CameraXEngine(
     // ponytail: HIGHEST quality, no user choice; add a quality action when the UI needs one.
     private fun recorder() = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HIGHEST)).build()
 
-    /** [aspect] null leaves the choice to CameraX, which the high-speed session needs (a selector throws there). */
-    private fun newPreview(target: Attachment, aspect: AspectRatioStrategy? = null) =
+    /**
+     * [aspect] null leaves the choice to CameraX, which the high-speed session needs (a selector throws there).
+     * [watchWhiteBalance] keeps [autoWhiteBalance] current, the base of a warmth shift.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun newPreview(target: Attachment, aspect: AspectRatioStrategy? = null, watchWhiteBalance: Boolean = false) =
         Preview.Builder()
             .apply {
                 if (aspect != null) setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(aspect).build())
+                if (watchWhiteBalance) Camera2Interop.Extender(this).setSessionCaptureCallback(whiteBalanceWatcher)
             }
             .build()
             .also { it.surfaceProvider = target.surfaceProvider }
@@ -431,7 +497,13 @@ class CameraXEngine(
         videoCapture?.targetRotation = rotation
     }
 
+    /** Also drops a warmth shift: the same camera may come back in the next session with its options. */
+    @OptIn(ExperimentalCamera2Interop::class)
     private fun unbind() {
+        camera?.takeIf { appliedWarmth != 0f }?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
+        appliedExposure = 0
+        appliedWarmth = 0f
+        autoWhiteBalance = null
         cameraStateSource?.removeObserver(cameraStateObserver)
         cameraStateSource = null
         provider?.unbindAll()
@@ -502,6 +574,55 @@ class CameraXEngine(
         bound.cameraControl.startFocusAndMetering(action)
     }
 
+    /**
+     * Sends exposure and warmth of the state to the bound camera where they differ from what it has. The
+     * result futures are not observed: a newer value cancels an older one, which is meant.
+     */
+    private fun syncAdjustments() {
+        val bound = camera ?: return
+        val state = _state.value
+        if (state.exposureIndex != appliedExposure) {
+            bound.cameraControl.setExposureCompensationIndex(state.exposureIndex)
+            appliedExposure = state.exposureIndex
+        }
+        if (state.warmth != appliedWarmth) {
+            applyWarmth(bound, state.warmth)
+            appliedWarmth = state.warmth
+        }
+    }
+
+    /**
+     * 0 hands the white balance back to the camera. Otherwise auto white balance goes off and the last auto
+     * gains, shifted by [WarmthGains], stay fixed with the auto color transform.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun applyWarmth(bound: Camera, warmth: Float) {
+        val control = Camera2CameraControl.from(bound.cameraControl)
+        if (warmth == 0f) {
+            control.clearCaptureRequestOptions()
+            return
+        }
+        // ponytail: no auto frame seen yet (within the first frames of a session) means no shift; cache the
+        // wish and apply it on the first result if a slider move that early ever goes missing.
+        val base = autoWhiteBalance ?: return
+        val g = base.gains
+        val shifted = WarmthGains.shift(floatArrayOf(g.red, g.greenEven, g.greenOdd, g.blue), warmth)
+        control.setCaptureRequestOptions(
+            CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
+                .setCaptureRequestOption(
+                    CaptureRequest.COLOR_CORRECTION_MODE,
+                    CaptureRequest.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX,
+                )
+                .setCaptureRequestOption(
+                    CaptureRequest.COLOR_CORRECTION_GAINS,
+                    RggbChannelVector(shifted[0], shifted[1], shifted[2], shifted[3]),
+                )
+                .setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_TRANSFORM, base.transform)
+                .build(),
+        )
+    }
+
     // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
     @SuppressLint("MissingPermission")
     @OptIn(ExperimentalPersistentRecording::class)
@@ -562,6 +683,8 @@ class CameraXEngine(
 
     private fun emit(event: CameraEvent) {
         _state.value = CameraStateReducer.reduce(_state.value, event)
+        // A recovered camera starts neutral again.
+        if (event is CameraEvent.CameraRecovered) syncAdjustments()
     }
 
     private fun failure(code: CameraErrorCode, message: String?) =

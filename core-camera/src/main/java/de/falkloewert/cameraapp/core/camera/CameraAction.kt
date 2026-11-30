@@ -35,9 +35,16 @@ sealed interface CameraAction {
 
     /**
      * Focus and meter (AF + AE) on [point], e.g. from `PreviewView.meteringPointFactory`, which already
-     * accounts for crop, rotation and front mirroring. Ignored while no camera is bound.
+     * accounts for crop, rotation and front mirroring. Ignored while no camera is bound. Resets exposure
+     * and warmth to neutral: they belong to one tap.
      */
     data class FocusAt(val point: MeteringPoint) : CameraAction
+
+    /** Exposure compensation index, clamped to [CameraUiState.exposureRange]. */
+    data class SetExposure(val index: Int) : CameraAction
+
+    /** White balance shift -1 (cold) to 1 (warm), clamped; needs [CameraUiState.warmthAvailable]. */
+    data class SetWarmth(val warmth: Float) : CameraAction
     data object StartRecording : CameraAction
     data object StopRecording : CameraAction
 }
