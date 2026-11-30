@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 
 /** Asynchronous outcomes reported by an engine back into the reducer. */
@@ -36,6 +37,16 @@ object CameraStateReducer {
     private fun limits(mode: CaptureMode, range: ZoomRange): ZoomRange =
         if (mode == CaptureMode.SLOW_MOTION) range.withFloor(SLOW_MOTION_MIN_ZOOM) else range
 
+    /** Video sub-modes that need a lens capability; elsewhere they fall back to normal video. */
+    private fun supports(mode: CaptureMode, lens: LensFacing, caps: CameraCapabilities): Boolean {
+        val camera = caps.forFacing(lens)
+        return when (mode) {
+            CaptureMode.SLOW_MOTION -> camera?.supportsSlowMotion == true
+            CaptureMode.TIME_LAPSE -> camera?.supportsTimeLapse == true
+            CaptureMode.PHOTO, CaptureMode.VIDEO -> true
+        }
+    }
+
     /** Whether the photo binding of [state] runs the night extension. */
     fun nightActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
         state.nightMode && state.mode == CaptureMode.PHOTO && caps.forFacing(state.lens)?.supportsNight == true
@@ -51,9 +62,10 @@ object CameraStateReducer {
 
             is CameraAction.SelectLens -> when {
                 action.facing == state.lens -> ignore(state)
-                // A video recording survives the rebind (persistent recording); high speed runs on one lens only.
+                // A video recording survives the rebind (persistent recording); slow motion and time lapse
+                // record on one lens only.
                 state.isRecording && state.mode != CaptureMode.VIDEO ->
-                    reject(state, CameraErrorCode.NOT_READY, "slow-motion recording running")
+                    reject(state, CameraErrorCode.NOT_READY, "${state.mode} recording running")
                 !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 caps.forFacing(action.facing) == null ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.facing} camera")
@@ -62,14 +74,8 @@ object CameraStateReducer {
                         state.copy(
                             lens = action.facing,
                             zoomRatio = state.zoomRange.clamp(1f),
-                            // Slow motion is not offered by every lens, fall back to normal video.
-                            mode = if (state.mode == CaptureMode.SLOW_MOTION &&
-                                caps.forFacing(action.facing)?.supportsSlowMotion != true
-                            ) {
-                                CaptureMode.VIDEO
-                            } else {
-                                state.mode
-                            },
+                            // Slow motion and time lapse are not offered by every lens, fall back to normal video.
+                            mode = if (supports(state.mode, action.facing, caps)) state.mode else CaptureMode.VIDEO,
                         ),
                     ),
                 )
@@ -78,11 +84,10 @@ object CameraStateReducer {
             is CameraAction.SelectMode -> when {
                 action.mode == state.mode -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                action.mode == CaptureMode.SLOW_MOTION && !caps.isScanned ->
+                !supports(action.mode, state.lens, caps) && !caps.isScanned ->
                     reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
-                action.mode == CaptureMode.SLOW_MOTION &&
-                    caps.forFacing(state.lens)?.supportsSlowMotion != true ->
-                    reject(state, CameraErrorCode.UNSUPPORTED, "no slow motion on ${state.lens}")
+                !supports(action.mode, state.lens, caps) ->
+                    reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.mode} on ${state.lens}")
                 else -> {
                     // A zoom-out from the previous mode must not carry into slow motion.
                     val range = limits(action.mode, state.zoomRange)
@@ -118,6 +123,14 @@ object CameraStateReducer {
                 else -> state.copy(slowMotionFps = action.fps).let {
                     accept(if (state.mode == CaptureMode.SLOW_MOTION) rebinding(it) else it)
                 }
+            }
+
+            is CameraAction.SetTimeLapseFactor -> when {
+                action.factor == state.timeLapseFactor -> ignore(state)
+                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                action.factor !in TimeLapse.FACTORS ->
+                    reject(state, CameraErrorCode.INVALID_ARGUMENT, "no ${action.factor}x time lapse")
+                else -> accept(state.copy(timeLapseFactor = action.factor))
             }
 
             is CameraAction.SetTargetRotation -> when {

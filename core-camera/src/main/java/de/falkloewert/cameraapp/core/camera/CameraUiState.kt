@@ -4,7 +4,7 @@ import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 
-enum class CaptureMode { PHOTO, VIDEO, SLOW_MOTION }
+enum class CaptureMode { PHOTO, VIDEO, SLOW_MOTION, TIME_LAPSE }
 
 /** What the user just triggered, for instant feedback (sound, flash, haptic) before any result exists. */
 enum class ShutterTrigger {
@@ -81,6 +81,8 @@ data class CameraUiState(
     val zoomRange: ZoomRange = ZoomRange.FIXED,
     /** Chosen slow-motion capture rate in fps; null takes the highest the camera offers. */
     val slowMotionFps: Int? = null,
+    /** Chosen time-lapse speed-up, one of [TimeLapse.FACTORS]. */
+    val timeLapseFactor: Int = TimeLapse.DEFAULT_FACTOR,
     /**
      * Night photo processing requested; it applies only in photo mode on a lens that supports it
      * (see [CameraStateReducer.nightActive]), so the wish survives a detour to video or the other lens.

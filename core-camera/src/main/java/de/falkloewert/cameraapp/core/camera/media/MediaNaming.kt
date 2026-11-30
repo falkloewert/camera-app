@@ -23,7 +23,7 @@ object MediaNaming {
 
     fun sanitize(name: String): String = name.replace(FORBIDDEN, "_").trim()
 
-    /** E.g. `FK_IMG_20261123_101500.jpg`, `VID_...mp4`, `SLO_...mp4`. */
+    /** E.g. `FK_IMG_20261123_101500.jpg`, `VID_...mp4`, `SLO_...mp4`, `TLP_...mp4`. */
     fun fileName(
         config: MediaConfig,
         mode: CaptureMode,
@@ -34,6 +34,7 @@ object MediaNaming {
             CaptureMode.PHOTO -> "IMG" to "jpg"
             CaptureMode.VIDEO -> "VID" to "mp4"
             CaptureMode.SLOW_MOTION -> "SLO" to "mp4"
+            CaptureMode.TIME_LAPSE -> "TLP" to "mp4"
         }
         val prefix = sanitize(config.fileNamePrefix).let { if (it.isEmpty()) "" else "${it}_" }
         return "$prefix${tag}_${STAMP.format(at.atZone(zone))}.$ext"

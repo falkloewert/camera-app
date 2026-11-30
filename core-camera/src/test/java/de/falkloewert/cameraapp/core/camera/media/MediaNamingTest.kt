@@ -16,6 +16,7 @@ class MediaNamingTest {
         assertEquals("FK_IMG_20261123_101500.jpg", MediaNaming.fileName(config, CaptureMode.PHOTO, at, ZoneOffset.UTC))
         assertEquals("FK_VID_20261123_101500.mp4", MediaNaming.fileName(config, CaptureMode.VIDEO, at, ZoneOffset.UTC))
         assertEquals("FK_SLO_20261123_101500.mp4", MediaNaming.fileName(config, CaptureMode.SLOW_MOTION, at, ZoneOffset.UTC))
+        assertEquals("FK_TLP_20261123_101500.mp4", MediaNaming.fileName(config, CaptureMode.TIME_LAPSE, at, ZoneOffset.UTC))
     }
 
     @Test

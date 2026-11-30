@@ -107,7 +107,7 @@ class CameraViewModel(
 
     fun selectMode(mode: CaptureMode) = engine.dispatch(CameraAction.SelectMode(mode))
 
-    /** Photo: capture. Video and slow motion: start, or stop while recording. */
+    /** Photo: capture. Video, slow motion and time lapse: start, or stop while recording. */
     fun onShutter() {
         val state = engine.state.value
         engine.dispatch(
@@ -135,6 +135,8 @@ class CameraViewModel(
     fun setZoom(ratio: Float) = engine.dispatch(CameraAction.SetZoom(ratio))
 
     fun setSlowMotionRate(fps: Int) = engine.dispatch(CameraAction.SetSlowMotionRate(fps))
+
+    fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
 
     fun setNightMode(enabled: Boolean) = engine.dispatch(CameraAction.SetNightMode(enabled))
 

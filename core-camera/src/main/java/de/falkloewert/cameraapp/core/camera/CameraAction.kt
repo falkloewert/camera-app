@@ -15,7 +15,7 @@ sealed interface CameraAction {
     /** Releases the camera; a running recording is stopped. */
     data object UnbindPreview : CameraAction
 
-    /** Also while a video (not slow-motion) recording runs: the clip continues with the other lens. */
+    /** Also while a video (not slow-motion or time-lapse) recording runs: the clip continues with the other lens. */
     data class SelectLens(val facing: LensFacing) : CameraAction
     data class SelectMode(val mode: CaptureMode) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction
@@ -25,6 +25,9 @@ sealed interface CameraAction {
 
     /** Slow-motion capture rate in fps, one of the lens's `slowMotionRates`; rebinds in slow motion. */
     data class SetSlowMotionRate(val fps: Int) : CameraAction
+
+    /** Time-lapse speed-up, one of [TimeLapse.FACTORS]; applies from the next recording, no rebind. */
+    data class SetTimeLapseFactor(val factor: Int) : CameraAction
 
     /**
      * Rotation for captures and recordings (`Surface.ROTATION_*`), applied without rebind. The host app

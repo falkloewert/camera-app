@@ -185,10 +185,12 @@ fun CameraScreen(
         ) {
             Box(Modifier.heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
                 when {
-                    state.isRecording -> RecordingTimer(state.recordingStartedAt, state.mode)
+                    state.isRecording -> RecordingTimer(state.recordingStartedAt, state.mode, state.timeLapseFactor)
                     state.showMicHint -> MicHint(onMicHintClick)
                     state.slowMotionRates.isNotEmpty() ->
                         SlowMotionRates(state.slowMotionRates, onRate = viewModel::setSlowMotionRate)
+                    state.timeLapseFactors.isNotEmpty() ->
+                        TimeLapseFactors(state.timeLapseFactors, onFactor = viewModel::setTimeLapseFactor)
                     state.holdStill -> HoldStillHint()
                     state.nightMode != null -> NightModeChip(state.nightMode, onToggle = viewModel::setNightMode)
                 }
@@ -226,12 +228,14 @@ private fun Controls(
     val photo = stringResource(R.string.mode_photo)
     val video = stringResource(R.string.mode_video)
     val slowMotion = stringResource(R.string.mode_slow_motion)
-    val modeItems = remember(state.modes, photo, video, slowMotion) {
+    val timeLapse = stringResource(R.string.mode_time_lapse)
+    val modeItems = remember(state.modes, photo, video, slowMotion, timeLapse) {
         modeBarItems(state.modes) {
             when (it) {
                 CaptureMode.PHOTO -> photo
                 CaptureMode.VIDEO -> video
                 CaptureMode.SLOW_MOTION -> slowMotion
+                CaptureMode.TIME_LAPSE -> timeLapse
             }
         }
     }
@@ -277,7 +281,7 @@ private fun Controls(
                 // Night shot: the ring runs round the shutter until the photo is saved.
                 if (state.holdStill) NightCaptureRing(state.captureProgress)
             }
-            // A slow-motion recording cannot switch, so the button leaves instead of sitting there grey.
+            // A slow-motion or time-lapse recording cannot switch, so the button leaves instead of sitting there grey.
             if (state.isRecording && !state.canSwitchLens) {
                 Spacer(Modifier.size(SIDE_CONTROL_SIZE))
             } else {
@@ -352,6 +356,30 @@ private fun SlowMotionRates(chips: List<SlowMotionRateChip>, onRate: (Int) -> Un
                 selected = chip.active,
                 onClick = { onRate(chip.fps) },
                 label = { Text("1/${chip.factor}${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
+                colors = colors,
+                modifier = Modifier.semantics { contentDescription = description },
+            )
+        }
+    }
+}
+
+/** Time-lapse speed-up (`5×` … `120×`), styled like the slow-motion buttons. */
+@Composable
+private fun TimeLapseFactors(chips: List<TimeLapseChip>, onFactor: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val colors = FilterChipDefaults.filterChipColors(
+        containerColor = overlayContainer(),
+        labelColor = scheme.onSurface,
+        selectedContainerColor = scheme.primary,
+        selectedLabelColor = scheme.onPrimary,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
+        chips.forEach { chip ->
+            val description = stringResource(R.string.time_lapse_factor, chip.factor)
+            FilterChip(
+                selected = chip.active,
+                onClick = { onFactor(chip.factor) },
+                label = { Text("${chip.factor}${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
                 colors = colors,
                 modifier = Modifier.semantics { contentDescription = description },
             )
@@ -480,9 +508,12 @@ private fun LastCaptureThumbnail(
     }
 }
 
-/** Red dot and running time, ticking from the recording start the ViewModel noted; slow motion says so. */
+/**
+ * Red dot and running time, ticking from the recording start the ViewModel noted; slow motion says so, a time
+ * lapse ([timeLapseFactor]) adds the clip length so far.
+ */
 @Composable
-private fun RecordingTimer(startedAt: Long?, mode: CaptureMode) {
+private fun RecordingTimer(startedAt: Long?, mode: CaptureMode, timeLapseFactor: Int?) {
     val elapsed by produceState(initialValue = 0L, startedAt) {
         while (startedAt != null) {
             value = monotonicMillis() - startedAt
@@ -497,7 +528,7 @@ private fun RecordingTimer(startedAt: Long?, mode: CaptureMode) {
         ) {
             Box(Modifier.size(10.dp).background(CameraAppTheme.chromeColors.videoAccent, CircleShape))
             Text(
-                text = formatElapsed(elapsed),
+                text = timeLapseFactor?.let { formatTimeLapse(elapsed, it) } ?: formatElapsed(elapsed),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
             )

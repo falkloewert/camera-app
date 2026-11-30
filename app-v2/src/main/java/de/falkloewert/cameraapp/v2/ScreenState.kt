@@ -8,6 +8,7 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
+import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
@@ -61,6 +62,9 @@ data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
 /** One slow-motion speed button: the clip plays [factor] times slower than real time. */
 data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean)
 
+/** One time-lapse speed button: the clip plays [factor] times faster than real time. */
+data class TimeLapseChip(val factor: Int, val active: Boolean)
+
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
 data class CameraScreenState(
     val access: CameraAccess = CameraAccess.UNKNOWN,
@@ -82,6 +86,10 @@ data class CameraScreenState(
     val nightMode: Boolean? = null,
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
     val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
+    /** Speed choice in time lapse before recording, see [timeLapseChips]. */
+    val timeLapseFactors: List<TimeLapseChip> = emptyList(),
+    /** Speed-up of a time lapse, for the expected clip length next to the recording time; null in other modes. */
+    val timeLapseFactor: Int? = null,
     /** Width to height of the viewfinder, see [viewfinderAspect]. */
     val viewfinderAspect: Float = PHOTO_VIEWFINDER_ASPECT,
     /** Taps may focus; false while no preview is bound. */
@@ -129,6 +137,7 @@ fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
 
 internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, local: LocalState): CameraScreenState {
     val slowMotion = caps.forFacing(engine.lens)?.supportsSlowMotion == true
+    val timeLapse = caps.forFacing(engine.lens)?.supportsTimeLapse == true
     val zoomRange = caps.forFacing(engine.lens)?.zoomRange ?: engine.zoomRange
     val bothLenses = caps.forFacing(LensFacing.BACK) != null && caps.forFacing(LensFacing.FRONT) != null
     return CameraScreenState(
@@ -139,8 +148,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             add(CaptureMode.PHOTO)
             add(CaptureMode.VIDEO)
             if (slowMotion) add(CaptureMode.SLOW_MOTION)
+            if (timeLapse) add(CaptureMode.TIME_LAPSE)
         },
-        // A video recording continues with the other lens, the high-speed session runs on one lens only.
+        // A video recording continues with the other lens, slow motion and time lapse record on one lens only.
         canSwitchLens = caps.isScanned && bothLenses && !(engine.isRecording && engine.mode != CaptureMode.VIDEO),
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
@@ -155,6 +165,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             engine.mode == CaptureMode.PHOTO && caps.forFacing(engine.lens)?.supportsNight == true
         },
         slowMotionRates = slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty()),
+        timeLapseFactors = timeLapseChips(engine),
+        timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         viewfinderAspect = viewfinderAspect(engine.mode),
         canFocus = engine.binding == BindingStatus.BOUND,
         cue = local.cue,
@@ -175,6 +187,12 @@ internal fun slowMotionRateChips(engine: CameraUiState, rates: List<Int>): List<
     if (engine.mode != CaptureMode.SLOW_MOTION || engine.isRecording || slower.size < 2) return emptyList()
     val active = engine.slowMotionFps?.takeIf { it in slower } ?: slower.last()
     return slower.map { SlowMotionRateChip(it, it / SLOW_MOTION_PLAYBACK_FPS, active = it == active) }
+}
+
+/** Buttons only in time lapse before recording; the speed is fixed for the whole clip. */
+internal fun timeLapseChips(engine: CameraUiState): List<TimeLapseChip> {
+    if (engine.mode != CaptureMode.TIME_LAPSE || engine.isRecording) return emptyList()
+    return TimeLapse.FACTORS.map { TimeLapseChip(it, active = it == engine.timeLapseFactor) }
 }
 
 internal fun viewfinderAspect(mode: CaptureMode): Float =
@@ -224,11 +242,16 @@ fun CaptureMode.modeBarId(): String = when (this) {
     CaptureMode.PHOTO -> ModeBarDefaults.MODE_PHOTO
     CaptureMode.VIDEO -> ModeBarDefaults.MODE_VIDEO
     CaptureMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
+    CaptureMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
 }
 
 /** Mode bar entries for [modes]; [label] supplies the localized text. */
 fun modeBarItems(modes: List<CaptureMode>, label: (CaptureMode) -> String): List<CameraModeItem> =
     modes.map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
+
+/** Recording time and the clip it gives so far, e.g. `02:30 → 00:30` at 5x. */
+fun formatTimeLapse(elapsedMs: Long, factor: Int): String =
+    "${formatElapsed(elapsedMs)} \u2192 ${formatElapsed(TimeLapse.clipDurationMs(elapsedMs, factor))}"
 
 /** `mm:ss`, or `h:mm:ss` from one hour on. */
 fun formatElapsed(elapsedMs: Long): String {
