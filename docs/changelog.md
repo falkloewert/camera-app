@@ -54,3 +54,6 @@
 
 - **2026-11-30 (Foto/Video-Umschalter und Bedien-Landkarte):**
   Unter dem Auslöser ein Foto/Video-Umschalter (DESIGN-SYSTEM §6.5), die Modusleiste zeigt nur die Modi der gewählten Welt; Video merkt sich den letzten Untermodus. Neu `ControlMap` als einzige Wahrheit, welcher Modus zu welcher Welt gehört und welches Bedienelement wo erscheint; der Bildschirmzustand fragt sie vor jedem Element, `ControlMapTest` hält die Tabelle in DESIGN-SYSTEM §6.5a gleich. Regel in AGENTS.md: neue Bedienelemente zuerst in die Landkarte.
+
+- **2026-11-30 (Branding: neutrale Schwarz-Weiß-Basis, PR #61, Closes #16):**
+  Falks Entscheidung: erst schlichte Basis statt Marken-Look. M3-Schema `SchemeMonochrome` statt Salbei-Seed (`CameraBrandColors`, `cameraAccent` weiß; Aufnahme-Rot, Fokus-Gelb, Fehler bleiben farbig). Adaptive Icon: weiße 6-Lamellen-Blende auf Schwarz, Monochrom-Ebene aus derselben Geometrie. Alt-App: Shortcuts und BLE-Eintrag auf `de.falkloewert.cameraapp`, übersetzte „Open Camera“-Namen entfernt. App-Name bleibt „Falks Kamera v2“, Public-Name offen.

@@ -37,7 +37,7 @@ Abhängigkeiten zeigen streng **von oben nach unten**. Feature-Module hängen **
 ┌──────────────────────────────────────────────────────────────────┐   │
 │  :core-ui  (Jetpack Compose Material 3 – reines UI, kein Kamera- │   │
 │  zugriff! Shutter, ZoomWheel, ProPanel, SettingsSheet, Leveler,  │   │
-│  Drehmodell, Salbei-Theme – Spec: docs/DESIGN-SYSTEM.md)         │   │
+│  Drehmodell, Schwarz-Weiß-Theme – Spec: docs/DESIGN-SYSTEM.md)         │   │
 └───────────────────────────────┬──────────────────────────────────┘   │
                                 │  Fester Vertrag:                     │ JNI /
                                 │  CameraUiState + CameraAction        │ C-ABI

@@ -22,7 +22,7 @@ class CameraUiTokensTest {
         assertEquals(0xFF000000.toInt(), chrome.cameraChromeBackground.toArgb())
         assertEquals(0xA6141414.toInt(), chrome.overlayContainer.toArgb())
         assertEquals(0x99000000.toInt(), chrome.shutterRowScrim.toArgb())
-        assertEquals(0xFFD3E8D8.toInt(), chrome.cameraAccent.toArgb())
+        assertEquals(0xFFFFFFFF.toInt(), chrome.cameraAccent.toArgb())
         assertEquals(0xFF000000.toInt(), chrome.cameraOnAccent.toArgb())
         assertEquals(0xFFFFFFFF.toInt(), chrome.primaryGlyph.toArgb())
         assertEquals(0xFFC4C7C5.toInt(), chrome.secondaryGlyph.toArgb())
@@ -46,22 +46,20 @@ class CameraUiTokensTest {
     }
 
     @Test
-    fun brandDarkColorSchemeIsTheGeneratedM3SchemeOfTheSageSeed() {
+    fun brandDarkColorSchemeIsTheGeneratedM3MonochromeScheme() {
         val scheme = CameraBrandDarkColorScheme
 
-        // Spot checks against SchemeTonalSpot(seed #A8DAB5, dark, contrast 0): tone 80/20/30/90 rules.
-        assertEquals(0xFFA8DAB5.toInt(), CameraBrandColors.Seed.toArgb())
-        assertEquals(0xFF95D5A8.toInt(), scheme.primary.toArgb())
-        assertEquals(0xFF00391D.toInt(), scheme.onPrimary.toArgb())
-        assertEquals(0xFF0F512F.toInt(), scheme.primaryContainer.toArgb())
-        assertEquals(0xFFB0F1C3.toInt(), scheme.onPrimaryContainer.toArgb())
-        assertEquals(0xFF384B3D.toInt(), scheme.secondaryContainer.toArgb())
-        assertEquals(0xFF0F1511.toInt(), scheme.surface.toArgb())
+        // Spot checks against SchemeMonochrome(dark, contrast 0): neutral tones only, no hue.
+        assertEquals(0xFFFFFFFF.toInt(), scheme.primary.toArgb())
+        assertEquals(0xFF1B1B1B.toInt(), scheme.onPrimary.toArgb())
+        assertEquals(0xFFD4D4D4.toInt(), scheme.primaryContainer.toArgb())
+        assertEquals(0xFF000000.toInt(), scheme.onPrimaryContainer.toArgb())
+        assertEquals(0xFF474747.toInt(), scheme.secondaryContainer.toArgb())
+        assertEquals(0xFF131313.toInt(), scheme.surface.toArgb())
         assertEquals(scheme.surface.toArgb(), scheme.background.toArgb())
-        assertEquals(0xFF1C211C.toInt(), scheme.surfaceContainer.toArgb())
-        assertEquals(0xFF8B938A.toInt(), scheme.outline.toArgb())
+        assertEquals(0xFF1F1F1F.toInt(), scheme.surfaceContainer.toArgb())
+        assertEquals(0xFF919191.toInt(), scheme.outline.toArgb())
         assertEquals(0xFFFFB4AB.toInt(), scheme.error.toArgb())
-        assertEquals(Color(0xFFE6F4EA).toArgb(), CameraBrandColors.IconSpecularGlint.toArgb())
     }
 
     @Test
