@@ -51,3 +51,6 @@
 
 - **2026-11-30 (Feature 10: Helligkeit und Warm/Kalt am Fokus-Ring, PR #56, Closes #55):**
   Nach dem Tippen auf den Sucher stehen neben dem Fokus-Ring zwei eigene vertikale Regler (Canvas, Google-Kamera-Stil; M3 1.4 hat `VerticalSlider` nur intern). Helligkeit über CameraX `ExposureState`/`setExposureCompensationIndex`, Bereich pro gebundener Session (`CameraEvent.Bound`), Regler auf höchstens ±2 EV begrenzt (Pixel meldet ±4, −4 ist schwarz). Warm/Kalt über Camera2-Interop: AWB aus, letzte Auto-Gains rot/blau um bis zu ±0,15 Blenden verschoben (am Pixel 9 Pro gemessen, 0,4 war viel zu stark) (`WarmthGains`), nur bei `MANUAL_POST_PROCESSING` und nicht in Zeitlupe oder Nacht. Werte gelten bis zum nächsten Tippen, Modus-/Kamerawechsel oder Neubinden (Reducer, JVM-Tests).
+
+- **2026-11-30 (Foto/Video-Umschalter und Bedien-Landkarte):**
+  Unter dem Auslöser ein Foto/Video-Umschalter (DESIGN-SYSTEM §6.5), die Modusleiste zeigt nur die Modi der gewählten Welt; Video merkt sich den letzten Untermodus. Neu `ControlMap` als einzige Wahrheit, welcher Modus zu welcher Welt gehört und welches Bedienelement wo erscheint; der Bildschirmzustand fragt sie vor jedem Element, `ControlMapTest` hält die Tabelle in DESIGN-SYSTEM §6.5a gleich. Regel in AGENTS.md: neue Bedienelemente zuerst in die Landkarte.

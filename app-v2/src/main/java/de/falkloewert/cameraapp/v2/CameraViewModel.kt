@@ -61,6 +61,9 @@ class CameraViewModel(
             next = next.copy(recordingStartedAt = null, recordingStoppedAt = null)
         }
         if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
+        if (ControlMap.world(state.mode) == CaptureWorld.VIDEO && state.mode != s.lastVideoMode) {
+            next = next.copy(lastVideoMode = state.mode)
+        }
 
         if (state.resultSeq != s.seenResultSeq) {
             next = next.copy(seenResultSeq = state.resultSeq)
@@ -113,6 +116,23 @@ class CameraViewModel(
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
     fun selectMode(mode: CaptureMode) = engine.dispatch(CameraAction.SelectMode(mode))
+
+    /** Foto/Video switch: photo, or the video mode used last (video if it is gone, e.g. on the other lens). */
+    fun selectWorld(world: CaptureWorld) {
+        // Straight from the engine: the screen state may lag one frame behind a lens switch.
+        val camera = engine.capabilities.value.forFacing(engine.state.value.lens)
+        val last = local.value.lastVideoMode
+        val available = when (last) {
+            CaptureMode.SLOW_MOTION -> camera?.supportsSlowMotion == true
+            CaptureMode.TIME_LAPSE -> camera?.supportsTimeLapse == true
+            else -> true
+        }
+        val target = when (world) {
+            CaptureWorld.PHOTO -> CaptureMode.PHOTO
+            CaptureWorld.VIDEO -> if (available) last else CaptureMode.VIDEO
+        }
+        selectMode(target)
+    }
 
     /** Photo: capture. Video, slow motion and time lapse: start, or stop while recording. */
     fun onShutter() {
