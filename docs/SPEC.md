@@ -31,7 +31,7 @@
 |---|---|---|---|---|
 | 0 | **Hardware-Machbarkeits-Spike** (Extensions, Ultra HDR, Dual-Cam, Pro/240 fps, Immich 360°) | **Abgeschlossen (2026-11-23)**: am Pixel 9 Pro bestätigt, Ergebnisse in Issue #20 | `:spike` | Issue #20 |
 | R | **Rust-Stitching-Kern** (Voll-Pano, Vertikal-Fix, 360°-Sphäre, GPano-XMP, EXIF & Abbruch) | **Gebaut & gemergt (PR #25, Issue #27)**, NDK-Anbindung in M3 | `rust/panorama-stitcher/` | Issue #23, #27 |
-| B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Offen** (direkt im v2-Fundament) | `:app`, `:core-*` | Issue #16 |
+| B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Erledigt** (neutrale Basis, PR #61) | `:app`, `:core-*` | Issue #16 |
 | 1 | **360°-Photo-Sphere + interaktiver Viewer + Immich** | **Offen** | `:feature-panorama360` | §4.1 |
 | 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **Offen** | `:feature-filmchen` | §4.2 |
 | 3 | **Dual-Kamera** (Selfie-Bubble mit unabhängigem Zoom je Kamera) | **Offen** (Spike: Front+Back parallel, Zoom 0.5–30× / 0.9–10×, Dual-Video ok) | `:feature-dualcam` | §4.3 |
