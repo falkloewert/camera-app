@@ -23,6 +23,7 @@
     <string name="zoom_to">Zoom %1$s</string>
     <string name="slow_motion_rate">%1$dx slower</string>
     <string name="night_mode">Night</string>
+    <string name="night_hold_still">Hold still</string>
 
     <string name="notice_in_use_title">Camera in use</string>
     <string name="notice_in_use_body">Another app is using the camera. Close it and the viewfinder resumes automatically.</string>

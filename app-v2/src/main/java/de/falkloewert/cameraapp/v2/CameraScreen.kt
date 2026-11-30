@@ -62,8 +62,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -184,6 +186,7 @@ fun CameraScreen(
                     state.showMicHint -> MicHint(onMicHintClick)
                     state.slowMotionRates.isNotEmpty() ->
                         SlowMotionRates(state.slowMotionRates, onRate = viewModel::setSlowMotionRate)
+                    state.holdStill -> HoldStillHint()
                     state.nightMode != null -> NightModeChip(state.nightMode, onToggle = viewModel::setNightMode)
                 }
             }
@@ -345,6 +348,31 @@ private fun SlowMotionRates(chips: List<SlowMotionRateChip>, onRate: (Int) -> Un
                 colors = colors,
                 modifier = Modifier.semantics { contentDescription = description },
             )
+        }
+    }
+}
+
+/** While a night photo is taken; a live region, so TalkBack says it too. */
+@Composable
+private fun HoldStillHint() {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = scheme.primary,
+        contentColor = scheme.onPrimary,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Sm),
+            horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_night),
+                contentDescription = null,
+                modifier = Modifier.size(FilterChipDefaults.IconSize),
+            )
+            Text(stringResource(R.string.night_hold_still), style = MaterialTheme.typography.labelLarge)
         }
     }
 }

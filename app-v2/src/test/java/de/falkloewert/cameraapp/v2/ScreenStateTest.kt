@@ -98,6 +98,14 @@ class ScreenStateTest {
     }
 
     @Test
+    fun holdStillOnlyWhileANightPhotoIsPending() {
+        val pending = bound().copy(photosInProgress = 1)
+        assertTrue(buildScreenState(pending.copy(nightMode = true), caps, granted).holdStill)
+        assertFalse(buildScreenState(pending, caps, granted).holdStill)
+        assertFalse(buildScreenState(bound().copy(nightMode = true), caps, granted).holdStill)
+    }
+
+    @Test
     fun nightSwitchOnlyInPhotoOnALensWithNight() {
         assertEquals(false, buildScreenState(bound(), caps, granted).nightMode)
         assertEquals(true, buildScreenState(bound().copy(nightMode = true), caps, granted).nightMode)

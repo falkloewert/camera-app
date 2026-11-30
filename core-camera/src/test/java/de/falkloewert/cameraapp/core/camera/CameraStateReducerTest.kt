@@ -283,6 +283,26 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun photosInProgressCountUntilTheirResults() {
+        val two = reduce(reduce(bound(), CameraAction.CapturePhoto).state, CameraAction.CapturePhoto).state
+        assertEquals(2, two.photosInProgress)
+        val saved = CameraStateReducer.reduce(two, CameraEvent.Finished(CameraResult.Saved("content://p", CaptureMode.PHOTO)))
+        assertEquals(1, saved.photosInProgress)
+        val failed = CameraStateReducer.reduce(saved, CameraEvent.Finished(CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED))))
+        assertEquals(0, failed.photosInProgress)
+        // A late clip or an extra result never goes below zero.
+        val clip = CameraStateReducer.reduce(two, CameraEvent.Finished(CameraResult.Saved("content://v", CaptureMode.VIDEO)))
+        assertEquals(2, clip.photosInProgress)
+        assertEquals(0, CameraStateReducer.reduce(failed, CameraEvent.Finished(CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED)))).photosInProgress)
+    }
+
+    @Test
+    fun unbindForgetsPendingPhotos() {
+        val pending = reduce(bound(), CameraAction.CapturePhoto).state
+        assertEquals(0, reduce(pending, CameraAction.UnbindPreview).state.photosInProgress)
+    }
+
+    @Test
     fun zoomIsClampedToRange() {
         assertEquals(30f, reduce(bound(), CameraAction.SetZoom(99f)).state.zoomRatio, 0f)
         assertEquals(0.5f, reduce(bound(), CameraAction.SetZoom(0.1f)).state.zoomRatio, 0f)
