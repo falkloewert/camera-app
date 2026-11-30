@@ -98,6 +98,14 @@ class ScreenStateTest {
     }
 
     @Test
+    fun nightSwitchOnlyInPhotoOnALensWithNight() {
+        assertEquals(false, buildScreenState(bound(), caps, granted).nightMode)
+        assertEquals(true, buildScreenState(bound().copy(nightMode = true), caps, granted).nightMode)
+        assertNull(buildScreenState(bound(CaptureMode.VIDEO).copy(nightMode = true), caps, granted).nightMode)
+        assertNull(buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted).nightMode)
+    }
+
+    @Test
     fun glyphRotationFollowsSensorAndDisplayRotation() {
         val local = granted.copy(snappedDegrees = 90f, displayRotation = android.view.Surface.ROTATION_270)
 

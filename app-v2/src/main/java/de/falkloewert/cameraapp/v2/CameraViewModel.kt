@@ -136,6 +136,8 @@ class CameraViewModel(
 
     fun setSlowMotionRate(fps: Int) = engine.dispatch(CameraAction.SetSlowMotionRate(fps))
 
+    fun setNightMode(enabled: Boolean) = engine.dispatch(CameraAction.SetNightMode(enabled))
+
     /** [factor] is the scale change of one pinch step; the engine clamps to the zoom range. */
     fun pinchZoom(factor: Float) = setZoom(engine.state.value.zoomRatio * factor)
 

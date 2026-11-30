@@ -243,6 +243,46 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun nightModeInPhotoRebinds() {
+        val r = reduce(bound(), CameraAction.SetNightMode(true))
+        assertTrue(r.accepted)
+        assertTrue(r.state.nightMode)
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+        assertTrue(CameraStateReducer.nightActive(r.state, caps))
+    }
+
+    @Test
+    fun nightModeOutsidePhotoIsStoredWithoutRebind() {
+        val r = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.SetNightMode(true))
+        assertTrue(r.accepted)
+        assertTrue(r.state.nightMode)
+        assertEquals(BindingStatus.BOUND, r.state.binding)
+        assertFalse(CameraStateReducer.nightActive(r.state, caps))
+    }
+
+    @Test
+    fun nightModeNeedsALensThatOffersIt() {
+        val r = reduce(bound(lens = LensFacing.FRONT), CameraAction.SetNightMode(true))
+        assertFalse(r.accepted)
+        assertFalse(r.state.nightMode)
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(r.state))
+        val notScanned = CameraStateReducer.reduce(bound(), CameraAction.SetNightMode(true), CameraCapabilities.NOT_SCANNED)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(notScanned.state))
+    }
+
+    @Test
+    fun nightWishSurvivesTheFrontLensButOnlyAppliesOnTheBack() {
+        val night = reduce(bound(), CameraAction.SetNightMode(true)).state.copy(binding = BindingStatus.BOUND)
+        val front = reduce(night, CameraAction.SelectLens(LensFacing.FRONT)).state
+        assertTrue(front.nightMode)
+        assertFalse(CameraStateReducer.nightActive(front, caps))
+        // Switching it off where it does not apply needs no rebind, and off is always allowed.
+        val off = reduce(front.copy(binding = BindingStatus.BOUND), CameraAction.SetNightMode(false))
+        assertTrue(off.accepted)
+        assertEquals(BindingStatus.BOUND, off.state.binding)
+    }
+
+    @Test
     fun zoomIsClampedToRange() {
         assertEquals(30f, reduce(bound(), CameraAction.SetZoom(99f)).state.zoomRatio, 0f)
         assertEquals(0.5f, reduce(bound(), CameraAction.SetZoom(0.1f)).state.zoomRatio, 0f)

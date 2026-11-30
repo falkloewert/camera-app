@@ -81,6 +81,11 @@ data class CameraUiState(
     val zoomRange: ZoomRange = ZoomRange.FIXED,
     /** Chosen slow-motion capture rate in fps; null takes the highest the camera offers. */
     val slowMotionFps: Int? = null,
+    /**
+     * Night photo processing requested; it applies only in photo mode on a lens that supports it
+     * (see [CameraStateReducer.nightActive]), so the wish survives a detour to video or the other lens.
+     */
+    val nightMode: Boolean = false,
     val isRecording: Boolean = false,
     /** Rotation applied to captures, `Surface.ROTATION_*`. */
     val targetRotation: Int = Surface.ROTATION_0,

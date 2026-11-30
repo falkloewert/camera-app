@@ -74,6 +74,8 @@ data class CameraScreenState(
     /** [monotonicMillis] when the running recording started. */
     val recordingStartedAt: Long? = null,
     val zoomChips: List<ZoomChip> = emptyList(),
+    /** Night photo switch: null where the lens offers no night mode or outside photo mode, else on/off. */
+    val nightMode: Boolean? = null,
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
     val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
     /** Width to height of the viewfinder, see [viewfinderAspect]. */
@@ -143,6 +145,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         isRecording = engine.isRecording,
         recordingStartedAt = local.recordingStartedAt,
         zoomChips = ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange), engine.zoomRatio),
+        nightMode = engine.nightMode.takeIf {
+            engine.mode == CaptureMode.PHOTO && caps.forFacing(engine.lens)?.supportsNight == true
+        },
         slowMotionRates = slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty()),
         viewfinderAspect = viewfinderAspect(engine.mode),
         canFocus = engine.binding == BindingStatus.BOUND,
