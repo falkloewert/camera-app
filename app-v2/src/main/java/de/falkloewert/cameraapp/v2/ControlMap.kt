@@ -70,11 +70,12 @@ object ControlMap {
 
     /** The table as it stands in docs/DESIGN-SYSTEM.md: one row per control, one column per mode. */
     fun markdownTable(): String = buildString {
-        appendLine("| Bedienelement | Ort | " + entries.joinToString(" | ") { "${it.label} (${worldLabel(it.world)})" } + " |")
+        // The `NAME`s are the test tags the acceptance UI walk reads (scripts/acceptance/ui-walk.py).
+        appendLine("| Bedienelement | Ort | " + entries.joinToString(" | ") { "${it.label} (${worldLabel(it.world)}) `${it.mode.name}`" } + " |")
         appendLine("|---|---|" + entries.joinToString("") { "---|" })
         Control.entries.forEach { control ->
             appendLine(
-                "| ${control.label} | ${control.place.label} | " +
+                "| ${control.label} `${control.name}` | ${control.place.label} | " +
                     entries.joinToString(" | ") { if (control in it.controls) "✓" else "–" } + " |",
             )
         }

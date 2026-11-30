@@ -1,11 +1,11 @@
 package de.falkloewert.cameraapp.v2
 
 import android.media.MediaActionSound
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -211,6 +212,7 @@ internal fun FocusControls(
                     },
                     icon = R.drawable.ic_brightness,
                     label = R.string.focus_brightness,
+                    tag = Control.BRIGHTNESS,
                     interactionSource = exposureDrag,
                 )
             }
@@ -225,6 +227,7 @@ internal fun FocusControls(
                     },
                     icon = R.drawable.ic_warmth,
                     label = R.string.focus_warmth,
+                    tag = Control.WARMTH,
                     interactionSource = warmthDrag,
                 )
             }
@@ -244,6 +247,7 @@ private fun FocusSlider(
     onMove: (Float) -> Unit,
     @DrawableRes icon: Int,
     @StringRes label: Int,
+    tag: Control,
     interactionSource: MutableInteractionSource,
 ) {
     val signal = CameraAppTheme.chromeColors.levelerFocusSignal
@@ -272,6 +276,7 @@ private fun FocusSlider(
         Canvas(
             Modifier
                 .size(CameraSpacing.MinTouchTarget, FOCUS_SLIDER_LENGTH)
+                .testTag(tag.name)
                 .onSizeChanged { trackPx = (it.height - 2 * radiusPx).coerceAtLeast(1f) }
                 .draggable(drag, Orientation.Vertical, interactionSource = interactionSource)
                 .semantics {
