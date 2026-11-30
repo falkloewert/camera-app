@@ -9,6 +9,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
+import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
@@ -352,5 +353,13 @@ class ScreenStateTest {
         val chosen = bound(CaptureMode.SLOW_MOTION).copy(slowMotionFps = 120)
         assertEquals(listOf(true, false), slowMotionRateChips(chosen, listOf(120, 240)).map { it.active })
         assertTrue(slowMotionRateChips(bound(CaptureMode.SLOW_MOTION), listOf(30, 240)).isEmpty())
+    }
+
+    @Test
+    fun exposureSliderSpansAtMostTwoStopsEitherWay() {
+        // Pixel 9 Pro: ±4 EV in 1/6 steps.
+        assertEquals(ExposureSlider(3, -12, 12), exposureSlider(3, ExposureRange(-24, 24, 1f / 6)))
+        // A smaller range stays as reported.
+        assertEquals(ExposureSlider(0, -2, 6), exposureSlider(0, ExposureRange(-2, 6, 1f / 3)))
     }
 }
