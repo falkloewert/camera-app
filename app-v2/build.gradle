@@ -59,7 +59,7 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4'
 
     // PreviewView only: the viewfinder surface. All camera control goes through :core-camera.
-    implementation 'androidx.camera:camera-view:1.7.0-alpha03'
+    implementation 'androidx.camera:camera-view:1.7.0'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'
