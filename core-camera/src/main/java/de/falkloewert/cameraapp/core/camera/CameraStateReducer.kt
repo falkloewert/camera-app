@@ -138,10 +138,10 @@ object CameraStateReducer {
                 zoomRatio = range.clamp(state.zoomRatio),
             )
         }
+        // A running recording stays until its Finished: the engine stops it, the clip is still saved.
         is CameraEvent.BindFailed -> state.copy(
             binding = BindingStatus.FAILED,
             cameraError = null,
-            isRecording = false,
             lastResult = CameraResult.Failed(event.error),
             resultSeq = state.resultSeq + 1,
         )

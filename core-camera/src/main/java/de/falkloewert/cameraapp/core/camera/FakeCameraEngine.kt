@@ -51,11 +51,13 @@ class FakeCameraEngine(
 
         if (_state.value.binding == BindingStatus.BINDING) {
             val failure = takeFailure()
-            _state.value = if (failure != null) {
-                CameraStateReducer.reduce(_state.value, CameraEvent.BindFailed(failure))
+            if (failure != null) {
+                _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.BindFailed(failure))
+                // Like the real engine: a recording carried into a failed lens switch ends, the clip is saved.
+                if (_state.value.isRecording) finish(_state.value.mode, "content://fake/video/${++videoCount}", scripted = false)
             } else {
                 val range = _capabilities.value.forFacing(_state.value.lens)?.zoomRange ?: ZoomRange.FIXED
-                CameraStateReducer.reduce(_state.value, CameraEvent.Bound(range))
+                _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Bound(range))
             }
             return
         }

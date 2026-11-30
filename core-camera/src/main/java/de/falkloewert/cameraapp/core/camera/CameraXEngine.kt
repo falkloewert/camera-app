@@ -74,7 +74,8 @@ private const val START_CUE_MUTE_MS = 1000L
  * Photo (4:3) and video (16:9) bind their preview with the aspect of the capture, so the viewfinder shows
  * what the file contains.
  * A video recording is persistent: a lens switch rebinds the same video capture, so the clip goes on with
- * the other camera. Leaving the foreground (lifecycle stop) ends it, as it would a normal recording.
+ * the other camera. Leaving the foreground (lifecycle stop) or a camera error ends it as interrupted, as
+ * CameraX would end a normal recording.
  * Captures are stored through MediaStore as configured by [mediaConfig].
  * The host app grants CAMERA (and RECORD_AUDIO for sound) before binding.
  * Call [release] when the engine is no longer needed.
@@ -101,7 +102,7 @@ class CameraXEngine(
         private val observer = LifecycleEventObserver { _, event ->
             if (attachment !== this) return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_STOP -> recording?.stop()
+                Lifecycle.Event.ON_STOP -> interruptRecording()
                 Lifecycle.Event.ON_DESTROY -> dispatch(CameraAction.UnbindPreview)
                 else -> Unit
             }
@@ -127,7 +128,20 @@ class CameraXEngine(
 
     private var cameraStateSource: LiveData<CameraState>? = null
     private val cameraStateObserver = Observer<CameraState> { cameraState ->
-        CameraHealth.evaluate(cameraState.type == CameraState.Type.OPEN, cameraState.error?.code)?.let(::emit)
+        CameraHealth.evaluate(cameraState.type == CameraState.Type.OPEN, cameraState.error?.code)?.let {
+            // A persistent recording would run on without frames.
+            if (it is CameraEvent.CameraUnavailable) interruptRecording()
+            emit(it)
+        }
+    }
+
+    /** Recording stopped by [interruptRecording]; its clip is reported as interrupted, not as a normal stop. */
+    private var interrupted: Recording? = null
+
+    private fun interruptRecording() {
+        val running = recording ?: return
+        interrupted = running
+        running.stop()
     }
 
     /** Conflated: several quick actions collapse into one rebind with the latest state. */
@@ -449,7 +463,13 @@ class CameraXEngine(
                     val newerRunning = recording != null && recording !== started
                     if (recording === started) recording = null
                     val uri = event.outputResults.outputUri.takeIf { it != Uri.EMPTY }?.toString()
-                    val resolution = RecordingOutcome.resolve(event.error, uri, mode, event.cause?.message)
+                    val error = if (interrupted === started && event.error == VideoRecordEvent.Finalize.ERROR_NONE) {
+                        VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE
+                    } else {
+                        event.error
+                    }
+                    if (interrupted === started) interrupted = null
+                    val resolution = RecordingOutcome.resolve(error, uri, mode, event.cause?.message)
                     if (resolution.deleteFile && uri != null) {
                         // CameraX leaves a failed recording's file to the app.
                         runCatching { context.contentResolver.delete(uri.toUri(), null, null) }
@@ -485,7 +505,7 @@ class CameraXEngine(
     private fun failure(code: CameraErrorCode, message: String?) =
         CameraEvent.Finished(CameraResult.Failed(CameraError(code, message)))
 
-    /** Also ends a recording a lens switch wanted to carry over; the state drops it with the failed bind. */
+    /** Also ends a recording a lens switch wanted to carry over; its Finished follows the failed bind. */
     private fun bindFailed(error: CameraError) {
         recording?.stop()
         emit(CameraEvent.BindFailed(error))

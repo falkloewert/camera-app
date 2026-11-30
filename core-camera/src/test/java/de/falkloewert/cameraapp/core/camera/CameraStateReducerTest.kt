@@ -231,11 +231,15 @@ class CameraStateReducerTest {
     }
 
     @Test
-    fun recordingEndsWhenRebindForLensSwitchFails() {
+    fun failedLensSwitchKeepsRecordingUntilItsClipIsSaved() {
         val switching = reduce(bound(mode = CaptureMode.VIDEO, recording = true), CameraAction.SelectLens(LensFacing.FRONT)).state
         val failed = CameraStateReducer.reduce(switching, CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED)))
-        assertFalse(failed.isRecording)
+        assertTrue(failed.isRecording)
         assertEquals(BindingStatus.FAILED, failed.binding)
+        val saved = CameraStateReducer.reduce(failed, CameraEvent.Finished(CameraResult.Saved("content://v", CaptureMode.VIDEO)))
+        assertFalse(saved.isRecording)
+        assertEquals(ShutterTrigger.RECORDING_STOP, saved.lastTrigger)
+        assertEquals(BindingStatus.FAILED, saved.binding)
     }
 
     @Test
@@ -377,7 +381,7 @@ class CameraStateReducerTest {
             CameraEvent.BindFailed(error),
         )
         assertEquals(BindingStatus.FAILED, after.binding)
-        assertFalse(after.isRecording)
+        assertTrue(after.isRecording)
         assertEquals(CameraResult.Failed(error), after.lastResult)
     }
 
