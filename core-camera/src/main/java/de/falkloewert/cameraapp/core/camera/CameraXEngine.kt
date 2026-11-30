@@ -143,6 +143,12 @@ class CameraXEngine(
             // A persistent recording would run on without frames.
             if (it is CameraEvent.CameraUnavailable) interruptRecording()
             emit(it)
+            // The vendor may reject the night session only after the bind, as stream config error.
+            if (boundNight && cameraState.error?.code == CameraState.ERROR_STREAM_CONFIG) {
+                Log.w(TAG, "Night session rejected for ${_state.value.lens}, rebinding without")
+                nightFailed += _state.value.lens
+                bindRequests.trySend(Unit)
+            }
         }
     }
 
@@ -439,6 +445,7 @@ class CameraXEngine(
     private fun takePhoto() {
         val capture = imageCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no image capture bound"))
         val night = boundNight
+        val lens = _state.value.lens
         val options = ImageCapture.OutputFileOptions.Builder(
             context.contentResolver,
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -462,7 +469,12 @@ class CameraXEngine(
                 override fun onError(exception: ImageCaptureException) {
                     emit(failure(CameraErrorCode.CAPTURE_FAILED, exception.message))
                     // A failing Ultra HDR or night pipeline would fail every shot: fall back for this lens.
-                    val lens = _state.value.lens
+                    // A closed camera (home, lens switch) or full storage says nothing about the pipeline.
+                    if (exception.imageCaptureError != ImageCapture.ERROR_CAPTURE_FAILED &&
+                        exception.imageCaptureError != ImageCapture.ERROR_UNKNOWN
+                    ) {
+                        return
+                    }
                     if (night) {
                         Log.w(TAG, "Night capture failed for $lens, rebinding without", exception)
                         nightFailed += lens
