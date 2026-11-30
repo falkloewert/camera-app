@@ -297,6 +297,37 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun nightShotGivesItsShutterCueWhenSavedNotOnPress() {
+        val night = bound().copy(nightMode = true)
+        val pressed = reduce(night, CameraAction.CapturePhoto)
+        assertTrue(pressed.accepted)
+        assertTrue(pressed.state.nightCaptureRunning)
+        assertEquals(0L, pressed.state.triggerSeq)
+
+        val half = CameraStateReducer.reduce(pressed.state, CameraEvent.CaptureProgress(50))
+        assertEquals(50, half.captureProgress)
+
+        val saved = CameraStateReducer.reduce(half, CameraEvent.Finished(CameraResult.Saved("content://p", CaptureMode.PHOTO)))
+        assertEquals(ShutterTrigger.PHOTO, saved.lastTrigger)
+        assertEquals(1L, saved.triggerSeq)
+        assertFalse(saved.nightCaptureRunning)
+        assertNull(saved.captureProgress)
+    }
+
+    @Test
+    fun failedNightShotEndsWithoutShutterCue() {
+        val pressed = reduce(bound().copy(nightMode = true), CameraAction.CapturePhoto).state
+        val failed = CameraStateReducer.reduce(pressed, CameraEvent.Finished(CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED))))
+        assertEquals(0L, failed.triggerSeq)
+        assertFalse(failed.nightCaptureRunning)
+    }
+
+    @Test
+    fun progressOutsideANightShotIsIgnored() {
+        assertNull(CameraStateReducer.reduce(bound(), CameraEvent.CaptureProgress(50)).captureProgress)
+    }
+
+    @Test
     fun unbindForgetsPendingPhotos() {
         val pending = reduce(bound(), CameraAction.CapturePhoto).state
         assertEquals(0, reduce(pending, CameraAction.UnbindPreview).state.photosInProgress)

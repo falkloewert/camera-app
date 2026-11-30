@@ -5,7 +5,6 @@ import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraResult
-import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
@@ -77,6 +76,8 @@ data class CameraScreenState(
     val zoomChips: List<ZoomChip> = emptyList(),
     /** A night photo is being taken: the phone has to stay still until it is saved. */
     val holdStill: Boolean = false,
+    /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
+    val captureProgress: Float? = null,
     /** Night photo switch: null where the lens offers no night mode or outside photo mode, else on/off. */
     val nightMode: Boolean? = null,
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
@@ -141,14 +142,15 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         },
         // A video recording continues with the other lens, the high-speed session runs on one lens only.
         canSwitchLens = caps.isScanned && bothLenses && !(engine.isRecording && engine.mode != CaptureMode.VIDEO),
-        shutter = shutterState(engine.mode, engine.isRecording),
+        shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
         shutterEnabled = local.access == CameraAccess.GRANTED &&
             (engine.binding == BindingStatus.BOUND || engine.isRecording),
         isRecording = engine.isRecording,
         recordingStartedAt = local.recordingStartedAt,
         zoomChips = ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange), engine.zoomRatio),
-        holdStill = engine.photosInProgress > 0 && CameraStateReducer.nightActive(engine, caps),
+        holdStill = engine.nightCaptureRunning,
+        captureProgress = engine.captureProgress?.let { it / 100f },
         nightMode = engine.nightMode.takeIf {
             engine.mode == CaptureMode.PHOTO && caps.forFacing(engine.lens)?.supportsNight == true
         },
