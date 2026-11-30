@@ -299,7 +299,10 @@ class CameraXEngine(
         rotation: Int,
         targetFps: Int?,
     ): Camera {
-        val plans = HighSpeedPlanner.plan(caps.forFacing(lens)?.highSpeed.orEmpty(), targetFps)
+        val profiles = caps.forFacing(lens)?.highSpeed.orEmpty()
+        // ponytail: a rate that does not bind falls back to the best one while the button still shows the
+        // choice; report it in the state if a device ever lists a rate it cannot bind with a preview.
+        val plans = (HighSpeedPlanner.plan(profiles, targetFps) + HighSpeedPlanner.plan(profiles)).distinct()
         require(plans.isNotEmpty()) { "no high-speed quality reported for $lens" }
         val failures = mutableListOf<String>()
         for (plan in plans) {
