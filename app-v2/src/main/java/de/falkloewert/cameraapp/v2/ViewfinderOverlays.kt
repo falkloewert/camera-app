@@ -35,7 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -89,8 +91,9 @@ private val FOCUS_SLIDER_TRACK = 2.dp
 private val FOCUS_SLIDER_NEUTRAL_MARK = 10.dp
 private const val FOCUS_SLIDER_INACTIVE_ALPHA = 0.35f
 
-/** Dark edge under every slider part, so it stays visible on sky or snow (white and yellow alone: 1:1). */
-private val FOCUS_SLIDER_HALO = Color.Black.copy(alpha = 0.45f)
+/** Dark edge under ring and slider parts, so they stay visible on sky or snow (white and yellow alone: 1:1). */
+private const val FOCUS_HALO_ALPHA = 0.45f
+private val FOCUS_SLIDER_HALO = Color.Black.copy(alpha = FOCUS_HALO_ALPHA)
 private val FOCUS_SLIDER_HALO_WIDTH = 1.5.dp
 private val FOCUS_SLIDER_ICON_PAD = 4.dp
 private const val FOCUS_CONTROLS_DIM_ALPHA = 0.5f
@@ -203,6 +206,8 @@ internal fun FocusControls(
                     scaleX = pulse.value
                     scaleY = pulse.value
                 }
+                .border(FOCUS_RING_STROKE + FOCUS_SLIDER_HALO_WIDTH * 2, FOCUS_SLIDER_HALO, CircleShape)
+                .padding(FOCUS_SLIDER_HALO_WIDTH)
                 .border(FOCUS_RING_STROKE, CameraAppTheme.chromeColors.levelerFocusSignal, CircleShape),
         )
         if (exposure == null && warmth == null) return@Box
@@ -306,11 +311,13 @@ private fun FocusSlider(
             val bottom = Offset(x, size.height - radius)
             val markStart = Offset(x - mark, neutral)
             val markEnd = Offset(x + mark, neutral)
-            // Halo first, then the parts on top.
-            drawLine(FOCUS_SLIDER_HALO, top, bottom, stroke + halo, StrokeCap.Round)
-            drawLine(FOCUS_SLIDER_HALO, markStart, markEnd, stroke + halo, StrokeCap.Round)
-            drawLine(FOCUS_SLIDER_HALO, Offset(x, neutral), Offset(x, thumb), stroke * 2 + halo, StrokeCap.Round)
-            drawCircle(FOCUS_SLIDER_HALO, radius + halo / 2, Offset(x, thumb))
+            // Halo first, as one layer: overlapping parts must not darken each other.
+            drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = FOCUS_HALO_ALPHA })
+            drawLine(Color.Black, top, bottom, stroke + halo, StrokeCap.Round)
+            drawLine(Color.Black, markStart, markEnd, stroke + halo, StrokeCap.Round)
+            drawLine(Color.Black, Offset(x, neutral), Offset(x, thumb), stroke * 2 + halo, StrokeCap.Round)
+            drawCircle(Color.Black, radius + halo / 2, Offset(x, thumb))
+            drawContext.canvas.restore()
             drawLine(Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA), top, bottom, stroke, StrokeCap.Round)
             drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
             drawLine(signal, Offset(x, neutral), Offset(x, thumb), stroke * 2, StrokeCap.Round)

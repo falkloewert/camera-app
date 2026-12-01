@@ -47,6 +47,9 @@ class AcceptanceMatrixDeviceTest {
     private val surfaceExecutor = Executors.newSingleThreadExecutor()
     private val out = File(context.getExternalFilesDir(null), "acceptance.jsonl")
 
+    /** `-e keep true` leaves the captures in the album "AcceptanceTest" for a look at full size. */
+    private val keepFiles = InstrumentationRegistry.getArguments().getString("keep") == "true"
+
     private lateinit var engine: CameraXEngine
     private lateinit var owner: TestLifecycleOwner
 
@@ -126,7 +129,8 @@ class AcceptanceMatrixDeviceTest {
                 }
                 val uri = capture(mode)
                 measure(uri, mode, facts)
-                runCatching { context.contentResolver.delete(uri, null, null) }
+                facts.put("uri", uri.toString())
+                if (!keepFiles) runCatching { context.contentResolver.delete(uri, null, null) }
             } catch (t: Throwable) {
                 facts.put("error", "${t::class.simpleName}: ${t.message}")
             }

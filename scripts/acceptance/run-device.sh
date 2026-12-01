@@ -23,7 +23,8 @@ $ADB shell input keyevent KEYCODE_WAKEUP
 $ADB shell am force-stop de.falkloewert.cameraapp.v2
 $ADB shell input keyevent KEYCODE_HOME
 
-$ADB shell am instrument -w \
+# KEEP=true keeps the captures in the album "AcceptanceTest" (Movies/Pictures) for a look at full size.
+$ADB shell am instrument -w -e keep "${KEEP:-false}" \
   -e class de.falkloewert.cameraapp.core.camera.AcceptanceMatrixDeviceTest \
   "$PKG/androidx.test.runner.AndroidJUnitRunner" >"$OUT/instrument.log" 2>&1 || true
 $ADB pull "/sdcard/Android/data/$PKG/files/acceptance.jsonl" "$OUT/device.jsonl" >/dev/null

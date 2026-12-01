@@ -17,11 +17,10 @@ RED, YELLOW, GREEN = "🔴", "🟡", "🟢"
 SLOW_MOTION_PLAYBACK_FPS = 30
 # Digital zoom beyond this on the active lens counts as visibly pixelated.
 DIGITAL_LIMIT = 2.5
-# Slow motion detail as a share of normal video (same lens, same zoom). The 1080p high-speed stream with its
-# short exposure keeps 15 to 30 % of 4K video when in focus (Pixel 9 Pro, 2026-12-01); below 10 % the focus
-# failed (close or dark scene: 3 %).
-SLOW_MOTION_DETAIL_SOFT = 0.25
-SLOW_MOTION_DETAIL_MIN = 0.10
+# Slow motion with less detail than this share of normal video (same zoom) counts as blurred.
+# ponytail: no reference yet for what the high-speed stream can reach; set from a full-size comparison
+# (KEEP=true run) or the Google camera in the same scene, not from the run it judges.
+SLOW_MOTION_DETAIL_MIN = 0.25
 # CameraStateReducer.MAX_DIGITAL_ZOOM: slow motion runs on the main sensor only.
 SLOW_MOTION_ZOOM_MAX = 2.0
 # CaptureResult.CONTROL_AF_MODE_* and CONTROL_AF_STATE_* names.
@@ -64,6 +63,9 @@ def judge_device(row: dict, sharp_at_1x: dict, video_sharp: dict) -> tuple[str, 
     # may stay on a wider lens in low light, that alone is fine, a big digital factor is what looks pixelated.
     got, lens_zoom = row.get("physicalKind"), row.get("physicalZoom")
     base = sharp_at_1x.get((row["lens"], mode, row.get("fps"), row.get("night")))
+    if got == "ULTRA_WIDE" and zoom >= 1:
+        # The Pixel picks the lens; the ultra wide cropped to 1x or more loses detail against the main sensor.
+        flag(YELLOW, f"Ultraweit bei {zoom:g}× statt Hauptsensor")
     if lens_zoom:
         digital = zoom / lens_zoom
         if digital > DIGITAL_LIMIT:
@@ -80,12 +82,9 @@ def judge_device(row: dict, sharp_at_1x: dict, video_sharp: dict) -> tuple[str, 
             flag(RED, f"Länge {dur} ms statt ca. 2 s")
         if mode == "SLOW_MOTION":
             video = video_sharp.get((row["lens"], zoom))
-            if video and row.get("sharpness") is not None:
-                share = row["sharpness"] / video
-                if share < SLOW_MOTION_DETAIL_SOFT:
-                    flag(RED if share < SLOW_MOTION_DETAIL_MIN else YELLOW,
-                         f"{'unscharf' if share < SLOW_MOTION_DETAIL_MIN else 'weicher als Video'}: "
-                         f"Schärfe {row['sharpness']:.0f} gegen {video:.0f} im Video bei {zoom:g}× ({share:.0%})")
+            if video and row.get("sharpness") is not None and row["sharpness"] < SLOW_MOTION_DETAIL_MIN * video:
+                flag(RED, f"unscharf: Schärfe {row['sharpness']:.0f} gegen {video:.0f} im Video bei {zoom:g}× "
+                          f"({row['sharpness'] / video:.0%})")
             if (row.get("zoomMax") or 0) > SLOW_MOTION_ZOOM_MAX + 0.05:
                 flag(RED, f"Zoom bis {row['zoomMax']:g}× angeboten, Hauptsensor trägt {SLOW_MOTION_ZOOM_MAX:g}×")
             fps = row.get("fps") or 0
