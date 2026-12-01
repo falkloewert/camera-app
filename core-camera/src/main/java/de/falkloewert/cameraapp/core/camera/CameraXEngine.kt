@@ -413,10 +413,12 @@ class CameraXEngine(
         // CameraX 1.7.0 crashes its camera thread when a night extension session closes before its first frame
         // (ExtensionSessionWrapper: no frame number yet), and quick back and forth broke the Pixel camera service
         // (Falk 2026-12-01: Foto/Dual switched fast, "Kamera nicht verfuegbar"). So an open session gets its first
-        // frame before it goes; switches made meanwhile collapse into the one bind after.
+        // frame before it goes; switches made meanwhile collapse into the one bind after. The first look comes after
+        // one poll, so the preview has taken in a bind just made (it reports the old session's frames until then).
+        // ponytail: leaving the app (unbind, lifecycle stop) closes without this wait; guard it too if that crash shows.
         if (camera?.cameraInfo?.cameraState?.value?.type == CameraState.Type.OPEN) {
-            attachment?.streaming?.let { streaming ->
-                withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) { while (!streaming()) delay(FIRST_FRAME_POLL_MS) }
+            withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) {
+                do delay(FIRST_FRAME_POLL_MS) while (camera != null && attachment?.streaming?.invoke() == false)
             }
         }
 

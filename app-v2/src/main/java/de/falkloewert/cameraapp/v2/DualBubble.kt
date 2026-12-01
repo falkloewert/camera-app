@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,8 @@ internal fun DualBubble(
     var moving by remember { mutableStateOf(false) }
     val currentOnMoving by rememberUpdatedState(onMoving)
     LaunchedEffect(moving) { currentOnMoving(moving) }
+    // Gone mid-move (dual ended): nothing moves any more.
+    DisposableEffect(Unit) { onDispose { currentOnMoving(false) } }
     // Outlives a restart of the drag block (new size), so a spring cut short by a new drag sees it.
     var dragging by remember { mutableStateOf(false) }
     val center = remember { Animatable(rest, Offset.VectorConverter) }
