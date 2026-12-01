@@ -153,3 +153,4 @@ internal fun openInGallery(context: Context, media: SavedMedia): Boolean {
 
 /** Log tag of the ambient light readings, see the light sensor in [CameraApp]. */
 private const val SCENE_LIGHT_TAG = "SceneLight"
+// Demo
