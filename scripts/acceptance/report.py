@@ -17,10 +17,10 @@ RED, YELLOW, GREEN = "🔴", "🟡", "🟢"
 SLOW_MOTION_PLAYBACK_FPS = 30
 # Digital zoom beyond this on the active lens counts as visibly pixelated.
 DIGITAL_LIMIT = 2.5
-# Slow motion with less detail than this share of normal video (same zoom) counts as blurred.
-# ponytail: no reference yet for what the high-speed stream can reach; set from a full-size comparison
-# (KEEP=true run) or the Google camera in the same scene, not from the run it judges.
-SLOW_MOTION_DETAIL_MIN = 0.25
+# Slow motion detail as a share of normal video (same zoom). Reference, Pixel 9 Pro 2026-12-01, same scene
+# at 1080p full size: video 29, this app's slow motion 6, the Google camera's slow motion 5 (Laplace
+# variance), so the high-speed stream itself keeps about 17 to 21 %. Half of that counts as blurred.
+SLOW_MOTION_DETAIL_MIN = 0.08
 # CameraStateReducer.MAX_DIGITAL_ZOOM: slow motion runs on the main sensor only.
 SLOW_MOTION_ZOOM_MAX = 2.0
 # CaptureResult.CONTROL_AF_MODE_* and CONTROL_AF_STATE_* names.
@@ -82,9 +82,12 @@ def judge_device(row: dict, sharp_at_1x: dict, video_sharp: dict) -> tuple[str, 
             flag(RED, f"Länge {dur} ms statt ca. 2 s")
         if mode == "SLOW_MOTION":
             video = video_sharp.get((row["lens"], zoom))
-            if video and row.get("sharpness") is not None and row["sharpness"] < SLOW_MOTION_DETAIL_MIN * video:
-                flag(RED, f"unscharf: Schärfe {row['sharpness']:.0f} gegen {video:.0f} im Video bei {zoom:g}× "
-                          f"({row['sharpness'] / video:.0%})")
+            if video and row.get("sharpness") is not None:
+                share = row["sharpness"] / video
+                if share < SLOW_MOTION_DETAIL_MIN:
+                    flag(RED, f"unscharf: Schärfe {row['sharpness']:.0f} gegen {video:.0f} im Video bei {zoom:g}× ({share:.0%})")
+                else:
+                    notes.append(f"{share:.0%} der Video-Schärfe, Hardware-Grenze wie Google-Kamera")
             if (row.get("zoomMax") or 0) > SLOW_MOTION_ZOOM_MAX + 0.05:
                 flag(RED, f"Zoom bis {row['zoomMax']:g}× angeboten, Hauptsensor trägt {SLOW_MOTION_ZOOM_MAX:g}×")
             fps = row.get("fps") or 0
