@@ -418,11 +418,10 @@ class CameraXEngine(
         // made meanwhile collapse into the one bind after. The first look comes after one poll, so the preview has
         // taken in a bind just made (it reports the old session's frames until then).
         // ponytail: leaving the app (unbind, lifecycle stop) closes without this wait; guard it too if that crash shows.
-        val previous = camera?.cameraInfo?.cameraState?.value
-        // Not while it waits for a camera another app holds (PENDING_OPEN): that may take long and has no frame to lose.
-        if (camera != null && previous?.error == null &&
-            (previous?.type == CameraState.Type.OPENING || previous?.type == CameraState.Type.OPEN)
-        ) {
+        // Right after a bind the camera state still reads CLOSED or PENDING_OPEN (posted later; measured), so only a
+        // reported error skips the wait.
+        // ponytail: a camera another app holds (PENDING_OPEN) costs each rebind the full timeout; skip it if that bites.
+        if (camera != null && camera?.cameraInfo?.cameraState?.value?.error == null) {
             val start = SystemClock.elapsedRealtime()
             val streamed = withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) {
                 do delay(FIRST_FRAME_POLL_MS) while (camera != null && attachment?.streaming?.invoke() == false)
