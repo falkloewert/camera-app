@@ -82,7 +82,6 @@ def judge_device(row: dict, sharp_at_1x: dict, video_sharp: dict) -> tuple[str, 
         if mode == "VIDEO" and not 1300 <= dur <= 3000:
             flag(RED, f"Länge {dur} ms statt ca. 2 s")
         if mode == "SLOW_MOTION":
-            video = video_sharp.get((row["lens"], zoom))
             video_1x = video_sharp.get((row["lens"], 1))
             reference = SLOW_MOTION_REFERENCE.get(row.get("fps"))
             if video_1x and row.get("sharpness") is not None:
