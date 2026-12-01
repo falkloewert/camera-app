@@ -22,11 +22,12 @@ Ausführung: `.github/workflows/ui-evidence.yml` + `scripts/emulator-smoke.sh` (
 
 ## 3. Finale Hardware-Abnahme am Pixel 9 Pro (Mensch – bewusste Eskalation)
 
-Was kein Emulator zuverlässig abbildet, bleibt als kurzer, gebündelter Test am echten Gerät:
+Was Unit-Tests und Emulator (CI-Smoke, Abnahme-Rundgang `scripts/acceptance/`) nicht beweisen. Aus dieser Liste füllt jeder App-PR den Abschnitt **„Nicht bewiesen“** der PR-Vorlage:
 
-- Echte Kamera-HAL & physische Linsen (Ultraweitwinkel, Hauptlinse, 5× Tele, Makro)
-- High-Speed-Video (120/240 fps Zeitlupe) & Concurrent Camera (Dual-Kamera)
-- Reale Bildqualität, Fokus-Verhalten, Speicherverbrauch bei 50 MP / vollem Panorama-Schwenk
-- Haptik, Gesten und tatsächliche Dreh-/Schwenk-Führung
+- **Physische Linsen & Zoom-Optik:** Ultraweitwinkel, Hauptlinse, 5× Tele, Makro; welches Objektiv bei welcher Zoom-Stufe wirklich aktiv ist (Emulator kennt kein Tele, das Pixel wechselt erst nach ~2 s und bleibt bei wenig Licht oft auf dem Hauptsensor).
+- **Licht:** Auto-Nacht (Lichtsensor, Nacht-Extension), Blitz, Taschenlampe, Ultra HDR; Belichtung und Weißabgleich bei echtem Licht.
+- **High-Speed & Dual-Kamera:** Zeitlupe 120/240 fps (tatsächliche Aufnahme-fps), Concurrent Camera.
+- **Reale Bildqualität & Leistung:** Schärfe, Fokus-Verhalten, Rauschen, Speicher bei 50 MP / vollem Panorama-Schwenk, Wärme.
+- **Bedienung am echten Display:** Haptik, Gesten, Dreh-/Schwenk-Führung, Lesbarkeit draußen.
 
-Für diesen Test liefert jeder grüne PR automatisch die fertige Debug-APK im GitHub-Actions-Artifact `camera-app-debug-apk`.
+Teile davon misst die Hardware-Matrix der großen Abnahme (`.agents/skills/test-camera-app.md` §5). Für den Handtest liefert jeder grüne PR die Debug-APK im Artifact `camera-app-v2-debug-apk` (Neubau) bzw. `camera-app-debug-apk` (Alt-App).

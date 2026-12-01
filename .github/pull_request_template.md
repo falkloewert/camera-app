@@ -11,8 +11,12 @@ Closes #
 - [ ] GitHub Actions CI grün (`camera-app-debug-apk` gebaut)
 - [ ] UI-Evidence-Artifact geprüft (falls App-Code geändert: `ui-evidence-bundle`)
 
-## Test am Pixel 9 Pro nötig?
-- **Nötig:** Nein / Ja
-- **Falls ja – kurze Prüfschritte (max. 3 Punkte):**
-  1. Debug-APK aus dem CI-Artifact `camera-app-debug-apk` installieren (`de.falkloewert.cameraapp`)
-  2. 
+## Nicht bewiesen (am Pixel 9 Pro prüfen)
+<!-- Pflicht bei App-Code. Was zeigen Unit-Tests und Emulator NICHT? Quelle: docs/testing-boundaries.md, Stufe 3.
+     Konkret: welche Geräteeigenschaft, welcher Prüfschritt. Keine Floskeln wie "Kamera nicht getestet".
+     Reiner Infra-/Test-/Doku-PR: "Nichts, kein App-Verhalten geändert." -->
+| Nicht bewiesen | Prüfschritt am Pixel (max. 3 Zeilen) |
+|---|---|
+| | |
+
+APK: CI-Artifact `camera-app-v2-debug-apk` (Neubau `de.falkloewert.cameraapp.v2`).
