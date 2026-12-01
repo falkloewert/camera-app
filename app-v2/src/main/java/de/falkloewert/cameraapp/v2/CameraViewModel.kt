@@ -5,16 +5,24 @@ import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.FlashMode
+import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -23,15 +31,19 @@ import kotlin.math.roundToInt
 /** Steps of the warm/cold slider per side, see [CameraViewModel.setWarmth]. */
 internal const val WARMTH_STEPS = 20
 
+private const val COUNTDOWN_TICK_MS = 1000L
+
 /**
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
  * [onRelease] runs once in [onCleared] (the production factory passes `CameraXEngine::release`).
- * [clock] is injectable for tests.
+ * [settingsStore] keeps the settings sheet's choices; the engine gets its camera part at construction, the
+ * ViewModel the self-timer, and every change is saved. [clock] is injectable for tests.
  */
 class CameraViewModel(
     private val engine: CameraEngine,
     private val clock: () -> Long = ::monotonicMillis,
     private val onRelease: () -> Unit = {},
+    private val settingsStore: SettingsStore = SettingsStore.InMemory(),
 ) : ViewModel() {
 
     private val local = MutableStateFlow(
@@ -39,8 +51,13 @@ class CameraViewModel(
             seenResultSeq = engine.state.value.resultSeq,
             seenRejectionSeq = engine.state.value.rejectionSeq,
             seenTriggerSeq = engine.state.value.triggerSeq,
+            timerSeconds = settingsStore.load().timerSeconds,
         ),
     )
+
+    /** The running self-timer and the lens it was started on. */
+    private var countdownJob: Job? = null
+    private var countdownLens: LensFacing? = null
 
     val uiState: StateFlow<CameraScreenState> =
         combine(engine.state, engine.capabilities, local, ::buildScreenState).stateIn(
@@ -50,7 +67,18 @@ class CameraViewModel(
         )
 
     init {
-        viewModelScope.launch { engine.state.collect(::onEngineState) }
+        viewModelScope.launch {
+            engine.state.collect {
+                onEngineState(it)
+                stopCountdownIfInterrupted(it)
+            }
+        }
+        viewModelScope.launch {
+            combine(engine.state, local) { camera, ui -> StoredSettings(camera.settings, ui.timerSeconds) }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect(settingsStore::save)
+        }
     }
 
     /** Derives feedback from the engine's counters; successes only update the thumbnail. */
@@ -134,9 +162,15 @@ class CameraViewModel(
         selectMode(target)
     }
 
-    /** Photo: capture. Video, slow motion and time lapse: start, or stop while recording. */
+    /**
+     * Photo: capture, or with a self-timer start the countdown; a press during the countdown cancels it.
+     * Video, slow motion and time lapse: start, or stop while recording.
+     */
     fun onShutter() {
         val state = engine.state.value
+        if (countdownJob != null) return cancelCountdown()
+        val seconds = local.value.timerSeconds
+        if (state.mode == CaptureMode.PHOTO && seconds > 0 && uiState.value.shutterEnabled) return startCountdown(seconds, state.lens)
         engine.dispatch(
             when {
                 state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
@@ -145,6 +179,46 @@ class CameraViewModel(
             },
         )
     }
+
+    private fun startCountdown(seconds: Int, lens: LensFacing) {
+        countdownLens = lens
+        countdownJob = viewModelScope.launch {
+            for (left in seconds downTo 1) {
+                local.update { it.copy(countdown = left) }
+                delay(COUNTDOWN_TICK_MS)
+            }
+            countdownJob = null
+            local.update { it.copy(countdown = null) }
+            engine.dispatch(CameraAction.CapturePhoto)
+        }
+    }
+
+    /** Stops a running self-timer; also when the app leaves the foreground (the camera stays bound then). */
+    fun cancelCountdown() {
+        countdownJob?.cancel()
+        countdownJob = null
+        local.update { it.copy(countdown = null) }
+    }
+
+    /** Anything that rebinds or ends the photo session (mode, lens, double tap, night fallback, error) stops it. */
+    private fun stopCountdownIfInterrupted(state: CameraUiState) {
+        if (countdownJob == null) return
+        if (state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.lens != countdownLens) {
+            cancelCountdown()
+        }
+    }
+
+    fun setTimer(seconds: Int) {
+        if (seconds in TIMER_SECONDS) local.update { it.copy(timerSeconds = seconds) }
+    }
+
+    fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))
+
+    fun setFlash(flash: FlashMode) = engine.dispatch(CameraAction.SetFlash(flash))
+
+    fun setVideoQuality(quality: VideoQuality) = engine.dispatch(CameraAction.SetVideoQuality(quality))
+
+    fun setTorch(enabled: Boolean) = engine.dispatch(CameraAction.SetTorch(enabled))
 
     fun switchLens() {
         val other = if (engine.state.value.lens == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK

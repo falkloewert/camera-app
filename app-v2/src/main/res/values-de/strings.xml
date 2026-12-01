@@ -31,6 +31,19 @@
     <string name="focus_brightness">Helligkeit</string>
     <string name="focus_warmth">Warm oder kalt</string>
 
+    <string name="settings">Einstellungen</string>
+    <string name="setting_timer">Timer</string>
+    <string name="setting_photo_aspect">Seitenverhältnis</string>
+    <string name="setting_flash">Blitz</string>
+    <string name="setting_flash_night">Aus, solange Nacht an ist</string>
+    <string name="setting_video_quality">Auflösung</string>
+    <string name="setting_torch">Taschenlampe</string>
+    <string name="option_off">Aus</string>
+    <string name="option_on">An</string>
+    <string name="option_auto">Auto</string>
+    <string name="timer_seconds">%1$d s</string>
+    <string name="countdown_description">Foto in %1$d Sekunden, Auslöser tippen bricht ab</string>
+
     <string name="notice_in_use_title">Kamera belegt</string>
     <string name="notice_in_use_body">Eine andere App verwendet die Kamera. Schließe sie, dann geht es hier automatisch weiter.</string>
     <string name="notice_disabled_title">Kamera deaktiviert</string>

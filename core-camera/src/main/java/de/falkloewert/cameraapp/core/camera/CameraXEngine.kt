@@ -43,6 +43,7 @@ import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.video.ExperimentalPersistentRecording
+import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.HighSpeedVideoSessionConfig
 import androidx.camera.video.MediaStoreOutputOptions
@@ -64,6 +65,7 @@ import de.falkloewert.cameraapp.core.camera.capability.CameraXCapabilityScanner
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.HighSpeedPlanner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.camera.capability.toCameraXQuality
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
@@ -97,20 +99,23 @@ private const val START_CUE_MUTE_MS = 1000L
  * session while night mode is active), video = preview +
  * video capture, slow motion = high-speed session (preview + video capture, always with preview), time lapse =
  * preview + video capture behind an effect that passes only the frames the clip keeps.
- * Photo (4:3) and video (16:9) bind their preview with the aspect of the capture, so the viewfinder shows
- * what the file contains.
+ * Photo (4:3 or 16:9, see [CaptureSettings]) and video (16:9) bind their preview with the aspect of the
+ * capture, so the viewfinder shows what the file contains.
  * A video recording is persistent: a lens switch rebinds the same video capture, so the clip goes on with
  * the other camera. Leaving the foreground (lifecycle stop) or a camera error ends it as interrupted, as
  * CameraX would end a normal recording.
  * Exposure compensation goes through CameraX, the warmth shift through Camera2 interop: auto white balance
  * off with the last auto gains shifted (see [WarmthGains]), only in photo and video sessions.
- * Captures are stored through MediaStore as configured by [mediaConfig].
+ * Flash and torch are set on the bound session without rebind, like exposure.
+ * Captures are stored through MediaStore as configured by [mediaConfig]; [initialSettings] are the lasting
+ * settings the host app restored.
  * The host app grants CAMERA (and RECORD_AUDIO for sound) before binding.
  * Call [release] when the engine is no longer needed.
  */
 class CameraXEngine(
     context: Context,
     private val mediaConfig: MediaConfig,
+    initialSettings: CaptureSettings = CaptureSettings(),
 ) : CameraEngine {
 
     private val context = context.applicationContext
@@ -121,7 +126,7 @@ class CameraXEngine(
     private val fileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _capabilities = MutableStateFlow(CameraCapabilities.NOT_SCANNED)
-    private val _state = MutableStateFlow(CameraUiState())
+    private val _state = MutableStateFlow(CameraUiState(settings = initialSettings))
     override val capabilities: StateFlow<CameraCapabilities> = _capabilities
     override val state: StateFlow<CameraUiState> = _state
 
@@ -177,8 +182,11 @@ class CameraXEngine(
     private var cameraStateSource: LiveData<CameraState>? = null
     private val cameraStateObserver = Observer<CameraState> { cameraState ->
         CameraHealth.evaluate(cameraState.type == CameraState.Type.OPEN, cameraState.error?.code)?.let {
-            // A persistent recording would run on without frames.
-            if (it is CameraEvent.CameraUnavailable) interruptRecording()
+            // A persistent recording would run on without frames; the closed camera dropped the torch.
+            if (it is CameraEvent.CameraUnavailable) {
+                interruptRecording()
+                appliedTorch = false
+            }
             emit(it)
             // The vendor may reject the night session only after the bind, as stream config error.
             if (boundNight && cameraState.error?.code == CameraState.ERROR_STREAM_CONFIG) {
@@ -189,9 +197,10 @@ class CameraXEngine(
         }
     }
 
-    /** Exposure index and warmth the bound camera has, so [syncAdjustments] only sends changes. */
+    /** Exposure index, warmth and torch the bound camera has, so [syncAdjustments] only sends changes. */
     private var appliedExposure = 0
     private var appliedWarmth = 0f
+    private var appliedTorch = false
 
     /** Gains and color transform of the auto white balance, the base of a warmth shift. */
     private class AutoWhiteBalance(val gains: RggbChannelVector, val transform: ColorSpaceTransform)
@@ -298,7 +307,7 @@ class CameraXEngine(
                 unbind()
             }
             is CameraAction.SelectLens, is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
-            is CameraAction.SetNightMode,
+            is CameraAction.SetNightMode, is CameraAction.SetPhotoAspect, is CameraAction.SetVideoQuality,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
@@ -307,7 +316,7 @@ class CameraXEngine(
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
             is CameraAction.FocusAt -> focusAt(action.point)
-            is CameraAction.SetExposure, is CameraAction.SetWarmth -> Unit
+            is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetFlash, is CameraAction.SetTorch -> Unit
             CameraAction.StartRecording -> startRecording()
             CameraAction.StopRecording -> recording?.stop()
         }
@@ -383,6 +392,7 @@ class CameraXEngine(
                     selector,
                     current.targetRotation,
                     current.lens,
+                    current.settings.photoAspect,
                     ultraHdr = caps.forFacing(current.lens)?.supportsUltraHdr == true && current.lens !in ultraHdrFailed,
                     // Read from current, not from `night` above: an action may have changed it while suspended.
                     night = extensions.takeIf {
@@ -393,7 +403,8 @@ class CameraXEngine(
                 CaptureMode.VIDEO -> {
                     // ponytail: the kept recorder keeps its first resolution; check other lenses with a
                     // different HIGHEST quality if a device ever stalls after a switch.
-                    val capture = (keptCapture ?: VideoCapture.withOutput(recorder())).also { videoCapture = it }
+                    val quality = CameraStateReducer.videoQuality(current, caps.forFacing(current.lens))
+                    val capture = (keptCapture ?: VideoCapture.withOutput(recorder(quality))).also { videoCapture = it }
                     capture.targetRotation = current.targetRotation
                     val preview = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY, watchWhiteBalance)
                     cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
@@ -401,7 +412,14 @@ class CameraXEngine(
                 CaptureMode.SLOW_MOTION ->
                     bindSlowMotion(cameraProvider, target, selector, caps, current.lens, current.targetRotation, current.slowMotionFps)
                 CaptureMode.TIME_LAPSE ->
-                    bindTimeLapse(cameraProvider, target, selector, current.targetRotation, watchWhiteBalance)
+                    bindTimeLapse(
+                        cameraProvider,
+                        target,
+                        selector,
+                        current.targetRotation,
+                        CameraStateReducer.videoQuality(current, caps.forFacing(current.lens)),
+                        watchWhiteBalance,
+                    )
             }
         } catch (e: CancellationException) {
             throw e
@@ -426,6 +444,7 @@ class CameraXEngine(
         if (bound.cameraInfo.exposureState.exposureCompensationIndex != 0) bound.cameraControl.setExposureCompensationIndex(0)
         appliedExposure = 0
         appliedWarmth = 0f
+        appliedTorch = false
         emit(
             CameraEvent.Bound(
                 zoomRange = CameraStateReducer.usefulZoom(
@@ -436,6 +455,11 @@ class CameraXEngine(
                 exposureRange = exposure,
                 warmthAvailable = watchWhiteBalance &&
                     CameraStateReducer.warmthSupported(current.mode, boundNight, caps.forFacing(current.lens)),
+                photoAspect = imageCapture?.resolutionInfo?.resolution?.let { size ->
+                    // Sensor orientation, either way round; between 4:3 (1.33) and 16:9 (1.78).
+                    val ratio = maxOf(size.width, size.height).toFloat() / minOf(size.width, size.height)
+                    if (ratio > 1.55f) PhotoAspect.RATIO_16_9 else PhotoAspect.RATIO_4_3
+                },
             ),
         )
         bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
@@ -444,7 +468,7 @@ class CameraXEngine(
     }
 
     /**
-     * Preview and image capture share the 4:3 ratio. With [ultraHdr] the capture is a JPEG_R (a JPEG
+     * Preview and image capture share the ratio of [aspect]. With [ultraHdr] the capture is a JPEG_R (a JPEG
      * container, so MediaStore keeps image/jpeg). Not every stream combination takes it, so a rejected bind
      * falls back to a plain JPEG instead of a dead viewfinder. With [night] (its manager) the session runs
      * the NIGHT extension, as plain JPEG; a rejected night bind falls back to the normal photo session.
@@ -455,11 +479,17 @@ class CameraXEngine(
         selector: CameraSelector,
         rotation: Int,
         lens: LensFacing,
+        aspect: PhotoAspect,
         ultraHdr: Boolean,
         night: ExtensionsManager?,
         watchWhiteBalance: Boolean,
     ): Camera {
-        val ratio = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+        // ponytail: a session without the wanted ratio falls back to another (reported in Bound, the viewfinder
+        // follows); the preview may then keep the wanted ratio and show more than the file, check if it shows up.
+        val ratio = when (aspect) {
+            PhotoAspect.RATIO_4_3 -> AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+            PhotoAspect.RATIO_16_9 -> AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
+        }
         fun newCapture(ultraHdr: Boolean) = ImageCapture.Builder()
             .setTargetRotation(rotation)
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
@@ -555,6 +585,7 @@ class CameraXEngine(
         target: Attachment,
         selector: CameraSelector,
         rotation: Int,
+        quality: VideoQuality?,
         watchWhiteBalance: Boolean,
     ): Camera {
         // ponytail: an effect error only logs, the clip then misses frames; report it if a device ever fails.
@@ -563,7 +594,7 @@ class CameraXEngine(
         }
         timeLapseEffect = effect
         effect.setOnDrawListener { frame -> frameSelector.keep(frame.timestampNanos) }
-        val capture = VideoCapture.withOutput(recorder()).also {
+        val capture = VideoCapture.withOutput(recorder(quality)).also {
             it.targetRotation = rotation
             videoCapture = it
         }
@@ -575,8 +606,17 @@ class CameraXEngine(
         return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, group)
     }
 
-    // ponytail: HIGHEST quality, no user choice; add a quality action when the UI needs one.
-    private fun recorder() = Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HIGHEST)).build()
+    /** [quality] from [CameraStateReducer.videoQuality]; null (a lens without quality data) takes the highest. */
+    private fun recorder(quality: VideoQuality?) = Recorder.Builder()
+        .setQualitySelector(
+            if (quality == null) {
+                QualitySelector.from(Quality.HIGHEST)
+            } else {
+                // The capability list says the lens has it; the fallback only guards against a session that disagrees.
+                QualitySelector.from(quality.toCameraXQuality(), FallbackStrategy.lowerQualityOrHigherThan(quality.toCameraXQuality()))
+            },
+        )
+        .build()
 
     /**
      * [aspect] null leaves the choice to CameraX, which the high-speed session needs (a selector throws there).
@@ -610,6 +650,7 @@ class CameraXEngine(
         camera?.takeIf { appliedWarmth != 0f }?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
         appliedExposure = 0
         appliedWarmth = 0f
+        appliedTorch = false
         session++
         autoWhiteBalance = null
         _activePhysicalCamera.value = null
@@ -687,12 +728,28 @@ class CameraXEngine(
     }
 
     /**
-     * Sends exposure and warmth of the state to the bound camera where they differ from what it has. The
-     * result futures are not observed: a newer value cancels an older one, which is meant.
+     * Sends exposure, warmth, flash and torch of the state to the bound camera where they differ from what it
+     * has. The result futures are not observed: a newer value cancels an older one, which is meant.
+     * ponytail: a torch the camera refuses (overheated, used elsewhere) still shows as on; observe TorchState
+     * if that shows up.
      */
     private fun syncAdjustments() {
         val bound = camera ?: return
         val state = _state.value
+        val caps = _capabilities.value
+        imageCapture?.let { capture ->
+            val flash = when (CameraStateReducer.flashActive(state, caps, boundNight)) {
+                FlashMode.OFF -> ImageCapture.FLASH_MODE_OFF
+                FlashMode.AUTO -> ImageCapture.FLASH_MODE_AUTO
+                FlashMode.ON -> ImageCapture.FLASH_MODE_ON
+            }
+            if (capture.flashMode != flash) capture.flashMode = flash
+        }
+        val torch = CameraStateReducer.torchActive(state, caps)
+        if (torch != appliedTorch) {
+            bound.cameraControl.enableTorch(torch)
+            appliedTorch = torch
+        }
         if (state.exposureIndex != appliedExposure) {
             bound.cameraControl.setExposureCompensationIndex(state.exposureIndex)
             appliedExposure = state.exposureIndex

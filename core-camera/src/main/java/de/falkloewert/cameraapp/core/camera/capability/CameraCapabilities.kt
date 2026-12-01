@@ -64,6 +64,10 @@ data class CameraCapability(
     val supportsManualWhiteBalance: Boolean = false,
     /** The lens records normal video, which time lapse builds on (frame selection in an effect). */
     val supportsTimeLapse: Boolean = false,
+    /** A flash unit for photo flash and the video torch (CameraX `CameraInfo.hasFlashUnit`). */
+    val hasFlashUnit: Boolean = false,
+    /** Qualities the lens records as normal SDR video, ascending. */
+    val videoQualities: List<VideoQuality> = emptyList(),
 ) {
     val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """UI part of the acceptance test: walks the installed :app-v2 through every lens x world x mode on one
 device (emulator or phone) via adb, reads which controls are on screen (test tags = ControlMap names, see
-docs/DESIGN-SYSTEM.md section 6.5a) and takes a screenshot of each state, also with the focus sliders open.
+docs/DESIGN-SYSTEM.md section 6.5a) and takes a screenshot of each state, also with the focus sliders and
+the settings sheet open.
 
 Usage: scripts/acceptance/ui-walk.py <adb-serial> <out-dir>
 Writes <out-dir>/ui-<serial>.json and PNGs; scripts/acceptance/report.py judges them.
@@ -14,7 +15,10 @@ import time
 from pathlib import Path
 
 PKG = "de.falkloewert.cameraapp.v2"
-CONTROLS = {"NIGHT", "SLOW_MOTION_RATE", "TIME_LAPSE_FACTOR", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH"}
+CONTROLS = {"NIGHT", "SLOW_MOTION_RATE", "TIME_LAPSE_FACTOR", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH",
+            "SETTINGS", "TIMER", "PHOTO_ASPECT", "FLASH", "VIDEO_QUALITY", "TORCH"}
+# Rows of the settings sheet, only on screen while it is open.
+SHEET_ROWS = {"TIMER", "PHOTO_ASPECT", "FLASH", "VIDEO_QUALITY", "TORCH"}
 
 
 class Device:
@@ -90,10 +94,31 @@ def walk(dev: Device, out: Path, serial: str) -> list[dict]:
                         break
                 focus_shot = out / f"ui-{safe}-{lens}-{mode}-focus.png"
                 dev.screenshot(focus_shot)
+                shots = [shot.name, focus_shot.name]
+                sheet = []
+                nodes = dev.nodes()
+                if "SETTINGS" in nodes:
+                    # The sheet slides in slowly on the emulator; BACK without an open sheet would leave the app.
+                    dev.tap(nodes["SETTINGS"])
+                    for _ in range(10):
+                        sheet = sorted(k for k in dev.nodes() if k in SHEET_ROWS)
+                        if sheet:
+                            break
+                        time.sleep(1)
+                    if sheet:
+                        time.sleep(2)  # let the slide-in animation end before the screenshot
+                        sheet_shot = out / f"ui-{safe}-{lens}-{mode}-settings.png"
+                        dev.screenshot(sheet_shot)
+                        shots.append(sheet_shot.name)
+                        dev.sh("input", "keyevent", "KEYCODE_BACK")
+                        for _ in range(10):
+                            time.sleep(1)
+                            if not SHEET_ROWS & set(dev.nodes()):
+                                break
                 states.append({
                     "lens": lens, "world": world, "mode": mode,
-                    "controls": sorted(set(shown) | set(focus)),
-                    "screenshots": [shot.name, focus_shot.name],
+                    "controls": sorted(set(shown) | set(focus) | set(sheet)),
+                    "screenshots": shots,
                 })
         nodes = dev.nodes()
         if lens == "first":

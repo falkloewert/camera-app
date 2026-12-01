@@ -3,9 +3,28 @@ package de.falkloewert.cameraapp.core.camera
 import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 
 enum class CaptureMode { PHOTO, VIDEO, SLOW_MOTION, TIME_LAPSE }
+
+/** Frame of a photo by its [long] and [short] side; the portrait viewfinder shows it upright (3:4, 9:16). */
+enum class PhotoAspect(val long: Int, val short: Int) { RATIO_4_3(4, 3), RATIO_16_9(16, 9) }
+
+/** Photo flash; [AUTO] lets the camera decide per shot. */
+enum class FlashMode { OFF, AUTO, ON }
+
+/**
+ * The user's lasting choices from the settings sheet, kept across app starts by the host app. They are wishes:
+ * each applies only where the lens and mode can (see [CameraStateReducer.flashActive],
+ * [CameraStateReducer.videoQuality]), so a detour to the other lens does not overwrite them.
+ */
+data class CaptureSettings(
+    val photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3,
+    val flash: FlashMode = FlashMode.OFF,
+    /** Wanted quality of normal video and time lapse; null records the highest the lens offers. */
+    val videoQuality: VideoQuality? = null,
+)
 
 /** What the user just triggered, for instant feedback (sound, flash, haptic) before any result exists. */
 enum class ShutterTrigger {
@@ -89,6 +108,17 @@ data class CameraUiState(
      * (see [CameraStateReducer.nightActive]), so the wish survives a detour to video or the other lens.
      */
     val nightMode: Boolean = false,
+    val settings: CaptureSettings = CaptureSettings(),
+    /**
+     * Video torch requested; it shines only in the video modes on a lens with a flash unit (see
+     * [CameraStateReducer.torchActive]). Not a lasting setting: leaving the app switches it off.
+     */
+    val torch: Boolean = false,
+    /**
+     * Frame the bound photo capture really delivers; it can differ from the wish where a session (night,
+     * Ultra HDR) offers no such size. Null outside photo mode and before the first photo bind.
+     */
+    val boundPhotoAspect: PhotoAspect? = null,
     val isRecording: Boolean = false,
     /** A stop was accepted; the recording ends (and a time lapse is saved, which takes a while) with Finished. */
     val isStopping: Boolean = false,
