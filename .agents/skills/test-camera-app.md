@@ -110,7 +110,8 @@ Der Lauf prüft für **`de.falkloewert.cameraapp`**:
 
 Siehe `docs/testing-boundaries.md`. Kurzregel:
 - **Nein** bei reinen CI/Docker/Doku/Unit-Test-Änderungen oder reiner Logik mit voller Testabdeckung.
-- **Ja** (mit 2–3 kurzen Prüfschritten im PR) bei Änderungen an Kamera-HAL, Linsenwahl, High-Speed/Video, echtem Panorama-Schwenk, Fokus-Gesten oder Layout-Feintuning am echten Display.
+- **Ja** bei Änderungen an Kamera-HAL, Linsenwahl, Licht/Nacht/Blitz, High-Speed/Video, echtem Panorama-Schwenk, Fokus-Gesten oder Layout-Feintuning am echten Display.
+- Im PR steht das im Abschnitt **„Nicht bewiesen“** der Vorlage: je Zeile eine Geräteeigenschaft aus Stufe 3 der Prüfgrenzen und ein Prüfschritt (max. 3). Nicht ausfüllen mit Floskeln, sondern konkret („Auto-Nacht schaltet unter 10 lx: im dunklen Raum Kopfzeile zeigt Nacht“).
 
 ## 5. Große Abnahme (nur nach größeren Themen, kostet Zeit)
 
