@@ -150,6 +150,7 @@ class CameraXEngine(
         val lifecycleOwner: LifecycleOwner,
         val snapshot: (() -> PreviewSnapshot?)?,
         val streaming: (() -> Boolean)?,
+        val beforeRebind: (() -> Unit)?,
     ) {
         private val observer = LifecycleEventObserver { _, event ->
             if (attachment !== this) return@LifecycleEventObserver
@@ -319,7 +320,7 @@ class CameraXEngine(
                 if (action.lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
                     return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, "lifecycle owner already destroyed")))
                 }
-                attachment = Attachment(action.surfaceProvider, action.lifecycleOwner, action.snapshot, action.streaming)
+                attachment = Attachment(action.surfaceProvider, action.lifecycleOwner, action.snapshot, action.streaming, action.beforeRebind)
                 bindRequests.trySend(Unit)
             }
             CameraAction.UnbindPreview -> {
@@ -428,6 +429,8 @@ class CameraXEngine(
             } != null
             Log.d(TAG, "Rebind waited ${SystemClock.elapsedRealtime() - start} ms for the first frame (streamed=$streamed)")
         }
+        // From here the running session closes, the preview turns black until the next one streams.
+        if (camera != null) attachment?.beforeRebind?.invoke()
 
         val heavy = dualBinding != null || boundNight
         if (heavy || _state.value.dual) {

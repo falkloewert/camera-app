@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.falkloewert.cameraapp.core.camera.CaptureMode
@@ -110,12 +111,20 @@ import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.FileNotFoundException
 
 private const val THUMBNAIL_REQUEST_PX = 256
 private const val TIMER_TICK_MS = 250L
+
+/** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
+private const val FROZEN_FRAME_MAX_MS = 4_000L
 
 /** The controls fade to this while the dual bubble moves, so its landing spot behind them shows. */
 private const val MOVING_BUBBLE_CONTROLS_ALPHA = 0.3f
@@ -129,6 +138,13 @@ private fun PreviewView.snapshot(): PreviewSnapshot? =
 
 /** The preview shows camera frames, for the rebind wait (see `CameraAction.BindPreview`). */
 private fun PreviewView.streaming(): Boolean = previewStreamState.value == PreviewView.StreamState.STREAMING
+
+/** The current stream state, then every change. */
+private fun PreviewView.streamStates() = callbackFlow {
+    val observer = Observer<PreviewView.StreamState> { trySend(it) }
+    previewStreamState.observeForever(observer)
+    awaitClose { previewStreamState.removeObserver(observer) }
+}
 
 /** Container color of controls floating over the live viewfinder. */
 @Composable
@@ -156,9 +172,26 @@ fun CameraScreen(
             keepScreenOn = true
         }
     }
+    // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
+    // meanwhile (Falk 2026-12-01: "irritierend"). A rebind during a rebind keeps the first frame.
+    var frozenFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+    val bind = {
+        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming) {
+            if (frozenFrame == null) frozenFrame = previewView.bitmap?.asImageBitmap()
+        }
+    }
     DisposableEffect(previewView, lifecycleOwner) {
-        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming)
+        bind()
         onDispose { viewModel.unbind() }
+    }
+    LaunchedEffect(frozenFrame) {
+        if (frozenFrame == null) return@LaunchedEffect
+        // Still the old session's frames at first: wait for them to stop and the new ones to come.
+        withTimeoutOrNull(FROZEN_FRAME_MAX_MS) {
+            previewView.streamStates().dropWhile { it == PreviewView.StreamState.STREAMING }
+                .first { it == PreviewView.StreamState.STREAMING }
+        }
+        frozenFrame = null
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -196,6 +229,7 @@ fun CameraScreen(
                     .size(width, width / aspect),
             ) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                frozenFrame?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -276,7 +310,7 @@ fun CameraScreen(
         state.notice?.let { notice ->
             NoticeCard(
                 notice = notice,
-                onRetry = { viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming) },
+                onRetry = { bind() },
                 modifier = Modifier.align(Alignment.Center),
             )
         }
