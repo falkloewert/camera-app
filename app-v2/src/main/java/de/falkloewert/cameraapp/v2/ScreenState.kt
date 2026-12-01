@@ -79,7 +79,7 @@ data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boo
 
 /**
  * The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not
- * offer it. [flash] is disabled while night is on (night beats flash).
+ * offer it. [flash] is disabled and shows off while night is on (night beats flash).
  */
 data class SettingsSheetState(
     val timer: SettingRow<Int>? = null,
@@ -261,11 +261,13 @@ internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities, time
     val camera = caps.forFacing(engine.lens)
     fun allows(control: Control) = ControlMap.allows(engine.mode, control) && (!engine.isRecording || control == Control.TORCH)
     val flashUnit = camera?.hasFlashUnit == true
+    val night = nightSession(engine, caps)
     val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }
     val sheet = SettingsSheetState(
         timer = SettingRow(TIMER_SECONDS, timerSeconds).takeIf { allows(Control.TIMER) },
         photoAspect = SettingRow(PhotoAspect.entries, engine.settings.photoAspect).takeIf { allows(Control.PHOTO_ASPECT) },
-        flash = SettingRow(FlashMode.entries, engine.settings.flash, enabled = !nightSession(engine, caps))
+        // Locked by night it shows what applies (off); the wish comes back with night off.
+        flash = SettingRow(FlashMode.entries, if (night) FlashMode.OFF else engine.settings.flash, enabled = !night)
             .takeIf { allows(Control.FLASH) && flashUnit },
         videoQuality = CameraStateReducer.videoQuality(engine, camera)
             ?.let { SettingRow(qualities, it) }

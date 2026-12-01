@@ -96,11 +96,13 @@ class SettingsSheetTest {
     fun nightDisablesTheFlashRowOnlyWhereItRuns() {
         val night = bound().copy(nightMode = true, boundNight = true, settings = CaptureSettings(flash = FlashMode.ON))
         assertFalse(sheet(night)!!.flash!!.enabled)
+        assertEquals(FlashMode.OFF, sheet(night)!!.flash!!.selected)
         // A session that fell back from night flashes, so the row is open.
         assertTrue(sheet(night.copy(boundNight = false))!!.flash!!.enabled)
         // While binding, the wish decides.
         assertFalse(sheet(night.copy(binding = BindingStatus.BINDING, boundNight = false))!!.flash!!.enabled)
         assertTrue(sheet(night.copy(nightMode = false, boundNight = false))!!.flash!!.enabled)
+        assertEquals(FlashMode.ON, sheet(night.copy(nightMode = false, boundNight = false))!!.flash!!.selected)
     }
 
     @Test
