@@ -60,11 +60,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,13 +113,8 @@ import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.dropWhile
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.FileNotFoundException
 
 private const val THUMBNAIL_REQUEST_PX = 256
@@ -139,11 +136,36 @@ private fun PreviewView.snapshot(): PreviewSnapshot? =
 /** The preview shows camera frames, for the rebind wait (see `CameraAction.BindPreview`). */
 private fun PreviewView.streaming(): Boolean = previewStreamState.value == PreviewView.StreamState.STREAMING
 
-/** The current stream state, then every change. */
-private fun PreviewView.streamStates() = callbackFlow {
-    val observer = Observer<PreviewView.StreamState> { trySend(it) }
-    previewStreamState.observeForever(observer)
-    awaitClose { previewStreamState.removeObserver(observer) }
+/**
+ * The preview's last frame over a rebind until the new session streams, see `CameraAction.BindPreview`. A rebind
+ * during a rebind keeps the first frame and restarts the timeout.
+ */
+private class FrozenFrame(private val view: PreviewView) {
+    var image by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    /** Counts the rebinds; [streamed] is the one whose new session streams. */
+    var rebinds by mutableIntStateOf(0)
+        private set
+    var streamed by mutableIntStateOf(0)
+        private set
+
+    // The old session's frames stopped since the last rebind; read at once, a change may come before any effect runs.
+    private var left = false
+
+    val observer = Observer<PreviewView.StreamState> {
+        if (it != PreviewView.StreamState.STREAMING) left = true else if (left) streamed = rebinds
+    }
+
+    fun freeze() {
+        if (image == null) image = view.bitmap?.asImageBitmap()
+        left = view.previewStreamState.value != PreviewView.StreamState.STREAMING
+        rebinds++
+    }
+
+    fun clear() {
+        image = null
+    }
 }
 
 /** Container color of controls floating over the live viewfinder. */
@@ -173,25 +195,24 @@ fun CameraScreen(
         }
     }
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
-    // meanwhile (Falk 2026-12-01: "irritierend"). A rebind during a rebind keeps the first frame.
-    var frozenFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+    // meanwhile (Falk 2026-12-01: "irritierend").
+    val frozen = remember(previewView) { FrozenFrame(previewView) }
     val bind = {
-        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming) {
-            if (frozenFrame == null) frozenFrame = previewView.bitmap?.asImageBitmap()
-        }
+        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming, frozen::freeze)
     }
     DisposableEffect(previewView, lifecycleOwner) {
         bind()
         onDispose { viewModel.unbind() }
     }
-    LaunchedEffect(frozenFrame) {
-        if (frozenFrame == null) return@LaunchedEffect
-        // Still the old session's frames at first: wait for them to stop and the new ones to come.
-        withTimeoutOrNull(FROZEN_FRAME_MAX_MS) {
-            previewView.streamStates().dropWhile { it == PreviewView.StreamState.STREAMING }
-                .first { it == PreviewView.StreamState.STREAMING }
-        }
-        frozenFrame = null
+    DisposableEffect(frozen) {
+        previewView.previewStreamState.observeForever(frozen.observer)
+        onDispose { previewView.previewStreamState.removeObserver(frozen.observer) }
+    }
+    LaunchedEffect(frozen.rebinds, frozen.streamed) {
+        if (frozen.image == null) return@LaunchedEffect
+        // STREAMING comes with the first capture result, the first frame shows a little later.
+        if (frozen.streamed == frozen.rebinds) repeat(2) { withFrameNanos { } } else delay(FROZEN_FRAME_MAX_MS)
+        frozen.clear()
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -229,7 +250,7 @@ fun CameraScreen(
                     .size(width, width / aspect),
             ) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-                frozenFrame?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                frozen.image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 Box(
                     Modifier
                         .fillMaxSize()

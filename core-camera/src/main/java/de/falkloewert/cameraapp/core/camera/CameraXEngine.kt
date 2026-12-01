@@ -429,9 +429,6 @@ class CameraXEngine(
             } != null
             Log.d(TAG, "Rebind waited ${SystemClock.elapsedRealtime() - start} ms for the first frame (streamed=$streamed)")
         }
-        // From here the running session closes, the preview turns black until the next one streams.
-        if (camera != null) attachment?.beforeRebind?.invoke()
-
         val heavy = dualBinding != null || boundNight
         if (heavy || _state.value.dual) {
             // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
@@ -440,6 +437,7 @@ class CameraXEngine(
             // session built meanwhile made it abort (measured on the Pixel 9 Pro), so it gets a moment more.
             // ponytail: a bind request arriving during the wait runs a second full cycle afterwards (one more black
             // frame); drop it when nothing changed if quick double swaps ever bother.
+            if (camera != null) attachment?.beforeRebind?.invoke()
             recording?.stop()
             unbind()
             val cameras = concurrentFrontBack(cameraProvider)?.toList().orEmpty()
@@ -459,6 +457,8 @@ class CameraXEngine(
         // A running video recording moves on to the new binding (lens switch), anything else ends here.
         val kept = recording.takeIf { current.isRecording && current.mode == CaptureMode.VIDEO && !current.dual }
         val keptCapture = videoCapture.takeIf { kept != null }
+        // The running session closes here (or above), the preview turns black until the next one streams.
+        if (camera != null) target.beforeRebind?.invoke()
         if (kept == null) recording?.stop()
         unbind()
         recording = kept
