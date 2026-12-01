@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.camera
 
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
@@ -58,10 +59,9 @@ class DualCameraTest {
     }
 
     @Test
-    fun noDualChangeOrSwapWhileRecordingButTheBubbleMoves() {
+    fun noDualChangeWhileRecordingButTheBubbleMoves() {
         val recording = bound(CaptureMode.VIDEO, dual = true, recording = true)
         assertEquals(CameraErrorCode.NOT_READY, reduce(recording, CameraAction.SetDual(false)).state.lastRejection?.code)
-        assertEquals(CameraErrorCode.NOT_READY, reduce(recording, CameraAction.SelectLens(LensFacing.FRONT)).state.lastRejection?.code)
         val moved = reduce(recording, CameraAction.SetBubbleCorner(BubbleCorner.BOTTOM_LEFT))
         assertTrue(moved.accepted)
         assertEquals(BubbleCorner.BOTTOM_LEFT, moved.state.bubbleCorner)
@@ -71,6 +71,65 @@ class DualCameraTest {
             CameraErrorCode.NOT_READY,
             reduce(bound(recording = true), CameraAction.SetDual(true)).state.lastRejection?.code,
         )
+    }
+
+    @Test
+    fun aSwapWhileRecordingSwapsLiveWithoutZoomAndRebindsWhenTheClipEnds() {
+        val recording = bound(CaptureMode.VIDEO, dual = true, recording = true).copy(zoomRatio = 3f)
+        val swapped = reduce(recording, CameraAction.SelectLens(LensFacing.FRONT))
+        assertTrue(swapped.accepted)
+        assertEquals(LensFacing.FRONT, swapped.state.lens)
+        assertTrue(swapped.state.liveSwapped)
+        assertEquals(BindingStatus.BOUND, swapped.state.binding)
+        assertEquals(1f, swapped.state.zoomRatio, 0f)
+        assertFalse(reduce(swapped.state, CameraAction.SetZoom(2f)).accepted)
+        // Swapping back is live too.
+        assertFalse(reduce(swapped.state, CameraAction.SelectLens(LensFacing.BACK)).state.liveSwapped)
+        val ended = CameraStateReducer.reduce(swapped.state, CameraEvent.Finished(CameraResult.Saved("v", CaptureMode.VIDEO)))
+        assertFalse(ended.liveSwapped)
+        assertEquals(BindingStatus.BINDING, ended.binding)
+        // Stopping: the clip is being closed, no swap any more.
+        assertFalse(reduce(recording.copy(isStopping = true), CameraAction.SelectLens(LensFacing.FRONT)).accepted)
+    }
+
+    @Test
+    fun afterALiveSwapFocusBrightnessAndTorchLeaveTheBubbleCameraAlone() {
+        val swapped = bound(CaptureMode.VIDEO, dual = true, recording = true)
+            .copy(liveSwapped = true, exposureRange = FakeCameraEngine.EXPOSURE_RANGE, torch = true)
+        assertFalse(reduce(swapped, CameraAction.SetExposure(3)).accepted)
+        assertFalse(reduce(swapped, CameraAction.FocusAt(SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f))).accepted)
+        assertFalse(CameraStateReducer.torchActive(swapped, caps))
+        assertTrue(CameraStateReducer.torchActive(swapped.copy(liveSwapped = false), caps))
+    }
+
+    @Test
+    fun theSplitBetweenTopAndBottomFollowsTheFloor() {
+        val aspect = 9f / 16f
+        // With the bottom corners lifted to 0.6, a drop at 0.45 is nearer to them than to the top.
+        assertEquals(BubbleCorner.TOP_LEFT, DualLayout.nearestCorner(0.2f, 0.45f, aspect))
+        assertEquals(BubbleCorner.BOTTOM_LEFT, DualLayout.nearestCorner(0.2f, 0.45f, aspect, floor = 0.6f))
+    }
+
+    @Test
+    fun aDualSwapWaitsForTheOneBefore() {
+        val binding = bound(dual = true).copy(binding = BindingStatus.BINDING)
+        val r = reduce(binding, CameraAction.SelectLens(LensFacing.FRONT))
+        assertFalse(r.accepted)
+        assertEquals(null, r.state.lastRejection)
+        assertTrue(reduce(bound(dual = false).copy(binding = BindingStatus.BINDING), CameraAction.SelectLens(LensFacing.FRONT)).accepted)
+        assertFalse(reduce(binding, CameraAction.SelectMode(CaptureMode.VIDEO)).accepted)
+        assertFalse(reduce(binding, CameraAction.SetDual(false)).accepted)
+    }
+
+    @Test
+    fun theFloorLiftsTheBottomCorners() {
+        val aspect = 9f / 16f
+        val bottom = DualLayout.bubble(BubbleCorner.BOTTOM_LEFT, aspect, floor = 0.7f)
+        assertEquals(0.7f - DualLayout.MARGIN * aspect, bottom.bottom, 1e-6f)
+        assertEquals(DualLayout.bubble(BubbleCorner.TOP_LEFT, aspect), DualLayout.bubble(BubbleCorner.TOP_LEFT, aspect, 0.7f))
+        assertEquals(bottom, DualLayout.bubbleAt(0f, 1f, aspect, floor = 0.7f))
+        assertEquals(0.5f, reduce(bound(), CameraAction.SetBubbleFloor(0.2f)).state.bubbleFloor, 0f)
+        assertEquals(CameraErrorCode.INVALID_ARGUMENT, reduce(bound(), CameraAction.SetBubbleFloor(Float.NaN)).state.lastRejection?.code)
     }
 
     @Test
@@ -143,7 +202,7 @@ class DualCameraTest {
         assertEquals(1f - DualLayout.MARGIN * aspect, bottomLeft.bottom, 1e-6f)
         for (corner in BubbleCorner.entries) {
             val rect = DualLayout.bubble(corner, aspect)
-            assertEquals(corner, DualLayout.nearestCorner(rect.left + rect.width / 2, rect.top + rect.height / 2))
+            assertEquals(corner, DualLayout.nearestCorner(rect.left + rect.width / 2, rect.top + rect.height / 2, aspect))
         }
     }
 

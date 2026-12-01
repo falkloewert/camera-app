@@ -325,7 +325,15 @@ class CameraXEngine(
                 recording?.stop()
                 unbind()
             }
-            is CameraAction.SelectLens, is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
+            // A live swap (dual recording) changes only the composition, the main camera goes back to 1x.
+            is CameraAction.SelectLens ->
+                if (_state.value.binding == BindingStatus.BINDING) {
+                    bindRequests.trySend(Unit)
+                } else {
+                    dualBinding?.let { applyComposition(it, restingBubble(it)) }
+                    camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
+                }
+            is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual,
             ->
@@ -333,10 +341,11 @@ class CameraXEngine(
             // The factor is read when the recording starts.
             is CameraAction.SetTimeLapseFactor -> Unit
             is CameraAction.SetZoom -> camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
-            is CameraAction.SetBubbleCorner ->
-                dualBinding?.let { applyComposition(it, DualLayout.bubble(_state.value.bubbleCorner, it.viewfinderAspect)) }
-            is CameraAction.MoveBubble ->
-                dualBinding?.let { applyComposition(it, DualLayout.bubbleAt(action.x, action.y, it.viewfinderAspect)) }
+            is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleFloor ->
+                dualBinding?.let { applyComposition(it, restingBubble(it)) }
+            is CameraAction.MoveBubble -> dualBinding?.let {
+                applyComposition(it, DualLayout.bubbleAt(action.x, action.y, it.viewfinderAspect, _state.value.bubbleFloor))
+            }
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
             is CameraAction.FocusAt -> focusAt(action.point)
@@ -596,7 +605,8 @@ class CameraXEngine(
             .addUseCase(capture)
             .build()
         val viewfinderAspect = aspect.short.toFloat() / aspect.long
-        val (mainSettings, bubbleSettings) = composition(DualLayout.bubble(current.bubbleCorner, viewfinderAspect))
+        val (mainSettings, bubbleSettings) =
+            composition(DualLayout.bubble(current.bubbleCorner, viewfinderAspect, current.bubbleFloor), swapped = false)
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
                 ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
@@ -607,9 +617,7 @@ class CameraXEngine(
         val boundAspect = capture.resolutionInfo?.resolution?.let(::aspectOf)?.takeIf { current.mode == CaptureMode.PHOTO }
         val binding = DualBinding(cameras, boundAspect?.let { it.short.toFloat() / it.long } ?: viewfinderAspect)
         dualBinding = binding
-        if (binding.viewfinderAspect != viewfinderAspect) {
-            applyComposition(binding, DualLayout.bubble(current.bubbleCorner, binding.viewfinderAspect))
-        }
+        if (binding.viewfinderAspect != viewfinderAspect) applyComposition(binding, restingBubble(binding))
         return cameras.cameras.first()
     }
 
@@ -619,11 +627,14 @@ class CameraXEngine(
         return if (ratio > 1.55f) PhotoAspect.RATIO_16_9 else PhotoAspect.RATIO_4_3
     }
 
-    /** Main camera full frame below, bubble camera on top in [bubble]. */
-    private fun composition(bubble: BubbleRect): Pair<CompositionSettings, CompositionSettings> {
+    /**
+     * Settings for the main and the bubble camera of the binding: the frame camera full below, the other on top in
+     * [bubble]; [swapped] (a live swap) puts the main camera into the bubble.
+     */
+    private fun composition(bubble: BubbleRect, swapped: Boolean): Pair<CompositionSettings, CompositionSettings> {
         val placement = DualLayout.placement(bubble)
-        val main = CompositionSettings.Builder().setZOrder(0).build()
-        val bubble = CompositionSettings.Builder()
+        val frame = CompositionSettings.Builder().setZOrder(0).build()
+        val inBubble = CompositionSettings.Builder()
             .setOffset(placement.offsetX, placement.offsetY)
             .setScale(placement.scaleX, placement.scaleY)
             .setRoundedCornerRatio(DualLayout.CORNER_RATIO)
@@ -631,12 +642,16 @@ class CameraXEngine(
             .setBorderColor(Color.WHITE)
             .setZOrder(1)
             .build()
-        return main to bubble
+        return if (swapped) inBubble to frame else frame to inBubble
     }
+
+    /** The bubble in the state's corner, above the state's floor. */
+    private fun restingBubble(binding: DualBinding): BubbleRect =
+        DualLayout.bubble(_state.value.bubbleCorner, binding.viewfinderAspect, _state.value.bubbleFloor)
 
     /** Moves the bubble of the bound dual camera to [bubble], without rebind (also while recording). */
     private fun applyComposition(binding: DualBinding, bubble: BubbleRect) {
-        val (mainSettings, bubbleSettings) = composition(bubble)
+        val (mainSettings, bubbleSettings) = composition(bubble, _state.value.liveSwapped)
         binding.cameras.setCompositionSettings(listOf(mainSettings, bubbleSettings))
     }
 
@@ -1025,7 +1040,10 @@ class CameraXEngine(
     }
 
     private fun emit(event: CameraEvent) {
+        val wasBinding = _state.value.binding == BindingStatus.BINDING
         _state.value = CameraStateReducer.reduce(_state.value, event)
+        // The end of a live-swapped recording rebinds (see CameraUiState.liveSwapped).
+        if (!wasBinding && _state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
         // Stopped and recovered cameras start neutral again.
         syncAdjustments()
     }
