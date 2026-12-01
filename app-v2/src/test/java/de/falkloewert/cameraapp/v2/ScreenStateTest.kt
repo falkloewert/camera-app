@@ -182,9 +182,10 @@ class ScreenStateTest {
         val slow = buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted)
 
         assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), photo.zoomChips.map { it.ratio })
-        assertEquals(listOf(1f, 2f, 5f, 10f), slow.zoomChips.map { it.ratio })
-        assertEquals(ZoomRange(1f, 30f), zoomRangeFor(CaptureMode.SLOW_MOTION, ZoomRange(0.5f, 30f)))
-        assertEquals(ZoomRange(0.5f, 30f), zoomRangeFor(CaptureMode.VIDEO, ZoomRange(0.5f, 30f)))
+        // The main sensor alone, at most 2x digital: no 5x or 10x that only enlarges pixels.
+        assertEquals(listOf(1f, 2f), slow.zoomChips.map { it.ratio })
+        assertEquals(ZoomRange(1f, 2f), zoomRangeFor(CaptureMode.SLOW_MOTION, ZoomRange(0.5f, 30f), null))
+        assertEquals(ZoomRange(0.5f, 30f), zoomRangeFor(CaptureMode.VIDEO, ZoomRange(0.5f, 30f), null))
     }
 
     @Test

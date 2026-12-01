@@ -4,6 +4,8 @@ import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.LensKind
+import de.falkloewert.cameraapp.core.camera.capability.PhysicalLens
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -448,9 +450,31 @@ class CameraStateReducerTest {
         val r = reduce(bound(zoom = 0.5f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
         assertTrue(r.accepted)
         assertEquals(1f, r.state.zoomRatio, 0f)
-        assertEquals(ZoomRange(1f, 30f), r.state.zoomRange)
-        // Zoom in is untouched.
-        assertEquals(3f, reduce(bound(zoom = 3f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION)).state.zoomRatio, 0f)
+        assertEquals(ZoomRange(1f, 2f), r.state.zoomRange)
+        // Zoom in stays up to the digital limit of the main sensor.
+        assertEquals(1.5f, reduce(bound(zoom = 1.5f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION)).state.zoomRatio, 0f)
+        assertEquals(2f, reduce(bound(zoom = 5f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION)).state.zoomRatio, 0f)
+    }
+
+    @Test
+    fun usefulZoomEndsTwiceBeyondTheLongestLens() {
+        val lenses = listOf(
+            PhysicalLens("3", 2.02f, 0.5f, LensKind.ULTRA_WIDE),
+            PhysicalLens("2", 6.9f, 1f, LensKind.MAIN),
+            PhysicalLens("5", 6.9f, 2f, LensKind.MAIN),
+            PhysicalLens("6", 17.9f, 5f, LensKind.TELE),
+            PhysicalLens("4", 17.9f, 10f, LensKind.TELE),
+        )
+        val pixelBack = caps.forFacing(LensFacing.BACK)!!.copy(physicalLenses = lenses)
+        val pixelFront = caps.forFacing(LensFacing.FRONT)!!.copy(physicalLenses = listOf(PhysicalLens("7", 2.7f, 1f, LensKind.MAIN)))
+        assertEquals(ZoomRange(0.5f, 20f), CameraStateReducer.usefulZoom(back, CaptureMode.PHOTO, pixelBack))
+        assertEquals(ZoomRange(0.9f, 2f), CameraStateReducer.usefulZoom(ZoomRange(0.9f, 10f), CaptureMode.VIDEO, pixelFront))
+        // High speed runs on the main sensor, whatever lenses the camera has.
+        assertEquals(ZoomRange(1f, 2f), CameraStateReducer.usefulZoom(ZoomRange(1f, 30f), CaptureMode.SLOW_MOTION, pixelBack))
+        // A range below the limit and a camera without lens data stay as reported.
+        assertEquals(ZoomRange(1f, 4f), CameraStateReducer.usefulZoom(ZoomRange(1f, 4f), CaptureMode.PHOTO, pixelBack))
+        assertEquals(back, CameraStateReducer.usefulZoom(back, CaptureMode.PHOTO, caps.forFacing(LensFacing.BACK)))
+        assertEquals(ZoomRange.FIXED, CameraStateReducer.usefulZoom(ZoomRange.FIXED, CaptureMode.SLOW_MOTION, null))
     }
 
     @Test

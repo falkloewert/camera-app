@@ -88,11 +88,11 @@ class FakeCameraEngineTest {
     }
 
     @Test
-    fun slowMotionHasNoZoomOutAndOtherModesGetItBack() {
+    fun slowMotionZoomsOneToTwoXAndOtherModesGetTheirRangeBack() {
         bound().dispatch(CameraAction.SetZoom(0.5f))
         engine.dispatch(CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
         assertEquals(1f, engine.state.value.zoomRatio, 0f)
-        assertEquals(ZoomRange(1f, 30f), engine.state.value.zoomRange)
+        assertEquals(ZoomRange(1f, 2f), engine.state.value.zoomRange)
         engine.dispatch(CameraAction.SetZoom(0.5f))
         assertEquals(1f, engine.state.value.zoomRatio, 0f)
         engine.dispatch(CameraAction.SelectMode(CaptureMode.PHOTO))

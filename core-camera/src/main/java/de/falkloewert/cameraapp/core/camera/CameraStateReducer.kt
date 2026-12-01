@@ -46,9 +46,32 @@ object CameraStateReducer {
     /** The high-speed session runs on the main camera only, so there is nothing to zoom out to. */
     private const val SLOW_MOTION_MIN_ZOOM = 1f
 
+    /**
+     * Digital zoom on top of the longest lens a session reaches; beyond it the picture is visibly pixelated
+     * (acceptance run 2026-11-30: slow motion at 5x kept 1/70 of the detail of 1x).
+     */
+    const val MAX_DIGITAL_ZOOM = 2f
+
     /** Zoom limits of [range] as usable in [mode]. */
     private fun limits(mode: CaptureMode, range: ZoomRange): ZoomRange =
         if (mode == CaptureMode.SLOW_MOTION) range.withFloor(SLOW_MOTION_MIN_ZOOM) else range
+
+    /**
+     * [range] without its purely digital end: at most [MAX_DIGITAL_ZOOM] beyond the longest physical lens of
+     * [camera] (in-sensor crops count, the Pixel 9 Pro back camera ends at 2 x 10x, its front at 2x). The
+     * high-speed session runs on the main sensor only, so slow motion ends at [MAX_DIGITAL_ZOOM]. Without
+     * lens data the reported range stays. The engines pass their bound range through here.
+     * ponytail: slow motion assumes the high-speed session never switches lenses; revisit if a device
+     * reports an active tele in a high-speed session.
+     */
+    fun usefulZoom(range: ZoomRange, mode: CaptureMode, camera: CameraCapability?): ZoomRange {
+        val longest = if (mode == CaptureMode.SLOW_MOTION) {
+            1f
+        } else {
+            camera?.physicalLenses?.maxOfOrNull { it.relativeZoom } ?: return range
+        }
+        return ZoomRange(range.min, range.max.coerceAtMost(longest * MAX_DIGITAL_ZOOM).coerceAtLeast(range.min))
+    }
 
     /** Video sub-modes that need a lens capability; elsewhere they fall back to normal video. */
     private fun supports(mode: CaptureMode, lens: LensFacing, caps: CameraCapabilities): Boolean {
@@ -111,7 +134,7 @@ object CameraStateReducer {
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.mode} on ${state.lens}")
                 else -> {
                     // A zoom-out from the previous mode must not carry into slow motion.
-                    val range = limits(action.mode, state.zoomRange)
+                    val range = usefulZoom(limits(action.mode, state.zoomRange), action.mode, caps.forFacing(state.lens))
                     accept(
                         rebinding(
                             state.copy(mode = action.mode, zoomRange = range, zoomRatio = range.clamp(state.zoomRatio)),

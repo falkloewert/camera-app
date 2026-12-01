@@ -415,7 +415,11 @@ class CameraXEngine(
         appliedWarmth = 0f
         emit(
             CameraEvent.Bound(
-                zoomRange = zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
+                zoomRange = CameraStateReducer.usefulZoom(
+                    zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
+                    current.mode,
+                    caps.forFacing(current.lens),
+                ),
                 exposureRange = exposure,
                 warmthAvailable = watchWhiteBalance &&
                     CameraStateReducer.warmthSupported(current.mode, boundNight, caps.forFacing(current.lens)),

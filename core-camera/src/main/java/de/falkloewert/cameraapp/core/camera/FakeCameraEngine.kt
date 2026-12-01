@@ -60,7 +60,7 @@ class FakeCameraEngine(
                 val caps = _capabilities.value
                 val camera = caps.forFacing(_state.value.lens)
                 val bound = CameraEvent.Bound(
-                    zoomRange = camera?.zoomRange ?: ZoomRange.FIXED,
+                    zoomRange = CameraStateReducer.usefulZoom(camera?.zoomRange ?: ZoomRange.FIXED, _state.value.mode, camera),
                     exposureRange = EXPOSURE_RANGE,
                     warmthAvailable = CameraStateReducer.warmthSupported(
                         _state.value.mode,

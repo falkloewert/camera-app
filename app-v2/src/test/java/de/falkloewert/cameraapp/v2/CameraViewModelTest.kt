@@ -565,10 +565,12 @@ class CameraViewModelTest {
         vm.selectMode(CaptureMode.SLOW_MOTION)
 
         assertEquals(1f, engine.state.value.zoomRatio)
-        assertEquals(listOf(1f, 2f, 5f, 10f), state.zoomChips.map { it.ratio })
+        assertEquals(listOf(1f, 2f), state.zoomChips.map { it.ratio })
         assertEquals(1f, state.zoomChips.single { it.active }.ratio)
         vm.pinchZoom(0.1f)
         assertEquals(1f, engine.state.value.zoomRatio)
+        vm.pinchZoom(100f)
+        assertEquals(2f, engine.state.value.zoomRatio)
     }
 
     @Test

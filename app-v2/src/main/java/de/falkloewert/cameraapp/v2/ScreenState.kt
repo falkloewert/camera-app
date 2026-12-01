@@ -5,11 +5,13 @@ import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraResult
+import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
@@ -188,7 +190,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         recordingStartedAt = local.recordingStartedAt,
         recordingStoppedAt = local.recordingStoppedAt,
         isStopping = engine.isStopping,
-        zoomChips = if (allows(Control.ZOOM)) ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange), engine.zoomRatio) else emptyList(),
+        zoomChips = if (allows(Control.ZOOM)) ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens)), engine.zoomRatio) else emptyList(),
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
         nightMode = engine.nightMode.takeIf { allows(Control.NIGHT) && caps.forFacing(engine.lens)?.supportsNight == true },
@@ -241,9 +243,12 @@ internal fun exposureSlider(index: Int, range: ExposureRange): ExposureSlider {
 internal fun viewfinderAspect(mode: CaptureMode): Float =
     if (mode == CaptureMode.PHOTO) PHOTO_VIEWFINDER_ASPECT else VIDEO_VIEWFINDER_ASPECT
 
-/** The high-speed session runs on the main camera only, so slow motion offers nothing below 1x. */
-internal fun zoomRangeFor(mode: CaptureMode, range: ZoomRange): ZoomRange =
-    if (mode == CaptureMode.SLOW_MOTION) range.withFloor(1f) else range
+/**
+ * The high-speed session runs on the main camera only, so slow motion offers nothing below 1x; no mode
+ * offers more digital zoom than [CameraStateReducer.usefulZoom] allows.
+ */
+internal fun zoomRangeFor(mode: CaptureMode, range: ZoomRange, camera: CameraCapability?): ZoomRange =
+    CameraStateReducer.usefulZoom(if (mode == CaptureMode.SLOW_MOTION) range.withFloor(1f) else range, mode, camera)
 
 internal fun shutterState(mode: CaptureMode, isRecording: Boolean): ShutterButtonState = when {
     mode == CaptureMode.PHOTO -> ShutterButtonState.PhotoIdle
