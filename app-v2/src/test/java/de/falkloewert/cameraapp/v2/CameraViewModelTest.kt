@@ -724,3 +724,4 @@ class CameraViewModelTest {
         assertNull(state.message)
     }
 }
+// Demo Echtheits-Check, wird nicht gemergt
