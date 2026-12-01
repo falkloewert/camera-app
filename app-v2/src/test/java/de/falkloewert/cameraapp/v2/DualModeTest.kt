@@ -94,8 +94,10 @@ class DualModeTest {
         assertTrue(state.canSwitchLens)
         vm.onViewfinderDoubleTap()
         assertEquals(LensFacing.FRONT, engine.state.value.lens)
-        // The zoom control reaches the bubble now, so no zoom buttons until the clip ends.
-        assertTrue(state.zoomChips.isEmpty())
+        // The frame zooms by a crop now: no zoom-out, up to 2x.
+        assertEquals(listOf(1f, 2f), state.zoomChips.map { it.ratio })
+        vm.setZoom(2f)
+        assertEquals(2f, engine.state.value.zoomRatio, 0f)
         vm.onShutter()
         assertFalse(engine.state.value.liveSwapped)
         assertTrue(state.zoomChips.isNotEmpty())

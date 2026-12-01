@@ -9,6 +9,7 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
@@ -105,8 +106,6 @@ data class CameraScreenState(
     val worldModes: List<ScreenMode> = listOf(ScreenMode.PHOTO),
     /** Corner of the dual camera's selfie bubble; null outside the dual camera. */
     val bubbleCorner: BubbleCorner? = null,
-    /** Lowest edge of the bubble in viewfinder fractions, see [CameraUiState.bubbleFloor]. */
-    val bubbleFloor: Float = 1f,
     val canSwitchLens: Boolean = false,
     val shutter: ShutterButtonState = ShutterButtonState.PhotoIdle,
     val shutterEnabled: Boolean = false,
@@ -228,7 +227,6 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         world = world,
         worldModes = ControlMap.modes(world).filter { it in modes },
         bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
-        bubbleFloor = engine.bubbleFloor,
         // A video recording continues with the other lens (dual: frame and bubble swap), slow motion and time lapse
         // record on one lens only. A dual swap waits for the one before.
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
@@ -242,8 +240,13 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         recordingStartedAt = local.recordingStartedAt,
         recordingStoppedAt = local.recordingStoppedAt,
         isStopping = engine.isStopping,
-        // After a live swap the zoom control reaches the bubble, not the frame.
-        zoomChips = if (allows(Control.ZOOM) && !engine.liveSwapped) ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens)), engine.zoomRatio) else emptyList(),
+        // After a live swap the frame zooms by a crop only, see DualLayout.SWAPPED_ZOOM.
+        zoomChips = if (allows(Control.ZOOM)) {
+            val range = if (engine.liveSwapped) DualLayout.SWAPPED_ZOOM else zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens))
+            ZoomStops.chips(range, engine.zoomRatio)
+        } else {
+            emptyList()
+        },
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
         nightIndicator = allows(Control.NIGHT) && engine.binding == BindingStatus.BOUND && engine.boundNight,

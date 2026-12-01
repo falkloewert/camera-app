@@ -220,13 +220,6 @@ object CameraStateReducer {
                 )
             }
 
-            is CameraAction.SetBubbleFloor -> when {
-                action.floor.isNaN() -> reject(state, CameraErrorCode.INVALID_ARGUMENT, "floor is NaN")
-                else -> action.floor.coerceIn(0.5f, 1f).let {
-                    if (it == state.bubbleFloor) ignore(state) else accept(state.copy(bubbleFloor = it))
-                }
-            }
-
             // Only the composition changes, nothing in the state.
             is CameraAction.MoveBubble ->
                 if (state.dual && action.x.isFinite() && action.y.isFinite()) accept(state) else ignore(state)
@@ -236,9 +229,10 @@ object CameraStateReducer {
                 if (action.corner == state.bubbleCorner) ignore(state) else accept(state.copy(bubbleCorner = action.corner))
 
             is CameraAction.SetZoom -> {
-                val zoom = state.zoomRange.clamp(action.ratio)
-                // After a live swap the camera in the frame is not the one the zoom control reaches.
-                if (zoom == state.zoomRatio || state.liveSwapped) ignore(state) else accept(state.copy(zoomRatio = zoom))
+                // After a live swap the camera in the frame is not the one the zoom control reaches; the engine
+                // crops it instead.
+                val zoom = (if (state.liveSwapped) DualLayout.SWAPPED_ZOOM else state.zoomRange).clamp(action.ratio)
+                if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
             }
 
             is CameraAction.SetLight -> {

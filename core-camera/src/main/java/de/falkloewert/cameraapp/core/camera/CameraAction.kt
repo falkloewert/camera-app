@@ -17,12 +17,15 @@ sealed interface CameraAction {
     /**
      * Starts the camera for the current lens and mode; also the retry after a failed bind. [snapshot] returns
      * what the preview shows right now, called on the main thread: the dual camera's photo, since CameraX
-     * composites the bubble into preview and video only. Without it a dual photo fails.
+     * composites the bubble into preview and video only. Without it a dual photo fails. [streaming] tells,
+     * also on the main thread, whether the preview shows camera frames (e.g. `PreviewView.previewStreamState`):
+     * a rebind waits for it, see `CameraXEngine.bind`.
      */
     data class BindPreview(
         val surfaceProvider: Preview.SurfaceProvider,
         val lifecycleOwner: LifecycleOwner,
         val snapshot: (() -> PreviewSnapshot?)? = null,
+        val streaming: (() -> Boolean)? = null,
     ) : CameraAction
 
     /** Releases the camera; a running recording is stopped. */
@@ -50,8 +53,6 @@ sealed interface CameraAction {
      */
     data class MoveBubble(val x: Float, val y: Float) : CameraAction
 
-    /** Lowest edge of the dual bubble, see [CameraUiState.bubbleFloor]; clamped to 0.5..1. */
-    data class SetBubbleFloor(val floor: Float) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction
 
     /**

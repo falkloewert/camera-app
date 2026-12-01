@@ -77,3 +77,6 @@
 
 - **2026-12-01 (Dual-Kamera: Fixes nach Falks Test, Refs #58):**
   Schnelle Wechsel überlagerten sich (Kamera hing); ein Dual-Wechsel wartet jetzt auf den vorigen. Blase unten lag unter den Bedienknöpfen und war nicht mehr greifbar, Touch-Fläche und Zeichnung liefen auseinander: Blase bleibt über den Knöpfen, Ruhelage kommt aus dem Zustand. Neu: Tauschen während der Aufnahme (nur Komposition, Clip läuft weiter, Zoom bis zum Stopp aus).
+
+- **2026-12-01 (Dual: Hänger, Zoom nach Tausch, Blase ganz unten, PR #74, Refs #73):**
+  Schneller Foto/Dual-Wechsel ließ CameraX 1.7.0 abstuerzen (Nacht-Sitzung vor dem ersten Bild geschlossen, NPE im Kamera-Thread, danach Pixel-HAL-Abbruch); ein Rebind wartet jetzt aufs erste Vorschaubild. Nach dem Tausch beim Filmen zoomt das große Bild per Ausschnitt (1x bis 3x). Untere Blasen-Ecken wieder ganz unten hinter den Knöpfen, die beim Ziehen durchsichtig werden (Falks Entscheidung).

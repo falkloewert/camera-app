@@ -180,9 +180,13 @@ class CameraViewModel(
             )
         }
 
-    /** [snapshot] is the dual camera's photo, see [CameraAction.BindPreview]. */
-    fun bind(surfaceProvider: Preview.SurfaceProvider, owner: LifecycleOwner, snapshot: (() -> PreviewSnapshot?)? = null) =
-        engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot))
+    /** [snapshot] is the dual camera's photo, [streaming] holds a rebind back, see [CameraAction.BindPreview]. */
+    fun bind(
+        surfaceProvider: Preview.SurfaceProvider,
+        owner: LifecycleOwner,
+        snapshot: (() -> PreviewSnapshot?)? = null,
+        streaming: (() -> Boolean)? = null,
+    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming))
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
@@ -221,9 +225,6 @@ class CameraViewModel(
 
     /** The selfie bubble came to rest in [corner]. */
     fun moveBubble(corner: BubbleCorner) = engine.dispatch(CameraAction.SetBubbleCorner(corner))
-
-    /** Lowest edge for the selfie bubble in viewfinder fractions, above the controls. */
-    fun setBubbleFloor(floor: Float) = engine.dispatch(CameraAction.SetBubbleFloor(floor))
 
     /** The selfie bubble is on its way, centered at ([x], [y]) in viewfinder fractions. */
     fun dragBubble(x: Float, y: Float) = engine.dispatch(CameraAction.MoveBubble(x, y))
