@@ -95,6 +95,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.blue
+import androidx.core.graphics.get
+import androidx.core.graphics.green
+import androidx.core.graphics.red
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
@@ -115,6 +119,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.FileNotFoundException
 
 private const val THUMBNAIL_REQUEST_PX = 256
@@ -122,6 +127,16 @@ private const val TIMER_TICK_MS = 250L
 
 /** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
 private const val FROZEN_FRAME_MAX_MS = 4_000L
+
+/** After the new session streams, the frozen frame waits at most this long for a picture in the preview. */
+private const val BLACK_FRAME_MAX_MS = 1_000L
+private const val BLACK_FRAME_POLL_MS = 40L
+
+/** Spots of the preview (fractions) away from the corners, where the dual bubble sits. */
+private val BLACK_PROBES = listOf(0.5f to 0.5f, 0.35f to 0.4f, 0.65f to 0.6f, 0.4f to 0.65f, 0.6f to 0.35f)
+
+/** Channel value up to which a pixel counts as black. */
+private const val BLACK_LEVEL = 4
 
 /** The controls fade to this while the dual bubble moves, so its landing spot behind them shows. */
 private const val MOVING_BUBBLE_CONTROLS_ALPHA = 0.3f
@@ -135,6 +150,17 @@ private fun PreviewView.snapshot(): PreviewSnapshot? =
 
 /** The preview shows camera frames, for the rebind wait (see `CameraAction.BindPreview`). */
 private fun PreviewView.streaming(): Boolean = previewStreamState.value == PreviewView.StreamState.STREAMING
+
+/** The camera picture is still black in the middle; false without a picture to check. */
+private fun PreviewView.showsBlack(): Boolean {
+    val picture = bitmap ?: return false
+    val black = BLACK_PROBES.all { (x, y) ->
+        val pixel = picture[(x * (picture.width - 1)).toInt(), (y * (picture.height - 1)).toInt()]
+        maxOf(pixel.red, pixel.green, pixel.blue) <= BLACK_LEVEL
+    }
+    picture.recycle()
+    return black
+}
 
 /**
  * The preview's last frame over a rebind until the new session streams, see `CameraAction.BindPreview`. A rebind
@@ -210,8 +236,15 @@ fun CameraScreen(
     }
     LaunchedEffect(frozen.rebinds, frozen.streamed) {
         if (frozen.image == null) return@LaunchedEffect
-        // STREAMING comes with the first capture result, the first frame shows a little later.
-        if (frozen.streamed == frozen.rebinds) repeat(2) { withFrameNanos { } } else delay(FROZEN_FRAME_MAX_MS)
+        if (frozen.streamed == frozen.rebinds) {
+            // A dual session streams with the bubble camera's frames, the frame camera's part stays black a while
+            // longer (measured up to 300 ms on the Pixel 9 Pro after a swap). A dark scene still shows grain.
+            withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) }
+            // STREAMING comes with the first capture result, the first frame shows a little later.
+            repeat(2) { withFrameNanos { } }
+        } else {
+            delay(FROZEN_FRAME_MAX_MS)
+        }
         frozen.clear()
     }
 
