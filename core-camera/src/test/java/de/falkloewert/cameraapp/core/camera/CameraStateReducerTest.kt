@@ -471,9 +471,12 @@ class CameraStateReducerTest {
         assertEquals(ZoomRange(0.9f, 2f), CameraStateReducer.usefulZoom(ZoomRange(0.9f, 10f), CaptureMode.VIDEO, pixelFront))
         // High speed runs on the main sensor, whatever lenses the camera has.
         assertEquals(ZoomRange(1f, 2f), CameraStateReducer.usefulZoom(ZoomRange(1f, 30f), CaptureMode.SLOW_MOTION, pixelBack))
-        // A range below the limit and a camera without lens data stay as reported.
+        // A range below the limit stays as reported.
         assertEquals(ZoomRange(1f, 4f), CameraStateReducer.usefulZoom(ZoomRange(1f, 4f), CaptureMode.PHOTO, pixelBack))
-        assertEquals(back, CameraStateReducer.usefulZoom(back, CaptureMode.PHOTO, caps.forFacing(LensFacing.BACK)))
+        // Without lens data: no zoom-out means a single lens, zoom-out a hidden multi-camera that keeps its range.
+        val noLensData = caps.forFacing(LensFacing.BACK)
+        assertEquals(ZoomRange(1f, 2f), CameraStateReducer.usefulZoom(ZoomRange(1f, 8f), CaptureMode.VIDEO, noLensData))
+        assertEquals(back, CameraStateReducer.usefulZoom(back, CaptureMode.PHOTO, noLensData))
         assertEquals(ZoomRange.FIXED, CameraStateReducer.usefulZoom(ZoomRange.FIXED, CaptureMode.SLOW_MOTION, null))
     }
 

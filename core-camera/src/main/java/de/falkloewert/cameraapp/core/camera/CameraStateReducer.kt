@@ -59,16 +59,20 @@ object CameraStateReducer {
     /**
      * [range] without its purely digital end: at most [MAX_DIGITAL_ZOOM] beyond the longest physical lens of
      * [camera] (in-sensor crops count, the Pixel 9 Pro back camera ends at 2 x 10x, its front at 2x). The
-     * high-speed session runs on the main sensor only, so slow motion ends at [MAX_DIGITAL_ZOOM]. Without
-     * lens data the reported range stays. The engines pass their bound range through here.
-     * ponytail: slow motion assumes the high-speed session never switches lenses; revisit if a device
-     * reports an active tele in a high-speed session.
+     * high-speed session runs on the main sensor only, so slow motion ends at [MAX_DIGITAL_ZOOM]. A camera
+     * without lens data that zooms no wider than 1x is a single lens. The engines pass their bound range
+     * through here.
+     * ponytail: slow motion assumes the high-speed session never switches lenses, and a camera without lens
+     * data but with zoom-out (hidden multi-camera, e.g. Samsung) keeps its full range; revisit when such a
+     * device shows up in the acceptance run.
      */
     fun usefulZoom(range: ZoomRange, mode: CaptureMode, camera: CameraCapability?): ZoomRange {
-        val longest = if (mode == CaptureMode.SLOW_MOTION) {
-            1f
-        } else {
-            camera?.physicalLenses?.maxOfOrNull { it.relativeZoom } ?: return range
+        val lenses = camera?.physicalLenses.orEmpty()
+        val longest = when {
+            mode == CaptureMode.SLOW_MOTION -> 1f
+            lenses.isNotEmpty() -> lenses.maxOf { it.relativeZoom }
+            range.min >= 1f -> 1f
+            else -> return range
         }
         return ZoomRange(range.min, range.max.coerceAtMost(longest * MAX_DIGITAL_ZOOM).coerceAtLeast(range.min))
     }

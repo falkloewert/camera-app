@@ -11,6 +11,8 @@ import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.LensKind
+import de.falkloewert.cameraapp.core.camera.capability.PhysicalLens
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
@@ -199,6 +201,32 @@ class ScreenStateTest {
         val state = buildScreenState(bound().copy(lens = LensFacing.FRONT), wideFront, granted)
 
         assertEquals(listOf(0.9f, 1f, 2f, 5f, 10f), state.zoomChips.map { it.ratio })
+    }
+
+    @Test
+    fun zoomChipsEndTwiceBeyondTheLongestLens() {
+        // Pixel 9 Pro: back up to a 9x tele crop, front one sensor (plus a slightly wider crop).
+        val pixel = caps.copy(
+            cameras = caps.cameras.map {
+                if (it.facing == LensFacing.FRONT) {
+                    it.copy(
+                        zoomRange = ZoomRange(0.896f, 10f),
+                        physicalLenses = listOf(
+                            PhysicalLens("7", 2.7f, 0.9f, LensKind.MAIN),
+                            PhysicalLens("8", 2.7f, 1f, LensKind.MAIN),
+                        ),
+                    )
+                } else {
+                    it.copy(physicalLenses = listOf(PhysicalLens("2", 6.9f, 1f, LensKind.MAIN), PhysicalLens("6", 17.9f, 9f, LensKind.TELE)))
+                }
+            },
+        )
+
+        val back = buildScreenState(bound(), pixel, granted)
+        val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), pixel, granted)
+
+        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), back.zoomChips.map { it.ratio })
+        assertEquals(listOf(0.9f, 1f, 2f), front.zoomChips.map { it.ratio })
     }
 
     @Test

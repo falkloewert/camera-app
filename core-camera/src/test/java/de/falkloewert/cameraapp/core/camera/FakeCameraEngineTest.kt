@@ -30,7 +30,8 @@ class FakeCameraEngineTest {
     fun switchingLensRebindsWithNewRange() {
         bound().dispatch(CameraAction.SelectLens(LensFacing.FRONT))
         assertEquals(BindingStatus.BOUND, engine.state.value.binding)
-        assertEquals(ZoomRange(1f, 4f), engine.state.value.zoomRange)
+        // The front camera (1x to 4x, no lens data) is a single lens: at most 2x digital.
+        assertEquals(ZoomRange(1f, 2f), engine.state.value.zoomRange)
     }
 
     @Test
