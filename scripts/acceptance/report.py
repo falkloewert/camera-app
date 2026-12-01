@@ -17,6 +17,13 @@ RED, YELLOW, GREEN = "🔴", "🟡", "🟢"
 SLOW_MOTION_PLAYBACK_FPS = 30
 # Digital zoom beyond this on the active lens counts as visibly pixelated.
 DIGITAL_LIMIT = 2.5
+# Slow motion with less detail than this share of normal video (same lens, same zoom) counts as blurred.
+SLOW_MOTION_DETAIL_MIN = 0.25
+# CameraStateReducer.MAX_DIGITAL_ZOOM: slow motion runs on the main sensor only.
+SLOW_MOTION_ZOOM_MAX = 2.0
+# CaptureResult.CONTROL_AF_MODE_* and CONTROL_AF_STATE_* names.
+AF_MODES = {0: "aus", 1: "auto", 2: "makro", 3: "video", 4: "foto", 5: "edof"}
+AF_STATES = {0: "inaktiv", 1: "sucht", 2: "scharf", 3: "sucht", 4: "gesperrt", 5: "unscharf", 6: "unscharf"}
 
 
 def control_map() -> dict[str, set[str]]:
@@ -34,7 +41,7 @@ def control_map() -> dict[str, set[str]]:
     return allowed
 
 
-def judge_device(row: dict, sharp_at_1x: dict) -> tuple[str, list[str]]:
+def judge_device(row: dict, sharp_at_1x: dict, video_sharp: dict) -> tuple[str, list[str]]:
     notes, level = [], GREEN
 
     def flag(new, text):
@@ -57,7 +64,7 @@ def judge_device(row: dict, sharp_at_1x: dict) -> tuple[str, list[str]]:
     if lens_zoom:
         digital = zoom / lens_zoom
         if digital > DIGITAL_LIMIT:
-            flag(RED if mode == "SLOW_MOTION" else YELLOW, f"{digital:.1f}× digital auf dem {got}-Sensor")
+            flag(RED, f"{digital:.1f}× digital auf dem {got}-Sensor")
     elif not row.get("night") and row.get("physicalLenses"):
         # No active lens reported (high-speed session): the detail against 1x tells digital zoom apart.
         if base and row.get("sharpness") is not None and zoom >= 3 and row["sharpness"] < 0.1 * base:
@@ -69,6 +76,11 @@ def judge_device(row: dict, sharp_at_1x: dict) -> tuple[str, list[str]]:
         if mode == "VIDEO" and not 1300 <= dur <= 3000:
             flag(RED, f"Länge {dur} ms statt ca. 2 s")
         if mode == "SLOW_MOTION":
+            video = video_sharp.get((row["lens"], zoom))
+            if video and row.get("sharpness") is not None and row["sharpness"] < SLOW_MOTION_DETAIL_MIN * video:
+                flag(RED, f"unscharf: Schärfe {row['sharpness']:.0f} gegen {video:.0f} im Video bei {zoom:g}×")
+            if (row.get("zoomMax") or 0) > SLOW_MOTION_ZOOM_MAX + 0.05:
+                flag(RED, f"Zoom bis {row['zoomMax']:g}× angeboten, Hauptsensor trägt {SLOW_MOTION_ZOOM_MAX:g}×")
             fps = row.get("fps") or 0
             want_ms = 2000 * fps / SLOW_MOTION_PLAYBACK_FPS
             if not 0.6 * want_ms <= dur <= 1.5 * want_ms:
@@ -108,6 +120,11 @@ def facts(row: dict) -> str:
         parts.append(f"L {row['luma']:.0f}")
     if row.get("sharpness") is not None:
         parts.append(f"Schärfe {row['sharpness']:.0f}")
+    if row.get("afMode") is not None:
+        parts.append(f"AF {AF_MODES.get(row['afMode'], row['afMode'])}/{AF_STATES.get(row.get('afState'), row.get('afState'))}"
+                     f" {row.get('focusDiopters') or 0:.1f} dpt")
+    if row.get("zoomMax"):
+        parts.append(f"Zoom bis {row['zoomMax']:.1f}×")
     return ", ".join(parts)
 
 
@@ -122,9 +139,11 @@ def main():
         rows = [r for r in rows if r.get("kind") != "capabilities"]
         sharp = {(r["lens"], r["mode"], r.get("fps"), r.get("night")): r["sharpness"]
                  for r in rows if r.get("zoom") == 1 and r.get("sharpness")}
+        video_sharp = {(r["lens"], r["zoom"]): r["sharpness"]
+                       for r in rows if r.get("mode") == "VIDEO" and r.get("sharpness") and "error" not in r}
         lines += ["## Hardware (echtes Gerät)", "", "| | Zustand | Messwerte | Befund |", "|---|---|---|---|"]
         for r in rows:
-            level, notes = judge_device(r, sharp)
+            level, notes = judge_device(r, sharp, video_sharp)
             counts[level] += 1
             lines.append(f"| {level} | {describe(r)} | {facts(r)} | {'; '.join(notes)} |")
         lines.append("")

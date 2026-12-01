@@ -213,6 +213,14 @@ class CameraXEngine(
      */
     val activePhysicalCamera: StateFlow<String?> = _activePhysicalCamera
 
+    /** Autofocus of the latest frame (CaptureResult AF mode and state, lens distance in diopters). */
+    internal data class FocusReading(val afMode: Int?, val afState: Int?, val diopters: Float?)
+
+    private val _focus = MutableStateFlow<FocusReading?>(null)
+
+    /** Diagnostics for the acceptance test like [activePhysicalCamera]: does the session focus at all. */
+    internal val focus: StateFlow<FocusReading?> = _focus
+
     /**
      * Follows the session bound now: the active physical camera and, with [whiteBalance], the latest settled
      * auto white balance (frames under a manual shift or while the camera still searches do not count).
@@ -221,6 +229,11 @@ class CameraXEngine(
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             if (owner != this@CameraXEngine.session) return
             result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)?.let { _activePhysicalCamera.value = it }
+            _focus.value = FocusReading(
+                result.get(CaptureResult.CONTROL_AF_MODE),
+                result.get(CaptureResult.CONTROL_AF_STATE),
+                result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+            )
             if (!whiteBalance) return
             if (result.get(CaptureResult.CONTROL_AWB_MODE) != CaptureResult.CONTROL_AWB_MODE_AUTO) return
             if (result.get(CaptureResult.CONTROL_AWB_STATE) == CaptureResult.CONTROL_AWB_STATE_SEARCHING) return
@@ -600,6 +613,7 @@ class CameraXEngine(
         session++
         autoWhiteBalance = null
         _activePhysicalCamera.value = null
+        _focus.value = null
         cameraStateSource?.removeObserver(cameraStateObserver)
         cameraStateSource = null
         provider?.unbindAll()

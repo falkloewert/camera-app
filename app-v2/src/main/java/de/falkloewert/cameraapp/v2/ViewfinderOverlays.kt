@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -87,6 +88,11 @@ private val FOCUS_SLIDER_THUMB_RADIUS = 7.dp
 private val FOCUS_SLIDER_TRACK = 2.dp
 private val FOCUS_SLIDER_NEUTRAL_MARK = 10.dp
 private const val FOCUS_SLIDER_INACTIVE_ALPHA = 0.35f
+
+/** Dark edge under every slider part, so it stays visible on sky or snow (white and yellow alone: 1:1). */
+private val FOCUS_SLIDER_HALO = Color.Black.copy(alpha = 0.45f)
+private val FOCUS_SLIDER_HALO_WIDTH = 1.5.dp
+private val FOCUS_SLIDER_ICON_PAD = 4.dp
 private const val FOCUS_CONTROLS_DIM_ALPHA = 0.5f
 
 /** System shutter and recording sounds (they obey the system's camera sound policy). */
@@ -294,15 +300,19 @@ private fun FocusSlider(
             val neutral = yOf(0f)
             val thumb = yOf(position)
             val stroke = FOCUS_SLIDER_TRACK.toPx()
-            drawLine(
-                Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA),
-                Offset(x, radius),
-                Offset(x, size.height - radius),
-                stroke,
-                StrokeCap.Round,
-            )
+            val halo = 2 * FOCUS_SLIDER_HALO_WIDTH.toPx()
             val mark = FOCUS_SLIDER_NEUTRAL_MARK.toPx() / 2
-            drawLine(Color.White, Offset(x - mark, neutral), Offset(x + mark, neutral), stroke, StrokeCap.Round)
+            val top = Offset(x, radius)
+            val bottom = Offset(x, size.height - radius)
+            val markStart = Offset(x - mark, neutral)
+            val markEnd = Offset(x + mark, neutral)
+            // Halo first, then the parts on top.
+            drawLine(FOCUS_SLIDER_HALO, top, bottom, stroke + halo, StrokeCap.Round)
+            drawLine(FOCUS_SLIDER_HALO, markStart, markEnd, stroke + halo, StrokeCap.Round)
+            drawLine(FOCUS_SLIDER_HALO, Offset(x, neutral), Offset(x, thumb), stroke * 2 + halo, StrokeCap.Round)
+            drawCircle(FOCUS_SLIDER_HALO, radius + halo / 2, Offset(x, thumb))
+            drawLine(Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA), top, bottom, stroke, StrokeCap.Round)
+            drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
             drawLine(signal, Offset(x, neutral), Offset(x, thumb), stroke * 2, StrokeCap.Round)
             drawCircle(signal, radius, Offset(x, thumb))
         }
@@ -310,7 +320,11 @@ private fun FocusSlider(
             painter = painterResource(icon),
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.padding(top = CameraSpacing.Xs).size(FOCUS_SLIDER_ICON),
+            modifier = Modifier
+                .padding(top = CameraSpacing.Xs)
+                .background(FOCUS_SLIDER_HALO, CircleShape)
+                .padding(FOCUS_SLIDER_ICON_PAD)
+                .size(FOCUS_SLIDER_ICON),
         )
     }
 }

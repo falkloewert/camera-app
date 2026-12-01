@@ -110,7 +110,7 @@ class AcceptanceMatrixDeviceTest {
         val range = engine.state.value.zoomRange
         val stops = zooms ?: (listOf(range.min) + ZOOM_STOPS).filter { it in range.min..range.max }.distinct()
         for (zoom in stops) {
-            val facts = JSONObject(label.toString()).put("zoom", zoom.toDouble())
+            val facts = JSONObject(label.toString()).put("zoom", zoom.toDouble()).put("zoomMax", range.max.toDouble())
             try {
                 onMain { engine.dispatch(CameraAction.SetZoom(zoom)) }
                 Thread.sleep(SETTLE_MS)
@@ -119,6 +119,11 @@ class AcceptanceMatrixDeviceTest {
                 facts.put("physicalKind", active?.kind?.name ?: JSONObject.NULL)
                 facts.put("physicalZoom", active?.relativeZoom?.toDouble() ?: JSONObject.NULL)
                 facts.put("physicalLenses", camera.physicalLenses.joinToString { "${it.physicalId}=${it.kind}@${it.relativeZoom}" })
+                // No reading at all means the session reports no capture results (high speed, extensions).
+                engine.focus.value.let { af ->
+                    facts.put("afMode", af?.afMode ?: JSONObject.NULL).put("afState", af?.afState ?: JSONObject.NULL)
+                        .put("focusDiopters", af?.diopters?.toDouble() ?: JSONObject.NULL)
+                }
                 val uri = capture(mode)
                 measure(uri, mode, facts)
                 runCatching { context.contentResolver.delete(uri, null, null) }
