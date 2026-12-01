@@ -96,7 +96,7 @@ private const val START_CUE_MUTE_MS = 1000L
 /**
  * CameraX implementation of [CameraEngine]. All calls and state changes happen on the main thread.
  * Which use cases get bound depends on the mode: photo = preview + image capture (in an extension NIGHT
- * session while night mode is active), video = preview +
+ * session while night is active, see [CameraStateReducer.nightActive]), video = preview +
  * video capture, slow motion = high-speed session (preview + video capture, always with preview), time lapse =
  * preview + video capture behind an effect that passes only the frames the clip keeps.
  * Photo (4:3 or 16:9, see [CaptureSettings]) and video (16:9) bind their preview with the aspect of the
@@ -307,7 +307,8 @@ class CameraXEngine(
                 unbind()
             }
             is CameraAction.SelectLens, is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
-            is CameraAction.SetNightMode, is CameraAction.SetPhotoAspect, is CameraAction.SetVideoQuality,
+            is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
+            is CameraAction.SetVideoQuality,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
@@ -316,7 +317,7 @@ class CameraXEngine(
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
             is CameraAction.FocusAt -> focusAt(action.point)
-            is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetFlash, is CameraAction.SetTorch -> Unit
+            is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch -> Unit
             CameraAction.StartRecording -> startRecording()
             CameraAction.StopRecording -> recording?.stop()
         }
@@ -461,6 +462,7 @@ class CameraXEngine(
                     if (ratio > 1.55f) PhotoAspect.RATIO_16_9 else PhotoAspect.RATIO_4_3
                 },
                 night = boundNight,
+                nightRefused = current.mode == CaptureMode.PHOTO && CameraStateReducer.nightActive(current, caps) && !boundNight,
             ),
         )
         bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
@@ -506,8 +508,7 @@ class CameraXEngine(
                     boundNight = true
                 }
             } catch (e: RuntimeException) {
-                // ponytail: the toggle still shows night on; report it in the state if a device ever lists
-                // NIGHT and rejects it.
+                // Reported in Bound (nightRefused), so the state stops asking for night on this lens.
                 Log.w(TAG, "Night bind failed for $lens, using the normal photo session", e)
                 nightFailed += lens
                 cameraProvider.unbindAll()
@@ -739,10 +740,10 @@ class CameraXEngine(
         val state = _state.value
         val caps = _capabilities.value
         imageCapture?.let { capture ->
-            val flash = when (CameraStateReducer.flashActive(state, caps, boundNight)) {
-                FlashMode.OFF -> ImageCapture.FLASH_MODE_OFF
-                FlashMode.AUTO -> ImageCapture.FLASH_MODE_AUTO
-                FlashMode.ON -> ImageCapture.FLASH_MODE_ON
+            val flash = if (CameraStateReducer.flashActive(state, caps, boundNight)) {
+                ImageCapture.FLASH_MODE_ON
+            } else {
+                ImageCapture.FLASH_MODE_OFF
             }
             if (capture.flashMode != flash) capture.flashMode = flash
         }

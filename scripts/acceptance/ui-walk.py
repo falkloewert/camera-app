@@ -16,9 +16,9 @@ from pathlib import Path
 
 PKG = "de.falkloewert.cameraapp.v2"
 CONTROLS = {"NIGHT", "SLOW_MOTION_RATE", "TIME_LAPSE_FACTOR", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH",
-            "SETTINGS", "TIMER", "PHOTO_ASPECT", "FLASH", "VIDEO_QUALITY", "TORCH"}
+            "SETTINGS", "TIMER", "PHOTO_ASPECT", "LIGHT", "VIDEO_QUALITY", "TORCH"}
 # Rows of the settings sheet, only on screen while it is open.
-SHEET_ROWS = {"TIMER", "PHOTO_ASPECT", "FLASH", "VIDEO_QUALITY", "TORCH"}
+SHEET_ROWS = {"TIMER", "PHOTO_ASPECT", "LIGHT", "VIDEO_QUALITY", "TORCH"}
 
 
 class Device:

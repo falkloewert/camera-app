@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Settings sheet actions of [CameraStateReducer]: photo frame, flash, video quality, torch. */
+/** Settings sheet actions of [CameraStateReducer]: photo frame, light, video quality, torch. */
 class CaptureSettingsTest {
 
     private val caps = FakeCameraEngine.DEFAULT_CAPABILITIES
@@ -51,12 +51,12 @@ class CaptureSettingsTest {
         val fellBack = bound(settings = CaptureSettings(photoAspect = PhotoAspect.RATIO_16_9)).copy(boundPhotoAspect = PhotoAspect.RATIO_4_3)
         assertNull(reduce(fellBack, CameraAction.SetPhotoAspect(PhotoAspect.RATIO_4_3)).state.boundPhotoAspect)
         // Any other rebind keeps it, so the viewfinder does not jump.
-        assertEquals(PhotoAspect.RATIO_4_3, reduce(fellBack.copy(nightMode = false), CameraAction.SetNightMode(true)).state.boundPhotoAspect)
+        assertEquals(PhotoAspect.RATIO_4_3, reduce(fellBack, CameraAction.SetSceneDark(true)).state.boundPhotoAspect)
     }
 
     @Test
     fun boundReportsWhetherNightRuns() {
-        val binding = bound().copy(binding = BindingStatus.BINDING, nightMode = true)
+        val binding = bound().copy(binding = BindingStatus.BINDING, sceneDark = true)
         assertTrue(CameraStateReducer.reduce(binding, CameraEvent.Bound(ZoomRange(1f, 4f), night = true)).boundNight)
         assertFalse(CameraStateReducer.reduce(binding, CameraEvent.Bound(ZoomRange(1f, 4f), night = false)).boundNight)
     }
@@ -89,40 +89,30 @@ class CaptureSettingsTest {
     // Flash
 
     @Test
-    fun flashIsStoredWithoutRebind() {
-        val r = reduce(bound(), CameraAction.SetFlash(FlashMode.AUTO))
+    fun flashIsChosenWithoutRebind() {
+        val r = reduce(bound(), CameraAction.SetLight(LightMode.FLASH))
         assertTrue(r.accepted)
-        assertEquals(FlashMode.AUTO, r.state.settings.flash)
         assertEquals(BindingStatus.BOUND, r.state.binding)
-        assertEquals(FlashMode.AUTO, CameraStateReducer.flashActive(r.state, caps, nightSession = false))
+        assertTrue(CameraStateReducer.flashActive(r.state, caps, nightSession = false))
+        assertFalse(CameraStateReducer.flashActive(bound(), caps, nightSession = false))
     }
 
     @Test
-    fun flashNeedsAFlashUnit() {
-        val r = reduce(bound(lens = LensFacing.FRONT), CameraAction.SetFlash(FlashMode.ON))
-        assertFalse(r.accepted)
-        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(r.state))
-        // Switching it off always works.
-        val on = bound(lens = LensFacing.FRONT, settings = CaptureSettings(flash = FlashMode.ON))
-        assertTrue(reduce(on, CameraAction.SetFlash(FlashMode.OFF)).accepted)
-    }
-
-    @Test
-    fun nightBeatsFlash() {
-        val state = bound(settings = CaptureSettings(flash = FlashMode.ON)).copy(nightMode = true)
-        assertEquals(FlashMode.OFF, CameraStateReducer.flashActive(state, caps, nightSession = true))
-        // A night bind that fell back to the normal session flashes again.
-        assertEquals(FlashMode.ON, CameraStateReducer.flashActive(state, caps, nightSession = false))
+    fun aNightSessionNeverFlashes() {
+        // While a rebind from night to flash runs, the bound night session must not fire it.
+        val state = bound(settings = CaptureSettings(light = LightMode.FLASH))
+        assertFalse(CameraStateReducer.flashActive(state, caps, nightSession = true))
+        assertTrue(CameraStateReducer.flashActive(state, caps, nightSession = false))
     }
 
     @Test
     fun flashOnlyFlashesPhotosOnALensWithFlash() {
-        val wish = CaptureSettings(flash = FlashMode.ON)
-        assertEquals(FlashMode.OFF, CameraStateReducer.flashActive(bound(mode = CaptureMode.VIDEO, settings = wish), caps, false))
+        val wish = CaptureSettings(light = LightMode.FLASH)
+        assertFalse(CameraStateReducer.flashActive(bound(mode = CaptureMode.VIDEO, settings = wish), caps, false))
         // The wish stays for the way back to the back camera.
         val front = reduce(bound(settings = wish), CameraAction.SelectLens(LensFacing.FRONT)).state
-        assertEquals(FlashMode.ON, front.settings.flash)
-        assertEquals(FlashMode.OFF, CameraStateReducer.flashActive(front, caps, false))
+        assertEquals(LightMode.FLASH, front.settings.light)
+        assertFalse(CameraStateReducer.flashActive(front, caps, false))
     }
 
     // Video quality

@@ -1,0 +1,56 @@
+package de.falkloewert.cameraapp.v2
+
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
+import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.flow.withIndex
+
+/**
+ * Dark below this ambient light in lux, bright above [BRIGHT_ABOVE_LUX]; in between the scene keeps what it was,
+ * so a lamp at the edge does not switch night on and off. Start values, see the ponytail at [sceneDark].
+ */
+internal const val DARK_BELOW_LUX = 10f
+internal const val BRIGHT_ABOVE_LUX = 40f
+
+/** A change from dark to bright or back counts once it lasted this long. */
+internal const val SCENE_SETTLE_MS = 1_500L
+
+/** After a change the scene holds this long, so a brighter night preview cannot switch straight back. */
+internal const val SCENE_HOLD_MS = 5_000L
+
+/**
+ * Ambient light readings in lux to dark (true) or bright: with hysteresis, a change has to settle for
+ * [SCENE_SETTLE_MS] and then holds for [SCENE_HOLD_MS]. The first reading counts at once, so a start in the dark
+ * binds night without a detour; a first reading between the thresholds counts as bright.
+ * ponytail: the sensor sits at the front, not where the back camera looks (the Pixel has a vendor rear light
+ * sensor, `com.google.sensor.rear_light`); revisit when auto night misses a dark motif seen from a lit room, and
+ * calibrate the thresholds with the lux the app logs (tag `SceneLight`).
+ */
+@OptIn(FlowPreview::class)
+internal fun Flow<Float>.sceneDark(): Flow<Boolean> =
+    scan(null as Boolean?) { dark, lux ->
+        when {
+            lux < DARK_BELOW_LUX -> true
+            lux > BRIGHT_ABOVE_LUX -> false
+            else -> dark ?: false
+        }
+    }
+        .filterNotNull()
+        // Before the debounce: a noisy sensor keeps sending readings, but the dark/bright value stands still.
+        .distinctUntilChanged()
+        .withIndex()
+        .debounce { if (it.index == 0) 0L else SCENE_SETTLE_MS }
+        .map { it.value }
+        .conflate()
+        .transform {
+            emit(it)
+            delay(SCENE_HOLD_MS)
+        }
+        .distinctUntilChanged()

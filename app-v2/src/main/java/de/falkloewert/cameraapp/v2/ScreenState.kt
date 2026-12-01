@@ -8,7 +8,7 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
-import de.falkloewert.cameraapp.core.camera.FlashMode
+import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
@@ -79,12 +79,13 @@ data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boo
 
 /**
  * The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not
- * offer it. [flash] is disabled and shows off while night is on (night beats flash).
+ * offer it. [light] offers auto night only with a light sensor and a lens that does night, flash only with a
+ * flash unit, and shows a wish the lens cannot follow as [LightMode.OFF].
  */
 data class SettingsSheetState(
     val timer: SettingRow<Int>? = null,
     val photoAspect: SettingRow<PhotoAspect>? = null,
-    val flash: SettingRow<FlashMode>? = null,
+    val light: SettingRow<LightMode>? = null,
     val videoQuality: SettingRow<VideoQuality>? = null,
     val torch: SettingRow<Boolean>? = null,
 )
@@ -114,8 +115,8 @@ data class CameraScreenState(
     val holdStill: Boolean = false,
     /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
     val captureProgress: Float? = null,
-    /** Night photo switch: null where the lens offers no night mode or outside photo mode, else on/off. */
-    val nightMode: Boolean? = null,
+    /** The photo session runs night (auto night in the dark): the top bar says so. */
+    val nightIndicator: Boolean = false,
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
     val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
     /** Speed choice in time lapse before recording, see [timeLapseChips]. */
@@ -163,6 +164,8 @@ internal data class LocalState(
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
     /** Self-timer setting, one of [TIMER_SECONDS]. */
     val timerSeconds: Int = 0,
+    /** The device has an ambient light sensor, which auto night needs. */
+    val hasLightSensor: Boolean = true,
     /** Seconds left of the running self-timer, null while none runs. */
     val countdown: Int? = null,
     val lastSaved: SavedMedia? = null,
@@ -205,7 +208,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     }
     val world = ControlMap.world(engine.mode)
     fun allows(control: Control) = ControlMap.allows(engine.mode, control)
-    val settings = settingsSheet(engine, caps, local.timerSeconds)
+    val settings = settingsSheet(engine, caps, local.timerSeconds, local.hasLightSensor)
     return CameraScreenState(
         access = local.access,
         micAccess = local.micAccess,
@@ -227,7 +230,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         zoomChips = if (allows(Control.ZOOM)) ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens)), engine.zoomRatio) else emptyList(),
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
-        nightMode = engine.nightMode.takeIf { allows(Control.NIGHT) && caps.forFacing(engine.lens)?.supportsNight == true },
+        nightIndicator = allows(Control.NIGHT) && engine.binding == BindingStatus.BOUND && engine.boundNight,
         slowMotionRates = if (allows(Control.SLOW_MOTION_RATE)) {
             slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
         } else {
@@ -257,18 +260,30 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
  * Rows [ControlMap] allows in the current mode and the lens supports. While recording only the torch can change
  * (it gets dark in the middle of a clip); the video quality is fixed for the clip. Null without any row.
  */
-internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities, timerSeconds: Int): SettingsSheetState? {
+internal fun settingsSheet(
+    engine: CameraUiState,
+    caps: CameraCapabilities,
+    timerSeconds: Int,
+    hasLightSensor: Boolean = true,
+): SettingsSheetState? {
     val camera = caps.forFacing(engine.lens)
     fun allows(control: Control) = ControlMap.allows(engine.mode, control) && (!engine.isRecording || control == Control.TORCH)
     val flashUnit = camera?.hasFlashUnit == true
-    val night = nightSession(engine, caps)
+    val autoNight = hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
+    val lights = LightMode.entries.filter {
+        when (it) {
+            LightMode.OFF -> true
+            LightMode.AUTO_NIGHT -> autoNight
+            LightMode.FLASH -> flashUnit
+        }
+    }
     val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }
     val sheet = SettingsSheetState(
         timer = SettingRow(TIMER_SECONDS, timerSeconds).takeIf { allows(Control.TIMER) },
         photoAspect = SettingRow(PhotoAspect.entries, engine.settings.photoAspect).takeIf { allows(Control.PHOTO_ASPECT) },
-        // Locked by night it shows what applies (off); the wish comes back with night off.
-        flash = SettingRow(FlashMode.entries, if (night) FlashMode.OFF else engine.settings.flash, enabled = !night)
-            .takeIf { allows(Control.FLASH) && flashUnit },
+        // A wish this lens cannot follow shows what applies (nothing); it comes back on the other lens.
+        light = SettingRow(lights, engine.settings.light.takeIf { it in lights } ?: LightMode.OFF)
+            .takeIf { allows(Control.LIGHT) && lights.size > 1 },
         videoQuality = CameraStateReducer.videoQuality(engine, camera)
             ?.let { SettingRow(qualities, it) }
             .takeIf { allows(Control.VIDEO_QUALITY) && qualities.size > 1 },
@@ -302,10 +317,6 @@ internal fun exposureSlider(index: Int, range: ExposureRange): ExposureSlider {
     val limit = (EXPOSURE_SLIDER_EV / range.stepEv).toInt()
     return ExposureSlider(index, range.min.coerceAtLeast(-limit), range.max.coerceAtMost(limit))
 }
-
-/** Night beats flash where the session runs night: the bound one, or the one being bound. */
-private fun nightSession(engine: CameraUiState, caps: CameraCapabilities) =
-    if (engine.binding == BindingStatus.BOUND) engine.boundNight else CameraStateReducer.nightActive(engine, caps)
 
 /** Portrait width to height: photo in the frame of [photoAspect] turned upright, the video modes 9:16. */
 internal fun viewfinderAspect(mode: CaptureMode, photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3): Float =

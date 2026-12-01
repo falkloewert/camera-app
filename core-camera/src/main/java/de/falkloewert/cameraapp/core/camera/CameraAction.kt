@@ -21,8 +21,17 @@ sealed interface CameraAction {
     data class SelectMode(val mode: CaptureMode) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction
 
-    /** Night photo processing on or off; a wish that applies where it works, see [CameraUiState.nightMode]. */
-    data class SetNightMode(val enabled: Boolean) : CameraAction
+    /**
+     * More light for photos; a wish that applies where the lens can, see [CameraStateReducer.nightActive] and
+     * [CameraStateReducer.flashActive]. Rebinds when night starts or ends, not while a photo is processed.
+     */
+    data class SetLight(val light: LightMode) : CameraAction
+
+    /**
+     * The host's light measurement, see [CameraUiState.sceneDark]. Rebinds when night starts or ends; ignored
+     * while a photo is processed, so the host reports again once it is saved.
+     */
+    data class SetSceneDark(val dark: Boolean) : CameraAction
 
     /** Slow-motion capture rate in fps, one of the lens's `slowMotionRates`; rebinds in slow motion. */
     data class SetSlowMotionRate(val fps: Int) : CameraAction
@@ -32,9 +41,6 @@ sealed interface CameraAction {
 
     /** Photo frame; rebinds in photo mode, not while a photo is still processed. */
     data class SetPhotoAspect(val aspect: PhotoAspect) : CameraAction
-
-    /** Photo flash, no rebind; needs a lens with a flash unit, and night beats it, see [CameraStateReducer.flashActive]. */
-    data class SetFlash(val flash: FlashMode) : CameraAction
 
     /** Video quality, one of the lens's `videoQualities`; rebinds in video and time lapse, not while recording. */
     data class SetVideoQuality(val quality: VideoQuality) : CameraAction

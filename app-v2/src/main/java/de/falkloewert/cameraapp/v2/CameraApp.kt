@@ -6,8 +6,13 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import android.view.OrientationEventListener
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -80,6 +85,22 @@ fun CameraApp(viewModel: CameraViewModel) {
         }
         if (listener.canDetectOrientation()) listener.enable()
         onStopOrDispose { listener.disable() }
+    }
+
+    // Ambient light for auto night, only while visible; the lux go to the log to calibrate the thresholds.
+    LifecycleStartEffect(activity) {
+        val sensors = activity.getSystemService(SensorManager::class.java)
+        val light = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                Log.d("SceneLight", "lux ${event.values[0]}")
+                viewModel.onAmbientLight(event.values[0])
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        if (light != null) sensors.registerListener(listener, light, SensorManager.SENSOR_DELAY_NORMAL)
+        onStopOrDispose { sensors?.unregisterListener(listener) }
     }
 
     when (state.access) {

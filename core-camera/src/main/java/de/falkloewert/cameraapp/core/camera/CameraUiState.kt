@@ -11,17 +11,22 @@ enum class CaptureMode { PHOTO, VIDEO, SLOW_MOTION, TIME_LAPSE }
 /** Frame of a photo by its [long] and [short] side; the portrait viewfinder shows it upright (3:4, 9:16). */
 enum class PhotoAspect(val long: Int, val short: Int) { RATIO_4_3(4, 3), RATIO_16_9(16, 9) }
 
-/** Photo flash; [AUTO] lets the camera decide per shot. */
-enum class FlashMode { OFF, AUTO, ON }
+/**
+ * More light for a photo, one choice (Falk's decision 2026-12-01, like Google Camera): [OFF] neither,
+ * [AUTO_NIGHT] the night extension once the host reports a dark scene (see [CameraUiState.sceneDark]),
+ * [FLASH] the flash on every shot.
+ */
+enum class LightMode { OFF, AUTO_NIGHT, FLASH }
 
 /**
  * The user's lasting choices from the settings sheet, kept across app starts by the host app. They are wishes:
- * each applies only where the lens and mode can (see [CameraStateReducer.flashActive],
- * [CameraStateReducer.videoQuality]), so a detour to the other lens does not overwrite them.
+ * each applies only where the lens and mode can (see [CameraStateReducer.nightActive],
+ * [CameraStateReducer.flashActive], [CameraStateReducer.videoQuality]), so a detour to the other lens does not
+ * overwrite them.
  */
 data class CaptureSettings(
     val photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3,
-    val flash: FlashMode = FlashMode.OFF,
+    val light: LightMode = LightMode.AUTO_NIGHT,
     /** Wanted quality of normal video and time lapse; null records the highest the lens offers. */
     val videoQuality: VideoQuality? = null,
 )
@@ -103,11 +108,10 @@ data class CameraUiState(
     val slowMotionFps: Int? = null,
     /** Chosen time-lapse speed-up, one of [TimeLapse.FACTORS]. */
     val timeLapseFactor: Int = TimeLapse.DEFAULT_FACTOR,
-    /**
-     * Night photo processing requested; it applies only in photo mode on a lens that supports it
-     * (see [CameraStateReducer.nightActive]), so the wish survives a detour to video or the other lens.
-     */
-    val nightMode: Boolean = false,
+    /** The host measures a dark scene; with [LightMode.AUTO_NIGHT] the photo session then runs night. */
+    val sceneDark: Boolean = false,
+    /** Lenses whose night session failed (bind, stream or capture); they take normal photos from then on. */
+    val nightRefused: Set<LensFacing> = emptySet(),
     val settings: CaptureSettings = CaptureSettings(),
     /**
      * Video torch requested; it shines only in the video modes on a lens with a flash unit (see

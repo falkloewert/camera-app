@@ -17,7 +17,7 @@ enum class Place(val label: String) {
 
 /** Every control the camera screen can show, each at exactly one [place]. */
 enum class Control(val label: String, val place: Place) {
-    NIGHT("Nacht", Place.TOP_BAR),
+    NIGHT("Nacht-Anzeige", Place.TOP_BAR),
     SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
     TIME_LAPSE_FACTOR("Zeitraffer-Stärke", Place.TOP_BAR),
     MIC_HINT("Hinweis „Kein Ton“", Place.TOP_BAR),
@@ -28,7 +28,7 @@ enum class Control(val label: String, val place: Place) {
     SETTINGS("Einstellungen", Place.DOCK),
     TIMER("Timer", Place.SETTINGS_SHEET),
     PHOTO_ASPECT("Seitenverhältnis", Place.SETTINGS_SHEET),
-    FLASH("Blitz", Place.SETTINGS_SHEET),
+    LIGHT("Mehr Licht", Place.SETTINGS_SHEET),
     VIDEO_QUALITY("Video-Auflösung", Place.SETTINGS_SHEET),
     TORCH("Taschenlampe", Place.SETTINGS_SHEET),
 }
@@ -49,7 +49,7 @@ object ControlMap {
             CaptureMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
                 Control.NIGHT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.TIMER, Control.PHOTO_ASPECT, Control.FLASH,
+                Control.SETTINGS, Control.TIMER, Control.PHOTO_ASPECT, Control.LIGHT,
             ),
         ),
         ModeEntry(

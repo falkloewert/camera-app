@@ -2,6 +2,8 @@ package de.falkloewert.cameraapp.v2
 
 import android.app.Application
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -37,7 +39,7 @@ class MainActivity : ComponentActivity() {
 
 /**
  * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera`, released with the ViewModel; the
- * settings sheet's choices come back from the last start.
+ * settings sheet's choices come back from the last start. Without a light sensor there is no auto night.
  */
 private val cameraViewModelFactory = viewModelFactory {
     initializer {
@@ -48,6 +50,7 @@ private val cameraViewModelFactory = viewModelFactory {
             MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK"),
             initialSettings = store.load().camera,
         )
-        CameraViewModel(engine, onRelease = engine::release, settingsStore = store)
+        val lightSensor = application.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT)
+        CameraViewModel(engine, onRelease = engine::release, settingsStore = store, hasLightSensor = lightSensor != null)
     }
 }
