@@ -84,9 +84,9 @@
 
 ### 4.3 Feature 3 – Dual-Kamera (Selfie-Blase)
 - **Stand (2026-12-01, Issue #58):** Modus „Dual“ direkt rechts neben Foto bzw. Video, nur wenn das Gerät Rück- und Frontkamera gleichzeitig meldet. Gewählte Kamera groß, die andere als Kapsel mit weißem Rand (Seitenverhältnis wie das Bild, damit nichts gestaucht wird).
-- **Falks Entscheidungen (2026-11-30/12-01):** Foto und Video; eine Datei mit eingebauter Blase; Blase in alle vier Ecken ziehbar (folgt dem Finger, federt in die nächste Ecke, auch während der Aufnahme); Doppeltippen tauscht großes Bild und Blase (nicht während der Aufnahme); **Zoom wirkt nur auf das große Bild**, die Blase bleibt weit (ersetzt den früheren Wunsch „unabhängiger Zoom je Kamera“).
+- **Falks Entscheidungen (2026-11-30/12-01):** Foto und Video; eine Datei mit eingebauter Blase; Blase in alle vier Ecken ziehbar (folgt dem Finger, federt in die nächste Ecke, auch während der Aufnahme); Doppeltippen tauscht großes Bild und Blase, auch während der Aufnahme (Falk 2026-12-01; dann ohne Zoom bis zum Stopp); **Zoom wirkt nur auf das große Bild**, die Blase bleibt weit (ersetzt den früheren Wunsch „unabhängiger Zoom je Kamera“).
 - **Technik:** CameraX 1.7 `ConcurrentCamera` mit `CompositionSettings` (eine Vorschau + ein Video, von CameraX zusammengesetzt). Dual-Foto ist ein Schnappschuss der Vorschau (Bildschirmauflösung), weil CameraX keine Fotoaufnahme zusammensetzt. Video höchstens FHD.
-- **Grenzen:** Blase zeigt den Standard-Zoom der Kamera (hinten 1×, nicht 0,5×). Quer gehalten setzt CameraX die Blase in die Ecke des quer gedrehten Videos, nicht genau an die Sucher-Stelle. Kein Nacht, Blitz, Warm/Kalt in Dual.
+- **Grenzen:** Blase zeigt den Standard-Zoom der Kamera (hinten 1×, nicht 0,5×). Quer gehalten setzt CameraX die Blase in die Ecke des quer gedrehten Videos, nicht genau an die Sucher-Stelle. Kein Nacht, Blitz, Warm/Kalt in Dual. Die unteren Ecken liegen über den Bedienknöpfen, im Video also nicht ganz unten.
 
 ### 4.4 Feature 4 & Panorama-Mängel (PM-17 & PM-18)
 - **Bestehende Produktregeln (aus v1 übernommen):**

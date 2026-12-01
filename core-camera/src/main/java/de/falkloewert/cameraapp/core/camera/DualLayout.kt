@@ -34,24 +34,27 @@ object DualLayout {
     /** Border of the bubble relative to half its shorter side. */
     const val BORDER_RATIO = 0.04f
 
-    /** Bubble frame in [corner] of a viewfinder of width to height [viewfinderAspect]. */
-    fun bubble(corner: BubbleCorner, viewfinderAspect: Float): BubbleRect {
+    /**
+     * Bubble frame in [corner] of a viewfinder of width to height [viewfinderAspect], the bottom corners above
+     * [floor] (see `CameraUiState.bubbleFloor`).
+     */
+    fun bubble(corner: BubbleCorner, viewfinderAspect: Float, floor: Float = 1f): BubbleRect {
         val marginX = MARGIN
         val marginY = MARGIN * viewfinderAspect
         val right = corner == BubbleCorner.TOP_RIGHT || corner == BubbleCorner.BOTTOM_RIGHT
         val bottom = corner == BubbleCorner.BOTTOM_LEFT || corner == BubbleCorner.BOTTOM_RIGHT
         return BubbleRect(
             left = if (right) 1f - marginX - BUBBLE_SCALE else marginX,
-            top = if (bottom) 1f - marginY - BUBBLE_SCALE else marginY,
+            top = if (bottom) (floor - marginY - BUBBLE_SCALE).coerceAtLeast(marginY) else marginY,
             width = BUBBLE_SCALE,
             height = BUBBLE_SCALE,
         )
     }
 
-    /** Bubble frame centered at ([x], [y]) in viewfinder fractions, kept inside the margins of the corners. */
-    fun bubbleAt(x: Float, y: Float, viewfinderAspect: Float): BubbleRect {
-        val topLeft = bubble(BubbleCorner.TOP_LEFT, viewfinderAspect)
-        val bottomRight = bubble(BubbleCorner.BOTTOM_RIGHT, viewfinderAspect)
+    /** Bubble frame centered at ([x], [y]) in viewfinder fractions, kept between the corners. */
+    fun bubbleAt(x: Float, y: Float, viewfinderAspect: Float, floor: Float = 1f): BubbleRect {
+        val topLeft = bubble(BubbleCorner.TOP_LEFT, viewfinderAspect, floor)
+        val bottomRight = bubble(BubbleCorner.BOTTOM_RIGHT, viewfinderAspect, floor)
         return BubbleRect(
             left = (x - BUBBLE_SCALE / 2f).coerceIn(topLeft.left, bottomRight.left),
             top = (y - BUBBLE_SCALE / 2f).coerceIn(topLeft.top, bottomRight.top),

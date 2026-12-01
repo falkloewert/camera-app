@@ -28,7 +28,10 @@ sealed interface CameraAction {
     /** Releases the camera; a running recording is stopped. */
     data object UnbindPreview : CameraAction
 
-    /** Also while a video (not slow-motion or time-lapse) recording runs: the clip continues with the other lens. */
+    /**
+     * Also while a video (not slow-motion or time-lapse) recording runs: the clip continues with the other lens.
+     * In a dual recording it swaps frame and bubble without rebind, see [CameraUiState.liveSwapped].
+     */
     data class SelectLens(val facing: LensFacing) : CameraAction
     data class SelectMode(val mode: CaptureMode) : CameraAction
 
@@ -46,6 +49,9 @@ sealed interface CameraAction {
      * to a corner; changes no state, [SetBubbleCorner] ends the move. Ignored outside the dual camera.
      */
     data class MoveBubble(val x: Float, val y: Float) : CameraAction
+
+    /** Lowest edge of the dual bubble, see [CameraUiState.bubbleFloor]; clamped to 0.5..1. */
+    data class SetBubbleFloor(val floor: Float) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction
 
     /**

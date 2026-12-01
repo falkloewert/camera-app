@@ -140,15 +140,23 @@ object CameraStateReducer {
     fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
-                accept(state.copy(binding = BindingStatus.BINDING, cameraError = null).withoutAdjustments())
+                accept(state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutAdjustments())
 
             // Pending captures fail with the closed camera; resetting keeps a lost callback from sticking.
             CameraAction.UnbindPreview -> accept(
-                state.copy(binding = BindingStatus.UNBOUND, cameraError = null).withoutPendingPhotos().withoutAdjustments(),
+                state.copy(binding = BindingStatus.UNBOUND, cameraError = null, liveSwapped = false)
+                    .withoutPendingPhotos()
+                    .withoutAdjustments(),
             )
 
             is CameraAction.SelectLens -> when {
                 action.facing == state.lens -> ignore(state)
+                // Each dual swap closes and reopens both cameras; one on top of a running one leaves the camera
+                // service busy (Falk 2026-12-01: rapid double taps hung the camera), so it waits for the last.
+                state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
+                // The composition swaps roles, the clip goes on; the binding follows once the recording ends.
+                state.dual && state.isRecording && !state.isStopping ->
+                    accept(state.copy(lens = action.facing, liveSwapped = !state.liveSwapped, zoomRatio = 1f))
                 // A video recording survives the rebind (persistent recording); slow motion, time lapse and
                 // the dual camera (its swap) record on one binding only.
                 state.isRecording && (state.mode != CaptureMode.VIDEO || state.isStopping || state.dual) ->
@@ -209,6 +217,13 @@ object CameraStateReducer {
                 )
             }
 
+            is CameraAction.SetBubbleFloor -> when {
+                action.floor.isNaN() -> reject(state, CameraErrorCode.INVALID_ARGUMENT, "floor is NaN")
+                else -> action.floor.coerceIn(0.5f, 1f).let {
+                    if (it == state.bubbleFloor) ignore(state) else accept(state.copy(bubbleFloor = it))
+                }
+            }
+
             // Only the composition changes, nothing in the state.
             is CameraAction.MoveBubble ->
                 if (state.dual && action.x.isFinite() && action.y.isFinite()) accept(state) else ignore(state)
@@ -219,7 +234,8 @@ object CameraStateReducer {
 
             is CameraAction.SetZoom -> {
                 val zoom = state.zoomRange.clamp(action.ratio)
-                if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
+                // After a live swap the camera in the frame is not the one the zoom control reaches.
+                if (zoom == state.zoomRatio || state.liveSwapped) ignore(state) else accept(state.copy(zoomRatio = zoom))
             }
 
             is CameraAction.SetLight -> {
@@ -382,6 +398,7 @@ object CameraStateReducer {
         is CameraEvent.BindFailed -> state.withoutAdjustments().copy(
             binding = BindingStatus.FAILED,
             dual = false,
+            liveSwapped = false,
             cameraError = null,
             lastResult = CameraResult.Failed(event.error),
             resultSeq = state.resultSeq + 1,
@@ -415,6 +432,8 @@ object CameraStateReducer {
                 lastResult = event.result,
                 resultSeq = state.resultSeq + 1,
             ).let { if (pending == 0) it.withoutPendingPhotos() else it }
+                // A live swap ends with the recording: the binding follows, with the camera in the frame as main.
+                .let { if (state.liveSwapped && state.isRecording) rebinding(it) else it }
             when {
                 state.isRecording -> triggered(next, ShutterTrigger.RECORDING_STOP)
                 // The night shot's sound and flash say "done".
@@ -442,11 +461,12 @@ object CameraStateReducer {
         state.copy(lastTrigger = trigger, triggerSeq = state.triggerSeq + 1)
 
     /** Only an attached preview has a binding to redo; the new session starts neutral, see [CameraEvent.Bound]. */
+    /** Every new binding binds [CameraUiState.lens] as main camera, so a live swap ends with it. */
     private fun rebinding(state: CameraUiState): CameraUiState =
         if (state.binding == BindingStatus.UNBOUND) {
-            state
+            state.copy(liveSwapped = false)
         } else {
-            state.copy(binding = BindingStatus.BINDING, cameraError = null).withoutAdjustments()
+            state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutAdjustments()
         }
 
     private fun accept(state: CameraUiState) = Reduction(state, accepted = true)

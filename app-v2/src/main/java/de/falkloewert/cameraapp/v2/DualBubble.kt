@@ -10,11 +10,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -41,14 +42,15 @@ private val snapSpring = spring<Offset>(dampingRatio = Spring.DampingRatioLowBou
 private fun BubbleRect.center() = Offset(left + width / 2f, top + height / 2f)
 
 /**
- * Touch area over the selfie bubble, which CameraX draws into the preview itself (see [DualLayout]). The bubble
- * follows the finger live ([onDrag], center in viewfinder fractions), a tick marks when another corner becomes
- * the nearest, and on release it springs into that corner ([onMove] once it rests). A double tap swaps frame and
- * bubble like on the viewfinder.
+ * Touch area over the selfie bubble, which CameraX draws into the preview itself (see [DualLayout]). At rest it
+ * sits where the engine draws it, in [corner] above [floor]. The bubble follows the finger live ([onDrag], center
+ * in viewfinder fractions), a tick marks when another corner becomes the nearest, and on release it springs into
+ * that corner ([onMove] once it rests). A double tap swaps frame and bubble like on the viewfinder.
  */
 @Composable
 internal fun DualBubble(
     corner: BubbleCorner,
+    floor: Float,
     viewfinderWidth: Dp,
     viewfinderAspect: Float,
     onDrag: (x: Float, y: Float) -> Unit,
@@ -56,13 +58,15 @@ internal fun DualBubble(
     onDoubleTap: () -> Unit,
 ) {
     val viewfinderHeight = viewfinderWidth / viewfinderAspect
-    val center = remember { Animatable(DualLayout.bubble(corner, viewfinderAspect).center(), Offset.VectorConverter) }
-    // A corner or frame from elsewhere (mode change, restored state): jump there, unless the bubble is moving.
-    LaunchedEffect(corner, viewfinderWidth, viewfinderAspect) {
-        if (!center.isRunning) center.snapTo(DualLayout.bubble(corner, viewfinderAspect).center())
-    }
+    val rest = DualLayout.bubble(corner, viewfinderAspect, floor).center()
+    // Only while a finger drags it or it springs: at rest the state decides, so touch area and drawn bubble never
+    // drift apart (a move cut short by a rebind or a new frame lands where the engine draws it).
+    var moving by remember { mutableStateOf(false) }
+    val center = remember { Animatable(rest, Offset.VectorConverter) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val currentRest by rememberUpdatedState(rest)
+    val currentFloor by rememberUpdatedState(floor)
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
@@ -70,7 +74,8 @@ internal fun DualBubble(
     Box(
         Modifier
             .offset {
-                val rect = DualLayout.bubbleAt(center.value.x, center.value.y, viewfinderAspect)
+                val shown = if (moving) center.value else rest
+                val rect = DualLayout.bubbleAt(shown.x, shown.y, viewfinderAspect, floor)
                 IntOffset((rect.left * viewfinderWidth.toPx()).roundToInt(), (rect.top * viewfinderHeight.toPx()).roundToInt())
             }
             .size(viewfinderWidth * DualLayout.BUBBLE_SCALE, viewfinderHeight * DualLayout.BUBBLE_SCALE)
@@ -78,40 +83,46 @@ internal fun DualBubble(
             .semantics { contentDescription = description }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { currentOnDoubleTap() }) }
             .pointerInput(viewfinderWidth, viewfinderAspect) {
-                var position = center.value
-                var nearest = DualLayout.nearestCorner(position.x, position.y)
+                var position = currentRest
+                var nearest = corner
+                var dragging = false
                 fun release() {
+                    dragging = false
                     val target = DualLayout.nearestCorner(position.x, position.y)
                     scope.launch {
-                        center.animateTo(DualLayout.bubble(target, viewfinderAspect).center(), snapSpring) {
-                            currentOnDrag(value.x, value.y)
+                        var landed = false
+                        try {
+                            center.animateTo(DualLayout.bubble(target, viewfinderAspect, currentFloor).center(), snapSpring) {
+                                currentOnDrag(value.x, value.y)
+                            }
+                            landed = true
+                            currentOnMove(target)
+                        } finally {
+                            // Cut short by anything but a new drag: back to where the state says.
+                            if (!dragging) {
+                                if (!landed) currentOnDrag(currentRest.x, currentRest.y)
+                                moving = false
+                            }
                         }
-                        currentOnMove(target)
                     }
                 }
-                var dragging = false
                 // A new size restarts this block mid-drag without end or cancel: the bubble still lands in a corner.
                 try {
                     detectDragGestures(
                         onDragStart = {
-                            dragging = true
-                            // Grabbed in flight: it goes on from where it is.
-                            position = center.value
+                            // Grabbed at rest or in flight: it goes on from where it is shown.
+                            position = if (moving) center.value else currentRest
                             nearest = DualLayout.nearestCorner(position.x, position.y)
-                            scope.launch { center.stop() }
+                            dragging = true
+                            moving = true
+                            scope.launch { center.snapTo(position) }
                         },
-                        onDragEnd = {
-                            dragging = false
-                            release()
-                        },
-                        onDragCancel = {
-                            dragging = false
-                            release()
-                        },
+                        onDragEnd = ::release,
+                        onDragCancel = ::release,
                     ) { change, amount ->
                         change.consume()
                         val moved = position + Offset(amount.x / viewfinderWidth.toPx(), amount.y / viewfinderHeight.toPx())
-                        position = DualLayout.bubbleAt(moved.x, moved.y, viewfinderAspect).center()
+                        position = DualLayout.bubbleAt(moved.x, moved.y, viewfinderAspect, currentFloor).center()
                         scope.launch { center.snapTo(position) }
                         currentOnDrag(position.x, position.y)
                         val now = DualLayout.nearestCorner(position.x, position.y)

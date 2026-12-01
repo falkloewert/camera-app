@@ -222,6 +222,9 @@ class CameraViewModel(
     /** The selfie bubble came to rest in [corner]. */
     fun moveBubble(corner: BubbleCorner) = engine.dispatch(CameraAction.SetBubbleCorner(corner))
 
+    /** Lowest edge for the selfie bubble in viewfinder fractions, above the controls. */
+    fun setBubbleFloor(floor: Float) = engine.dispatch(CameraAction.SetBubbleFloor(floor))
+
     /** The selfie bubble is on its way, centered at ([x], [y]) in viewfinder fractions. */
     fun dragBubble(x: Float, y: Float) = engine.dispatch(CameraAction.MoveBubble(x, y))
 

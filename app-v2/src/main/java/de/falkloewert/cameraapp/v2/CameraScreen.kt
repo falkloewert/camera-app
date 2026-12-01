@@ -60,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -69,12 +70,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -113,12 +118,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
+import kotlin.math.roundToInt
 
 private const val THUMBNAIL_REQUEST_PX = 256
 private const val TIMER_TICK_MS = 250L
 
 /** A tap that started focusing, at [offset] in viewfinder pixels. Identity, not value, tells taps apart. */
 private class FocusTap(val offset: Offset)
+
+/** Lowest edge for the dual bubble in viewfinder fractions, to the hundredth; null until both are laid out. */
+private fun bubbleFloor(viewfinder: Rect?, controlsTop: Float): Float? {
+    if (viewfinder == null || viewfinder.height <= 0f || controlsTop.isNaN()) return null
+    return (((controlsTop - viewfinder.top) / viewfinder.height) * 100f).roundToInt() / 100f
+}
 
 /** What the preview shows now, for the dual camera's photo. */
 private fun PreviewView.snapshot(): PreviewSnapshot? =
@@ -175,13 +187,20 @@ fun CameraScreen(
     // The camera stays bound in the background, so the self-timer would shoot on return.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.cancelCountdown() }
     var settingsOpen by remember { mutableStateOf(false) }
+    var viewfinderBounds by remember { mutableStateOf<Rect?>(null) }
+    var controlsTop by remember { mutableFloatStateOf(Float.NaN) }
 
     // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/).
     Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground).semantics { testTagsAsResourceId = true }) {
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
             val aspect = state.viewfinderAspect
             val width = minOf(maxWidth, maxHeight * aspect)
-            Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .size(width, width / aspect)
+                    .onGloballyPositioned { viewfinderBounds = it.boundsInRoot() },
+            ) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
                 Box(
                     Modifier
@@ -208,6 +227,7 @@ fun CameraScreen(
                 state.bubbleCorner?.let { corner ->
                     DualBubble(
                         corner = corner,
+                        floor = state.bubbleFloor,
                         viewfinderWidth = width,
                         viewfinderAspect = aspect,
                         onDrag = viewModel::dragBubble,
@@ -272,8 +292,13 @@ fun CameraScreen(
             state = state,
             glyphAngle = glyphAngle,
             onOpenSettings = { settingsOpen = true },
+            onControlsTop = { controlsTop = it },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+        // The dual bubble stays above the controls, where it can be seen and grabbed. Not while recording: the
+        // zoom buttons may leave then, the bubble must not move by itself.
+        val floor = bubbleFloor(viewfinderBounds, controlsTop)
+        LaunchedEffect(floor, state.isRecording) { if (floor != null && !state.isRecording) viewModel.setBubbleFloor(floor) }
 
         val settings = state.settings
         // Nothing left to set (e.g. a lens without choices): the sheet closes and stays closed.
@@ -291,6 +316,7 @@ private fun Controls(
     state: CameraScreenState,
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
+    onControlsTop: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -320,7 +346,9 @@ private fun Controls(
             .padding(top = CameraSpacing.Xl, bottom = CameraSpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Tagged(Control.ZOOM) { ZoomChips(state.zoomChips, onZoom = viewModel::setZoom) }
+        Box(Modifier.onGloballyPositioned { onControlsTop(it.positionInRoot().y) }) {
+            Tagged(Control.ZOOM) { ZoomChips(state.zoomChips, onZoom = viewModel::setZoom) }
+        }
         Spacer(Modifier.height(CameraSpacing.Sm))
         ModeBar(
             modes = modeItems,

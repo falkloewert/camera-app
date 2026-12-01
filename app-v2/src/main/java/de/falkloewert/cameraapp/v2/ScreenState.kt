@@ -105,6 +105,8 @@ data class CameraScreenState(
     val worldModes: List<ScreenMode> = listOf(ScreenMode.PHOTO),
     /** Corner of the dual camera's selfie bubble; null outside the dual camera. */
     val bubbleCorner: BubbleCorner? = null,
+    /** Lowest edge of the bubble in viewfinder fractions, see [CameraUiState.bubbleFloor]. */
+    val bubbleFloor: Float = 1f,
     val canSwitchLens: Boolean = false,
     val shutter: ShutterButtonState = ShutterButtonState.PhotoIdle,
     val shutterEnabled: Boolean = false,
@@ -226,10 +228,12 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         world = world,
         worldModes = ControlMap.modes(world).filter { it in modes },
         bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
-        // A video recording continues with the other lens; slow motion, time lapse and the dual camera record on
-        // one binding only.
+        bubbleFloor = engine.bubbleFloor,
+        // A video recording continues with the other lens (dual: frame and bubble swap), slow motion and time lapse
+        // record on one lens only. A dual swap waits for the one before.
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
-            !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping || engine.dual)),
+            !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)) &&
+            !(engine.dual && engine.binding == BindingStatus.BINDING),
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
         shutterEnabled = local.access == CameraAccess.GRANTED && !engine.isStopping &&
@@ -238,7 +242,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         recordingStartedAt = local.recordingStartedAt,
         recordingStoppedAt = local.recordingStoppedAt,
         isStopping = engine.isStopping,
-        zoomChips = if (allows(Control.ZOOM)) ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens)), engine.zoomRatio) else emptyList(),
+        // After a live swap the zoom control reaches the bubble, not the frame.
+        zoomChips = if (allows(Control.ZOOM) && !engine.liveSwapped) ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens)), engine.zoomRatio) else emptyList(),
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
         nightIndicator = allows(Control.NIGHT) && engine.binding == BindingStatus.BOUND && engine.boundNight,

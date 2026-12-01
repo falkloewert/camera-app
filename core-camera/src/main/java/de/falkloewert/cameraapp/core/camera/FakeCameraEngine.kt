@@ -50,30 +50,7 @@ class FakeCameraEngine(
             finish(_state.value.mode, "content://fake/video/${++videoCount}", scripted = false)
         }
 
-        if (_state.value.binding == BindingStatus.BINDING) {
-            val failure = takeFailure()
-            if (failure != null) {
-                _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.BindFailed(failure))
-                // Like the real engine: a recording carried into a failed lens switch ends, the clip is saved.
-                if (_state.value.isRecording) finish(_state.value.mode, "content://fake/video/${++videoCount}", scripted = false)
-            } else {
-                val caps = _capabilities.value
-                val camera = caps.forFacing(_state.value.lens)
-                val bound = CameraEvent.Bound(
-                    zoomRange = CameraStateReducer.usefulZoom(camera?.zoomRange ?: ZoomRange.FIXED, _state.value.mode, camera),
-                    exposureRange = EXPOSURE_RANGE,
-                    warmthAvailable = CameraStateReducer.warmthSupported(
-                        _state.value.mode,
-                        CameraStateReducer.nightActive(_state.value, caps),
-                        camera,
-                    ),
-                    photoAspect = _state.value.settings.photoAspect.takeIf { _state.value.mode == CaptureMode.PHOTO },
-                    night = CameraStateReducer.nightActive(_state.value, caps),
-                )
-                _state.value = CameraStateReducer.reduce(_state.value, bound)
-            }
-            return
-        }
+        if (_state.value.binding == BindingStatus.BINDING) return completeBind()
         when (action) {
             CameraAction.CapturePhoto -> finish(CaptureMode.PHOTO, "content://fake/photo/${++photoCount}")
             CameraAction.StopRecording ->
@@ -82,11 +59,39 @@ class FakeCameraEngine(
         }
     }
 
+    /** Finishes the pending bind synchronously, like a real bind that succeeded (or failed with [nextFailure]). */
+    private fun completeBind() {
+        val failure = takeFailure()
+        if (failure != null) {
+            _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.BindFailed(failure))
+            // Like the real engine: a recording carried into a failed lens switch ends, the clip is saved.
+            if (_state.value.isRecording) finish(_state.value.mode, "content://fake/video/${++videoCount}", scripted = false)
+        } else {
+            val caps = _capabilities.value
+            val camera = caps.forFacing(_state.value.lens)
+            val bound = CameraEvent.Bound(
+                zoomRange = CameraStateReducer.usefulZoom(camera?.zoomRange ?: ZoomRange.FIXED, _state.value.mode, camera),
+                exposureRange = EXPOSURE_RANGE,
+                warmthAvailable = !_state.value.dual && CameraStateReducer.warmthSupported(
+                    _state.value.mode,
+                    CameraStateReducer.nightActive(_state.value, caps),
+                    camera,
+                ),
+                photoAspect = _state.value.settings.photoAspect.takeIf { _state.value.mode == CaptureMode.PHOTO },
+                night = CameraStateReducer.nightActive(_state.value, caps),
+            )
+            _state.value = CameraStateReducer.reduce(_state.value, bound)
+        }
+    }
+
     /** [scripted] false keeps [nextFailure] for the action that follows (a rebind). */
     private fun finish(mode: CaptureMode, uri: String, scripted: Boolean = true) {
         val failure = if (scripted) takeFailure() else null
         val result = if (failure != null) CameraResult.Failed(failure) else CameraResult.Saved(uri, mode)
+        val wasBinding = _state.value.binding == BindingStatus.BINDING
         _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(result))
+        // Like the real engine: the end of a live-swapped dual recording rebinds.
+        if (!wasBinding && _state.value.binding == BindingStatus.BINDING) completeBind()
     }
 
     /** Lifecycle stop without an explicit stop (home button, screen off): the clip survives as interrupted. */

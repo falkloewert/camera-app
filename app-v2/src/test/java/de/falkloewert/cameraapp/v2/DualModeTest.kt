@@ -85,16 +85,20 @@ class DualModeTest {
     }
 
     @Test
-    fun bubbleMovesWhileRecordingButTheSwapWaits() {
+    fun bubbleMovesAndSwapsWhileRecording() {
         vm.selectMode(ScreenMode.DUAL_VIDEO)
         vm.onShutter()
         assertTrue(state.isRecording)
-        assertFalse(state.canSwitchLens)
         vm.moveBubble(BubbleCorner.BOTTOM_LEFT)
         assertEquals(BubbleCorner.BOTTOM_LEFT, state.bubbleCorner)
-        vm.onShutter()
+        assertTrue(state.canSwitchLens)
         vm.onViewfinderDoubleTap()
         assertEquals(LensFacing.FRONT, engine.state.value.lens)
+        // The zoom control reaches the bubble now, so no zoom buttons until the clip ends.
+        assertTrue(state.zoomChips.isEmpty())
+        vm.onShutter()
+        assertFalse(engine.state.value.liveSwapped)
+        assertTrue(state.zoomChips.isNotEmpty())
         assertTrue(engine.state.value.dual)
     }
 

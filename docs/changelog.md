@@ -74,3 +74,6 @@
 
 - **2026-12-01 (Feature 3 Dual-Kamera, PR #67, Closes #58):**
   Modus „Dual“ in Foto und Video (`ConcurrentCamera` + `CompositionSettings`, nur bei gemeldetem Front+Back-Paar). Blase als Kapsel, in alle Ecken ziehbar (live, auch beim Filmen), Doppeltippen tauscht, Zoom nur auf dem großen Bild (Falk). Dual-Foto = Vorschau-Schnappschuss. Zustand im Reducer (`dual`, `bubbleCorner`), `ControlMap` jetzt mit `ScreenMode`. Gerätebefund Pixel 9 Pro: CameraX dreht vor dem Zusammensetzen; beim Tausch erst die alte Bindung schließen, sonst meldet CameraX die Kameras sekundenlang als belegt.
+
+- **2026-12-01 (Dual-Kamera: Fixes nach Falks Test, Refs #58):**
+  Schnelle Wechsel überlagerten sich (Kamera hing); ein Dual-Wechsel wartet jetzt auf den vorigen. Blase unten lag unter den Bedienknöpfen und war nicht mehr greifbar, Touch-Fläche und Zeichnung liefen auseinander: Blase bleibt über den Knöpfen, Ruhelage kommt aus dem Zustand. Neu: Tauschen während der Aufnahme (nur Komposition, Clip läuft weiter, Zoom bis zum Stopp aus).
