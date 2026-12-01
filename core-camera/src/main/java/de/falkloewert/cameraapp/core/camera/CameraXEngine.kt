@@ -419,8 +419,9 @@ class CameraXEngine(
         // taken in a bind just made (it reports the old session's frames until then).
         // ponytail: leaving the app (unbind, lifecycle stop) closes without this wait; guard it too if that crash shows.
         val previous = camera?.cameraInfo?.cameraState?.value
-        if (camera != null && previous?.error == null && previous?.type != CameraState.Type.CLOSING &&
-            previous?.type != CameraState.Type.CLOSED
+        // Not while it waits for a camera another app holds (PENDING_OPEN): that may take long and has no frame to lose.
+        if (camera != null && previous?.error == null &&
+            (previous?.type == CameraState.Type.OPENING || previous?.type == CameraState.Type.OPEN)
         ) {
             val start = SystemClock.elapsedRealtime()
             val streamed = withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) {
@@ -429,20 +430,21 @@ class CameraXEngine(
             Log.d(TAG, "Rebind waited ${SystemClock.elapsedRealtime() - start} ms for the first frame (streamed=$streamed)")
         }
 
-        if (dualBinding != null || _state.value.dual || boundNight) {
+        val heavy = dualBinding != null || boundNight
+        if (heavy || _state.value.dual) {
             // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
             // and retries for seconds (Pixel 9 Pro), so the old binding closes first. Dual and night sessions are
             // heavy for the camera service: it still tears them down after CameraX reports them closed, and a new
             // session built meanwhile made it abort (measured on the Pixel 9 Pro), so it gets a moment more.
             // ponytail: a bind request arriving during the wait runs a second full cycle afterwards (one more black
             // frame); drop it when nothing changed if quick double swaps ever bother.
-            if (dualBinding != null || _state.value.dual) recording?.stop()
+            recording?.stop()
             unbind()
             val cameras = concurrentFrontBack(cameraProvider)?.toList().orEmpty()
             withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) {
                 while (cameras.any { it.cameraState.value?.type != CameraState.Type.CLOSED }) delay(DUAL_CLOSE_POLL_MS)
             }
-            delay(HEAVY_SESSION_SETTLE_MS)
+            if (heavy) delay(HEAVY_SESSION_SETTLE_MS)
         }
 
         val target = attachment ?: return
