@@ -463,7 +463,7 @@ private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewMod
     }
 }
 
-/** Label and one segmented button per option; with [optionIcon] the icon stands in for the check mark. */
+/** Label and one segmented button per option; with [optionIcon] the unselected options show their icon. */
 @Composable
 private fun <T> SettingRowView(
     control: Control,
@@ -483,15 +483,18 @@ private fun <T> SettingRowView(
                     onClick = { onSelect(option) },
                     shape = SegmentedButtonDefaults.itemShape(index, row.options.size),
                     enabled = row.enabled,
+                    // The selected option keeps the check mark like every row, the others show their icon.
                     icon = {
                         if (optionIcon == null) {
                             SegmentedButtonDefaults.Icon(selected)
                         } else {
-                            Icon(
-                                painter = painterResource(optionIcon(option)),
-                                contentDescription = null,
-                                modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
-                            )
+                            SegmentedButtonDefaults.Icon(selected, inactiveContent = {
+                                Icon(
+                                    painter = painterResource(optionIcon(option)),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
+                                )
+                            })
                         }
                     },
                 ) { Text(optionLabel(option), maxLines = 1, overflow = TextOverflow.Ellipsis) }
