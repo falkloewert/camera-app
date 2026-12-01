@@ -1,5 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+
 /** Viewfinder corner the selfie bubble of the dual camera sits in, as the upright portrait viewfinder shows it. */
 enum class BubbleCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
 
@@ -33,6 +35,13 @@ object DualLayout {
 
     /** Border of the bubble relative to half its shorter side. */
     const val BORDER_RATIO = 0.04f
+
+    /**
+     * Zoom of the frame after a live swap (see `CameraUiState.liveSwapped`): CameraX offers no control of the
+     * camera that joined as bubble, so the engine enlarges its picture in the composition instead. That is a
+     * crop of the video stream, so it stops at 3x.
+     */
+    val SWAPPED_ZOOM = ZoomRange(1f, 3f)
 
     /**
      * Bubble frame in [corner] of a viewfinder of width to height [viewfinderAspect], the bottom corners above

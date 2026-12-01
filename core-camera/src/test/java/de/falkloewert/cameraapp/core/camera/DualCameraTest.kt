@@ -74,7 +74,7 @@ class DualCameraTest {
     }
 
     @Test
-    fun aSwapWhileRecordingSwapsLiveWithoutZoomAndRebindsWhenTheClipEnds() {
+    fun aSwapWhileRecordingSwapsLiveWithCropZoomAndRebindsWhenTheClipEnds() {
         val recording = bound(CaptureMode.VIDEO, dual = true, recording = true).copy(zoomRatio = 3f)
         val swapped = reduce(recording, CameraAction.SelectLens(LensFacing.FRONT))
         assertTrue(swapped.accepted)
@@ -82,7 +82,10 @@ class DualCameraTest {
         assertTrue(swapped.state.liveSwapped)
         assertEquals(BindingStatus.BOUND, swapped.state.binding)
         assertEquals(1f, swapped.state.zoomRatio, 0f)
-        assertFalse(reduce(swapped.state, CameraAction.SetZoom(2f)).accepted)
+        // The frame camera zooms by a crop only, never wider than its full picture.
+        assertEquals(2f, reduce(swapped.state, CameraAction.SetZoom(2f)).state.zoomRatio, 0f)
+        assertEquals(DualLayout.SWAPPED_ZOOM.max, reduce(swapped.state, CameraAction.SetZoom(10f)).state.zoomRatio, 0f)
+        assertFalse(reduce(swapped.state, CameraAction.SetZoom(0.5f)).accepted)
         // Swapping back is live too.
         assertFalse(reduce(swapped.state, CameraAction.SelectLens(LensFacing.BACK)).state.liveSwapped)
         val ended = CameraStateReducer.reduce(swapped.state, CameraEvent.Finished(CameraResult.Saved("v", CaptureMode.VIDEO)))

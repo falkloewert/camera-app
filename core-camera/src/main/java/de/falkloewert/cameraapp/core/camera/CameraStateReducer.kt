@@ -236,9 +236,10 @@ object CameraStateReducer {
                 if (action.corner == state.bubbleCorner) ignore(state) else accept(state.copy(bubbleCorner = action.corner))
 
             is CameraAction.SetZoom -> {
-                val zoom = state.zoomRange.clamp(action.ratio)
-                // After a live swap the camera in the frame is not the one the zoom control reaches.
-                if (zoom == state.zoomRatio || state.liveSwapped) ignore(state) else accept(state.copy(zoomRatio = zoom))
+                // After a live swap the camera in the frame is not the one the zoom control reaches; the engine
+                // crops it instead.
+                val zoom = (if (state.liveSwapped) DualLayout.SWAPPED_ZOOM else state.zoomRange).clamp(action.ratio)
+                if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
             }
 
             is CameraAction.SetLight -> {

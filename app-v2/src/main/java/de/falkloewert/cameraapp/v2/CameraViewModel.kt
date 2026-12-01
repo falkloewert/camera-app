@@ -180,9 +180,13 @@ class CameraViewModel(
             )
         }
 
-    /** [snapshot] is the dual camera's photo, see [CameraAction.BindPreview]. */
-    fun bind(surfaceProvider: Preview.SurfaceProvider, owner: LifecycleOwner, snapshot: (() -> PreviewSnapshot?)? = null) =
-        engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot))
+    /** [snapshot] is the dual camera's photo, [streaming] holds a rebind back, see [CameraAction.BindPreview]. */
+    fun bind(
+        surfaceProvider: Preview.SurfaceProvider,
+        owner: LifecycleOwner,
+        snapshot: (() -> PreviewSnapshot?)? = null,
+        streaming: (() -> Boolean)? = null,
+    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming))
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 

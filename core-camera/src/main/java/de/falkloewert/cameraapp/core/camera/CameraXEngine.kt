@@ -148,6 +148,7 @@ class CameraXEngine(
         val surfaceProvider: Preview.SurfaceProvider,
         val lifecycleOwner: LifecycleOwner,
         val snapshot: (() -> PreviewSnapshot?)?,
+        val streaming: (() -> Boolean)?,
     ) {
         private val observer = LifecycleEventObserver { _, event ->
             if (attachment !== this) return@LifecycleEventObserver
@@ -317,7 +318,7 @@ class CameraXEngine(
                 if (action.lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
                     return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, "lifecycle owner already destroyed")))
                 }
-                attachment = Attachment(action.surfaceProvider, action.lifecycleOwner, action.snapshot)
+                attachment = Attachment(action.surfaceProvider, action.lifecycleOwner, action.snapshot, action.streaming)
                 bindRequests.trySend(Unit)
             }
             CameraAction.UnbindPreview -> {
@@ -340,7 +341,14 @@ class CameraXEngine(
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
             is CameraAction.SetTimeLapseFactor -> Unit
-            is CameraAction.SetZoom -> camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
+            is CameraAction.SetZoom -> {
+                val dual = dualBinding
+                if (dual != null && _state.value.liveSwapped) {
+                    applyComposition(dual, restingBubble(dual))
+                } else {
+                    camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
+                }
+            }
             is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleFloor ->
                 dualBinding?.let { applyComposition(it, restingBubble(it)) }
             is CameraAction.MoveBubble -> dualBinding?.let {
@@ -400,6 +408,16 @@ class CameraXEngine(
             extensions = runCatching { ExtensionsManager.getInstance(context, cameraProvider) }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
+        }
+
+        // CameraX 1.7.0 crashes its camera thread when a night extension session closes before its first frame
+        // (ExtensionSessionWrapper: no frame number yet), and quick back and forth broke the Pixel camera service
+        // (Falk 2026-12-01: Foto/Dual switched fast, "Kamera nicht verfuegbar"). So an open session gets its first
+        // frame before it goes; switches made meanwhile collapse into the one bind after.
+        if (camera?.cameraInfo?.cameraState?.value?.type == CameraState.Type.OPEN) {
+            attachment?.streaming?.let { streaming ->
+                withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) { while (!streaming()) delay(FIRST_FRAME_POLL_MS) }
+            }
         }
 
         if (dualBinding != null || _state.value.dual) {
@@ -606,7 +624,7 @@ class CameraXEngine(
             .build()
         val viewfinderAspect = aspect.short.toFloat() / aspect.long
         val (mainSettings, bubbleSettings) =
-            composition(DualLayout.bubble(current.bubbleCorner, viewfinderAspect, current.bubbleFloor), swapped = false)
+            composition(DualLayout.bubble(current.bubbleCorner, viewfinderAspect, current.bubbleFloor), swapped = false, swappedZoom = 1f)
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
                 ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
@@ -629,11 +647,13 @@ class CameraXEngine(
 
     /**
      * Settings for the main and the bubble camera of the binding: the frame camera full below, the other on top in
-     * [bubble]; [swapped] (a live swap) puts the main camera into the bubble.
+     * [bubble]; [swapped] (a live swap) puts the main camera into the bubble and enlarges the frame by
+     * [swappedZoom] (cropped by the frame edges, see [DualLayout.SWAPPED_ZOOM]).
      */
-    private fun composition(bubble: BubbleRect, swapped: Boolean): Pair<CompositionSettings, CompositionSettings> {
+    private fun composition(bubble: BubbleRect, swapped: Boolean, swappedZoom: Float): Pair<CompositionSettings, CompositionSettings> {
         val placement = DualLayout.placement(bubble)
-        val frame = CompositionSettings.Builder().setZOrder(0).build()
+        val frameScale = if (swapped) swappedZoom else 1f
+        val frame = CompositionSettings.Builder().setScale(frameScale, frameScale).setZOrder(0).build()
         val inBubble = CompositionSettings.Builder()
             .setOffset(placement.offsetX, placement.offsetY)
             .setScale(placement.scaleX, placement.scaleY)
@@ -651,7 +671,7 @@ class CameraXEngine(
 
     /** Moves the bubble of the bound dual camera to [bubble], without rebind (also while recording). */
     private fun applyComposition(binding: DualBinding, bubble: BubbleRect) {
-        val (mainSettings, bubbleSettings) = composition(bubble, _state.value.liveSwapped)
+        val (mainSettings, bubbleSettings) = composition(bubble, _state.value.liveSwapped, _state.value.zoomRatio)
         binding.cameras.setCompositionSettings(listOf(mainSettings, bubbleSettings))
     }
 
@@ -1076,6 +1096,10 @@ private const val COPY_RESERVE_BYTES = 100L * 1024 * 1024
 /** How long a dual rebind waits for the old cameras to close, and how often it looks. */
 private const val DUAL_CLOSE_TIMEOUT_MS = 1500L
 private const val DUAL_CLOSE_POLL_MS = 30L
+
+/** How long a rebind waits for the first frame of the bound session, and how often it looks. */
+private const val FIRST_FRAME_TIMEOUT_MS = 1500L
+private const val FIRST_FRAME_POLL_MS = 30L
 
 private val staleClipsCleared = AtomicBoolean(false)
 

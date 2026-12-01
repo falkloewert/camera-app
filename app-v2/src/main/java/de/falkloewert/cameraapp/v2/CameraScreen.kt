@@ -137,6 +137,9 @@ private fun bubbleFloor(viewfinder: Rect?, controlsTop: Float): Float? {
 private fun PreviewView.snapshot(): PreviewSnapshot? =
     bitmap?.let { PreviewSnapshot(it, display?.rotation ?: android.view.Surface.ROTATION_0) }
 
+/** The preview shows camera frames, for the rebind wait (see `CameraAction.BindPreview`). */
+private fun PreviewView.streaming(): Boolean = previewStreamState.value == PreviewView.StreamState.STREAMING
+
 /** Container color of controls floating over the live viewfinder. */
 @Composable
 private fun overlayContainer(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
@@ -164,7 +167,7 @@ fun CameraScreen(
         }
     }
     DisposableEffect(previewView, lifecycleOwner) {
-        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot)
+        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming)
         onDispose { viewModel.unbind() }
     }
 
@@ -283,7 +286,7 @@ fun CameraScreen(
         state.notice?.let { notice ->
             NoticeCard(
                 notice = notice,
-                onRetry = { viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot) },
+                onRetry = { viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming) },
                 modifier = Modifier.align(Alignment.Center),
             )
         }

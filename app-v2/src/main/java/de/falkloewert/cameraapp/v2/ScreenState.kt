@@ -9,6 +9,7 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
@@ -242,8 +243,13 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         recordingStartedAt = local.recordingStartedAt,
         recordingStoppedAt = local.recordingStoppedAt,
         isStopping = engine.isStopping,
-        // After a live swap the zoom control reaches the bubble, not the frame.
-        zoomChips = if (allows(Control.ZOOM) && !engine.liveSwapped) ZoomStops.chips(zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens)), engine.zoomRatio) else emptyList(),
+        // After a live swap the frame zooms by a crop only, see DualLayout.SWAPPED_ZOOM.
+        zoomChips = if (allows(Control.ZOOM)) {
+            val range = if (engine.liveSwapped) DualLayout.SWAPPED_ZOOM else zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens))
+            ZoomStops.chips(range, engine.zoomRatio)
+        } else {
+            emptyList()
+        },
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
         nightIndicator = allows(Control.NIGHT) && engine.binding == BindingStatus.BOUND && engine.boundNight,
