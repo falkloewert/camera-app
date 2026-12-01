@@ -146,6 +146,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
   - Frontkamera: **`,9 · 1 · 2 · 5`** (Stufe `1` entspricht `1,25×` als Startstufe; Rad bis Kameramaximum).
   - Manuelle Objektivwahl (nur im Foto): **`WW · NO · TE`** (physische Linsen nach FOV absteigend; Start `NO`; Rad gesperrt, Pinch bleibt aktiv).
   - Panorama: Direktes Linsenpaar **`0,5× · 1×`** (stufenloser Zoom aus).
+  - **Obergrenze (seit 2026-12-01):** Zoom endet bei **2 × längstes Objektiv** (In-Sensor-Ausschnitte zählen, `CameraStateReducer.usefulZoom`); Stufen, Rad und Pinch halten sich daran. Zeitlupe läuft nur auf dem Hauptsensor und endet bei **2×**, die Pixel-Frontkamera ebenso. Grund: Abnahme-Lauf, 5×/10× dort nur Pixel-Vergrößerung.
 - **Feinjustier-Rad:** Ausgelöst durch seitliches Ziehen auf der Pille oder Pinch im Sucher. Morpht in **120 ms** auf **300 × 48 dp** (40 dp Alpha-Fade an beiden Enden), logarithmische Skala (**80 dp je Verdopplung**), Hauptmarken **`,5 · 1 · 2 · 5 · 10 · 30`** (1,5 dp breit / 14 dp hoch), Zwischenstriche (0,75 dp / 9 dp, ~10 dp Abstand), fester weißer Mittelzeiger (2 × 18 dp + 6 dp Glow 25 % Weiß).
 - **Zoom-Badge:** **28 dp** hoch, 12 dp horizontales Padding, 12 dp über dem Rad, zeigt aktuellen Wert (`6,7×`).
 - **Rückkehr:** Nach Loslassen kehrt das Rad **immer** zur 4-Stufen-Pille zurück (auch über 5×); der logarithmisch nächste Slot zeigt den exakten Wert (`17×`), erneuter Tipp darauf springt auf den Nennwert zurück. Während Videoaufnahme bleibt die Zoom-Pille sichtbar.

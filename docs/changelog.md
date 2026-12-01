@@ -54,3 +54,7 @@
 
 - **2026-11-30 (Foto/Video-Umschalter und Bedien-Landkarte):**
   Unter dem Auslöser ein Foto/Video-Umschalter (DESIGN-SYSTEM §6.5), die Modusleiste zeigt nur die Modi der gewählten Welt; Video merkt sich den letzten Untermodus. Neu `ControlMap` als einzige Wahrheit, welcher Modus zu welcher Welt gehört und welches Bedienelement wo erscheint; der Bildschirmzustand fragt sie vor jedem Element, `ControlMapTest` hält die Tabelle in DESIGN-SYSTEM §6.5a gleich. Regel in AGENTS.md: neue Bedienelemente zuerst in die Landkarte.
+
+- **2026-12-01 (Große Abnahme und Zoom-Obergrenze, PR #62):**
+  Neuer Abnahme-Test `scripts/acceptance/`: UI-Rundgang per adb/uiautomator (Emulator auf docker01 und Pixel, Test-Tags = Namen der Bedien-Landkarte), Hardware-Matrix am Pixel (`AcceptanceMatrixDeviceTest`: jede Kamera × Modus × Tempo × Zoom-Stufe, misst Datei, Auflösung, fps, Länge, Helligkeit, Schärfe, aktives Objektiv), Bericht 🔴/🟡/🟢 (`report.py`). Ablauf in `.agents/skills/test-camera-app.md` §5.
+  Befunde behoben: `LensClassifier` rechnet mit Sensorgröße und erkennt doppelt gemeldete Sensoren (Tele 4,5× statt 2,6×); Zoom endet 2× hinter dem längsten Objektiv, Zeitlupe und Pixel-Frontkamera bei 2× (vorher 10× rein digital). AGENTS.md: Gegenspieler vor jedem Feature, Testen in Stufen.
