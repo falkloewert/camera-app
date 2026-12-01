@@ -220,13 +220,6 @@ object CameraStateReducer {
                 )
             }
 
-            is CameraAction.SetBubbleFloor -> when {
-                action.floor.isNaN() -> reject(state, CameraErrorCode.INVALID_ARGUMENT, "floor is NaN")
-                else -> action.floor.coerceIn(0.5f, 1f).let {
-                    if (it == state.bubbleFloor) ignore(state) else accept(state.copy(bubbleFloor = it))
-                }
-            }
-
             // Only the composition changes, nothing in the state.
             is CameraAction.MoveBubble ->
                 if (state.dual && action.x.isFinite() && action.y.isFinite()) accept(state) else ignore(state)

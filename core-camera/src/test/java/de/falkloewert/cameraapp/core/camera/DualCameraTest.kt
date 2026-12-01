@@ -106,14 +106,6 @@ class DualCameraTest {
     }
 
     @Test
-    fun theSplitBetweenTopAndBottomFollowsTheFloor() {
-        val aspect = 9f / 16f
-        // With the bottom corners lifted to 0.6, a drop at 0.45 is nearer to them than to the top.
-        assertEquals(BubbleCorner.TOP_LEFT, DualLayout.nearestCorner(0.2f, 0.45f, aspect))
-        assertEquals(BubbleCorner.BOTTOM_LEFT, DualLayout.nearestCorner(0.2f, 0.45f, aspect, floor = 0.6f))
-    }
-
-    @Test
     fun aDualSwapWaitsForTheOneBefore() {
         val binding = bound(dual = true).copy(binding = BindingStatus.BINDING)
         val r = reduce(binding, CameraAction.SelectLens(LensFacing.FRONT))
@@ -125,14 +117,12 @@ class DualCameraTest {
     }
 
     @Test
-    fun theFloorLiftsTheBottomCorners() {
+    fun theBottomCornersSitInTheRealCorners() {
         val aspect = 9f / 16f
-        val bottom = DualLayout.bubble(BubbleCorner.BOTTOM_LEFT, aspect, floor = 0.7f)
-        assertEquals(0.7f - DualLayout.MARGIN * aspect, bottom.bottom, 1e-6f)
-        assertEquals(DualLayout.bubble(BubbleCorner.TOP_LEFT, aspect), DualLayout.bubble(BubbleCorner.TOP_LEFT, aspect, 0.7f))
-        assertEquals(bottom, DualLayout.bubbleAt(0f, 1f, aspect, floor = 0.7f))
-        assertEquals(0.5f, reduce(bound(), CameraAction.SetBubbleFloor(0.2f)).state.bubbleFloor, 0f)
-        assertEquals(CameraErrorCode.INVALID_ARGUMENT, reduce(bound(), CameraAction.SetBubbleFloor(Float.NaN)).state.lastRejection?.code)
+        val bottom = DualLayout.bubble(BubbleCorner.BOTTOM_LEFT, aspect)
+        assertEquals(1f - DualLayout.MARGIN * aspect, bottom.bottom, 1e-6f)
+        assertEquals(bottom, DualLayout.bubbleAt(0f, 1f, aspect))
+        assertEquals(BubbleCorner.BOTTOM_RIGHT, DualLayout.nearestCorner(0.8f, 0.6f))
     }
 
     @Test
@@ -205,7 +195,7 @@ class DualCameraTest {
         assertEquals(1f - DualLayout.MARGIN * aspect, bottomLeft.bottom, 1e-6f)
         for (corner in BubbleCorner.entries) {
             val rect = DualLayout.bubble(corner, aspect)
-            assertEquals(corner, DualLayout.nearestCorner(rect.left + rect.width / 2, rect.top + rect.height / 2, aspect))
+            assertEquals(corner, DualLayout.nearestCorner(rect.left + rect.width / 2, rect.top + rect.height / 2))
         }
     }
 

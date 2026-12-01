@@ -53,8 +53,6 @@ sealed interface CameraAction {
      */
     data class MoveBubble(val x: Float, val y: Float) : CameraAction
 
-    /** Lowest edge of the dual bubble, see [CameraUiState.bubbleFloor]; clamped to 0.5..1. */
-    data class SetBubbleFloor(val floor: Float) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction
 
     /**

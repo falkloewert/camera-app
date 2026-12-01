@@ -44,26 +44,26 @@ object DualLayout {
     val SWAPPED_ZOOM = ZoomRange(1f, 3f)
 
     /**
-     * Bubble frame in [corner] of a viewfinder of width to height [viewfinderAspect], the bottom corners above
-     * [floor] (see `CameraUiState.bubbleFloor`).
+     * Bubble frame in [corner] of a viewfinder of width to height [viewfinderAspect]. The bottom corners lie behind
+     * the host's controls (Falk 2026-12-01: in the clip they belong into the corner).
      */
-    fun bubble(corner: BubbleCorner, viewfinderAspect: Float, floor: Float = 1f): BubbleRect {
+    fun bubble(corner: BubbleCorner, viewfinderAspect: Float): BubbleRect {
         val marginX = MARGIN
         val marginY = MARGIN * viewfinderAspect
         val right = corner == BubbleCorner.TOP_RIGHT || corner == BubbleCorner.BOTTOM_RIGHT
         val bottom = corner == BubbleCorner.BOTTOM_LEFT || corner == BubbleCorner.BOTTOM_RIGHT
         return BubbleRect(
             left = if (right) 1f - marginX - BUBBLE_SCALE else marginX,
-            top = if (bottom) (floor - marginY - BUBBLE_SCALE).coerceAtLeast(marginY) else marginY,
+            top = if (bottom) 1f - marginY - BUBBLE_SCALE else marginY,
             width = BUBBLE_SCALE,
             height = BUBBLE_SCALE,
         )
     }
 
     /** Bubble frame centered at ([x], [y]) in viewfinder fractions, kept between the corners. */
-    fun bubbleAt(x: Float, y: Float, viewfinderAspect: Float, floor: Float = 1f): BubbleRect {
-        val topLeft = bubble(BubbleCorner.TOP_LEFT, viewfinderAspect, floor)
-        val bottomRight = bubble(BubbleCorner.BOTTOM_RIGHT, viewfinderAspect, floor)
+    fun bubbleAt(x: Float, y: Float, viewfinderAspect: Float): BubbleRect {
+        val topLeft = bubble(BubbleCorner.TOP_LEFT, viewfinderAspect)
+        val bottomRight = bubble(BubbleCorner.BOTTOM_RIGHT, viewfinderAspect)
         return BubbleRect(
             left = (x - BUBBLE_SCALE / 2f).coerceIn(topLeft.left, bottomRight.left),
             top = (y - BUBBLE_SCALE / 2f).coerceIn(topLeft.top, bottomRight.top),
@@ -79,18 +79,10 @@ object DualLayout {
      */
     fun snapshotTurn(displayRotation: Int, targetRotation: Int): Int = Math.floorMod(90 * (displayRotation - targetRotation), 360)
 
-    /**
-     * Corner a bubble dropped with its center at ([x], [y]) in viewfinder fractions snaps to: the nearer of the top
-     * and bottom corner (the bottom ones above [floor]), left or right of the middle.
-     */
-    fun nearestCorner(x: Float, y: Float, viewfinderAspect: Float, floor: Float = 1f): BubbleCorner {
-        val top = bubble(BubbleCorner.TOP_LEFT, viewfinderAspect, floor)
-        val bottom = bubble(BubbleCorner.BOTTOM_LEFT, viewfinderAspect, floor)
-        val middle = (top.top + top.height / 2f + bottom.top + bottom.height / 2f) / 2f
-        return when {
-            y < middle -> if (x < 0.5f) BubbleCorner.TOP_LEFT else BubbleCorner.TOP_RIGHT
-            else -> if (x < 0.5f) BubbleCorner.BOTTOM_LEFT else BubbleCorner.BOTTOM_RIGHT
-        }
+    /** Corner a bubble dropped with its center at ([x], [y]) in viewfinder fractions snaps to: the nearest. */
+    fun nearestCorner(x: Float, y: Float): BubbleCorner = when {
+        y < 0.5f -> if (x < 0.5f) BubbleCorner.TOP_LEFT else BubbleCorner.TOP_RIGHT
+        else -> if (x < 0.5f) BubbleCorner.BOTTOM_LEFT else BubbleCorner.BOTTOM_RIGHT
     }
 
     /**

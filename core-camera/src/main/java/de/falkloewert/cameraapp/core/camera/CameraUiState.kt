@@ -109,13 +109,9 @@ data class CameraUiState(
     /** Where the dual bubble sits; kept when dual ends, so it comes back in the same corner. */
     val bubbleCorner: BubbleCorner = BubbleCorner.TOP_RIGHT,
     /**
-     * Lowest edge of the dual bubble in viewfinder fractions: the host keeps it above its controls, so the bubble
-     * stays visible and can be grabbed.
-     */
-    val bubbleFloor: Float = 1f,
-    /**
      * A dual recording swapped frame and bubble without rebind: [lens] fills the frame, but the bound main camera
-     * (the other one) sits in the bubble, so there is no zoom until the recording ends and the binding follows.
+     * (the other one) sits in the bubble, so the frame zooms by a crop only (see [DualLayout.SWAPPED_ZOOM]) until
+     * the recording ends and the binding follows.
      */
     val liveSwapped: Boolean = false,
     val zoomRatio: Float = 1f,

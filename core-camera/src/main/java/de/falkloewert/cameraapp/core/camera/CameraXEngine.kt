@@ -349,10 +349,10 @@ class CameraXEngine(
                     camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
                 }
             }
-            is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleFloor ->
+            is CameraAction.SetBubbleCorner ->
                 dualBinding?.let { applyComposition(it, restingBubble(it)) }
             is CameraAction.MoveBubble -> dualBinding?.let {
-                applyComposition(it, DualLayout.bubbleAt(action.x, action.y, it.viewfinderAspect, _state.value.bubbleFloor))
+                applyComposition(it, DualLayout.bubbleAt(action.x, action.y, it.viewfinderAspect))
             }
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
@@ -624,7 +624,7 @@ class CameraXEngine(
             .build()
         val viewfinderAspect = aspect.short.toFloat() / aspect.long
         val (mainSettings, bubbleSettings) =
-            composition(DualLayout.bubble(current.bubbleCorner, viewfinderAspect, current.bubbleFloor), swapped = false, swappedZoom = 1f)
+            composition(DualLayout.bubble(current.bubbleCorner, viewfinderAspect), swapped = false, swappedZoom = 1f)
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
                 ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
@@ -665,9 +665,9 @@ class CameraXEngine(
         return if (swapped) inBubble to frame else frame to inBubble
     }
 
-    /** The bubble in the state's corner, above the state's floor. */
+    /** The bubble in the state's corner. */
     private fun restingBubble(binding: DualBinding): BubbleRect =
-        DualLayout.bubble(_state.value.bubbleCorner, binding.viewfinderAspect, _state.value.bubbleFloor)
+        DualLayout.bubble(_state.value.bubbleCorner, binding.viewfinderAspect)
 
     /** Moves the bubble of the bound dual camera to [bubble], without rebind (also while recording). */
     private fun applyComposition(binding: DualBinding, bubble: BubbleRect) {
