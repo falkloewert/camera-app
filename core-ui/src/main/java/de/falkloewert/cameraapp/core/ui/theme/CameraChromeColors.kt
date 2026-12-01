@@ -16,7 +16,7 @@ data class CameraChromeColors(
     val overlayContainer: Color = Color(0xA6141414),
     val shutterRowScrim: Color = Color(0x99000000),
     val shutterContrastStroke: Color = Color(0x33FFFFFF),
-    val cameraAccent: Color = Color(0xFFD3E8D8),
+    val cameraAccent: Color = Color(0xFFFFFFFF),
     val cameraOnAccent: Color = Color(0xFF000000),
     val primaryGlyph: Color = Color(0xFFFFFFFF),
     val secondaryGlyph: Color = Color(0xFFC4C7C5),

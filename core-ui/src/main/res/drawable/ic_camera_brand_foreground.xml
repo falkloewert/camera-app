@@ -4,27 +4,9 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer minimalist lens ring (Material 3 Sage Green #A8DAB5, docs/DESIGN-SYSTEM.md §4 / Issue #16) -->
+    <!-- Six white aperture blades around a hexagonal opening, gaps cut out (docs/DESIGN-SYSTEM.md §4 / Issue #16).
+         Geometry: disc r=27, opening r=10.5, gap 2.4, all centred in the 66 dp safe zone. -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#A8DAB5"
-        android:strokeWidth="4.5"
-        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z" />
-    <!-- Inner subtle aperture ring (fill #20382A, stroke #CBE9D3) -->
-    <path
-        android:fillColor="#20382A"
-        android:strokeColor="#CBE9D3"
-        android:strokeWidth="2.2"
-        android:pathData="M54,41 A13,13 0 1,1 53.99,41 Z" />
-    <!-- 6 stylized aperture blades (#A8DAB5) -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#A8DAB5"
-        android:strokeWidth="2.2"
-        android:strokeLineCap="round"
-        android:pathData="M54,28 L61,42 M76.5,41 L64,49 M76.5,67 L62,62 M54,80 L47,66 M31.5,67 L44,59 M31.5,41 L46,46" />
-    <!-- Subtle specular glint (#E6F4EA) -->
-    <path
-        android:fillColor="#E6F4EA"
-        android:pathData="M48.5,47.5 A3,3 0 1,1 48.49,47.5 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M64.76,53.60 L77.84,66.68 A27,27 0 0,1 57.48,80.77 Z M59.73,63.12 L54.94,80.98 A27,27 0 0,1 32.55,70.40 Z M48.96,63.52 L31.10,68.31 A27,27 0 0,1 29.07,43.63 Z M43.24,54.40 L30.16,41.32 A27,27 0 0,1 50.52,27.23 Z M48.27,44.88 L53.06,27.02 A27,27 0 0,1 75.45,37.60 Z M59.04,44.48 L76.90,39.69 A27,27 0 0,1 78.93,64.37 Z" />
 </vector>

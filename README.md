@@ -1,6 +1,6 @@
 # camera-app
 
-Android-Kamera-App im klaren Material-3-Look (dunkel, Salbei-Akzent) — aktuell im Übergang vom Open-Camera-Fork (`:app`, Java) zum eigenen modularen **Kotlin / Jetpack-Compose / CameraX 1.6 / Media3 + Rust-Stitching-Neubau** (Beschluss 2026-11-21, Option C → B).
+Android-Kamera-App im klaren Material-3-Look (dunkel, neutral Schwarz-Weiß) — aktuell im Übergang vom Open-Camera-Fork (`:app`, Java) zum eigenen modularen **Kotlin / Jetpack-Compose / CameraX 1.6 / Media3 + Rust-Stitching-Neubau** (Beschluss 2026-11-21, Option C → B).
 
 - **Primäres Testgerät:** Google Pixel 9 Pro (Android 17 / API 37)
 - **Zielrichtung ab Neubau:** **Public-Ready** (`minSdk = 31`, dynamische Capability-Discovery, 100 % eigener Code & Assets)
