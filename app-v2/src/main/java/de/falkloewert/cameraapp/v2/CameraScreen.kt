@@ -33,17 +33,27 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +79,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -81,8 +92,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.FlashMode
+import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
@@ -149,6 +165,9 @@ fun CameraScreen(
     // A rebind (mode or lens change) cancels the focus and resets brightness and warmth, so the ring goes too.
     LaunchedEffect(state.mode) { focusTap = null }
     LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
+    // The camera stays bound in the background, so the self-timer would shoot on return.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.cancelCountdown() }
+    var settingsOpen by remember { mutableStateOf(false) }
 
     // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/).
     Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground).semantics { testTagsAsResourceId = true }) {
@@ -191,6 +210,7 @@ fun CameraScreen(
                     }
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
+                state.countdown?.let { Countdown(it, glyphAngle, Modifier.align(Alignment.Center)) }
             }
         }
 
@@ -232,8 +252,16 @@ fun CameraScreen(
             viewModel = viewModel,
             state = state,
             glyphAngle = glyphAngle,
+            onOpenSettings = { settingsOpen = true },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+
+        val settings = state.settings
+        // Nothing left to set (e.g. a lens without choices): the sheet closes and stays closed.
+        LaunchedEffect(settings == null) { if (settings == null) settingsOpen = false }
+        if (settingsOpen && settings != null) {
+            SettingsSheet(settings, viewModel, onDismiss = { settingsOpen = false })
+        }
     }
 }
 
@@ -243,6 +271,7 @@ private fun Controls(
     viewModel: CameraViewModel,
     state: CameraScreenState,
     glyphAngle: State<Float>,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -323,11 +352,164 @@ private fun Controls(
             }
         }
         Spacer(Modifier.height(CameraSpacing.Sm))
-        WorldSwitch(
-            world = state.world,
-            onSelect = viewModel::selectWorld,
-            visible = !state.isRecording,
-            glyphAngle = glyphAngle,
+        // Settings left of the switch, the same width free on the right keeps the switch centered.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SettingsButton(
+                visible = state.canOpenSettings,
+                timerSeconds = state.timerSeconds.takeIf { state.mode == CaptureMode.PHOTO } ?: 0,
+                glyphAngle = glyphAngle,
+                onClick = onOpenSettings,
+            )
+            Spacer(Modifier.size(CameraSpacing.Lg))
+            WorldSwitch(
+                world = state.world,
+                onSelect = viewModel::selectWorld,
+                visible = !state.isRecording,
+                glyphAngle = glyphAngle,
+            )
+            Spacer(Modifier.size(CameraSpacing.Lg + CameraSpacing.MinTouchTarget))
+        }
+    }
+}
+
+/**
+ * Opens the settings sheet; invisible with its space kept (like the mode bar) where nothing can be set. A set
+ * self-timer shows as badge, so a delayed shutter does not come as a surprise.
+ */
+@Composable
+private fun SettingsButton(visible: Boolean, timerSeconds: Int, glyphAngle: State<Float>, onClick: () -> Unit) {
+    // The badge outside the button: inside, the button's round clip cuts it off.
+    BadgedBox(
+        badge = { if (timerSeconds > 0) Badge { Text(stringResource(R.string.timer_seconds, timerSeconds)) } },
+        modifier = Modifier.graphicsLayer {
+            alpha = if (visible) 1f else 0f
+            rotationZ = glyphAngle.value
+        },
+    ) {
+        IconButton(
+            onClick = onClick,
+            enabled = visible,
+            // The controls sit on no Surface, so the content color would default to black on the black scrim.
+            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+            // Hidden, it carries no test tag either: the UI walk must not count it as shown.
+            modifier = if (visible) Modifier.testTag(Control.SETTINGS.name) else Modifier.clearAndSetSemantics {},
+        ) {
+            Icon(painter = painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
+        }
+    }
+}
+
+/**
+ * Settings sheet (docs/DESIGN-SYSTEM.md §6.6) with M3 standard parts only, the look comes later with the
+ * design language. No scrim: the viewfinder stays bright behind it. Rows carry the [ControlMap] names as test tags.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewModel, onDismiss: () -> Unit) {
+    val off = stringResource(R.string.option_off)
+    val on = stringResource(R.string.option_on)
+    val auto = stringResource(R.string.option_auto)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        scrimColor = Color.Transparent,
+    ) {
+        // The sheet is a window of its own, the resource ids of the screen do not reach it.
+        Column(
+            Modifier
+                .semantics { testTagsAsResourceId = true }
+                .padding(horizontal = CameraSpacing.Lg)
+                .padding(bottom = CameraSpacing.Lg),
+            verticalArrangement = Arrangement.spacedBy(CameraSpacing.Md),
+        ) {
+            Text(stringResource(R.string.settings), style = MaterialTheme.typography.titleLarge)
+            settings.timer?.let { row ->
+                val seconds = row.options.associateWith { if (it == 0) off else stringResource(R.string.timer_seconds, it) }
+                SettingRowView(Control.TIMER, stringResource(R.string.setting_timer), row, { seconds.getValue(it) }, viewModel::setTimer)
+            }
+            settings.photoAspect?.let { row ->
+                SettingRowView(Control.PHOTO_ASPECT, stringResource(R.string.setting_photo_aspect), row, { "${it.long}:${it.short}" }, viewModel::setPhotoAspect)
+            }
+            settings.flash?.let { row ->
+                SettingRowView(
+                    Control.FLASH,
+                    stringResource(R.string.setting_flash),
+                    row,
+                    {
+                        when (it) {
+                            FlashMode.OFF -> off
+                            FlashMode.AUTO -> auto
+                            FlashMode.ON -> on
+                        }
+                    },
+                    viewModel::setFlash,
+                    supporting = if (row.enabled) null else stringResource(R.string.setting_flash_night),
+                )
+            }
+            settings.videoQuality?.let { row ->
+                SettingRowView(Control.VIDEO_QUALITY, stringResource(R.string.setting_video_quality), row, { it.label() }, viewModel::setVideoQuality)
+            }
+            settings.torch?.let { row ->
+                SettingRowView(Control.TORCH, stringResource(R.string.setting_torch), row, { if (it) on else off }, viewModel::setTorch)
+            }
+        }
+    }
+}
+
+/** Label, optional hint and one segmented button per option. */
+@Composable
+private fun <T> SettingRowView(
+    control: Control,
+    label: String,
+    row: SettingRow<T>,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+    supporting: String? = null,
+) {
+    Column(Modifier.fillMaxWidth().testTag(control.name), verticalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        supporting?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            row.options.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option == row.selected,
+                    onClick = { onSelect(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index, row.options.size),
+                    enabled = row.enabled,
+                ) { Text(optionLabel(option)) }
+            }
+        }
+    }
+}
+
+private fun VideoQuality.label(): String = when (this) {
+    VideoQuality.SD -> "SD"
+    VideoQuality.HD -> "HD"
+    VideoQuality.FHD -> "FHD"
+    VideoQuality.UHD -> "4K"
+}
+
+/** Seconds left of the self-timer in the middle of the viewfinder; a live region, so TalkBack counts too. */
+@Composable
+private fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
+    val description = pluralStringResource(R.plurals.countdown_description, seconds, seconds)
+    Surface(
+        shape = CircleShape,
+        color = overlayContainer(),
+        modifier = modifier
+            .graphicsLayer { rotationZ = glyphAngle.value }
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = description
+            },
+    ) {
+        Text(
+            text = "$seconds",
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = CameraSpacing.Xl, vertical = CameraSpacing.Md),
         )
     }
 }

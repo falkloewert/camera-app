@@ -35,11 +35,19 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera`, released with the ViewModel. */
+/**
+ * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera`, released with the ViewModel; the
+ * settings sheet's choices come back from the last start.
+ */
 private val cameraViewModelFactory = viewModelFactory {
     initializer {
         val application = checkNotNull(this[APPLICATION_KEY]) as Application
-        val engine = CameraXEngine(application, MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK"))
-        CameraViewModel(engine, onRelease = engine::release)
+        val store = PreferencesSettingsStore(application)
+        val engine = CameraXEngine(
+            application,
+            MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK"),
+            initialSettings = store.load().camera,
+        )
+        CameraViewModel(engine, onRelease = engine::release, settingsStore = store)
     }
 }

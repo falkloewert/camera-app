@@ -67,6 +67,8 @@ class FakeCameraEngine(
                         CameraStateReducer.nightActive(_state.value, caps),
                         camera,
                     ),
+                    photoAspect = _state.value.settings.photoAspect.takeIf { _state.value.mode == CaptureMode.PHOTO },
+                    night = CameraStateReducer.nightActive(_state.value, caps),
                 )
                 _state.value = CameraStateReducer.reduce(_state.value, bound)
             }
@@ -115,8 +117,9 @@ class FakeCameraEngine(
         val EXPOSURE_RANGE = ExposureRange(-12, 12, 1f / 6)
 
         /**
-         * Back 0.5x to 30x with 120 and 240 fps slow motion and manual white balance, front 1x to 4x without
-         * either; both with time lapse. Values are test data only.
+         * Back 0.5x to 30x with 120 and 240 fps slow motion, manual white balance, a flash unit and video up to
+         * UHD, front 1x to 4x without any of these and video up to FHD; both with time lapse. Values are test
+         * data only.
          */
         val DEFAULT_CAPABILITIES = CameraCapabilities(
             cameras = listOf(
@@ -127,11 +130,19 @@ class FakeCameraEngine(
                     supportsNight = true,
                     supportsManualWhiteBalance = true,
                     supportsTimeLapse = true,
+                    hasFlashUnit = true,
+                    videoQualities = listOf(VideoQuality.HD, VideoQuality.FHD, VideoQuality.UHD),
                     highSpeed = listOf(
                         HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(120, 120), FpsRange(120, 240), FpsRange(240, 240))),
                     ),
                 ),
-                CameraCapability(cameraId = "1", facing = LensFacing.FRONT, zoomRange = ZoomRange(1f, 4f), supportsTimeLapse = true),
+                CameraCapability(
+                    cameraId = "1",
+                    facing = LensFacing.FRONT,
+                    zoomRange = ZoomRange(1f, 4f),
+                    supportsTimeLapse = true,
+                    videoQualities = listOf(VideoQuality.HD, VideoQuality.FHD),
+                ),
             ),
             isScanned = true,
         )

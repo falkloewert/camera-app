@@ -11,6 +11,8 @@ enum class Place(val label: String) {
     FOCUS_RING("am Fokus-Ring"),
     ABOVE_SHUTTER("über dem Auslöser"),
     SHUTTER_ROW("Auslöser-Zeile"),
+    DOCK("Dock links"),
+    SETTINGS_SHEET("Einstellungs-Blatt"),
 }
 
 /** Every control the camera screen can show, each at exactly one [place]. */
@@ -23,6 +25,12 @@ enum class Control(val label: String, val place: Place) {
     WARMTH("Warm/Kalt", Place.FOCUS_RING),
     ZOOM("Zoom-Stufen", Place.ABOVE_SHUTTER),
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
+    SETTINGS("Einstellungen", Place.DOCK),
+    TIMER("Timer", Place.SETTINGS_SHEET),
+    PHOTO_ASPECT("Seitenverhältnis", Place.SETTINGS_SHEET),
+    FLASH("Blitz", Place.SETTINGS_SHEET),
+    VIDEO_QUALITY("Video-Auflösung", Place.SETTINGS_SHEET),
+    TORCH("Taschenlampe", Place.SETTINGS_SHEET),
 }
 
 /** One mode: its world and the controls it may show (each still only where the camera supports it). */
@@ -39,21 +47,33 @@ object ControlMap {
     val entries: List<ModeEntry> = listOf(
         ModeEntry(
             CaptureMode.PHOTO, "Foto", CaptureWorld.PHOTO,
-            setOf(Control.NIGHT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH),
+            setOf(
+                Control.NIGHT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
+                Control.SETTINGS, Control.TIMER, Control.PHOTO_ASPECT, Control.FLASH,
+            ),
         ),
         ModeEntry(
             CaptureMode.VIDEO, "Video", CaptureWorld.VIDEO,
-            setOf(Control.MIC_HINT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH),
+            setOf(
+                Control.MIC_HINT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
+                Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
+            ),
         ),
-        // The high-speed session takes no manual white balance.
+        // The high-speed session takes no manual white balance and records its own quality.
         ModeEntry(
             CaptureMode.SLOW_MOTION, "Zeitlupe", CaptureWorld.VIDEO,
-            setOf(Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH),
+            setOf(
+                Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH,
+                Control.SETTINGS, Control.TORCH,
+            ),
         ),
         // Time-lapse clips carry no sound, so no microphone hint.
         ModeEntry(
             CaptureMode.TIME_LAPSE, "Zeitraffer", CaptureWorld.VIDEO,
-            setOf(Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH),
+            setOf(
+                Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
+                Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
+            ),
         ),
     )
 

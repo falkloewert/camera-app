@@ -184,9 +184,16 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | ✓ | – | ✓ |
 | Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ |
+| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ |
+| Timer `TIMER` | Einstellungs-Blatt | ✓ | – | – | – |
+| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | – | – | – |
+| Blitz `FLASH` | Einstellungs-Blatt | ✓ | – | – | – |
+| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | ✓ | – | ✓ |
+| Taschenlampe `TORCH` | Einstellungs-Blatt | – | ✓ | ✓ | ✓ |
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
+> **Stand Meilenstein 1 (2026-12-01):** Logik fertig, Oberfläche bewusst schlicht mit M3-Standardteilen (`ModalBottomSheet` ohne Abdunklung, `SegmentedButton`-Zeilen, kein Reiter, kein „…“), Öffnen nur per Knopf links neben dem Foto/Video-Umschalter. Inhalt: Foto Timer · Seitenverhältnis · Blitz, Video Auflösung · Taschenlampe (siehe §6.5a). Maße unten gelten, sobald die Designsprache steht.
 - **Öffnen:** Linker Dock-Button oder Swipe-Down auf dem Sucher (immer in Fenster-`+y`-Richtung). **Sucher dahinter bleibt hell (keine Abdunklung).**
 - **Maße:** Hochformat volle Breite × **538 dp** (obere Ecken Radius 24 dp); Querformat **470,7 dp** breit (36 dp sucherseitig + 394,7 dp Inhalt + 40 dp außen, alle y-Maße 20 dp höher). Füllung `#EB000000`.
 - **Kopf:** Ziehgriff `36 × 4 dp` (`#919191`, 16 dp oben), Titel (`24 sp`), rechts „…“-Button (`52 × 40 dp`, Radius 20, 1 dp Kontur `#919191`, öffnet volle Einstellungen).

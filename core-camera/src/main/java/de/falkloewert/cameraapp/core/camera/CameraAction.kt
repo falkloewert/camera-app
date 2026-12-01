@@ -4,6 +4,7 @@ import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 
 sealed interface CameraAction {
     /** Starts the camera for the current lens and mode; also the retry after a failed bind. */
@@ -28,6 +29,18 @@ sealed interface CameraAction {
 
     /** Time-lapse speed-up, one of [TimeLapse.FACTORS]; applies from the next recording, no rebind. */
     data class SetTimeLapseFactor(val factor: Int) : CameraAction
+
+    /** Photo frame; rebinds in photo mode, not while a photo is still processed. */
+    data class SetPhotoAspect(val aspect: PhotoAspect) : CameraAction
+
+    /** Photo flash, no rebind; needs a lens with a flash unit, and night beats it, see [CameraStateReducer.flashActive]. */
+    data class SetFlash(val flash: FlashMode) : CameraAction
+
+    /** Video quality, one of the lens's `videoQualities`; rebinds in video and time lapse, not while recording. */
+    data class SetVideoQuality(val quality: VideoQuality) : CameraAction
+
+    /** Video torch on or off, also while recording; needs a lens with a flash unit, see [CameraUiState.torch]. */
+    data class SetTorch(val enabled: Boolean) : CameraAction
 
     /**
      * Rotation for captures and recordings (`Surface.ROTATION_*`), applied without rebind. The host app

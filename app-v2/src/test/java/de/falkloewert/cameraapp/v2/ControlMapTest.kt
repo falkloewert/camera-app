@@ -42,6 +42,18 @@ class ControlMapTest {
         assertEquals(CaptureMode.TIME_LAPSE, ControlMap.entries.single { Control.TIME_LAPSE_FACTOR in it.controls }.mode)
         // High-speed and time-lapse clips carry no sound.
         assertEquals(CaptureMode.VIDEO, ControlMap.entries.single { Control.MIC_HINT in it.controls }.mode)
+        // Timer, frame and flash belong to the photo capture, the torch to the video modes; slow motion records
+        // its own high-speed quality.
+        for (control in listOf(Control.TIMER, Control.PHOTO_ASPECT, Control.FLASH)) {
+            assertEquals("$control", CaptureMode.PHOTO, ControlMap.entries.single { control in it.controls }.mode)
+        }
+        assertEquals(ControlMap.modes(CaptureWorld.VIDEO), ControlMap.entries.filter { Control.TORCH in it.controls }.map { it.mode })
+        assertEquals(
+            listOf(CaptureMode.VIDEO, CaptureMode.TIME_LAPSE),
+            ControlMap.entries.filter { Control.VIDEO_QUALITY in it.controls }.map { it.mode },
+        )
+        // Every mode can open the sheet.
+        assertTrue(ControlMap.entries.all { Control.SETTINGS in it.controls })
     }
 
     @Test

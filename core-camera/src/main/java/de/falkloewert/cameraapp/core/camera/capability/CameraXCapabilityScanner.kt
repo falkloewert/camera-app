@@ -72,6 +72,9 @@ object CameraXCapabilityScanner {
         val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toSet().orEmpty()
 
         val zoom = info.zoomState.value
+        val videoQualities = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
+            .mapNotNull { it.toVideoQuality() }
+            .sorted()
         return CameraCapability(
             cameraId = cameraId,
             facing = facing,
@@ -90,7 +93,9 @@ object CameraXCapabilityScanner {
                 caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING) &&
                     chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
                         ?.contains(CameraMetadata.CONTROL_AWB_MODE_OFF) == true,
-            supportsTimeLapse = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR).isNotEmpty(),
+            supportsTimeLapse = videoQualities.isNotEmpty(),
+            hasFlashUnit = info.hasFlashUnit(),
+            videoQualities = videoQualities,
         )
     }
 

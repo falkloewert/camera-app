@@ -8,12 +8,15 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.FlashMode
+import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
@@ -71,6 +74,21 @@ data class ExposureSlider(val index: Int, val min: Int, val max: Int)
 /** One time-lapse speed button: the clip plays [factor] times faster than real time. */
 data class TimeLapseChip(val factor: Int, val active: Boolean)
 
+/** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
+data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boolean = true)
+
+/**
+ * The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not
+ * offer it. [flash] is disabled and shows off while night is on (night beats flash).
+ */
+data class SettingsSheetState(
+    val timer: SettingRow<Int>? = null,
+    val photoAspect: SettingRow<PhotoAspect>? = null,
+    val flash: SettingRow<FlashMode>? = null,
+    val videoQuality: SettingRow<VideoQuality>? = null,
+    val torch: SettingRow<Boolean>? = null,
+)
+
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
 data class CameraScreenState(
     val access: CameraAccess = CameraAccess.UNKNOWN,
@@ -121,6 +139,14 @@ data class CameraScreenState(
     val message: UiMessage? = null,
     /** `graphicsLayer.rotationZ` for control glyphs, see [DeviceRotation]. */
     val glyphRotation: Float = 0f,
+    /** Settings sheet rows; null where the mode offers none (then there is nothing to open). */
+    val settings: SettingsSheetState? = null,
+    /** The settings button can open the sheet; not during a countdown or a night shot. */
+    val canOpenSettings: Boolean = false,
+    /** Self-timer of the next photo in seconds, 0 = off; shown on the settings button in photo mode. */
+    val timerSeconds: Int = 0,
+    /** Seconds left until the self-timer takes the photo; null while no countdown runs. */
+    val countdown: Int? = null,
 )
 
 /** State that lives next to the engine state: permissions, sensor angle, feedback bookkeeping. */
@@ -135,6 +161,10 @@ internal data class LocalState(
     val recordingStoppedAt: Long? = null,
     /** Video mode to return to when the switch goes back to video. */
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
+    /** Self-timer setting, one of [TIMER_SECONDS]. */
+    val timerSeconds: Int = 0,
+    /** Seconds left of the running self-timer, null while none runs. */
+    val countdown: Int? = null,
     val lastSaved: SavedMedia? = null,
     val message: UiMessage? = null,
     val messageCount: Long = 0,
@@ -144,8 +174,11 @@ internal data class LocalState(
     val seenTriggerSeq: Long = 0,
 )
 
-/** Photo viewfinder 3:4 portrait, the 4:3 frame the capture saves. */
+/** Photo viewfinder 3:4 portrait, the 4:3 frame the capture saves by default. */
 const val PHOTO_VIEWFINDER_ASPECT = 3f / 4f
+
+/** Lowest video quality the settings sheet offers, where the lens has anything from it up. */
+private val LOWEST_OFFERED_QUALITY = VideoQuality.FHD
 
 /** Video and slow motion viewfinder 9:16 portrait, the 16:9 frame of the clip. */
 const val VIDEO_VIEWFINDER_ASPECT = 9f / 16f
@@ -172,6 +205,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     }
     val world = ControlMap.world(engine.mode)
     fun allows(control: Control) = ControlMap.allows(engine.mode, control)
+    val settings = settingsSheet(engine, caps, local.timerSeconds)
     return CameraScreenState(
         access = local.access,
         micAccess = local.micAccess,
@@ -201,7 +235,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         },
         timeLapseFactors = if (allows(Control.TIME_LAPSE_FACTOR)) timeLapseChips(engine) else emptyList(),
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
-        viewfinderAspect = viewfinderAspect(engine.mode),
+        // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
+        viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
         canFocus = engine.binding == BindingStatus.BOUND,
         exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) }?.let { exposureSlider(engine.exposureIndex, it) },
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
@@ -211,7 +246,35 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         lastSaved = local.lastSaved,
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
+        settings = settings,
+        canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning,
+        timerSeconds = local.timerSeconds,
+        countdown = local.countdown,
     )
+}
+
+/**
+ * Rows [ControlMap] allows in the current mode and the lens supports. While recording only the torch can change
+ * (it gets dark in the middle of a clip); the video quality is fixed for the clip. Null without any row.
+ */
+internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities, timerSeconds: Int): SettingsSheetState? {
+    val camera = caps.forFacing(engine.lens)
+    fun allows(control: Control) = ControlMap.allows(engine.mode, control) && (!engine.isRecording || control == Control.TORCH)
+    val flashUnit = camera?.hasFlashUnit == true
+    val night = nightSession(engine, caps)
+    val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }
+    val sheet = SettingsSheetState(
+        timer = SettingRow(TIMER_SECONDS, timerSeconds).takeIf { allows(Control.TIMER) },
+        photoAspect = SettingRow(PhotoAspect.entries, engine.settings.photoAspect).takeIf { allows(Control.PHOTO_ASPECT) },
+        // Locked by night it shows what applies (off); the wish comes back with night off.
+        flash = SettingRow(FlashMode.entries, if (night) FlashMode.OFF else engine.settings.flash, enabled = !night)
+            .takeIf { allows(Control.FLASH) && flashUnit },
+        videoQuality = CameraStateReducer.videoQuality(engine, camera)
+            ?.let { SettingRow(qualities, it) }
+            .takeIf { allows(Control.VIDEO_QUALITY) && qualities.size > 1 },
+        torch = SettingRow(listOf(false, true), engine.torch).takeIf { allows(Control.TORCH) && flashUnit },
+    )
+    return sheet.takeIf { it != SettingsSheetState() }
 }
 
 /**
@@ -240,8 +303,13 @@ internal fun exposureSlider(index: Int, range: ExposureRange): ExposureSlider {
     return ExposureSlider(index, range.min.coerceAtLeast(-limit), range.max.coerceAtMost(limit))
 }
 
-internal fun viewfinderAspect(mode: CaptureMode): Float =
-    if (mode == CaptureMode.PHOTO) PHOTO_VIEWFINDER_ASPECT else VIDEO_VIEWFINDER_ASPECT
+/** Night beats flash where the session runs night: the bound one, or the one being bound. */
+private fun nightSession(engine: CameraUiState, caps: CameraCapabilities) =
+    if (engine.binding == BindingStatus.BOUND) engine.boundNight else CameraStateReducer.nightActive(engine, caps)
+
+/** Portrait width to height: photo in the frame of [photoAspect] turned upright, the video modes 9:16. */
+internal fun viewfinderAspect(mode: CaptureMode, photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3): Float =
+    if (mode == CaptureMode.PHOTO) photoAspect.short.toFloat() / photoAspect.long else VIDEO_VIEWFINDER_ASPECT
 
 /**
  * The high-speed session runs on the main camera only, so slow motion offers nothing below 1x; no mode

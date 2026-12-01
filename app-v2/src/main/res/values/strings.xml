@@ -31,6 +31,22 @@
     <string name="focus_brightness">Brightness</string>
     <string name="focus_warmth">Warm or cold</string>
 
+    <string name="settings">Settings</string>
+    <string name="setting_timer">Timer</string>
+    <string name="setting_photo_aspect">Aspect ratio</string>
+    <string name="setting_flash">Flash</string>
+    <string name="setting_flash_night">Off while night is on</string>
+    <string name="setting_video_quality">Resolution</string>
+    <string name="setting_torch">Torch</string>
+    <string name="option_off">Off</string>
+    <string name="option_on">On</string>
+    <string name="option_auto">Auto</string>
+    <string name="timer_seconds">%1$d s</string>
+    <plurals name="countdown_description">
+        <item quantity="one">Photo in %1$d second, tap the shutter to cancel</item>
+        <item quantity="other">Photo in %1$d seconds, tap the shutter to cancel</item>
+    </plurals>
+
     <string name="notice_in_use_title">Camera in use</string>
     <string name="notice_in_use_body">Another app is using the camera. Close it and the viewfinder resumes automatically.</string>
     <string name="notice_disabled_title">Camera disabled</string>

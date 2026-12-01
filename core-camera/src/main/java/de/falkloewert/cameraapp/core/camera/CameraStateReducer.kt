@@ -4,15 +4,22 @@ import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 
 /** Asynchronous outcomes reported by an engine back into the reducer. */
 sealed interface CameraEvent {
-    /** [exposureRange] and [warmthAvailable] describe what the bound session takes, see [CameraUiState]. */
+    /**
+     * [exposureRange] and [warmthAvailable] describe what the bound session takes, [photoAspect] the frame its
+     * photo capture delivers (null outside photo mode), [night] whether it runs the night extension (a
+     * rejected night session falls back to the normal one), see [CameraUiState].
+     */
     data class Bound(
         val zoomRange: ZoomRange,
         val exposureRange: ExposureRange? = null,
         val warmthAvailable: Boolean = false,
+        val photoAspect: PhotoAspect? = null,
+        val night: Boolean = false,
     ) : CameraEvent
     data class BindFailed(val error: CameraError) : CameraEvent
 
@@ -90,6 +97,32 @@ object CameraStateReducer {
     /** Whether the photo binding of [state] runs the night extension. */
     fun nightActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
         state.nightMode && state.mode == CaptureMode.PHOTO && caps.forFacing(state.lens)?.supportsNight == true
+
+    /**
+     * Flash the photo capture of [state] uses: the wish in photo mode on a lens with a flash unit, off in a
+     * night session (night beats flash; the engine asks its bound session, which may have fallen back).
+     */
+    fun flashActive(state: CameraUiState, caps: CameraCapabilities, nightSession: Boolean): FlashMode =
+        if (state.mode == CaptureMode.PHOTO && caps.forFacing(state.lens)?.hasFlashUnit == true && !nightSession) {
+            state.settings.flash
+        } else {
+            FlashMode.OFF
+        }
+
+    /** Whether the torch shines: wished, a video mode on a lens with a flash unit, and a bound camera. */
+    fun torchActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
+        state.torch && state.mode != CaptureMode.PHOTO && state.binding == BindingStatus.BOUND &&
+            caps.forFacing(state.lens)?.hasFlashUnit == true
+
+    /**
+     * Quality a normal video or time-lapse binding of [state] on [camera] records: the wish where the lens has
+     * it, else the highest the lens offers; null for a lens that reports none. Slow motion picks its own
+     * high-speed quality.
+     */
+    fun videoQuality(state: CameraUiState, camera: CameraCapability?): VideoQuality? {
+        val offered = camera?.videoQualities.orEmpty()
+        return state.settings.videoQuality?.takeIf { it in offered } ?: offered.maxOrNull()
+    }
 
     /**
      * Whether a session of [mode] on [camera] can shift the white balance: the high-speed session and the
@@ -181,6 +214,51 @@ object CameraStateReducer {
                 else -> accept(state.copy(timeLapseFactor = action.factor))
             }
 
+            is CameraAction.SetPhotoAspect -> when {
+                action.aspect == state.settings.photoAspect -> ignore(state)
+                // A rebind would fail the pending capture (a night shot takes seconds).
+                state.mode == CaptureMode.PHOTO && state.photosInProgress > 0 ->
+                    reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                // The frame of the old session no longer counts; the viewfinder shows the wish until the next bind.
+                else -> state.copy(settings = state.settings.copy(photoAspect = action.aspect), boundPhotoAspect = null).let {
+                    accept(if (state.mode == CaptureMode.PHOTO) rebinding(it) else it)
+                }
+            }
+
+            is CameraAction.SetFlash -> when {
+                action.flash == state.settings.flash -> ignore(state)
+                action.flash != FlashMode.OFF && !caps.isScanned ->
+                    reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.flash != FlashMode.OFF && caps.forFacing(state.lens)?.hasFlashUnit != true ->
+                    reject(state, CameraErrorCode.UNSUPPORTED, "no flash on ${state.lens}")
+                else -> accept(state.copy(settings = state.settings.copy(flash = action.flash)))
+            }
+
+            is CameraAction.SetVideoQuality -> {
+                val camera = caps.forFacing(state.lens)
+                when {
+                    action.quality == state.settings.videoQuality -> ignore(state)
+                    state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                    !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                    action.quality !in camera?.videoQualities.orEmpty() ->
+                        reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.quality} video on ${state.lens}")
+                    else -> state.copy(settings = state.settings.copy(videoQuality = action.quality)).let {
+                        val rebind = (state.mode == CaptureMode.VIDEO || state.mode == CaptureMode.TIME_LAPSE) &&
+                            videoQuality(it, camera) != videoQuality(state, camera)
+                        accept(if (rebind) rebinding(it) else it)
+                    }
+                }
+            }
+
+            // Also while recording: it gets dark in the middle of a clip.
+            is CameraAction.SetTorch -> when {
+                action.enabled == state.torch -> ignore(state)
+                action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && caps.forFacing(state.lens)?.hasFlashUnit != true ->
+                    reject(state, CameraErrorCode.UNSUPPORTED, "no torch on ${state.lens}")
+                else -> accept(state.copy(torch = action.enabled))
+            }
+
             is CameraAction.SetTargetRotation -> when {
                 action.rotation !in ROTATIONS ->
                     reject(state, CameraErrorCode.INVALID_ARGUMENT, "invalid rotation ${action.rotation}")
@@ -246,6 +324,8 @@ object CameraStateReducer {
                 zoomRatio = range.clamp(state.zoomRatio),
                 exposureRange = event.exposureRange,
                 warmthAvailable = event.warmthAvailable,
+                boundPhotoAspect = event.photoAspect,
+                boundNight = event.night,
             ).withoutAdjustments(keepOffer = true)
         }
         // A running recording stays until its Finished: the engine stops it, the clip is still saved.
@@ -262,7 +342,8 @@ object CameraStateReducer {
             } else {
                 state
             }
-        CameraEvent.Stopped -> state.copy(exposureIndex = 0, warmth = 0f)
+        // The camera closes, and with it the torch; it stays off when the app comes back.
+        CameraEvent.Stopped -> state.copy(exposureIndex = 0, warmth = 0f, torch = false)
         // Like after a stop: whatever closed the camera, the reopened one starts neutral.
         CameraEvent.CameraRecovered ->
             if (state.binding == BindingStatus.UNAVAILABLE) {
