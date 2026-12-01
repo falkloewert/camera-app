@@ -4,11 +4,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -29,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleRect
 import de.falkloewert.cameraapp.core.camera.DualLayout
@@ -40,6 +44,9 @@ const val DUAL_BUBBLE_TAG = "DUAL_BUBBLE"
 
 /** Spring of the bubble snapping into its corner: a short, slightly bouncy settle. */
 private val snapSpring = spring<Offset>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+
+/** Outline of the bubble while it moves, about the border CameraX draws (`DualLayout.BORDER_RATIO`). */
+private val MovingOutline = 2.dp
 
 private fun BubbleRect.center() = Offset(left + width / 2f, top + height / 2f)
 
@@ -87,6 +94,9 @@ internal fun DualBubble(
                 IntOffset((rect.left * viewfinderWidth.toPx()).roundToInt(), (rect.top * viewfinderHeight.toPx()).roundToInt())
             }
             .size(viewfinderWidth * DualLayout.BUBBLE_SCALE, viewfinderHeight * DualLayout.BUBBLE_SCALE)
+            // The camera picture follows a frame or more late (camera pipeline); the outline shows at once where the
+            // finger has the bubble.
+            .then(if (moving) Modifier.border(MovingOutline, Color.White, CircleShape) else Modifier)
             .testTag(DUAL_BUBBLE_TAG)
             .semantics { contentDescription = description }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { currentOnDoubleTap() }) }

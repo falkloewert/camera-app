@@ -80,3 +80,6 @@
 
 - **2026-12-01 (Dual: Hänger, Zoom nach Tausch, Blase ganz unten, PR #74, Refs #73):**
   Schneller Foto/Dual-Wechsel ließ CameraX 1.7.0 abstuerzen (Nacht-Sitzung vor dem ersten Bild geschlossen, NPE im Kamera-Thread, danach Pixel-HAL-Abbruch); ein Rebind wartet jetzt aufs erste Vorschaubild. Nach dem Tausch beim Filmen zoomt das große Bild per Ausschnitt (1x bis 3x). Untere Blasen-Ecken wieder ganz unten hinter den Knöpfen, die beim Ziehen durchsichtig werden (Falks Entscheidung).
+
+- **2026-12-01 (Dual stabil bei schnellem Wechsel, PR #75, Refs #73):**
+  Foto ↔ Dual im Dunkeln am Pixel nachgestellt: Die Erst-Bild-Sperre aus #74 sprang nicht an, weil die Kamera direkt nach dem Bind noch CLOSED meldet. Dual-Kameras schlossen 10 ms nach dem Öffnen, der Pixel-HAL brach ab. Jetzt hält die Sperre jede Sitzung bis zum ersten Bild (max. 1,5 s), nach Dual und Nacht kommen 300 ms Pause dazu. 50 schnelle Wechsel liefen ohne Absturz. Die ausgeblendete Modusleiste nimmt beim Filmen keine Touches mehr, und ein weißer Rahmen zeigt die Blase beim Ziehen sofort.

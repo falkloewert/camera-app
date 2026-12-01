@@ -10,7 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -99,8 +99,12 @@ fun ModeBar(
     SingleChoiceSegmentedButtonRow(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = if (visible) 1f else 0f }
-            // Invisible but space-keeping: hide it from TalkBack as well.
+            // Invisible but space-keeping: not placed, so it neither draws nor takes touches (the dual bubble
+            // below it stays draggable while recording); hidden from TalkBack as well.
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { if (visible) placeable.place(0, 0) }
+            }
             .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
     ) {
         modes.forEachIndexed { index, mode ->
