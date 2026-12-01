@@ -22,9 +22,9 @@ class ControlMapTest {
     fun everyWorldHasAModeAndPhotoAndVideoLeadTheirWorld() {
         assertEquals(ScreenMode.PHOTO, ControlMap.modes(CaptureWorld.PHOTO).first())
         assertEquals(ScreenMode.VIDEO, ControlMap.modes(CaptureWorld.VIDEO).first())
-        // The dual camera sits in both worlds, as the last mode.
-        assertEquals(ScreenMode.DUAL_PHOTO, ControlMap.modes(CaptureWorld.PHOTO).last())
-        assertEquals(ScreenMode.DUAL_VIDEO, ControlMap.modes(CaptureWorld.VIDEO).last())
+        // The dual camera sits in both worlds, right after photo and video (Falk 2026-12-01).
+        assertEquals(ScreenMode.DUAL_PHOTO, ControlMap.modes(CaptureWorld.PHOTO)[1])
+        assertEquals(ScreenMode.DUAL_VIDEO, ControlMap.modes(CaptureWorld.VIDEO)[1])
         for (mode in ScreenMode.entries) {
             assertEquals("$mode", ControlMap.world(ScreenMode.of(mode.capture, dual = false)), ControlMap.world(mode))
         }

@@ -210,6 +210,7 @@ fun CameraScreen(
                         corner = corner,
                         viewfinderWidth = width,
                         viewfinderAspect = aspect,
+                        onDrag = viewModel::dragBubble,
                         onMove = viewModel::moveBubble,
                         onDoubleTap = viewModel::onViewfinderDoubleTap,
                     )

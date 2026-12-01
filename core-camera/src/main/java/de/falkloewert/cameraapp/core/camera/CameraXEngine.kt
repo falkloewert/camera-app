@@ -333,7 +333,10 @@ class CameraXEngine(
             // The factor is read when the recording starts.
             is CameraAction.SetTimeLapseFactor -> Unit
             is CameraAction.SetZoom -> camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
-            is CameraAction.SetBubbleCorner -> dualBinding?.let { applyComposition(it) }
+            is CameraAction.SetBubbleCorner ->
+                dualBinding?.let { applyComposition(it, DualLayout.bubble(_state.value.bubbleCorner, it.viewfinderAspect)) }
+            is CameraAction.MoveBubble ->
+                dualBinding?.let { applyComposition(it, DualLayout.bubbleAt(action.x, action.y, it.viewfinderAspect)) }
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
             is CameraAction.FocusAt -> focusAt(action.point)
@@ -591,7 +594,7 @@ class CameraXEngine(
             .addUseCase(capture)
             .build()
         val viewfinderAspect = aspect.short.toFloat() / aspect.long
-        val (mainSettings, bubbleSettings) = composition(viewfinderAspect, current.bubbleCorner)
+        val (mainSettings, bubbleSettings) = composition(DualLayout.bubble(current.bubbleCorner, viewfinderAspect))
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
                 ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
@@ -602,7 +605,9 @@ class CameraXEngine(
         val boundAspect = capture.resolutionInfo?.resolution?.let(::aspectOf)?.takeIf { current.mode == CaptureMode.PHOTO }
         val binding = DualBinding(cameras, boundAspect?.let { it.short.toFloat() / it.long } ?: viewfinderAspect)
         dualBinding = binding
-        if (binding.viewfinderAspect != viewfinderAspect) applyComposition(binding)
+        if (binding.viewfinderAspect != viewfinderAspect) {
+            applyComposition(binding, DualLayout.bubble(current.bubbleCorner, binding.viewfinderAspect))
+        }
         return cameras.cameras.first()
     }
 
@@ -612,9 +617,9 @@ class CameraXEngine(
         return if (ratio > 1.55f) PhotoAspect.RATIO_16_9 else PhotoAspect.RATIO_4_3
     }
 
-    /** Main camera full frame below, bubble camera on top in the bubble at [corner]. */
-    private fun composition(viewfinderAspect: Float, corner: BubbleCorner): Pair<CompositionSettings, CompositionSettings> {
-        val placement = DualLayout.placement(DualLayout.bubble(corner, viewfinderAspect))
+    /** Main camera full frame below, bubble camera on top in [bubble]. */
+    private fun composition(bubble: BubbleRect): Pair<CompositionSettings, CompositionSettings> {
+        val placement = DualLayout.placement(bubble)
         val main = CompositionSettings.Builder().setZOrder(0).build()
         val bubble = CompositionSettings.Builder()
             .setOffset(placement.offsetX, placement.offsetY)
@@ -627,10 +632,10 @@ class CameraXEngine(
         return main to bubble
     }
 
-    /** Moves the bubble of the bound dual camera to the state's corner, without rebind (also while recording). */
-    private fun applyComposition(binding: DualBinding) {
-        val (main, bubble) = composition(binding.viewfinderAspect, _state.value.bubbleCorner)
-        binding.cameras.setCompositionSettings(listOf(main, bubble))
+    /** Moves the bubble of the bound dual camera to [bubble], without rebind (also while recording). */
+    private fun applyComposition(binding: DualBinding, bubble: BubbleRect) {
+        val (mainSettings, bubbleSettings) = composition(bubble)
+        binding.cameras.setCompositionSettings(listOf(mainSettings, bubbleSettings))
     }
 
     /**

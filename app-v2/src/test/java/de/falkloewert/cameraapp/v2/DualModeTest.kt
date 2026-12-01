@@ -46,10 +46,13 @@ class DualModeTest {
     }
 
     @Test
-    fun dualIsTheLastModeOfBothWorldsOnlyWhereTheDeviceRunsBothCameras() {
+    fun dualFollowsPhotoAndVideoOnlyWhereTheDeviceRunsBothCameras() {
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO), state.worldModes)
         vm.selectWorld(CaptureWorld.VIDEO)
-        assertEquals(ScreenMode.DUAL_VIDEO, state.worldModes.last())
+        assertEquals(
+            listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE),
+            state.worldModes,
+        )
         val single = FakeCameraEngine()
         assertFalse(
             buildScreenState(single.state.value, single.capabilities.value, LocalState()).modes.any { it.dual },

@@ -209,9 +209,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         add(ScreenMode.PHOTO)
         if (caps.supportsDual) add(ScreenMode.DUAL_PHOTO)
         add(ScreenMode.VIDEO)
+        if (caps.supportsDual) add(ScreenMode.DUAL_VIDEO)
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
-        if (caps.supportsDual) add(ScreenMode.DUAL_VIDEO)
     }
     val screenMode = ScreenMode.of(engine.mode, engine.dual)
     val world = ControlMap.world(screenMode)
@@ -381,9 +381,9 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.PHOTO -> ModeBarDefaults.MODE_PHOTO
     ScreenMode.DUAL_PHOTO -> "dual_photo"
     ScreenMode.VIDEO -> ModeBarDefaults.MODE_VIDEO
+    ScreenMode.DUAL_VIDEO -> "dual_video"
     ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
-    ScreenMode.DUAL_VIDEO -> "dual_video"
 }
 
 /** Mode bar entries for [modes]; [label] supplies the localized text. */

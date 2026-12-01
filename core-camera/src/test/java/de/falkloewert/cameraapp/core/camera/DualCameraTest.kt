@@ -148,6 +148,21 @@ class DualCameraTest {
     }
 
     @Test
+    fun aDraggedBubbleStaysInsideTheCornerMarginsAndMovesOnlyWhileDual() {
+        val aspect = 9f / 16f
+        assertEquals(DualLayout.bubble(BubbleCorner.TOP_LEFT, aspect), DualLayout.bubbleAt(-1f, -1f, aspect))
+        assertEquals(DualLayout.bubble(BubbleCorner.BOTTOM_RIGHT, aspect), DualLayout.bubbleAt(2f, 2f, aspect))
+        val middle = DualLayout.bubbleAt(0.5f, 0.5f, aspect)
+        assertEquals(0.5f, middle.left + middle.width / 2, 1e-6f)
+        val dual = bound(dual = true)
+        val moved = reduce(dual, CameraAction.MoveBubble(0.5f, 0.5f))
+        assertTrue(moved.accepted)
+        assertEquals(dual, moved.state)
+        assertFalse(reduce(bound(), CameraAction.MoveBubble(0.5f, 0.5f)).accepted)
+        assertFalse(reduce(dual, CameraAction.MoveBubble(Float.NaN, 0.5f)).accepted)
+    }
+
+    @Test
     fun placementIsTheBubbleInNormalizedCoordinatesWithYUp() {
         val rect = BubbleRect(left = 0.6f, top = 0.1f, width = 0.3f, height = 0.3f)
         assertEquals(BubblePlacement(0.5f, 0.5f, 0.3f, 0.3f), round(DualLayout.placement(rect)))

@@ -209,6 +209,10 @@ object CameraStateReducer {
                 )
             }
 
+            // Only the composition changes, nothing in the state.
+            is CameraAction.MoveBubble ->
+                if (state.dual && action.x.isFinite() && action.y.isFinite()) accept(state) else ignore(state)
+
             // Only the composition changes, no rebind, so also while recording.
             is CameraAction.SetBubbleCorner ->
                 if (action.corner == state.bubbleCorner) ignore(state) else accept(state.copy(bubbleCorner = action.corner))

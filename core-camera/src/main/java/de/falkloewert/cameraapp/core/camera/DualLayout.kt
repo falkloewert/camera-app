@@ -48,6 +48,18 @@ object DualLayout {
         )
     }
 
+    /** Bubble frame centered at ([x], [y]) in viewfinder fractions, kept inside the margins of the corners. */
+    fun bubbleAt(x: Float, y: Float, viewfinderAspect: Float): BubbleRect {
+        val topLeft = bubble(BubbleCorner.TOP_LEFT, viewfinderAspect)
+        val bottomRight = bubble(BubbleCorner.BOTTOM_RIGHT, viewfinderAspect)
+        return BubbleRect(
+            left = (x - BUBBLE_SCALE / 2f).coerceIn(topLeft.left, bottomRight.left),
+            top = (y - BUBBLE_SCALE / 2f).coerceIn(topLeft.top, bottomRight.top),
+            width = BUBBLE_SCALE,
+            height = BUBBLE_SCALE,
+        )
+    }
+
     /**
      * Clockwise turn that makes a snapshot of the window upright for the way the phone is held: the window shows
      * it at [displayRotation], the photo wants [targetRotation] (both `Surface.ROTATION_*`; ROTATION_90 means

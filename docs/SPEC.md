@@ -34,7 +34,7 @@
 | B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Erledigt** (neutrale Basis, PR #61) | `:app`, `:core-*` | Issue #16 |
 | 1 | **360°-Photo-Sphere + interaktiver Viewer + Immich** | **Offen** | `:feature-panorama360` | §4.1 |
 | 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **Offen** | `:feature-filmchen` | §4.2 |
-| 3 | **Dual-Kamera** (Selfie-Bubble mit unabhängigem Zoom je Kamera) | **Offen** (Spike: Front+Back parallel, Zoom 0.5–30× / 0.9–10×, Dual-Video ok) | `:feature-dualcam` | §4.3 |
+| 3 | **Dual-Kamera** (Selfie-Blase, Zoom auf dem großen Bild) | **Erledigt (2026-12-01, `:app-v2`)**: Modus „Dual“ in Foto und Video, Blase in jede Ecke ziehbar | `:app-v2`, `:core-camera` | §4.3, Issue #58 |
 | 4 | **Panorama (Weitwinkel, waagerecht/senkrecht, Selfie)** | **v1 teilweise** – **PM-17 (volle Auflösung)** & **PM-18 (vertikal)** offen → Neubau auf Rust-Kern | `:feature-panorama360` | §4.4 |
 | 5 | **Kamera während Videoaufnahme umdrehen** | **Erledigt (`:app-v2`, PR #47)**: CameraX-Persistent-Recording, ein Clip mit beiden Kameras | `:app-v2` | PR #47 |
 | 6 | **Material-3-UI (Kamera-Chrome, Zoom-Rad, Blätter, Pro-Panel, Overlays)** | **Designsprache Material 3 (m3.material.io, Entscheidung 2026-11-23)**; v1-Werte nur Orientierung für Kamera-Spezifisches | `:core-ui`, `:feature-camera` | `DESIGN-SYSTEM.md` |
@@ -82,11 +82,11 @@
 - **Persistenz:** Pro Projekt eine **JSON-Manifest-Datei** (Reihenfolge, Trimm-Punkte, Metadaten) plus die einzelnen MP4-Clips.
 - **Offen (Produkt-Detail bei Umsetzung):** Darstellung der Projektübersicht (Vorschaubild/Name/Datum), optionales Zeitlimit oder Inaktivitäts-Hinweis.
 
-### 4.3 Feature 3 – Dual-Kamera (Selfie-Bubble mit unabhängigem Zoom)
-- **Ziel:** Gleichzeitige Aufnahme von Rückkamera (Vollbild) und Frontkamera (runde Selfie-Bubble als Overlay).
-- **Kernverbesserung gegenüber Snapchat:** **Unabhängiger Zoom je Kamera** — Tippen auf die Bubble + Zoomen steuert nur die Frontkamera; Tippen auf das Hauptbild + Zoomen steuert nur die Rückkamera.
-- **Technik:** `CameraX ConcurrentCamera` (+ `CompositionSettings`), parametriert nach den gemessenen Hardware-Grenzen aus dem Spike (Issue #20) und per Capability-Discovery für andere Geräte abgesichert.
-- **Offen (Produkt-Detail bei Umsetzung):** Bubble-Größe/-Position (fest vs. verschiebbar), ob zusammengesetztes Video/Foto genügt oder getrennte Streams gewünscht sind.
+### 4.3 Feature 3 – Dual-Kamera (Selfie-Blase)
+- **Stand (2026-12-01, Issue #58):** Modus „Dual“ direkt rechts neben Foto bzw. Video, nur wenn das Gerät Rück- und Frontkamera gleichzeitig meldet. Gewählte Kamera groß, die andere als Kapsel mit weißem Rand (Seitenverhältnis wie das Bild, damit nichts gestaucht wird).
+- **Falks Entscheidungen (2026-11-30/12-01):** Foto und Video; eine Datei mit eingebauter Blase; Blase in alle vier Ecken ziehbar (folgt dem Finger, federt in die nächste Ecke, auch während der Aufnahme); Doppeltippen tauscht großes Bild und Blase (nicht während der Aufnahme); **Zoom wirkt nur auf das große Bild**, die Blase bleibt weit (ersetzt den früheren Wunsch „unabhängiger Zoom je Kamera“).
+- **Technik:** CameraX 1.7 `ConcurrentCamera` mit `CompositionSettings` (eine Vorschau + ein Video, von CameraX zusammengesetzt). Dual-Foto ist ein Schnappschuss der Vorschau (Bildschirmauflösung), weil CameraX keine Fotoaufnahme zusammensetzt. Video höchstens FHD.
+- **Grenzen:** Blase zeigt den Standard-Zoom der Kamera (hinten 1×, nicht 0,5×). Quer gehalten setzt CameraX die Blase in die Ecke des quer gedrehten Videos, nicht genau an die Sucher-Stelle. Kein Nacht, Blitz, Warm/Kalt in Dual.
 
 ### 4.4 Feature 4 & Panorama-Mängel (PM-17 & PM-18)
 - **Bestehende Produktregeln (aus v1 übernommen):**

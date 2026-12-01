@@ -40,6 +40,12 @@ sealed interface CameraAction {
 
     /** Moves the dual bubble, also while recording; no rebind. */
     data class SetBubbleCorner(val corner: BubbleCorner) : CameraAction
+
+    /**
+     * Shows the dual bubble centered at ([x], [y]) in viewfinder fractions while a finger drags it or it springs
+     * to a corner; changes no state, [SetBubbleCorner] ends the move. Ignored outside the dual camera.
+     */
+    data class MoveBubble(val x: Float, val y: Float) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction
 
     /**

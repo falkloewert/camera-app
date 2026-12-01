@@ -10,9 +10,9 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false) {
     PHOTO(CaptureMode.PHOTO),
     DUAL_PHOTO(CaptureMode.PHOTO, dual = true),
     VIDEO(CaptureMode.VIDEO),
+    DUAL_VIDEO(CaptureMode.VIDEO, dual = true),
     SLOW_MOTION(CaptureMode.SLOW_MOTION),
     TIME_LAPSE(CaptureMode.TIME_LAPSE),
-    DUAL_VIDEO(CaptureMode.VIDEO, dual = true),
     ;
 
     companion object {
@@ -80,6 +80,11 @@ object ControlMap {
                 Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
             ),
         ),
+        // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p).
+        ModeEntry(
+            ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
+            setOf(Control.MIC_HINT, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.TORCH),
+        ),
         // The high-speed session takes no manual white balance and records its own quality.
         ModeEntry(
             ScreenMode.SLOW_MOTION, "Zeitlupe", CaptureWorld.VIDEO,
@@ -95,11 +100,6 @@ object ControlMap {
                 Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
                 Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
             ),
-        ),
-        // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p).
-        ModeEntry(
-            ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
-            setOf(Control.MIC_HINT, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.TORCH),
         ),
     )
 
