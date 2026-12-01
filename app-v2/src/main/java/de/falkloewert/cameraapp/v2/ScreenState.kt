@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.v2
 
 import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraResult
@@ -95,11 +96,15 @@ data class CameraScreenState(
     val access: CameraAccess = CameraAccess.UNKNOWN,
     val micAccess: CameraAccess = CameraAccess.UNKNOWN,
     val mode: CaptureMode = CaptureMode.PHOTO,
-    val modes: List<CaptureMode> = listOf(CaptureMode.PHOTO, CaptureMode.VIDEO),
+    /** [mode] as the mode bar shows it, with or without the dual camera. */
+    val screenMode: ScreenMode = ScreenMode.PHOTO,
+    val modes: List<ScreenMode> = listOf(ScreenMode.PHOTO, ScreenMode.VIDEO),
     /** Half of the camera the Foto/Video switch shows, see [ControlMap]. */
     val world: CaptureWorld = CaptureWorld.PHOTO,
     /** The available modes of [world], for the mode bar; one mode alone needs no bar. */
-    val worldModes: List<CaptureMode> = listOf(CaptureMode.PHOTO),
+    val worldModes: List<ScreenMode> = listOf(ScreenMode.PHOTO),
+    /** Corner of the dual camera's selfie bubble; null outside the dual camera. */
+    val bubbleCorner: BubbleCorner? = null,
     val canSwitchLens: Boolean = false,
     val shutter: ShutterButtonState = ShutterButtonState.PhotoIdle,
     val shutterEnabled: Boolean = false,
@@ -160,7 +165,7 @@ internal data class LocalState(
     val displayRotation: Int = Surface.ROTATION_0,
     val recordingStartedAt: Long? = null,
     val recordingStoppedAt: Long? = null,
-    /** Video mode to return to when the switch goes back to video. */
+    /** Video mode (without the dual camera) to return to when the switch goes back to video. */
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
     /** Self-timer setting, one of [TIMER_SECONDS]. */
     val timerSeconds: Int = 0,
@@ -201,24 +206,30 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     val zoomRange = caps.forFacing(engine.lens)?.zoomRange ?: engine.zoomRange
     val bothLenses = caps.forFacing(LensFacing.BACK) != null && caps.forFacing(LensFacing.FRONT) != null
     val modes = buildList {
-        add(CaptureMode.PHOTO)
-        add(CaptureMode.VIDEO)
-        if (slowMotion) add(CaptureMode.SLOW_MOTION)
-        if (timeLapse) add(CaptureMode.TIME_LAPSE)
+        add(ScreenMode.PHOTO)
+        if (caps.supportsDual) add(ScreenMode.DUAL_PHOTO)
+        add(ScreenMode.VIDEO)
+        if (slowMotion) add(ScreenMode.SLOW_MOTION)
+        if (timeLapse) add(ScreenMode.TIME_LAPSE)
+        if (caps.supportsDual) add(ScreenMode.DUAL_VIDEO)
     }
-    val world = ControlMap.world(engine.mode)
-    fun allows(control: Control) = ControlMap.allows(engine.mode, control)
+    val screenMode = ScreenMode.of(engine.mode, engine.dual)
+    val world = ControlMap.world(screenMode)
+    fun allows(control: Control) = ControlMap.allows(screenMode, control)
     val settings = settingsSheet(engine, caps, local.timerSeconds, local.hasLightSensor)
     return CameraScreenState(
         access = local.access,
         micAccess = local.micAccess,
         mode = engine.mode,
+        screenMode = screenMode,
         modes = modes,
         world = world,
         worldModes = ControlMap.modes(world).filter { it in modes },
-        // A video recording continues with the other lens, slow motion and time lapse record on one lens only.
+        bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
+        // A video recording continues with the other lens; slow motion, time lapse and the dual camera record on
+        // one binding only.
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
-            !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)),
+            !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping || engine.dual)),
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
         shutterEnabled = local.access == CameraAccess.GRANTED && !engine.isStopping &&
@@ -267,7 +278,8 @@ internal fun settingsSheet(
     hasLightSensor: Boolean = true,
 ): SettingsSheetState? {
     val camera = caps.forFacing(engine.lens)
-    fun allows(control: Control) = ControlMap.allows(engine.mode, control) && (!engine.isRecording || control == Control.TORCH)
+    fun allows(control: Control) =
+        ControlMap.allows(ScreenMode.of(engine.mode, engine.dual), control) && (!engine.isRecording || control == Control.TORCH)
     val flashUnit = camera?.hasFlashUnit == true
     val autoNight = hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
     val lights = LightMode.entries.filter {
@@ -364,16 +376,18 @@ internal fun messageFor(rejection: CameraError): MessageKind = when (rejection.c
     else -> MessageKind.GENERIC
 }
 
-/** Mode bar id of a mode ([ModeBarDefaults] ids, shared with `:core-ui`). */
-fun CaptureMode.modeBarId(): String = when (this) {
-    CaptureMode.PHOTO -> ModeBarDefaults.MODE_PHOTO
-    CaptureMode.VIDEO -> ModeBarDefaults.MODE_VIDEO
-    CaptureMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
-    CaptureMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
+/** Mode bar id of a mode ([ModeBarDefaults] ids, shared with `:core-ui`, the dual ids are this app's own). */
+fun ScreenMode.modeBarId(): String = when (this) {
+    ScreenMode.PHOTO -> ModeBarDefaults.MODE_PHOTO
+    ScreenMode.DUAL_PHOTO -> "dual_photo"
+    ScreenMode.VIDEO -> ModeBarDefaults.MODE_VIDEO
+    ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
+    ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
+    ScreenMode.DUAL_VIDEO -> "dual_video"
 }
 
 /** Mode bar entries for [modes]; [label] supplies the localized text. */
-fun modeBarItems(modes: List<CaptureMode>, label: (CaptureMode) -> String): List<CameraModeItem> =
+fun modeBarItems(modes: List<ScreenMode>, label: (ScreenMode) -> String): List<CameraModeItem> =
     modes.map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
 
 /** Recording time and the clip it gives so far, e.g. `02:30 → 00:30` at 5x. */

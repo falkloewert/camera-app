@@ -101,6 +101,13 @@ data class CameraUiState(
     val cameraError: CameraError? = null,
     val lens: LensFacing = LensFacing.BACK,
     val mode: CaptureMode = CaptureMode.PHOTO,
+    /**
+     * Dual camera (photo or video mode only): [lens] fills the frame, the other camera sits in a bubble at
+     * [bubbleCorner] and always shows its default zoom; zoom, focus and exposure act on [lens].
+     */
+    val dual: Boolean = false,
+    /** Where the dual bubble sits; kept when dual ends, so it comes back in the same corner. */
+    val bubbleCorner: BubbleCorner = BubbleCorner.TOP_RIGHT,
     val zoomRatio: Float = 1f,
     /** Limits of the bound camera, fixed 1x until the first successful bind. */
     val zoomRange: ZoomRange = ZoomRange.FIXED,

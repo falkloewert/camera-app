@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.camera
 
+import android.graphics.Bitmap
 import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
@@ -7,10 +8,16 @@ import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 
 sealed interface CameraAction {
-    /** Starts the camera for the current lens and mode; also the retry after a failed bind. */
+    /**
+     * Starts the camera for the current lens and mode; also the retry after a failed bind. [snapshot] returns
+     * what the preview shows right now (e.g. `PreviewView.getBitmap`), called on the main thread: the dual
+     * camera's photo, since CameraX composites the bubble into preview and video only. Without it a dual photo
+     * fails.
+     */
     data class BindPreview(
         val surfaceProvider: Preview.SurfaceProvider,
         val lifecycleOwner: LifecycleOwner,
+        val snapshot: (() -> Bitmap?)? = null,
     ) : CameraAction
 
     /** Releases the camera; a running recording is stopped. */
@@ -19,6 +26,15 @@ sealed interface CameraAction {
     /** Also while a video (not slow-motion or time-lapse) recording runs: the clip continues with the other lens. */
     data class SelectLens(val facing: LensFacing) : CameraAction
     data class SelectMode(val mode: CaptureMode) : CameraAction
+
+    /**
+     * Dual camera on or off, see [CameraUiState.dual]; needs `supportsDual`, not while recording. Turning it on
+     * in slow motion or time lapse switches to video, a later slow-motion or time-lapse mode turns it off.
+     */
+    data class SetDual(val enabled: Boolean) : CameraAction
+
+    /** Moves the dual bubble, also while recording; no rebind. */
+    data class SetBubbleCorner(val corner: BubbleCorner) : CameraAction
     data class SetZoom(val ratio: Float) : CameraAction
 
     /**

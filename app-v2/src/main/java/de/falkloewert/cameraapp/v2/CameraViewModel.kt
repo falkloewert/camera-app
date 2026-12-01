@@ -1,11 +1,13 @@
 package de.falkloewert.cameraapp.v2
 
+import android.graphics.Bitmap
 import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraResult
@@ -128,7 +130,8 @@ class CameraViewModel(
             next = next.copy(recordingStartedAt = null, recordingStoppedAt = null)
         }
         if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
-        if (ControlMap.world(state.mode) == CaptureWorld.VIDEO && state.mode != s.lastVideoMode) {
+        val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
+        if (videoMode && state.mode != s.lastVideoMode) {
             next = next.copy(lastVideoMode = state.mode)
         }
 
@@ -177,15 +180,26 @@ class CameraViewModel(
             )
         }
 
-    fun bind(surfaceProvider: Preview.SurfaceProvider, owner: LifecycleOwner) =
-        engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner))
+    /** [snapshot] is the dual camera's photo, see [CameraAction.BindPreview]. */
+    fun bind(surfaceProvider: Preview.SurfaceProvider, owner: LifecycleOwner, snapshot: (() -> Bitmap?)? = null) =
+        engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot))
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
-    fun selectMode(mode: CaptureMode) = engine.dispatch(CameraAction.SelectMode(mode))
+    /** Dual camera on or off first: it may change the capture mode (from slow motion to video). */
+    fun selectMode(mode: ScreenMode) {
+        engine.dispatch(CameraAction.SetDual(mode.dual))
+        engine.dispatch(CameraAction.SelectMode(mode.capture))
+    }
 
-    /** Foto/Video switch: photo, or the video mode used last (video if it is gone, e.g. on the other lens). */
+    /**
+     * Foto/Video switch: photo, or the video mode used last (video if it is gone, e.g. on the other lens). The
+     * dual camera stays on, it is in both worlds.
+     */
     fun selectWorld(world: CaptureWorld) {
+        if (engine.state.value.dual) {
+            return selectMode(if (world == CaptureWorld.PHOTO) ScreenMode.DUAL_PHOTO else ScreenMode.DUAL_VIDEO)
+        }
         // Straight from the engine: the screen state may lag one frame behind a lens switch.
         val camera = engine.capabilities.value.forFacing(engine.state.value.lens)
         val last = local.value.lastVideoMode
@@ -198,8 +212,11 @@ class CameraViewModel(
             CaptureWorld.PHOTO -> CaptureMode.PHOTO
             CaptureWorld.VIDEO -> if (available) last else CaptureMode.VIDEO
         }
-        selectMode(target)
+        selectMode(ScreenMode.of(target, dual = false))
     }
+
+    /** The selfie bubble was dropped nearest to [corner]. */
+    fun moveBubble(corner: BubbleCorner) = engine.dispatch(CameraAction.SetBubbleCorner(corner))
 
     /**
      * Photo: capture, or with a self-timer start the countdown; a press during the countdown cancels it.

@@ -17,6 +17,8 @@
     <string name="mode_video">Video</string>
     <string name="mode_slow_motion">Zeitlupe</string>
     <string name="mode_time_lapse">Zeitraffer</string>
+    <string name="mode_dual">Dual</string>
+    <string name="dual_bubble">Selfie-Blase, in eine andere Ecke ziehen</string>
 
     <string name="switch_camera">Kamera wechseln</string>
     <string name="world_photo">Foto</string>

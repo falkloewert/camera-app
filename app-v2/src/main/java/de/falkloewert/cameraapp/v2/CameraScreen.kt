@@ -146,7 +146,7 @@ fun CameraScreen(
         }
     }
     DisposableEffect(previewView, lifecycleOwner) {
-        viewModel.bind(previewView.surfaceProvider, lifecycleOwner)
+        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::getBitmap)
         onDispose { viewModel.unbind() }
     }
 
@@ -199,6 +199,16 @@ fun CameraScreen(
                             detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) viewModel.pinchZoom(zoom) }
                         },
                 )
+                // Above the viewfinder gestures: a tap on the bubble does not focus the camera in the frame.
+                state.bubbleCorner?.let { corner ->
+                    DualBubble(
+                        corner = corner,
+                        viewfinderWidth = width,
+                        viewfinderAspect = aspect,
+                        onMove = viewModel::moveBubble,
+                        onDoubleTap = viewModel::onViewfinderDoubleTap,
+                    )
+                }
                 focusTap?.let { tap ->
                     key(tap) {
                         FocusControls(
@@ -246,7 +256,7 @@ fun CameraScreen(
         state.notice?.let { notice ->
             NoticeCard(
                 notice = notice,
-                onRetry = { viewModel.bind(previewView.surfaceProvider, lifecycleOwner) },
+                onRetry = { viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::getBitmap) },
                 modifier = Modifier.align(Alignment.Center),
             )
         }
@@ -283,13 +293,15 @@ private fun Controls(
     val video = stringResource(R.string.mode_video)
     val slowMotion = stringResource(R.string.mode_slow_motion)
     val timeLapse = stringResource(R.string.mode_time_lapse)
-    val modeItems = remember(state.worldModes, photo, video, slowMotion, timeLapse) {
+    val dual = stringResource(R.string.mode_dual)
+    val modeItems = remember(state.worldModes, photo, video, slowMotion, timeLapse, dual) {
         modeBarItems(state.worldModes) {
             when (it) {
-                CaptureMode.PHOTO -> photo
-                CaptureMode.VIDEO -> video
-                CaptureMode.SLOW_MOTION -> slowMotion
-                CaptureMode.TIME_LAPSE -> timeLapse
+                ScreenMode.PHOTO -> photo
+                ScreenMode.VIDEO -> video
+                ScreenMode.SLOW_MOTION -> slowMotion
+                ScreenMode.TIME_LAPSE -> timeLapse
+                ScreenMode.DUAL_PHOTO, ScreenMode.DUAL_VIDEO -> dual
             }
         }
     }
@@ -306,7 +318,7 @@ private fun Controls(
         Spacer(Modifier.height(CameraSpacing.Sm))
         ModeBar(
             modes = modeItems,
-            selectedModeId = state.mode.modeBarId(),
+            selectedModeId = state.screenMode.modeBarId(),
             onModeSelected = { item ->
                 state.modes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectMode)
             },

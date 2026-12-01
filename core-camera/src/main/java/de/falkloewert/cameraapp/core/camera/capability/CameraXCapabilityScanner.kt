@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera.capability
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
@@ -58,6 +59,8 @@ object CameraXCapabilityScanner {
             cameras = cameras,
             isScanned = true,
             scanError = if (cameras.isEmpty()) errors.firstOrNull() else null,
+            supportsDual = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_CONCURRENT) &&
+                concurrentFrontBack(provider) != null,
         )
     }
 
@@ -130,6 +133,14 @@ object CameraXCapabilityScanner {
         }
     }
 }
+
+/** First pair of cameras CameraX runs together that has one back and one front camera, back first. */
+internal fun concurrentFrontBack(provider: ProcessCameraProvider): Pair<CameraInfo, CameraInfo>? =
+    provider.availableConcurrentCameraInfos.firstNotNullOfOrNull { infos ->
+        val back = infos.firstOrNull { it.lensFacing == CameraSelector.LENS_FACING_BACK }
+        val front = infos.firstOrNull { it.lensFacing == CameraSelector.LENS_FACING_FRONT }
+        if (back != null && front != null) back to front else null
+    }
 
 internal fun Quality.toVideoQuality(): VideoQuality? = when (this) {
     Quality.SD -> VideoQuality.SD
