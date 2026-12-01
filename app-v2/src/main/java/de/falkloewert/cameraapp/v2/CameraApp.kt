@@ -6,8 +6,13 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import android.view.OrientationEventListener
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,6 +87,27 @@ fun CameraApp(viewModel: CameraViewModel) {
         onStopOrDispose { listener.disable() }
     }
 
+    // Ambient light for auto night, only while visible. To calibrate the thresholds:
+    // `adb shell setprop log.tag.SceneLight DEBUG` logs every reading.
+    LifecycleStartEffect(activity) {
+        val sensors = activity.getSystemService(SensorManager::class.java)
+        val light = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                if (Log.isLoggable(SCENE_LIGHT_TAG, Log.DEBUG)) Log.d(SCENE_LIGHT_TAG, "lux ${event.values[0]}")
+                viewModel.onAmbientLight(event.values[0])
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        viewModel.startSceneLight()
+        if (light != null) sensors.registerListener(listener, light, SensorManager.SENSOR_DELAY_NORMAL)
+        onStopOrDispose {
+            sensors?.unregisterListener(listener)
+            viewModel.stopSceneLight()
+        }
+    }
+
     when (state.access) {
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
         CameraAccess.GRANTED -> CameraScreen(
@@ -124,3 +150,6 @@ internal fun openInGallery(context: Context, media: SavedMedia): Boolean {
         false
     }
 }
+
+/** Log tag of the ambient light readings, see the light sensor in [CameraApp]. */
+private const val SCENE_LIGHT_TAG = "SceneLight"

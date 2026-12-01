@@ -176,7 +176,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 <!-- control-map:start -->
 | Bedienelement | Ort | Foto (Foto) `PHOTO` | Video (Video) `VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
 |---|---|---|---|---|---|
-| Nacht `NIGHT` | Kopfzeile | ✓ | – | – | – |
+| Nacht-Anzeige `NIGHT` | Kopfzeile | ✓ | – | – | – |
 | Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | ✓ | – |
 | Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | ✓ |
 | Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | ✓ | – | – |
@@ -187,20 +187,20 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ |
 | Timer `TIMER` | Einstellungs-Blatt | ✓ | – | – | – |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | – | – | – |
-| Blitz `FLASH` | Einstellungs-Blatt | ✓ | – | – | – |
+| Mehr Licht `LIGHT` | Einstellungs-Blatt | ✓ | – | – | – |
 | Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | ✓ | – | ✓ |
 | Taschenlampe `TORCH` | Einstellungs-Blatt | – | ✓ | ✓ | ✓ |
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
-> **Stand Meilenstein 1 (2026-12-01):** Logik fertig, Oberfläche bewusst schlicht mit M3-Standardteilen (`ModalBottomSheet` ohne Abdunklung, `SegmentedButton`-Zeilen, kein Reiter, kein „…“), Öffnen nur per Knopf links neben dem Foto/Video-Umschalter. Inhalt: Foto Timer · Seitenverhältnis · Blitz, Video Auflösung · Taschenlampe (siehe §6.5a). Maße unten gelten, sobald die Designsprache steht.
+> **Stand Meilenstein 1 (2026-12-01):** Logik fertig, Oberfläche bewusst schlicht mit M3-Standardteilen (`ModalBottomSheet` ohne Abdunklung, `SegmentedButton`-Zeilen, kein Reiter, kein „…“), Öffnen nur per Knopf links neben dem Foto/Video-Umschalter. Inhalt: Foto Timer · Seitenverhältnis · Mehr Licht, Video Auflösung · Taschenlampe (siehe §6.5a). Maße unten gelten, sobald die Designsprache steht.
 - **Öffnen:** Linker Dock-Button oder Swipe-Down auf dem Sucher (immer in Fenster-`+y`-Richtung). **Sucher dahinter bleibt hell (keine Abdunklung).**
 - **Maße:** Hochformat volle Breite × **538 dp** (obere Ecken Radius 24 dp); Querformat **470,7 dp** breit (36 dp sucherseitig + 394,7 dp Inhalt + 40 dp außen, alle y-Maße 20 dp höher). Füllung `#EB000000`.
 - **Kopf:** Ziehgriff `36 × 4 dp` (`#919191`, 16 dp oben), Titel (`24 sp`), rechts „…“-Button (`52 × 40 dp`, Radius 20, 1 dp Kontur `#919191`, öffnet volle Einstellungen).
 - **Reiter:** Höhe **44 dp**, Radius 22 dp, 16 dp Rand, 2 dp Lücke; Umschalten ohne Animation; beim Öffnen immer linker Reiter aktiv.
 - **Zeilen:** 56-dp-Raster, links Label (`14 sp`, `#E2E2E2`) + Wert (`18 sp`, `#FFFFFF`), rechts **40 × 40 dp** Options-Knöpfe im 48-dp-Raster (20 dp zum rechten Rand): aktiv = `#FFFFFF`-Kreis mit `#000000`-Glyph, inaktiv = `#1F1F1F`-Quadrat (Radius 12 dp) mit `#E2E2E2`-Glyph.
 - **Inhalte:**
-  - *Foto → Allgemein:* **Mehr Licht** (`Nichts · Auto Nacht · Auto Blitz · Nacht an · Blitz an`, exakt 1 aktiv, Nacht schlägt Blitz) · **Timer** (`Aus · 3 s · 5 s · 10 s`, entfällt im Panorama) · **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama).
+  - *Foto → Allgemein:* **Mehr Licht** (`Nichts · Auto-Nacht · Blitz an`, exakt 1 aktiv, drei Symbole wie bei der Google-Kamera; Falk 2026-12-01, „Nacht immer an“ und „Auto Blitz“ entfallen. Auto-Nacht schaltet bei dunkler Umgebung in die Nacht-Sitzung, oben steht dann die Nacht-Anzeige) · **Timer** (`Aus · 3 s · 5 s · 10 s`, entfällt im Panorama) · **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama).
   - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, im Panorama `Automatisch · Weitwinkel`).
   - *Video → Allgemein:* **Taschenlampe** (`Aus · An`, kein Auto) · **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability).
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).

@@ -131,7 +131,7 @@ class ScreenStateTest {
 
     @Test
     fun holdStillWithRingOnlyWhileANightPhotoIsPending() {
-        val night = bound().copy(nightMode = true, photosInProgress = 1, nightCaptureRunning = true, captureProgress = 40)
+        val night = bound().copy(boundNight = true, photosInProgress = 1, nightCaptureRunning = true, captureProgress = 40)
         val screen = buildScreenState(night, caps, granted)
         assertTrue(screen.holdStill)
         assertEquals(0.4f, screen.captureProgress!!, 0.001f)
@@ -144,11 +144,12 @@ class ScreenStateTest {
     }
 
     @Test
-    fun nightSwitchOnlyInPhotoOnALensWithNight() {
-        assertEquals(false, buildScreenState(bound(), caps, granted).nightMode)
-        assertEquals(true, buildScreenState(bound().copy(nightMode = true), caps, granted).nightMode)
-        assertNull(buildScreenState(bound(CaptureMode.VIDEO).copy(nightMode = true), caps, granted).nightMode)
-        assertNull(buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted).nightMode)
+    fun nightIndicatorOnlyWhileTheBoundPhotoSessionRunsNight() {
+        assertFalse(buildScreenState(bound(), caps, granted).nightIndicator)
+        assertTrue(buildScreenState(bound().copy(boundNight = true), caps, granted).nightIndicator)
+        // Not while the next session binds (it may come without night), and never outside photo.
+        assertFalse(buildScreenState(bound().copy(boundNight = true, binding = BindingStatus.BINDING), caps, granted).nightIndicator)
+        assertFalse(buildScreenState(bound(CaptureMode.VIDEO).copy(boundNight = true), caps, granted).nightIndicator)
     }
 
     @Test

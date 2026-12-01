@@ -245,44 +245,82 @@ class CameraStateReducerTest {
         assertEquals(BindingStatus.FAILED, saved.binding)
     }
 
+    private val dark = bound().copy(sceneDark = true)
+
     @Test
-    fun nightModeInPhotoRebinds() {
-        val r = reduce(bound(), CameraAction.SetNightMode(true))
+    fun autoNightRunsOnlyInADarkScene() {
+        assertEquals(LightMode.AUTO_NIGHT, bound().settings.light)
+        assertFalse(CameraStateReducer.nightActive(bound(), caps))
+        assertTrue(CameraStateReducer.nightActive(dark, caps))
+        assertFalse(CameraStateReducer.nightActive(dark.copy(mode = CaptureMode.VIDEO), caps))
+        assertFalse(CameraStateReducer.nightActive(dark.copy(settings = CaptureSettings(light = LightMode.OFF)), caps))
+        assertFalse(CameraStateReducer.nightActive(dark.copy(settings = CaptureSettings(light = LightMode.FLASH)), caps))
+    }
+
+    @Test
+    fun darkSceneRebindsOnlyWhereNightStartsOrEnds() {
+        val r = reduce(bound(), CameraAction.SetSceneDark(true))
         assertTrue(r.accepted)
-        assertTrue(r.state.nightMode)
         assertEquals(BindingStatus.BINDING, r.state.binding)
-        assertTrue(CameraStateReducer.nightActive(r.state, caps))
+        val back = reduce(dark, CameraAction.SetSceneDark(false))
+        assertEquals(BindingStatus.BINDING, back.state.binding)
+        assertFalse(back.state.sceneDark)
+        // Video and a lens without night only remember it.
+        val video = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.SetSceneDark(true))
+        assertTrue(video.state.sceneDark)
+        assertEquals(BindingStatus.BOUND, video.state.binding)
+        assertEquals(BindingStatus.BOUND, reduce(bound(lens = LensFacing.FRONT), CameraAction.SetSceneDark(true)).state.binding)
+        assertFalse(reduce(dark, CameraAction.SetSceneDark(true)).accepted)
     }
 
     @Test
-    fun nightModeOutsidePhotoIsStoredWithoutRebind() {
-        val r = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.SetNightMode(true))
-        assertTrue(r.accepted)
-        assertTrue(r.state.nightMode)
-        assertEquals(BindingStatus.BOUND, r.state.binding)
-        assertFalse(CameraStateReducer.nightActive(r.state, caps))
-    }
-
-    @Test
-    fun nightModeNeedsALensThatOffersIt() {
-        val r = reduce(bound(lens = LensFacing.FRONT), CameraAction.SetNightMode(true))
+    fun darkSceneWaitsForThePendingPhotoWithoutComplaint() {
+        val pending = reduce(bound(), CameraAction.CapturePhoto).state
+        val r = reduce(pending, CameraAction.SetSceneDark(true))
         assertFalse(r.accepted)
-        assertFalse(r.state.nightMode)
-        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(r.state))
-        val notScanned = CameraStateReducer.reduce(bound(), CameraAction.SetNightMode(true), CameraCapabilities.NOT_SCANNED)
-        assertEquals(CameraErrorCode.NOT_READY, errorCode(notScanned.state))
+        assertFalse(r.state.sceneDark)
+        assertNull(r.state.lastRejection)
+        // Where night does not change, the measurement is taken at once.
+        val off = pending.copy(settings = CaptureSettings(light = LightMode.OFF))
+        assertTrue(reduce(off, CameraAction.SetSceneDark(true)).state.sceneDark)
     }
 
     @Test
-    fun nightWishSurvivesTheFrontLensButOnlyAppliesOnTheBack() {
-        val night = reduce(bound(), CameraAction.SetNightMode(true)).state.copy(binding = BindingStatus.BOUND)
-        val front = reduce(night, CameraAction.SelectLens(LensFacing.FRONT)).state
-        assertTrue(front.nightMode)
-        assertFalse(CameraStateReducer.nightActive(front, caps))
-        // Switching it off where it does not apply needs no rebind, and off is always allowed.
-        val off = reduce(front.copy(binding = BindingStatus.BOUND), CameraAction.SetNightMode(false))
+    fun lightChoiceRebindsWhenNightStartsOrEnds() {
+        val off = reduce(dark, CameraAction.SetLight(LightMode.OFF))
         assertTrue(off.accepted)
-        assertEquals(BindingStatus.BOUND, off.state.binding)
+        assertEquals(BindingStatus.BINDING, off.state.binding)
+        // In a bright scene auto night and flash use the same session.
+        val flash = reduce(bound(), CameraAction.SetLight(LightMode.FLASH))
+        assertEquals(BindingStatus.BOUND, flash.state.binding)
+        assertEquals(LightMode.FLASH, flash.state.settings.light)
+        // Not while a photo is processed, it would fail.
+        val pending = reduce(dark, CameraAction.CapturePhoto).state
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(pending, CameraAction.SetLight(LightMode.OFF)).state))
+    }
+
+    @Test
+    fun lightChoiceNeedsALensThatOffersIt() {
+        val front = bound(lens = LensFacing.FRONT).copy(settings = CaptureSettings(light = LightMode.OFF))
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(front, CameraAction.SetLight(LightMode.AUTO_NIGHT)).state))
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(front, CameraAction.SetLight(LightMode.FLASH)).state))
+        val notScanned = CameraStateReducer.reduce(bound(), CameraAction.SetLight(LightMode.FLASH), CameraCapabilities.NOT_SCANNED)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(notScanned.state))
+        // Off is always allowed.
+        assertTrue(reduce(bound(lens = LensFacing.FRONT), CameraAction.SetLight(LightMode.OFF)).accepted)
+    }
+
+    @Test
+    fun aLensThatRefusedNightTakesNormalPhotosFromThenOn() {
+        val refused = CameraStateReducer.reduce(
+            dark.copy(binding = BindingStatus.BINDING),
+            CameraEvent.Bound(back, photoAspect = PhotoAspect.RATIO_4_3, night = false, nightRefused = true),
+        )
+        assertEquals(setOf(LensFacing.BACK), refused.nightRefused)
+        assertFalse(CameraStateReducer.nightActive(refused, caps))
+        // No more rebinds for light changes, and its photos are no night shots.
+        assertEquals(BindingStatus.BOUND, reduce(refused, CameraAction.SetSceneDark(false)).state.binding)
+        assertFalse(reduce(refused, CameraAction.CapturePhoto).state.nightCaptureRunning)
     }
 
     @Test
@@ -301,7 +339,7 @@ class CameraStateReducerTest {
 
     @Test
     fun nightShotGivesItsShutterCueWhenSavedNotOnPress() {
-        val night = bound().copy(nightMode = true)
+        val night = bound().copy(boundNight = true)
         val pressed = reduce(night, CameraAction.CapturePhoto)
         assertTrue(pressed.accepted)
         assertTrue(pressed.state.nightCaptureRunning)
@@ -319,7 +357,7 @@ class CameraStateReducerTest {
 
     @Test
     fun failedNightShotEndsWithoutShutterCue() {
-        val pressed = reduce(bound().copy(nightMode = true), CameraAction.CapturePhoto).state
+        val pressed = reduce(bound().copy(boundNight = true), CameraAction.CapturePhoto).state
         val failed = CameraStateReducer.reduce(pressed, CameraEvent.Finished(CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED))))
         assertEquals(0L, failed.triggerSeq)
         assertFalse(failed.nightCaptureRunning)

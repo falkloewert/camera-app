@@ -101,7 +101,9 @@ class AcceptanceMatrixDeviceTest {
             onMain {
                 engine.dispatch(CameraAction.SelectLens(camera.facing))
                 engine.dispatch(CameraAction.SelectMode(mode))
-                engine.dispatch(CameraAction.SetNightMode(night))
+                // Night only through auto night in a dark scene; the light sensor is the app's, so report it here.
+                engine.dispatch(CameraAction.SetLight(if (night) LightMode.AUTO_NIGHT else LightMode.OFF))
+                engine.dispatch(CameraAction.SetSceneDark(night))
                 fps?.let { engine.dispatch(CameraAction.SetSlowMotionRate(it)) }
                 timeLapse?.let { engine.dispatch(CameraAction.SetTimeLapseFactor(it)) }
             }

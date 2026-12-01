@@ -86,9 +86,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
@@ -96,7 +98,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.falkloewert.cameraapp.core.camera.CaptureMode
-import de.falkloewert.cameraapp.core.camera.FlashMode
+import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
@@ -233,8 +235,9 @@ fun CameraScreen(
                         TimeLapseFactors(state.timeLapseFactors, onFactor = viewModel::setTimeLapseFactor)
                     }
                     state.holdStill -> HoldStillHint()
-                    state.nightMode != null ->
-                        Tagged(Control.NIGHT) { NightModeChip(state.nightMode, onToggle = viewModel::setNightMode) }
+                    state.nightIndicator -> Tagged(Control.NIGHT) {
+                        NightIndicator(onClick = { settingsOpen = true }.takeIf { state.canOpenSettings })
+                    }
                 }
             }
             SnackbarHost(snackbarHostState)
@@ -408,7 +411,6 @@ private fun SettingsButton(visible: Boolean, timerSeconds: Int, glyphAngle: Stat
 private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewModel, onDismiss: () -> Unit) {
     val off = stringResource(R.string.option_off)
     val on = stringResource(R.string.option_on)
-    val auto = stringResource(R.string.option_auto)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -430,20 +432,25 @@ private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewMod
             settings.photoAspect?.let { row ->
                 SettingRowView(Control.PHOTO_ASPECT, stringResource(R.string.setting_photo_aspect), row, { "${it.long}:${it.short}" }, viewModel::setPhotoAspect)
             }
-            settings.flash?.let { row ->
+            settings.light?.let { row ->
+                val labels = mapOf(
+                    LightMode.OFF to stringResource(R.string.light_off),
+                    LightMode.AUTO_NIGHT to stringResource(R.string.light_auto_night),
+                    LightMode.FLASH to stringResource(R.string.light_flash),
+                )
                 SettingRowView(
-                    Control.FLASH,
-                    stringResource(R.string.setting_flash),
+                    Control.LIGHT,
+                    stringResource(R.string.setting_light),
                     row,
-                    {
+                    { labels.getValue(it) },
+                    viewModel::setLight,
+                    optionIcon = {
                         when (it) {
-                            FlashMode.OFF -> off
-                            FlashMode.AUTO -> auto
-                            FlashMode.ON -> on
+                            LightMode.OFF -> R.drawable.ic_light_off
+                            LightMode.AUTO_NIGHT -> R.drawable.ic_night_auto
+                            LightMode.FLASH -> R.drawable.ic_flash
                         }
                     },
-                    viewModel::setFlash,
-                    supporting = if (row.enabled) null else stringResource(R.string.setting_flash_night),
                 )
             }
             settings.videoQuality?.let { row ->
@@ -456,7 +463,7 @@ private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewMod
     }
 }
 
-/** Label, optional hint and one segmented button per option. */
+/** Label and one segmented button per option; with [optionIcon] the unselected options show their icon. */
 @Composable
 private fun <T> SettingRowView(
     control: Control,
@@ -464,21 +471,33 @@ private fun <T> SettingRowView(
     row: SettingRow<T>,
     optionLabel: (T) -> String,
     onSelect: (T) -> Unit,
-    supporting: String? = null,
+    optionIcon: ((T) -> Int)? = null,
 ) {
     Column(Modifier.fillMaxWidth().testTag(control.name), verticalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
         Text(label, style = MaterialTheme.typography.titleSmall)
-        supporting?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             row.options.forEachIndexed { index, option ->
+                val selected = option == row.selected
                 SegmentedButton(
-                    selected = option == row.selected,
+                    selected = selected,
                     onClick = { onSelect(option) },
                     shape = SegmentedButtonDefaults.itemShape(index, row.options.size),
                     enabled = row.enabled,
-                ) { Text(optionLabel(option)) }
+                    // The selected option keeps the check mark like every row, the others show their icon.
+                    icon = {
+                        if (optionIcon == null) {
+                            SegmentedButtonDefaults.Icon(selected)
+                        } else {
+                            SegmentedButtonDefaults.Icon(selected, inactiveContent = {
+                                Icon(
+                                    painter = painterResource(optionIcon(option)),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
+                                )
+                            })
+                        }
+                    },
+                ) { Text(optionLabel(option), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -719,29 +738,32 @@ private fun HoldStillHint() {
     }
 }
 
-/** Night photo switch, styled like the zoom buttons: primary while on. */
+/** Says that the photo session runs night (auto night in the dark); a tap opens the settings sheet. */
 @Composable
-private fun NightModeChip(enabled: Boolean, onToggle: (Boolean) -> Unit) {
+private fun NightIndicator(onClick: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
-    FilterChip(
-        selected = enabled,
-        onClick = { onToggle(!enabled) },
+    val actionLabel = stringResource(R.string.night_indicator_action)
+    AssistChip(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
         label = { Text(stringResource(R.string.night_mode), style = MaterialTheme.typography.labelLarge) },
         leadingIcon = {
             Icon(
                 painter = painterResource(R.drawable.ic_night),
                 contentDescription = null,
-                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
             )
         },
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = overlayContainer(),
-            labelColor = scheme.onSurface,
-            iconColor = scheme.onSurface,
-            selectedContainerColor = scheme.primary,
-            selectedLabelColor = scheme.onPrimary,
-            selectedLeadingIconColor = scheme.onPrimary,
+        colors = AssistChipDefaults.assistChipColors(
+            containerColor = scheme.primary,
+            labelColor = scheme.onPrimary,
+            leadingIconContentColor = scheme.onPrimary,
+            disabledContainerColor = scheme.primary,
+            disabledLabelColor = scheme.onPrimary,
+            disabledLeadingIconContentColor = scheme.onPrimary,
         ),
+        border = null,
+        modifier = Modifier.semantics { if (onClick != null) onClick(actionLabel) { onClick(); true } },
     )
 }
 

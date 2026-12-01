@@ -9,7 +9,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
-import de.falkloewert.cameraapp.core.camera.FlashMode
+import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -29,7 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Settings sheet: rows per mode and lens, the self-timer, and what survives a restart. */
+/** Settings sheet: rows per mode and lens, the self-timer, auto night, and what survives a restart. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsSheetTest {
 
@@ -54,11 +54,12 @@ class SettingsSheetTest {
     // Rows per mode and lens
 
     @Test
-    fun photoOffersTimerAspectAndFlash() {
+    fun photoOffersTimerAspectAndLight() {
         val rows = sheet(bound())!!
         assertEquals(TIMER_SECONDS, rows.timer!!.options)
         assertEquals(PhotoAspect.entries, rows.photoAspect!!.options)
-        assertEquals(FlashMode.entries, rows.flash!!.options)
+        assertEquals(LightMode.entries, rows.light!!.options)
+        assertEquals(LightMode.AUTO_NIGHT, rows.light!!.selected)
         assertNull(rows.videoQuality)
         assertNull(rows.torch)
     }
@@ -70,7 +71,7 @@ class SettingsSheetTest {
         assertEquals(VideoQuality.UHD, rows.videoQuality!!.selected)
         assertEquals(listOf(false, true), rows.torch!!.options)
         assertNull(rows.timer)
-        assertNull(rows.flash)
+        assertNull(rows.light)
     }
 
     @Test
@@ -85,7 +86,8 @@ class SettingsSheetTest {
 
     @Test
     fun aLensWithoutFlashOffersNeitherFlashNorTorch() {
-        assertNull(sheet(bound(lens = LensFacing.FRONT))!!.flash)
+        // The fake front lens has neither night nor flash: nothing but "none" is left, so no row.
+        assertNull(sheet(bound(lens = LensFacing.FRONT))!!.light)
         // FHD only from FHD up: no choice, no row; nothing left to set in video, so no button either.
         val video = buildScreenState(bound(CaptureMode.VIDEO, LensFacing.FRONT), caps, granted)
         assertNull(video.settings)
@@ -93,16 +95,13 @@ class SettingsSheetTest {
     }
 
     @Test
-    fun nightDisablesTheFlashRowOnlyWhereItRuns() {
-        val night = bound().copy(nightMode = true, boundNight = true, settings = CaptureSettings(flash = FlashMode.ON))
-        assertFalse(sheet(night)!!.flash!!.enabled)
-        assertEquals(FlashMode.OFF, sheet(night)!!.flash!!.selected)
-        // A session that fell back from night flashes, so the row is open.
-        assertTrue(sheet(night.copy(boundNight = false))!!.flash!!.enabled)
-        // While binding, the wish decides.
-        assertFalse(sheet(night.copy(binding = BindingStatus.BINDING, boundNight = false))!!.flash!!.enabled)
-        assertTrue(sheet(night.copy(nightMode = false, boundNight = false))!!.flash!!.enabled)
-        assertEquals(FlashMode.ON, sheet(night.copy(nightMode = false, boundNight = false))!!.flash!!.selected)
+    fun autoNightNeedsALightSensorAndALensThatKeepsNight() {
+        val noSensor = buildScreenState(bound(), caps, granted.copy(hasLightSensor = false)).settings!!.light!!
+        assertEquals(listOf(LightMode.OFF, LightMode.FLASH), noSensor.options)
+        // The wish it cannot follow shows as what applies.
+        assertEquals(LightMode.OFF, noSensor.selected)
+        val refused = sheet(bound().copy(nightRefused = setOf(LensFacing.BACK)))!!.light!!
+        assertEquals(listOf(LightMode.OFF, LightMode.FLASH), refused.options)
     }
 
     @Test
@@ -137,6 +136,7 @@ class SettingsSheetTest {
     private fun session(store: SettingsStore = SettingsStore.InMemory()) = CameraViewModel(engine, settingsStore = store).apply {
         onPermissionsChecked(PermissionCheck(true, false), PermissionCheck(true, false), afterRequest = false)
         bind(Preview.SurfaceProvider { }, NoLifecycle)
+        startSceneLight()
     }
 
     private object NoLifecycle : LifecycleOwner {
@@ -205,12 +205,12 @@ class SettingsSheetTest {
         val store = SettingsStore.InMemory()
         val vm = session(store)
         vm.setTimer(10)
-        vm.setFlash(FlashMode.AUTO)
+        vm.setLight(LightMode.FLASH)
         vm.setPhotoAspect(PhotoAspect.RATIO_16_9)
         vm.selectWorld(CaptureWorld.VIDEO)
         vm.setVideoQuality(VideoQuality.FHD)
         vm.setTorch(true)
-        assertEquals(StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, FlashMode.AUTO, VideoQuality.FHD), 10), store.load())
+        assertEquals(StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, LightMode.FLASH, VideoQuality.FHD), 10), store.load())
     }
 
     @Test
@@ -222,11 +222,114 @@ class SettingsSheetTest {
 
     @Test
     fun storeEncodingRoundTripsAndToleratesUnknownValues() {
-        val settings = StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, FlashMode.ON, VideoQuality.UHD), 3)
+        val settings = StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, LightMode.OFF, VideoQuality.UHD), 3)
         val encoded = encode(settings)
         assertEquals(settings, decode { encoded[it] })
         assertEquals(StoredSettings(), decode { null })
-        val broken = mapOf("timer_seconds" to "7", "photo_aspect" to "RATIO_1_1", "flash" to "ON", "video_quality" to "")
-        assertEquals(StoredSettings(CaptureSettings(flash = FlashMode.ON)), decode { broken[it] })
+        // The flash of an older version is no light choice: auto night as on a fresh start.
+        val broken = mapOf("timer_seconds" to "7", "photo_aspect" to "RATIO_1_1", "flash" to "ON", "light" to "FLASH", "video_quality" to "")
+        assertEquals(StoredSettings(CaptureSettings(light = LightMode.FLASH)), decode { broken[it] })
+        assertEquals(LightMode.AUTO_NIGHT, decode { mapOf("flash" to "ON")[it] }.camera.light)
+    }
+
+    // Auto night: ambient light to dark/bright
+
+    private val darkScene get() = engine.state.value.sceneDark
+
+    @Test
+    fun theFirstReadingCountsAtOnce() {
+        val vm = session()
+        vm.onAmbientLight(3f)
+        assertTrue(darkScene)
+        // Auto night is the default: the photo session runs night, and the top bar says so.
+        assertTrue(engine.state.value.boundNight)
+        assertTrue(vm.uiState.value.nightIndicator)
+    }
+
+    @Test
+    fun aChangeCountsOnceItSettledAndAnyNoiseInsideTheBandKeepsIt() {
+        val vm = session()
+        vm.onAmbientLight(200f)
+        scheduler.advanceTimeBy(SCENE_HOLD_MS)
+        vm.onAmbientLight(5f)
+        scheduler.advanceTimeBy(SCENE_SETTLE_MS - 500)
+        vm.onAmbientLight(8f)
+        vm.onAmbientLight(25f) // between the thresholds: still dark
+        assertFalse(darkScene)
+        scheduler.advanceTimeBy(501)
+        assertTrue(darkScene)
+    }
+
+    @Test
+    fun aShortFlickerDoesNotSwitch() {
+        val vm = session()
+        vm.onAmbientLight(200f)
+        scheduler.advanceTimeBy(SCENE_HOLD_MS)
+        vm.onAmbientLight(2f)
+        scheduler.advanceTimeBy(500)
+        vm.onAmbientLight(200f)
+        scheduler.advanceTimeBy(10_000)
+        assertFalse(darkScene)
+    }
+
+    @Test
+    fun afterAChangeTheSceneHoldsBeforeSwitchingBack() {
+        val vm = session()
+        vm.onAmbientLight(2f)
+        assertTrue(darkScene)
+        // The brighter night preview lights the sensor: no way back before the hold ends.
+        vm.onAmbientLight(100f)
+        scheduler.advanceTimeBy(SCENE_HOLD_MS - 1)
+        assertTrue(darkScene)
+        scheduler.advanceTimeBy(SCENE_SETTLE_MS + 1)
+        assertFalse(darkScene)
+    }
+
+    @Test
+    fun theSwitchWaitsForTheCountdownAndThePendingPhoto() {
+        val vm = session()
+        vm.onAmbientLight(200f)
+        scheduler.advanceTimeBy(SCENE_HOLD_MS)
+        vm.setTimer(3)
+        vm.onShutter()
+        vm.onAmbientLight(2f)
+        scheduler.advanceTimeBy(SCENE_SETTLE_MS + 1)
+        // Night would rebind and break the countdown.
+        assertFalse(darkScene)
+        assertEquals(2, vm.uiState.value.countdown)
+        scheduler.advanceTimeBy(2_000)
+        // The photo is taken before night rebinds: a rebind first would reject it (the fake binds at once, so
+        // only the order shows it).
+        assertEquals(1, photos)
+        assertTrue(darkScene)
+        val sent = engine.actions
+        assertTrue(sent.indexOf(CameraAction.CapturePhoto) < sent.indexOf(CameraAction.SetSceneDark(true)))
+        assertNull(engine.state.value.lastRejection)
+    }
+
+    @Test
+    fun aReturnToTheAppCountsTheFirstReadingAtOnceAgain() {
+        val vm = session()
+        vm.onAmbientLight(200f)
+        vm.stopSceneLight()
+        // In the background nothing is measured; back in the app it is dark.
+        vm.startSceneLight()
+        vm.onAmbientLight(2f)
+        assertTrue(darkScene)
+    }
+
+    @Test
+    fun aFlickerStartsNoHold() {
+        val vm = session()
+        vm.onAmbientLight(200f)
+        scheduler.advanceTimeBy(SCENE_HOLD_MS)
+        vm.onAmbientLight(2f)
+        scheduler.advanceTimeBy(500)
+        vm.onAmbientLight(200f)
+        scheduler.advanceTimeBy(SCENE_SETTLE_MS + 1)
+        // A real change right after the flicker counts after the settle time, not after another hold.
+        vm.onAmbientLight(2f)
+        scheduler.advanceTimeBy(SCENE_SETTLE_MS + 1)
+        assertTrue(darkScene)
     }
 }

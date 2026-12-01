@@ -11,18 +11,21 @@ import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
-import de.falkloewert.cameraapp.core.camera.FlashMode
+import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,13 +40,15 @@ private const val COUNTDOWN_TICK_MS = 1000L
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
  * [onRelease] runs once in [onCleared] (the production factory passes `CameraXEngine::release`).
  * [settingsStore] keeps the settings sheet's choices; the engine gets its camera part at construction, the
- * ViewModel the self-timer, and every change is saved. [clock] is injectable for tests.
+ * ViewModel the self-timer, and every change is saved. [hasLightSensor]: the device can measure the ambient
+ * light, see [onAmbientLight]. [clock] is injectable for tests.
  */
 class CameraViewModel(
     private val engine: CameraEngine,
     private val clock: () -> Long = ::monotonicMillis,
     private val onRelease: () -> Unit = {},
     private val settingsStore: SettingsStore = SettingsStore.InMemory(),
+    hasLightSensor: Boolean = true,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(
@@ -52,8 +57,11 @@ class CameraViewModel(
             seenRejectionSeq = engine.state.value.rejectionSeq,
             seenTriggerSeq = engine.state.value.triggerSeq,
             timerSeconds = settingsStore.load().timerSeconds,
+            hasLightSensor = hasLightSensor,
         ),
     )
+
+    private val ambientLux = MutableSharedFlow<Float>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** The running self-timer and the lens it was started on. */
     private var countdownJob: Job? = null
@@ -79,6 +87,37 @@ class CameraViewModel(
                 .drop(1)
                 .collect(settingsStore::save)
         }
+    }
+
+    /** Turns the ambient light into [CameraAction.SetSceneDark] while the light sensor runs. */
+    private var sceneLightJob: Job? = null
+
+    /**
+     * The light sensor starts (app in the foreground): a fresh [sceneDark], so its first reading counts at once
+     * after a return to the app too, and no settle or hold from before the stop carries over.
+     */
+    fun startSceneLight() {
+        sceneLightJob?.cancel()
+        // Level, not edge: a dark/bright change that has to wait (a photo is saved, a countdown runs, both would
+        // break with the rebind) is sent once it may, since every engine or local change checks again.
+        sceneLightJob = viewModelScope.launch {
+            combine(ambientLux.sceneDark(), engine.state, local) { dark, camera, ui ->
+                dark.takeIf { it != camera.sceneDark && camera.photosInProgress == 0 && ui.countdown == null }
+            }
+                .filterNotNull()
+                .collect { engine.dispatch(CameraAction.SetSceneDark(it)) }
+        }
+    }
+
+    /** The light sensor stops (app in the background); the scene stays as last measured. */
+    fun stopSceneLight() {
+        sceneLightJob?.cancel()
+        sceneLightJob = null
+    }
+
+    /** One ambient light reading in lux, between [startSceneLight] and [stopSceneLight]; drives auto night. */
+    fun onAmbientLight(lux: Float) {
+        ambientLux.tryEmit(lux)
     }
 
     /** Derives feedback from the engine's counters; successes only update the thumbnail. */
@@ -188,8 +227,10 @@ class CameraViewModel(
                 delay(COUNTDOWN_TICK_MS)
             }
             countdownJob = null
-            local.update { it.copy(countdown = null) }
+            // Capture first: with the countdown gone a waiting auto night switch rebinds at once, the photo
+            // must be pending by then (the switch then waits for it).
             engine.dispatch(CameraAction.CapturePhoto)
+            local.update { it.copy(countdown = null) }
         }
     }
 
@@ -200,7 +241,10 @@ class CameraViewModel(
         local.update { it.copy(countdown = null) }
     }
 
-    /** Anything that rebinds or ends the photo session (mode, lens, double tap, night fallback, error) stops it. */
+    /**
+     * Anything that rebinds or ends the photo session (mode, lens, double tap, night fallback, error) stops it;
+     * auto night waits for the countdown instead.
+     */
     private fun stopCountdownIfInterrupted(state: CameraUiState) {
         if (countdownJob == null) return
         if (state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.lens != countdownLens) {
@@ -214,7 +258,7 @@ class CameraViewModel(
 
     fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))
 
-    fun setFlash(flash: FlashMode) = engine.dispatch(CameraAction.SetFlash(flash))
+    fun setLight(light: LightMode) = engine.dispatch(CameraAction.SetLight(light))
 
     fun setVideoQuality(quality: VideoQuality) = engine.dispatch(CameraAction.SetVideoQuality(quality))
 
@@ -245,8 +289,6 @@ class CameraViewModel(
     fun setSlowMotionRate(fps: Int) = engine.dispatch(CameraAction.SetSlowMotionRate(fps))
 
     fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
-
-    fun setNightMode(enabled: Boolean) = engine.dispatch(CameraAction.SetNightMode(enabled))
 
     /** [factor] is the scale change of one pinch step; the engine clamps to the zoom range. */
     fun pinchZoom(factor: Float) = setZoom(engine.state.value.zoomRatio * factor)
