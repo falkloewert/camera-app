@@ -58,7 +58,7 @@ internal fun DualBubble(
     val viewfinderHeight = viewfinderWidth / viewfinderAspect
     val center = remember { Animatable(DualLayout.bubble(corner, viewfinderAspect).center(), Offset.VectorConverter) }
     // A corner or frame from elsewhere (mode change, restored state): jump there, unless the bubble is moving.
-    LaunchedEffect(corner, viewfinderAspect) {
+    LaunchedEffect(corner, viewfinderWidth, viewfinderAspect) {
         if (!center.isRunning) center.snapTo(DualLayout.bubble(corner, viewfinderAspect).center())
     }
     val scope = rememberCoroutineScope()
@@ -89,26 +89,39 @@ internal fun DualBubble(
                         currentOnMove(target)
                     }
                 }
-                detectDragGestures(
-                    onDragStart = {
-                        // Grabbed in flight: it goes on from where it is.
-                        position = center.value
-                        nearest = DualLayout.nearestCorner(position.x, position.y)
-                        scope.launch { center.stop() }
-                    },
-                    onDragEnd = ::release,
-                    onDragCancel = ::release,
-                ) { change, amount ->
-                    change.consume()
-                    val moved = position + Offset(amount.x / viewfinderWidth.toPx(), amount.y / viewfinderHeight.toPx())
-                    position = DualLayout.bubbleAt(moved.x, moved.y, viewfinderAspect).center()
-                    scope.launch { center.snapTo(position) }
-                    currentOnDrag(position.x, position.y)
-                    val now = DualLayout.nearestCorner(position.x, position.y)
-                    if (now != nearest) {
-                        nearest = now
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                var dragging = false
+                // A new size restarts this block mid-drag without end or cancel: the bubble still lands in a corner.
+                try {
+                    detectDragGestures(
+                        onDragStart = {
+                            dragging = true
+                            // Grabbed in flight: it goes on from where it is.
+                            position = center.value
+                            nearest = DualLayout.nearestCorner(position.x, position.y)
+                            scope.launch { center.stop() }
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            release()
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            release()
+                        },
+                    ) { change, amount ->
+                        change.consume()
+                        val moved = position + Offset(amount.x / viewfinderWidth.toPx(), amount.y / viewfinderHeight.toPx())
+                        position = DualLayout.bubbleAt(moved.x, moved.y, viewfinderAspect).center()
+                        scope.launch { center.snapTo(position) }
+                        currentOnDrag(position.x, position.y)
+                        val now = DualLayout.nearestCorner(position.x, position.y)
+                        if (now != nearest) {
+                            nearest = now
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
                     }
+                } finally {
+                    if (dragging) release()
                 }
             },
     )

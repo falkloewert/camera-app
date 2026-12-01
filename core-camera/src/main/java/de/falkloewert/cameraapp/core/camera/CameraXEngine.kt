@@ -396,6 +396,8 @@ class CameraXEngine(
         if (dualBinding != null || _state.value.dual) {
             // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
             // and retries for seconds (Pixel 9 Pro), so the old binding closes first.
+            // ponytail: a bind request arriving during the wait runs a second full cycle afterwards (one more black
+            // frame); drop it when nothing changed if quick double swaps ever bother.
             recording?.stop()
             unbind()
             val cameras = concurrentFrontBack(cameraProvider)?.toList().orEmpty()
