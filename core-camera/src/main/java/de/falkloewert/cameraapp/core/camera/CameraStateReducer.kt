@@ -117,7 +117,7 @@ object CameraStateReducer {
 
     /** Whether the torch shines: wished, a video mode on a lens with a flash unit, and a bound camera. */
     fun torchActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
-        state.torch && state.mode != CaptureMode.PHOTO && state.binding == BindingStatus.BOUND &&
+        state.torch && state.mode != CaptureMode.PHOTO && state.binding == BindingStatus.BOUND && !state.liveSwapped &&
             caps.forFacing(state.lens)?.hasFlashUnit == true
 
     /**
@@ -178,6 +178,8 @@ object CameraStateReducer {
 
             is CameraAction.SelectMode -> when {
                 action.mode == state.mode -> ignore(state)
+                // Like a swap, a dual rebind waits for the one before.
+                state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 !supports(action.mode, state.lens, caps) && !caps.isScanned ->
                     reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
@@ -201,6 +203,7 @@ object CameraStateReducer {
 
             is CameraAction.SetDual -> when {
                 action.enabled == state.dual -> ignore(state)
+                state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 // A rebind would fail the pending capture (a night shot takes seconds); a dual photo is a snapshot
                 // taken already, only its file is still written.
@@ -341,14 +344,19 @@ object CameraStateReducer {
 
             // A tap on a dead or not yet bound viewfinder is no error, there is just nothing to focus.
             // Exposure and warmth belong to one tap (Falk's decision 2026-11-30): the next tap starts neutral.
+            // After a live swap the control reaches the camera in the bubble, not the one tapped.
             is CameraAction.FocusAt ->
-                if (state.binding == BindingStatus.BOUND) accept(state.copy(exposureIndex = 0, warmth = 0f)) else ignore(state)
+                if (state.binding == BindingStatus.BOUND && !state.liveSwapped) {
+                    accept(state.copy(exposureIndex = 0, warmth = 0f))
+                } else {
+                    ignore(state)
+                }
 
             // Like a tap, a late slider move on a dead or rebinding viewfinder is no error.
             is CameraAction.SetExposure -> {
                 val range = state.exposureRange
                 when {
-                    state.binding != BindingStatus.BOUND -> ignore(state)
+                    state.binding != BindingStatus.BOUND || state.liveSwapped -> ignore(state)
                     range == null -> reject(state, CameraErrorCode.UNSUPPORTED, "no exposure compensation")
                     else -> range.clamp(action.index).let {
                         if (it == state.exposureIndex) ignore(state) else accept(state.copy(exposureIndex = it))

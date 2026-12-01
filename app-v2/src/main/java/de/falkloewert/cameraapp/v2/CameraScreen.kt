@@ -82,6 +82,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -295,8 +296,8 @@ fun CameraScreen(
             onControlsTop = { controlsTop = it },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
-        // The dual bubble stays above the controls, where it can be seen and grabbed. Not while recording: the
-        // zoom buttons may leave then, the bubble must not move by itself.
+        // The dual bubble stays above the controls, where it can be seen and grabbed; fixed while recording, so the
+        // bubble in the clip never moves by itself.
         val floor = bubbleFloor(viewfinderBounds, controlsTop)
         LaunchedEffect(floor, state.isRecording) { if (floor != null && !state.isRecording) viewModel.setBubbleFloor(floor) }
 
@@ -320,6 +321,7 @@ private fun Controls(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val zoomRowPx = with(LocalDensity.current) { (CameraSpacing.MinTouchTarget + CameraSpacing.Sm).toPx() }
     val scrim = CameraAppTheme.chromeColors.shutterRowScrim
     val photo = stringResource(R.string.mode_photo)
     val video = stringResource(R.string.mode_video)
@@ -346,9 +348,7 @@ private fun Controls(
             .padding(top = CameraSpacing.Xl, bottom = CameraSpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.onGloballyPositioned { onControlsTop(it.positionInRoot().y) }) {
-            Tagged(Control.ZOOM) { ZoomChips(state.zoomChips, onZoom = viewModel::setZoom) }
-        }
+        Tagged(Control.ZOOM) { ZoomChips(state.zoomChips, onZoom = viewModel::setZoom) }
         Spacer(Modifier.height(CameraSpacing.Sm))
         ModeBar(
             modes = modeItems,
@@ -356,7 +356,11 @@ private fun Controls(
             onModeSelected = { item ->
                 state.modes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectMode)
             },
-            modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
+            // The mode bar keeps its place in every mode and while recording, unlike the zoom row above it (gone
+            // with fewer than two stops), so the controls' top counts from here with one zoom row.
+            modifier = Modifier
+                .padding(horizontal = CameraSpacing.Lg)
+                .onGloballyPositioned { onControlsTop(it.positionInRoot().y - zoomRowPx) },
             // Space kept also for a single mode, so the shutter does not jump when the world changes.
             visible = !state.isRecording && state.worldModes.size > 1,
         )

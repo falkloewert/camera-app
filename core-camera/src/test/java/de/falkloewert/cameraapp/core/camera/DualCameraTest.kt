@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.camera
 
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
@@ -92,12 +93,32 @@ class DualCameraTest {
     }
 
     @Test
+    fun afterALiveSwapFocusBrightnessAndTorchLeaveTheBubbleCameraAlone() {
+        val swapped = bound(CaptureMode.VIDEO, dual = true, recording = true)
+            .copy(liveSwapped = true, exposureRange = FakeCameraEngine.EXPOSURE_RANGE, torch = true)
+        assertFalse(reduce(swapped, CameraAction.SetExposure(3)).accepted)
+        assertFalse(reduce(swapped, CameraAction.FocusAt(SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f))).accepted)
+        assertFalse(CameraStateReducer.torchActive(swapped, caps))
+        assertTrue(CameraStateReducer.torchActive(swapped.copy(liveSwapped = false), caps))
+    }
+
+    @Test
+    fun theSplitBetweenTopAndBottomFollowsTheFloor() {
+        val aspect = 9f / 16f
+        // With the bottom corners lifted to 0.6, a drop at 0.45 is nearer to them than to the top.
+        assertEquals(BubbleCorner.TOP_LEFT, DualLayout.nearestCorner(0.2f, 0.45f, aspect))
+        assertEquals(BubbleCorner.BOTTOM_LEFT, DualLayout.nearestCorner(0.2f, 0.45f, aspect, floor = 0.6f))
+    }
+
+    @Test
     fun aDualSwapWaitsForTheOneBefore() {
         val binding = bound(dual = true).copy(binding = BindingStatus.BINDING)
         val r = reduce(binding, CameraAction.SelectLens(LensFacing.FRONT))
         assertFalse(r.accepted)
         assertEquals(null, r.state.lastRejection)
         assertTrue(reduce(bound(dual = false).copy(binding = BindingStatus.BINDING), CameraAction.SelectLens(LensFacing.FRONT)).accepted)
+        assertFalse(reduce(binding, CameraAction.SelectMode(CaptureMode.VIDEO)).accepted)
+        assertFalse(reduce(binding, CameraAction.SetDual(false)).accepted)
     }
 
     @Test
@@ -181,7 +202,7 @@ class DualCameraTest {
         assertEquals(1f - DualLayout.MARGIN * aspect, bottomLeft.bottom, 1e-6f)
         for (corner in BubbleCorner.entries) {
             val rect = DualLayout.bubble(corner, aspect)
-            assertEquals(corner, DualLayout.nearestCorner(rect.left + rect.width / 2, rect.top + rect.height / 2))
+            assertEquals(corner, DualLayout.nearestCorner(rect.left + rect.width / 2, rect.top + rect.height / 2, aspect))
         }
     }
 

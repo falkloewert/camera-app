@@ -70,10 +70,18 @@ object DualLayout {
      */
     fun snapshotTurn(displayRotation: Int, targetRotation: Int): Int = Math.floorMod(90 * (displayRotation - targetRotation), 360)
 
-    /** Corner a bubble dropped with its center at ([x], [y]) in viewfinder fractions snaps to. */
-    fun nearestCorner(x: Float, y: Float): BubbleCorner = when {
-        y < 0.5f -> if (x < 0.5f) BubbleCorner.TOP_LEFT else BubbleCorner.TOP_RIGHT
-        else -> if (x < 0.5f) BubbleCorner.BOTTOM_LEFT else BubbleCorner.BOTTOM_RIGHT
+    /**
+     * Corner a bubble dropped with its center at ([x], [y]) in viewfinder fractions snaps to: the nearer of the top
+     * and bottom corner (the bottom ones above [floor]), left or right of the middle.
+     */
+    fun nearestCorner(x: Float, y: Float, viewfinderAspect: Float, floor: Float = 1f): BubbleCorner {
+        val top = bubble(BubbleCorner.TOP_LEFT, viewfinderAspect, floor)
+        val bottom = bubble(BubbleCorner.BOTTOM_LEFT, viewfinderAspect, floor)
+        val middle = (top.top + top.height / 2f + bottom.top + bottom.height / 2f) / 2f
+        return when {
+            y < middle -> if (x < 0.5f) BubbleCorner.TOP_LEFT else BubbleCorner.TOP_RIGHT
+            else -> if (x < 0.5f) BubbleCorner.BOTTOM_LEFT else BubbleCorner.BOTTOM_RIGHT
+        }
     }
 
     /**

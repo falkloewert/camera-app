@@ -62,6 +62,8 @@ internal fun DualBubble(
     // Only while a finger drags it or it springs: at rest the state decides, so touch area and drawn bubble never
     // drift apart (a move cut short by a rebind or a new frame lands where the engine draws it).
     var moving by remember { mutableStateOf(false) }
+    // Outlives a restart of the drag block (new size), so a spring cut short by a new drag sees it.
+    var dragging by remember { mutableStateOf(false) }
     val center = remember { Animatable(rest, Offset.VectorConverter) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -85,10 +87,9 @@ internal fun DualBubble(
             .pointerInput(viewfinderWidth, viewfinderAspect) {
                 var position = currentRest
                 var nearest = corner
-                var dragging = false
                 fun release() {
                     dragging = false
-                    val target = DualLayout.nearestCorner(position.x, position.y)
+                    val target = DualLayout.nearestCorner(position.x, position.y, viewfinderAspect, currentFloor)
                     scope.launch {
                         var landed = false
                         try {
@@ -112,7 +113,7 @@ internal fun DualBubble(
                         onDragStart = {
                             // Grabbed at rest or in flight: it goes on from where it is shown.
                             position = if (moving) center.value else currentRest
-                            nearest = DualLayout.nearestCorner(position.x, position.y)
+                            nearest = DualLayout.nearestCorner(position.x, position.y, viewfinderAspect, currentFloor)
                             dragging = true
                             moving = true
                             scope.launch { center.snapTo(position) }
@@ -125,7 +126,7 @@ internal fun DualBubble(
                         position = DualLayout.bubbleAt(moved.x, moved.y, viewfinderAspect, currentFloor).center()
                         scope.launch { center.snapTo(position) }
                         currentOnDrag(position.x, position.y)
-                        val now = DualLayout.nearestCorner(position.x, position.y)
+                        val now = DualLayout.nearestCorner(position.x, position.y, viewfinderAspect, currentFloor)
                         if (now != nearest) {
                             nearest = now
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

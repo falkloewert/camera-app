@@ -256,8 +256,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
-        canFocus = engine.binding == BindingStatus.BOUND,
-        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) }?.let { exposureSlider(engine.exposureIndex, it) },
+        // After a live swap focus and brightness would reach the bubble camera.
+        canFocus = engine.binding == BindingStatus.BOUND && !engine.liveSwapped,
+        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) && !engine.liveSwapped }?.let { exposureSlider(engine.exposureIndex, it) },
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
         cue = local.cue,
         notice = noticeFor(engine),
@@ -304,7 +305,7 @@ internal fun settingsSheet(
         videoQuality = CameraStateReducer.videoQuality(engine, camera)
             ?.let { SettingRow(qualities, it) }
             .takeIf { allows(Control.VIDEO_QUALITY) && qualities.size > 1 },
-        torch = SettingRow(listOf(false, true), engine.torch).takeIf { allows(Control.TORCH) && flashUnit },
+        torch = SettingRow(listOf(false, true), engine.torch).takeIf { allows(Control.TORCH) && flashUnit && !engine.liveSwapped },
     )
     return sheet.takeIf { it != SettingsSheetState() }
 }
