@@ -1,7 +1,5 @@
 package de.falkloewert.cameraapp.core.camera
 
-import kotlin.math.roundToInt
-
 /** Viewfinder corner the selfie bubble of the dual camera sits in, as the upright portrait viewfinder shows it. */
 enum class BubbleCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
 
@@ -64,28 +62,13 @@ object DualLayout {
     }
 
     /**
-     * [rect] in the frame CameraX composites. The viewfinder shows that frame turned clockwise by
-     * [rotationDegrees] (a multiple of 90) and then, with [mirrored], flipped left to right; the placement undoes
-     * both, so the bubble lands where [rect] says on screen.
+     * [rect] in the frame CameraX composites. CameraX turns both cameras upright before it composites (measured on
+     * the Pixel 9 Pro, CameraX 1.7.0), and the viewfinder shows that frame as it is, so the frame is the viewfinder.
      */
-    fun placement(rect: BubbleRect, rotationDegrees: Int, mirrored: Boolean): BubblePlacement {
-        // Center in viewfinder NDC, y up, then without the mirror.
-        val x = (2f * (rect.left + rect.width / 2f) - 1f) * if (mirrored) -1f else 1f
-        val y = 1f - 2f * (rect.top + rect.height / 2f)
-        val quarterTurns = Math.floorMod((rotationDegrees / 90f).roundToInt(), 4)
-        // Undo the clockwise turn: turn counterclockwise, (x, y) -> (-y, x) per quarter.
-        val (fx, fy) = when (quarterTurns) {
-            0 -> x to y
-            1 -> -y to x
-            2 -> -x to -y
-            else -> y to -x
-        }
-        val sideways = quarterTurns % 2 == 1
-        return BubblePlacement(
-            offsetX = fx,
-            offsetY = fy,
-            scaleX = if (sideways) rect.height else rect.width,
-            scaleY = if (sideways) rect.width else rect.height,
-        )
-    }
+    fun placement(rect: BubbleRect): BubblePlacement = BubblePlacement(
+        offsetX = 2f * (rect.left + rect.width / 2f) - 1f,
+        offsetY = 1f - 2f * (rect.top + rect.height / 2f),
+        scaleX = rect.width,
+        scaleY = rect.height,
+    )
 }

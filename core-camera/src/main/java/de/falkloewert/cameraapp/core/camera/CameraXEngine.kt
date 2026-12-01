@@ -20,7 +20,6 @@ import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
 import android.util.Size
-import android.view.Surface
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
@@ -91,6 +90,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
@@ -183,11 +183,8 @@ class CameraXEngine(
     /** Same for the night extension: such lenses take normal photos until the engine ends. */
     private val nightFailed = mutableSetOf<LensFacing>()
 
-    /** How the viewfinder shows the composited frame of the dual camera, see [DualLayout.placement]. */
-    private data class DualFrame(val viewfinderAspect: Float, val rotationDegrees: Int, val mirrored: Boolean)
-
-    /** The bound dual camera, see [bindDual]. */
-    private class DualBinding(val cameras: ConcurrentCamera, val frame: DualFrame)
+    /** The bound dual camera and the width to height of its upright frame, see [bindDual]. */
+    private class DualBinding(val cameras: ConcurrentCamera, val viewfinderAspect: Float)
 
     private var dualBinding: DualBinding? = null
 
@@ -393,6 +390,17 @@ class CameraXEngine(
                 .getOrNull()
         }
 
+        if (dualBinding != null || _state.value.dual) {
+            // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
+            // and retries for seconds (Pixel 9 Pro), so the old binding closes first.
+            recording?.stop()
+            unbind()
+            val cameras = concurrentFrontBack(cameraProvider)?.toList().orEmpty()
+            withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) {
+                while (cameras.any { it.cameraState.value?.type != CameraState.Type.CLOSED }) delay(DUAL_CLOSE_POLL_MS)
+            }
+        }
+
         val target = attachment ?: return
         val current = _state.value
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -555,9 +563,7 @@ class CameraXEngine(
     /**
      * Dual camera: [CameraUiState.lens] fills the frame, the other camera of the device's concurrent back + front
      * pair sits in the bubble. Both share one preview and one video capture in the frame of the photo aspect (or
-     * 16:9 for video), the only combination CameraX composites (no image capture, hence the snapshot photo). The
-     * composited frame turns and, for a front main camera, mirrors on its way to the viewfinder like the main
-     * camera's frame, see [DualLayout.placement].
+     * 16:9 for video), the only combination CameraX composites (no image capture, hence the snapshot photo).
      * ponytail: the bubble camera keeps CameraX' default zoom 1x (no control for it in a composition), so a back
      * camera in the bubble shows its main lens, not the ultra wide; revisit if CameraX exposes the second control.
      * ponytail: camera errors are watched on the composited camera only, which may report the main camera alone;
@@ -584,12 +590,8 @@ class CameraXEngine(
             .addUseCase(newPreview(target, strategy, watchSession = false))
             .addUseCase(capture)
             .build()
-        val frame = DualFrame(
-            viewfinderAspect = aspect.short.toFloat() / aspect.long,
-            rotationDegrees = main.getSensorRotationDegrees(Surface.ROTATION_0),
-            mirrored = main.lensFacing == CameraSelector.LENS_FACING_FRONT,
-        )
-        val (mainSettings, bubbleSettings) = composition(frame, current.bubbleCorner)
+        val viewfinderAspect = aspect.short.toFloat() / aspect.long
+        val (mainSettings, bubbleSettings) = composition(viewfinderAspect, current.bubbleCorner)
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
                 ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
@@ -598,14 +600,9 @@ class CameraXEngine(
         )
         // A recorder that fell back to the other ratio frames the photo (and the viewfinder, see Bound) differently.
         val boundAspect = capture.resolutionInfo?.resolution?.let(::aspectOf)?.takeIf { current.mode == CaptureMode.PHOTO }
-        val boundFrame = if (boundAspect == null || boundAspect == aspect) {
-            frame
-        } else {
-            frame.copy(viewfinderAspect = boundAspect.short.toFloat() / boundAspect.long)
-        }
-        val binding = DualBinding(cameras, boundFrame)
+        val binding = DualBinding(cameras, boundAspect?.let { it.short.toFloat() / it.long } ?: viewfinderAspect)
         dualBinding = binding
-        if (boundFrame != frame) applyComposition(binding)
+        if (binding.viewfinderAspect != viewfinderAspect) applyComposition(binding)
         return cameras.cameras.first()
     }
 
@@ -616,9 +613,8 @@ class CameraXEngine(
     }
 
     /** Main camera full frame below, bubble camera on top in the bubble at [corner]. */
-    private fun composition(frame: DualFrame, corner: BubbleCorner): Pair<CompositionSettings, CompositionSettings> {
-        val rect = DualLayout.bubble(corner, frame.viewfinderAspect)
-        val placement = DualLayout.placement(rect, frame.rotationDegrees, frame.mirrored)
+    private fun composition(viewfinderAspect: Float, corner: BubbleCorner): Pair<CompositionSettings, CompositionSettings> {
+        val placement = DualLayout.placement(DualLayout.bubble(corner, viewfinderAspect))
         val main = CompositionSettings.Builder().setZOrder(0).build()
         val bubble = CompositionSettings.Builder()
             .setOffset(placement.offsetX, placement.offsetY)
@@ -633,7 +629,7 @@ class CameraXEngine(
 
     /** Moves the bubble of the bound dual camera to the state's corner, without rebind (also while recording). */
     private fun applyComposition(binding: DualBinding) {
-        val (main, bubble) = composition(binding.frame, _state.value.bubbleCorner)
+        val (main, bubble) = composition(binding.viewfinderAspect, _state.value.bubbleCorner)
         binding.cameras.setCompositionSettings(listOf(main, bubble))
     }
 
@@ -1051,6 +1047,10 @@ private const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
 
 /** Free space kept beside a time-lapse recording and its copy (the recorder itself stops below 50 MB). */
 private const val COPY_RESERVE_BYTES = 100L * 1024 * 1024
+
+/** How long a dual rebind waits for the old cameras to close, and how often it looks. */
+private const val DUAL_CLOSE_TIMEOUT_MS = 1500L
+private const val DUAL_CLOSE_POLL_MS = 30L
 
 private val staleClipsCleared = AtomicBoolean(false)
 

@@ -148,22 +148,11 @@ class DualCameraTest {
     }
 
     @Test
-    fun placementUndoesTheTurnAndMirrorOfTheViewfinder() {
-        // A bubble right of center and above it on screen.
+    fun placementIsTheBubbleInNormalizedCoordinatesWithYUp() {
         val rect = BubbleRect(left = 0.6f, top = 0.1f, width = 0.3f, height = 0.3f)
-        // On screen: x = 0.5, y = 0.5 (y up).
-        assertEquals(BubblePlacement(0.5f, 0.5f, 0.3f, 0.3f), round(DualLayout.placement(rect, 0, mirrored = false)))
-        // The screen shows the frame turned clockwise by 90: screen right is frame top.
-        assertEquals(BubblePlacement(-0.5f, 0.5f, 0.3f, 0.3f), round(DualLayout.placement(rect, 90, mirrored = false)))
-        assertEquals(BubblePlacement(-0.5f, -0.5f, 0.3f, 0.3f), round(DualLayout.placement(rect, 180, mirrored = false)))
-        assertEquals(BubblePlacement(0.5f, -0.5f, 0.3f, 0.3f), round(DualLayout.placement(rect, 270, mirrored = false)))
-        // Mirrored after the turn: the frame's left/right is swapped first.
-        assertEquals(BubblePlacement(-0.5f, -0.5f, 0.3f, 0.3f), round(DualLayout.placement(rect, 90, mirrored = true)))
-        // A non-square bubble swaps its scales when the frame lies sideways.
-        val wide = BubbleRect(0f, 0f, 0.4f, 0.2f)
-        val sideways = DualLayout.placement(wide, 90, mirrored = false)
-        assertEquals(0.2f, sideways.scaleX, 1e-6f)
-        assertEquals(0.4f, sideways.scaleY, 1e-6f)
+        assertEquals(BubblePlacement(0.5f, 0.5f, 0.3f, 0.3f), round(DualLayout.placement(rect)))
+        val bottomLeft = BubbleRect(left = 0.1f, top = 0.6f, width = 0.3f, height = 0.3f)
+        assertEquals(BubblePlacement(-0.5f, -0.5f, 0.3f, 0.3f), round(DualLayout.placement(bottomLeft)))
     }
 
     private fun round(p: BubblePlacement) = BubblePlacement(r(p.offsetX), r(p.offsetY), r(p.scaleX), r(p.scaleY))
