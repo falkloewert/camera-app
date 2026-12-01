@@ -100,6 +100,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
@@ -118,6 +119,10 @@ private const val TIMER_TICK_MS = 250L
 
 /** A tap that started focusing, at [offset] in viewfinder pixels. Identity, not value, tells taps apart. */
 private class FocusTap(val offset: Offset)
+
+/** What the preview shows now, for the dual camera's photo. */
+private fun PreviewView.snapshot(): PreviewSnapshot? =
+    bitmap?.let { PreviewSnapshot(it, display?.rotation ?: android.view.Surface.ROTATION_0) }
 
 /** Container color of controls floating over the live viewfinder. */
 @Composable
@@ -146,7 +151,7 @@ fun CameraScreen(
         }
     }
     DisposableEffect(previewView, lifecycleOwner) {
-        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::getBitmap)
+        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot)
         onDispose { viewModel.unbind() }
     }
 
@@ -256,7 +261,7 @@ fun CameraScreen(
         state.notice?.let { notice ->
             NoticeCard(
                 notice = notice,
-                onRetry = { viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::getBitmap) },
+                onRetry = { viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot) },
                 modifier = Modifier.align(Alignment.Center),
             )
         }

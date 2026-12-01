@@ -7,17 +7,22 @@ import androidx.lifecycle.LifecycleOwner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 
+/**
+ * The preview as the window shows it (e.g. `PreviewView.getBitmap`) and the window's rotation
+ * (`Surface.ROTATION_*`), which differs from 0 where a large screen ignores the portrait lock.
+ */
+class PreviewSnapshot(val bitmap: Bitmap, val displayRotation: Int)
+
 sealed interface CameraAction {
     /**
      * Starts the camera for the current lens and mode; also the retry after a failed bind. [snapshot] returns
-     * what the preview shows right now (e.g. `PreviewView.getBitmap`), called on the main thread: the dual
-     * camera's photo, since CameraX composites the bubble into preview and video only. Without it a dual photo
-     * fails.
+     * what the preview shows right now, called on the main thread: the dual camera's photo, since CameraX
+     * composites the bubble into preview and video only. Without it a dual photo fails.
      */
     data class BindPreview(
         val surfaceProvider: Preview.SurfaceProvider,
         val lifecycleOwner: LifecycleOwner,
-        val snapshot: (() -> Bitmap?)? = null,
+        val snapshot: (() -> PreviewSnapshot?)? = null,
     ) : CameraAction
 
     /** Releases the camera; a running recording is stopped. */

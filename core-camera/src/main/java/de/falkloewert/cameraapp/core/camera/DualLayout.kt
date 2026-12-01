@@ -50,6 +50,13 @@ object DualLayout {
         )
     }
 
+    /**
+     * Clockwise turn that makes a snapshot of the window upright for the way the phone is held: the window shows
+     * it at [displayRotation], the photo wants [targetRotation] (both `Surface.ROTATION_*`; ROTATION_90 means
+     * turned counterclockwise, so the picture turns back clockwise by the difference).
+     */
+    fun snapshotTurn(displayRotation: Int, targetRotation: Int): Int = Math.floorMod(90 * (displayRotation - targetRotation), 360)
+
     /** Corner a bubble dropped with its center at ([x], [y]) in viewfinder fractions snaps to. */
     fun nearestCorner(x: Float, y: Float): BubbleCorner = when {
         y < 0.5f -> if (x < 0.5f) BubbleCorner.TOP_LEFT else BubbleCorner.TOP_RIGHT

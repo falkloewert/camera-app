@@ -194,8 +194,9 @@ object CameraStateReducer {
             is CameraAction.SetDual -> when {
                 action.enabled == state.dual -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                // A rebind would fail the pending capture (a night shot takes seconds).
-                state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                // A rebind would fail the pending capture (a night shot takes seconds); a dual photo is a snapshot
+                // taken already, only its file is still written.
+                !state.dual && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 action.enabled && !caps.supportsDual -> reject(state, CameraErrorCode.UNSUPPORTED, "no dual camera")
                 else -> accept(
@@ -372,9 +373,11 @@ object CameraStateReducer {
                 nightRefused = if (event.nightRefused) state.nightRefused + state.lens else state.nightRefused,
             ).withoutAdjustments(keepOffer = true)
         }
-        // A running recording stays until its Finished: the engine stops it, the clip is still saved.
+        // A running recording stays until its Finished: the engine stops it, the clip is still saved. A failed dual
+        // camera (the other camera busy) ends, so the retry brings back the single camera.
         is CameraEvent.BindFailed -> state.withoutAdjustments().copy(
             binding = BindingStatus.FAILED,
+            dual = false,
             cameraError = null,
             lastResult = CameraResult.Failed(event.error),
             resultSeq = state.resultSeq + 1,

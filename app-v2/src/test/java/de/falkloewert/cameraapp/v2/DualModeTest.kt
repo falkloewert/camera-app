@@ -96,6 +96,14 @@ class DualModeTest {
     }
 
     @Test
+    fun aRejectedDualSwitchKeepsTheModeToo() {
+        vm.selectMode(ScreenMode.DUAL_VIDEO)
+        vm.onShutter()
+        vm.selectMode(ScreenMode.PHOTO)
+        assertEquals(ScreenMode.DUAL_VIDEO, state.screenMode)
+    }
+
+    @Test
     fun dualOffersNoNightLightOrWarmth() {
         vm.selectMode(ScreenMode.DUAL_PHOTO)
         val sheet = checkNotNull(state.settings)

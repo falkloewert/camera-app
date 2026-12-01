@@ -1,6 +1,5 @@
 package de.falkloewert.cameraapp.v2
 
-import android.graphics.Bitmap
 import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
@@ -15,6 +14,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import kotlinx.coroutines.Job
@@ -181,15 +181,19 @@ class CameraViewModel(
         }
 
     /** [snapshot] is the dual camera's photo, see [CameraAction.BindPreview]. */
-    fun bind(surfaceProvider: Preview.SurfaceProvider, owner: LifecycleOwner, snapshot: (() -> Bitmap?)? = null) =
+    fun bind(surfaceProvider: Preview.SurfaceProvider, owner: LifecycleOwner, snapshot: (() -> PreviewSnapshot?)? = null) =
         engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot))
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
-    /** Dual camera on or off first: it may change the capture mode (from slow motion to video). */
+    /**
+     * Dual camera on or off first: it may change the capture mode (from slow motion to video). Where that is
+     * rejected (recording, photo in progress) the mode stays too, so the screen never lands in a mix of both.
+     */
     fun selectMode(mode: ScreenMode) {
+        val rejections = engine.state.value.rejectionSeq
         engine.dispatch(CameraAction.SetDual(mode.dual))
-        engine.dispatch(CameraAction.SelectMode(mode.capture))
+        if (engine.state.value.rejectionSeq == rejections) engine.dispatch(CameraAction.SelectMode(mode.capture))
     }
 
     /**

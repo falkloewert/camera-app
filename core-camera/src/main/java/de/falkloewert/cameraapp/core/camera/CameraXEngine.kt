@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CaptureRequest
@@ -20,6 +19,7 @@ import android.os.HandlerThread
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
+import android.util.Size
 import android.view.Surface
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
@@ -147,7 +147,7 @@ class CameraXEngine(
     private inner class Attachment(
         val surfaceProvider: Preview.SurfaceProvider,
         val lifecycleOwner: LifecycleOwner,
-        val snapshot: (() -> Bitmap?)?,
+        val snapshot: (() -> PreviewSnapshot?)?,
     ) {
         private val observer = LifecycleEventObserver { _, event ->
             if (attachment !== this) return@LifecycleEventObserver
@@ -184,7 +184,7 @@ class CameraXEngine(
     private val nightFailed = mutableSetOf<LensFacing>()
 
     /** How the viewfinder shows the composited frame of the dual camera, see [DualLayout.placement]. */
-    private class DualFrame(val viewfinderAspect: Float, val rotationDegrees: Int, val mirrored: Boolean)
+    private data class DualFrame(val viewfinderAspect: Float, val rotationDegrees: Int, val mirrored: Boolean)
 
     /** The bound dual camera, see [bindDual]. */
     private class DualBinding(val cameras: ConcurrentCamera, val frame: DualFrame)
@@ -481,11 +481,7 @@ class CameraXEngine(
                     CameraStateReducer.warmthSupported(current.mode, boundNight, caps.forFacing(current.lens)),
                 photoAspect = (imageCapture?.resolutionInfo?.resolution ?: videoCapture?.resolutionInfo?.resolution)
                     ?.takeIf { current.mode == CaptureMode.PHOTO }
-                    ?.let { size ->
-                        // Sensor orientation, either way round; between 4:3 (1.33) and 16:9 (1.78).
-                        val ratio = maxOf(size.width, size.height).toFloat() / minOf(size.width, size.height)
-                        if (ratio > 1.55f) PhotoAspect.RATIO_16_9 else PhotoAspect.RATIO_4_3
-                    },
+                    ?.let(::aspectOf),
                 night = boundNight,
                 nightRefused = current.mode == CaptureMode.PHOTO && CameraStateReducer.nightActive(current, caps) && !boundNight,
             ),
@@ -564,6 +560,8 @@ class CameraXEngine(
      * camera's frame, see [DualLayout.placement].
      * ponytail: the bubble camera keeps CameraX' default zoom 1x (no control for it in a composition), so a back
      * camera in the bubble shows its main lens, not the ultra wide; revisit if CameraX exposes the second control.
+     * ponytail: camera errors are watched on the composited camera only, which may report the main camera alone;
+     * a bubble camera taken by another app might just freeze. Check on a device if that ever shows up.
      */
     private fun bindDual(cameraProvider: ProcessCameraProvider, target: Attachment, current: CameraUiState): Camera {
         val (back, front) = concurrentFrontBack(cameraProvider) ?: error("no concurrent back and front camera")
@@ -598,8 +596,23 @@ class CameraXEngine(
                 ConcurrentCamera.SingleCameraConfig(bubble.cameraSelector, group, bubbleSettings, target.lifecycleOwner),
             ),
         )
-        dualBinding = DualBinding(cameras, frame)
+        // A recorder that fell back to the other ratio frames the photo (and the viewfinder, see Bound) differently.
+        val boundAspect = capture.resolutionInfo?.resolution?.let(::aspectOf)?.takeIf { current.mode == CaptureMode.PHOTO }
+        val boundFrame = if (boundAspect == null || boundAspect == aspect) {
+            frame
+        } else {
+            frame.copy(viewfinderAspect = boundAspect.short.toFloat() / boundAspect.long)
+        }
+        val binding = DualBinding(cameras, boundFrame)
+        dualBinding = binding
+        if (boundFrame != frame) applyComposition(binding)
         return cameras.cameras.first()
+    }
+
+    /** Frame of a capture [size] in sensor orientation, either way round; between 4:3 (1.33) and 16:9 (1.78). */
+    private fun aspectOf(size: Size): PhotoAspect {
+        val ratio = maxOf(size.width, size.height).toFloat() / minOf(size.width, size.height)
+        return if (ratio > 1.55f) PhotoAspect.RATIO_16_9 else PhotoAspect.RATIO_4_3
     }
 
     /** Main camera full frame below, bubble camera on top in the bubble at [corner]. */
@@ -819,14 +832,13 @@ class CameraXEngine(
      * capture.
      */
     private fun takeDualPhoto() {
-        val bitmap = attachment?.snapshot?.invoke()
+        val snapshot = attachment?.snapshot?.invoke()
             ?: return emit(failure(CameraErrorCode.CAPTURE_FAILED, "no preview snapshot"))
-        // Surface.ROTATION_90 means the phone is turned counterclockwise, so the snapshot turns back.
-        val clockwise = (360 - 90 * _state.value.targetRotation) % 360
+        val clockwise = DualLayout.snapshotTurn(snapshot.displayRotation, _state.value.targetRotation)
         val values = contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES)
         fileScope.launch {
             val result = try {
-                CameraResult.Saved(SnapshotPhoto.save(context, bitmap, clockwise, values).toString(), CaptureMode.PHOTO)
+                CameraResult.Saved(SnapshotPhoto.save(context, snapshot.bitmap, clockwise, values).toString(), CaptureMode.PHOTO)
             } catch (t: Throwable) {
                 Log.w(TAG, "Dual photo could not be saved", t)
                 CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED, "${t::class.simpleName}: ${t.message}"))

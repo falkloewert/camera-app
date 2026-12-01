@@ -93,6 +93,35 @@ class DualCameraTest {
     }
 
     @Test
+    fun aDualPhotoBeingSavedDoesNotBlockTheModeButANightShotDoes() {
+        val savingDual = bound(dual = true).copy(photosInProgress = 1)
+        assertTrue(reduce(savingDual, CameraAction.SetDual(false)).accepted)
+        val night = bound().copy(photosInProgress = 1, nightCaptureRunning = true)
+        assertEquals(CameraErrorCode.NOT_READY, reduce(night, CameraAction.SetDual(true)).state.lastRejection?.code)
+    }
+
+    @Test
+    fun aFailedDualBindFallsBackToTheSingleCamera() {
+        val failed = CameraStateReducer.reduce(
+            bound(dual = true).copy(binding = BindingStatus.BINDING),
+            CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, "front in use")),
+        )
+        assertEquals(BindingStatus.FAILED, failed.binding)
+        assertFalse(failed.dual)
+    }
+
+    @Test
+    fun snapshotTurnsUprightForTheWayThePhoneIsHeld() {
+        // Portrait window: ROTATION_90 (turned counterclockwise) turns the picture back clockwise by 270.
+        assertEquals(0, DualLayout.snapshotTurn(displayRotation = 0, targetRotation = 0))
+        assertEquals(270, DualLayout.snapshotTurn(displayRotation = 0, targetRotation = 1))
+        assertEquals(180, DualLayout.snapshotTurn(displayRotation = 0, targetRotation = 2))
+        assertEquals(90, DualLayout.snapshotTurn(displayRotation = 0, targetRotation = 3))
+        // A window that turned with the phone (large screen) is upright already.
+        assertEquals(0, DualLayout.snapshotTurn(displayRotation = 1, targetRotation = 1))
+    }
+
+    @Test
     fun fakeEngineBindsDualAndTakesItsPhoto() {
         val engine = FakeCameraEngine(caps)
         engine.dispatch(CameraAction.SetDual(true))

@@ -65,7 +65,7 @@ internal fun DualBubble(
             .testTag(DUAL_BUBBLE_TAG)
             .semantics { contentDescription = description }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { currentOnDoubleTap() }) }
-            .pointerInput(corner) {
+            .pointerInput(corner, viewfinderWidth, viewfinderAspect) {
                 detectDragGestures(
                     onDragStart = { drag = Offset.Zero },
                     onDragEnd = {
