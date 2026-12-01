@@ -83,3 +83,6 @@
 
 - **2026-12-01 (Dual stabil bei schnellem Wechsel, PR #75, Refs #73):**
   Foto ↔ Dual im Dunkeln am Pixel nachgestellt: Die Erst-Bild-Sperre aus #74 sprang nicht an, weil die Kamera direkt nach dem Bind noch CLOSED meldet. Dual-Kameras schlossen 10 ms nach dem Öffnen, der Pixel-HAL brach ab. Jetzt hält die Sperre jede Sitzung bis zum ersten Bild (max. 1,5 s), nach Dual und Nacht kommen 300 ms Pause dazu. 50 schnelle Wechsel liefen ohne Absturz. Die ausgeblendete Modusleiste nimmt beim Filmen keine Touches mehr, und ein weißer Rahmen zeigt die Blase beim Ziehen sofort.
+
+- **2026-12-01 (Standbild beim Kamera-Neuaufbau, Refs #76):**
+  Jeder Neuaufbau (Modus, Linse, Dual, Nacht) machte den Sucher schwarz, bis die neue Sitzung Bilder liefert, beim Wechsel zu Dual etwa eine halbe Sekunde. Jetzt bleibt das letzte Vorschaubild stehen, bis die neue Sitzung streamt (höchstens 4 s). Die Engine meldet den Moment vor dem Schließen über `BindPreview.beforeRebind`.

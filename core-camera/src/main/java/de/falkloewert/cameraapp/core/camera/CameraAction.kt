@@ -19,13 +19,15 @@ sealed interface CameraAction {
      * what the preview shows right now, called on the main thread: the dual camera's photo, since CameraX
      * composites the bubble into preview and video only. Without it a dual photo fails. [streaming] tells,
      * also on the main thread, whether the preview shows camera frames (e.g. `PreviewView.previewStreamState`):
-     * a rebind waits for it, see `CameraXEngine.bind`.
+     * a rebind waits for it, see `CameraXEngine.bind`. [beforeRebind] runs on the main thread right before a
+     * rebind closes the running session, while the preview still shows its frames (e.g. to keep the last one).
      */
     data class BindPreview(
         val surfaceProvider: Preview.SurfaceProvider,
         val lifecycleOwner: LifecycleOwner,
         val snapshot: (() -> PreviewSnapshot?)? = null,
         val streaming: (() -> Boolean)? = null,
+        val beforeRebind: (() -> Unit)? = null,
     ) : CameraAction
 
     /** Releases the camera; a running recording is stopped. */
