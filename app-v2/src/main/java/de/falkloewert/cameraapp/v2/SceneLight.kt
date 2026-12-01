@@ -48,9 +48,10 @@ internal fun Flow<Float>.sceneDark(): Flow<Boolean> =
         .withIndex()
         .debounce { if (it.index == 0) 0L else SCENE_SETTLE_MS }
         .map { it.value }
+        // A flicker ends where it began; that is no change and must not start a hold.
+        .distinctUntilChanged()
         .conflate()
         .transform {
             emit(it)
             delay(SCENE_HOLD_MS)
         }
-        .distinctUntilChanged()

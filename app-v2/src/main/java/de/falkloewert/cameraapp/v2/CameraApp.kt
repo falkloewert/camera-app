@@ -87,20 +87,25 @@ fun CameraApp(viewModel: CameraViewModel) {
         onStopOrDispose { listener.disable() }
     }
 
-    // Ambient light for auto night, only while visible; the lux go to the log to calibrate the thresholds.
+    // Ambient light for auto night, only while visible. To calibrate the thresholds:
+    // `adb shell setprop log.tag.SceneLight DEBUG` logs every reading.
     LifecycleStartEffect(activity) {
         val sensors = activity.getSystemService(SensorManager::class.java)
         val light = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                Log.d("SceneLight", "lux ${event.values[0]}")
+                if (Log.isLoggable(SCENE_LIGHT_TAG, Log.DEBUG)) Log.d(SCENE_LIGHT_TAG, "lux ${event.values[0]}")
                 viewModel.onAmbientLight(event.values[0])
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
+        viewModel.startSceneLight()
         if (light != null) sensors.registerListener(listener, light, SensorManager.SENSOR_DELAY_NORMAL)
-        onStopOrDispose { sensors?.unregisterListener(listener) }
+        onStopOrDispose {
+            sensors?.unregisterListener(listener)
+            viewModel.stopSceneLight()
+        }
     }
 
     when (state.access) {
@@ -145,3 +150,6 @@ internal fun openInGallery(context: Context, media: SavedMedia): Boolean {
         false
     }
 }
+
+/** Log tag of the ambient light readings, see the light sensor in [CameraApp]. */
+private const val SCENE_LIGHT_TAG = "SceneLight"

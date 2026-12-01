@@ -136,6 +136,7 @@ class SettingsSheetTest {
     private fun session(store: SettingsStore = SettingsStore.InMemory()) = CameraViewModel(engine, settingsStore = store).apply {
         onPermissionsChecked(PermissionCheck(true, false), PermissionCheck(true, false), afterRequest = false)
         bind(Preview.SurfaceProvider { }, NoLifecycle)
+        startSceneLight()
     }
 
     private object NoLifecycle : LifecycleOwner {
@@ -297,8 +298,38 @@ class SettingsSheetTest {
         assertFalse(darkScene)
         assertEquals(2, vm.uiState.value.countdown)
         scheduler.advanceTimeBy(2_000)
-        // The photo is taken; the fake saves it at once, then night comes.
+        // The photo is taken before night rebinds: a rebind first would reject it (the fake binds at once, so
+        // only the order shows it).
         assertEquals(1, photos)
+        assertTrue(darkScene)
+        val sent = engine.actions
+        assertTrue(sent.indexOf(CameraAction.CapturePhoto) < sent.indexOf(CameraAction.SetSceneDark(true)))
+        assertNull(engine.state.value.lastRejection)
+    }
+
+    @Test
+    fun aReturnToTheAppCountsTheFirstReadingAtOnceAgain() {
+        val vm = session()
+        vm.onAmbientLight(200f)
+        vm.stopSceneLight()
+        // In the background nothing is measured; back in the app it is dark.
+        vm.startSceneLight()
+        vm.onAmbientLight(2f)
+        assertTrue(darkScene)
+    }
+
+    @Test
+    fun aFlickerStartsNoHold() {
+        val vm = session()
+        vm.onAmbientLight(200f)
+        scheduler.advanceTimeBy(SCENE_HOLD_MS)
+        vm.onAmbientLight(2f)
+        scheduler.advanceTimeBy(500)
+        vm.onAmbientLight(200f)
+        scheduler.advanceTimeBy(SCENE_SETTLE_MS + 1)
+        // A real change right after the flicker counts after the settle time, not after another hold.
+        vm.onAmbientLight(2f)
+        scheduler.advanceTimeBy(SCENE_SETTLE_MS + 1)
         assertTrue(darkScene)
     }
 }

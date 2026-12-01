@@ -87,9 +87,20 @@ class CameraViewModel(
                 .drop(1)
                 .collect(settingsStore::save)
         }
+    }
+
+    /** Turns the ambient light into [CameraAction.SetSceneDark] while the light sensor runs. */
+    private var sceneLightJob: Job? = null
+
+    /**
+     * The light sensor starts (app in the foreground): a fresh [sceneDark], so its first reading counts at once
+     * after a return to the app too, and no settle or hold from before the stop carries over.
+     */
+    fun startSceneLight() {
+        sceneLightJob?.cancel()
         // Level, not edge: a dark/bright change that has to wait (a photo is saved, a countdown runs, both would
         // break with the rebind) is sent once it may, since every engine or local change checks again.
-        viewModelScope.launch {
+        sceneLightJob = viewModelScope.launch {
             combine(ambientLux.sceneDark(), engine.state, local) { dark, camera, ui ->
                 dark.takeIf { it != camera.sceneDark && camera.photosInProgress == 0 && ui.countdown == null }
             }
@@ -98,7 +109,13 @@ class CameraViewModel(
         }
     }
 
-    /** One ambient light reading in lux, while the app is in the foreground; drives auto night, see [sceneDark]. */
+    /** The light sensor stops (app in the background); the scene stays as last measured. */
+    fun stopSceneLight() {
+        sceneLightJob?.cancel()
+        sceneLightJob = null
+    }
+
+    /** One ambient light reading in lux, between [startSceneLight] and [stopSceneLight]; drives auto night. */
     fun onAmbientLight(lux: Float) {
         ambientLux.tryEmit(lux)
     }
@@ -210,8 +227,10 @@ class CameraViewModel(
                 delay(COUNTDOWN_TICK_MS)
             }
             countdownJob = null
-            local.update { it.copy(countdown = null) }
+            // Capture first: with the countdown gone a waiting auto night switch rebinds at once, the photo
+            // must be pending by then (the switch then waits for it).
             engine.dispatch(CameraAction.CapturePhoto)
+            local.update { it.copy(countdown = null) }
         }
     }
 

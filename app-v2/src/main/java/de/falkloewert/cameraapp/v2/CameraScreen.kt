@@ -90,6 +90,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
@@ -493,7 +494,7 @@ private fun <T> SettingRowView(
                             )
                         }
                     },
-                ) { Text(optionLabel(option), maxLines = 1) }
+                ) { Text(optionLabel(option), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -734,14 +735,12 @@ private fun HoldStillHint() {
     }
 }
 
-/** Night photo switch, styled like the zoom buttons: primary while on. */
+/** Says that the photo session runs night (auto night in the dark); a tap opens the settings sheet. */
 @Composable
 private fun NightIndicator(onClick: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     val actionLabel = stringResource(R.string.night_indicator_action)
-    // Selected look: night runs. A tap opens the settings sheet, where auto night can be switched off.
-    FilterChip(
-        selected = true,
+    AssistChip(
         onClick = { onClick?.invoke() },
         enabled = onClick != null,
         label = { Text(stringResource(R.string.night_mode), style = MaterialTheme.typography.labelLarge) },
@@ -749,17 +748,18 @@ private fun NightIndicator(onClick: (() -> Unit)?) {
             Icon(
                 painter = painterResource(R.drawable.ic_night),
                 contentDescription = null,
-                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
             )
         },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = scheme.primary,
-            selectedLabelColor = scheme.onPrimary,
-            selectedLeadingIconColor = scheme.onPrimary,
-            disabledSelectedContainerColor = scheme.primary,
+        colors = AssistChipDefaults.assistChipColors(
+            containerColor = scheme.primary,
+            labelColor = scheme.onPrimary,
+            leadingIconContentColor = scheme.onPrimary,
+            disabledContainerColor = scheme.primary,
             disabledLabelColor = scheme.onPrimary,
-            disabledLeadingIconColor = scheme.onPrimary,
+            disabledLeadingIconContentColor = scheme.onPrimary,
         ),
+        border = null,
         modifier = Modifier.semantics { if (onClick != null) onClick(actionLabel) { onClick(); true } },
     )
 }
