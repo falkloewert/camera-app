@@ -17,10 +17,11 @@ RED, YELLOW, GREEN = "🔴", "🟡", "🟢"
 SLOW_MOTION_PLAYBACK_FPS = 30
 # Digital zoom beyond this on the active lens counts as visibly pixelated.
 DIGITAL_LIMIT = 2.5
-# Slow motion detail as a share of normal video (same zoom). Reference, Pixel 9 Pro 2026-12-01, same scene
-# at 1080p full size: video 29, this app's slow motion 6, the Google camera's slow motion 5 (Laplace
-# variance), so the high-speed stream itself keeps about 17 to 21 %. Half of that counts as blurred.
-SLOW_MOTION_DETAIL_MIN = 0.08
+# Slow motion detail as a share of normal video at 1x, measured like the device test (frame scaled to 480 px).
+# Reference per capture rate, Google camera in the same scene on the Pixel 9 Pro (2026-12-01): 120 fps
+# keeps 28 % (73 against video 261; this app 85). Below half of the reference counts as blurred. Rates
+# without a reference stay yellow; add them here once measured (Google camera 1/8x for 240 fps).
+SLOW_MOTION_REFERENCE = {120: 0.28}
 # CameraStateReducer.MAX_DIGITAL_ZOOM: slow motion runs on the main sensor only.
 SLOW_MOTION_ZOOM_MAX = 2.0
 # CaptureResult.CONTROL_AF_MODE_* and CONTROL_AF_STATE_* names.
@@ -82,12 +83,16 @@ def judge_device(row: dict, sharp_at_1x: dict, video_sharp: dict) -> tuple[str, 
             flag(RED, f"Länge {dur} ms statt ca. 2 s")
         if mode == "SLOW_MOTION":
             video = video_sharp.get((row["lens"], zoom))
-            if video and row.get("sharpness") is not None:
-                share = row["sharpness"] / video
-                if share < SLOW_MOTION_DETAIL_MIN:
-                    flag(RED, f"unscharf: Schärfe {row['sharpness']:.0f} gegen {video:.0f} im Video bei {zoom:g}× ({share:.0%})")
+            video_1x = video_sharp.get((row["lens"], 1))
+            reference = SLOW_MOTION_REFERENCE.get(row.get("fps"))
+            if video_1x and row.get("sharpness") is not None:
+                share = row["sharpness"] / video_1x
+                if reference is None:
+                    flag(YELLOW, f"{share:.0%} der Video-Schärfe (1×), keine Referenz für {row.get('fps')} fps")
+                elif share < reference / 2:
+                    flag(RED, f"unscharf: {share:.0%} der Video-Schärfe (1×), Google-Kamera {reference:.0%}")
                 else:
-                    notes.append(f"{share:.0%} der Video-Schärfe, Hardware-Grenze wie Google-Kamera")
+                    notes.append(f"{share:.0%} der Video-Schärfe (1×), Google-Kamera {reference:.0%}")
             if (row.get("zoomMax") or 0) > SLOW_MOTION_ZOOM_MAX + 0.05:
                 flag(RED, f"Zoom bis {row['zoomMax']:g}× angeboten, Hauptsensor trägt {SLOW_MOTION_ZOOM_MAX:g}×")
             fps = row.get("fps") or 0
