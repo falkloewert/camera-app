@@ -57,3 +57,7 @@
 
 - **2026-11-30 (Branding: neutrale Schwarz-Weiß-Basis, PR #61, Closes #16):**
   Falks Entscheidung: erst schlichte Basis statt Marken-Look. M3-Schema `SchemeMonochrome` statt Salbei-Seed (`CameraBrandColors`, `cameraAccent` weiß; Aufnahme-Rot, Fokus-Gelb, Fehler bleiben farbig). Adaptive Icon: weiße 6-Lamellen-Blende auf Schwarz, Monochrom-Ebene aus derselben Geometrie. Alt-App: Shortcuts und BLE-Eintrag auf `de.falkloewert.cameraapp`, übersetzte „Open Camera“-Namen entfernt. App-Name bleibt „Falks Kamera v2“, Public-Name offen.
+
+- **2026-12-01 (Große Abnahme und Zoom-Obergrenze, PR #62, Folgethemen #64):**
+  Neuer Abnahme-Test `scripts/acceptance/`: UI-Rundgang per adb/uiautomator (Emulator auf docker01 und Pixel, Test-Tags = Namen der Bedien-Landkarte), Hardware-Matrix am Pixel (`AcceptanceMatrixDeviceTest`: jede Kamera × Modus × Tempo × Zoom-Stufe, misst Datei, Auflösung, fps, Länge, Helligkeit, Schärfe, aktives Objektiv), Bericht 🔴/🟡/🟢 (`report.py`). Ablauf in `.agents/skills/test-camera-app.md` §5.
+  Befunde behoben: `LensClassifier` rechnet mit Sensorgröße und erkennt doppelt gemeldete Sensoren (Tele 4,5× statt 2,6×); Zoom endet 2× hinter dem längsten Objektiv, Zeitlupe und Pixel-Frontkamera bei 2× (vorher 10× rein digital). AGENTS.md: Gegenspieler vor jedem Feature, Testen in Stufen. Fokus-Ring und Regler mit dunkler Kontur; Zeitlupe 120 fps gegen die Google-Kamera geeicht (gleich scharf).

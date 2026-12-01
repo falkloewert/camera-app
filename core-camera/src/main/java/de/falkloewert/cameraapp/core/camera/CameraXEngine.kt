@@ -196,7 +196,7 @@ class CameraXEngine(
     /** Gains and color transform of the auto white balance, the base of a warmth shift. */
     private class AutoWhiteBalance(val gains: RggbChannelVector, val transform: ColorSpaceTransform)
 
-    /** Written on the camera thread by [whiteBalanceWatcher], read on the main thread. */
+    /** Written on the camera thread by [sessionWatcher], read on the main thread. */
     @Volatile
     private var autoWhiteBalance: AutoWhiteBalance? = null
 
@@ -204,13 +204,37 @@ class CameraXEngine(
     @Volatile
     private var session = 0
 
+    private val _activePhysicalCamera = MutableStateFlow<String?>(null)
+
     /**
-     * Keeps the latest settled auto white balance of the session bound now; frames under a manual shift or
-     * while the camera still searches do not count.
+     * Physical camera the bound logical camera streams from right now (e.g. main or tele sensor), null where
+     * the camera does not report it or in a night session. Diagnostics for tests: digital zoom on the main
+     * sensor and a real tele look alike in the state, not in the picture.
      */
-    private fun whiteBalanceWatcher(owner: Int) = object : CameraCaptureSession.CaptureCallback() {
+    val activePhysicalCamera: StateFlow<String?> = _activePhysicalCamera
+
+    /** Autofocus of the latest frame (CaptureResult AF mode and state, lens distance in diopters). */
+    internal data class FocusReading(val afMode: Int?, val afState: Int?, val diopters: Float?)
+
+    private val _focus = MutableStateFlow<FocusReading?>(null)
+
+    /** Diagnostics for the acceptance test like [activePhysicalCamera]: does the session focus at all. */
+    internal val focus: StateFlow<FocusReading?> = _focus
+
+    /**
+     * Follows the session bound now: the active physical camera and, with [whiteBalance], the latest settled
+     * auto white balance (frames under a manual shift or while the camera still searches do not count).
+     */
+    private fun sessionWatcher(owner: Int, whiteBalance: Boolean) = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             if (owner != this@CameraXEngine.session) return
+            result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)?.let { _activePhysicalCamera.value = it }
+            _focus.value = FocusReading(
+                result.get(CaptureResult.CONTROL_AF_MODE),
+                result.get(CaptureResult.CONTROL_AF_STATE),
+                result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+            )
+            if (!whiteBalance) return
             if (result.get(CaptureResult.CONTROL_AWB_MODE) != CaptureResult.CONTROL_AWB_MODE_AUTO) return
             if (result.get(CaptureResult.CONTROL_AWB_STATE) == CaptureResult.CONTROL_AWB_STATE_SEARCHING) return
             val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS) ?: return
@@ -404,7 +428,11 @@ class CameraXEngine(
         appliedWarmth = 0f
         emit(
             CameraEvent.Bound(
-                zoomRange = zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
+                zoomRange = CameraStateReducer.usefulZoom(
+                    zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
+                    current.mode,
+                    caps.forFacing(current.lens),
+                ),
                 exposureRange = exposure,
                 warmthAvailable = watchWhiteBalance &&
                     CameraStateReducer.warmthSupported(current.mode, boundNight, caps.forFacing(current.lens)),
@@ -441,7 +469,7 @@ class CameraXEngine(
         if (night != null) {
             try {
                 val capture = newCapture(ultraHdr = false)
-                val session = ExtensionSessionConfig(ExtensionMode.NIGHT, night, newPreview(target, ratio), capture)
+                val session = ExtensionSessionConfig(ExtensionMode.NIGHT, night, newPreview(target, ratio, watchSession = false), capture)
                 return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, session).also {
                     imageCapture = capture
                     boundNight = true
@@ -552,14 +580,21 @@ class CameraXEngine(
 
     /**
      * [aspect] null leaves the choice to CameraX, which the high-speed session needs (a selector throws there).
-     * [watchWhiteBalance] keeps [autoWhiteBalance] current, the base of a warmth shift.
+     * [watchWhiteBalance] keeps [autoWhiteBalance] current, the base of a warmth shift; [watchSession] false
+     * (extensions) attaches no session callback at all, see [sessionWatcher].
      */
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun newPreview(target: Attachment, aspect: AspectRatioStrategy? = null, watchWhiteBalance: Boolean = false) =
+    private fun newPreview(
+        target: Attachment,
+        aspect: AspectRatioStrategy? = null,
+        watchWhiteBalance: Boolean = false,
+        watchSession: Boolean = true,
+    ) =
         Preview.Builder()
             .apply {
                 if (aspect != null) setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(aspect).build())
-                if (watchWhiteBalance) Camera2Interop.Extender(this).setSessionCaptureCallback(whiteBalanceWatcher(session))
+                // Extensions take no Camera2 interop callback.
+                if (watchSession) Camera2Interop.Extender(this).setSessionCaptureCallback(sessionWatcher(session, watchWhiteBalance))
             }
             .build()
             .also { it.surfaceProvider = target.surfaceProvider }
@@ -577,6 +612,8 @@ class CameraXEngine(
         appliedWarmth = 0f
         session++
         autoWhiteBalance = null
+        _activePhysicalCamera.value = null
+        _focus.value = null
         cameraStateSource?.removeObserver(cameraStateObserver)
         cameraStateSource = null
         provider?.unbindAll()

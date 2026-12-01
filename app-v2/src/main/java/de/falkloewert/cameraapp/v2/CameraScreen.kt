@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -75,6 +76,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -148,7 +150,8 @@ fun CameraScreen(
     LaunchedEffect(state.mode) { focusTap = null }
     LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
 
-    Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground)) {
+    // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/).
+    Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground).semantics { testTagsAsResourceId = true }) {
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
             val aspect = state.viewfinderAspect
             val width = minOf(maxWidth, maxHeight * aspect)
@@ -202,13 +205,16 @@ fun CameraScreen(
                 when {
                     state.isRecording ->
                         RecordingTimer(state.recordingStartedAt, state.recordingStoppedAt, state.mode, state.timeLapseFactor)
-                    state.showMicHint -> MicHint(onMicHintClick)
-                    state.slowMotionRates.isNotEmpty() ->
+                    state.showMicHint -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
+                    state.slowMotionRates.isNotEmpty() -> Tagged(Control.SLOW_MOTION_RATE) {
                         SlowMotionRates(state.slowMotionRates, onRate = viewModel::setSlowMotionRate)
-                    state.timeLapseFactors.isNotEmpty() ->
+                    }
+                    state.timeLapseFactors.isNotEmpty() -> Tagged(Control.TIME_LAPSE_FACTOR) {
                         TimeLapseFactors(state.timeLapseFactors, onFactor = viewModel::setTimeLapseFactor)
+                    }
                     state.holdStill -> HoldStillHint()
-                    state.nightMode != null -> NightModeChip(state.nightMode, onToggle = viewModel::setNightMode)
+                    state.nightMode != null ->
+                        Tagged(Control.NIGHT) { NightModeChip(state.nightMode, onToggle = viewModel::setNightMode) }
                 }
             }
             SnackbarHost(snackbarHostState)
@@ -264,7 +270,7 @@ private fun Controls(
             .padding(top = CameraSpacing.Xl, bottom = CameraSpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ZoomChips(state.zoomChips, onZoom = viewModel::setZoom)
+        Tagged(Control.ZOOM) { ZoomChips(state.zoomChips, onZoom = viewModel::setZoom) }
         Spacer(Modifier.height(CameraSpacing.Sm))
         ModeBar(
             modes = modeItems,
@@ -306,7 +312,7 @@ private fun Controls(
                 FilledTonalIconButton(
                     onClick = viewModel::switchLens,
                     enabled = state.canSwitchLens,
-                    modifier = Modifier.size(SIDE_CONTROL_SIZE),
+                    modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_flip_camera),
@@ -327,6 +333,11 @@ private fun Controls(
 }
 
 private val SIDE_CONTROL_SIZE = 56.dp
+
+/** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
+@Composable
+private fun Tagged(control: Control, content: @Composable () -> Unit) =
+    Box(Modifier.testTag(control.name)) { content() }
 
 // Foto/Video switch per docs/DESIGN-SYSTEM.md §6.5: 96 x 40 dp pill (two 48 dp touch targets), 48 dp knob.
 private val WORLD_SWITCH_WIDTH = 96.dp
@@ -381,6 +392,7 @@ private fun WorldSwitch(
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
+                        .testTag("world_${option.name}")
                         .selectable(
                             selected = selected,
                             enabled = visible,

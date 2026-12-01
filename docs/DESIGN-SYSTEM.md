@@ -136,7 +136,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 ### 6.2 Sucher & Sucher-Overlays
 - **Sucher-Lage:** 4:3 endet **178 dp** über der Bildschirmunterkante (Bedienelemente liegen darüber); **kein** 28-dp-Eckradius-Clipping.
 - **3×3-Drittelraster:** Standard **an**, 1 dp Strichstärke, `rgba(255,255,255,0.25)`.
-- **Fokus-Ring:** ⌀ **64 dp**, Kontur **1,5 dp** Signalgelb `#FEE75C`, Puls `1,15 → 1,0` (250 ms), verschwindet nach 4 s ohne Eingriff. **v2 Feature 10 / PM-19:** rechts neben dem Ring (8 dp Abstand, bei Platzmangel links) zwei vertikale Regler, je 48 × 128 dp Touch-Fläche: Spur 2 dp Weiß 35 %, Neutral-Strich 10 dp Weiß in der Mitte, aktiver Teil Neutral → Daumen 4 dp `#FEE75C`, Daumen ⌀ 14 dp `#FEE75C`, darunter Glyph 20 dp (Sonne = Helligkeit, Thermometer = Warm/Kalt). Helligkeit höchstens ±2 EV (wie Google-Kamera), Warm/Kalt höchstens ±0,15 Blenden auf Rot/Blau. Oben = heller bzw. wärmer, Haptik `SegmentTick` beim Durchqueren von neutral. Jede Bewegung startet die Haltezeit neu; mit verstellten Werten bleibt alles auf 50 % gedimmt stehen bis zum nächsten Tippen.
+- **Fokus-Ring:** ⌀ **64 dp**, Kontur **1,5 dp** Signalgelb `#FEE75C`, Puls `1,15 → 1,0` (250 ms), verschwindet nach 4 s ohne Eingriff. **v2 Feature 10 / PM-19:** rechts neben dem Ring (8 dp Abstand, bei Platzmangel links) zwei vertikale Regler, je 48 × 128 dp Touch-Fläche: Spur 2 dp Weiß 35 %, Neutral-Strich 10 dp Weiß in der Mitte, aktiver Teil Neutral → Daumen 4 dp `#FEE75C`, Daumen ⌀ 14 dp `#FEE75C`, darunter Glyph 20 dp auf runder Unterlage (Sonne = Helligkeit, Thermometer = Warm/Kalt). Ring und alle Regler-Teile tragen einen 1,5-dp-Rand Schwarz 45 % als eine Ebene (Glyph: Kreis 28 dp), damit sie auf Himmel oder Schnee sichtbar bleiben (Abnahme 2026-12-01: ohne Rand 1:1). Helligkeit höchstens ±2 EV (wie Google-Kamera), Warm/Kalt höchstens ±0,15 Blenden auf Rot/Blau. Oben = heller bzw. wärmer, Haptik `SegmentTick` beim Durchqueren von neutral. Jede Bewegung startet die Haltezeit neu; mit verstellten Werten bleibt alles auf 50 % gedimmt stehen bis zum nächsten Tippen.
 - **Dual-Mode-Wasserwaage (Standard an):**
   - *Modus A (aufrecht):* Zweigeteilte horizontale Linie + Mittelmarke + Gradzahl; erscheint ab `0,6°`, verschwindet über `45°`; rastet bei `≤ 1°` (Hysterese `2,5°`) ein → verschmilzt, `#FEE75C` + Haptik `CONFIRM`.
   - *Modus B (Top-Down):* Weißes Fadenkreuz `12 × 12 dp` (1,5 dp Strich), Toleranzkreis `r = 34 dp` (1 dp, 60 % Weiß), gelbes Neigungs-Fadenkreuz rastet im Zentrum ein + `CONFIRM`.
@@ -148,6 +148,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
   - Frontkamera: **`,9 · 1 · 2 · 5`** (Stufe `1` entspricht `1,25×` als Startstufe; Rad bis Kameramaximum).
   - Manuelle Objektivwahl (nur im Foto): **`WW · NO · TE`** (physische Linsen nach FOV absteigend; Start `NO`; Rad gesperrt, Pinch bleibt aktiv).
   - Panorama: Direktes Linsenpaar **`0,5× · 1×`** (stufenloser Zoom aus).
+  - **Obergrenze (seit 2026-12-01):** Zoom endet bei **2 × längstes Objektiv** (In-Sensor-Ausschnitte zählen, `CameraStateReducer.usefulZoom`); Stufen, Rad und Pinch halten sich daran. Zeitlupe läuft nur auf dem Hauptsensor und endet bei **2×**, die Pixel-Frontkamera ebenso. Grund: Abnahme-Lauf, 5×/10× dort nur Pixel-Vergrößerung.
 - **Feinjustier-Rad:** Ausgelöst durch seitliches Ziehen auf der Pille oder Pinch im Sucher. Morpht in **120 ms** auf **300 × 48 dp** (40 dp Alpha-Fade an beiden Enden), logarithmische Skala (**80 dp je Verdopplung**), Hauptmarken **`,5 · 1 · 2 · 5 · 10 · 30`** (1,5 dp breit / 14 dp hoch), Zwischenstriche (0,75 dp / 9 dp, ~10 dp Abstand), fester weißer Mittelzeiger (2 × 18 dp + 6 dp Glow 25 % Weiß).
 - **Zoom-Badge:** **28 dp** hoch, 12 dp horizontales Padding, 12 dp über dem Rad, zeigt aktuellen Wert (`6,7×`).
 - **Rückkehr:** Nach Loslassen kehrt das Rad **immer** zur 4-Stufen-Pille zurück (auch über 5×); der logarithmisch nächste Slot zeigt den exakten Wert (`17×`), erneuter Tipp darauf springt auf den Nennwert zurück. Während Videoaufnahme bleibt die Zoom-Pille sichtbar.
@@ -173,16 +174,16 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
 
 <!-- control-map:start -->
-| Bedienelement | Ort | Foto (Foto) | Video (Video) | Zeitlupe (Video) | Zeitraffer (Video) |
+| Bedienelement | Ort | Foto (Foto) `PHOTO` | Video (Video) `VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
 |---|---|---|---|---|---|
-| Nacht | Kopfzeile | ✓ | – | – | – |
-| Zeitlupen-Stärke | Kopfzeile | – | – | ✓ | – |
-| Zeitraffer-Stärke | Kopfzeile | – | – | – | ✓ |
-| Hinweis „Kein Ton“ | Kopfzeile | – | ✓ | – | – |
-| Helligkeit | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ |
-| Warm/Kalt | am Fokus-Ring | ✓ | ✓ | – | ✓ |
-| Zoom-Stufen | über dem Auslöser | ✓ | ✓ | ✓ | ✓ |
-| Kamera wechseln | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ |
+| Nacht `NIGHT` | Kopfzeile | ✓ | – | – | – |
+| Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | ✓ | – |
+| Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | ✓ |
+| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | ✓ | – | – |
+| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ |
+| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | ✓ | – | ✓ |
+| Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ |
+| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ |
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)

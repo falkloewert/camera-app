@@ -20,6 +20,7 @@ import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
 import kotlinx.coroutines.CancellationException
+import kotlin.math.hypot
 
 /** Runtime hardware discovery on top of CameraX and Camera2, no device-specific values. */
 object CameraXCapabilityScanner {
@@ -75,7 +76,11 @@ object CameraXCapabilityScanner {
             cameraId = cameraId,
             facing = facing,
             zoomRange = zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
-            physicalLenses = LensClassifier.classifyAll(physicalLenses(manager, chars)),
+            physicalLenses = LensClassifier.classifyAll(
+                physicalLenses(manager, chars),
+                // The logical camera at 1x is the main lens.
+                reference = rawLens(cameraId, chars),
+            ),
             highSpeed = highSpeedProfiles(info),
             supportsUltraHdr = ImageCapture.getImageCaptureCapabilities(info)
                 .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),
@@ -91,12 +96,14 @@ object CameraXCapabilityScanner {
 
     private fun physicalLenses(manager: CameraManager, chars: CameraCharacteristics): List<RawLens> =
         chars.physicalCameraIds.sorted().mapNotNull { id ->
-            runCatching {
-                val focal = manager.getCameraCharacteristics(id)
-                    .get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
-                focal?.let { RawLens(id, it) }
-            }.getOrNull()
+            runCatching { rawLens(id, manager.getCameraCharacteristics(id)) }.getOrNull()
         }
+
+    private fun rawLens(id: String, chars: CameraCharacteristics): RawLens? {
+        val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: return null
+        val size = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        return RawLens(id, focal, size?.let { hypot(it.width, it.height) })
+    }
 
     /**
      * Qualities CameraX offers for high-speed SDR video, each with the frame-rate ranges of a session

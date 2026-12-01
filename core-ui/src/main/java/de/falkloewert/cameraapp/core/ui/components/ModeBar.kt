@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -109,6 +110,7 @@ fun ModeBar(
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
                 modifier = Modifier
                     .heightIn(min = ModeBarDefaults.Height)
+                    .testTag("mode_${mode.id}")
                     .semantics { contentDescription = mode.contentDescription },
                 enabled = visible && enabled && mode.enabled,
                 colors = colors,

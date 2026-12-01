@@ -1,12 +1,13 @@
 package de.falkloewert.cameraapp.v2
 
 import android.media.MediaActionSound
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -34,7 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -42,6 +45,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -86,6 +90,12 @@ private val FOCUS_SLIDER_THUMB_RADIUS = 7.dp
 private val FOCUS_SLIDER_TRACK = 2.dp
 private val FOCUS_SLIDER_NEUTRAL_MARK = 10.dp
 private const val FOCUS_SLIDER_INACTIVE_ALPHA = 0.35f
+
+/** Dark edge under ring and slider parts, so they stay visible on sky or snow (white and yellow alone: 1:1). */
+private const val FOCUS_HALO_ALPHA = 0.45f
+private val FOCUS_SLIDER_HALO = Color.Black.copy(alpha = FOCUS_HALO_ALPHA)
+private val FOCUS_SLIDER_HALO_WIDTH = 1.5.dp
+private val FOCUS_SLIDER_ICON_PAD = 4.dp
 private const val FOCUS_CONTROLS_DIM_ALPHA = 0.5f
 
 /** System shutter and recording sounds (they obey the system's camera sound policy). */
@@ -196,6 +206,8 @@ internal fun FocusControls(
                     scaleX = pulse.value
                     scaleY = pulse.value
                 }
+                .border(FOCUS_RING_STROKE + FOCUS_SLIDER_HALO_WIDTH * 2, FOCUS_SLIDER_HALO, CircleShape)
+                .padding(FOCUS_SLIDER_HALO_WIDTH)
                 .border(FOCUS_RING_STROKE, CameraAppTheme.chromeColors.levelerFocusSignal, CircleShape),
         )
         if (exposure == null && warmth == null) return@Box
@@ -211,6 +223,7 @@ internal fun FocusControls(
                     },
                     icon = R.drawable.ic_brightness,
                     label = R.string.focus_brightness,
+                    tag = Control.BRIGHTNESS,
                     interactionSource = exposureDrag,
                 )
             }
@@ -225,6 +238,7 @@ internal fun FocusControls(
                     },
                     icon = R.drawable.ic_warmth,
                     label = R.string.focus_warmth,
+                    tag = Control.WARMTH,
                     interactionSource = warmthDrag,
                 )
             }
@@ -244,6 +258,7 @@ private fun FocusSlider(
     onMove: (Float) -> Unit,
     @DrawableRes icon: Int,
     @StringRes label: Int,
+    tag: Control,
     interactionSource: MutableInteractionSource,
 ) {
     val signal = CameraAppTheme.chromeColors.levelerFocusSignal
@@ -272,6 +287,7 @@ private fun FocusSlider(
         Canvas(
             Modifier
                 .size(CameraSpacing.MinTouchTarget, FOCUS_SLIDER_LENGTH)
+                .testTag(tag.name)
                 .onSizeChanged { trackPx = (it.height - 2 * radiusPx).coerceAtLeast(1f) }
                 .draggable(drag, Orientation.Vertical, interactionSource = interactionSource)
                 .semantics {
@@ -289,15 +305,21 @@ private fun FocusSlider(
             val neutral = yOf(0f)
             val thumb = yOf(position)
             val stroke = FOCUS_SLIDER_TRACK.toPx()
-            drawLine(
-                Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA),
-                Offset(x, radius),
-                Offset(x, size.height - radius),
-                stroke,
-                StrokeCap.Round,
-            )
+            val halo = 2 * FOCUS_SLIDER_HALO_WIDTH.toPx()
             val mark = FOCUS_SLIDER_NEUTRAL_MARK.toPx() / 2
-            drawLine(Color.White, Offset(x - mark, neutral), Offset(x + mark, neutral), stroke, StrokeCap.Round)
+            val top = Offset(x, radius)
+            val bottom = Offset(x, size.height - radius)
+            val markStart = Offset(x - mark, neutral)
+            val markEnd = Offset(x + mark, neutral)
+            // Halo first, as one layer: overlapping parts must not darken each other.
+            drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = FOCUS_HALO_ALPHA })
+            drawLine(Color.Black, top, bottom, stroke + halo, StrokeCap.Round)
+            drawLine(Color.Black, markStart, markEnd, stroke + halo, StrokeCap.Round)
+            drawLine(Color.Black, Offset(x, neutral), Offset(x, thumb), stroke * 2 + halo, StrokeCap.Round)
+            drawCircle(Color.Black, radius + halo / 2, Offset(x, thumb))
+            drawContext.canvas.restore()
+            drawLine(Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA), top, bottom, stroke, StrokeCap.Round)
+            drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
             drawLine(signal, Offset(x, neutral), Offset(x, thumb), stroke * 2, StrokeCap.Round)
             drawCircle(signal, radius, Offset(x, thumb))
         }
@@ -305,7 +327,11 @@ private fun FocusSlider(
             painter = painterResource(icon),
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.padding(top = CameraSpacing.Xs).size(FOCUS_SLIDER_ICON),
+            modifier = Modifier
+                .padding(top = CameraSpacing.Xs)
+                .background(FOCUS_SLIDER_HALO, CircleShape)
+                .padding(FOCUS_SLIDER_ICON_PAD)
+                .size(FOCUS_SLIDER_ICON),
         )
     }
 }
