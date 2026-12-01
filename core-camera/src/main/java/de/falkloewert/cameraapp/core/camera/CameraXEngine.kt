@@ -460,6 +460,7 @@ class CameraXEngine(
                     val ratio = maxOf(size.width, size.height).toFloat() / minOf(size.width, size.height)
                     if (ratio > 1.55f) PhotoAspect.RATIO_16_9 else PhotoAspect.RATIO_4_3
                 },
+                night = boundNight,
             ),
         )
         bound.cameraControl.setZoomRatio(_state.value.zoomRatio)

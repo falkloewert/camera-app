@@ -47,6 +47,21 @@ class CaptureSettingsTest {
     }
 
     @Test
+    fun aNewFrameWishDropsTheFrameOfTheOldSession() {
+        val fellBack = bound(settings = CaptureSettings(photoAspect = PhotoAspect.RATIO_16_9)).copy(boundPhotoAspect = PhotoAspect.RATIO_4_3)
+        assertNull(reduce(fellBack, CameraAction.SetPhotoAspect(PhotoAspect.RATIO_4_3)).state.boundPhotoAspect)
+        // Any other rebind keeps it, so the viewfinder does not jump.
+        assertEquals(PhotoAspect.RATIO_4_3, reduce(fellBack.copy(nightMode = false), CameraAction.SetNightMode(true)).state.boundPhotoAspect)
+    }
+
+    @Test
+    fun boundReportsWhetherNightRuns() {
+        val binding = bound().copy(binding = BindingStatus.BINDING, nightMode = true)
+        assertTrue(CameraStateReducer.reduce(binding, CameraEvent.Bound(ZoomRange(1f, 4f), night = true)).boundNight)
+        assertFalse(CameraStateReducer.reduce(binding, CameraEvent.Bound(ZoomRange(1f, 4f), night = false)).boundNight)
+    }
+
+    @Test
     fun photoAspectInVideoIsOnlyStored() {
         val r = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.SetPhotoAspect(PhotoAspect.RATIO_16_9))
         assertTrue(r.accepted)

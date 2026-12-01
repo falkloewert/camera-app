@@ -105,7 +105,9 @@ def walk(dev: Device, out: Path, serial: str) -> list[dict]:
                         if sheet:
                             break
                         time.sleep(1)
-                    if sheet:
+                    if not sheet:
+                        states.append({"lens": lens, "world": world, "error": f"{mode}: settings sheet did not open"})
+                    else:
                         time.sleep(2)  # let the slide-in animation end before the screenshot
                         sheet_shot = out / f"ui-{safe}-{lens}-{mode}-settings.png"
                         dev.screenshot(sheet_shot)

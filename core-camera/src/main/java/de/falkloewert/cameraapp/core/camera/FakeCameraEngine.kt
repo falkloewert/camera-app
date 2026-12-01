@@ -68,6 +68,7 @@ class FakeCameraEngine(
                         camera,
                     ),
                     photoAspect = _state.value.settings.photoAspect.takeIf { _state.value.mode == CaptureMode.PHOTO },
+                    night = CameraStateReducer.nightActive(_state.value, caps),
                 )
                 _state.value = CameraStateReducer.reduce(_state.value, bound)
             }

@@ -235,11 +235,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         },
         timeLapseFactors = if (allows(Control.TIME_LAPSE_FACTOR)) timeLapseChips(engine) else emptyList(),
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
-        // The frame the bound session delivers, which may differ from the wish; the wish while it binds.
-        viewfinderAspect = viewfinderAspect(
-            engine.mode,
-            engine.boundPhotoAspect.takeIf { engine.binding == BindingStatus.BOUND } ?: engine.settings.photoAspect,
-        ),
+        // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
+        viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
         canFocus = engine.binding == BindingStatus.BOUND,
         exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) }?.let { exposureSlider(engine.exposureIndex, it) },
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
@@ -268,7 +265,7 @@ internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities, time
     val sheet = SettingsSheetState(
         timer = SettingRow(TIMER_SECONDS, timerSeconds).takeIf { allows(Control.TIMER) },
         photoAspect = SettingRow(PhotoAspect.entries, engine.settings.photoAspect).takeIf { allows(Control.PHOTO_ASPECT) },
-        flash = SettingRow(FlashMode.entries, engine.settings.flash, enabled = !CameraStateReducer.nightActive(engine, caps))
+        flash = SettingRow(FlashMode.entries, engine.settings.flash, enabled = !nightSession(engine, caps))
             .takeIf { allows(Control.FLASH) && flashUnit },
         videoQuality = CameraStateReducer.videoQuality(engine, camera)
             ?.let { SettingRow(qualities, it) }
@@ -303,6 +300,10 @@ internal fun exposureSlider(index: Int, range: ExposureRange): ExposureSlider {
     val limit = (EXPOSURE_SLIDER_EV / range.stepEv).toInt()
     return ExposureSlider(index, range.min.coerceAtLeast(-limit), range.max.coerceAtMost(limit))
 }
+
+/** Night beats flash where the session runs night: the bound one, or the one being bound. */
+private fun nightSession(engine: CameraUiState, caps: CameraCapabilities) =
+    if (engine.binding == BindingStatus.BOUND) engine.boundNight else CameraStateReducer.nightActive(engine, caps)
 
 /** Portrait width to height: photo in the frame of [photoAspect] turned upright, the video modes 9:16. */
 internal fun viewfinderAspect(mode: CaptureMode, photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3): Float =

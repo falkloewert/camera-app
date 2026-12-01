@@ -116,9 +116,12 @@ data class CameraUiState(
     val torch: Boolean = false,
     /**
      * Frame the bound photo capture really delivers; it can differ from the wish where a session (night,
-     * Ultra HDR) offers no such size. Null outside photo mode and before the first photo bind.
+     * Ultra HDR) offers no such size. Kept through rebinds until the next bind reports, so the viewfinder does
+     * not jump; null outside photo mode, before the first photo bind and after a new wish.
      */
     val boundPhotoAspect: PhotoAspect? = null,
+    /** The bound session runs the night extension; false where it fell back to a normal photo session. */
+    val boundNight: Boolean = false,
     val isRecording: Boolean = false,
     /** A stop was accepted; the recording ends (and a time lapse is saved, which takes a while) with Finished. */
     val isStopping: Boolean = false,

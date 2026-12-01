@@ -94,9 +94,13 @@ class SettingsSheetTest {
 
     @Test
     fun nightDisablesTheFlashRowOnlyWhereItRuns() {
-        val night = bound().copy(nightMode = true, settings = CaptureSettings(flash = FlashMode.ON))
+        val night = bound().copy(nightMode = true, boundNight = true, settings = CaptureSettings(flash = FlashMode.ON))
         assertFalse(sheet(night)!!.flash!!.enabled)
-        assertTrue(sheet(night.copy(nightMode = false))!!.flash!!.enabled)
+        // A session that fell back from night flashes, so the row is open.
+        assertTrue(sheet(night.copy(boundNight = false))!!.flash!!.enabled)
+        // While binding, the wish decides.
+        assertFalse(sheet(night.copy(binding = BindingStatus.BINDING, boundNight = false))!!.flash!!.enabled)
+        assertTrue(sheet(night.copy(nightMode = false, boundNight = false))!!.flash!!.enabled)
     }
 
     @Test
@@ -118,8 +122,10 @@ class SettingsSheetTest {
         val wide = bound().copy(settings = CaptureSettings(photoAspect = PhotoAspect.RATIO_16_9))
         assertEquals(9f / 16f, buildScreenState(wide.copy(binding = BindingStatus.BINDING), caps, granted).viewfinderAspect, 0f)
         assertEquals(9f / 16f, buildScreenState(wide.copy(boundPhotoAspect = PhotoAspect.RATIO_16_9), caps, granted).viewfinderAspect, 0f)
-        // The session fell back to 4:3: the viewfinder shows what the file will contain.
-        assertEquals(3f / 4f, buildScreenState(wide.copy(boundPhotoAspect = PhotoAspect.RATIO_4_3), caps, granted).viewfinderAspect, 0f)
+        // The session fell back to 4:3: the viewfinder shows what the file will contain, also while it rebinds.
+        val fellBack = wide.copy(boundPhotoAspect = PhotoAspect.RATIO_4_3)
+        assertEquals(3f / 4f, buildScreenState(fellBack, caps, granted).viewfinderAspect, 0f)
+        assertEquals(3f / 4f, buildScreenState(fellBack.copy(binding = BindingStatus.BINDING), caps, granted).viewfinderAspect, 0f)
     }
 
     // Self-timer

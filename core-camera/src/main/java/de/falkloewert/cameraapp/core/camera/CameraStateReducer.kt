@@ -11,13 +11,15 @@ import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 sealed interface CameraEvent {
     /**
      * [exposureRange] and [warmthAvailable] describe what the bound session takes, [photoAspect] the frame its
-     * photo capture delivers (null outside photo mode), see [CameraUiState].
+     * photo capture delivers (null outside photo mode), [night] whether it runs the night extension (a
+     * rejected night session falls back to the normal one), see [CameraUiState].
      */
     data class Bound(
         val zoomRange: ZoomRange,
         val exposureRange: ExposureRange? = null,
         val warmthAvailable: Boolean = false,
         val photoAspect: PhotoAspect? = null,
+        val night: Boolean = false,
     ) : CameraEvent
     data class BindFailed(val error: CameraError) : CameraEvent
 
@@ -217,7 +219,8 @@ object CameraStateReducer {
                 // A rebind would fail the pending capture (a night shot takes seconds).
                 state.mode == CaptureMode.PHOTO && state.photosInProgress > 0 ->
                     reject(state, CameraErrorCode.NOT_READY, "photo in progress")
-                else -> state.copy(settings = state.settings.copy(photoAspect = action.aspect)).let {
+                // The frame of the old session no longer counts; the viewfinder shows the wish until the next bind.
+                else -> state.copy(settings = state.settings.copy(photoAspect = action.aspect), boundPhotoAspect = null).let {
                     accept(if (state.mode == CaptureMode.PHOTO) rebinding(it) else it)
                 }
             }
@@ -322,6 +325,7 @@ object CameraStateReducer {
                 exposureRange = event.exposureRange,
                 warmthAvailable = event.warmthAvailable,
                 boundPhotoAspect = event.photoAspect,
+                boundNight = event.night,
             ).withoutAdjustments(keepOffer = true)
         }
         // A running recording stays until its Finished: the engine stops it, the clip is still saved.

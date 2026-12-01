@@ -42,7 +42,10 @@
     <string name="option_on">An</string>
     <string name="option_auto">Auto</string>
     <string name="timer_seconds">%1$d s</string>
-    <string name="countdown_description">Foto in %1$d Sekunden, Auslöser tippen bricht ab</string>
+    <plurals name="countdown_description">
+        <item quantity="one">Foto in %1$d Sekunde, Auslöser tippen bricht ab</item>
+        <item quantity="other">Foto in %1$d Sekunden, Auslöser tippen bricht ab</item>
+    </plurals>
 
     <string name="notice_in_use_title">Kamera belegt</string>
     <string name="notice_in_use_body">Eine andere App verwendet die Kamera. Schließe sie, dann geht es hier automatisch weiter.</string>

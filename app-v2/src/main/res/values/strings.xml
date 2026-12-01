@@ -42,7 +42,10 @@
     <string name="option_on">On</string>
     <string name="option_auto">Auto</string>
     <string name="timer_seconds">%1$d s</string>
-    <string name="countdown_description">Photo in %1$d seconds, tap the shutter to cancel</string>
+    <plurals name="countdown_description">
+        <item quantity="one">Photo in %1$d second, tap the shutter to cancel</item>
+        <item quantity="other">Photo in %1$d seconds, tap the shutter to cancel</item>
+    </plurals>
 
     <string name="notice_in_use_title">Camera in use</string>
     <string name="notice_in_use_body">Another app is using the camera. Close it and the viewfinder resumes automatically.</string>

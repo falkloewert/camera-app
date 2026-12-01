@@ -79,6 +79,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -256,6 +257,8 @@ fun CameraScreen(
         )
 
         val settings = state.settings
+        // Nothing left to set (e.g. a lens without choices): the sheet closes and stays closed.
+        LaunchedEffect(settings == null) { if (settings == null) settingsOpen = false }
         if (settingsOpen && settings != null) {
             SettingsSheet(settings, viewModel, onDismiss = { settingsOpen = false })
         }
@@ -375,19 +378,21 @@ private fun Controls(
  */
 @Composable
 private fun SettingsButton(visible: Boolean, timerSeconds: Int, glyphAngle: State<Float>, onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        enabled = visible,
-        // The controls sit on no Surface, so the content color would default to black on the black scrim.
-        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        // Hidden, it carries no test tag either: the UI walk must not count it as shown.
-        modifier = Modifier
-            .graphicsLayer { alpha = if (visible) 1f else 0f }
-            .then(if (visible) Modifier.testTag(Control.SETTINGS.name) else Modifier.clearAndSetSemantics {}),
+    // The badge outside the button: inside, the button's round clip cuts it off.
+    BadgedBox(
+        badge = { if (timerSeconds > 0) Badge { Text(stringResource(R.string.timer_seconds, timerSeconds)) } },
+        modifier = Modifier.graphicsLayer {
+            alpha = if (visible) 1f else 0f
+            rotationZ = glyphAngle.value
+        },
     ) {
-        BadgedBox(
-            badge = { if (timerSeconds > 0) Badge { Text(stringResource(R.string.timer_seconds, timerSeconds)) } },
-            modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+        IconButton(
+            onClick = onClick,
+            enabled = visible,
+            // The controls sit on no Surface, so the content color would default to black on the black scrim.
+            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+            // Hidden, it carries no test tag either: the UI walk must not count it as shown.
+            modifier = if (visible) Modifier.testTag(Control.SETTINGS.name) else Modifier.clearAndSetSemantics {},
         ) {
             Icon(painter = painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
         }
@@ -489,7 +494,7 @@ private fun VideoQuality.label(): String = when (this) {
 /** Seconds left of the self-timer in the middle of the viewfinder; a live region, so TalkBack counts too. */
 @Composable
 private fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
-    val description = stringResource(R.string.countdown_description, seconds)
+    val description = pluralStringResource(R.plurals.countdown_description, seconds, seconds)
     Surface(
         shape = CircleShape,
         color = overlayContainer(),
