@@ -17,6 +17,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.MediaStore
+import android.os.SystemClock
 import android.util.Log
 import android.util.Range
 import android.util.Size
@@ -411,28 +412,37 @@ class CameraXEngine(
         }
 
         // CameraX 1.7.0 crashes its camera thread when a night extension session closes before its first frame
-        // (ExtensionSessionWrapper: no frame number yet), and quick back and forth broke the Pixel camera service
-        // (Falk 2026-12-01: Foto/Dual switched fast, "Kamera nicht verfuegbar"). So an open session gets its first
-        // frame before it goes; switches made meanwhile collapse into the one bind after. The first look comes after
-        // one poll, so the preview has taken in a bind just made (it reports the old session's frames until then).
+        // (ExtensionSessionWrapper: no frame number yet), and sessions torn down while still opening broke the Pixel
+        // camera service (Falk 2026-12-01: Foto/Dual switched fast, "Kamera nicht verfuegbar"; measured: dual cameras
+        // closed 10 ms after opening). So a session that opens or runs gets its first frame before it goes; switches
+        // made meanwhile collapse into the one bind after. The first look comes after one poll, so the preview has
+        // taken in a bind just made (it reports the old session's frames until then).
         // ponytail: leaving the app (unbind, lifecycle stop) closes without this wait; guard it too if that crash shows.
-        if (camera?.cameraInfo?.cameraState?.value?.type == CameraState.Type.OPEN) {
-            withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) {
+        val previous = camera?.cameraInfo?.cameraState?.value
+        if (camera != null && previous?.error == null && previous?.type != CameraState.Type.CLOSING &&
+            previous?.type != CameraState.Type.CLOSED
+        ) {
+            val start = SystemClock.elapsedRealtime()
+            val streamed = withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) {
                 do delay(FIRST_FRAME_POLL_MS) while (camera != null && attachment?.streaming?.invoke() == false)
-            }
+            } != null
+            Log.d(TAG, "Rebind waited ${SystemClock.elapsedRealtime() - start} ms for the first frame (streamed=$streamed)")
         }
 
-        if (dualBinding != null || _state.value.dual) {
+        if (dualBinding != null || _state.value.dual || boundNight) {
             // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
-            // and retries for seconds (Pixel 9 Pro), so the old binding closes first.
+            // and retries for seconds (Pixel 9 Pro), so the old binding closes first. Dual and night sessions are
+            // heavy for the camera service: it still tears them down after CameraX reports them closed, and a new
+            // session built meanwhile made it abort (measured on the Pixel 9 Pro), so it gets a moment more.
             // ponytail: a bind request arriving during the wait runs a second full cycle afterwards (one more black
             // frame); drop it when nothing changed if quick double swaps ever bother.
-            recording?.stop()
+            if (dualBinding != null || _state.value.dual) recording?.stop()
             unbind()
             val cameras = concurrentFrontBack(cameraProvider)?.toList().orEmpty()
             withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) {
                 while (cameras.any { it.cameraState.value?.type != CameraState.Type.CLOSED }) delay(DUAL_CLOSE_POLL_MS)
             }
+            delay(HEAVY_SESSION_SETTLE_MS)
         }
 
         val target = attachment ?: return
@@ -1102,6 +1112,9 @@ private const val DUAL_CLOSE_POLL_MS = 30L
 /** How long a rebind waits for the first frame of the bound session, and how often it looks. */
 private const val FIRST_FRAME_TIMEOUT_MS = 1500L
 private const val FIRST_FRAME_POLL_MS = 30L
+
+/** Pause after a dual or night session closed, before the next session opens (see `bind`). */
+private const val HEAVY_SESSION_SETTLE_MS = 300L
 
 private val staleClipsCleared = AtomicBoolean(false)
 
