@@ -141,7 +141,14 @@ def main():
                  for r in rows if r.get("zoom") == 1 and r.get("sharpness")}
         video_sharp = {(r["lens"], r["zoom"]): r["sharpness"]
                        for r in rows if r.get("mode") == "VIDEO" and r.get("sharpness") and "error" not in r}
-        lines += ["## Hardware (echtes Gerät)", "", "| | Zustand | Messwerte | Befund |", "|---|---|---|---|"]
+        lines += ["## Hardware (echtes Gerät)", ""]
+        # A covered lens makes every row of that camera dark: the run says nothing about the app then.
+        for lens in sorted({r["lens"] for r in rows}):
+            lumas = [r["luma"] for r in rows if r["lens"] == lens and r.get("luma") is not None]
+            if lumas and sum(v < 12 for v in lumas) > len(lumas) / 2:
+                lines += [f"> {RED} **Lauf ungültig für {lens.lower()}:** {sum(v < 12 for v in lumas)} von {len(lumas)} "
+                          "Aufnahmen schwarz, Kamera verdeckt oder im Dunkeln. Neu laufen lassen.", ""]
+        lines += ["| | Zustand | Messwerte | Befund |", "|---|---|---|---|"]
         for r in rows:
             level, notes = judge_device(r, sharp, video_sharp)
             counts[level] += 1

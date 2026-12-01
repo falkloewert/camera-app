@@ -42,6 +42,11 @@ class Device:
 
 
 def walk(dev: Device, out: Path, serial: str) -> list[dict]:
+    # Screen on, no notification shade over the app (a pulled-down shade hid it on the Pixel).
+    dev.sh("input", "keyevent", "KEYCODE_WAKEUP")
+    dev.sh("cmd", "statusbar", "collapse")
+    if "isKeyguardShowing=true" in dev.sh("dumpsys", "window"):
+        sys.exit("device locked: unlock it and run again")
     dev.sh("am", "force-stop", PKG)
     dev.sh("am", "start", "-n", f"{PKG}/.MainActivity")
     for _ in range(30):
