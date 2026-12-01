@@ -128,12 +128,12 @@ private const val TIMER_TICK_MS = 250L
 /** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
 private const val FROZEN_FRAME_MAX_MS = 4_000L
 
-/** After the new session streams, the frozen frame waits at most this long for a picture in the preview. */
-private const val BLACK_FRAME_MAX_MS = 1_000L
+/** After a new dual session streams, the frozen frame waits at most this long for the frame camera's picture. */
+private const val BLACK_FRAME_MAX_MS = 600L
 private const val BLACK_FRAME_POLL_MS = 40L
 
 /** Spots of the preview (fractions) away from the corners, where the dual bubble sits. */
-private val BLACK_PROBES = listOf(0.5f to 0.5f, 0.35f to 0.4f, 0.65f to 0.6f, 0.4f to 0.65f, 0.6f to 0.35f)
+private val BLACK_PROBES = listOf(0.5f to 0.5f, 0.4f to 0.4f, 0.65f to 0.6f, 0.4f to 0.65f, 0.6f to 0.35f)
 
 /** Channel value up to which a pixel counts as black. */
 private const val BLACK_LEVEL = 4
@@ -153,6 +153,8 @@ private fun PreviewView.streaming(): Boolean = previewStreamState.value == Previ
 
 /** The camera picture is still black in the middle; false without a picture to check. */
 private fun PreviewView.showsBlack(): Boolean {
+    // getBitmap throws for an empty view (layout change, multi-window).
+    if (width == 0 || height == 0) return false
     val picture = bitmap ?: return false
     val black = BLACK_PROBES.all { (x, y) ->
         val pixel = picture[(x * (picture.width - 1)).toInt(), (y * (picture.height - 1)).toInt()]
@@ -238,8 +240,11 @@ fun CameraScreen(
         if (frozen.image == null) return@LaunchedEffect
         if (frozen.streamed == frozen.rebinds) {
             // A dual session streams with the bubble camera's frames, the frame camera's part stays black a while
-            // longer (measured up to 300 ms on the Pixel 9 Pro after a swap). A dark scene still shows grain.
-            withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) }
+            // longer (measured up to 300 ms on the Pixel 9 Pro after a swap).
+            // ponytail: each probe is a full PixelCopy on the main thread; copy a small center rect if dual swaps jank.
+            if (state.bubbleCorner != null) {
+                withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) }
+            }
             // STREAMING comes with the first capture result, the first frame shows a little later.
             repeat(2) { withFrameNanos { } }
         } else {

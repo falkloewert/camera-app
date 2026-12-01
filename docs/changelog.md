@@ -88,4 +88,4 @@
   Jeder Neuaufbau (Modus, Linse, Dual, Nacht) machte den Sucher schwarz, bis die neue Sitzung Bilder liefert, beim Wechsel zu Dual etwa eine halbe Sekunde. Jetzt bleibt das letzte Vorschaubild stehen, bis die neue Sitzung streamt (höchstens 4 s). Die Engine meldet den Moment vor dem Schließen über `BindPreview.beforeRebind`.
 
 - **2026-12-02 (Standbild auch beim Dual-Tausch, Refs #76):**
-  Falk sah beim Kamerawechsel in Dual-Foto noch oft Schwarz. Am Pixel aufgenommen: Die neue Dual-Sitzung meldet STREAMING schon mit den Bildern der Blasenkamera, das große Bild blieb danach bis zu 300 ms schwarz. Das Standbild wartet jetzt zusätzlich, bis die Bildmitte nicht mehr schwarz ist (Stichproben per `PreviewView.getBitmap`, höchstens 1 s).
+  Falk sah beim Kamerawechsel in Dual-Foto noch oft Schwarz. Am Pixel aufgenommen: Die neue Dual-Sitzung meldet STREAMING schon mit den Bildern der Blasenkamera, das große Bild blieb danach bis zu 300 ms schwarz. Das Standbild wartet jetzt zusätzlich, bis die Bildmitte nicht mehr schwarz ist (nur in Dual, Stichproben per `PreviewView.getBitmap`, höchstens 600 ms).
