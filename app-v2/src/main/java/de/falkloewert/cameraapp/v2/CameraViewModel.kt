@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraResult
@@ -13,6 +14,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import kotlinx.coroutines.Job
@@ -128,7 +130,8 @@ class CameraViewModel(
             next = next.copy(recordingStartedAt = null, recordingStoppedAt = null)
         }
         if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
-        if (ControlMap.world(state.mode) == CaptureWorld.VIDEO && state.mode != s.lastVideoMode) {
+        val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
+        if (videoMode && state.mode != s.lastVideoMode) {
             next = next.copy(lastVideoMode = state.mode)
         }
 
@@ -177,15 +180,30 @@ class CameraViewModel(
             )
         }
 
-    fun bind(surfaceProvider: Preview.SurfaceProvider, owner: LifecycleOwner) =
-        engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner))
+    /** [snapshot] is the dual camera's photo, see [CameraAction.BindPreview]. */
+    fun bind(surfaceProvider: Preview.SurfaceProvider, owner: LifecycleOwner, snapshot: (() -> PreviewSnapshot?)? = null) =
+        engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot))
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
-    fun selectMode(mode: CaptureMode) = engine.dispatch(CameraAction.SelectMode(mode))
+    /**
+     * Dual camera on or off first: it may change the capture mode (from slow motion to video). Where that is
+     * rejected (recording, photo in progress) the mode stays too, so the screen never lands in a mix of both.
+     */
+    fun selectMode(mode: ScreenMode) {
+        val rejections = engine.state.value.rejectionSeq
+        engine.dispatch(CameraAction.SetDual(mode.dual))
+        if (engine.state.value.rejectionSeq == rejections) engine.dispatch(CameraAction.SelectMode(mode.capture))
+    }
 
-    /** Foto/Video switch: photo, or the video mode used last (video if it is gone, e.g. on the other lens). */
+    /**
+     * Foto/Video switch: photo, or the video mode used last (video if it is gone, e.g. on the other lens). The
+     * dual camera stays on, it is in both worlds.
+     */
     fun selectWorld(world: CaptureWorld) {
+        if (engine.state.value.dual) {
+            return selectMode(if (world == CaptureWorld.PHOTO) ScreenMode.DUAL_PHOTO else ScreenMode.DUAL_VIDEO)
+        }
         // Straight from the engine: the screen state may lag one frame behind a lens switch.
         val camera = engine.capabilities.value.forFacing(engine.state.value.lens)
         val last = local.value.lastVideoMode
@@ -198,8 +216,14 @@ class CameraViewModel(
             CaptureWorld.PHOTO -> CaptureMode.PHOTO
             CaptureWorld.VIDEO -> if (available) last else CaptureMode.VIDEO
         }
-        selectMode(target)
+        selectMode(ScreenMode.of(target, dual = false))
     }
+
+    /** The selfie bubble came to rest in [corner]. */
+    fun moveBubble(corner: BubbleCorner) = engine.dispatch(CameraAction.SetBubbleCorner(corner))
+
+    /** The selfie bubble is on its way, centered at ([x], [y]) in viewfinder fractions. */
+    fun dragBubble(x: Float, y: Float) = engine.dispatch(CameraAction.MoveBubble(x, y))
 
     /**
      * Photo: capture, or with a self-timer start the countdown; a press during the countdown cancels it.

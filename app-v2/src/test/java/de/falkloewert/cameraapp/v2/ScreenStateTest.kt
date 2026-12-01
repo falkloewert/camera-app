@@ -71,14 +71,14 @@ class ScreenStateTest {
         val back = buildScreenState(bound(), caps, granted)
         val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
 
-        assertEquals(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO, CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE), back.modes)
-        assertEquals(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO, CaptureMode.TIME_LAPSE), front.modes)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), back.modes)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), front.modes)
     }
 
     @Test
     fun timeLapseIsOfferedOnlyWhenTheLensRecordsVideo() {
         val noVideo = caps.copy(cameras = caps.cameras.map { it.copy(supportsTimeLapse = false) })
-        assertFalse(CaptureMode.TIME_LAPSE in buildScreenState(bound(), noVideo, granted).modes)
+        assertFalse(ScreenMode.TIME_LAPSE in buildScreenState(bound(), noVideo, granted).modes)
     }
 
     @Test
@@ -331,12 +331,14 @@ class ScreenStateTest {
 
     @Test
     fun modeBarIdsMatchTheCoreUiPresets() {
-        assertEquals(ModeBarDefaults.MODE_PHOTO, CaptureMode.PHOTO.modeBarId())
-        assertEquals(ModeBarDefaults.MODE_VIDEO, CaptureMode.VIDEO.modeBarId())
-        assertEquals(ModeBarDefaults.MODE_SLOW_MOTION, CaptureMode.SLOW_MOTION.modeBarId())
-        assertEquals(ModeBarDefaults.MODE_TIME_LAPSE, CaptureMode.TIME_LAPSE.modeBarId())
+        assertEquals(ModeBarDefaults.MODE_PHOTO, ScreenMode.PHOTO.modeBarId())
+        assertEquals(ModeBarDefaults.MODE_VIDEO, ScreenMode.VIDEO.modeBarId())
+        assertEquals(ModeBarDefaults.MODE_SLOW_MOTION, ScreenMode.SLOW_MOTION.modeBarId())
+        assertEquals(ModeBarDefaults.MODE_TIME_LAPSE, ScreenMode.TIME_LAPSE.modeBarId())
+        // The acceptance UI walk reads the mode from the id (mode_<id> upper case is the ControlMap name).
+        for (mode in ScreenMode.entries) assertEquals(mode.name, mode.modeBarId().uppercase())
 
-        val items = modeBarItems(listOf(CaptureMode.PHOTO, CaptureMode.VIDEO)) { it.name }
+        val items = modeBarItems(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO)) { it.name }
         assertEquals(listOf("PHOTO", "VIDEO"), items.map { it.label })
         assertEquals(listOf(ModeBarDefaults.MODE_PHOTO, ModeBarDefaults.MODE_VIDEO), items.map { it.id })
     }
@@ -362,7 +364,7 @@ class ScreenStateTest {
         )
 
         assertEquals(
-            listOf(CaptureMode.PHOTO, CaptureMode.VIDEO),
+            listOf(ScreenMode.PHOTO, ScreenMode.VIDEO),
             buildScreenState(bound(), noHighSpeed, granted).modes,
         )
     }

@@ -119,27 +119,27 @@ class CameraViewModelTest {
     fun modeSwitchReachesTheEngineAndTheShutterFollows() {
         startSession()
 
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(ScreenMode.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)
         assertEquals(ShutterButtonState.VideoIdle, state.shutter)
 
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
         assertEquals(CaptureMode.SLOW_MOTION, state.mode)
 
-        vm.selectMode(CaptureMode.PHOTO)
+        vm.selectMode(ScreenMode.PHOTO)
         assertEquals(ShutterButtonState.PhotoIdle, state.shutter)
     }
 
     @Test
     fun slowMotionIsMissingOnTheFrontCameraAndAFallbackToVideoHappens() {
         startSession()
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
 
         vm.switchLens()
 
         assertEquals(LensFacing.FRONT, engine.state.value.lens)
         assertEquals(CaptureMode.VIDEO, state.mode)
-        assertFalse(CaptureMode.SLOW_MOTION in state.modes)
+        assertFalse(ScreenMode.SLOW_MOTION in state.modes)
     }
 
     @Test
@@ -167,7 +167,7 @@ class CameraViewModelTest {
     @Test
     fun doubleTapDoesNothingWhileSlowMotionRecordingAndShowsNoMessage() {
         startSession()
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
         vm.onShutter()
 
         vm.onViewfinderDoubleTap()
@@ -210,10 +210,10 @@ class CameraViewModelTest {
         startSession()
         assertEquals(3f / 4f, state.viewfinderAspect, 0f)
 
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(ScreenMode.VIDEO)
         assertEquals(9f / 16f, state.viewfinderAspect, 0f)
 
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
         assertEquals(9f / 16f, state.viewfinderAspect, 0f)
     }
 
@@ -248,7 +248,7 @@ class CameraViewModelTest {
     @Test
     fun recordingGivesAStartCueAndAStopCueWhenTheClipIsClosed() {
         startSession()
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(ScreenMode.VIDEO)
 
         vm.onShutter()
         assertEquals(ShutterTrigger.RECORDING_START, state.cue!!.trigger)
@@ -292,7 +292,7 @@ class CameraViewModelTest {
     @Test
     fun videoShutterStartsAndStopsWithTheRunningTimeNoted() {
         startSession()
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(ScreenMode.VIDEO)
 
         vm.onShutter()
         assertTrue(state.isRecording)
@@ -318,7 +318,7 @@ class CameraViewModelTest {
     @Test
     fun slowMotionShutterRecordsLikeVideo() {
         startSession()
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
 
         vm.onShutter()
         vm.onShutter()
@@ -329,7 +329,7 @@ class CameraViewModelTest {
     @Test
     fun recordingEndedByTheLifecycleKeepsTheClipAndSaysSo() {
         startSession()
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(ScreenMode.VIDEO)
         vm.onShutter()
 
         engine.simulateLifecycleStop()
@@ -356,7 +356,7 @@ class CameraViewModelTest {
     @Test
     fun failedRecordingShowsAMessage() {
         startSession()
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(ScreenMode.VIDEO)
         vm.onShutter()
         engine.nextFailure = CameraError(CameraErrorCode.RECORDING_FAILED)
 
@@ -372,7 +372,7 @@ class CameraViewModelTest {
         vm.switchLens()
 
         // Slow motion is unsupported on the front lens: the engine rejects, the user is told.
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
 
         assertEquals(MessageKind.UNSUPPORTED, state.message?.kind)
         assertEquals(CaptureMode.PHOTO, state.mode)
@@ -391,11 +391,11 @@ class CameraViewModelTest {
     @Test
     fun repeatedIdenticalRejectionsStayDistinctMessages() {
         startSession()
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(ScreenMode.VIDEO)
         vm.onShutter()
-        vm.selectMode(CaptureMode.PHOTO)
+        vm.selectMode(ScreenMode.PHOTO)
         val first = state.message
-        vm.selectMode(CaptureMode.PHOTO)
+        vm.selectMode(ScreenMode.PHOTO)
         val second = state.message
 
         assertEquals(MessageKind.NOT_READY, first?.kind)
@@ -481,7 +481,7 @@ class CameraViewModelTest {
     @Test
     fun recordingCanBeStoppedAfterTheCameraDiedUnderIt() {
         startSession()
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(ScreenMode.VIDEO)
         vm.onShutter()
 
         engine.simulateCameraUnavailable(CameraErrorCode.CAMERA_IN_USE)
@@ -530,7 +530,7 @@ class CameraViewModelTest {
     fun microphoneIsOptional() {
         vm.onPermissionsChecked(allowed, denied(true), afterRequest = true)
         vm.bind(Preview.SurfaceProvider { }, NoLifecycle)
-        vm.selectMode(CaptureMode.VIDEO)
+        vm.selectMode(ScreenMode.VIDEO)
 
         assertEquals(CameraAccess.GRANTED, state.access)
         assertEquals(CameraAccess.RETRY, state.micAccess)
@@ -562,7 +562,7 @@ class CameraViewModelTest {
         vm.setZoom(0.5f)
         assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), state.zoomChips.map { it.ratio })
 
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
 
         assertEquals(1f, engine.state.value.zoomRatio)
         assertEquals(listOf(1f, 2f), state.zoomChips.map { it.ratio })
@@ -634,11 +634,11 @@ class CameraViewModelTest {
         assertEquals(ExposureSlider(0, -12, 12), state.exposure)
         assertEquals(0f, state.warmth)
 
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
         assertEquals(ExposureSlider(0, -12, 12), state.exposure)
         assertNull(state.warmth)
 
-        vm.selectMode(CaptureMode.PHOTO)
+        vm.selectMode(ScreenMode.PHOTO)
         vm.switchLens()
         assertNull(state.warmth)
     }
@@ -699,13 +699,13 @@ class CameraViewModelTest {
     fun worldSwitchReturnsToTheLastVideoMode() {
         startSession()
         assertEquals(CaptureWorld.PHOTO, state.world)
-        assertEquals(listOf(CaptureMode.PHOTO), state.worldModes)
+        assertEquals(listOf(ScreenMode.PHOTO), state.worldModes)
 
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)
-        assertEquals(listOf(CaptureMode.VIDEO, CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE), state.worldModes)
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), state.worldModes)
 
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
         vm.selectWorld(CaptureWorld.PHOTO)
         assertEquals(CaptureMode.PHOTO, state.mode)
         vm.selectWorld(CaptureWorld.VIDEO)
@@ -716,7 +716,7 @@ class CameraViewModelTest {
     fun worldSwitchFallsBackToVideoWhereTheLastModeIsMissing() {
         startSession()
         vm.selectWorld(CaptureWorld.VIDEO)
-        vm.selectMode(CaptureMode.SLOW_MOTION)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
         vm.selectWorld(CaptureWorld.PHOTO)
         vm.switchLens() // front: no slow motion
         vm.selectWorld(CaptureWorld.VIDEO)

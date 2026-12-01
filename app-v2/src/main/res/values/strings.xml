@@ -17,6 +17,8 @@
     <string name="mode_video">Video</string>
     <string name="mode_slow_motion">Slow motion</string>
     <string name="mode_time_lapse">Time lapse</string>
+    <string name="mode_dual">Dual</string>
+    <string name="dual_bubble">Selfie bubble, drag to another corner</string>
 
     <string name="switch_camera">Switch camera</string>
     <string name="world_photo">Photo</string>

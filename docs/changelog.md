@@ -71,3 +71,6 @@
 
 - **2026-12-01 (Echtheits-Check und „Nicht bewiesen“ im PR):**
   Neuer Workflow `pr-scope.yml` mit `scripts/pr-scope.sh`: ein Kommentar pro PR (wird bei jedem Push aktualisiert) listet Produktionscode, Doku und getrennt die geänderten Prüf-Dateien (Tests, CI, Build, Prüf-Skripte, Lint, Prüfgrenzen). Blockiert nichts. PR-Vorlage: „Test am Pixel nötig?“ wird Pflichtabschnitt „Nicht bewiesen“, gespeist aus `docs/testing-boundaries.md` Stufe 3 (auf `app-v2` aktualisiert). Idee aus glass-factory Kit v1.7.0 (Integrity-Stufe, „Unproven Scope“), ohne dessen Web-Kit.
+
+- **2026-12-01 (Feature 3 Dual-Kamera, PR #67, Closes #58):**
+  Modus „Dual“ in Foto und Video (`ConcurrentCamera` + `CompositionSettings`, nur bei gemeldetem Front+Back-Paar). Blase als Kapsel, in alle Ecken ziehbar (live, auch beim Filmen), Doppeltippen tauscht, Zoom nur auf dem großen Bild (Falk). Dual-Foto = Vorschau-Schnappschuss. Zustand im Reducer (`dual`, `bubbleCorner`), `ControlMap` jetzt mit `ScreenMode`. Gerätebefund Pixel 9 Pro: CameraX dreht vor dem Zusammensetzen; beim Tausch erst die alte Bindung schließen, sonst meldet CameraX die Kameras sekundenlang als belegt.

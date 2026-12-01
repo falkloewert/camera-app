@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
@@ -18,16 +19,20 @@ import android.os.HandlerThread
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
+import android.util.Size
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
+import androidx.camera.core.CompositionSettings
+import androidx.camera.core.ConcurrentCamera
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -67,9 +72,11 @@ import de.falkloewert.cameraapp.core.camera.capability.HighSpeedPlanner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import de.falkloewert.cameraapp.core.camera.capability.concurrentFrontBack
 import de.falkloewert.cameraapp.core.camera.capability.toCameraXQuality
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
+import de.falkloewert.cameraapp.core.camera.media.SnapshotPhoto
 import de.falkloewert.cameraapp.core.camera.media.TimeLapseClip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -83,6 +90,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
@@ -98,7 +106,9 @@ private const val START_CUE_MUTE_MS = 1000L
  * Which use cases get bound depends on the mode: photo = preview + image capture (in an extension NIGHT
  * session while night is active, see [CameraStateReducer.nightActive]), video = preview +
  * video capture, slow motion = high-speed session (preview + video capture, always with preview), time lapse =
- * preview + video capture behind an effect that passes only the frames the clip keeps.
+ * preview + video capture behind an effect that passes only the frames the clip keeps. The dual camera (photo or
+ * video) binds back and front camera to one shared preview + video capture, which CameraX composites with the
+ * bubble; a dual photo is a snapshot of that preview.
  * Photo (4:3 or 16:9, see [CaptureSettings]) and video (16:9) bind their preview with the aspect of the
  * capture, so the viewfinder shows what the file contains.
  * A video recording is persistent: a lens switch rebinds the same video capture, so the clip goes on with
@@ -134,7 +144,11 @@ class CameraXEngine(
      * Preview target plus owner; ends itself like an unbind when the owner is destroyed. A persistent
      * recording ignores the lifecycle, so the stop ends it here instead of letting it run on without frames.
      */
-    private inner class Attachment(val surfaceProvider: Preview.SurfaceProvider, val lifecycleOwner: LifecycleOwner) {
+    private inner class Attachment(
+        val surfaceProvider: Preview.SurfaceProvider,
+        val lifecycleOwner: LifecycleOwner,
+        val snapshot: (() -> PreviewSnapshot?)?,
+    ) {
         private val observer = LifecycleEventObserver { _, event ->
             if (attachment !== this) return@LifecycleEventObserver
             when (event) {
@@ -168,6 +182,11 @@ class CameraXEngine(
 
     /** Same for the night extension: such lenses take normal photos until the engine ends. */
     private val nightFailed = mutableSetOf<LensFacing>()
+
+    /** The bound dual camera and the width to height of its upright frame, see [bindDual]. */
+    private class DualBinding(val cameras: ConcurrentCamera, val viewfinderAspect: Float)
+
+    private var dualBinding: DualBinding? = null
 
     /** The bound photo session runs the night extension. */
     private var boundNight = false
@@ -298,7 +317,7 @@ class CameraXEngine(
                 if (action.lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
                     return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, "lifecycle owner already destroyed")))
                 }
-                attachment = Attachment(action.surfaceProvider, action.lifecycleOwner)
+                attachment = Attachment(action.surfaceProvider, action.lifecycleOwner, action.snapshot)
                 bindRequests.trySend(Unit)
             }
             CameraAction.UnbindPreview -> {
@@ -308,12 +327,16 @@ class CameraXEngine(
             }
             is CameraAction.SelectLens, is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
-            is CameraAction.SetVideoQuality,
+            is CameraAction.SetVideoQuality, is CameraAction.SetDual,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
             is CameraAction.SetTimeLapseFactor -> Unit
             is CameraAction.SetZoom -> camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
+            is CameraAction.SetBubbleCorner ->
+                dualBinding?.let { applyComposition(it, DualLayout.bubble(_state.value.bubbleCorner, it.viewfinderAspect)) }
+            is CameraAction.MoveBubble ->
+                dualBinding?.let { applyComposition(it, DualLayout.bubbleAt(action.x, action.y, it.viewfinderAspect)) }
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
             is CameraAction.FocusAt -> focusAt(action.point)
@@ -370,6 +393,19 @@ class CameraXEngine(
                 .getOrNull()
         }
 
+        if (dualBinding != null || _state.value.dual) {
+            // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
+            // and retries for seconds (Pixel 9 Pro), so the old binding closes first.
+            // ponytail: a bind request arriving during the wait runs a second full cycle afterwards (one more black
+            // frame); drop it when nothing changed if quick double swaps ever bother.
+            recording?.stop()
+            unbind()
+            val cameras = concurrentFrontBack(cameraProvider)?.toList().orEmpty()
+            withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) {
+                while (cameras.any { it.cameraState.value?.type != CameraState.Type.CLOSED }) delay(DUAL_CLOSE_POLL_MS)
+            }
+        }
+
         val target = attachment ?: return
         val current = _state.value
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -378,15 +414,15 @@ class CameraXEngine(
         caps.scanError?.let { return bindFailed(CameraError(CameraErrorCode.BIND_FAILED, it)) }
 
         // A running video recording moves on to the new binding (lens switch), anything else ends here.
-        val kept = recording.takeIf { current.isRecording && current.mode == CaptureMode.VIDEO }
+        val kept = recording.takeIf { current.isRecording && current.mode == CaptureMode.VIDEO && !current.dual }
         val keptCapture = videoCapture.takeIf { kept != null }
         if (kept == null) recording?.stop()
         unbind()
         recording = kept
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
-        val watchWhiteBalance = caps.forFacing(current.lens)?.supportsManualWhiteBalance == true
+        val watchWhiteBalance = !current.dual && caps.forFacing(current.lens)?.supportsManualWhiteBalance == true
         try {
-            camera = when (current.mode) {
+            camera = if (current.dual) bindDual(cameraProvider, target, current) else when (current.mode) {
                 CaptureMode.PHOTO -> bindPhoto(
                     cameraProvider,
                     target,
@@ -456,11 +492,9 @@ class CameraXEngine(
                 exposureRange = exposure,
                 warmthAvailable = watchWhiteBalance &&
                     CameraStateReducer.warmthSupported(current.mode, boundNight, caps.forFacing(current.lens)),
-                photoAspect = imageCapture?.resolutionInfo?.resolution?.let { size ->
-                    // Sensor orientation, either way round; between 4:3 (1.33) and 16:9 (1.78).
-                    val ratio = maxOf(size.width, size.height).toFloat() / minOf(size.width, size.height)
-                    if (ratio > 1.55f) PhotoAspect.RATIO_16_9 else PhotoAspect.RATIO_4_3
-                },
+                photoAspect = (imageCapture?.resolutionInfo?.resolution ?: videoCapture?.resolutionInfo?.resolution)
+                    ?.takeIf { current.mode == CaptureMode.PHOTO }
+                    ?.let(::aspectOf),
                 night = boundNight,
                 nightRefused = current.mode == CaptureMode.PHOTO && CameraStateReducer.nightActive(current, caps) && !boundNight,
             ),
@@ -529,6 +563,81 @@ class CameraXEngine(
             cameraProvider.unbindAll()
             bindWith(false)
         }
+    }
+
+    /**
+     * Dual camera: [CameraUiState.lens] fills the frame, the other camera of the device's concurrent back + front
+     * pair sits in the bubble. Both share one preview and one video capture in the frame of the photo aspect (or
+     * 16:9 for video), the only combination CameraX composites (no image capture, hence the snapshot photo).
+     * ponytail: the bubble camera keeps CameraX' default zoom 1x (no control for it in a composition), so a back
+     * camera in the bubble shows its main lens, not the ultra wide; revisit if CameraX exposes the second control.
+     * ponytail: camera errors are watched on the composited camera only, which may report the main camera alone;
+     * a bubble camera taken by another app might just freeze. Check on a device if that ever shows up.
+     */
+    private fun bindDual(cameraProvider: ProcessCameraProvider, target: Attachment, current: CameraUiState): Camera {
+        val (back, front) = concurrentFrontBack(cameraProvider) ?: error("no concurrent back and front camera")
+        val (main, bubble) = if (current.lens == LensFacing.BACK) back to front else front to back
+        val aspect = if (current.mode == CaptureMode.PHOTO) current.settings.photoAspect else PhotoAspect.RATIO_16_9
+        val (ratio, strategy) = when (aspect) {
+            PhotoAspect.RATIO_4_3 -> AspectRatio.RATIO_4_3 to AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+            PhotoAspect.RATIO_16_9 -> AspectRatio.RATIO_16_9 to AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
+        }
+        // Concurrent cameras guarantee streams up to 1440p only.
+        val recorder = Recorder.Builder()
+            .setQualitySelector(QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)))
+            .setAspectRatio(ratio)
+            .build()
+        val capture = VideoCapture.withOutput(recorder).also {
+            it.targetRotation = current.targetRotation
+            videoCapture = it
+        }
+        val group = UseCaseGroup.Builder()
+            .addUseCase(newPreview(target, strategy, watchSession = false))
+            .addUseCase(capture)
+            .build()
+        val viewfinderAspect = aspect.short.toFloat() / aspect.long
+        val (mainSettings, bubbleSettings) = composition(DualLayout.bubble(current.bubbleCorner, viewfinderAspect))
+        val cameras = cameraProvider.bindToLifecycle(
+            listOf(
+                ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
+                ConcurrentCamera.SingleCameraConfig(bubble.cameraSelector, group, bubbleSettings, target.lifecycleOwner),
+            ),
+        )
+        // A recorder that fell back to the other ratio frames the photo (and the viewfinder, see Bound) differently.
+        val boundAspect = capture.resolutionInfo?.resolution?.let(::aspectOf)?.takeIf { current.mode == CaptureMode.PHOTO }
+        val binding = DualBinding(cameras, boundAspect?.let { it.short.toFloat() / it.long } ?: viewfinderAspect)
+        dualBinding = binding
+        if (binding.viewfinderAspect != viewfinderAspect) {
+            applyComposition(binding, DualLayout.bubble(current.bubbleCorner, binding.viewfinderAspect))
+        }
+        return cameras.cameras.first()
+    }
+
+    /** Frame of a capture [size] in sensor orientation, either way round; between 4:3 (1.33) and 16:9 (1.78). */
+    private fun aspectOf(size: Size): PhotoAspect {
+        val ratio = maxOf(size.width, size.height).toFloat() / minOf(size.width, size.height)
+        return if (ratio > 1.55f) PhotoAspect.RATIO_16_9 else PhotoAspect.RATIO_4_3
+    }
+
+    /** Main camera full frame below, bubble camera on top in [bubble]. */
+    private fun composition(bubble: BubbleRect): Pair<CompositionSettings, CompositionSettings> {
+        val placement = DualLayout.placement(bubble)
+        val main = CompositionSettings.Builder().setZOrder(0).build()
+        val bubble = CompositionSettings.Builder()
+            .setOffset(placement.offsetX, placement.offsetY)
+            .setScale(placement.scaleX, placement.scaleY)
+            .setRoundedCornerRatio(DualLayout.CORNER_RATIO)
+            .setBorderWidthRatio(DualLayout.BORDER_RATIO)
+            .setBorderColor(Color.WHITE)
+            .setZOrder(1)
+            .build()
+        return main to bubble
+    }
+
+    /** Moves the bubble of the bound dual camera to [bubble], without rebind (also while recording). */
+    private fun applyComposition(binding: DualBinding, bubble: BubbleRect) {
+        val (mainSettings, bubbleSettings) = composition(bubble)
+        binding.cameras.setCompositionSettings(listOf(mainSettings, bubbleSettings))
     }
 
     /**
@@ -662,6 +771,7 @@ class CameraXEngine(
         provider?.unbindAll()
         timeLapseEffect?.close()
         timeLapseEffect = null
+        dualBinding = null
         camera = null
         boundNight = false
         imageCapture = null
@@ -670,6 +780,7 @@ class CameraXEngine(
     }
 
     private fun takePhoto() {
+        if (_state.value.dual) return takeDualPhoto()
         val capture = imageCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no image capture bound"))
         val night = boundNight
         val lens = _state.value.lens
@@ -716,6 +827,27 @@ class CameraXEngine(
                 }
             },
         )
+    }
+
+    /**
+     * The composited preview as it is on screen right now, saved as photo, upright for the way the phone is held.
+     * ponytail: screen resolution and no EXIF; capture the composited frame if CameraX ever composites an image
+     * capture.
+     */
+    private fun takeDualPhoto() {
+        val snapshot = attachment?.snapshot?.invoke()
+            ?: return emit(failure(CameraErrorCode.CAPTURE_FAILED, "no preview snapshot"))
+        val clockwise = DualLayout.snapshotTurn(snapshot.displayRotation, _state.value.targetRotation)
+        val values = contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES)
+        fileScope.launch {
+            val result = try {
+                CameraResult.Saved(SnapshotPhoto.save(context, snapshot.bitmap, clockwise, values).toString(), CaptureMode.PHOTO)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Dual photo could not be saved", t)
+                CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED, "${t::class.simpleName}: ${t.message}"))
+            }
+            withContext(Dispatchers.Main) { emit(CameraEvent.Finished(result)) }
+        }
     }
 
     private fun focusAt(point: MeteringPoint) {
@@ -922,6 +1054,10 @@ private const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
 
 /** Free space kept beside a time-lapse recording and its copy (the recorder itself stops below 50 MB). */
 private const val COPY_RESERVE_BYTES = 100L * 1024 * 1024
+
+/** How long a dual rebind waits for the old cameras to close, and how often it looks. */
+private const val DUAL_CLOSE_TIMEOUT_MS = 1500L
+private const val DUAL_CLOSE_POLL_MS = 30L
 
 private val staleClipsCleared = AtomicBoolean(false)
 

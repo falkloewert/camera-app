@@ -1,7 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
 import de.falkloewert.cameraapp.core.camera.CameraStateReducer
-import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import org.junit.Assert.assertEquals
@@ -16,42 +15,48 @@ class ControlMapTest {
 
     @Test
     fun everyModeHasExactlyOneEntry() {
-        assertEquals(CaptureMode.entries.toList(), ControlMap.entries.map { it.mode }.sortedBy { it.ordinal })
+        assertEquals(ScreenMode.entries.toList(), ControlMap.entries.map { it.mode }.sortedBy { it.ordinal })
     }
 
     @Test
     fun everyWorldHasAModeAndPhotoAndVideoLeadTheirWorld() {
-        assertEquals(CaptureMode.PHOTO, ControlMap.modes(CaptureWorld.PHOTO).first())
-        assertEquals(CaptureMode.VIDEO, ControlMap.modes(CaptureWorld.VIDEO).first())
+        assertEquals(ScreenMode.PHOTO, ControlMap.modes(CaptureWorld.PHOTO).first())
+        assertEquals(ScreenMode.VIDEO, ControlMap.modes(CaptureWorld.VIDEO).first())
+        // The dual camera sits in both worlds, right after photo and video (Falk 2026-12-01).
+        assertEquals(ScreenMode.DUAL_PHOTO, ControlMap.modes(CaptureWorld.PHOTO)[1])
+        assertEquals(ScreenMode.DUAL_VIDEO, ControlMap.modes(CaptureWorld.VIDEO)[1])
+        for (mode in ScreenMode.entries) {
+            assertEquals("$mode", ControlMap.world(ScreenMode.of(mode.capture, dual = false)), ControlMap.world(mode))
+        }
     }
 
     @Test
     fun theMapMatchesWhatTheCameraSessionsCanDo() {
         // A tick where the session cannot deliver would make the map lie: the screen would show nothing.
+        // The dual camera binds no manual white balance (see CameraXEngine.bindDual).
         val camera = FakeCameraEngine.DEFAULT_CAPABILITIES.forFacing(LensFacing.BACK)
-        for (mode in CaptureMode.entries) {
+        for (mode in ScreenMode.entries) {
             assertEquals(
                 "warmth in $mode",
-                CameraStateReducer.warmthSupported(mode, nightSession = false, camera = camera),
+                !mode.dual && CameraStateReducer.warmthSupported(mode.capture, nightSession = false, camera = camera),
                 ControlMap.allows(mode, Control.WARMTH),
             )
         }
-        // Night is a photo processing; the mode strengths belong to their own mode.
-        assertEquals(CaptureMode.PHOTO, ControlMap.entries.single { Control.NIGHT in it.controls }.mode)
-        assertEquals(CaptureMode.SLOW_MOTION, ControlMap.entries.single { Control.SLOW_MOTION_RATE in it.controls }.mode)
-        assertEquals(CaptureMode.TIME_LAPSE, ControlMap.entries.single { Control.TIME_LAPSE_FACTOR in it.controls }.mode)
+        fun modesWith(control: Control) = ControlMap.entries.filter { control in it.controls }.map { it.mode }
+        // Night and light are photo processing a dual snapshot does not have; the strengths belong to their mode.
+        assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
+        assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.LIGHT))
+        assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
+        assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
         // High-speed and time-lapse clips carry no sound.
-        assertEquals(CaptureMode.VIDEO, ControlMap.entries.single { Control.MIC_HINT in it.controls }.mode)
-        // Timer, frame and light belong to the photo capture, the torch to the video modes; slow motion records
-        // its own high-speed quality.
-        for (control in listOf(Control.TIMER, Control.PHOTO_ASPECT, Control.LIGHT)) {
-            assertEquals("$control", CaptureMode.PHOTO, ControlMap.entries.single { control in it.controls }.mode)
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.MIC_HINT))
+        // Timer and frame belong to the photo world, the torch to the video world; slow motion and the dual camera
+        // record their own quality.
+        for (control in listOf(Control.TIMER, Control.PHOTO_ASPECT)) {
+            assertEquals("$control", ControlMap.modes(CaptureWorld.PHOTO), modesWith(control))
         }
-        assertEquals(ControlMap.modes(CaptureWorld.VIDEO), ControlMap.entries.filter { Control.TORCH in it.controls }.map { it.mode })
-        assertEquals(
-            listOf(CaptureMode.VIDEO, CaptureMode.TIME_LAPSE),
-            ControlMap.entries.filter { Control.VIDEO_QUALITY in it.controls }.map { it.mode },
-        )
+        assertEquals(ControlMap.modes(CaptureWorld.VIDEO), modesWith(Control.TORCH))
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), modesWith(Control.VIDEO_QUALITY))
         // Every mode can open the sheet.
         assertTrue(ControlMap.entries.all { Control.SETTINGS in it.controls })
     }

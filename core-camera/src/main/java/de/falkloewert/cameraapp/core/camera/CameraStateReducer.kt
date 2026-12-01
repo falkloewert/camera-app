@@ -60,6 +60,9 @@ object CameraStateReducer {
      */
     const val MAX_DIGITAL_ZOOM = 2f
 
+    /** Modes the dual camera runs in: CameraX composites the bubble into a preview plus video capture. */
+    val DUAL_MODES = setOf(CaptureMode.PHOTO, CaptureMode.VIDEO)
+
     /** Zoom limits of [range] as usable in [mode]. */
     private fun limits(mode: CaptureMode, range: ZoomRange): ZoomRange =
         if (mode == CaptureMode.SLOW_MOTION) range.withFloor(SLOW_MOTION_MIN_ZOOM) else range
@@ -100,15 +103,16 @@ object CameraStateReducer {
      * that offers night and has not refused it.
      */
     fun nightActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
-        state.settings.light == LightMode.AUTO_NIGHT && state.sceneDark && state.mode == CaptureMode.PHOTO &&
+        state.settings.light == LightMode.AUTO_NIGHT && state.sceneDark && state.mode == CaptureMode.PHOTO && !state.dual &&
             caps.forFacing(state.lens)?.supportsNight == true && state.lens !in state.nightRefused
 
     /**
      * Whether the photo capture of [state] fires the flash: chosen, photo mode, a lens with a flash unit. Never
-     * in a night session (the engine asks its bound session, which may not match the wish while it rebinds).
+     * in a night session (the engine asks its bound session, which may not match the wish while it rebinds) nor
+     * in a dual photo, which is a snapshot of the preview.
      */
     fun flashActive(state: CameraUiState, caps: CameraCapabilities, nightSession: Boolean): Boolean =
-        state.settings.light == LightMode.FLASH && state.mode == CaptureMode.PHOTO &&
+        state.settings.light == LightMode.FLASH && state.mode == CaptureMode.PHOTO && !state.dual &&
             caps.forFacing(state.lens)?.hasFlashUnit == true && !nightSession
 
     /** Whether the torch shines: wished, a video mode on a lens with a flash unit, and a bound camera. */
@@ -145,9 +149,9 @@ object CameraStateReducer {
 
             is CameraAction.SelectLens -> when {
                 action.facing == state.lens -> ignore(state)
-                // A video recording survives the rebind (persistent recording); slow motion and time lapse
-                // record on one lens only.
-                state.isRecording && (state.mode != CaptureMode.VIDEO || state.isStopping) ->
+                // A video recording survives the rebind (persistent recording); slow motion, time lapse and
+                // the dual camera (its swap) record on one binding only.
+                state.isRecording && (state.mode != CaptureMode.VIDEO || state.isStopping || state.dual) ->
                     reject(state, CameraErrorCode.NOT_READY, "${state.mode} recording running")
                 !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 caps.forFacing(action.facing) == null ->
@@ -176,11 +180,42 @@ object CameraStateReducer {
                     val range = usefulZoom(limits(action.mode, state.zoomRange), action.mode, caps.forFacing(state.lens))
                     accept(
                         rebinding(
-                            state.copy(mode = action.mode, zoomRange = range, zoomRatio = range.clamp(state.zoomRatio)),
+                            state.copy(
+                                mode = action.mode,
+                                dual = state.dual && action.mode in DUAL_MODES,
+                                zoomRange = range,
+                                zoomRatio = range.clamp(state.zoomRatio),
+                            ),
                         ),
                     )
                 }
             }
+
+            is CameraAction.SetDual -> when {
+                action.enabled == state.dual -> ignore(state)
+                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                // A rebind would fail the pending capture (a night shot takes seconds); a dual photo is a snapshot
+                // taken already, only its file is still written.
+                !state.dual && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && !caps.supportsDual -> reject(state, CameraErrorCode.UNSUPPORTED, "no dual camera")
+                else -> accept(
+                    rebinding(
+                        state.copy(
+                            dual = action.enabled,
+                            mode = if (action.enabled && state.mode !in DUAL_MODES) CaptureMode.VIDEO else state.mode,
+                        ),
+                    ),
+                )
+            }
+
+            // Only the composition changes, nothing in the state.
+            is CameraAction.MoveBubble ->
+                if (state.dual && action.x.isFinite() && action.y.isFinite()) accept(state) else ignore(state)
+
+            // Only the composition changes, no rebind, so also while recording.
+            is CameraAction.SetBubbleCorner ->
+                if (action.corner == state.bubbleCorner) ignore(state) else accept(state.copy(bubbleCorner = action.corner))
 
             is CameraAction.SetZoom -> {
                 val zoom = state.zoomRange.clamp(action.ratio)
@@ -342,9 +377,11 @@ object CameraStateReducer {
                 nightRefused = if (event.nightRefused) state.nightRefused + state.lens else state.nightRefused,
             ).withoutAdjustments(keepOffer = true)
         }
-        // A running recording stays until its Finished: the engine stops it, the clip is still saved.
+        // A running recording stays until its Finished: the engine stops it, the clip is still saved. A failed dual
+        // camera (the other camera busy) ends, so the retry brings back the single camera.
         is CameraEvent.BindFailed -> state.withoutAdjustments().copy(
             binding = BindingStatus.FAILED,
+            dual = false,
             cameraError = null,
             lastResult = CameraResult.Failed(event.error),
             resultSeq = state.resultSeq + 1,
