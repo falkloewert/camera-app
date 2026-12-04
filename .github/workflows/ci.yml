@@ -127,7 +127,7 @@ jobs:
         with:
           name: camera-app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: error
 
       - name: Upload Debug APK (app-v2)
@@ -136,7 +136,7 @@ jobs:
         with:
           name: camera-app-v2-debug-apk
           path: app-v2/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: error
 
       - name: Upload Debug APK (spike)
@@ -145,7 +145,7 @@ jobs:
         with:
           name: camera-spike-debug-apk
           path: spike/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: ignore
 
       - name: Upload Test & Lint Reports
@@ -153,6 +153,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-and-lint-reports
+          retention-days: 3
           path: |
             */build/reports/tests/testDebugUnitTest/
             */build/test-results/testDebugUnitTest/
@@ -166,5 +167,5 @@ jobs:
             */*/build/test-results/test/
             */*/build/reports/lint-results-debug.html
             */*/build/reports/lint-results-debug.xml
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: ignore
