@@ -13,3 +13,5 @@
 - **Abo-Kontingent schonen:** Keine Pay-per-Token-API; Standard-Modell zuerst, gezielt lesen, kurze Antworten, deterministische Checks über Docker/CI laufen lassen.
 - **App-Package:** Alt-App `de.falkloewert.cameraapp` (`net.sourceforge.opencamera.MainActivity`), Neubau `:app-v2` `de.falkloewert.cameraapp.v2` (`.MainActivity`), nie Upstream `net.sourceforge.opencamera`.
 - **Single Source of Truth (`docs/`):** [`docs/SPEC.md`](docs/SPEC.md) (Produkt & Roadmap) · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (Module & Schnittstellen) · [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md) (UI, Farben, dp-Maße) · [`docs/ARCHITECTURE-AUDIT.md`](docs/ARCHITECTURE-AUDIT.md) (Entscheidungsbasis) · [`docs/testing-boundaries.md`](docs/testing-boundaries.md) (Prüfgrenzen) · [`docs/changelog.md`](docs/changelog.md) (Historie ab 2026-11-21; Alt-Historie in `docs/archive/`).
+
+Datenmodell, Begriffe und Regeln: [docs/datenmodell.md](docs/datenmodell.md). Vor neuen Feldern, Schaltern oder globalem Zustand dagegen prüfen.
