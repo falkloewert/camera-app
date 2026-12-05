@@ -49,8 +49,3 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
 
 - Immer die eigene Package-ID verwenden: **`de.falkloewert.cameraapp`** (Activity `net.sourceforge.opencamera.MainActivity`), für den Neubau `:app-v2` **`de.falkloewert.cameraapp.v2`** (Activity `.MainActivity`).
 - **Nie** die Upstream-App `net.sourceforge.opencamera` starten oder testen.
-
-## 6. Graphify (optional, wenn lokal installiert)
-
-- `graphify-out/` bleibt git-ignoriert. Falls `graphify` verfügbar ist: vor breiten Codebase-Fragen `graphify query "<Frage>"`, nach Codeänderungen `graphify update .`.
-- `.graphifyignore` nicht löschen (schließt ~360 Icon-Dateien aus).

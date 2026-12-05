@@ -10,7 +10,6 @@ on:
       - 'docker/rust-builder.Dockerfile'
       - '.github/workflows/rust-ci.yml'
       - '*.md'
-      - '.graphifyignore'
   push:
     branches: [master]
     paths-ignore:
@@ -20,7 +19,6 @@ on:
       - 'docker/rust-builder.Dockerfile'
       - '.github/workflows/rust-ci.yml'
       - '*.md'
-      - '.graphifyignore'
   workflow_dispatch:
 
 concurrency:
