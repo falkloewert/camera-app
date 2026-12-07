@@ -405,6 +405,27 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun onlyARunningVideoRecordingPausesAndResumes() {
+        val running = bound(mode = CaptureMode.VIDEO, recording = true)
+        val paused = reduce(running, CameraAction.PauseRecording)
+        assertTrue(paused.accepted)
+        assertTrue(paused.state.isPaused)
+        assertTrue(paused.state.isRecording)
+        val resumed = reduce(paused.state, CameraAction.ResumeRecording)
+        assertTrue(resumed.accepted)
+        assertFalse(resumed.state.isPaused)
+        assertFalse(reduce(running, CameraAction.ResumeRecording).accepted)
+        // High-speed session and retimed clip: no pause; nor without or after the end of a recording.
+        assertFalse(reduce(bound(mode = CaptureMode.SLOW_MOTION, recording = true), CameraAction.PauseRecording).accepted)
+        assertFalse(reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.PauseRecording).accepted)
+        assertFalse(reduce(bound(mode = CaptureMode.VIDEO), CameraAction.PauseRecording).accepted)
+        val stopping = reduce(paused.state, CameraAction.StopRecording).state
+        assertFalse(reduce(stopping, CameraAction.ResumeRecording).accepted)
+        val done = CameraStateReducer.reduce(stopping, CameraEvent.Finished(CameraResult.Saved("content://x/1", CaptureMode.VIDEO)))
+        assertFalse(done.isPaused)
+    }
+
+    @Test
     fun stopKeepsRecordingFlagUntilFinished() {
         val running = bound(mode = CaptureMode.VIDEO, recording = true)
         val r = reduce(running, CameraAction.StopRecording)

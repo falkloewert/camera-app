@@ -362,6 +362,8 @@ class CameraXEngine(
             is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch -> Unit
             CameraAction.StartRecording -> startRecording()
             CameraAction.StopRecording -> recording?.stop()
+            CameraAction.PauseRecording -> recording?.pause()
+            CameraAction.ResumeRecording -> recording?.resume()
         }
         // Also before a rebind: a manual white balance must not reach the next session.
         syncAdjustments()

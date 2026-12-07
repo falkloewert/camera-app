@@ -129,7 +129,14 @@ class CameraViewModel(
         var next = s
         if (state.isRecording && s.recordingStartedAt == null) next = next.copy(recordingStartedAt = clock())
         if (!state.isRecording && s.recordingStartedAt != null) {
-            next = next.copy(recordingStartedAt = null, recordingStoppedAt = null)
+            next = next.copy(recordingStartedAt = null, recordingStoppedAt = null, recordingPausedAt = null)
+        }
+        if (state.isRecording && state.isPaused && s.recordingPausedAt == null) next = next.copy(recordingPausedAt = clock())
+        if (state.isRecording && !state.isPaused && s.recordingPausedAt != null) {
+            next = next.copy(
+                recordingStartedAt = next.recordingStartedAt?.plus(clock() - s.recordingPausedAt),
+                recordingPausedAt = null,
+            )
         }
         if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
         val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
@@ -258,6 +265,10 @@ class CameraViewModel(
             },
         )
     }
+
+    /** Pauses the running video recording, or continues a paused one. */
+    fun onPauseResume() =
+        engine.dispatch(if (engine.state.value.isPaused) CameraAction.ResumeRecording else CameraAction.PauseRecording)
 
     private fun startCountdown(seconds: Int, lens: LensFacing) {
         countdownLens = lens

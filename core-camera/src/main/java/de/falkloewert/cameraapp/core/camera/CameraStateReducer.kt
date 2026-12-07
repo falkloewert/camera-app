@@ -381,6 +381,16 @@ object CameraStateReducer {
             // Unbind and rebind end a running recording the same way, see [BindPreview]/[UnbindPreview].
             CameraAction.StopRecording ->
                 if (state.isRecording && !state.isStopping) accept(state.copy(isStopping = true)) else ignore(state)
+
+            CameraAction.PauseRecording -> when {
+                !state.isRecording || state.isStopping || state.mode != CaptureMode.VIDEO ->
+                    reject(state, CameraErrorCode.NOT_READY, "pause needs a running video recording")
+                state.isPaused -> ignore(state)
+                else -> accept(state.copy(isPaused = true))
+            }
+
+            CameraAction.ResumeRecording ->
+                if (state.isPaused && !state.isStopping) accept(state.copy(isPaused = false)) else ignore(state)
         }
 
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
@@ -434,6 +444,7 @@ object CameraStateReducer {
             val next = state.copy(
                 isRecording = false,
                 isStopping = false,
+                isPaused = false,
                 photosInProgress = pending,
                 lastResult = event.result,
                 resultSeq = state.resultSeq + 1,

@@ -27,6 +27,8 @@
     <string name="dual_bubble_style_next">Next bubble look</string>
 
     <string name="switch_camera">Switch camera</string>
+    <string name="pause_recording">Pause recording</string>
+    <string name="resume_recording">Resume recording</string>
     <string name="world_photo">Photo</string>
     <string name="world_video">Video</string>
     <string name="open_last_capture">Open last capture</string>

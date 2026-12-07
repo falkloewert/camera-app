@@ -372,7 +372,13 @@ fun CameraScreen(
             Box(Modifier.heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
                 when {
                     state.isRecording ->
-                        RecordingTimer(state.recordingStartedAt, state.recordingStoppedAt, state.mode, state.timeLapseFactor)
+                        RecordingTimer(
+                            state.recordingStartedAt,
+                            state.recordingStoppedAt,
+                            state.isPaused,
+                            state.mode,
+                            state.timeLapseFactor,
+                        )
                     state.showMicHint -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
                     state.slowMotionRates.isNotEmpty() -> Tagged(Control.SLOW_MOTION_RATE) {
                         SlowMotionRates(state.slowMotionRates, onRate = viewModel::setSlowMotionRate)
@@ -489,12 +495,22 @@ private fun Controls(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LastCaptureThumbnail(
-                media = state.lastSaved,
-                glyphAngle = glyphAngle,
-                onClick = { media -> if (!openInGallery(context, media)) viewModel.onViewerMissing() },
-                onMissing = viewModel::onThumbnailMissing,
-            )
+            // Like the lens switch: what a recording cannot use leaves, the space stays.
+            when {
+                state.showPause -> PauseButton(
+                    paused = state.isPaused,
+                    enabled = !state.isStopping,
+                    glyphAngle = glyphAngle,
+                    onClick = viewModel::onPauseResume,
+                )
+                state.isRecording -> Spacer(Modifier.size(SIDE_CONTROL_SIZE))
+                else -> LastCaptureThumbnail(
+                    media = state.lastSaved,
+                    glyphAngle = glyphAngle,
+                    onClick = { media -> if (!openInGallery(context, media)) viewModel.onViewerMissing() },
+                    onMissing = viewModel::onThumbnailMissing,
+                )
+            }
             Box(contentAlignment = Alignment.Center) {
                 ShutterButton(
                     state = state.shutter,
@@ -936,6 +952,22 @@ private fun NightIndicator(onClick: (() -> Unit)?) {
     )
 }
 
+/** Pause or resume of a running video recording, in the thumbnail's place left of the shutter. */
+@Composable
+private fun PauseButton(paused: Boolean, enabled: Boolean, glyphAngle: State<Float>, onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.PAUSE.name),
+    ) {
+        Icon(
+            painter = painterResource(if (paused) R.drawable.ic_resume else R.drawable.ic_pause),
+            contentDescription = stringResource(if (paused) R.string.resume_recording else R.string.pause_recording),
+            modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+        )
+    }
+}
+
 /** Thumbnail of the last capture; tap opens it in the gallery. Counter-rotates with the glyphs. */
 @Composable
 private fun LastCaptureThumbnail(
@@ -993,10 +1025,11 @@ private fun LastCaptureThumbnail(
 
 /**
  * Red dot and running time, ticking from the recording start the ViewModel noted and standing still from
- * [stoppedAt]; slow motion says so, a time lapse ([timeLapseFactor]) adds the clip length so far.
+ * [stoppedAt]; while [paused] the dot turns grey. Slow motion says so, a time lapse ([timeLapseFactor]) adds the
+ * clip length so far.
  */
 @Composable
-private fun RecordingTimer(startedAt: Long?, stoppedAt: Long?, mode: CaptureMode, timeLapseFactor: Int?) {
+private fun RecordingTimer(startedAt: Long?, stoppedAt: Long?, paused: Boolean, mode: CaptureMode, timeLapseFactor: Int?) {
     val elapsed by produceState(initialValue = 0L, startedAt, stoppedAt) {
         if (startedAt != null && stoppedAt != null) value = stoppedAt - startedAt
         while (startedAt != null && stoppedAt == null) {
@@ -1010,7 +1043,8 @@ private fun RecordingTimer(startedAt: Long?, stoppedAt: Long?, mode: CaptureMode
             horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(10.dp).background(CameraAppTheme.chromeColors.videoAccent, CircleShape))
+            val dot = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else CameraAppTheme.chromeColors.videoAccent
+            Box(Modifier.size(10.dp).background(dot, CircleShape))
             Text(
                 text = timeLapseFactor?.let { formatTimeLapse(elapsed, it) } ?: formatElapsed(elapsed),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),

@@ -41,6 +41,7 @@ enum class Control(val label: String, val place: Place) {
     WARMTH("Warm/Kalt", Place.FOCUS_RING),
     ZOOM("Zoom-Stufen", Place.ABOVE_SHUTTER),
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
+    PAUSE("Pause", Place.SHUTTER_ROW),
     SETTINGS("Einstellungen", Place.DOCK),
     TIMER("Timer", Place.SETTINGS_SHEET),
     PHOTO_ASPECT("Seitenverhältnis", Place.SETTINGS_SHEET),
@@ -82,7 +83,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
-                Control.MIC_HINT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
+                Control.MIC_HINT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
                 Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
             ),
         ),
@@ -90,8 +91,8 @@ object ControlMap {
         ModeEntry(
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
             setOf(
-                Control.MIC_HINT, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.TORCH,
-                Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+                Control.MIC_HINT, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.SETTINGS,
+                Control.TORCH, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
             ),
         ),
         // The high-speed session takes no manual white balance and records its own quality.

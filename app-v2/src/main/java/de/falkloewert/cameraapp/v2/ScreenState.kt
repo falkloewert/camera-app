@@ -118,10 +118,16 @@ data class CameraScreenState(
     val isRecording: Boolean = false,
     /** [monotonicMillis] when the running recording started. */
     val recordingStartedAt: Long? = null,
-    /** [monotonicMillis] of the stop; the timer stands still while the clip is finished (a time lapse is saved). */
+    /**
+     * [monotonicMillis] from which the timer stands still: the pause, or the stop while the clip is finished
+     * (a time lapse is saved).
+     */
     val recordingStoppedAt: Long? = null,
     /** A stop is running: the shutter waits for the finished file. */
     val isStopping: Boolean = false,
+    /** While recording the pause button takes the place of the last-capture thumbnail (normal and dual video). */
+    val showPause: Boolean = false,
+    val isPaused: Boolean = false,
     val zoomChips: List<ZoomChip> = emptyList(),
     /** A night photo is being taken: the phone has to stay still until it is saved. */
     val holdStill: Boolean = false,
@@ -170,8 +176,10 @@ internal data class LocalState(
     val snappedDegrees: Float = 0f,
     /** `Surface.ROTATION_*` of the window; differs from 0 only where the portrait lock is ignored. */
     val displayRotation: Int = Surface.ROTATION_0,
+    /** Moved on by every pause on resume, so the timer counts recorded time only. */
     val recordingStartedAt: Long? = null,
     val recordingStoppedAt: Long? = null,
+    val recordingPausedAt: Long? = null,
     /** Video mode (without the dual camera) to return to when the switch goes back to video. */
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
     /** Self-timer setting, one of [TIMER_SECONDS]. */
@@ -246,8 +254,10 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             (engine.binding == BindingStatus.BOUND || engine.isRecording),
         isRecording = engine.isRecording,
         recordingStartedAt = local.recordingStartedAt,
-        recordingStoppedAt = local.recordingStoppedAt,
+        recordingStoppedAt = local.recordingPausedAt ?: local.recordingStoppedAt,
         isStopping = engine.isStopping,
+        showPause = allows(Control.PAUSE) && engine.isRecording,
+        isPaused = engine.isPaused,
         // After a live swap the frame zooms by a crop only, see DualLayout.SWAPPED_ZOOM.
         zoomChips = if (allows(Control.ZOOM)) {
             val range = if (engine.liveSwapped) DualLayout.SWAPPED_ZOOM else zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens))

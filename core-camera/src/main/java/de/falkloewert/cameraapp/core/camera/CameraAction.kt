@@ -111,4 +111,10 @@ sealed interface CameraAction {
     data class SetWarmth(val warmth: Float) : CameraAction
     data object StartRecording : CameraAction
     data object StopRecording : CameraAction
+
+    /** Pauses a running video recording, see [CameraUiState.isPaused]; not slow motion or time lapse. */
+    data object PauseRecording : CameraAction
+
+    /** Continues a paused recording in the same clip. */
+    data object ResumeRecording : CameraAction
 }

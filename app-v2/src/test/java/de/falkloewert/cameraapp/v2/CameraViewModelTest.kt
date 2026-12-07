@@ -316,6 +316,45 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun pauseTakesTheThumbnailPlaceAndTheTimerCountsRecordedTimeOnly() {
+        startSession()
+        vm.selectMode(ScreenMode.VIDEO)
+        assertFalse(state.showPause)
+
+        vm.onShutter()
+        assertTrue(state.showPause)
+        assertFalse(state.isPaused)
+
+        now = 13_000L
+        vm.onPauseResume()
+        assertEquals(CameraAction.PauseRecording, engine.actions.last())
+        assertTrue(state.isPaused)
+        // The timer stands at 3 s while paused.
+        assertEquals(13_000L, state.recordingStoppedAt)
+
+        now = 20_000L
+        vm.onPauseResume()
+        assertEquals(CameraAction.ResumeRecording, engine.actions.last())
+        assertFalse(state.isPaused)
+        assertNull(state.recordingStoppedAt)
+        // 7 s of pause moved the start, so the timer goes on from 3 s.
+        assertEquals(17_000L, state.recordingStartedAt)
+
+        vm.onShutter()
+        assertFalse(state.showPause)
+        assertFalse(state.isPaused)
+    }
+
+    @Test
+    fun slowMotionAndTimeLapseShowNoPause() {
+        startSession()
+        vm.selectMode(ScreenMode.TIME_LAPSE)
+        vm.onShutter()
+        assertTrue(state.isRecording)
+        assertFalse(state.showPause)
+    }
+
+    @Test
     fun slowMotionShutterRecordsLikeVideo() {
         startSession()
         vm.selectMode(ScreenMode.SLOW_MOTION)

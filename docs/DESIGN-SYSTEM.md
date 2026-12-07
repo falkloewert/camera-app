@@ -184,6 +184,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | ✓ | – | – | ✓ |
 | Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Pause `PAUSE` | Auslöser-Zeile | – | – | ✓ | ✓ | – | – |
 | Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Timer `TIMER` | Einstellungs-Blatt | ✓ | ✓ | – | – | – | – |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | – | – | – | – |

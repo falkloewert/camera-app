@@ -27,6 +27,8 @@
     <string name="dual_bubble_style_next">Nächster Look der Blase</string>
 
     <string name="switch_camera">Kamera wechseln</string>
+    <string name="pause_recording">Aufnahme pausieren</string>
+    <string name="resume_recording">Aufnahme fortsetzen</string>
     <string name="world_photo">Foto</string>
     <string name="world_video">Video</string>
     <string name="open_last_capture">Letzte Aufnahme öffnen</string>
