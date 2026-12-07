@@ -103,11 +103,13 @@ data class CameraUiState(
     val mode: CaptureMode = CaptureMode.PHOTO,
     /**
      * Dual camera (photo or video mode only): [lens] fills the frame, the other camera sits in a bubble at
-     * [bubbleCorner] and always shows its default zoom; zoom, focus and exposure act on [lens].
+     * [bubbleCorner] in [bubbleSize] and always shows its default zoom; zoom, focus and exposure act on [lens].
      */
     val dual: Boolean = false,
     /** Where the dual bubble sits; kept when dual ends, so it comes back in the same corner. */
     val bubbleCorner: BubbleCorner = BubbleCorner.TOP_RIGHT,
+    /** How large the dual bubble is; kept when dual ends, like [bubbleCorner], not saved to disk. */
+    val bubbleSize: BubbleSize = BubbleSize.MEDIUM,
     /**
      * A dual recording swapped frame and bubble without rebind: [lens] fills the frame, but the bound main camera
      * (the other one) sits in the bubble, so the frame zooms by a crop only (see [DualLayout.SWAPPED_ZOOM]) until

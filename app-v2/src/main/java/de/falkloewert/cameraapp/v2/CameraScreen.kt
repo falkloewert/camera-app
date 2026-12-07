@@ -314,10 +314,12 @@ fun CameraScreen(
                 state.bubbleCorner?.let { corner ->
                     DualBubble(
                         corner = corner,
+                        size = state.bubbleSize,
                         viewfinderWidth = width,
                         viewfinderAspect = aspect,
                         onDrag = viewModel::dragBubble,
                         onMove = viewModel::moveBubble,
+                        onResize = viewModel::resizeBubble,
                         onDoubleTap = viewModel::onViewfinderDoubleTap,
                         onMoving = { bubbleMoving = it },
                     )

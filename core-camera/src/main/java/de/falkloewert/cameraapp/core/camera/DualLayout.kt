@@ -5,6 +5,20 @@ import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 /** Viewfinder corner the selfie bubble of the dual camera sits in, as the upright portrait viewfinder shows it. */
 enum class BubbleCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
 
+/**
+ * Size of the dual bubble: [scale] is its width and height relative to the viewfinder. Changed by a pinch on the
+ * bubble (Issue #70), live without rebind.
+ */
+enum class BubbleSize(val scale: Float) {
+    SMALL(0.22f),
+    MEDIUM(0.3f),
+    LARGE(0.4f),
+    ;
+
+    /** One step larger ([steps] > 0) or smaller, stopping at the ends. */
+    fun stepped(steps: Int): BubbleSize = entries[(ordinal + steps).coerceIn(0, entries.size - 1)]
+}
+
 /** Bubble frame in fractions of the viewfinder (0..1, origin top left). */
 data class BubbleRect(val left: Float, val top: Float, val width: Float, val height: Float) {
     val right: Float get() = left + width
@@ -18,14 +32,14 @@ data class BubbleRect(val left: Float, val top: Float, val width: Float, val hei
 data class BubblePlacement(val offsetX: Float, val offsetY: Float, val scaleX: Float, val scaleY: Float)
 
 /**
- * Geometry of the dual camera: the bubble is the whole frame of the other camera scaled down by [BUBBLE_SCALE].
+ * Geometry of the dual camera: the bubble is the whole frame of the other camera scaled down by [BubbleSize.scale].
  * CameraX squeezes the bubble camera into the bubble frame, so the bubble keeps the aspect of the frame (a
  * portrait capsule, Falk's decision 2026-12-01) instead of a circle that would squash faces.
  */
 object DualLayout {
 
-    /** Bubble width and height relative to the viewfinder. */
-    const val BUBBLE_SCALE = 0.3f
+    /** Spread (or squeeze) of a pinch on the bubble that takes it one size step larger (or smaller). */
+    const val PINCH_STEP = 1.25f
 
     /** Gap between bubble and viewfinder edge, relative to the viewfinder width (the same in pixels both ways). */
     const val MARGIN = 0.04f
@@ -44,32 +58,43 @@ object DualLayout {
     val SWAPPED_ZOOM = ZoomRange(1f, 3f)
 
     /**
-     * Bubble frame in [corner] of a viewfinder of width to height [viewfinderAspect]. The bottom corners lie behind
+     * Bubble frame of [size] in [corner] of a viewfinder of width to height [viewfinderAspect]. The bottom corners lie behind
      * the host's controls (Falk 2026-12-01: in the clip they belong into the corner).
      */
-    fun bubble(corner: BubbleCorner, viewfinderAspect: Float): BubbleRect {
+    fun bubble(corner: BubbleCorner, size: BubbleSize, viewfinderAspect: Float): BubbleRect {
+        val scale = size.scale
         val marginX = MARGIN
         val marginY = MARGIN * viewfinderAspect
         val right = corner == BubbleCorner.TOP_RIGHT || corner == BubbleCorner.BOTTOM_RIGHT
         val bottom = corner == BubbleCorner.BOTTOM_LEFT || corner == BubbleCorner.BOTTOM_RIGHT
         return BubbleRect(
-            left = if (right) 1f - marginX - BUBBLE_SCALE else marginX,
-            top = if (bottom) 1f - marginY - BUBBLE_SCALE else marginY,
-            width = BUBBLE_SCALE,
-            height = BUBBLE_SCALE,
+            left = if (right) 1f - marginX - scale else marginX,
+            top = if (bottom) 1f - marginY - scale else marginY,
+            width = scale,
+            height = scale,
         )
     }
 
-    /** Bubble frame centered at ([x], [y]) in viewfinder fractions, kept between the corners. */
-    fun bubbleAt(x: Float, y: Float, viewfinderAspect: Float): BubbleRect {
-        val topLeft = bubble(BubbleCorner.TOP_LEFT, viewfinderAspect)
-        val bottomRight = bubble(BubbleCorner.BOTTOM_RIGHT, viewfinderAspect)
+    /** Bubble frame of [size] centered at ([x], [y]) in viewfinder fractions, kept between the corners. */
+    fun bubbleAt(x: Float, y: Float, size: BubbleSize, viewfinderAspect: Float): BubbleRect {
+        val topLeft = bubble(BubbleCorner.TOP_LEFT, size, viewfinderAspect)
+        val bottomRight = bubble(BubbleCorner.BOTTOM_RIGHT, size, viewfinderAspect)
         return BubbleRect(
-            left = (x - BUBBLE_SCALE / 2f).coerceIn(topLeft.left, bottomRight.left),
-            top = (y - BUBBLE_SCALE / 2f).coerceIn(topLeft.top, bottomRight.top),
-            width = BUBBLE_SCALE,
-            height = BUBBLE_SCALE,
+            left = (x - size.scale / 2f).coerceIn(topLeft.left, bottomRight.left),
+            top = (y - size.scale / 2f).coerceIn(topLeft.top, bottomRight.top),
+            width = size.scale,
+            height = size.scale,
         )
+    }
+
+    /**
+     * Size steps a pinch on the bubble makes when its fingers spread by [zoom] since the last step: +1 from
+     * [PINCH_STEP] on, -1 from its inverse on, else 0 (the pinch goes on from the same baseline).
+     */
+    fun pinchSteps(zoom: Float): Int = when {
+        zoom >= PINCH_STEP -> 1
+        zoom <= 1f / PINCH_STEP -> -1
+        else -> 0
     }
 
     /**

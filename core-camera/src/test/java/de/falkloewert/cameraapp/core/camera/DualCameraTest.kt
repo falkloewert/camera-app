@@ -119,9 +119,9 @@ class DualCameraTest {
     @Test
     fun theBottomCornersSitInTheRealCorners() {
         val aspect = 9f / 16f
-        val bottom = DualLayout.bubble(BubbleCorner.BOTTOM_LEFT, aspect)
+        val bottom = DualLayout.bubble(BubbleCorner.BOTTOM_LEFT, BubbleSize.MEDIUM, aspect)
         assertEquals(1f - DualLayout.MARGIN * aspect, bottom.bottom, 1e-6f)
-        assertEquals(bottom, DualLayout.bubbleAt(0f, 1f, aspect))
+        assertEquals(bottom, DualLayout.bubbleAt(0f, 1f, BubbleSize.MEDIUM, aspect))
         assertEquals(BubbleCorner.BOTTOM_RIGHT, DualLayout.nearestCorner(0.8f, 0.6f))
     }
 
@@ -187,14 +187,14 @@ class DualCameraTest {
     @Test
     fun bubbleSitsInItsCornerWithTheSameGapBothWays() {
         val aspect = 9f / 16f
-        val topRight = DualLayout.bubble(BubbleCorner.TOP_RIGHT, aspect)
+        val topRight = DualLayout.bubble(BubbleCorner.TOP_RIGHT, BubbleSize.MEDIUM, aspect)
         assertEquals(1f - DualLayout.MARGIN, topRight.right, 1e-6f)
         assertEquals(DualLayout.MARGIN * aspect, topRight.top, 1e-6f)
-        val bottomLeft = DualLayout.bubble(BubbleCorner.BOTTOM_LEFT, aspect)
+        val bottomLeft = DualLayout.bubble(BubbleCorner.BOTTOM_LEFT, BubbleSize.MEDIUM, aspect)
         assertEquals(DualLayout.MARGIN, bottomLeft.left, 1e-6f)
         assertEquals(1f - DualLayout.MARGIN * aspect, bottomLeft.bottom, 1e-6f)
         for (corner in BubbleCorner.entries) {
-            val rect = DualLayout.bubble(corner, aspect)
+            val rect = DualLayout.bubble(corner, BubbleSize.MEDIUM, aspect)
             assertEquals(corner, DualLayout.nearestCorner(rect.left + rect.width / 2, rect.top + rect.height / 2))
         }
     }
@@ -202,9 +202,9 @@ class DualCameraTest {
     @Test
     fun aDraggedBubbleStaysInsideTheCornerMarginsAndMovesOnlyWhileDual() {
         val aspect = 9f / 16f
-        assertEquals(DualLayout.bubble(BubbleCorner.TOP_LEFT, aspect), DualLayout.bubbleAt(-1f, -1f, aspect))
-        assertEquals(DualLayout.bubble(BubbleCorner.BOTTOM_RIGHT, aspect), DualLayout.bubbleAt(2f, 2f, aspect))
-        val middle = DualLayout.bubbleAt(0.5f, 0.5f, aspect)
+        assertEquals(DualLayout.bubble(BubbleCorner.TOP_LEFT, BubbleSize.MEDIUM, aspect), DualLayout.bubbleAt(-1f, -1f, BubbleSize.MEDIUM, aspect))
+        assertEquals(DualLayout.bubble(BubbleCorner.BOTTOM_RIGHT, BubbleSize.MEDIUM, aspect), DualLayout.bubbleAt(2f, 2f, BubbleSize.MEDIUM, aspect))
+        val middle = DualLayout.bubbleAt(0.5f, 0.5f, BubbleSize.MEDIUM, aspect)
         assertEquals(0.5f, middle.left + middle.width / 2, 1e-6f)
         val dual = bound(dual = true)
         val moved = reduce(dual, CameraAction.MoveBubble(0.5f, 0.5f))
@@ -212,6 +212,52 @@ class DualCameraTest {
         assertEquals(dual, moved.state)
         assertFalse(reduce(bound(), CameraAction.MoveBubble(0.5f, 0.5f)).accepted)
         assertFalse(reduce(dual, CameraAction.MoveBubble(Float.NaN, 0.5f)).accepted)
+    }
+
+    @Test
+    fun theBubbleResizesLiveAlsoWhileRecordingAndKeepsItsSizeAfterDual() {
+        val recording = bound(CaptureMode.VIDEO, dual = true, recording = true)
+        assertEquals(BubbleSize.MEDIUM, recording.bubbleSize)
+        val resized = reduce(recording, CameraAction.SetBubbleSize(BubbleSize.LARGE))
+        assertTrue(resized.accepted)
+        assertEquals(BubbleSize.LARGE, resized.state.bubbleSize)
+        assertEquals(BindingStatus.BOUND, resized.state.binding)
+        assertTrue(resized.state.isRecording)
+        assertFalse(reduce(resized.state, CameraAction.SetBubbleSize(BubbleSize.LARGE)).accepted)
+        val off = reduce(bound(dual = true).copy(bubbleSize = BubbleSize.SMALL), CameraAction.SetDual(false)).state
+        assertEquals(BubbleSize.SMALL, off.bubbleSize)
+    }
+
+    @Test
+    fun everySizeSitsInItsCornerWithTheSameGap() {
+        val aspect = 3f / 4f
+        val sizes = BubbleSize.entries.map { it.scale }
+        assertEquals(sizes.sorted(), sizes)
+        for (size in BubbleSize.entries) {
+            val topRight = DualLayout.bubble(BubbleCorner.TOP_RIGHT, size, aspect)
+            assertEquals(size.scale, topRight.width, 1e-6f)
+            assertEquals(1f - DualLayout.MARGIN, topRight.right, 1e-6f)
+            assertEquals(DualLayout.MARGIN * aspect, topRight.top, 1e-6f)
+            val bottomLeft = DualLayout.bubble(BubbleCorner.BOTTOM_LEFT, size, aspect)
+            assertEquals(1f - DualLayout.MARGIN * aspect, bottomLeft.bottom, 1e-6f)
+            assertEquals(bottomLeft, DualLayout.bubbleAt(0f, 1f, size, aspect))
+            for (corner in BubbleCorner.entries) {
+                val rect = DualLayout.bubble(corner, size, aspect)
+                assertEquals(corner, DualLayout.nearestCorner(rect.left + rect.width / 2, rect.top + rect.height / 2))
+            }
+        }
+    }
+
+    @Test
+    fun aPinchOnTheBubbleStepsItsSizeAndStopsAtTheEnds() {
+        assertEquals(0, DualLayout.pinchSteps(1.1f))
+        assertEquals(0, DualLayout.pinchSteps(0.9f))
+        assertEquals(1, DualLayout.pinchSteps(DualLayout.PINCH_STEP))
+        assertEquals(-1, DualLayout.pinchSteps(1f / DualLayout.PINCH_STEP))
+        assertEquals(BubbleSize.LARGE, BubbleSize.MEDIUM.stepped(1))
+        assertEquals(BubbleSize.SMALL, BubbleSize.MEDIUM.stepped(-1))
+        assertEquals(BubbleSize.LARGE, BubbleSize.LARGE.stepped(1))
+        assertEquals(BubbleSize.SMALL, BubbleSize.SMALL.stepped(-1))
     }
 
     @Test
