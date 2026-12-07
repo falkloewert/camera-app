@@ -348,10 +348,13 @@ class CameraViewModelTest {
     @Test
     fun slowMotionAndTimeLapseShowNoPause() {
         startSession()
-        vm.selectMode(ScreenMode.TIME_LAPSE)
-        vm.onShutter()
-        assertTrue(state.isRecording)
-        assertFalse(state.showPause)
+        for (mode in listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE)) {
+            vm.selectMode(mode)
+            vm.onShutter()
+            assertTrue("$mode", state.isRecording)
+            assertFalse("$mode", state.showPause)
+            vm.onShutter()
+        }
     }
 
     @Test

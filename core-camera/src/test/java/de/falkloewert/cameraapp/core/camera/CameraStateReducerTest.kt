@@ -411,6 +411,10 @@ class CameraStateReducerTest {
         assertTrue(paused.accepted)
         assertTrue(paused.state.isPaused)
         assertTrue(paused.state.isRecording)
+        // The clip moves on to the other lens and stays paused there.
+        val switched = reduce(paused.state, CameraAction.SelectLens(LensFacing.FRONT))
+        assertTrue(switched.accepted)
+        assertTrue(switched.state.isPaused)
         val resumed = reduce(paused.state, CameraAction.ResumeRecording)
         assertTrue(resumed.accepted)
         assertFalse(resumed.state.isPaused)
