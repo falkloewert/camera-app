@@ -100,11 +100,10 @@ internal fun DualBubble(
     val description = stringResource(R.string.dual_bubble)
     val larger = stringResource(R.string.dual_bubble_larger)
     val smaller = stringResource(R.string.dual_bubble_smaller)
-    fun resize(steps: Int): Boolean {
-        val target = currentSize.stepped(steps)
-        if (target == currentSize) return false
-        currentOnResize(target)
-        return true
+    fun resize(from: BubbleSize, steps: Int): BubbleSize {
+        val target = from.stepped(steps)
+        if (target != from) currentOnResize(target)
+        return target
     }
     Box(
         Modifier
@@ -122,8 +121,8 @@ internal fun DualBubble(
                 contentDescription = description
                 // The pinch for TalkBack.
                 customActions = listOf(
-                    CustomAccessibilityAction(larger) { resize(1) },
-                    CustomAccessibilityAction(smaller) { resize(-1) },
+                    CustomAccessibilityAction(larger) { resize(currentSize, 1) != currentSize },
+                    CustomAccessibilityAction(smaller) { resize(currentSize, -1) != currentSize },
                 )
             }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { currentOnDoubleTap() }) }
@@ -184,16 +183,22 @@ internal fun DualBubble(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     var zoom = 1f
+                    // Its own count, as the state comes back a frame later.
+                    var sized = currentSize
                     do {
                         val event = awaitPointerEvent()
                         if (event.changes.count { it.pressed } < 2) continue
                         zoom *= event.calculateZoom()
                         event.changes.forEach { if (it.positionChanged()) it.consume() }
                         val steps = DualLayout.pinchSteps(zoom)
-                        if (steps != 0) {
+                        // While the cancelled drag springs back its target and the engine's resting corner differ;
+                        // the pinch so far counts once it rests.
+                        if (steps != 0 && !moving) {
                             // Each step starts over, so the size does not flicker around the threshold.
                             zoom = 1f
-                            if (resize(steps)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val target = resize(sized, steps)
+                            if (target != sized) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            sized = target
                         }
                     } while (event.changes.any { it.pressed })
                 }
