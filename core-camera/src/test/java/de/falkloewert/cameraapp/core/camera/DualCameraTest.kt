@@ -263,6 +263,11 @@ class DualCameraTest {
         assertEquals(BubbleSize.SMALL, DualLayout.handleSize(BubbleSize.MEDIUM, -0.05f))
         assertEquals(BubbleSize.LARGE, DualLayout.handleSize(BubbleSize.SMALL, 1f))
         assertEquals(BubbleSize.SMALL, DualLayout.handleSize(BubbleSize.LARGE, -1f))
+        // Just past a threshold the shown size holds, so a resting finger does not flicker; further on it steps.
+        assertEquals(BubbleSize.MEDIUM, DualLayout.handleSize(BubbleSize.MEDIUM, 0.051f, shown = BubbleSize.MEDIUM))
+        assertEquals(BubbleSize.LARGE, DualLayout.handleSize(BubbleSize.MEDIUM, 0.051f, shown = BubbleSize.LARGE))
+        assertEquals(BubbleSize.LARGE, DualLayout.handleSize(BubbleSize.MEDIUM, 0.045f, shown = BubbleSize.LARGE))
+        assertEquals(BubbleSize.MEDIUM, DualLayout.handleSize(BubbleSize.MEDIUM, 0.035f, shown = BubbleSize.LARGE))
     }
 
     @Test

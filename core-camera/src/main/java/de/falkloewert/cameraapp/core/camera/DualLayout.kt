@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import kotlin.math.abs
 
 /** Viewfinder corner the selfie bubble of the dual camera sits in, as the upright portrait viewfinder shows it. */
 enum class BubbleCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
@@ -57,6 +58,9 @@ object DualLayout {
 
     /** Spread (or squeeze) of a pinch on the bubble that takes it one size step larger (or smaller). */
     const val PINCH_STEP = 1.25f
+
+    /** Extra pull of the handle (in viewfinder fractions) beyond a threshold before the size steps, see [handleSize]. */
+    const val HANDLE_HYSTERESIS = 0.01f
 
     /** Gap between bubble and viewfinder edge, relative to the viewfinder width (the same in pixels both ways). */
     const val MARGIN = 0.04f
@@ -121,11 +125,13 @@ object DualLayout {
     /**
      * Size the handle of a selected bubble asks for, grabbed at [from] and pulled [inward] toward the viewfinder
      * center (in fractions of the viewfinder, the mean of both directions; negative outward): the bubble grows from
-     * its corner, so its inner edge moves by the change of [BubbleSize.scale]; the nearest size wins.
+     * its corner, so its inner edge moves by the change of [BubbleSize.scale]; the nearest size wins, but leaves the
+     * [shown] one only once it is [HANDLE_HYSTERESIS] nearer, so a finger resting on a threshold does not flicker.
      */
-    fun handleSize(from: BubbleSize, inward: Float): BubbleSize {
+    fun handleSize(from: BubbleSize, inward: Float, shown: BubbleSize = from): BubbleSize {
         val wanted = from.scale + inward
-        return BubbleSize.entries.minBy { kotlin.math.abs(it.scale - wanted) }
+        val nearest = BubbleSize.entries.minBy { abs(it.scale - wanted) }
+        return if (abs(nearest.scale - wanted) + HANDLE_HYSTERESIS < abs(shown.scale - wanted)) nearest else shown
     }
 
     /** Corner a bubble dropped with its center at ([x], [y]) in viewfinder fractions snaps to: the nearest. */

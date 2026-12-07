@@ -651,7 +651,8 @@ class CameraXEngine(
         val boundAspect = capture.resolutionInfo?.resolution?.let(::aspectOf)?.takeIf { current.mode == CaptureMode.PHOTO }
         val binding = DualBinding(cameras, boundAspect?.let { it.short.toFloat() / it.long } ?: viewfinderAspect)
         dualBinding = binding
-        if (binding.viewfinderAspect != viewfinderAspect) applyComposition(binding, restingBubble(binding))
+        // Also catches a bubble moved, resized or restyled while this bound from the older snapshot.
+        applyComposition(binding, restingBubble(binding))
         return cameras.cameras.first()
     }
 
