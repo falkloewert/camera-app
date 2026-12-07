@@ -23,7 +23,7 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
 - **Kein direkter Push auf `master` bei autonomen Läufen:** Immer eigenen Branch anlegen (`feat/...`, `fix/...`, `factory/...`, `chore/...`), testen und als Pull Request gegen `master` einreichen.
 - **Explizite Dateipfade beim Commit:** Immer `git commit -m "…" -- <Dateien>`, nie pfadlos (`git add -A`), damit keine fremden oder temporären Dateien mitrutschen.
 - **Parallele Arbeit:** Jede Aufgabe nutzt idealerweise einen eigenen Git-Worktree; vor Änderungen `git status` und `git fetch origin` prüfen.
-- **Reine Infrastruktur-/Test-/Doku-PRs** ohne App-Verhaltensänderung dürfen nach grüner CI direkt gemergt werden. **App-Feature-/Bugfix-PRs** bleiben mit fertiger Debug-APK (CI-Artifact `camera-app-debug-apk`) und UI-Beweis (`ui-evidence-bundle`) zur kurzen Abnahme bereit.
+- **Reine Infrastruktur-/Test-/Doku-PRs** ohne App-Verhaltensänderung dürfen nach grüner CI direkt gemergt werden. **App-Feature-/Bugfix-PRs** bleiben mit fertiger Debug-APK (CI-Artifact `camera-app-debug-apk`) und Gerätebeweis im PR-Text zur kurzen Abnahme bereit. Der Emulator-Rundgang (`ui-evidence-bundle`) ist nur ein allgemeiner Absturz-Check, kein Beweis für den PR.
 
 ## 3. Pflicht-Checks & Selbstpflege
 
@@ -44,7 +44,7 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
 - **Modellwahl:** Sparsames Standard-Modell zuerst; großes Modell nur bei nachgewiesenem Blocker oder komplexer Architektur.
 - **Gezielt lesen & kurz schreiben:** Nur relevante Dateien/Abschnitte lesen; kurze Antworten, knappe Changelog-Einträge (≤ 10 Zeilen).
 - **Event-gesteuerte Qualitäts-Checks (On-Off-Projekt):** Keine sturen Wochen-PRs bei Projektpause und kein Spam an Sprint-Tagen. `.github/workflows/quality-milestone.yml` legt erst dann automatisch 1 Qualitäts-Check-Issue (`quality-milestone`) an, wenn **mind. 5 neue PRs gemergt UND mind. 3 Tage Cooldown** seit dem letzten Check vergangen sind (und kein altes Check-Issue mehr offen ist). Der Read-Only Verbesserungs-Report läuft nur, wenn es in den letzten 7 Tagen echte Commits/PRs gab.
-- **1-Tap-APK-Auslieferung:** `.github/workflows/ci.yml` nutzt einen konsistenten Debug-Keystore (`ANDROID_DEBUG_KEYSTORE_B64`), und `.github/workflows/pr-notify.yml` liefert fertige Debug-APKs sowie Emulator-Screenshots bei konfiguriertem Telegram direkt aufs Handy.
+- **1-Tap-APK-Auslieferung:** `.github/workflows/ci.yml` nutzt einen konsistenten Debug-Keystore (`ANDROID_DEBUG_KEYSTORE_B64`), und `.github/workflows/pr-notify.yml` liefert fertige Debug-APKs bei konfiguriertem Telegram direkt aufs Handy, zum Emulator-Rundgang nur eine Statuszeile ohne Screenshots.
 
 ## 5. Gerät & Package-ID (ADB / Emulator)
 

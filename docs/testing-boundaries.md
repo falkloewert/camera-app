@@ -11,7 +11,7 @@ Ausführung: `./scripts/check.sh` (lokal im Docker-Container) sowie `.github/wor
   - Hardware-unabhängige Logik: Auflösungs- & Video-Auswahl, Fokus-Bracketing, Weißabgleich-Umrechnung, Speicherpfade, Panorama-Sample-Size & GPano-XMP-Metadaten (`UnitTest.java`, `PanoramaLogicTest.java`)
 - **Android Lint:** `./gradlew lintDebug` (Baseline und Trend-Beobachtung)
 
-## 2. Visuelle UI-Beweise im Headless-Emulator (GitHub Actions, ~3–5 Min., 0 KI-Tokens)
+## 2. Emulator-Rundgang im Headless-Emulator (GitHub Actions, ~3–5 Min., 0 KI-Tokens)
 
 Ausführung: `.github/workflows/ui-evidence.yml` + `scripts/emulator-smoke.sh` (mit emulierter Front-/Rückkamera).
 
@@ -19,6 +19,7 @@ Ausführung: `.github/workflows/ui-evidence.yml` + `scripts/emulator-smoke.sh` (
 - Prüft absturzfreien Ablauf (`pidof` nach jedem Schritt + `logcat` ohne `FATAL EXCEPTION` der App).
 - Bedient die Kern-Knöpfe über content-desc: Foto (Datei muss entstehen), Video Start/Stopp (Datei muss entstehen), Kamerawechsel, Moduswechsel (Zeitraffer).
 - Speichert **PNG-Screenshots**, ein **MP4-Screenrecord-Video**, UI-Hierarchie-Dumps und Logcat als Artifact `ui-evidence-bundle`.
+- Allgemeiner Absturz-Check, für jeden PR derselbe Ablauf und ohne Dual-Kamera: kein Beweis für den Inhalt eines PRs. Den liefert der Gerätetest (Abschnitt 3).
 
 ## 3. Finale Hardware-Abnahme am Pixel 9 Pro (Mensch – bewusste Eskalation)
 

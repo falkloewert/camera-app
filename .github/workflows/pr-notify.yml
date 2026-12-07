@@ -12,13 +12,13 @@ permissions:
 
 jobs:
   notify:
-    name: Send Telegram APK / Screenshots (if configured)
+    name: Send Telegram APK / Status (if configured)
     runs-on: ubuntu-latest
     # Public repo: only own branches, so a fork PR can never push its APK into Falk's Telegram
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
 
     steps:
-      - name: Deliver APK, Emulator Screenshots & Status to Telegram
+      - name: Deliver APK & Status to Telegram
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -157,38 +157,20 @@ jobs:
             fi
           fi
 
-          # 2) UI Evidence passed -> send Emulator screenshots as a photo album.
-          # The smoke test is the same fixed walkthrough for every PR (no dual camera in the emulator),
-          # so the caption must not claim it proves this PR.
+          # 2) UI Evidence passed -> text only, no screenshots. The smoke test is the same fixed
+          # walkthrough for every PR (no dual camera in the emulator), so it must not look like proof of this PR.
           if [ "$WORKFLOW_NAME" = "UI Evidence (Emulator Smoke)" ]; then
-            mkdir -p /tmp/ui-dl
-            if gh run download "$RUN_ID" -R "$REPO" -n ui-evidence-bundle -D /tmp/ui-dl; then
-              mapfile -t SHOTS < <(find /tmp/ui-dl/screenshots -maxdepth 1 -name '*.png' 2>/dev/null | sort | head -n 4)
-              if [ "${#SHOTS[@]}" -gt 0 ]; then
-                CAPTION="📸 ${HEADER} | Allgemeiner Emulator-Rundgang grün (${#SHOTS[@]} Screens)
-          Kein Beweis für diesen PR: immer dieselben Standard-Screens, ohne Dual-Kamera. Gerätebeweis (falls vorhanden) steht im PR-Text.
+            MSG="✅ ${HEADER} | Emulator-Rundgang grün
+          App startet, Foto, Video, Kamerawechsel und Zeitraffer ohne Absturz.
+          Kein Beweis für diesen PR: immer derselbe Ablauf, ohne Dual-Kamera. Gerätebeweis (falls vorhanden) steht im PR-Text.
           ${PR_TITLE}
-          ${PR_URL}"
-                python3 - "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID" "$CAPTION" "${SHOTS[@]}" <<'PY'
-          import json, subprocess, sys
-          token, chat_id, caption = sys.argv[1], sys.argv[2], sys.argv[3][:1000]
-          shots = sys.argv[4:]
-          media = []
-          cmd = ["curl", "-fsS", "-X", "POST", f"https://api.telegram.org/bot{token}/sendMediaGroup",
-                 "-F", f"chat_id={chat_id}"]
-          for idx, path in enumerate(shots):
-              field = f"photo{idx}"
-              item = {"type": "photo", "media": f"attach://{field}"}
-              if idx == 0:
-                  item["caption"] = caption
-              media.append(item)
-              cmd += ["-F", f"{field}=@{path}"]
-          cmd += ["-F", f"media={json.dumps(media)}"]
-          subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
-          PY
-                exit 0
-              fi
-            fi
+          ${PR_URL}
+          Screens/Video: ${RUN_URL}"
+            curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=${MSG}" \
+              --data-urlencode "disable_web_page_preview=true" >/dev/null
+            exit 0
           fi
 
           # Fallback text notification
