@@ -1,5 +1,5 @@
 # Datenmodell
-Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `app-v2/src/main/java/de/falkloewert/cameraapp/v2/SettingsStore.kt` `core-camera/src/main/java/de/falkloewert/cameraapp/core/camera/CameraUiState.kt`
+Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `feature-filmchen/src/main/java/de/falkloewert/cameraapp/feature/filmchen/FilmchenController.kt` `core-media/src/main/java/de/falkloewert/cameraapp/core/media/filmchen/Filmchen.kt` `app-v2/src/main/java/de/falkloewert/cameraapp/v2/SettingsStore.kt` `core-camera/src/main/java/de/falkloewert/cameraapp/core/camera/CameraUiState.kt`
 
 ## Begriffe
 - **Modus**: Eintrag der Moduswahl (Foto, Dual-Foto, Video, Dual-Video, Zeitlupe, Zeitraffer). Nicht: Szene, Profil.
@@ -9,6 +9,9 @@ Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `app-
 - **Look** (der Blase): Form der Ecken plus Rand an/aus, fest vorgegeben. Nicht: Preset, Stil, Thema.
 - **Bedienelement**: ein Knopf oder Regler der Kamera-Seite (z. B. Zoom, Timer, Taschenlampe), je an genau einem Ort.
 - **Einstellungs-Blatt**: das Blatt mit den dauerhaften Wünschen (Timer, Seitenverhältnis, Licht, Video-Auflösung) und der Taschenlampe.
+- **Filmchen**: gesammelte Clips über Tage, mit Reihenfolge und (ab #89) Schnitten; das Projekt. Nicht: Projekt, Film (der Film ist erst das Export-Ergebnis).
+- **Aufnahme-Ziel**: wohin das nächste Video geht, normal oder in ein Filmchen (`FilmchenTarget`). Kein Modus.
+- **Clip**: eine Videoaufnahme; im Filmchen ein Eintrag mit MediaStore-URI.
 - **Wunsch**: gespeicherte Einstellung, gilt nur dort, wo Kamera und Modus sie können. Nicht: Zustand der Kamera.
 
 ## Regeln
@@ -22,3 +25,6 @@ Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `app-
 - Die Taschenlampe ist absichtlich nicht dauerhaft: nur `CameraUiState.torch` (CameraUiState.kt:133), Test: SettingsSheetTest::changesAreSavedButNotTheTorch. Während der Aufnahme darf nur sie geändert werden (ScreenState.kt:291).
 - Pausieren kann nur eine laufende Video-Aufnahme (normal und Dual), nicht Zeitlupe oder Zeitraffer: Zustand nur `CameraUiState.isPaused` (bleibt beim Linsenwechsel), die Aktion lehnt der Reducer sonst ab (Test: CameraStateReducerTest::onlyARunningVideoRecordingPausesAndResumes). Die Aufnahme-Uhr zählt nur aufgenommene Zeit: `LocalState.recordingPausedAt` hält sie an, beim Fortsetzen rückt `recordingStartedAt` um die Pause vor (Test: CameraViewModelTest::pauseTakesTheThumbnailPlaceAndTheTimerCountsRecordedTimeOnly).
 - Der Timer gilt nur für Fotos und liegt nur im lokalen Seitenzustand, nicht in der Kamera (CameraViewModel.kt:56, gespeichert über `StoredSettings.timerSeconds`).
+- Ein Filmchen ist ein JSON-Manifest `<filesDir>/filmchen/<Ordner>.json`, der Ordner ist zugleich seine Kennung und der MediaStore-Unterordner `Movies/<Album>/Filmchen/<Ordner>/` (FilmchenStore.kt, FilmchenNaming.kt). Zugehörigkeit eines Clips nur über das Manifest; der Ordner wird beim Start und nach jedem Clip abgeglichen (FilmchenReconciler.kt, Test: FilmchenReconcilerTest, FilmchenControllerTest::clipsOfARecordingTheAppDidNotAddArePickedUpAtStart).
+- Das Aufnahme-Ziel lebt nur in `FilmchenTarget` (`target.json`), übersteht den Neustart (Test: FilmchenControllerTest::theTargetSurvivesARestart). Die Kamera kennt nur den Unterordner `CameraUiState.videoFolder` und wendet ihn nur auf `CaptureMode.VIDEO` an (normal und Dual), nicht auf Zeitlupe oder Zeitraffer (CameraXEngine.startRecording).
+- Ein gelöschtes Filmchen hat `deletedAt`; seine Clips liegen im Android-Papierkorb (`IS_TRASHED`), nach 30 Tagen entfällt das Manifest (Test: FilmchenControllerTest::theTrashEmptiesAfterThirtyDays). Exportiert = `exportedAt` (ab #90).
