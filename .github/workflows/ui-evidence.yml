@@ -4,8 +4,9 @@ on:
   pull_request:
     branches: [master]
     paths:
-      - 'app/src/**'
-      - 'app/build.gradle'
+      - 'app-v2/**'
+      - 'core-camera/**'
+      - 'core-ui/**'
       - 'scripts/emulator-smoke.sh'
       - '.github/workflows/ui-evidence.yml'
   workflow_dispatch:
@@ -33,10 +34,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      - name: Build Debug APK (app-v2)
         run: |
           chmod +x ./gradlew ./scripts/emulator-smoke.sh
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon :app-v2:assembleDebug
 
       - name: Enable KVM group permissions
         run: |
@@ -57,7 +58,7 @@ jobs:
           ram-size: 2048M
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           disable-animations: true
-          script: ./scripts/emulator-smoke.sh app/build/outputs/apk/debug/app-debug.apk build/ui-evidence
+          script: ./scripts/emulator-smoke.sh app-v2/build/outputs/apk/debug/app-v2-debug.apk build/ui-evidence
 
       - name: Write UI Evidence summary
         if: always()
