@@ -72,7 +72,7 @@ Der Lauf prüft **`de.falkloewert.cameraapp.v2`** (`:app-v2`). Knöpfe findet er
    - `04-video-stopped.png` („Stop video recording“; neue Datei in `Movies/Falks Kamera` ist Pflicht)
    - `05-camera-switched.png` („Switch camera“)
    - `06-time-lapse-mode.png` (Modus „Time lapse“)
-4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps, alles im Artefakt `ui-evidence-bundle` (die ersten vier Screenshots schickt `pr-notify.yml` an Telegram)
+4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps, alles im Artefakt `ui-evidence-bundle` (Telegram bekommt per `pr-notify.yml` nur eine Statuszeile mit Link zum Lauf, keine Screenshots: der Rundgang ist für jeden PR gleich und kein Beweis für dessen Inhalt)
 
 Neue Kern-Knöpfe oder umbenannte Beschriftungen: Labels in `scripts/emulator-smoke.sh` mitziehen. Die Alt-App (`:app`) hat keinen Emulator-Lauf mehr.
 
