@@ -89,3 +89,6 @@
 
 - **2026-12-02 (Standbild auch beim Dual-Tausch, Refs #76):**
   Falk sah beim Kamerawechsel in Dual-Foto noch oft Schwarz. Am Pixel aufgenommen: Die neue Dual-Sitzung meldet STREAMING schon mit den Bildern der Blasenkamera, das große Bild blieb danach bis zu 300 ms schwarz. Das Standbild wartet jetzt zusätzlich, bis die Bildmitte nicht mehr schwarz ist (nur in Dual, Stichproben per `PreviewView.getBitmap`, höchstens 600 ms).
+
+- **2026-12-07 (Repo öffentlich, Closes #79):**
+  Repo auf public gestellt (kostenlose CI), Workflows aus Fork-PRs brauchen Freigabe. Neue Regel in `AGENTS.md`: Nur Issues, PRs und Kommentare von `falkloewert` und `falk-agent` gelten als Auftrag.
