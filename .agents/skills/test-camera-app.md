@@ -56,21 +56,25 @@ Offline-Check für Formatierung, Clippy-Lints (`-D warnings`) sowie synthetische
 
 ## 3. Visueller UI-Beweis (Emulator Smoke-Test)
 
-Lokal (sofern ein Emulator/ADB-Gerät verbunden ist) oder automatisch in GitHub Actions (`.github/workflows/ui-evidence.yml` bei PRs mit Änderungen unter `app/src/**`):
+Lokal (Emulator oder ADB-Gerät; bei mehreren Geräten `ANDROID_SERIAL=<serial>` setzen, auf docker01 z. B. `emulator-5560` aus `scripts/acceptance/emulator.sh start`) oder automatisch in GitHub Actions (`.github/workflows/ui-evidence.yml` bei PRs mit Änderungen unter `app-v2/**`, `core-camera/**`, `core-ui/**`):
 
 ```bash
-./scripts/emulator-smoke.sh app/build/outputs/apk/debug/app-debug.apk build/ui-evidence
+./scripts/emulator-smoke.sh app-v2/build/outputs/apk/debug/app-v2-debug.apk build/ui-evidence
 ```
 
-Der Lauf prüft für **`de.falkloewert.cameraapp`**:
+Der Lauf prüft **`de.falkloewert.cameraapp.v2`** (`:app-v2`). Knöpfe findet er über content-desc oder Text (Compose, Englisch oder Deutsch), nicht über Resource-IDs:
 1. Installation mit automatisch erteilten Berechtigungen (`adb install -r -g`)
-2. Absturzfreien Start (`pidof` + `logcat` ohne `FATAL EXCEPTION`)
+2. Absturzfreien Start und jeden Schritt (`pidof`; am Ende kein `FATAL EXCEPTION` mit `Process: de.falkloewert.cameraapp.v2` im `logcat`)
 3. Interaktion & Screenshots:
-   - `01-viewfinder.png` (Start / Sucher)
-   - `02-settings-sheet.png` (Tipp auf `settings_sheet_button`)
-   - `03-pro-panel.png` (Tipp auf `pro_panel_button`)
-   - `04-panorama-mode.png` (Tipp auf `mode_bar_panorama`)
-4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps
+   - `01-viewfinder.png` (Sucher, sobald „Take photo“ da ist)
+   - `02-photo-taken.png` (Auslöser; neue Datei in `Pictures/Falks Kamera` ist Pflicht)
+   - `03-video-recording.png` (Umschalter „Video“, „Start video recording“)
+   - `04-video-stopped.png` („Stop video recording“; neue Datei in `Movies/Falks Kamera` ist Pflicht)
+   - `05-camera-switched.png` („Switch camera“)
+   - `06-time-lapse-mode.png` (Modus „Time lapse“)
+4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps, alles im Artefakt `ui-evidence-bundle` (die ersten vier Screenshots schickt `pr-notify.yml` an Telegram)
+
+Neue Kern-Knöpfe oder umbenannte Beschriftungen: Labels in `scripts/emulator-smoke.sh` mitziehen. Die Alt-App (`:app`) hat keinen Emulator-Lauf mehr.
 
 ## 3b. v2-App am Gerät testen (`:app-v2`)
 

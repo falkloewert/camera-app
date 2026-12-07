@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Headless UI smoke test & visual evidence capture for de.falkloewert.cameraapp.
-# Requires a booted Android emulator or connected ADB device and a built Debug APK.
+# Headless UI smoke test & visual evidence capture for :app-v2 (de.falkloewert.cameraapp.v2).
+# Requires a booted Android emulator or connected ADB device and a built app-v2 Debug APK.
+# Several devices attached: pick one with ANDROID_SERIAL=<serial> (adb reads it).
+# Buttons are found by content-desc or text (Compose), English or German UI.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APK_PATH="${1:-${ROOT_DIR}/app/build/outputs/apk/debug/app-debug.apk}"
+APK_PATH="${1:-${ROOT_DIR}/app-v2/build/outputs/apk/debug/app-v2-debug.apk}"
 OUT_DIR="${2:-${ROOT_DIR}/build/ui-evidence}"
 
-APP_PKG="de.falkloewert.cameraapp"
-MAIN_ACTIVITY="${APP_PKG}/net.sourceforge.opencamera.MainActivity"
+APP_PKG="de.falkloewert.cameraapp.v2"
+MAIN_ACTIVITY="${APP_PKG}/.MainActivity"
 VIDEO_REMOTE="/sdcard/camera-app-smoke.mp4"
+PHOTO_DIR="/sdcard/Pictures/Falks Kamera"
+MOVIE_DIR="/sdcard/Movies/Falks Kamera"
 
 mkdir -p "${OUT_DIR}/screenshots"
 
@@ -21,7 +25,10 @@ fi
 
 echo "[smoke] Waiting for ADB device..."
 adb wait-for-device
-adb shell input keyevent 82 >/dev/null 2>&1 || true # unlock screen if locked
+# Screen on, no keyguard (no PIN on emulators), no notification shade over the app
+adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+adb shell cmd statusbar collapse >/dev/null 2>&1 || true
 
 echo "[smoke] Installing ${APK_PATH} (granting runtime permissions)..."
 adb install -r -g "$APK_PATH"
@@ -30,9 +37,9 @@ adb install -r -g "$APK_PATH"
 adb logcat -c
 adb shell rm -f "$VIDEO_REMOTE" /sdcard/ui-dump.xml || true
 
-# Start screen recording in the background (max 45s)
+# Start screen recording in the background (max 90s)
 echo "[smoke] Starting screen recording..."
-adb shell screenrecord --size 720x1280 --bit-rate 2000000 --time-limit 45 "$VIDEO_REMOTE" &
+adb shell screenrecord --size 720x1280 --bit-rate 2000000 --time-limit 90 "$VIDEO_REMOTE" &
 RECORD_PID=$!
 
 cleanup() {
@@ -43,21 +50,25 @@ cleanup() {
 }
 trap cleanup EXIT
 
-dump_and_tap_id() {
-  local res_id="$1"
-  local xml_file="${OUT_DIR}/ui-hierarchy-step.xml"
+dump_ui() {
   adb shell uiautomator dump /sdcard/ui-dump.xml >/dev/null 2>&1 || return 1
-  adb pull /sdcard/ui-dump.xml "$xml_file" >/dev/null 2>&1 || return 1
-  local coords
-  coords="$(python3 - "$xml_file" "$res_id" <<'PY'
+  adb pull /sdcard/ui-dump.xml "$1" >/dev/null 2>&1
+}
+
+# Prints the centre of the first enabled node whose content-desc or text equals one of the '|'-separated
+# labels. Retries for up to $2 seconds (default 20): the emulator camera takes a while to bind.
+find_ui() {
+  local labels="$1" wait_s="${2:-20}" xml_file="${OUT_DIR}/ui-hierarchy-step.xml" coords
+  local deadline=$((SECONDS + wait_s))
+  while :; do
+    if dump_ui "$xml_file" && coords="$(python3 -I - "$xml_file" "$labels" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
-tree = ET.parse(sys.argv[1])
-target = sys.argv[2]
-for node in tree.iter("node"):
-    rid = node.attrib.get("resource-id", "")
-    if rid.endswith(":id/" + target) or rid == target:
-        bounds = node.attrib.get("bounds", "")
-        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+labels = set(sys.argv[2].split("|"))
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.attrib.get("enabled") == "false":
+        continue
+    if node.attrib.get("content-desc") in labels or node.attrib.get("text") in labels:
+        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
             if x2 > x1 and y2 > y1:
@@ -65,12 +76,24 @@ for node in tree.iter("node"):
                 sys.exit(0)
 sys.exit(1)
 PY
-  )" || return 1
+    )"; then
+      echo "$coords"
+      return 0
+    fi
+    if ((SECONDS >= deadline)); then
+      echo "[smoke] ERROR: '${labels}' not found on screen" >&2
+      return 1
+    fi
+    sleep 2
+  done
+}
 
-  echo "[smoke] Tapping ${res_id} at (${coords})..."
+tap_ui() {
+  local coords
+  coords="$(find_ui "$@")" || return 1
+  echo "[smoke] Tapping '$1' at (${coords})..."
   # shellcheck disable=SC2086
   adb shell input tap $coords
-  return 0
 }
 
 capture_shot() {
@@ -95,57 +118,76 @@ assert_alive() {
   echo "[smoke] Process alive (${APP_PKG}, pid=${pid}) after '${step}'"
 }
 
-echo "[smoke] Launching ${MAIN_ACTIVITY}..."
+media_count() {
+  adb shell ls "'$1'" 2>/dev/null | tr -d '\r' | grep -c . || true
+}
+
+# Waits up to 20s for one more file in a MediaStore folder (photos and videos are written asynchronously).
+assert_new_media() {
+  local dir="$1" before="$2" step="$3" now
+  for _ in $(seq 10); do
+    now="$(media_count "$dir")"
+    if ((now > before)); then
+      echo "[smoke] Saved after '${step}': ${dir} now holds ${now} file(s)"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "[smoke] ERROR: nothing new saved in ${dir} after '${step}'" >&2
+  return 1
+}
+
+echo "[smoke] Launching ${MAIN_ACTIVITY} with default settings..."
 adb shell am force-stop "$APP_PKG" || true
+# Saved settings (e.g. a photo timer) would change the flow; pm clear also drops the permissions.
+adb shell pm clear "$APP_PKG" >/dev/null
+for perm in CAMERA RECORD_AUDIO; do adb shell pm grant "$APP_PKG" "android.permission.${perm}"; done
 adb shell am start -W -n "$MAIN_ACTIVITY"
-sleep 5
 
-# Dismiss Open Camera first-run welcome dialog ("OK" -> android:id/button1) if shown
-if dump_and_tap_id "button1"; then
-  echo "[smoke] Dismissed first-run dialog"
-  sleep 2
-fi
-
-adb shell uiautomator dump /sdcard/ui-dump.xml >/dev/null 2>&1 || true
-adb pull /sdcard/ui-dump.xml "${OUT_DIR}/ui-hierarchy-initial.xml" >/dev/null 2>&1 || true
-
+# Step 1: viewfinder is up once the photo shutter is on screen
+find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
+dump_ui "${OUT_DIR}/ui-hierarchy-initial.xml" || true
 assert_alive "launch"
+sleep 5 # let the emulated camera deliver frames
 capture_shot "01-viewfinder"
 
-# Step 2: Open Settings Sheet (if visible)
-if dump_and_tap_id "settings_sheet_button"; then
-  sleep 2
-  assert_alive "settings_sheet"
-  capture_shot "02-settings-sheet"
-  adb shell input keyevent 4 # BACK
-  sleep 1
-else
-  echo "[smoke] Note: settings_sheet_button not found in hierarchy; skipping shot 02"
-fi
+# Step 2: photo
+photos_before="$(media_count "$PHOTO_DIR")"
+tap_ui "Take photo|Foto aufnehmen"
+sleep 3
+assert_alive "photo"
+assert_new_media "$PHOTO_DIR" "$photos_before" "photo"
+capture_shot "02-photo-taken"
 
-# Step 3: Open Pro Panel (if visible)
-if dump_and_tap_id "pro_panel_button"; then
-  sleep 2
-  assert_alive "pro_panel"
-  capture_shot "03-pro-panel"
-  adb shell input keyevent 4 # BACK
-  sleep 1
-else
-  echo "[smoke] Note: pro_panel_button not found in hierarchy; skipping shot 03"
-fi
+# Step 3: video start / stop
+tap_ui "Video" # photo world: only the world switch carries this label
+sleep 4
+videos_before="$(media_count "$MOVIE_DIR")"
+tap_ui "Start video recording|Videoaufnahme starten"
+sleep 5
+assert_alive "video_recording"
+capture_shot "03-video-recording"
+tap_ui "Stop video recording|Videoaufnahme stoppen"
+# The shutter offers "start" again once the clip is finalized (slow on emulators)
+find_ui "Start video recording|Videoaufnahme starten" 60 >/dev/null
+assert_alive "video_stopped"
+assert_new_media "$MOVIE_DIR" "$videos_before" "video"
+capture_shot "04-video-stopped"
 
-# Step 4: Switch to Panorama mode (if visible)
-if dump_and_tap_id "mode_bar_panorama"; then
-  sleep 2
-  assert_alive "panorama_mode"
-  capture_shot "04-panorama-mode"
-else
-  echo "[smoke] Note: mode_bar_panorama not found in hierarchy; skipping shot 04"
-fi
+# Step 4: switch camera (front)
+tap_ui "Switch camera|Kamera wechseln"
+sleep 5
+assert_alive "switch_camera"
+capture_shot "05-camera-switched"
+
+# Step 5: switch mode (time lapse works on front and back camera)
+tap_ui "Time lapse|Zeitraffer"
+sleep 4
+assert_alive "time_lapse_mode"
+capture_shot "06-time-lapse-mode"
 
 # Final UI hierarchy dump
-adb shell uiautomator dump /sdcard/ui-dump.xml >/dev/null 2>&1 || true
-adb pull /sdcard/ui-dump.xml "${OUT_DIR}/ui-hierarchy-final.xml" >/dev/null 2>&1 || true
+dump_ui "${OUT_DIR}/ui-hierarchy-final.xml" || true
 
 # Stop recording and pull video
 echo "[smoke] Stopping screen recording..."
@@ -157,9 +199,9 @@ if adb shell test -f "$VIDEO_REMOTE" 2>/dev/null; then
   echo "[smoke] Saved video: ${OUT_DIR}/camera-app-smoke.mp4 ($(du -h "${OUT_DIR}/camera-app-smoke.mp4" | cut -f1))"
 fi
 
-# Collect logcat and verify no fatal crash in our app
+# Collect logcat and verify no fatal crash in our app (the line after FATAL EXCEPTION names the process)
 adb logcat -d > "${OUT_DIR}/logcat.txt"
-if grep -E "FATAL EXCEPTION|Process: ${APP_PKG}" "${OUT_DIR}/logcat.txt" | grep -q "${APP_PKG}"; then
+if grep -A1 "FATAL EXCEPTION" "${OUT_DIR}/logcat.txt" | grep -q "Process: ${APP_PKG}"; then
   echo "[smoke] ERROR: Fatal exception detected for ${APP_PKG} in logcat!" >&2
   grep -A 25 "FATAL EXCEPTION" "${OUT_DIR}/logcat.txt" | head -n 40 >&2
   exit 1
