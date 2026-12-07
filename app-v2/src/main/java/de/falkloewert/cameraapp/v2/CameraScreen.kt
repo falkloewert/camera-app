@@ -387,7 +387,7 @@ fun CameraScreen(
                             intoFilmchen = filmchen?.recordingInto != null,
                         )
                     // Both fit side by side; the Filmchen chip must stay visible, it decides where the clip goes.
-                    state.showFilmchen && filmchen != null -> Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
+                    state.showFilmchen && filmchen?.loaded == true -> Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
                         Tagged(Control.FILMCHEN) {
                             FilmchenChip(filmchen, containerColor = overlayContainer(), onClick = { filmchenSheetOpen = true })
                         }
@@ -455,7 +455,7 @@ fun CameraScreen(
         // A recording or a mode without Filmchen closes the sheet.
         LaunchedEffect(state.showFilmchen) { if (!state.showFilmchen) filmchenSheetOpen = false }
         val controller = viewModel.filmchen
-        if (filmchenSheetOpen && filmchen != null && controller != null) {
+        if (filmchenSheetOpen && filmchen?.loaded == true && controller != null) {
             FilmchenSheet(
                 state = filmchen,
                 onChoose = controller::choose,

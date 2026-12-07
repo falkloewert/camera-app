@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.core.media.filmchen
 
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -43,7 +44,11 @@ class FilmchenStore(private val dir: File) {
     private fun write(file: File, text: String) {
         dir.mkdirs()
         val tmp = File(dir, file.name + TMP_SUFFIX)
-        tmp.writeText(text)
+        // Synced before the rename: after a power loss the manifest is the old or the new one, never empty.
+        FileOutputStream(tmp).use { out ->
+            out.write(text.toByteArray())
+            out.fd.sync()
+        }
         try {
             Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } catch (e: Exception) {

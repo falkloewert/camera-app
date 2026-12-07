@@ -11,6 +11,8 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenReconciler
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
 import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,35 +76,43 @@ class FilmchenController(
     fun start() {
         scope.launch {
             engine.state.collect { camera ->
+                // The engine reads the folder when a recording starts and applies it to VIDEO only.
                 if (camera.isRecording && !wasRecording) {
-                    // The engine read this folder when the recording started.
-                    _state.update { it.copy(recordingInto = camera.videoFolder?.let(::folderOf)) }
+                    val folder = camera.videoFolder?.takeIf { camera.mode == CaptureMode.VIDEO }?.let(::folderOf)
+                    _state.update { it.copy(recordingInto = folder) }
                 }
-                wasRecording = camera.isRecording
-                if (camera.resultSeq != seenResultSeq) {
-                    seenResultSeq = camera.resultSeq
+                // Only the end of the recording counts: a failed lens switch reports a result while it goes on.
+                if (!camera.isRecording && wasRecording) {
                     val folder = _state.value.recordingInto
                     _state.update { it.copy(recordingInto = null) }
                     val result = camera.lastResult
-                    if (folder != null && result is CameraResult.Saved && result.mode == CaptureMode.VIDEO) {
+                    if (folder != null && camera.resultSeq != seenResultSeq && result is CameraResult.Saved && result.mode == CaptureMode.VIDEO) {
                         mutate { addClip(folder, result.uri) }
                     }
                 }
+                wasRecording = camera.isRecording
+                seenResultSeq = camera.resultSeq
             }
         }
+        // Target and manifests first, so the chip and the camera's folder are right before the slow scan.
         mutate {
             val stored = store.loadAll()
             // The system trash has deleted their clips by now.
             val expired = FilmchenReconciler.expired(stored, now()).toSet()
             expired.forEach(store::remove)
-            val kept = stored.filterNot { it.folder in expired }
-            val reconciled = FilmchenReconciler.reconcile(kept, runCatching { media.scan() }.getOrDefault(emptyList()), now())
-            reconciled.forEach(store::save)
-            val all = merge(kept, reconciled)
+            val all = stored.filterNot { it.folder in expired }
             // A target whose Filmchen is gone (deleted, expired) falls back to a new one.
             val target = store.loadTarget()
             val alive = target.folder == null || all.any { it.folder == target.folder && it.deletedAt == null }
             Snapshot(all, if (alive) target else FilmchenTarget(enabled = target.enabled))
+        }
+        mutate {
+            val reconciled = FilmchenReconciler.reconcile(all, runCatching { media.scan() }.getOrDefault(emptyList()), now())
+            reconciled.forEach(store::save)
+            // The app died before it added the first clip of a new Filmchen: that Filmchen is the target.
+            val pending = _state.value.pendingFolder
+            val adopt = target.enabled && target.folder == null && reconciled.any { it.folder == pending && all.none { f -> f.folder == pending } }
+            copy(all = merge(all, reconciled), target = if (adopt) target.copy(folder = pending) else target)
         }
     }
 
@@ -121,6 +131,8 @@ class FilmchenController(
     /** Into the trash: the clips go to the system trash, the Filmchen stays restorable for 30 days. */
     fun delete(folder: String) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
+        // ponytail: a clip the system refuses to trash (not ours after a reinstall) stays in the gallery and comes
+        // back as a Filmchen once the manifest expires; show the count once that happens in practice.
         media.setTrashed(filmchen.clips.map { it.uri }, trashed = true)
         val deleted = filmchen.copy(deletedAt = now(), updatedAt = now())
         store.save(deleted)
@@ -161,24 +173,35 @@ class FilmchenController(
     private data class Snapshot(val all: List<Filmchen>, val target: FilmchenTarget)
 
     /**
-     * Runs [change] after the earlier ones, then saves the target, publishes the state and points the engine at
-     * the target's folder.
+     * Runs [change] after the earlier ones and publishes its result before the next one starts, then points the
+     * engine at the target's folder. A failing change (e.g. a full disk) is logged and leaves the state as it was;
+     * what it already wrote comes back with the next start's reconcile.
      */
     private fun mutate(change: suspend Snapshot.() -> Snapshot) {
         scope.launch {
-            val next = mutex.withLock {
-                withContext(io) {
-                    val current = _state.value
-                    val changed = Snapshot(current.all, current.target).change()
-                    if (changed.target != current.target) store.saveTarget(changed.target)
-                    changed
+            val folder = mutex.withLock {
+                val next = try {
+                    withContext(io) {
+                        val current = _state.value
+                        Snapshot(current.all, current.target).change().also {
+                            if (it.target != current.target) store.saveTarget(it.target)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Filmchen change failed", e)
+                    null
                 }
+                if (next != null) {
+                    val pending = if (next.target.enabled && next.target.folder == null) pendingFolder(next.all) else null
+                    _state.update {
+                        it.copy(loaded = true, all = next.all.sortedByDescending(Filmchen::updatedAt), target = next.target, pendingFolder = pending)
+                    }
+                }
+                _state.value.videoFolder
             }
-            val pending = if (next.target.enabled && next.target.folder == null) pendingFolder(next.all) else null
-            _state.update {
-                it.copy(loaded = true, all = next.all.sortedByDescending(Filmchen::updatedAt), target = next.target, pendingFolder = pending)
-            }
-            engine.dispatch(CameraAction.SetVideoFolder(_state.value.videoFolder))
+            engine.dispatch(CameraAction.SetVideoFolder(folder))
         }
     }
 
@@ -192,3 +215,5 @@ class FilmchenController(
         return all.map { byFolder[it.folder] ?: it } + changed.filter { c -> all.none { it.folder == c.folder } }
     }
 }
+
+private const val TAG = "Filmchen"

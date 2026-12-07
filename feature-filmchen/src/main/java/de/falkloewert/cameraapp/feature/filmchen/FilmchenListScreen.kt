@@ -133,7 +133,8 @@ fun FilmchenListScreen(
         RenameDialog(
             current = FilmchenLabels.name(filmchen, dateText),
             onDone = { name ->
-                onRename(filmchen.folder, name)
+                // Saving the shown date unchanged must not freeze it as a name (it follows the locale).
+                if (name.trim() != FilmchenLabels.name(filmchen, dateText)) onRename(filmchen.folder, name)
                 renaming = null
             },
             onDismiss = { renaming = null },

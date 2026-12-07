@@ -8,6 +8,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
 import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,8 +39,10 @@ class FilmchenControllerTest {
     private class FakeMedia : FilmchenMedia {
         val onDisk = mutableListOf<ScannedClip>()
         val trashed = mutableSetOf<String>()
+        var failTrash = false
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
         override suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int {
+            check(!failTrash) { "media store gone" }
             if (trashed) this.trashed += uris else this.trashed -= uris.toSet()
             return uris.size
         }
@@ -205,6 +208,51 @@ class FilmchenControllerTest {
         runCurrent()
         assertNull(filmchen.state.value.all.single().customName)
         assertEquals("Dec 7", FilmchenLabels.name(filmchen.state.value.all.single(), { "Dec ${it.dayOfMonth}" }, ZoneOffset.UTC))
+    }
+
+    @Test
+    fun slowMotionAndTimeLapseNeverGoIntoTheFilmchen() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        engine.dispatch(CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
+        runCurrent()
+
+        engine.dispatch(CameraAction.StartRecording)
+        runCurrent()
+        assertNull(filmchen.state.value.recordingInto)
+        engine.dispatch(CameraAction.StopRecording)
+        runCurrent()
+
+        assertTrue(filmchen.state.value.all.isEmpty())
+    }
+
+    @Test
+    fun aNewFilmchenWhoseFirstClipTheAppDidNotAddStaysTheTarget() = runTest {
+        FilmchenStore(dir.root).saveTarget(FilmchenTarget(enabled = true))
+        media.onDisk += ScannedClip("content://media/9", "2026-12-07", now - 1000, 1500)
+
+        val filmchen = controller()
+
+        assertEquals("2026-12-07", filmchen.state.value.target.folder)
+        assertEquals("Filmchen/2026-12-07", engine.state.value.videoFolder)
+    }
+
+    @Test
+    fun aFailingChangeKeepsTheStateInsteadOfCrashing() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        media.failTrash = true
+
+        filmchen.delete("2026-12-07")
+        runCurrent()
+
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+        filmchen.rename("2026-12-07", "Noch da")
+        runCurrent()
+        assertEquals("Noch da", filmchen.state.value.all.single().customName)
     }
 
     @Test

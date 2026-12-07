@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AssistChip
@@ -32,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -79,7 +81,15 @@ fun FilmchenChip(state: FilmchenState, containerColor: Color, onClick: () -> Uni
     val on = name != null
     AssistChip(
         onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
+        label = {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = MAX_LABEL_WIDTH),
+            )
+        },
         leadingIcon = {
             Icon(
                 painter = painterResource(R.drawable.ic_filmchen),
@@ -188,3 +198,6 @@ private fun ChoiceRow(
 }
 
 internal fun Modifier.clickableRow(onClick: () -> Unit): Modifier = clickable(role = Role.Button, onClick = onClick)
+
+/** Leaves room for the microphone hint beside the chip. */
+private val MAX_LABEL_WIDTH = 160.dp
