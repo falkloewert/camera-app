@@ -351,7 +351,7 @@ class CameraXEngine(
                     camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
                 }
             }
-            is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleSize ->
+            is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleSize, is CameraAction.SetBubbleStyle ->
                 dualBinding?.let { applyComposition(it, restingBubble(it)) }
             is CameraAction.MoveBubble -> dualBinding?.let {
                 applyComposition(it, DualLayout.bubbleAt(action.x, action.y, _state.value.bubbleSize, it.viewfinderAspect))
@@ -640,7 +640,7 @@ class CameraXEngine(
             .build()
         val viewfinderAspect = aspect.short.toFloat() / aspect.long
         val (mainSettings, bubbleSettings) =
-            composition(DualLayout.bubble(current.bubbleCorner, current.bubbleSize, viewfinderAspect), swapped = false, swappedZoom = 1f)
+            composition(DualLayout.bubble(current.bubbleCorner, current.bubbleSize, viewfinderAspect), current.bubbleStyle, swapped = false, swappedZoom = 1f)
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
                 ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
@@ -663,18 +663,23 @@ class CameraXEngine(
 
     /**
      * Settings for the main and the bubble camera of the binding: the frame camera full below, the other on top in
-     * [bubble]; [swapped] (a live swap) puts the main camera into the bubble and enlarges the frame by
+     * [bubble] in [style]; [swapped] (a live swap) puts the main camera into the bubble and enlarges the frame by
      * [swappedZoom] (cropped by the frame edges, see [DualLayout.SWAPPED_ZOOM]).
      */
-    private fun composition(bubble: BubbleRect, swapped: Boolean, swappedZoom: Float): Pair<CompositionSettings, CompositionSettings> {
+    private fun composition(
+        bubble: BubbleRect,
+        style: BubbleStyle,
+        swapped: Boolean,
+        swappedZoom: Float,
+    ): Pair<CompositionSettings, CompositionSettings> {
         val placement = DualLayout.placement(bubble)
         val frameScale = if (swapped) swappedZoom else 1f
         val frame = CompositionSettings.Builder().setScale(frameScale, frameScale).setZOrder(0).build()
         val inBubble = CompositionSettings.Builder()
             .setOffset(placement.offsetX, placement.offsetY)
             .setScale(placement.scaleX, placement.scaleY)
-            .setRoundedCornerRatio(DualLayout.CORNER_RATIO)
-            .setBorderWidthRatio(DualLayout.BORDER_RATIO)
+            .setRoundedCornerRatio(style.cornerRatio)
+            .setBorderWidthRatio(if (style.border) DualLayout.BORDER_RATIO else 0f)
             .setBorderColor(Color.WHITE)
             .setZOrder(1)
             .build()
@@ -687,7 +692,8 @@ class CameraXEngine(
 
     /** Moves the bubble of the bound dual camera to [bubble], without rebind (also while recording). */
     private fun applyComposition(binding: DualBinding, bubble: BubbleRect) {
-        val (mainSettings, bubbleSettings) = composition(bubble, _state.value.liveSwapped, _state.value.zoomRatio)
+        val state = _state.value
+        val (mainSettings, bubbleSettings) = composition(bubble, state.bubbleStyle, state.liveSwapped, state.zoomRatio)
         binding.cameras.setCompositionSettings(listOf(mainSettings, bubbleSettings))
     }
 

@@ -19,6 +19,23 @@ enum class BubbleSize(val scale: Float) {
     fun stepped(steps: Int): BubbleSize = entries[(ordinal + steps).coerceIn(0, entries.size - 1)]
 }
 
+/**
+ * Look of the dual bubble: corner rounding ([cornerRatio], CameraX `roundedCornerRatio`, 1 rounds with half the
+ * shorter side) and whether it has a white [border]. The arrows of the selected bubble step through them in a
+ * ring, live without rebind (Issue #70). Circle and star need an own compositor, see Issue #70.
+ */
+enum class BubbleStyle(val cornerRatio: Float, val border: Boolean) {
+    CAPSULE(1f, true),
+    CAPSULE_PLAIN(1f, false),
+    ROUNDED(0.3f, true),
+    ROUNDED_PLAIN(0.3f, false),
+    SQUARE_PLAIN(0f, false),
+    ;
+
+    /** [steps] on in the ring, the last wraps to the first and back. */
+    fun stepped(steps: Int): BubbleStyle = entries[Math.floorMod(ordinal + steps, entries.size)]
+}
+
 /** Bubble frame in fractions of the viewfinder (0..1, origin top left). */
 data class BubbleRect(val left: Float, val top: Float, val width: Float, val height: Float) {
     val right: Float get() = left + width
@@ -43,9 +60,6 @@ object DualLayout {
 
     /** Gap between bubble and viewfinder edge, relative to the viewfinder width (the same in pixels both ways). */
     const val MARGIN = 0.04f
-
-    /** Rounded ends: CameraX `roundedCornerRatio` 1 rounds with half the shorter side. */
-    const val CORNER_RATIO = 1f
 
     /** Border of the bubble relative to half its shorter side. */
     const val BORDER_RATIO = 0.04f
@@ -103,6 +117,16 @@ object DualLayout {
      * turned counterclockwise, so the picture turns back clockwise by the difference).
      */
     fun snapshotTurn(displayRotation: Int, targetRotation: Int): Int = Math.floorMod(90 * (displayRotation - targetRotation), 360)
+
+    /**
+     * Size the handle of a selected bubble asks for, grabbed at [from] and pulled [inward] toward the viewfinder
+     * center (in fractions of the viewfinder, the mean of both directions; negative outward): the bubble grows from
+     * its corner, so its inner edge moves by the change of [BubbleSize.scale]; the nearest size wins.
+     */
+    fun handleSize(from: BubbleSize, inward: Float): BubbleSize {
+        val wanted = from.scale + inward
+        return BubbleSize.entries.minBy { kotlin.math.abs(it.scale - wanted) }
+    }
 
     /** Corner a bubble dropped with its center at ([x], [y]) in viewfinder fractions snaps to: the nearest. */
     fun nearestCorner(x: Float, y: Float): BubbleCorner = when {

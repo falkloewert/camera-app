@@ -198,7 +198,7 @@ private class FrozenFrame(private val view: PreviewView) {
 
 /** Container color of controls floating over the live viewfinder. */
 @Composable
-private fun overlayContainer(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
+internal fun overlayContainer(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
 
 /**
  * The camera screen: viewfinder in the shape of the saved frame, top-aligned like Google Camera (3:4 photo,
@@ -275,6 +275,10 @@ fun CameraScreen(
     var settingsOpen by remember { mutableStateOf(false) }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     var bubbleMoving by remember { mutableStateOf(false) }
+    // A tapped bubble shows its handle and arrows; a tap on the viewfinder then only lets go of it (Falk 2026-12-07:
+    // no focus jump that a recording would keep).
+    var bubbleSelected by remember { mutableStateOf(false) }
+    LaunchedEffect(state.bubbleCorner == null) { if (state.bubbleCorner == null) bubbleSelected = false }
     val controlsAlpha by animateFloatAsState(if (bubbleMoving) MOVING_BUBBLE_CONTROLS_ALPHA else 1f, label = "controlsAlpha")
 
     // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/).
@@ -298,12 +302,17 @@ fun CameraScreen(
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onTap = { offset ->
-                                    if (currentState.canFocus) {
+                                    if (bubbleSelected) {
+                                        bubbleSelected = false
+                                    } else if (currentState.canFocus) {
                                         focusTap = FocusTap(offset)
                                         viewModel.focusAt(previewView.meteringPointFactory.createPoint(offset.x, offset.y))
                                     }
                                 },
-                                onDoubleTap = { viewModel.onViewfinderDoubleTap() },
+                                onDoubleTap = {
+                                    bubbleSelected = false
+                                    viewModel.onViewfinderDoubleTap()
+                                },
                             )
                         }
                         .pointerInput(Unit) {
@@ -315,11 +324,15 @@ fun CameraScreen(
                     DualBubble(
                         corner = corner,
                         size = state.bubbleSize,
+                        style = state.bubbleStyle,
+                        selected = bubbleSelected,
                         viewfinderWidth = width,
                         viewfinderAspect = aspect,
                         onDrag = viewModel::dragBubble,
                         onMove = viewModel::moveBubble,
                         onResize = viewModel::resizeBubble,
+                        onStyle = viewModel::styleBubble,
+                        onSelect = { bubbleSelected = it },
                         onDoubleTap = viewModel::onViewfinderDoubleTap,
                         onMoving = { bubbleMoving = it },
                     )

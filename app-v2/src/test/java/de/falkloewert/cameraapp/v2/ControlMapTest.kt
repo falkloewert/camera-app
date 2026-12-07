@@ -57,6 +57,10 @@ class ControlMapTest {
         }
         assertEquals(ControlMap.modes(CaptureWorld.VIDEO), modesWith(Control.TORCH))
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), modesWith(Control.VIDEO_QUALITY))
+        // Handle and arrows sit on the selfie bubble, which only the dual camera has.
+        for (control in listOf(Control.BUBBLE_SIZE, Control.BUBBLE_LOOK)) {
+            assertEquals("$control", listOf(ScreenMode.DUAL_PHOTO, ScreenMode.DUAL_VIDEO), modesWith(control))
+        }
         // Every mode can open the sheet.
         assertTrue(ControlMap.entries.all { Control.SETTINGS in it.controls })
     }

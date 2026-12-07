@@ -190,6 +190,8 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Mehr Licht `LIGHT` | Einstellungs-Blatt | ✓ | – | – | – | – | – |
 | Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | ✓ | – | – | ✓ |
 | Taschenlampe `TORCH` | Einstellungs-Blatt | – | – | ✓ | ✓ | ✓ | ✓ |
+| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | ✓ | – | – |
+| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | ✓ | – | – |
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)

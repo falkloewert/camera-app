@@ -110,6 +110,8 @@ data class CameraUiState(
     val bubbleCorner: BubbleCorner = BubbleCorner.TOP_RIGHT,
     /** How large the dual bubble is; kept when dual ends, like [bubbleCorner], not saved to disk. */
     val bubbleSize: BubbleSize = BubbleSize.MEDIUM,
+    /** Look of the dual bubble (rounding, border); kept when dual ends, like [bubbleSize], not saved to disk. */
+    val bubbleStyle: BubbleStyle = BubbleStyle.CAPSULE,
     /**
      * A dual recording swapped frame and bubble without rebind: [lens] fills the frame, but the bound main camera
      * (the other one) sits in the bubble, so the frame zooms by a crop only (see [DualLayout.SWAPPED_ZOOM]) until

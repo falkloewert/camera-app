@@ -18,9 +18,13 @@
     <string name="mode_slow_motion">Slow motion</string>
     <string name="mode_time_lapse">Time lapse</string>
     <string name="mode_dual">Dual</string>
-    <string name="dual_bubble">Selfie bubble, drag to another corner, pinch to resize</string>
+    <string name="dual_bubble">Selfie bubble, drag to another corner, pinch to resize, tap for size and look</string>
     <string name="dual_bubble_larger">Larger bubble</string>
     <string name="dual_bubble_smaller">Smaller bubble</string>
+    <string name="dual_bubble_select">Select the bubble to change its size and look</string>
+    <string name="dual_bubble_handle">Handle, drag to resize the bubble</string>
+    <string name="dual_bubble_style_previous">Previous bubble look</string>
+    <string name="dual_bubble_style_next">Next bubble look</string>
 
     <string name="switch_camera">Switch camera</string>
     <string name="world_photo">Photo</string>
