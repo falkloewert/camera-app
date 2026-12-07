@@ -165,5 +165,4 @@ jobs:
             */*/build/test-results/test/
             */*/build/reports/lint-results-debug.html
             */*/build/reports/lint-results-debug.xml
-          retention-days: 3
           if-no-files-found: ignore
