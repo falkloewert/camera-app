@@ -227,6 +227,8 @@ object CameraStateReducer {
             // Only the composition changes, no rebind, so also while recording.
             is CameraAction.SetBubbleCorner ->
                 if (action.corner == state.bubbleCorner) ignore(state) else accept(state.copy(bubbleCorner = action.corner))
+            is CameraAction.SetBubbleSize ->
+                if (action.size == state.bubbleSize) ignore(state) else accept(state.copy(bubbleSize = action.size))
 
             is CameraAction.SetZoom -> {
                 // After a live swap the camera in the frame is not the one the zoom control reaches; the engine

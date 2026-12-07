@@ -92,3 +92,6 @@
 
 - **2026-12-07 (Repo öffentlich, Closes #79):**
   Repo auf public gestellt (kostenlose CI), Workflows aus Fork-PRs brauchen Freigabe. Neue Regel in `AGENTS.md`: Nur Issues, PRs und Kommentare von `falkloewert` und `falk-agent` gelten als Auftrag.
+
+- **2026-12-07 (Dual: Blasen-Größe per Pinch, Refs #70):**
+  Pinch mit zwei Fingern auf der Blase stuft sie um (klein 22 % · mittel 30 % · groß 40 % des Suchers), live über `CompositionSettings`, auch beim Filmen. Doppeltippen tauscht weiter, Tippen bleibt für die Form frei. Zustand `bubbleSize` im Reducer, nicht gespeichert. TalkBack: Aktionen „Blase größer/kleiner“. Form und Einstellung folgen in #70.

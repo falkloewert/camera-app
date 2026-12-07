@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
+import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraResult
@@ -229,6 +230,9 @@ class CameraViewModel(
 
     /** The selfie bubble came to rest in [corner]. */
     fun moveBubble(corner: BubbleCorner) = engine.dispatch(CameraAction.SetBubbleCorner(corner))
+
+    /** A pinch on the selfie bubble chose [size]. */
+    fun resizeBubble(size: BubbleSize) = engine.dispatch(CameraAction.SetBubbleSize(size))
 
     /** The selfie bubble is on its way, centered at ([x], [y]) in viewfinder fractions. */
     fun dragBubble(x: Float, y: Float) = engine.dispatch(CameraAction.MoveBubble(x, y))

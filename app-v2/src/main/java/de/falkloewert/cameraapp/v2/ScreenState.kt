@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.v2
 import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
+import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraResult
@@ -106,6 +107,8 @@ data class CameraScreenState(
     val worldModes: List<ScreenMode> = listOf(ScreenMode.PHOTO),
     /** Corner of the dual camera's selfie bubble; null outside the dual camera. */
     val bubbleCorner: BubbleCorner? = null,
+    /** Size of the dual camera's selfie bubble. */
+    val bubbleSize: BubbleSize = BubbleSize.MEDIUM,
     val canSwitchLens: Boolean = false,
     val shutter: ShutterButtonState = ShutterButtonState.PhotoIdle,
     val shutterEnabled: Boolean = false,
@@ -227,6 +230,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         world = world,
         worldModes = ControlMap.modes(world).filter { it in modes },
         bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
+        bubbleSize = engine.bubbleSize,
         // A video recording continues with the other lens (dual: frame and bubble swap), slow motion and time lapse
         // record on one lens only. A dual swap waits for the one before.
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
