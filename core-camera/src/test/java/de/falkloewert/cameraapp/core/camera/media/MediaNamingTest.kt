@@ -53,4 +53,11 @@ class MediaNamingTest {
     fun blankAlbumIsRejected() {
         MediaConfig("  ")
     }
+
+    @Test
+    fun relativePathWithSubfolderSanitizesEachPart() {
+        assertEquals("Movies/Falks Kamera/Filmchen/2026-12-07 (2)", MediaNaming.relativePath("Movies", config, "Filmchen/2026-12-07 (2)"))
+        assertEquals("Movies/Falks Kamera/Filmchen/a_b", MediaNaming.relativePath("Movies", config, "/Filmchen//a:b/"))
+        assertEquals("Movies/Falks Kamera", MediaNaming.relativePath("Movies", config, null))
+    }
 }

@@ -14,6 +14,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.view.OrientationEventListener
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +38,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen
@@ -46,6 +48,9 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 fun CameraApp(viewModel: CameraViewModel) {
     val activity = LocalActivity.current ?: return
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val filmchenList by viewModel.filmchenList.collectAsStateWithLifecycle()
+    val controller = viewModel.filmchen
+    val filmchen = controller?.state?.collectAsStateWithLifecycle()?.value
 
     fun refreshPermissions(afterRequest: Boolean) = viewModel.onPermissionsChecked(
         camera = activity.permissionCheck(Manifest.permission.CAMERA),
@@ -110,17 +115,34 @@ fun CameraApp(viewModel: CameraViewModel) {
 
     when (state.access) {
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
-        CameraAccess.GRANTED -> CameraScreen(
-            viewModel = viewModel,
-            state = state,
-            onMicHintClick = {
-                if (state.micAccess == CameraAccess.SETTINGS) {
-                    askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
-                } else {
-                    requestPermissions()
-                }
-            },
-        )
+        // Instead of the camera, which unbinds meanwhile.
+        CameraAccess.GRANTED -> if (filmchenList != null && filmchen != null && controller != null) {
+            BackHandler(onBack = viewModel::closeFilmchenList)
+            FilmchenListScreen(
+                state = filmchen,
+                onBack = viewModel::closeFilmchenList,
+                onContinue = { folder ->
+                    controller.choose(folder)
+                    viewModel.closeFilmchenList()
+                },
+                onRename = controller::rename,
+                onDelete = controller::delete,
+                onRestore = controller::restore,
+                highlight = filmchenList?.highlight,
+            )
+        } else {
+            CameraScreen(
+                viewModel = viewModel,
+                state = state,
+                onMicHintClick = {
+                    if (state.micAccess == CameraAccess.SETTINGS) {
+                        askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
+                    } else {
+                        requestPermissions()
+                    }
+                },
+            )
+        }
         else -> PermissionScreen(
             access = state.access,
             onAllow = requestPermissions,

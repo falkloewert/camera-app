@@ -136,6 +136,11 @@ data class CameraUiState(
      */
     val torch: Boolean = false,
     /**
+     * Subfolder below the app's video album for normal video recordings (also dual), e.g. `Filmchen/2026-12-07`;
+     * null saves into the album itself. Read when a recording starts; slow motion and time lapse ignore it.
+     */
+    val videoFolder: String? = null,
+    /**
      * Frame the bound photo capture really delivers; it can differ from the wish where a session (night,
      * Ultra HDR) offers no such size. Kept through rebinds until the next bind reports, so the viewfinder does
      * not jump; null outside photo mode, before the first photo bind and after a new wish.

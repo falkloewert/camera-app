@@ -99,7 +99,7 @@ interface CameraEngine {
 ### 3.3 Medien- & Filmchen-Vertrag (`:core-media`)
 
 - **`MediaRepository`:** Einheitliches Speichern in `MediaStore` (Fotos, Videos, Zeitlupe/Zeitraffer, Panoramen, 360°), Thumbnail-Quelle für die Galerie-Vorschau, EXIF-/GPano-Writer.
-- **`FilmchenProjectStore`:** Atomares Schreiben/Lesen der Projekt-Manifeste (JSON), Verwaltung der Clip-Dateien im App-Speicher, automatischer 30-Tage-Papierkorb-Cleanup, getrennte Export-Pipelines (Media3-Final-MP4 vs. CapCut-Ordner-Export ohne Löschen der Quelldateien).
+- **Filmchen (`core.media.filmchen`, seit #88):** `FilmchenStore` schreibt Manifeste atomar (JSON, Temp-Datei + Rename) und das Aufnahme-Ziel; `FilmchenReconciler` gleicht Manifeste mit den MediaStore-Ordnern ab und räumt den 30-Tage-Papierkorb; `FilmchenMedia` (MediaStore) scannt `Movies/<Album>/Filmchen/` und setzt `IS_TRASHED`. Die Steuerung (`FilmchenController`) und die Oberfläche liegen in `:feature-filmchen`; `:core-camera` kennt nur `CameraAction.SetVideoFolder`. Export-Pipelines (Media3-Final-MP4, Einzelclips für Schnitt-Apps, später PC-Timeline) folgen mit #90.
 
 ---
 

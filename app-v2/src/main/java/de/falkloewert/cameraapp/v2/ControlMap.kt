@@ -37,6 +37,7 @@ enum class Control(val label: String, val place: Place) {
     SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
     TIME_LAPSE_FACTOR("Zeitraffer-Stärke", Place.TOP_BAR),
     MIC_HINT("Hinweis „Kein Ton“", Place.TOP_BAR),
+    FILMCHEN("Filmchen", Place.TOP_BAR),
     BRIGHTNESS("Helligkeit", Place.FOCUS_RING),
     WARMTH("Warm/Kalt", Place.FOCUS_RING),
     ZOOM("Zoom-Stufen", Place.ABOVE_SHUTTER),
@@ -83,16 +84,16 @@ object ControlMap {
         ModeEntry(
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
-                Control.MIC_HINT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
-                Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
+                Control.MIC_HINT, Control.FILMCHEN, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
+                Control.PAUSE, Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
             ),
         ),
         // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p).
         ModeEntry(
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
             setOf(
-                Control.MIC_HINT, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.SETTINGS,
-                Control.TORCH, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+                Control.MIC_HINT, Control.FILMCHEN, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
+                Control.SETTINGS, Control.TORCH, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
             ),
         ),
         // The high-speed session takes no manual white balance and records its own quality.

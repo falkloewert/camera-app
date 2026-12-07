@@ -1,0 +1,245 @@
+package de.falkloewert.cameraapp.feature.filmchen
+
+import android.graphics.Bitmap
+import android.util.Size
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * All Filmchen in three sections: open, exported, trash. Tapping an open or exported one makes it the target and
+ * goes back to the camera; the menu renames, deletes (with confirmation) or restores. [highlight] is the one the
+ * camera's thumbnail pointed at.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FilmchenListScreen(
+    state: FilmchenState,
+    onBack: () -> Unit,
+    onContinue: (String) -> Unit,
+    onRename: (String, String) -> Unit,
+    onDelete: (String) -> Unit,
+    onRestore: (String) -> Unit,
+    highlight: String? = null,
+    now: () -> Long = System::currentTimeMillis,
+) {
+    val dateText = rememberDateText()
+    var renaming by remember { mutableStateOf<Filmchen?>(null) }
+    var deleting by remember { mutableStateOf<Filmchen?>(null) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.filmchen_all)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.filmchen_back))
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (state.loaded && state.all.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding).padding(32.dp), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.filmchen_empty), style = MaterialTheme.typography.bodyLarge)
+            }
+            return@Scaffold
+        }
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.padding(padding)) {
+            val sections = listOf(
+                R.string.filmchen_section_open to state.open,
+                R.string.filmchen_section_exported to state.exported,
+                R.string.filmchen_section_trash to state.trash,
+            )
+            for ((title, list) in sections) {
+                if (list.isEmpty()) continue
+                item(key = "header-$title") { SectionHeader(stringResource(title)) }
+                items(list, key = { it.folder }) { filmchen ->
+                    val inTrash = filmchen.deletedAt != null
+                    FilmchenRow(
+                        filmchen = filmchen,
+                        name = FilmchenLabels.name(filmchen, dateText),
+                        detail = buildString {
+                            append(pluralStringResource(R.plurals.filmchen_clips, filmchen.clips.size, filmchen.clips.size))
+                            append(" · ")
+                            append(FilmchenLabels.duration(filmchen.totalDurationMs))
+                            append(" · ")
+                            val deletedAt = filmchen.deletedAt
+                            if (deletedAt != null) {
+                                val days = FilmchenLabels.daysLeft(deletedAt, now())
+                                append(pluralStringResource(R.plurals.filmchen_days_left, days, days))
+                            } else {
+                                append(dateText(Instant.ofEpochMilli(filmchen.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()))
+                            }
+                        },
+                        highlighted = filmchen.folder == highlight,
+                        onClick = { if (inTrash) onRestore(filmchen.folder) else onContinue(filmchen.folder) },
+                        menu = if (inTrash) {
+                            listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) })
+                        } else {
+                            listOf(
+                                stringResource(R.string.filmchen_rename) to { renaming = filmchen },
+                                stringResource(R.string.filmchen_delete) to { deleting = filmchen },
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    renaming?.let { filmchen ->
+        RenameDialog(
+            current = FilmchenLabels.name(filmchen, dateText),
+            onDone = { name ->
+                // Saving the shown date unchanged must not freeze it as a name (it follows the locale).
+                if (name.trim() != FilmchenLabels.name(filmchen, dateText)) onRename(filmchen.folder, name)
+                renaming = null
+            },
+            onDismiss = { renaming = null },
+        )
+    }
+    deleting?.let { filmchen ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.filmchen_delete_title, FilmchenLabels.name(filmchen, dateText))) },
+            text = { Text(stringResource(R.string.filmchen_delete_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDelete(filmchen.folder)
+                    deleting = null
+                }) { Text(stringResource(R.string.filmchen_delete)) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.filmchen_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun FilmchenRow(
+    filmchen: Filmchen,
+    name: String,
+    detail: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    menu: List<Pair<String, () -> Unit>>,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    ListItem(
+        headlineContent = { Text(name) },
+        supportingContent = { Text(detail) },
+        leadingContent = { Thumbnail(filmchen.clips.firstOrNull()?.uri) },
+        trailingContent = {
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.filmchen_menu, name))
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    menu.forEach { (label, action) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                            menuOpen = false
+                            action()
+                        })
+                    }
+                }
+            }
+        },
+        // The item paints its own container, a background modifier would stay hidden behind it.
+        colors = if (highlighted) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
+        modifier = Modifier.clickableRow(onClick),
+    )
+}
+
+/** First frame of the first clip; a plain tile while loading or when the clip is gone. */
+@Composable
+private fun Thumbnail(uri: String?) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
+        value = uri?.let {
+            withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.loadThumbnail(it.toUri(), Size(THUMB_PX, THUMB_PX), null) }.getOrNull()
+            }
+        }
+    }
+    val shape = RoundedCornerShape(8.dp)
+    val tile = Modifier.size(56.dp).clip(shape)
+    bitmap?.let {
+        Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = tile)
+    } ?: Box(tile.background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_filmchen), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun RenameDialog(current: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.filmchen_rename)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(MAX_NAME) },
+                singleLine = true,
+                label = { Text(stringResource(R.string.filmchen_name)) },
+            )
+        },
+        confirmButton = { TextButton(onClick = { onDone(text) }) { Text(stringResource(R.string.filmchen_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.filmchen_cancel)) } },
+    )
+}
+
+private const val THUMB_PX = 192
+private const val MAX_NAME = 60

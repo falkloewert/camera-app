@@ -98,3 +98,6 @@
 
 - **2026-12-07 (Dual: Blase antippen für Größe und Look, Refs #70):**
   Tippen auf die Blase wählt sie aus: ein Griff an der Ecke zur Bildmitte stuft die Größe, Pfeile ‹ › schalten 5 Looks durch (Kapsel, abgerundet, eckig, je mit oder ohne weißen Rand), live über `CompositionSettings`, auch beim Filmen. Auswahl endet nach 3 s, beim Verschieben oder beim Tippen auf den Sucher (der dann nicht fokussiert). Kreis und Stern brauchen einen eigenen Compositor (Befund in #70).
+
+- **2026-12-07 (Filmchen Teil 1: Aufnahme-Ziel, Speicherung, Liste, Refs #88):**
+  Filmchen ist ein Aufnahme-Ziel, kein Modus: Chip in Video und Dual-Video wählt offenes, neues Filmchen oder aus. Clips landen in `Movies/<Album>/Filmchen/<Ordner>/`, das Manifest (JSON) im App-Speicher; Abgleich mit dem Ordner beim Start und nach jedem Clip. Liste mit Offen, Exportiert, Papierkorb (30 Tage, Clips im Android-Papierkorb). Neue Module `:core-media` und `:feature-filmchen`, in `:core-camera` nur `SetVideoFolder`.

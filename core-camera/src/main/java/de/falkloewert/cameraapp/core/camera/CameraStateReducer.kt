@@ -323,6 +323,10 @@ object CameraStateReducer {
                 else -> accept(state.copy(torch = action.enabled))
             }
 
+            // A running recording keeps the folder it started with (the engine reads it at the start).
+            is CameraAction.SetVideoFolder ->
+                if (action.subfolder == state.videoFolder) ignore(state) else accept(state.copy(videoFolder = action.subfolder))
+
             is CameraAction.SetTargetRotation -> when {
                 action.rotation !in ROTATIONS ->
                     reject(state, CameraErrorCode.INVALID_ARGUMENT, "invalid rotation ${action.rotation}")

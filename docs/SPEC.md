@@ -33,7 +33,7 @@
 | R | **Rust-Stitching-Kern** (Voll-Pano, Vertikal-Fix, 360°-Sphäre, GPano-XMP, EXIF & Abbruch) | **Gebaut & gemergt (PR #25, Issue #27)**, NDK-Anbindung in M3 | `rust/panorama-stitcher/` | Issue #23, #27 |
 | B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Erledigt** (neutrale Basis, PR #61) | `:app`, `:core-*` | Issue #16 |
 | 1 | **360°-Photo-Sphere + interaktiver Viewer + Immich** | **Offen** | `:feature-panorama360` | §4.1 |
-| 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **Offen** | `:feature-filmchen` | §4.2 |
+| 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **In Arbeit**: Teil 1 Aufnahme-Ziel, Speicherung, Liste mit Papierkorb (#88); Editor #89, Export #90 offen | `:feature-filmchen`, `:core-media` | §4.2 |
 | 3 | **Dual-Kamera** (Selfie-Blase, Zoom auf dem großen Bild) | **Erledigt (2026-12-01, `:app-v2`)**: Modus „Dual“ in Foto und Video, Blase in jede Ecke ziehbar | `:app-v2`, `:core-camera` | §4.3, Issue #58 |
 | 4 | **Panorama (Weitwinkel, waagerecht/senkrecht, Selfie)** | **v1 teilweise** – **PM-17 (volle Auflösung)** & **PM-18 (vertikal)** offen → Neubau auf Rust-Kern | `:feature-panorama360` | §4.4 |
 | 5 | **Kamera während Videoaufnahme umdrehen** | **Erledigt (`:app-v2`, PR #47)**: CameraX-Persistent-Recording, ein Clip mit beiden Kameras | `:app-v2` | PR #47 |
@@ -70,17 +70,17 @@
 - **Offen für Implementierung:** Kugelführungs-Overlay (Rotation-Vector-Zielpunkte in Compose), Wahl des In-App-360°-Viewers.
 
 ### 4.2 Feature 2 – Filmchen-Modus (Clip-Tagebuch)
-- **Ziel:** Über einen Tag oder längeren Zeitraum kurze Videoclips zu einem Projekt sammeln und am Ende simpel nachbearbeiten.
-- **Kernanforderungen:**
-  - **Mehrere parallele Projekte:** Auswahl beim Öffnen; Fortschritt bleibt robust auf Disk erhalten, auch nach App-Kill/Neustart.
-  - **Klare Trennung:** Normale Fotos/Videos landen nicht im Filmchen-Projekt; Clips bleiben fest ihrem Projekt zugeordnet.
-  - **Mini-Editor (bewusst simpel):** Clips umsortieren und kürzen/trimmen (kein voller Video-Editor).
-  - **30-Tage-Papierkorb:** Gelöschte Projekte/Clips bleiben 30 Tage wiederherstellbar.
-  - **Zwei Export-Wege:**
-    1. **Finaler Export (MP4):** Zusammengefügtes Video via **AndroidX Media3 Transformer** → Projekt-Rohdaten wandern danach in den Papierkorb.
-    2. **Zwischenexport für CapCut/InShot:** Ordner mit einzeln geschnittenen, sortiert benannten MP4-Clips (H.264/HEVC). Original-Clip-Dateien bleiben unverändert liegen, weil CapCut/InShot nur referenzieren („Medium fehlt“ vermeiden).
-- **Persistenz:** Pro Projekt eine **JSON-Manifest-Datei** (Reihenfolge, Trimm-Punkte, Metadaten) plus die einzelnen MP4-Clips.
-- **Offen (Produkt-Detail bei Umsetzung):** Darstellung der Projektübersicht (Vorschaubild/Name/Datum), optionales Zeitlimit oder Inaktivitäts-Hinweis.
+- **Ziel:** Über einen Tag oder längeren Zeitraum kurze Videoclips zu einem Filmchen sammeln und am Ende simpel schneiden. Vorbild: Multi-Snap und Regisseur-Modus von Snapchat, aber mit Filmchen, die über Tage offen bleiben (gibt es dort nicht).
+- **Begriff:** Ein **Filmchen** ist das Projekt: Clips, Reihenfolge, Schnitte. Details: [`datenmodell.md`](datenmodell.md).
+- **Entschieden mit Falk (2026-12-07), gegengeprüft:**
+  - **Aufnahme-Ziel statt Modus:** Chip in der Kopfzeile von Video und Dual-Video (`FILMCHEN`, §6.5a), weil Dual-Video auch ins Filmchen soll. Antippen: Blatt mit offenen Filmchen (zuletzt benutztes gewählt), „Neues Filmchen“, „Aus“, „Alle Filmchen“. Zeitlupe/Zeitraffer später auf demselben Weg möglich.
+  - **Neues Filmchen** entsteht mit dem ersten Clip, Name = Datum („7. Dez.“, am selben Tag „(2)“), umbenennbar. Das Ziel übersteht den App-Neustart; während der Aufnahme zeigt die Uhr das Film-Symbol.
+  - **Speicherort:** Clips als normale Videos in `Movies/<Album>/Filmchen/<Ordner>/` (Immich sichert, CapCut sieht sie, einzeln anschaubar); das Filmchen (Reihenfolge, Schnitte) als JSON-Manifest im App-Speicher. Beim Start gleicht die App Manifeste und Ordner ab (Clips eines Absturzes gehen nicht verloren). Neuinstallation verliert die Manifeste, nicht die Clips.
+  - **Aufnahme:** Tippen startet, Tippen stoppt, mit Ton, Zoom, Pause und Kamerawechsel wie im Video-Modus.
+  - **Mini-Editor (#89):** nicht-destruktiv (Originale bleiben, Clips wieder verlängerbar): umsortieren, trimmen, „+“ holt Galerie-Videos dazu. Format des Films folgt dem ersten Clip; pro Clip zuschneiden (Standard) oder „Ganz zeigen (Balken)“. Löschen nimmt den Clip nur aus dem Film in die Ablage „Entfernt (n)“, jederzeit zurückholbar; „Rückgängig“ bleibt bis zur nächsten Löschung oder bis zum Verlassen des Editors.
+  - **Export (#90):** Film als MP4 in 1080p über Media3 Transformer (Wahl „Beste Qualität“ später, wegen gemischter Auflösungen aus 4K und Dual). Danach rutscht das Filmchen nach „Exportiert“, bleibt bearbeitbar und neu exportierbar (die alte Regel „Rohdaten nach Export in den Papierkorb“ entfällt). „Für Schnitt-Apps“: zugeschnittene, nummerierte Einzelclips in einem Ordner, weil keine Handy-Schnitt-App Timeline-Dateien liest. Ein PC-Timeline-Export (FCPXML, OpenTimelineIO) bleibt als späteres Ziel offen.
+  - **Papierkorb:** Filmchen löschen fragt nach, die Clips gehen in den Android-Papierkorb, das Filmchen steht 30 Tage im Bereich „Papierkorb“ der Liste und lässt sich samt Schnitt wiederherstellen.
+- **Stand:** Teil 1 (Ziel, Speicherung, Liste, Papierkorb) #88; Editor #89; Export #90.
 
 ### 4.3 Feature 3 – Dual-Kamera (Selfie-Blase)
 - **Stand (2026-12-01, Issue #58):** Modus „Dual“ direkt rechts neben Foto bzw. Video, nur wenn das Gerät Rück- und Frontkamera gleichzeitig meldet. Gewählte Kamera groß, die andere als Kapsel mit weißem Rand (Seitenverhältnis wie das Bild, damit nichts gestaucht wird).

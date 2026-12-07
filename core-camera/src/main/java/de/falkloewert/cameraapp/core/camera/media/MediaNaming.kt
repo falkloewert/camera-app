@@ -42,7 +42,11 @@ object MediaNaming {
 
     fun mimeType(mode: CaptureMode): String = if (mode == CaptureMode.PHOTO) "image/jpeg" else "video/mp4"
 
-    /** MediaStore RELATIVE_PATH, e.g. `Pictures/Falks Kamera`. [rootDir] is `Environment.DIRECTORY_*`. */
-    fun relativePath(rootDir: String, config: MediaConfig): String =
-        "$rootDir/${sanitize(config.albumName)}"
+    /**
+     * MediaStore RELATIVE_PATH, e.g. `Pictures/Falks Kamera`, with [subfolder] `Movies/Falks Kamera/Filmchen/x`.
+     * [rootDir] is `Environment.DIRECTORY_*`; each part of [subfolder] is sanitized, empty parts are dropped.
+     */
+    fun relativePath(rootDir: String, config: MediaConfig, subfolder: String? = null): String =
+        (listOf(rootDir, sanitize(config.albumName)) + subfolder.orEmpty().split('/').map(::sanitize).filter { it.isNotEmpty() })
+            .joinToString("/")
 }
