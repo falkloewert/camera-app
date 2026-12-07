@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.Bundle
+import android.os.Environment
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -15,6 +16,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import de.falkloewert.cameraapp.core.camera.CameraXEngine
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
+import de.falkloewert.cameraapp.core.camera.media.MediaNaming
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
+import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenMedia
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
+import java.io.File
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 
 /** Single activity: edge-to-edge Compose host, locked to portrait in the manifest. */
@@ -38,19 +44,25 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera`, released with the ViewModel; the
+ * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera` (Filmchen clips in `Movies/Falks
+ * Kamera/Filmchen/<folder>`, their manifests in the app's files), released with the ViewModel; the
  * settings sheet's choices come back from the last start. Without a light sensor there is no auto night.
  */
 private val cameraViewModelFactory = viewModelFactory {
     initializer {
         val application = checkNotNull(this[APPLICATION_KEY]) as Application
         val store = PreferencesSettingsStore(application)
-        val engine = CameraXEngine(
-            application,
-            MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK"),
-            initialSettings = store.load().camera,
-        )
+        val media = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
+        val engine = CameraXEngine(application, media, initialSettings = store.load().camera)
+        val filmchenMedia = MediaStoreFilmchenMedia(application, MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media))
+        val filmchenStore = FilmchenStore(File(application.filesDir, "filmchen"))
         val lightSensor = application.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT)
-        CameraViewModel(engine, onRelease = engine::release, settingsStore = store, hasLightSensor = lightSensor != null)
+        CameraViewModel(
+            engine,
+            onRelease = engine::release,
+            settingsStore = store,
+            hasLightSensor = lightSensor != null,
+            filmchenFactory = { scope -> FilmchenController(engine, filmchenStore, filmchenMedia, scope) },
+        )
     }
 }

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="filmchen">Filmchen</string>
+    <string name="filmchen_new">New Filmchen</string>
+    <string name="filmchen_new_named">New Filmchen (%1$s)</string>
+    <string name="filmchen_new_supporting">Starts with the next clip</string>
+    <string name="filmchen_off">Off, save videos normally</string>
+    <string name="filmchen_all">All Filmchen</string>
+    <string name="filmchen_sheet_title">Record clips into</string>
+    <string name="filmchen_chip_off_description">Filmchen off. Tap to collect clips in a Filmchen.</string>
+    <string name="filmchen_chip_on_description">Clips go into Filmchen %1$s. Tap to change.</string>
+    <string name="filmchen_recording_description">Recording into a Filmchen</string>
+    <string name="filmchen_section_open">Open</string>
+    <string name="filmchen_section_exported">Exported</string>
+    <string name="filmchen_section_trash">Trash</string>
+    <string name="filmchen_rename">Rename</string>
+    <string name="filmchen_name">Name</string>
+    <string name="filmchen_save">Save</string>
+    <string name="filmchen_cancel">Cancel</string>
+    <string name="filmchen_delete">Delete</string>
+    <string name="filmchen_delete_title">Delete “%1$s”?</string>
+    <string name="filmchen_delete_text">Its clips go to the trash and can be restored for 30 days.</string>
+    <string name="filmchen_restore">Restore</string>
+    <string name="filmchen_menu">Options for %1$s</string>
+    <string name="filmchen_back">Back</string>
+    <string name="filmchen_empty">No Filmchen yet. In Video, tap the Filmchen chip and record a clip.</string>
+    <plurals name="filmchen_clips">
+        <item quantity="one">%d clip</item>
+        <item quantity="other">%d clips</item>
+    </plurals>
+    <plurals name="filmchen_days_left">
+        <item quantity="one">%d day left</item>
+        <item quantity="other">%d days left</item>
+    </plurals>
+</resources>

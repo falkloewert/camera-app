@@ -163,7 +163,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 ### 6.5 Modus-Karussell & Unterstes Dock
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
   - Foto-Welt: `Foto · Panorama · Porträt` *(später + `360°`, `Dual`)*
-  - Video-Welt: `Video · Zeitlupe · Zeitraffer` *(später + `Filmchen`, `Dual`)*
+  - Video-Welt: `Video · Dual · Zeitlupe · Zeitraffer` (Filmchen ist kein Modus, sondern ein Aufnahme-Ziel: Chip `FILMCHEN` in Video und Dual, SPEC §4.2)
   - Umschalten erst beim Einrasten; während Aufnahme unsichtbar (`INVISIBLE`, Platz bleibt).
 - **Unterstes Dock:** Mitte **85 dp** von unten:
   - **Links:** Settings-Button ⌀ **48 dp** `#333333` (`settings_photo_camera`) → öffnet Einstellungs-Blatt.
@@ -180,6 +180,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | ✓ | – |
 | Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | ✓ |
 | Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | ✓ | ✓ | – | – |
+| Filmchen `FILMCHEN` | Kopfzeile | – | – | ✓ | ✓ | – | – |
 | Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | ✓ | – | – | ✓ |
 | Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |

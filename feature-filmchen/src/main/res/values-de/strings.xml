@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="filmchen">Filmchen</string>
+    <string name="filmchen_new">Neues Filmchen</string>
+    <string name="filmchen_new_named">Neues Filmchen (%1$s)</string>
+    <string name="filmchen_new_supporting">Beginnt mit dem nächsten Clip</string>
+    <string name="filmchen_off">Aus, Videos normal speichern</string>
+    <string name="filmchen_all">Alle Filmchen</string>
+    <string name="filmchen_sheet_title">Clips aufnehmen in</string>
+    <string name="filmchen_chip_off_description">Filmchen aus. Antippen, um Clips in einem Filmchen zu sammeln.</string>
+    <string name="filmchen_chip_on_description">Clips kommen ins Filmchen %1$s. Antippen zum Ändern.</string>
+    <string name="filmchen_recording_description">Aufnahme ins Filmchen</string>
+    <string name="filmchen_section_open">Offen</string>
+    <string name="filmchen_section_exported">Exportiert</string>
+    <string name="filmchen_section_trash">Papierkorb</string>
+    <string name="filmchen_rename">Umbenennen</string>
+    <string name="filmchen_name">Name</string>
+    <string name="filmchen_save">Speichern</string>
+    <string name="filmchen_cancel">Abbrechen</string>
+    <string name="filmchen_delete">Löschen</string>
+    <string name="filmchen_delete_title">„%1$s“ löschen?</string>
+    <string name="filmchen_delete_text">Die Clips kommen in den Papierkorb und lassen sich 30 Tage lang wiederherstellen.</string>
+    <string name="filmchen_restore">Wiederherstellen</string>
+    <string name="filmchen_menu">Optionen für %1$s</string>
+    <string name="filmchen_back">Zurück</string>
+    <string name="filmchen_empty">Noch keine Filmchen. Tippe in Video auf den Filmchen-Chip und nimm einen Clip auf.</string>
+    <plurals name="filmchen_clips">
+        <item quantity="one">%d Clip</item>
+        <item quantity="other">%d Clips</item>
+    </plurals>
+    <plurals name="filmchen_days_left">
+        <item quantity="one">noch %d Tag</item>
+        <item quantity="other">noch %d Tage</item>
+    </plurals>
+</resources>

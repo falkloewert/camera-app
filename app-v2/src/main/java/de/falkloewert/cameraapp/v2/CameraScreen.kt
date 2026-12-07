@@ -105,6 +105,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
@@ -117,6 +118,9 @@ import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenChip
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -277,6 +281,8 @@ fun CameraScreen(
     // The camera stays bound in the background, so the self-timer would shoot on return.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.cancelCountdown() }
     var settingsOpen by remember { mutableStateOf(false) }
+    var filmchenSheetOpen by remember { mutableStateOf(false) }
+    val filmchen = viewModel.filmchen?.state?.collectAsStateWithLifecycle()?.value
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     var bubbleMoving by remember { mutableStateOf(false) }
     // A tapped bubble shows its handle and arrows; a tap on the viewfinder then only lets go of it (Falk 2026-12-07:
@@ -378,7 +384,15 @@ fun CameraScreen(
                             state.isPaused,
                             state.mode,
                             state.timeLapseFactor,
+                            intoFilmchen = filmchen?.recordingInto != null,
                         )
+                    // Both fit side by side; the Filmchen chip must stay visible, it decides where the clip goes.
+                    state.showFilmchen && filmchen != null -> Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
+                        Tagged(Control.FILMCHEN) {
+                            FilmchenChip(filmchen, containerColor = overlayContainer(), onClick = { filmchenSheetOpen = true })
+                        }
+                        if (state.showMicHint) Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
+                    }
                     state.showMicHint -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
                     state.slowMotionRates.isNotEmpty() -> Tagged(Control.SLOW_MOTION_RATE) {
                         SlowMotionRates(state.slowMotionRates, onRate = viewModel::setSlowMotionRate)
@@ -437,6 +451,19 @@ fun CameraScreen(
         LaunchedEffect(settings == null) { if (settings == null) settingsOpen = false }
         if (settingsOpen && settings != null) {
             SettingsSheet(settings, viewModel, onDismiss = { settingsOpen = false })
+        }
+        // A recording or a mode without Filmchen closes the sheet.
+        LaunchedEffect(state.showFilmchen) { if (!state.showFilmchen) filmchenSheetOpen = false }
+        val controller = viewModel.filmchen
+        if (filmchenSheetOpen && filmchen != null && controller != null) {
+            FilmchenSheet(
+                state = filmchen,
+                onChoose = controller::choose,
+                onNew = controller::chooseNew,
+                onOff = controller::turnOff,
+                onShowAll = { viewModel.openFilmchenList() },
+                onDismiss = { filmchenSheetOpen = false },
+            )
         }
     }
 }
@@ -507,7 +534,9 @@ private fun Controls(
                 else -> LastCaptureThumbnail(
                     media = state.lastSaved,
                     glyphAngle = glyphAngle,
-                    onClick = { media -> if (!openInGallery(context, media)) viewModel.onViewerMissing() },
+                    onClick = { media ->
+                        if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
+                    },
                     onMissing = viewModel::onThumbnailMissing,
                 )
             }
@@ -1026,10 +1055,17 @@ private fun LastCaptureThumbnail(
 /**
  * Red dot and running time, ticking from the recording start the ViewModel noted and standing still from
  * [stoppedAt]; while [paused] the dot turns grey. Slow motion says so, a time lapse ([timeLapseFactor]) adds the
- * clip length so far.
+ * clip length so far, a clip [intoFilmchen] shows the film mark.
  */
 @Composable
-private fun RecordingTimer(startedAt: Long?, stoppedAt: Long?, paused: Boolean, mode: CaptureMode, timeLapseFactor: Int?) {
+private fun RecordingTimer(
+    startedAt: Long?,
+    stoppedAt: Long?,
+    paused: Boolean,
+    mode: CaptureMode,
+    timeLapseFactor: Int?,
+    intoFilmchen: Boolean = false,
+) {
     val elapsed by produceState(initialValue = 0L, startedAt, stoppedAt) {
         if (startedAt != null && stoppedAt != null) value = stoppedAt - startedAt
         while (startedAt != null && stoppedAt == null) {
@@ -1045,6 +1081,7 @@ private fun RecordingTimer(startedAt: Long?, stoppedAt: Long?, paused: Boolean, 
         ) {
             val dot = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else CameraAppTheme.chromeColors.videoAccent
             Box(Modifier.size(10.dp).background(dot, CircleShape))
+            if (intoFilmchen) FilmchenRecordingMark()
             Text(
                 text = timeLapseFactor?.let { formatTimeLapse(elapsed, it) } ?: formatElapsed(elapsed),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),

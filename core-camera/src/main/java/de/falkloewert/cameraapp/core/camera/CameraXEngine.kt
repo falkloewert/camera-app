@@ -360,6 +360,8 @@ class CameraXEngine(
             CameraAction.CapturePhoto -> takePhoto()
             is CameraAction.FocusAt -> focusAt(action.point)
             is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch -> Unit
+            // Read when the next recording starts.
+            is CameraAction.SetVideoFolder -> Unit
             CameraAction.StartRecording -> startRecording()
             CameraAction.StopRecording -> recording?.stop()
             // An interrupted recording is stopped but kept until its finalize; CameraX throws on it then.
@@ -996,7 +998,7 @@ class CameraXEngine(
         val capture = videoCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no video capture bound"))
         val mode = _state.value.mode
         val factor = _state.value.timeLapseFactor
-        val values = contentValues(mode, Environment.DIRECTORY_MOVIES)
+        val values = contentValues(mode, Environment.DIRECTORY_MOVIES, _state.value.videoFolder.takeIf { mode == CaptureMode.VIDEO })
         // A time lapse records into the cache first and lands in MediaStore once retimed.
         val timeLapseFile =
             if (mode == CaptureMode.TIME_LAPSE) File(context.cacheDir, "$TIME_LAPSE_FILE_PREFIX${System.nanoTime()}.mp4") else null
@@ -1081,10 +1083,10 @@ class CameraXEngine(
         }
     }
 
-    private fun contentValues(mode: CaptureMode, rootDir: String) = ContentValues().apply {
+    private fun contentValues(mode: CaptureMode, rootDir: String, subfolder: String? = null) = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, MediaNaming.fileName(mediaConfig, mode, Instant.now()))
         put(MediaStore.MediaColumns.MIME_TYPE, MediaNaming.mimeType(mode))
-        put(MediaStore.MediaColumns.RELATIVE_PATH, MediaNaming.relativePath(rootDir, mediaConfig))
+        put(MediaStore.MediaColumns.RELATIVE_PATH, MediaNaming.relativePath(rootDir, mediaConfig, subfolder))
     }
 
     private fun emit(event: CameraEvent) {

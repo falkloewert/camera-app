@@ -1,0 +1,223 @@
+package de.falkloewert.cameraapp.feature.filmchen
+
+import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.CameraAction
+import de.falkloewert.cameraapp.core.camera.CameraResult
+import de.falkloewert.cameraapp.core.camera.CameraUiState
+import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
+import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.concurrent.TimeUnit
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class FilmchenControllerTest {
+
+    @get:Rule
+    val dir = TemporaryFolder()
+
+    /** 2026-12-07 10:00 UTC. */
+    private var now = LocalDate.of(2026, 12, 7).atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+    private class FakeMedia : FilmchenMedia {
+        val onDisk = mutableListOf<ScannedClip>()
+        val trashed = mutableSetOf<String>()
+        override suspend fun scan() = onDisk.filter { it.uri !in trashed }
+        override suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int {
+            if (trashed) this.trashed += uris else this.trashed -= uris.toSet()
+            return uris.size
+        }
+    }
+
+    private val media = FakeMedia()
+    private val engine = FakeCameraEngine(initialState = CameraUiState(binding = BindingStatus.BOUND, mode = CaptureMode.VIDEO))
+
+    /** Runs on backgroundScope, which runCurrent advances (advanceUntilIdle ignores background work). */
+    private fun TestScope.controller(scope: CoroutineScope = backgroundScope) =
+        FilmchenController(
+            engine,
+            FilmchenStore(dir.root),
+            media,
+            scope,
+            io = StandardTestDispatcher(testScheduler),
+            now = { now },
+            zone = ZoneOffset.UTC,
+        ).also {
+            it.start()
+            runCurrent()
+        }
+
+    /** One clip like the real engine: saved into the folder it read at the start. */
+    private fun TestScope.record(): String {
+        engine.dispatch(CameraAction.StartRecording)
+        runCurrent()
+        val folder = engine.state.value.videoFolder
+        engine.dispatch(CameraAction.StopRecording)
+        val uri = (engine.state.value.lastResult as CameraResult.Saved).uri
+        if (folder != null) media.onDisk += ScannedClip(uri, folder.substringAfterLast('/'), now, 2000)
+        runCurrent()
+        return uri
+    }
+
+    @Test
+    fun aNewFilmchenStartsWithItsFirstClipAndKeepsTheNextOnes() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        assertEquals("Filmchen/2026-12-07", engine.state.value.videoFolder)
+        assertTrue(filmchen.state.value.all.isEmpty())
+
+        val first = record()
+        val second = record()
+
+        val all = filmchen.state.value.all
+        assertEquals(1, all.size)
+        assertEquals(listOf(first, second), all.single().clips.map { it.uri })
+        assertEquals("2026-12-07", filmchen.state.value.target.folder)
+        assertEquals(4000L, all.single().totalDurationMs)
+        assertEquals(all.single(), filmchen.filmchenOf(second))
+    }
+
+    @Test
+    fun offSavesVideosNormallyAndKeepsThePreviousChoice() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.turnOff()
+        runCurrent()
+        assertNull(engine.state.value.videoFolder)
+
+        val normal = record()
+
+        assertEquals(1, filmchen.state.value.all.single().clips.size)
+        assertNull(filmchen.filmchenOf(normal))
+        assertEquals("2026-12-07", filmchen.state.value.target.folder)
+        assertFalse(filmchen.state.value.target.enabled)
+    }
+
+    @Test
+    fun theTargetSurvivesARestart() = runTest {
+        controller().chooseNew()
+        runCurrent()
+        record()
+
+        engine.dispatch(CameraAction.SetVideoFolder(null))
+        val restarted = controller()
+
+        assertEquals("Filmchen/2026-12-07", engine.state.value.videoFolder)
+        assertEquals(1, restarted.state.value.active?.clips?.size)
+    }
+
+    @Test
+    fun aSecondNewFilmchenOnTheSameDayGetsItsOwnFolder() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.chooseNew()
+        runCurrent()
+
+        assertEquals("Filmchen/2026-12-07 (2)", engine.state.value.videoFolder)
+        record()
+        assertEquals(listOf(1, 2), filmchen.state.value.all.map { it.dayIndex }.sorted())
+    }
+
+    @Test
+    fun clipsOfARecordingTheAppDidNotAddArePickedUpAtStart() = runTest {
+        media.onDisk += ScannedClip("content://media/7", "2026-12-06", now - 1000, 1500)
+        media.onDisk += ScannedClip("content://media/5", "2026-12-06", now - 5000, 1500)
+
+        val filmchen = controller()
+
+        val found = filmchen.state.value.all.single()
+        assertEquals("2026-12-06", found.folder)
+        assertEquals(listOf("content://media/5", "content://media/7"), found.clips.map { it.uri })
+    }
+
+    @Test
+    fun deletingTrashesTheClipsAndRestoringBringsThemBack() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clip = record()
+
+        filmchen.delete("2026-12-07")
+        runCurrent()
+
+        assertTrue(clip in media.trashed)
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.trash.map { it.folder })
+        assertTrue(filmchen.state.value.open.isEmpty())
+        // The next clip starts a new Filmchen instead of filling the deleted one.
+        assertNull(filmchen.state.value.target.folder)
+        assertNull(filmchen.filmchenOf(clip))
+
+        filmchen.restore("2026-12-07")
+        runCurrent()
+
+        assertFalse(clip in media.trashed)
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+    }
+
+    @Test
+    fun theTrashEmptiesAfterThirtyDays() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.delete("2026-12-07")
+        runCurrent()
+
+        now += TimeUnit.DAYS.toMillis(31)
+        val later = controller()
+
+        assertTrue(later.state.value.all.isEmpty())
+    }
+
+    @Test
+    fun renamingNamesItAndABlankNameGoesBackToTheDate() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+
+        filmchen.rename("2026-12-07", "  Urlaub ")
+        runCurrent()
+        assertEquals("Urlaub", filmchen.state.value.all.single().customName)
+
+        filmchen.rename("2026-12-07", " ")
+        runCurrent()
+        assertNull(filmchen.state.value.all.single().customName)
+        assertEquals("Dec 7", FilmchenLabels.name(filmchen.state.value.all.single(), { "Dec ${it.dayOfMonth}" }, ZoneOffset.UTC))
+    }
+
+    @Test
+    fun labels() {
+        assertEquals("0:05", FilmchenLabels.duration(5_400))
+        assertEquals("12:03", FilmchenLabels.duration(723_000))
+        assertEquals("1:00:00", FilmchenLabels.duration(3_600_000))
+        val day = TimeUnit.DAYS.toMillis(1)
+        assertEquals(30, FilmchenLabels.daysLeft(0, 0))
+        assertEquals(30, FilmchenLabels.daysLeft(0, 1))
+        assertEquals(1, FilmchenLabels.daysLeft(0, 29 * day + 1))
+        assertEquals(0, FilmchenLabels.daysLeft(0, 30 * day))
+        assertEquals("Dec 7 (2)", FilmchenLabels.pendingName("2026-12-07 (2)") { "Dec ${it.dayOfMonth}" })
+        assertNull(FilmchenLabels.pendingName("Urlaub") { "x" })
+    }
+}

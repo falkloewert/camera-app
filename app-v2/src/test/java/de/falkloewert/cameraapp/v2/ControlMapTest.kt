@@ -50,6 +50,8 @@ class ControlMapTest {
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
         // High-speed and time-lapse clips carry no sound.
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.MIC_HINT))
+        // Filmchen clips are VIDEO recordings, the engine's video folder applies to nothing else.
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.FILMCHEN))
         // Only the engine's VIDEO recording pauses (CameraStateReducer: PauseRecording).
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.PAUSE))
         // Timer and frame belong to the photo world, the torch to the video world; slow motion and the dual camera

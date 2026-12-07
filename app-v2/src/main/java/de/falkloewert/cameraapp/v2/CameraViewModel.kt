@@ -19,6 +19,8 @@ import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
@@ -45,7 +47,8 @@ private const val COUNTDOWN_TICK_MS = 1000L
  * [onRelease] runs once in [onCleared] (the production factory passes `CameraXEngine::release`).
  * [settingsStore] keeps the settings sheet's choices; the engine gets its camera part at construction, the
  * ViewModel the self-timer, and every change is saved. [hasLightSensor]: the device can measure the ambient
- * light, see [onAmbientLight]. [clock] is injectable for tests.
+ * light, see [onAmbientLight]. [clock] is injectable for tests. [filmchenFactory] builds the Filmchen target on the
+ * ViewModel's scope; without it the camera has no Filmchen.
  */
 class CameraViewModel(
     private val engine: CameraEngine,
@@ -53,7 +56,15 @@ class CameraViewModel(
     private val onRelease: () -> Unit = {},
     private val settingsStore: SettingsStore = SettingsStore.InMemory(),
     hasLightSensor: Boolean = true,
+    filmchenFactory: ((CoroutineScope) -> FilmchenController)? = null,
 ) : ViewModel() {
+
+    val filmchen: FilmchenController? = filmchenFactory?.invoke(viewModelScope)?.also { it.start() }
+
+    private val _filmchenList = MutableStateFlow<FilmchenListRequest?>(null)
+
+    /** The Filmchen list shows instead of the camera. */
+    val filmchenList: StateFlow<FilmchenListRequest?> = _filmchenList
 
     private val local = MutableStateFlow(
         LocalState(
@@ -363,5 +374,23 @@ class CameraViewModel(
     fun onThumbnailMissing(uri: String) =
         local.update { if (it.lastSaved?.uri == uri) it.copy(lastSaved = null) else it }
 
+    fun openFilmchenList(highlight: String? = null) {
+        _filmchenList.value = FilmchenListRequest(highlight)
+    }
+
+    fun closeFilmchenList() {
+        _filmchenList.value = null
+    }
+
+    /** Thumbnail tap: a Filmchen clip opens its Filmchen in the list; false for any other capture. */
+    fun openFilmchenOf(uri: String): Boolean {
+        val folder = filmchen?.filmchenOf(uri)?.folder ?: return false
+        openFilmchenList(folder)
+        return true
+    }
+
     override fun onCleared() = onRelease()
 }
+
+/** The Filmchen list is open, [highlight] marks the Filmchen the camera's thumbnail pointed at. */
+data class FilmchenListRequest(val highlight: String?)

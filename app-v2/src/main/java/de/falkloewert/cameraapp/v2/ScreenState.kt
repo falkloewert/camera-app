@@ -154,6 +154,8 @@ data class CameraScreenState(
     val notice: ViewfinderNotice? = null,
     /** Video mode without microphone permission: the clip would be silent. */
     val showMicHint: Boolean = false,
+    /** Video or dual video, not recording: the Filmchen chip may show (the screen needs a Filmchen too). */
+    val showFilmchen: Boolean = false,
     val lastSaved: SavedMedia? = null,
     val message: UiMessage? = null,
     /** `graphicsLayer.rotationZ` for control glyphs, see [DeviceRotation]. */
@@ -284,6 +286,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         cue = local.cue,
         notice = noticeFor(engine),
         showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED,
+        showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording,
         lastSaved = local.lastSaved,
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
