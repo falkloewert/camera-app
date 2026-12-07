@@ -157,13 +157,16 @@ jobs:
             fi
           fi
 
-          # 2) UI Evidence passed -> send Emulator screenshots as a photo album
+          # 2) UI Evidence passed -> send Emulator screenshots as a photo album.
+          # The smoke test is the same fixed walkthrough for every PR (no dual camera in the emulator),
+          # so the caption must not claim it proves this PR.
           if [ "$WORKFLOW_NAME" = "UI Evidence (Emulator Smoke)" ]; then
             mkdir -p /tmp/ui-dl
             if gh run download "$RUN_ID" -R "$REPO" -n ui-evidence-bundle -D /tmp/ui-dl; then
               mapfile -t SHOTS < <(find /tmp/ui-dl/screenshots -maxdepth 1 -name '*.png' 2>/dev/null | sort | head -n 4)
               if [ "${#SHOTS[@]}" -gt 0 ]; then
-                CAPTION="📸 ${HEADER} — Emulator-Beweis grün (${#SHOTS[@]} Screens)
+                CAPTION="📸 ${HEADER} | Allgemeiner Emulator-Rundgang grün (${#SHOTS[@]} Screens)
+          Kein Beweis für diesen PR: immer dieselben Standard-Screens, ohne Dual-Kamera. Gerätebeweis (falls vorhanden) steht im PR-Text.
           ${PR_TITLE}
           ${PR_URL}"
                 python3 - "$TELEGRAM_BOT_TOKEN" "$TELEGRAM_CHAT_ID" "$CAPTION" "${SHOTS[@]}" <<'PY'
