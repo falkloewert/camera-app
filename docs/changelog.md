@@ -95,3 +95,6 @@
 
 - **2026-12-07 (Dual: Blasen-Größe per Pinch, Refs #70):**
   Pinch mit zwei Fingern auf der Blase stuft sie um (klein 22 % · mittel 30 % · groß 40 % des Suchers), live über `CompositionSettings`, auch beim Filmen. Doppeltippen tauscht weiter, Tippen bleibt für die Form frei. Zustand `bubbleSize` im Reducer, nicht gespeichert. TalkBack: Aktionen „Blase größer/kleiner“. Form und Einstellung folgen in #70.
+
+- **2026-12-07 (Dual: Blase antippen für Größe und Look, Refs #70):**
+  Tippen auf die Blase wählt sie aus: ein Griff an der Ecke zur Bildmitte stuft die Größe, Pfeile ‹ › schalten 5 Looks durch (Kapsel, abgerundet, eckig, je mit oder ohne weißen Rand), live über `CompositionSettings`, auch beim Filmen. Auswahl endet nach 3 s, beim Verschieben oder beim Tippen auf den Sucher (der dann nicht fokussiert). Kreis und Stern brauchen einen eigenen Compositor (Befund in #70).

@@ -229,6 +229,8 @@ object CameraStateReducer {
                 if (action.corner == state.bubbleCorner) ignore(state) else accept(state.copy(bubbleCorner = action.corner))
             is CameraAction.SetBubbleSize ->
                 if (action.size == state.bubbleSize) ignore(state) else accept(state.copy(bubbleSize = action.size))
+            is CameraAction.SetBubbleStyle ->
+                if (action.style == state.bubbleStyle) ignore(state) else accept(state.copy(bubbleStyle = action.style))
 
             is CameraAction.SetZoom -> {
                 // After a live swap the camera in the frame is not the one the zoom control reaches; the engine

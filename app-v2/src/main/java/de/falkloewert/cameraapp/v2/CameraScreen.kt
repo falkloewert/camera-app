@@ -93,6 +93,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.blue
@@ -196,9 +197,12 @@ private class FrozenFrame(private val view: PreviewView) {
     }
 }
 
+/** Width of the viewfinder of [aspect] (width to height) that fits [maxWidth] by [maxHeight]. */
+private fun viewfinderWidth(maxWidth: Dp, maxHeight: Dp, aspect: Float): Dp = minOf(maxWidth, maxHeight * aspect)
+
 /** Container color of controls floating over the live viewfinder. */
 @Composable
-private fun overlayContainer(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
+internal fun overlayContainer(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
 
 /**
  * The camera screen: viewfinder in the shape of the saved frame, top-aligned like Google Camera (3:4 photo,
@@ -275,13 +279,17 @@ fun CameraScreen(
     var settingsOpen by remember { mutableStateOf(false) }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     var bubbleMoving by remember { mutableStateOf(false) }
+    // A tapped bubble shows its handle and arrows; a tap on the viewfinder then only lets go of it (Falk 2026-12-07:
+    // no focus jump that a recording would keep).
+    val bubbleSelection = rememberBubbleSelection()
+    LaunchedEffect(state.bubbleCorner == null) { if (state.bubbleCorner == null) bubbleSelection.select(false) }
     val controlsAlpha by animateFloatAsState(if (bubbleMoving) MOVING_BUBBLE_CONTROLS_ALPHA else 1f, label = "controlsAlpha")
 
     // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/).
     Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground).semantics { testTagsAsResourceId = true }) {
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
             val aspect = state.viewfinderAspect
-            val width = minOf(maxWidth, maxHeight * aspect)
+            val width = viewfinderWidth(maxWidth, maxHeight, aspect)
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -296,14 +304,23 @@ fun CameraScreen(
                         // the moves of a pinch, which cancels the tap detector in front of it. In the
                         // other order the lifted finger of a pinch would count as a tap.
                         .pointerInput(Unit) {
+                            // The tap comes after the double tap's window: what counts is whether the bubble was
+                            // selected when the finger came down, so a timeout in between does not let it focus.
+                            var dismisses = false
                             detectTapGestures(
+                                onPress = { dismisses = bubbleSelection.selected },
                                 onTap = { offset ->
-                                    if (currentState.canFocus) {
+                                    if (dismisses) {
+                                        bubbleSelection.select(false)
+                                    } else if (currentState.canFocus) {
                                         focusTap = FocusTap(offset)
                                         viewModel.focusAt(previewView.meteringPointFactory.createPoint(offset.x, offset.y))
                                     }
                                 },
-                                onDoubleTap = { viewModel.onViewfinderDoubleTap() },
+                                onDoubleTap = {
+                                    bubbleSelection.select(false)
+                                    viewModel.onViewfinderDoubleTap()
+                                },
                             )
                         }
                         .pointerInput(Unit) {
@@ -315,11 +332,15 @@ fun CameraScreen(
                     DualBubble(
                         corner = corner,
                         size = state.bubbleSize,
+                        style = state.bubbleStyle,
+                        selection = bubbleSelection,
+                        recording = state.isRecording,
                         viewfinderWidth = width,
                         viewfinderAspect = aspect,
                         onDrag = viewModel::dragBubble,
                         onMove = viewModel::moveBubble,
                         onResize = viewModel::resizeBubble,
+                        onStyle = viewModel::styleBubble,
                         onDoubleTap = viewModel::onViewfinderDoubleTap,
                         onMoving = { bubbleMoving = it },
                     )
@@ -383,6 +404,27 @@ fun CameraScreen(
             onOpenSettings = { settingsOpen = true },
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
         )
+
+        // Over the controls: a bubble in a bottom corner shows its handle where the zoom chips are.
+        state.bubbleCorner?.takeIf { bubbleSelection.selected && !bubbleMoving }?.let { corner ->
+            BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+                val aspect = state.viewfinderAspect
+                val width = viewfinderWidth(maxWidth, maxHeight, aspect)
+                Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
+                    BubbleControls(
+                        corner = corner,
+                        size = state.bubbleSize,
+                        style = state.bubbleStyle,
+                        selection = bubbleSelection,
+                        recording = state.isRecording,
+                        viewfinderWidth = width,
+                        viewfinderAspect = aspect,
+                        onResize = viewModel::resizeBubble,
+                        onStyle = viewModel::styleBubble,
+                    )
+                }
+            }
+        }
 
         val settings = state.settings
         // Nothing left to set (e.g. a lens without choices): the sheet closes and stays closed.

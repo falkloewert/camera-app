@@ -5,6 +5,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleSize
+import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -95,6 +96,8 @@ class DualModeTest {
         assertEquals(BubbleSize.MEDIUM, state.bubbleSize)
         vm.resizeBubble(BubbleSize.LARGE)
         assertEquals(BubbleSize.LARGE, state.bubbleSize)
+        vm.styleBubble(BubbleStyle.ROUNDED_PLAIN)
+        assertEquals(BubbleStyle.ROUNDED_PLAIN, state.bubbleStyle)
         assertTrue(state.isRecording)
         assertTrue(state.canSwitchLens)
         vm.onViewfinderDoubleTap()

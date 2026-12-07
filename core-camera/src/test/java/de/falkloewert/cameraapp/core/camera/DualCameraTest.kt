@@ -229,6 +229,48 @@ class DualCameraTest {
     }
 
     @Test
+    fun theBubbleChangesItsLookLiveAlsoWhileRecordingAndKeepsItAfterDual() {
+        val recording = bound(CaptureMode.VIDEO, dual = true, recording = true)
+        assertEquals(BubbleStyle.CAPSULE, recording.bubbleStyle)
+        val styled = reduce(recording, CameraAction.SetBubbleStyle(BubbleStyle.SQUARE_PLAIN))
+        assertTrue(styled.accepted)
+        assertEquals(BubbleStyle.SQUARE_PLAIN, styled.state.bubbleStyle)
+        assertEquals(BindingStatus.BOUND, styled.state.binding)
+        assertTrue(styled.state.isRecording)
+        assertFalse(reduce(styled.state, CameraAction.SetBubbleStyle(BubbleStyle.SQUARE_PLAIN)).accepted)
+        val off = reduce(bound(dual = true).copy(bubbleStyle = BubbleStyle.ROUNDED), CameraAction.SetDual(false)).state
+        assertEquals(BubbleStyle.ROUNDED, off.bubbleStyle)
+    }
+
+    @Test
+    fun theArrowsStepThroughTheLooksInARingStartingWithTodaysCapsule() {
+        assertEquals(BubbleStyle.CAPSULE, BubbleStyle.entries.first())
+        assertEquals(1f, BubbleStyle.CAPSULE.cornerRatio)
+        assertTrue(BubbleStyle.CAPSULE.border)
+        assertEquals(BubbleStyle.CAPSULE_PLAIN, BubbleStyle.CAPSULE.stepped(1))
+        assertEquals(BubbleStyle.SQUARE_PLAIN, BubbleStyle.CAPSULE.stepped(-1))
+        assertEquals(BubbleStyle.CAPSULE, BubbleStyle.SQUARE_PLAIN.stepped(1))
+        assertEquals(BubbleStyle.CAPSULE, BubbleStyle.CAPSULE.stepped(BubbleStyle.entries.size))
+        // Every look differs from the others.
+        assertEquals(BubbleStyle.entries.size, BubbleStyle.entries.map { it.cornerRatio to it.border }.toSet().size)
+    }
+
+    @Test
+    fun theHandleSnapsToTheNearestSizeAndStopsAtTheEnds() {
+        assertEquals(BubbleSize.MEDIUM, DualLayout.handleSize(BubbleSize.MEDIUM, 0f))
+        assertEquals(BubbleSize.MEDIUM, DualLayout.handleSize(BubbleSize.MEDIUM, 0.03f))
+        assertEquals(BubbleSize.LARGE, DualLayout.handleSize(BubbleSize.MEDIUM, 0.06f))
+        assertEquals(BubbleSize.SMALL, DualLayout.handleSize(BubbleSize.MEDIUM, -0.05f))
+        assertEquals(BubbleSize.LARGE, DualLayout.handleSize(BubbleSize.SMALL, 1f))
+        assertEquals(BubbleSize.SMALL, DualLayout.handleSize(BubbleSize.LARGE, -1f))
+        // Just past a threshold the shown size holds, so a resting finger does not flicker; further on it steps.
+        assertEquals(BubbleSize.MEDIUM, DualLayout.handleSize(BubbleSize.MEDIUM, 0.051f, shown = BubbleSize.MEDIUM))
+        assertEquals(BubbleSize.LARGE, DualLayout.handleSize(BubbleSize.MEDIUM, 0.051f, shown = BubbleSize.LARGE))
+        assertEquals(BubbleSize.LARGE, DualLayout.handleSize(BubbleSize.MEDIUM, 0.045f, shown = BubbleSize.LARGE))
+        assertEquals(BubbleSize.MEDIUM, DualLayout.handleSize(BubbleSize.MEDIUM, 0.035f, shown = BubbleSize.LARGE))
+    }
+
+    @Test
     fun everySizeSitsInItsCornerWithTheSameGap() {
         val aspect = 3f / 4f
         val sizes = BubbleSize.entries.map { it.scale }

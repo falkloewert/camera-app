@@ -6,6 +6,7 @@ Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `app-
 - **Welt**: Foto oder Video, der Foto/Video-Schalter wählt sie, jeder Modus gehört genau einer.
 - **Dual**: zwei Kameras gleichzeitig, eine füllt das Bild, die andere sitzt in der Blase. Nicht: Selfie-Modus, PiP.
 - **Blase**: das kleine Bild der zweiten Kamera im Dual-Modus, sitzt in einer der vier Ecken.
+- **Look** (der Blase): Form der Ecken plus Rand an/aus, fest vorgegeben. Nicht: Preset, Stil, Thema.
 - **Bedienelement**: ein Knopf oder Regler der Kamera-Seite (z. B. Zoom, Timer, Taschenlampe), je an genau einem Ort.
 - **Einstellungs-Blatt**: das Blatt mit den dauerhaften Wünschen (Timer, Seitenverhältnis, Licht, Video-Auflösung) und der Taschenlampe.
 - **Wunsch**: gespeicherte Einstellung, gilt nur dort, wo Kamera und Modus sie können. Nicht: Zustand der Kamera.
@@ -16,6 +17,7 @@ Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `app-
 - Der Dual-Modus ist kein eigener Zustand: abgeleitet aus Aufnahmeart plus `dual` (`ScreenMode.of`, ControlMap.kt:19 und ScreenState.kt:217), gespeichert ist nur `CameraUiState.dual` (CameraUiState.kt:108).
 - Die Blasen-Ecke lebt nur in `CameraUiState.bubbleCorner` (CameraUiState.kt:110), bleibt nach Dual-Ende erhalten und wird nicht auf Platte gespeichert. Die Seite zeigt sie nur im Dual-Modus (ScreenState.kt:229).
 - Die Blasen-Größe (`BubbleSize`: klein, mittel, groß; DualLayout.kt) lebt genauso nur in `CameraUiState.bubbleSize` (CameraUiState.kt:112): nach Dual-Ende erhalten, nicht auf Platte. Pinch auf der Blase stuft sie um, ohne Neustart der Kamera, auch beim Filmen (Test: DualCameraTest::theBubbleResizesLiveAlsoWhileRecordingAndKeepsItsSizeAfterDual).
+- Der Look der Blase (`BubbleStyle`: Eckenrundung plus Rand an/aus, 5 feste Looks; DualLayout.kt) lebt genauso nur in `CameraUiState.bubbleStyle` (CameraUiState.kt:114): nach Dual-Ende erhalten, nicht auf Platte, live auch beim Filmen (Test: DualCameraTest::theBubbleChangesItsLookLiveAlsoWhileRecordingAndKeepsItAfterDual). Ob die Blase ausgewählt ist (Griff und Pfeile sichtbar), ist kein Kamera-Zustand, nur `BubbleSelection` (DualBubble.kt) in CameraScreen.kt; war sie beim Aufsetzen des Fingers ausgewählt, fokussiert ein Tipp auf den Sucher nicht, er hebt nur die Auswahl auf.
 - Dauerhaft gespeichert sind nur Seitenverhältnis, Licht, Video-Auflösung und Timer (`StoredSettings`, SettingsStore.kt:16, Test: SettingsSheetTest::storeEncodingRoundTripsAndToleratesUnknownValues). Neue Wünsche gehören in `CaptureSettings` (CameraUiState.kt:128) und `encode`/`decode`.
 - Die Taschenlampe ist absichtlich nicht dauerhaft: nur `CameraUiState.torch` (CameraUiState.kt:133), Test: SettingsSheetTest::changesAreSavedButNotTheTorch. Während der Aufnahme darf nur sie geändert werden (ScreenState.kt:291).
 - Der Timer gilt nur für Fotos und liegt nur im lokalen Seitenzustand, nicht in der Kamera (CameraViewModel.kt:56, gespeichert über `StoredSettings.timerSeconds`).

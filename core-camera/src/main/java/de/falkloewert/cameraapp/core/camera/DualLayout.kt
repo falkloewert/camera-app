@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import kotlin.math.abs
 
 /** Viewfinder corner the selfie bubble of the dual camera sits in, as the upright portrait viewfinder shows it. */
 enum class BubbleCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
@@ -17,6 +18,23 @@ enum class BubbleSize(val scale: Float) {
 
     /** One step larger ([steps] > 0) or smaller, stopping at the ends. */
     fun stepped(steps: Int): BubbleSize = entries[(ordinal + steps).coerceIn(0, entries.size - 1)]
+}
+
+/**
+ * Look of the dual bubble: corner rounding ([cornerRatio], CameraX `roundedCornerRatio`, 1 rounds with half the
+ * shorter side) and whether it has a white [border]. The arrows of the selected bubble step through them in a
+ * ring, live without rebind (Issue #70). Circle and star need an own compositor, see Issue #70.
+ */
+enum class BubbleStyle(val cornerRatio: Float, val border: Boolean) {
+    CAPSULE(1f, true),
+    CAPSULE_PLAIN(1f, false),
+    ROUNDED(0.3f, true),
+    ROUNDED_PLAIN(0.3f, false),
+    SQUARE_PLAIN(0f, false),
+    ;
+
+    /** [steps] on in the ring, the last wraps to the first and back. */
+    fun stepped(steps: Int): BubbleStyle = entries[Math.floorMod(ordinal + steps, entries.size)]
 }
 
 /** Bubble frame in fractions of the viewfinder (0..1, origin top left). */
@@ -41,11 +59,11 @@ object DualLayout {
     /** Spread (or squeeze) of a pinch on the bubble that takes it one size step larger (or smaller). */
     const val PINCH_STEP = 1.25f
 
+    /** Extra pull of the handle (in viewfinder fractions) beyond a threshold before the size steps, see [handleSize]. */
+    const val HANDLE_HYSTERESIS = 0.01f
+
     /** Gap between bubble and viewfinder edge, relative to the viewfinder width (the same in pixels both ways). */
     const val MARGIN = 0.04f
-
-    /** Rounded ends: CameraX `roundedCornerRatio` 1 rounds with half the shorter side. */
-    const val CORNER_RATIO = 1f
 
     /** Border of the bubble relative to half its shorter side. */
     const val BORDER_RATIO = 0.04f
@@ -103,6 +121,18 @@ object DualLayout {
      * turned counterclockwise, so the picture turns back clockwise by the difference).
      */
     fun snapshotTurn(displayRotation: Int, targetRotation: Int): Int = Math.floorMod(90 * (displayRotation - targetRotation), 360)
+
+    /**
+     * Size the handle of a selected bubble asks for, grabbed at [from] and pulled [inward] toward the viewfinder
+     * center (in fractions of the viewfinder, the mean of both directions; negative outward): the bubble grows from
+     * its corner, so its inner edge moves by the change of [BubbleSize.scale]; the nearest size wins, but leaves the
+     * [shown] one only once it is [HANDLE_HYSTERESIS] nearer, so a finger resting on a threshold does not flicker.
+     */
+    fun handleSize(from: BubbleSize, inward: Float, shown: BubbleSize = from): BubbleSize {
+        val wanted = from.scale + inward
+        val nearest = BubbleSize.entries.minBy { abs(it.scale - wanted) }
+        return if (abs(nearest.scale - wanted) + HANDLE_HYSTERESIS < abs(shown.scale - wanted)) nearest else shown
+    }
 
     /** Corner a bubble dropped with its center at ([x], [y]) in viewfinder fractions snaps to: the nearest. */
     fun nearestCorner(x: Float, y: Float): BubbleCorner = when {

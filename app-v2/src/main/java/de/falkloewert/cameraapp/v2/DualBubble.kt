@@ -4,36 +4,50 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -41,7 +55,9 @@ import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleRect
 import de.falkloewert.cameraapp.core.camera.BubbleSize
+import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.DualLayout
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -51,10 +67,78 @@ const val DUAL_BUBBLE_TAG = "DUAL_BUBBLE"
 /** Spring of the bubble snapping into its corner: a short, slightly bouncy settle. */
 private val snapSpring = spring<Offset>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
 
-/** Outline of the bubble while it moves, about the border CameraX draws (`DualLayout.BORDER_RATIO`). */
+/** Outline of the bubble while it moves, about the border CameraX draws (`DualLayout.BORDER_RATIO`), in its shape. */
 private val MovingOutline = 2.dp
 
+/** A selected bubble lets go of its handle and arrows after this long without a touch on them. */
+private const val SELECTION_TIMEOUT_MS = 3_000L
+
+/** Touch target of the handle and of each arrow (Material minimum). */
+private val ControlTarget = 48.dp
+
+/** Drawn dot of the handle. */
+private val HandleDot = 16.dp
+
+/** Gap between the two arrows. */
+private val ArrowGap = 8.dp
+
 private fun BubbleRect.center() = Offset(left + width / 2f, top + height / 2f)
+
+/**
+ * Selection of the dual bubble (Issue #70): while [selected], [BubbleControls] show its handle and arrows. It ends
+ * [SELECTION_TIMEOUT_MS] after the last [touch], not while a finger [hold]s a control.
+ */
+@Stable
+internal class BubbleSelection {
+    var selected by mutableStateOf(false)
+        private set
+    internal var touched by mutableIntStateOf(0)
+        private set
+    internal var held by mutableStateOf(false)
+        private set
+
+    fun select(on: Boolean) {
+        selected = on
+        touched++
+    }
+
+    fun touch() {
+        touched++
+    }
+
+    fun hold(on: Boolean) {
+        held = on
+        if (!on) touched++
+    }
+}
+
+/** A [BubbleSelection] that lets go on its own after [SELECTION_TIMEOUT_MS]. */
+@Composable
+internal fun rememberBubbleSelection(): BubbleSelection {
+    val selection = remember { BubbleSelection() }
+    LaunchedEffect(selection.selected, selection.touched, selection.held) {
+        if (selection.selected && !selection.held) {
+            delay(SELECTION_TIMEOUT_MS)
+            selection.select(false)
+        }
+    }
+    return selection
+}
+
+/** Reports [onHold] true while any finger is down on the element, whatever gesture uses it. */
+private fun Modifier.holding(onHold: (Boolean) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        onHold(true)
+        try {
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+            } while (event.changes.any { it.pressed })
+        } finally {
+            onHold(false)
+        }
+    }
+}
 
 /**
  * Touch area over the selfie bubble, which CameraX draws into the preview itself (see [DualLayout]). At rest it
@@ -62,17 +146,22 @@ private fun BubbleRect.center() = Offset(left + width / 2f, top + height / 2f)
  * fractions), a tick marks when another corner becomes the nearest, and on release it springs into that corner
  * ([onMove] once it rests); [onMoving] tells when it leaves and reaches its rest. A double tap swaps frame and
  * bubble like on the viewfinder. A pinch with both fingers on the bubble steps its [size] ([onResize], a tick per
- * step); a tap stays free for its shape (Issue #70).
+ * step, none while [recording]: the microphone would hear it). A tap toggles its [selection] (Issue #70), which
+ * [BubbleControls] show above the camera controls; moving or swapping the bubble ends it.
  */
 @Composable
 internal fun DualBubble(
     corner: BubbleCorner,
     size: BubbleSize,
+    style: BubbleStyle,
+    selection: BubbleSelection,
+    recording: Boolean,
     viewfinderWidth: Dp,
     viewfinderAspect: Float,
     onDrag: (x: Float, y: Float) -> Unit,
     onMove: (BubbleCorner) -> Unit,
     onResize: (BubbleSize) -> Unit,
+    onStyle: (BubbleStyle) -> Unit,
     onDoubleTap: () -> Unit,
     onMoving: (Boolean) -> Unit,
 ) {
@@ -97,9 +186,18 @@ internal fun DualBubble(
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
+    val currentRecording by rememberUpdatedState(recording)
+    fun tick() {
+        if (!currentRecording) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    val select = stringResource(R.string.dual_bubble_select)
     val description = stringResource(R.string.dual_bubble)
     val larger = stringResource(R.string.dual_bubble_larger)
     val smaller = stringResource(R.string.dual_bubble_smaller)
+    val previousLook = stringResource(R.string.dual_bubble_style_previous)
+    val nextLook = stringResource(R.string.dual_bubble_style_next)
+    val currentStyle by rememberUpdatedState(style)
+    val currentOnStyle by rememberUpdatedState(onStyle)
     fun resize(from: BubbleSize, steps: Int): BubbleSize {
         val target = from.stepped(steps)
         if (target != from) currentOnResize(target)
@@ -115,7 +213,7 @@ internal fun DualBubble(
             .size(viewfinderWidth * size.scale, viewfinderHeight * size.scale)
             // The camera picture follows a frame or more late (camera pipeline); the outline shows at once where the
             // finger has the bubble.
-            .then(if (moving) Modifier.border(MovingOutline, Color.White, CircleShape) else Modifier)
+            .then(if (moving) Modifier.border(MovingOutline, Color.White, RoundedCornerShape(percent = (style.cornerRatio * 50).roundToInt())) else Modifier)
             .testTag(DUAL_BUBBLE_TAG)
             .semantics {
                 contentDescription = description
@@ -123,9 +221,33 @@ internal fun DualBubble(
                 customActions = listOf(
                     CustomAccessibilityAction(larger) { resize(currentSize, 1) != currentSize },
                     CustomAccessibilityAction(smaller) { resize(currentSize, -1) != currentSize },
+                    CustomAccessibilityAction(nextLook) {
+                        currentOnStyle(currentStyle.stepped(1))
+                        true
+                    },
+                    CustomAccessibilityAction(previousLook) {
+                        currentOnStyle(currentStyle.stepped(-1))
+                        true
+                    },
+                )
+                onClick(select) {
+                    selection.select(!selection.selected)
+                    true
+                }
+            }
+            // A tap waits for the double tap's window, which keeps swapping frame and bubble; it toggles what the
+            // selection was when the finger came down, so a timeout in that window does not select it again.
+            .pointerInput(Unit) {
+                var wasSelected = false
+                detectTapGestures(
+                    onPress = { wasSelected = selection.selected },
+                    onTap = { selection.select(!wasSelected) },
+                    onDoubleTap = {
+                        selection.select(false)
+                        currentOnDoubleTap()
+                    },
                 )
             }
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { currentOnDoubleTap() }) }
             .pointerInput(viewfinderWidth, viewfinderAspect) {
                 var position = currentRest
                 var nearest = corner
@@ -158,6 +280,7 @@ internal fun DualBubble(
                             nearest = DualLayout.nearestCorner(position.x, position.y)
                             dragging = true
                             moving = true
+                            selection.select(false)
                             scope.launch { center.snapTo(position) }
                         },
                         onDragEnd = ::release,
@@ -171,7 +294,7 @@ internal fun DualBubble(
                         val now = DualLayout.nearestCorner(position.x, position.y)
                         if (now != nearest) {
                             nearest = now
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            tick()
                         }
                     }
                 } finally {
@@ -197,11 +320,130 @@ internal fun DualBubble(
                             // Each step starts over, so the size does not flicker around the threshold.
                             zoom = 1f
                             val target = resize(sized, steps)
-                            if (target != sized) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (target != sized) tick()
                             sized = target
+                            selection.touch()
                         }
                     } while (event.changes.any { it.pressed })
                 }
             },
     )
+}
+
+/**
+ * Handle and arrows of the [selection]ed bubble in [corner], in a viewfinder of [viewfinderWidth] laid over the
+ * camera controls (the bubble's bottom corners lie behind them): the handle sits on its rounded corner toward the
+ * viewfinder middle and steps the [size] as it is pulled in or out, the arrows sit on its side toward the middle
+ * (above a bubble in a bottom corner) and step the [style]. No tick while [recording].
+ */
+@Composable
+internal fun BubbleControls(
+    corner: BubbleCorner,
+    size: BubbleSize,
+    style: BubbleStyle,
+    selection: BubbleSelection,
+    recording: Boolean,
+    viewfinderWidth: Dp,
+    viewfinderAspect: Float,
+    onResize: (BubbleSize) -> Unit,
+    onStyle: (BubbleStyle) -> Unit,
+) {
+    val viewfinderHeight = viewfinderWidth / viewfinderAspect
+    val rect = DualLayout.bubble(corner, size, viewfinderAspect)
+    val right = corner == BubbleCorner.TOP_RIGHT || corner == BubbleCorner.BOTTOM_RIGHT
+    val bottom = corner == BubbleCorner.BOTTOM_LEFT || corner == BubbleCorner.BOTTOM_RIGHT
+    val innerX = if (right) rect.left else rect.right
+    val innerY = if (bottom) rect.top else rect.bottom
+    val haptics = LocalHapticFeedback.current
+    val currentSize by rememberUpdatedState(size)
+    val currentOnResize by rememberUpdatedState(onResize)
+    val currentRecording by rememberUpdatedState(recording)
+    // Steps from a fast second tap build on the first, the state comes back a frame later.
+    var shownStyle by remember { mutableStateOf(style) }
+    LaunchedEffect(style) { shownStyle = style }
+    fun stepStyle(steps: Int) {
+        shownStyle = shownStyle.stepped(steps)
+        onStyle(shownStyle)
+        selection.touch()
+    }
+    val handle = stringResource(R.string.dual_bubble_handle)
+    Box(
+        Modifier
+            .offset {
+                val width = rect.width * viewfinderWidth.toPx()
+                val height = rect.height * viewfinderHeight.toPx()
+                // On the rounding, not on the corner of the frame around it: 45° into the arc.
+                val inset = style.cornerRatio * minOf(width, height) / 2f * (1f - 1f / kotlin.math.sqrt(2f))
+                val half = (ControlTarget / 2).toPx()
+                IntOffset(
+                    (innerX * viewfinderWidth.toPx() + (if (right) inset else -inset) - half).roundToInt(),
+                    (innerY * viewfinderHeight.toPx() + (if (bottom) inset else -inset) - half).roundToInt(),
+                )
+            }
+            .size(ControlTarget)
+            .testTag(Control.BUBBLE_SIZE.name)
+            .semantics { contentDescription = handle }
+            // From the first touch on, so the selection cannot time out under a finger still within touch slop.
+            .holding(selection::hold)
+            .pointerInput(corner, viewfinderWidth, viewfinderHeight) {
+                var grabbed = currentSize
+                // Its own count, as the state comes back a frame later.
+                var shown = currentSize
+                var inward = 0f
+                detectDragGestures(
+                    onDragStart = {
+                        grabbed = currentSize
+                        shown = grabbed
+                        inward = 0f
+                    },
+                ) { change, amount ->
+                    change.consume()
+                    // The bubble grows from its corner by the same fraction of width and height.
+                    val x = (if (right) -amount.x else amount.x) / viewfinderWidth.toPx()
+                    val y = (if (bottom) -amount.y else amount.y) / viewfinderHeight.toPx()
+                    inward += (x + y) / 2f
+                    val target = DualLayout.handleSize(grabbed, inward, shown)
+                    if (target != shown) {
+                        shown = target
+                        currentOnResize(target)
+                        if (!currentRecording) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(HandleDot)
+                .background(Color.White, CircleShape)
+                .border(2.dp, Color.Black.copy(alpha = 0.4f), CircleShape),
+        )
+    }
+    Row(
+        Modifier.offset {
+            val width = (ControlTarget * 2 + ArrowGap).toPx()
+            val x = ((rect.left + rect.width / 2f) * viewfinderWidth.toPx() - width / 2f)
+                .coerceIn(0f, (viewfinderWidth.toPx() - width).coerceAtLeast(0f))
+            val gap = (ControlTarget / 2).toPx()
+            val y = innerY * viewfinderHeight.toPx() + if (bottom) -gap - ControlTarget.toPx() else gap
+            IntOffset(x.roundToInt(), y.roundToInt())
+        }
+            .testTag(Control.BUBBLE_LOOK.name)
+            .holding(selection::hold),
+        horizontalArrangement = Arrangement.spacedBy(ArrowGap),
+    ) {
+        StyleArrow(R.drawable.ic_chevron_left, R.string.dual_bubble_style_previous) { stepStyle(-1) }
+        StyleArrow(R.drawable.ic_chevron_right, R.string.dual_bubble_style_next) { stepStyle(1) }
+    }
+}
+
+@Composable
+private fun StyleArrow(icon: Int, label: Int, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(ControlTarget),
+        colors = IconButtonDefaults.iconButtonColors(containerColor = overlayContainer(), contentColor = Color.White),
+    ) {
+        Icon(painter = painterResource(icon), contentDescription = stringResource(label))
+    }
 }

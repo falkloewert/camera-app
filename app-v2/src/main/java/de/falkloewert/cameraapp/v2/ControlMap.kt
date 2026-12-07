@@ -28,6 +28,7 @@ enum class Place(val label: String) {
     SHUTTER_ROW("Auslöser-Zeile"),
     DOCK("Dock links"),
     SETTINGS_SHEET("Einstellungs-Blatt"),
+    BUBBLE("an der Blase"),
 }
 
 /** Every control the camera screen can show, each at exactly one [place]. */
@@ -46,6 +47,8 @@ enum class Control(val label: String, val place: Place) {
     LIGHT("Mehr Licht", Place.SETTINGS_SHEET),
     VIDEO_QUALITY("Video-Auflösung", Place.SETTINGS_SHEET),
     TORCH("Taschenlampe", Place.SETTINGS_SHEET),
+    BUBBLE_SIZE("Blasen-Griff", Place.BUBBLE),
+    BUBBLE_LOOK("Blasen-Look", Place.BUBBLE),
 }
 
 /** One mode: its world and the controls it may show (each still only where the camera supports it). */
@@ -71,7 +74,10 @@ object ControlMap {
         // swaps frame and bubble; zoom, focus and brightness act on the camera in the frame.
         ModeEntry(
             ScreenMode.DUAL_PHOTO, "Dual", CaptureWorld.PHOTO,
-            setOf(Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.TIMER, Control.PHOTO_ASPECT),
+            setOf(
+                Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.TIMER, Control.PHOTO_ASPECT,
+                Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+            ),
         ),
         ModeEntry(
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
@@ -83,7 +89,10 @@ object ControlMap {
         // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p).
         ModeEntry(
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
-            setOf(Control.MIC_HINT, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.TORCH),
+            setOf(
+                Control.MIC_HINT, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.TORCH,
+                Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+            ),
         ),
         // The high-speed session takes no manual white balance and records its own quality.
         ModeEntry(
