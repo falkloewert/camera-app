@@ -14,6 +14,7 @@
     <string name="filmchen_section_exported">Exported</string>
     <string name="filmchen_section_trash">Trash</string>
     <string name="filmchen_rename">Rename</string>
+    <string name="filmchen_rename_named">Rename %1$s</string>
     <string name="filmchen_name">Name</string>
     <string name="filmchen_save">Save</string>
     <string name="filmchen_cancel">Cancel</string>

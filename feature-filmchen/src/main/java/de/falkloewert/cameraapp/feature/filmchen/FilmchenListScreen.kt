@@ -47,6 +47,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -131,15 +132,7 @@ fun FilmchenListScreen(
     }
 
     renaming?.let { filmchen ->
-        RenameDialog(
-            current = FilmchenLabels.name(filmchen, dateText),
-            onDone = { name ->
-                // Saving the shown date unchanged must not freeze it as a name (it follows the locale).
-                if (name.trim() != FilmchenLabels.name(filmchen, dateText)) onRename(filmchen.folder, name)
-                renaming = null
-            },
-            onDismiss = { renaming = null },
-        )
+        RenameFilmchenDialog(filmchen, dateText, onRename, onDismiss = { renaming = null })
     }
     deleting?.let { filmchen ->
         AlertDialog(
@@ -220,6 +213,25 @@ private fun Thumbnail(uri: String?) {
     } ?: Box(tile.background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.ic_filmchen), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** Rename dialog; saving the shown date name unchanged keeps it a date name (it follows the locale). */
+@Composable
+internal fun RenameFilmchenDialog(
+    filmchen: Filmchen,
+    dateText: (LocalDate) -> String,
+    onRename: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val current = FilmchenLabels.name(filmchen, dateText)
+    RenameDialog(
+        current = current,
+        onDone = { name ->
+            if (name.trim() != current) onRename(filmchen.folder, name)
+            onDismiss()
+        },
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable

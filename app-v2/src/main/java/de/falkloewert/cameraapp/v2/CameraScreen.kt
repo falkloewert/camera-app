@@ -462,6 +462,7 @@ fun CameraScreen(
                 onNew = controller::chooseNew,
                 onOff = controller::turnOff,
                 onShowAll = { viewModel.openFilmchenList() },
+                onRename = controller::rename,
                 onDismiss = { filmchenSheetOpen = false },
             )
         }
