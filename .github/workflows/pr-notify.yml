@@ -14,7 +14,8 @@ jobs:
   notify:
     name: Send Telegram APK / Screenshots (if configured)
     runs-on: ubuntu-latest
-    if: github.event.workflow_run.event == 'pull_request'
+    # Public repo: only own branches, so a fork PR can never push its APK into Falk's Telegram
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
 
     steps:
       - name: Deliver APK, Emulator Screenshots & Status to Telegram
