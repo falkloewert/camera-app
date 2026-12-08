@@ -19,7 +19,11 @@ object FilmchenLabels {
     fun name(filmchen: Filmchen, dateText: (LocalDate) -> String, zone: ZoneId = ZoneId.systemDefault()): String =
         filmchen.customName
             ?: pendingName(filmchen.folder, dateText)
-            ?: dayName(Instant.ofEpochMilli(filmchen.createdAt).atZone(zone).toLocalDate(), filmchen.dayIndex, dateText)
+            ?: dayName(day(filmchen, zone), filmchen.dayIndex, dateText)
+
+    /** The day of its folder, else of its first clip. */
+    fun day(filmchen: Filmchen, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
+        FilmchenNaming.parseFolder(filmchen.folder)?.first ?: Instant.ofEpochMilli(filmchen.createdAt).atZone(zone).toLocalDate()
 
     /** Name a new Filmchen in [folder] will get; null for a folder not made by [FilmchenNaming.newFolder]. */
     fun pendingName(folder: String, dateText: (LocalDate) -> String): String? =

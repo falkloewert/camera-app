@@ -201,9 +201,13 @@ class FilmchenControllerTest {
         runCurrent()
         record()
 
+        val before = filmchen.state.value.all.single().updatedAt
+        now += 60_000
         filmchen.rename("2026-12-07", "  Urlaub ")
         runCurrent()
         assertEquals("Urlaub", filmchen.state.value.all.single().customName)
+        // Renaming does not move it up in the lists.
+        assertEquals(before, filmchen.state.value.all.single().updatedAt)
 
         filmchen.rename("2026-12-07", " ")
         runCurrent()

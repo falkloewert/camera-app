@@ -107,7 +107,9 @@ fun FilmchenChip(state: FilmchenState, containerColor: Color, onClick: () -> Uni
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).widthIn(max = MAX_LABEL_WIDTH),
                 )
-                if (clips != null) Text(" · $clips", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                if (clips != null) {
+                    Text(" · " + pluralStringResource(R.plurals.filmchen_clips, clips, clips), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
             }
         },
         leadingIcon = {

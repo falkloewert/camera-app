@@ -53,12 +53,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
-import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
 /**
  * All Filmchen in three sections: open, exported, trash. Tapping an open or exported one makes it the target and
@@ -116,20 +113,20 @@ fun FilmchenListScreen(
                             append(pluralStringResource(R.plurals.filmchen_clips, filmchen.clips.size, filmchen.clips.size))
                             append(" · ")
                             append(FilmchenLabels.duration(filmchen.totalDurationMs))
-                            append(" · ")
                             val deletedAt = filmchen.deletedAt
                             if (deletedAt != null) {
                                 val days = FilmchenLabels.daysLeft(deletedAt, now())
+                                append(" · ")
                                 append(pluralStringResource(R.plurals.filmchen_days_left, days, days))
-                            } else {
-                                // The day of the folder, like the date name.
-                                val day = FilmchenNaming.parseFolder(filmchen.folder)?.first
-                                    ?: Instant.ofEpochMilli(filmchen.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
-                                append(dateText(day))
+                            } else if (filmchen.customName != null) {
+                                // A date name already says the day.
+                                append(" · ")
+                                append(dateText(FilmchenLabels.day(filmchen)))
                             }
                         },
                         highlighted = filmchen.folder == highlight,
-                        onClick = { if (inTrash) onRestore(filmchen.folder) else onContinue(filmchen.folder) },
+                        // In the trash only the menu restores, a stray tap must not.
+                        onClick = if (inTrash) null else { { onContinue(filmchen.folder) } },
                         menu = if (inTrash) {
                             listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) })
                         } else {
@@ -179,7 +176,7 @@ private fun FilmchenRow(
     name: String,
     detail: String,
     highlighted: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     menu: List<Pair<String, () -> Unit>>,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -204,7 +201,7 @@ private fun FilmchenRow(
         },
         // The item paints its own container, a background modifier would stay hidden behind it.
         colors = if (highlighted) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
-        modifier = Modifier.clickableRow(onClick),
+        modifier = if (onClick != null) Modifier.clickableRow(onClick) else Modifier,
     )
 }
 
@@ -258,8 +255,8 @@ private fun RenameDialog(current: String, onDone: (String) -> Unit, onDismiss: (
         text = {
             OutlinedTextField(
                 value = text,
-                // A longer name from an own folder can still be shortened.
-                onValueChange = { if (it.text.length <= maxOf(MAX_NAME, text.text.length)) text = it },
+                // Longer pastes are cut; a longer name from an own folder can still be shortened.
+                onValueChange = { text = if (it.text.length <= maxOf(MAX_NAME, text.text.length)) it else it.copy(text = it.text.take(MAX_NAME)) },
                 singleLine = true,
                 label = { Text(stringResource(R.string.filmchen_name)) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
