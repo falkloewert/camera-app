@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
@@ -112,7 +113,10 @@ internal fun EditorTimeline(
         val margin = with(density) { 48.dp.toPx() }
         for (span in layout.spans) {
             if (span.right < left - margin || span.x > left + viewWidth + margin) continue
-            PieceView(span, left, viewWidth, margin, span.piece.id == selectedId, layout.pxPerMs, media, handler)
+            // Keyed: while a handle moves the view, pieces come and go and the held handle must stay the same.
+            key(span.piece.id) {
+                PieceView(span, left, viewWidth, margin, span.piece.id == selectedId, layout.pxPerMs, media, handler)
+            }
         }
         // The playhead.
         Box(
@@ -151,9 +155,10 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timeline
             while (true) {
                 val event = awaitPointerEvent()
                 if (event.changes.none { it.pressed }) break
+                // Pan first, in the scale the view has; then zoom about the playhead.
+                handler().pan(event.calculatePan().x)
                 val zoom = event.calculateZoom()
                 if (zoom != 1f) handler().zoom(zoom)
-                handler().pan(event.calculatePan().x)
                 event.changes.forEach { it.consume() }
             }
             handler().panEnd()
@@ -293,11 +298,14 @@ private fun Handle(x: Float, top: Int, left: Boolean, gestures: TimelineGestures
                     val down = awaitFirstDown()
                     down.consume()
                     handler.handleStart(left)
-                    drag(down.id) { change ->
-                        handler.handleDrag(change.positionChange().x)
-                        change.consume()
+                    try {
+                        drag(down.id) { change ->
+                            handler.handleDrag(change.positionChange().x)
+                            change.consume()
+                        }
+                    } finally {
+                        handler.handleEnd()
                     }
-                    handler.handleEnd()
                 }
             },
         contentAlignment = Alignment.Center,

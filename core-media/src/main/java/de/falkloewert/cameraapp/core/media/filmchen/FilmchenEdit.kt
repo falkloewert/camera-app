@@ -25,8 +25,8 @@ object FilmchenEdit {
     /** Shortest piece trimming leaves. */
     const val MIN_PIECE_MS = 200L
 
-    /** A split needs this much on both sides. */
-    const val MIN_SPLIT_MS = 100L
+    /** A split needs this much on both sides, so no piece gets shorter than trimming allows. */
+    const val MIN_SPLIT_MS = MIN_PIECE_MS
 
     /** Splits the piece at [atMs] (time within its clip); null if too close to an end. */
     fun split(f: Filmchen, id: String, atMs: Long): Filmchen? {

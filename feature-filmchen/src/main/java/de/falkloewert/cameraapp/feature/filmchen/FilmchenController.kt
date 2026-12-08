@@ -115,7 +115,8 @@ class FilmchenController(
         }
         mutate {
             val reconciled = FilmchenReconciler.reconcile(all, runCatching { media.scan() }.getOrDefault(emptyList()), now())
-            reconciled.forEach(store::save)
+            // A failed save (full disk) still opens the editor on the loaded state; the next start saves again.
+            runCatching { reconciled.forEach(store::save) }.onFailure { Log.w(TAG, "Filmchen reconcile not saved", it) }
             // The app died before it added the first clip of a new Filmchen: that Filmchen is the target.
             val pending = _state.value.pendingFolder
             val adopt = target.enabled && target.folder == null && reconciled.any { it.folder == pending && all.none { f -> f.folder == pending } }
@@ -125,13 +126,14 @@ class FilmchenController(
 
     /**
      * The editor's save: [next] replaces the Filmchen only if it still is [expected] (ignoring updatedAt), else
-     * [onConflict] runs on [scope] and nothing is written; the editor then reloads. Editor saves queue up in order,
-     * so a conflict means a change from outside (a reconcile, another screen).
+     * [onConflict] gets the current state (null = gone) on [scope] and nothing is written; the editor then
+     * reloads. Editor saves queue up in order, so a conflict means a change from outside (a reconcile, another
+     * screen) or an earlier save that failed.
      */
-    fun replace(expected: Filmchen, next: Filmchen, onConflict: () -> Unit) = mutate {
+    fun replace(expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) = mutate {
         val current = all.firstOrNull { it.folder == expected.folder }
         if (current == null || !current.sameContent(expected) || next.folder != expected.folder) {
-            scope.launch { onConflict() }
+            scope.launch { onConflict(current) }
             return@mutate this
         }
         if (current.sameContent(next)) return@mutate this

@@ -6,6 +6,7 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
@@ -281,9 +282,11 @@ class FilmchenControllerTest {
 
         // A change from outside (here a new clip) makes the editor's old state stale: nothing is overwritten.
         record()
-        filmchen.replace(muted, FilmchenEdit.remove(muted, "p1")) { conflicts++ }
+        var reloaded: Filmchen? = null
+        filmchen.replace(muted, FilmchenEdit.remove(muted, "p1")) { conflicts++; reloaded = it }
         runCurrent()
         assertEquals(1, conflicts)
+        assertEquals(4, reloaded!!.clips.size)
         assertEquals(4, filmchen.state.value.all.single().clips.size)
     }
 

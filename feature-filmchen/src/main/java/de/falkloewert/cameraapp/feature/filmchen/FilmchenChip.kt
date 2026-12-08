@@ -67,7 +67,7 @@ fun targetName(state: FilmchenState): String? {
 fun FilmchenChip(state: FilmchenState, containerColor: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val name = targetName(state)
-    val clips = state.active?.clips?.size
+    val clips = state.active?.clipCount
     val label = when {
         name == null -> stringResource(R.string.filmchen)
         clips != null -> "$name · $clips"

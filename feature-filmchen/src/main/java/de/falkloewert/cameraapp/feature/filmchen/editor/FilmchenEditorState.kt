@@ -38,6 +38,14 @@ class FilmchenEditorState(initial: Filmchen, private val save: (expected: Filmch
 
     fun redo() = step(history::redo)
 
+    /** Saves [next] without an undo step, for facts the app learned (clip durations), not the user's edits. */
+    fun settle(next: Filmchen) {
+        if (next == history.current) return
+        save(history.current, next)
+        history.reset(next)
+        publish()
+    }
+
     /** After a change from outside: start over from [latest], the history is gone. */
     fun reload(latest: Filmchen) {
         history.reset(latest)

@@ -67,6 +67,11 @@ class FilmchenStoreTest {
         assertFalse(File(dir, "bad.json").exists())
         assertTrue(File(dir, "stale.json.tmp").exists())
         assertEquals(listOf("good"), s.loadAll().map { it.folder })
+        // Broken again later: the first copy stays.
+        File(dir, "bad.json").writeText("{ still not json")
+        s.loadAll()
+        assertEquals("{ not json", File(dir, "bad.json.bad").readText())
+        assertEquals(1, dir.listFiles()!!.count { it.name.startsWith("bad.json.") && it.name.endsWith(".bad") && it.name != "bad.json.bad" })
     }
 
     @Test fun oldManifestWithoutEditorFieldsReadsWithDefaults() {

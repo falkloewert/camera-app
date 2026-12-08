@@ -28,10 +28,10 @@ class FilmchenEditTest {
     }
 
     @Test fun splitTooCloseToAnEndIsRefused() {
-        assertNull(FilmchenEdit.split(abc, "p1", 99))
-        assertNull(FilmchenEdit.split(abc, "p1", 9_901))
+        assertNull(FilmchenEdit.split(abc, "p1", 199))
+        assertNull(FilmchenEdit.split(abc, "p1", 9_801))
         assertNull(FilmchenEdit.split(abc, "nope", 5_000))
-        assertTrue(FilmchenEdit.split(abc, "p1", 100) != null)
+        assertTrue(FilmchenEdit.split(abc, "p1", 200) != null)
     }
 
     @Test fun splitPiecesKeepMuteAndFit() {

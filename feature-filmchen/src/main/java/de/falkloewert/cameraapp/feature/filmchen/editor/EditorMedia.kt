@@ -20,13 +20,16 @@ data class ClipInfo(val durationMs: Long, val portrait: Boolean)
 
 /**
  * The editor's reads of the clip files: facts, timeline frames (cached) and exact frames for trimming. One
- * retriever per clip, all calls one at a time (retrievers are not thread-safe and decoding is heavy). [close]
- * when the editor goes.
+ * retriever per clip for the [OPEN_RETRIEVERS] most recently read clips, all calls one at a time (retrievers are
+ * not thread-safe and decoding is heavy). [close] when the editor goes.
  */
 class EditorMedia(context: Context) {
     private val appContext = context.applicationContext
     private val lock = Mutex()
-    private val retrievers = HashMap<String, MediaMetadataRetriever?>()
+    private val retrievers = object : LinkedHashMap<String, MediaMetadataRetriever?>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MediaMetadataRetriever?>): Boolean =
+            (size > OPEN_RETRIEVERS).also { if (it) eldest.value?.release() }
+    }
     private val frames = LruCache<String, Bitmap>(FRAME_CACHE)
 
     /** Null = the clip is gone or unreadable ("Clip fehlt"). */
@@ -100,5 +103,6 @@ class EditorMedia(context: Context) {
 
     private companion object {
         const val FRAME_CACHE = 160
+        const val OPEN_RETRIEVERS = 8
     }
 }

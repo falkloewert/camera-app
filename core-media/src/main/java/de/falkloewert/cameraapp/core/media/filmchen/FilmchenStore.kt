@@ -69,7 +69,9 @@ class FilmchenStore(private val dir: File) {
     private fun setAside(file: File) {
         val text = runCatching { file.readText() }.getOrNull() ?: return
         if (runCatching { json.decodeFromString<Filmchen>(text) }.isSuccess) return
-        file.renameTo(File(dir, file.name + BAD_SUFFIX))
+        // An older copy set aside for the same folder stays too.
+        val aside = File(dir, file.name + BAD_SUFFIX).takeUnless { it.exists() } ?: File(dir, "${file.name}.${System.currentTimeMillis()}$BAD_SUFFIX")
+        file.renameTo(aside)
     }
 
     private companion object {

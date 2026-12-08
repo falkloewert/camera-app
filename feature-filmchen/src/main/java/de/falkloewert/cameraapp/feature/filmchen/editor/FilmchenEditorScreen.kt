@@ -104,7 +104,7 @@ import kotlin.math.abs
 fun FilmchenEditorScreen(
     filmchen: Filmchen,
     name: String,
-    onSave: (expected: Filmchen, next: Filmchen, onConflict: () -> Unit) -> Unit,
+    onSave: (expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) -> Unit,
     onBack: () -> Unit,
     onContinueFilming: () -> Unit,
 ) {
@@ -120,8 +120,8 @@ fun FilmchenEditorScreen(
     val editor = remember(filmchen.folder) {
         lateinit var self: FilmchenEditorState
         FilmchenEditorState(filmchen) { expected, next ->
-            save(expected, next) {
-                self.reload(latest)
+            save(expected, next) { current ->
+                self.reload(current ?: latest)
                 scope.launch { snackbar.showSnackbar(changedText) }
             }
         }.also { self = it }
@@ -142,7 +142,17 @@ fun FilmchenEditorScreen(
     LaunchedEffect(uris) {
         uris.filterNot { it in infos }.forEach { infos[it] = media.info(it) }
     }
-    val missing = infos.filterValues { it == null }.keys + failed
+    // Unknown length (a clip saved before the scan saw it): fill it in once, without an undo step.
+    LaunchedEffect(infos.toMap()) {
+        val known = infos.mapValues { it.value?.durationMs ?: 0L }
+        fun fill(p: de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip) =
+            if (p.durationMs == 0L && (known[p.uri] ?: 0L) > 0L) p.copy(durationMs = known.getValue(p.uri)) else p
+        val g = editor.filmchen
+        val filled = g.copy(clips = g.clips.map(::fill), removed = g.removed.map { it.copy(piece = fill(it.piece)) })
+        if (filled != g) editor.settle(filled)
+    }
+    // Missing, and pieces still without a length: a placeholder, not in the playlist.
+    val missing = infos.filterValues { it == null }.keys + failed + editor.filmchen.clips.filter { it.durationMs == 0L }.map { it.uri }
 
     val f = editor.filmchen
     val format = FilmFormat.of(f.format)
@@ -163,7 +173,13 @@ fun FilmchenEditorScreen(
     val committed = remember(f.clips, missing) { TimelineLayout(f.clips, missing, 1f, missingWidth) }
     val shown = remember(draft?.clips ?: f.clips, missing, pxPerMs) { TimelineLayout(draft?.clips ?: f.clips, missing, pxPerMs, missingWidth) }
     val viewX = dragX ?: shown.xOf(timeMs)
-    LaunchedEffect(committed.totalMs) { if (timeMs > committed.totalMs) timeMs = committed.totalMs }
+    // A time chosen during an edit, applied once the edit is in the layout (else the old length cuts it off).
+    var pendingTime by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(committed) {
+        pendingTime?.let { timeMs = it }
+        pendingTime = null
+        if (timeMs > committed.totalMs) timeMs = committed.totalMs
+    }
 
     // The preview player: the playable pieces as a clipped playlist.
     val player = remember {
@@ -291,8 +307,10 @@ fun FilmchenEditorScreen(
         }
 
         override fun zoom(factor: Float) {
-            pxPerMs = (pxPerMs * factor).coerceIn(minScale, maxScale)
-            dragX = null
+            val next = (pxPerMs * factor).coerceIn(minScale, maxScale)
+            // Keep panning from the same time: the drag position in the new scale.
+            dragX = dragX?.let { TimelineLayout(shown.spans.map { s -> s.piece }, missing, next, missingWidth).xOf(timeMs) }
+            pxPerMs = next
         }
 
         override fun panEnd() {
@@ -331,7 +349,12 @@ fun FilmchenEditorScreen(
             val t = trim ?: return
             val accumPx = t.accumPx + dx
             val deltaMs = (accumPx / pxPerMs).toLong()
-            val next = if (t.left) FilmchenEdit.trim(f, t.id, t.start0 + deltaMs, t.end0) else FilmchenEdit.trim(f, t.id, t.start0, t.end0 + deltaMs)
+            // Each handle moves only its own end; the other stays put.
+            val next = if (t.left) {
+                FilmchenEdit.trim(f, t.id, minOf(t.start0 + deltaMs, t.end0 - FilmchenEdit.MIN_PIECE_MS), t.end0)
+            } else {
+                FilmchenEdit.trim(f, t.id, t.start0, maxOf(t.end0 + deltaMs, t.start0 + FilmchenEdit.MIN_PIECE_MS))
+            }
             val p = next.clips.first { it.id == t.id }
             // The left handle moves the piece's start: keep its right end where it is on screen.
             dragX = if (t.left) t.viewX0 - (p.startMs - t.start0) * pxPerMs else t.viewX0
@@ -349,7 +372,7 @@ fun FilmchenEditorScreen(
             if (d == null) return
             val p = d.clips.first { it.id == t.id }
             editor.apply { FilmchenEdit.trim(it, t.id, p.startMs, p.outMs) }
-            if (x != null) setTime(TimelineLayout(d.clips, missing, pxPerMs, missingWidth).timeAt(x))
+            if (x != null) pendingTime = TimelineLayout(d.clips, missing, pxPerMs, missingWidth).timeAt(x)
         }
     }
 
