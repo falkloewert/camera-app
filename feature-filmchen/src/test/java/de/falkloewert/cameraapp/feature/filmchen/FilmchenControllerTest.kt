@@ -56,7 +56,10 @@ class FilmchenControllerTest {
     }
 
     private val media = FakeMedia()
-    private val engine = FakeCameraEngine(initialState = CameraUiState(binding = BindingStatus.BOUND, mode = CaptureMode.VIDEO))
+    private val engine = FakeCameraEngine(
+        FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true),
+        initialState = CameraUiState(binding = BindingStatus.BOUND, mode = CaptureMode.VIDEO),
+    )
 
     /** Runs on backgroundScope, which runCurrent advances (advanceUntilIdle ignores background work). */
     private fun TestScope.controller(scope: CoroutineScope = backgroundScope) =
@@ -256,6 +259,7 @@ class FilmchenControllerTest {
         val photos = listOf(false, true).map { dual ->
             engine.dispatch(CameraAction.SetDual(dual))
             runCurrent()
+            assertEquals(dual, engine.state.value.dual)
             engine.dispatch(CameraAction.CapturePhoto)
             val saved = engine.state.value.lastResult as CameraResult.Saved
             assertEquals("Filmchen/2026-12-07", saved.subfolder)

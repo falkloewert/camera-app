@@ -248,6 +248,8 @@ fun FilmchenEditorScreen(
     val playlist = committed.playable.map { Triple(it.piece.id, it.piece.uri, it.piece.startMs to it.piece.endMs) }
     LaunchedEffect(playlist) {
         // ponytail: the whole playlist is set again after every edit (a short re-buffer); diff by id if it flickers.
+        // A short wait first, so holding ‹ › at a photo sets it once at the end instead of 20 times a second.
+        delay(PLAYLIST_SETTLE_MS)
         val items = committed.playable.map { span ->
             val p = span.piece
             val item = MediaItem.Builder().setUri(p.uri).setMediaId(p.id)
@@ -895,5 +897,6 @@ private fun RemovedSheet(f: Filmchen, missing: Set<String>, media: EditorMedia, 
 private const val FRAME_MS = 33L // one frame at 30 fps; ponytail: 60 fps clips step two frames, read the rate if it matters
 private const val PEEK_STEP_MS = 40L
 private const val ZOOM_STEP = 1.6f
+private const val PLAYLIST_SETTLE_MS = 250L
 private const val REPEAT_START_MS = 400L
 private const val REPEAT_FAST_MS = 50L

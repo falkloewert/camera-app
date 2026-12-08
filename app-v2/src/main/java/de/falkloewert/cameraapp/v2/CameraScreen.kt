@@ -608,8 +608,9 @@ private fun Controls(
                     FilmchenButton(
                         filmchen,
                         onClick = onOpenFilmchen,
-                        modifier = Modifier.testTag(Control.FILMCHEN.name).graphicsLayer { rotationZ = glyphAngle.value }
-                            .onGloballyPositioned { onFilmchenBounds(it.boundsInRoot()) },
+                        // Bounds before the turn, so a turning glyph neither moves the target nor recomposes the screen.
+                        modifier = Modifier.testTag(Control.FILMCHEN.name).onGloballyPositioned { onFilmchenBounds(it.boundsInRoot()) }
+                            .graphicsLayer { rotationZ = glyphAngle.value },
                     )
                 }
             }

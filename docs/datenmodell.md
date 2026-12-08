@@ -16,7 +16,7 @@ Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `feat
 - **Clip**: eine Aufnahme-Datei, Video oder Foto (eigene Aufnahme mit MediaStore-URI, oder Galerie-Medium aus dem Photo Picker). Nicht: Stück.
 - **Stück**: ein Eintrag im Filmchen = Bereich eines Clips (`startMs`/`endMs`) plus Ton aus und „Ganz zeigen“ (`FilmchenClip`). Nach „Teilen“ zeigen mehrere Stücke auf denselben Clip. Ein **Foto-Stück** (`photo`) steht seine **Standzeit** lang (als `endMs` ab 0, Standard 3 s), optional mit **Leichter Zoom** (`zoom`). Nicht: Dauer (die hat nur ein Video).
 - **Ablage „Entfernt“**: Stücke, die aus dem Film genommen wurden (`Filmchen.removed`), zurückholbar. Kein eigener Papierkorb, die Dateien bleiben.
-- **Editor-Werkzeug**: Knopf im Filmchen-Editor (Teilen, Entfernen, Ganz zeigen, Ton, Video, Entfernt, Exportieren). Kein Bedienelement der Kamera, steht nicht in `ControlMap`.
+- **Editor-Werkzeug**: Knopf im Filmchen-Editor (Teilen, Entfernen, Ganz zeigen, Ton, Galerie, Entfernt, Exportieren; am Foto die Standzeit-Zeile mit Leichter Zoom). Kein Bedienelement der Kamera, steht nicht in `ControlMap`.
 - **Wunsch**: gespeicherte Einstellung, gilt nur dort, wo Kamera und Modus sie können. Nicht: Zustand der Kamera.
 
 ## Regeln
