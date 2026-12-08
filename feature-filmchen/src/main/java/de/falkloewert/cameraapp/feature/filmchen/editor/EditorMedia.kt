@@ -113,6 +113,11 @@ class EditorMedia(context: Context) {
         return frame?.also { frames.put(key, it) }
     }
 
+    /** A photo in preview size (upright), not cached: the editor keeps the few near the playhead. */
+    suspend fun still(uri: String, sizePx: Int): Bitmap? = withContext(Dispatchers.IO) {
+        runCatching { appContext.contentResolver.loadThumbnail(uri.toUri(), Size(sizePx, sizePx), null) }.getOrNull()
+    }
+
     /** The exact frame at [timeMs], for the preview while a trim handle moves; a photo is always the same. */
     suspend fun exact(uri: String, timeMs: Long, sizePx: Int): Bitmap? =
         if (photo(uri)) {

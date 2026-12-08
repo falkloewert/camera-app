@@ -214,11 +214,21 @@ fun FilmchenEditorScreen(
     // Its piece: stays the photo until a video frame replaces it, while the player already counts the next piece.
     var stillId by remember { mutableStateOf<String?>(null) }
     var frameNanos by remember { mutableLongStateOf(0L) }
+    // Photos near the playhead, decoded ahead: the player decodes a photo only once its piece has started, the last
+    // video frame stood about a second and the photo lost that time.
+    val stills = remember { mutableStateMapOf<String, Bitmap>() }
+    // The player's own picture, for a photo not decoded ahead yet; it may come a little before its piece starts.
+    var delivered by remember { mutableStateOf<Pair<Bitmap, Long>?>(null) }
     val stillOutput = remember {
         val main = Handler(Looper.getMainLooper())
         object : ImageOutput {
             override fun onImageAvailable(presentationTimeUs: Long, bitmap: Bitmap) {
-                main.post { still = Still(bitmap, presentationTimeUs / 1000, System.nanoTime()) }
+                main.post {
+                    delivered = bitmap to System.nanoTime()
+                    val s = still
+                    if (s == null) still = Still(bitmap, presentationTimeUs / 1000, System.nanoTime())
+                    else if (s.bitmap == null) still = s.copy(bitmap = bitmap)
+                }
             }
 
             override fun onDisabled() {}
@@ -241,7 +251,12 @@ fun FilmchenEditorScreen(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentId = mediaItem?.mediaId
-                if (currentCommitted.playable.any { it.piece.id == mediaItem?.mediaId && it.piece.photo }) stillId = mediaItem?.mediaId
+                val photo = currentCommitted.playable.firstOrNull { it.piece.id == mediaItem?.mediaId && it.piece.photo }?.piece
+                if (photo != null) {
+                    stillId = photo.id
+                    val recent = delivered?.takeIf { System.nanoTime() - it.second < DELIVERED_FRESH_NANOS }?.first
+                    still = Still(stills[photo.uri] ?: recent, player.currentPosition, System.nanoTime())
+                }
                 // ponytail: the volume switches on the app thread, a muted piece may let the first ~0.1 s through
                 // in the preview; the export (#90) mutes exactly. Per-piece audio processing if it bothers.
                 player.volume = if (mediaItem?.mediaId in currentMuted) 0f else 1f
@@ -452,6 +467,13 @@ fun FilmchenEditorScreen(
     // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
     // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
     val shownSpan = committed.playableAt(timeMs)
+    val stillPx = with(density) { 480.dp.roundToPx() }
+    val nearPhotos = committed.playable.drop(shownSpan?.let { committed.playable.indexOf(it.first) } ?: 0)
+        .take(PRELOAD_PIECES).filter { it.piece.photo }.map { it.piece.uri }
+    LaunchedEffect(nearPhotos) {
+        stills.keys.retainAll(nearPhotos.toSet())
+        for (uri in nearPhotos) if (uri !in stills) media.still(uri, stillPx)?.let { stills[uri] = it }
+    }
     val stillSpan = committed.playable.firstOrNull { it.piece.id == stillId }
     val stillScale = still?.let { s ->
         val span = stillSpan ?: return@let 1f
@@ -617,7 +639,7 @@ fun FilmchenEditorScreen(
 private enum class Sheet { FORMAT, REMOVED }
 
 /** A photo the player put on screen: [offsetMs] into its piece at [shownAtNanos] (System.nanoTime). */
-private data class Still(val bitmap: Bitmap, val offsetMs: Long, val shownAtNanos: Long)
+private data class Still(val bitmap: Bitmap?, val offsetMs: Long, val shownAtNanos: Long)
 
 /** A trim handle on the move: the piece's range when it started, the view then, the way so far, the frame to show. */
 private data class TrimDrag(
@@ -955,5 +977,7 @@ private const val FRAME_MS = 33L // one frame at 30 fps; ponytail: 60 fps clips 
 private const val PEEK_STEP_MS = 40L
 private const val ZOOM_STEP = 1.6f
 private const val PLAYLIST_SETTLE_MS = 250L
+private const val PRELOAD_PIECES = 4 // the piece at the line and the next three
+private const val DELIVERED_FRESH_NANOS = 200_000_000L
 private const val REPEAT_START_MS = 400L
 private const val REPEAT_FAST_MS = 50L
