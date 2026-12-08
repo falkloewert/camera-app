@@ -110,7 +110,7 @@ class FilmchenStoreTest {
     @Test fun unknownKeysAreIgnored() {
         val dir = File(tmp.root, "filmchen").also { it.mkdirs() }
         File(dir, "x.json").writeText(
-            """{"folder":"x","createdAt":1,"updatedAt":2,"future":{"a":1},"clips":[{"uri":"u","addedAt":3,"zoom":2}]}""",
+            """{"folder":"x","createdAt":1,"updatedAt":2,"future":{"a":1},"clips":[{"uri":"u","addedAt":3,"wobble":2}]}""",
         )
         File(dir, "target.json").writeText("""{"enabled":true,"newField":7}""")
         val s = FilmchenStore(dir)
