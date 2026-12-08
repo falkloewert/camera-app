@@ -12,7 +12,7 @@
     <string name="filmchen_chip_on_count_description">Clips go into Filmchen “%1$s”, %2$s so far. Tap to change.</string>
     <string name="filmchen_recording_description">Recording into Filmchen “%1$s”</string>
     <string name="filmchen_section_open">Open</string>
-    <string name="filmchen_section_exported">Exported</string>
+    <string name="filmchen_section_finished">Done</string>
     <string name="filmchen_section_trash">Trash</string>
     <string name="filmchen_rename">Rename</string>
     <string name="filmchen_rename_named">Rename %1$s</string>
@@ -44,7 +44,6 @@
     <string name="filmchen_editor_sound_off">Sound off</string>
     <string name="filmchen_editor_add">Video</string>
     <string name="filmchen_editor_removed">Removed (%1$d)</string>
-    <string name="filmchen_editor_format_auto">Auto · %1$s</string>
     <string name="filmchen_editor_format_title">Format of the film</string>
     <string name="filmchen_editor_format_text">Pieces in another format are cropped (centre). Per piece, “Show whole” letterboxes instead.</string>
     <string name="filmchen_editor_format_auto_option">Automatic</string>
@@ -72,4 +71,37 @@
     <string name="filmchen_editor_piece_range">%1$s to %2$s</string>
     <string name="filmchen_editor_new_start">New start</string>
     <string name="filmchen_editor_new_end">New end</string>
+    <string name="filmchen_export">Export</string>
+    <string name="filmchen_export_film">Film</string>
+    <string name="filmchen_export_film_supporting">One video, %1$s · 1080p · %2$s\nAlbum “%3$s” · %4$s</string>
+    <string name="filmchen_export_cuts">For editing apps</string>
+    <plurals name="filmchen_export_cuts_supporting">
+        <item quantity="one">%1$d clip, only cut, picture as recorded\nFolder “%2$s”</item>
+        <item quantity="other">%1$d clips, numbered, only cut, picture as recorded\nFolder “%2$s”</item>
+    </plurals>
+    <plurals name="filmchen_export_missing">
+        <item quantity="one">%d piece is missing (deleted or moved) and is skipped.</item>
+        <item quantity="other">%d pieces are missing (deleted or moved) and are skipped.</item>
+    </plurals>
+    <string name="filmchen_export_replaces_film">The film of %1$s is replaced, the old one goes to the trash (30 days).</string>
+    <string name="filmchen_export_replaces_cuts">The clips of %1$s are replaced, the old ones go to the trash (30 days).</string>
+    <string name="filmchen_export_nothing">No pieces to export.</string>
+    <string name="filmchen_export_running_film">Exporting film</string>
+    <string name="filmchen_export_running_cuts">Exporting clips</string>
+    <string name="filmchen_export_piece">Piece %1$d of %2$d</string>
+    <string name="filmchen_export_percent">%1$d %%</string>
+    <string name="filmchen_export_running_hint">You can leave the app, a notification shows the progress.</string>
+    <string name="filmchen_export_done_film">Film exported</string>
+    <string name="filmchen_export_done_cuts">Clips exported</string>
+    <string name="filmchen_export_done_cuts_detail">%1$s to %2$s in “%3$s”</string>
+    <string name="filmchen_export_share">Share</string>
+    <string name="filmchen_export_view">View</string>
+    <string name="filmchen_export_done">Done</string>
+    <string name="filmchen_export_failed">Export failed</string>
+    <string name="filmchen_export_failed_space">Not enough free storage.</string>
+    <string name="filmchen_export_failed_text">A clip could not be processed. The originals are unchanged.</string>
+    <string name="filmchen_export_channel">Export</string>
+    <string name="filmchen_export_notification_open">Tap to view</string>
+    <string name="filmchen_exported_on">✓ Exported %1$s</string>
+    <string name="filmchen_changed_since_export">Exported %1$s, changed since</string>
 </resources>

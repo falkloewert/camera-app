@@ -5,6 +5,7 @@ import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -56,12 +57,15 @@ import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 /**
- * All Filmchen in three sections: open, exported, trash. Tapping an open or exported one opens the editor; the
- * menu continues filming into it (makes it the target, back to the camera), renames, deletes (with confirmation)
- * or restores. [highlight] is the one the camera's thumbnail pointed at.
+ * All Filmchen in three sections: open, finished (exported and unchanged since), trash. Tapping an open or
+ * finished one opens the editor; the menu exports it, continues filming into it (makes it the target, back to the
+ * camera), renames, deletes (with confirmation) or restores. [highlight] is the one the camera's thumbnail pointed
+ * at.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +73,7 @@ fun FilmchenListScreen(
     state: FilmchenState,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    onExport: (String) -> Unit,
     onContinue: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
@@ -100,7 +105,7 @@ fun FilmchenListScreen(
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.padding(padding)) {
             val sections = listOf(
                 R.string.filmchen_section_open to state.open,
-                R.string.filmchen_section_exported to state.exported,
+                R.string.filmchen_section_finished to state.finished,
                 R.string.filmchen_section_trash to state.trash,
             )
             for ((title, list) in sections) {
@@ -108,6 +113,8 @@ fun FilmchenListScreen(
                 item(key = "header-$title") { SectionHeader(stringResource(title)) }
                 items(list, key = { it.folder }) { filmchen ->
                     val inTrash = filmchen.deletedAt != null
+                    // Finished: the export it is finished by; else the last one, which it changed since.
+                    val exportedOn = (filmchen.currentExport ?: filmchen.lastExport)?.let { dateText(Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate()) }
                     FilmchenRow(
                         filmchen = filmchen,
                         name = FilmchenLabels.name(filmchen, dateText),
@@ -120,11 +127,19 @@ fun FilmchenListScreen(
                                 val days = FilmchenLabels.daysLeft(deletedAt, now())
                                 append(" · ")
                                 append(pluralStringResource(R.plurals.filmchen_days_left, days, days))
+                            } else if (filmchen.finished && exportedOn != null) {
+                                append(" · ")
+                                append(stringResource(R.string.filmchen_exported_on, exportedOn))
                             } else if (filmchen.customName != null) {
                                 // A date name already says the day.
                                 append(" · ")
                                 append(dateText(FilmchenLabels.day(filmchen)))
                             }
+                        },
+                        note = if (!inTrash && !filmchen.finished && exportedOn != null) {
+                            stringResource(R.string.filmchen_changed_since_export, exportedOn)
+                        } else {
+                            null
                         },
                         highlighted = filmchen.folder == highlight,
                         // In the trash only the menu restores, a stray tap must not.
@@ -133,6 +148,7 @@ fun FilmchenListScreen(
                             listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) })
                         } else {
                             listOf(
+                                stringResource(R.string.filmchen_export) to { onExport(filmchen.folder) },
                                 stringResource(R.string.filmchen_continue) to { onContinue(filmchen.folder) },
                                 stringResource(R.string.filmchen_rename) to { renaming = filmchen },
                                 stringResource(R.string.filmchen_delete) to { deleting = filmchen },
@@ -178,6 +194,7 @@ private fun FilmchenRow(
     filmchen: Filmchen,
     name: String,
     detail: String,
+    note: String?,
     highlighted: Boolean,
     onClick: (() -> Unit)?,
     menu: List<Pair<String, () -> Unit>>,
@@ -185,7 +202,13 @@ private fun FilmchenRow(
     var menuOpen by remember { mutableStateOf(false) }
     ListItem(
         headlineContent = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(detail) },
+        supportingContent = {
+            Column {
+                Text(detail)
+                // Exported once, changed since: the film no longer shows this state.
+                if (note != null) Text(note, color = MaterialTheme.colorScheme.tertiary)
+            }
+        },
         leadingContent = { Thumbnail(filmchen.clips.firstOrNull()?.uri) },
         trailingContent = {
             Box {

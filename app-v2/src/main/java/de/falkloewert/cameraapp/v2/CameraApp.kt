@@ -42,6 +42,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
 import de.falkloewert.cameraapp.feature.filmchen.editor.FilmchenEditorScreen
+import de.falkloewert.cameraapp.feature.filmchen.export.ExportSheet
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 
 /**
@@ -137,6 +138,7 @@ fun CameraApp(viewModel: CameraViewModel) {
                         controller.choose(editing.folder)
                         viewModel.closeFilmchenList()
                     },
+                    onExport = { viewModel.exporter?.choose(editing.folder) },
                 )
             }
         } else if (filmchenList != null && filmchen != null && controller != null) {
@@ -145,6 +147,7 @@ fun CameraApp(viewModel: CameraViewModel) {
                 state = filmchen,
                 onBack = viewModel::closeFilmchenList,
                 onOpen = viewModel::openFilmchenEditor,
+                onExport = { folder -> viewModel.exporter?.choose(folder) },
                 onContinue = { folder ->
                     controller.choose(folder)
                     viewModel.closeFilmchenList()
@@ -171,6 +174,19 @@ fun CameraApp(viewModel: CameraViewModel) {
             access = state.access,
             onAllow = requestPermissions,
             onOpenSettings = { askAgainThenSettings(Manifest.permission.CAMERA) },
+        )
+    }
+
+    // Over every screen: after leaving the app, the running export or its result shows wherever it comes back to.
+    val exporter = viewModel.exporter
+    val exportJob = exporter?.job?.collectAsStateWithLifecycle()?.value
+    if (exporter != null && exportJob != null && filmchen != null) {
+        ExportSheet(
+            job = exportJob,
+            filmchen = filmchen.all.firstOrNull { it.folder == exportJob.folder },
+            all = filmchen.all,
+            albumName = exporter.albumName,
+            exporter = exporter,
         )
     }
 }

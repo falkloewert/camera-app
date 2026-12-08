@@ -6,6 +6,7 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
@@ -310,6 +311,67 @@ class FilmchenControllerTest {
         assertEquals(1, conflicts)
         assertEquals(4, reloaded!!.clips.size)
         assertEquals(4, filmchen.state.value.all.single().clips.size)
+    }
+
+    @Test
+    fun anExportIsRecordedAndTheEditorKeepsSavingOverIt() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        record()
+        // The editor opened before the export: its state has no export.
+        val editorState = filmchen.state.value.all.single()
+        val film = ExportRecord(now, editorState.exportKey(), listOf("content://media/film1"))
+        filmchen.recordExport("2026-12-07", cuts = false, film)
+        runCurrent()
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.finished.map { it.folder })
+        assertTrue(filmchen.state.value.open.isEmpty())
+
+        var conflicts = 0
+        val muted = FilmchenEdit.setMuted(editorState, "p1", true)
+        filmchen.replace(editorState, muted) { conflicts++ }
+        runCurrent()
+        assertEquals(0, conflicts)
+        val saved = filmchen.state.value.all.single()
+        assertEquals(film, saved.film)
+        assertEquals(film, FilmchenStore(dir.root).loadAll().single().film)
+        // Changed since the export: open again, until the change is undone.
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+        filmchen.replace(muted, editorState) { conflicts++ }
+        runCurrent()
+        assertEquals(0, conflicts)
+        assertTrue(filmchen.state.value.all.single().finished)
+
+        // The clips for editing apps keep the film's record.
+        val cuts = ExportRecord(now + 1, editorState.exportKey(), listOf("content://media/c1"))
+        filmchen.recordExport("2026-12-07", cuts = true, cuts)
+        runCurrent()
+        assertEquals(film to cuts, filmchen.state.value.all.single().let { it.film to it.cuts })
+    }
+
+    @Test
+    fun aFinishedTargetStaysChoosableInTheChipSheetAndRenamingKeepsItFinished() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        val f = filmchen.state.value.all.single()
+        filmchen.recordExport(f.folder, cuts = false, ExportRecord(now, f.exportKey(), emptyList()))
+        filmchen.rename(f.folder, "Urlaub")
+        runCurrent()
+        assertTrue(filmchen.state.value.all.single().finished)
+        assertTrue(filmchen.state.value.open.isEmpty())
+        assertEquals(listOf(f.folder), filmchen.state.value.choices.map { it.folder })
+        filmchen.turnOff()
+        runCurrent()
+        assertTrue(filmchen.state.value.choices.isEmpty())
+
+        // Filming into it again makes it open.
+        filmchen.choose(f.folder)
+        runCurrent()
+        record()
+        assertEquals(listOf(f.folder), filmchen.state.value.open.map { it.folder })
     }
 
     @Test

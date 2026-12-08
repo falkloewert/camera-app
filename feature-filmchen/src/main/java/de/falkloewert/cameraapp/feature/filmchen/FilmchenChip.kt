@@ -202,9 +202,9 @@ fun FilmchenSheet(
                     colors = colors,
                     onClick = { choose(onOff) },
                 )
-                if (state.open.isNotEmpty()) HorizontalDivider()
+                if (state.choices.isNotEmpty()) HorizontalDivider()
             }
-            items(state.open, key = { it.folder }) { filmchen ->
+            items(state.choices, key = { it.folder }) { filmchen ->
                 ChoiceRow(
                     title = FilmchenLabels.name(filmchen, dateText),
                     supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount) +

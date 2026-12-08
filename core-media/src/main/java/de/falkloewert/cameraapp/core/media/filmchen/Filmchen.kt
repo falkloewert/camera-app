@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
 import kotlinx.serialization.Serializable
+import java.security.MessageDigest
 
 /**
  * One piece ("Stück") of the film: a range of a clip. [uri] is the clip's content URI (MediaStore, or the photo
@@ -28,8 +29,16 @@ data class FilmchenClip(
 data class RemovedPiece(val piece: FilmchenClip, val afterId: String? = null)
 
 /**
+ * The last export of one kind: when, the [content] it was made from ([Filmchen.exportKey]) and the MediaStore
+ * URIs it wrote (one film, or the numbered clips for editing apps), which the next export of that kind replaces.
+ */
+@Serializable
+data class ExportRecord(val at: Long, val content: String, val uris: List<String>)
+
+/**
  * [folder] is unique and doubles as id; [deletedAt] set = in the trash. [format] null = automatic (follows the
- * first piece), else a [FilmFormat.key]; unknown values read as automatic.
+ * first piece), else a [FilmFormat.key]; unknown values read as automatic. [film] and [cuts] are the last exports
+ * ("Film", "Für Schnitt-Apps"); they are not part of the content the editor saves.
  */
 @Serializable
 data class Filmchen(
@@ -39,10 +48,11 @@ data class Filmchen(
     val customName: String? = null,
     val clips: List<FilmchenClip> = emptyList(),
     val updatedAt: Long,
-    val exportedAt: Long? = null,
     val deletedAt: Long? = null,
     val removed: List<RemovedPiece> = emptyList(),
     val format: String? = null,
+    val film: ExportRecord? = null,
+    val cuts: ExportRecord? = null,
 ) {
     val totalDurationMs: Long get() = clips.sumOf { it.lengthMs }
 
@@ -65,8 +75,32 @@ data class Filmchen(
         return copy(clips = clips.map { it.ided() }, removed = removed.map { it.copy(piece = it.piece.ided()) })
     }
 
-    /** Same film, ignoring when it was saved. */
-    fun sameContent(other: Filmchen): Boolean = copy(updatedAt = 0) == other.copy(updatedAt = 0)
+    /** Same film, ignoring when it was saved and what was exported. */
+    fun sameContent(other: Filmchen): Boolean = withoutBookkeeping() == other.withoutBookkeeping()
+
+    private fun withoutBookkeeping() = copy(updatedAt = 0, film = null, cuts = null)
+
+    /**
+     * What an export is made of: format and each piece's clip, range, sound and fit. Not the ids, lengths or
+     * names, so filling in a length or renaming keeps a Filmchen finished.
+     */
+    fun exportKey(): String {
+        val text = buildString {
+            append(format).append('\n')
+            clips.forEach { append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit).append('\n') }
+        }
+        return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    /** The newest export of either kind. */
+    val lastExport: ExportRecord? get() = listOfNotNull(film, cuts).maxByOrNull { it.at }
+
+    /** The newest export made from the content as it is now; null = changed since (or never exported). */
+    val currentExport: ExportRecord?
+        get() = exportKey().let { key -> listOfNotNull(film, cuts).filter { it.content == key }.maxByOrNull { it.at } }
+
+    /** "Fertig": exported and the content is still what an export was made from. */
+    val finished: Boolean get() = deletedAt == null && currentExport != null
 }
 
 /** Where the next video goes: [enabled] false = normal saving; [folder] null while enabled = a new Filmchen. */
