@@ -8,12 +8,14 @@
     <string name="filmchen_all">Alle Filmchen</string>
     <string name="filmchen_sheet_title">Clips aufnehmen in</string>
     <string name="filmchen_chip_off_description">Filmchen aus. Antippen, um Clips in einem Filmchen zu sammeln.</string>
-    <string name="filmchen_chip_on_description">Clips kommen ins Filmchen %1$s. Antippen zum Ändern.</string>
-    <string name="filmchen_recording_description">Aufnahme ins Filmchen</string>
+    <string name="filmchen_chip_on_description">Clips kommen ins Filmchen „%1$s“. Antippen zum Ändern.</string>
+    <string name="filmchen_chip_on_count_description">Clips kommen ins Filmchen „%1$s“, bisher %2$s. Antippen zum Ändern.</string>
+    <string name="filmchen_recording_description">Aufnahme ins Filmchen „%1$s“</string>
     <string name="filmchen_section_open">Offen</string>
     <string name="filmchen_section_exported">Exportiert</string>
     <string name="filmchen_section_trash">Papierkorb</string>
     <string name="filmchen_rename">Umbenennen</string>
+    <string name="filmchen_rename_named">%1$s umbenennen</string>
     <string name="filmchen_name">Name</string>
     <string name="filmchen_save">Speichern</string>
     <string name="filmchen_cancel">Abbrechen</string>

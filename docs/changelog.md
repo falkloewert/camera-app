@@ -101,3 +101,6 @@
 
 - **2026-12-07 (Filmchen Teil 1: Aufnahme-Ziel, Speicherung, Liste, Refs #88):**
   Filmchen ist ein Aufnahme-Ziel, kein Modus: Chip in Video und Dual-Video wählt offenes, neues Filmchen oder aus. Clips landen in `Movies/<Album>/Filmchen/<Ordner>/`, das Manifest (JSON) im App-Speicher; Abgleich mit dem Ordner beim Start und nach jedem Clip. Liste mit Offen, Exportiert, Papierkorb (30 Tage, Clips im Android-Papierkorb). Neue Module `:core-media` und `:feature-filmchen`, in `:core-camera` nur `SetVideoFolder`.
+
+- **2026-12-08 (Filmchen Teil 1, Qualitätsloop 4 Runden, PR #92, Refs #88):**
+  Stift im Chip-Blatt benennt direkt um, der Name ist markiert. Chip „an“ weiß gefüllt mit „· N Clips“, Aufnahme-Pille zeigt den Filmchen-Namen. Im Blatt steht „Aus“ oben, „Alle Filmchen“ in der Titelzeile. Der Name kommt aus dem Ordnerdatum (über Mitternacht stabil), Umbenennen verschiebt nicht. Im Papierkorb stellt nur das Menü wieder her. Ein kaputtes Manifest wird als `.broken` beiseitegelegt statt überschrieben.
