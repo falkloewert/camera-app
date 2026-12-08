@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -121,7 +122,10 @@ fun FilmchenListScreen(
                                 val days = FilmchenLabels.daysLeft(deletedAt, now())
                                 append(pluralStringResource(R.plurals.filmchen_days_left, days, days))
                             } else {
-                                append(dateText(Instant.ofEpochMilli(filmchen.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()))
+                                // The day of the folder, like the date name.
+                                val day = FilmchenNaming.parseFolder(filmchen.folder)?.first
+                                    ?: Instant.ofEpochMilli(filmchen.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
+                                append(dateText(day))
                             }
                         },
                         highlighted = filmchen.folder == highlight,
@@ -248,20 +252,21 @@ internal fun RenameFilmchenDialog(
 private fun RenameDialog(current: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(TextFieldValue(current, selection = TextRange(0, current.length))) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.filmchen_rename)) },
         text = {
             OutlinedTextField(
                 value = text,
-                onValueChange = { if (it.text.length <= MAX_NAME) text = it },
+                // A longer name from an own folder can still be shortened.
+                onValueChange = { if (it.text.length <= maxOf(MAX_NAME, text.text.length)) text = it },
                 singleLine = true,
                 label = { Text(stringResource(R.string.filmchen_name)) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onDone(text.text) }),
                 modifier = Modifier.focusRequester(focus),
             )
+            LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = { TextButton(onClick = { onDone(text.text) }) { Text(stringResource(R.string.filmchen_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.filmchen_cancel)) } },

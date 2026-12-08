@@ -13,7 +13,8 @@ object FilmchenLabels {
 
     /**
      * The chosen name, else the day of its folder, with "(2)" for the second Filmchen of that day. The folder, not
-     * the first clip, names it: a new Filmchen chosen before midnight keeps that day, and no two get the same name.
+     * the first clip, names it: a new Filmchen chosen before midnight keeps that day, so date names stay unique
+     * within a year.
      */
     fun name(filmchen: Filmchen, dateText: (LocalDate) -> String, zone: ZoneId = ZoneId.systemDefault()): String =
         filmchen.customName

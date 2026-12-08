@@ -89,10 +89,10 @@ fun FilmchenChip(state: FilmchenState, containerColor: Color, onClick: () -> Uni
     val scheme = MaterialTheme.colorScheme
     val name = targetName(state)
     val clips = state.active?.clips?.size
-    val description = if (name == null) {
-        stringResource(R.string.filmchen_chip_off_description)
-    } else {
-        stringResource(R.string.filmchen_chip_on_description, name)
+    val description = when {
+        name == null -> stringResource(R.string.filmchen_chip_off_description)
+        clips != null -> stringResource(R.string.filmchen_chip_on_count_description, name, pluralStringResource(R.plurals.filmchen_clips, clips, clips))
+        else -> stringResource(R.string.filmchen_chip_on_description, name)
     }
     val on = name != null
     AssistChip(
@@ -105,7 +105,7 @@ fun FilmchenChip(state: FilmchenState, containerColor: Color, onClick: () -> Uni
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = MAX_LABEL_WIDTH),
+                    modifier = Modifier.weight(1f, fill = false).widthIn(max = MAX_LABEL_WIDTH),
                 )
                 if (clips != null) Text(" · $clips", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
@@ -148,7 +148,7 @@ fun FilmchenRecordingMark(name: String, modifier: Modifier = Modifier) {
             color = scheme.onPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = MAX_RECORDING_NAME_WIDTH),
+            modifier = Modifier.widthIn(max = MAX_LABEL_WIDTH),
         )
     }
 }
@@ -250,4 +250,3 @@ internal fun Modifier.clickableRow(onClick: () -> Unit): Modifier = clickable(ro
 
 /** Leaves room for the microphone hint beside the chip. */
 private val MAX_LABEL_WIDTH = 140.dp
-private val MAX_RECORDING_NAME_WIDTH = 120.dp
