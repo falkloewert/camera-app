@@ -11,7 +11,8 @@ import java.nio.file.StandardCopyOption
  * Manifests as `<dir>/<folder>.json` (write to temp file, then atomic rename) plus `<dir>/target.json`.
  * Blocking, call off the main thread. A corrupt manifest is moved aside to `<folder>.json.<time>.broken` and
  * logged: the start's reconcile then makes a new one from the clips instead of overwriting what is left of
- * the old one (name, later cuts). A corrupt target reads as default. Unknown JSON keys are ignored for forward
+ * the old one (name, later cuts). A Filmchen in the trash has no clips to scan and so drops out of the trash;
+ * its clips still leave with the system trash. A corrupt target reads as default. Unknown JSON keys are ignored for forward
  * compatibility.
  */
 class FilmchenStore(private val dir: File) {
@@ -64,7 +65,8 @@ class FilmchenStore(private val dir: File) {
         try {
             json.decodeFromString<T>(file.readText())
         } catch (e: Exception) {
-            if (file.exists()) Log.w(TAG, "Unreadable Filmchen file ${file.name}", e)
+            // Without the exception: its message quotes the file, names and clip URIs included.
+            if (file.exists()) Log.w(TAG, "Unreadable Filmchen file ${file.name}: ${e.javaClass.simpleName}")
             null
         }
 
