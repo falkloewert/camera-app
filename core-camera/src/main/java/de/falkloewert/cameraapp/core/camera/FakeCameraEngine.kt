@@ -28,6 +28,7 @@ class FakeCameraEngine(
     private val _actions = mutableListOf<CameraAction>()
     private var photoCount = 0
     private var videoCount = 0
+    private var recordingFolder: String? = null
 
     override val capabilities: StateFlow<CameraCapabilities> = _capabilities
     override val state: StateFlow<CameraUiState> = _state
@@ -50,6 +51,8 @@ class FakeCameraEngine(
             finish(_state.value.mode, "content://fake/video/${++videoCount}", scripted = false)
         }
 
+        // Like the real engine: a recording goes into the folder set when it started.
+        if (action == CameraAction.StartRecording) recordingFolder = _state.value.captureFolder
         if (_state.value.binding == BindingStatus.BINDING) return completeBind()
         when (action) {
             CameraAction.CapturePhoto -> finish(CaptureMode.PHOTO, "content://fake/photo/${++photoCount}")
@@ -87,7 +90,8 @@ class FakeCameraEngine(
     /** [scripted] false keeps [nextFailure] for the action that follows (a rebind). */
     private fun finish(mode: CaptureMode, uri: String, scripted: Boolean = true) {
         val failure = if (scripted) takeFailure() else null
-        val result = if (failure != null) CameraResult.Failed(failure) else CameraResult.Saved(uri, mode)
+        val folder = if (mode == CaptureMode.PHOTO) _state.value.captureFolder else recordingFolder
+        val result = if (failure != null) CameraResult.Failed(failure) else CameraResult.Saved(uri, mode, subfolder = folder)
         val wasBinding = _state.value.binding == BindingStatus.BINDING
         _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(result))
         // Like the real engine: the end of a live-swapped dual recording rebinds.
@@ -102,6 +106,7 @@ class FakeCameraEngine(
             "content://fake/video/${++videoCount}",
             _state.value.mode,
             CameraError(CameraErrorCode.RECORDING_INTERRUPTED, "error ${Finalize.ERROR_SOURCE_INACTIVE}"),
+            recordingFolder,
         )
         _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(saved))
     }

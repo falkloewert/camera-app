@@ -90,8 +90,8 @@ sealed interface CameraAction {
     /** Video torch on or off, also while recording; needs a lens with a flash unit, see [CameraUiState.torch]. */
     data class SetTorch(val enabled: Boolean) : CameraAction
 
-    /** Subfolder for the next video recordings, see [CameraUiState.videoFolder]; no rebind, also while recording. */
-    data class SetVideoFolder(val subfolder: String?) : CameraAction
+    /** Subfolder for the next photos and recordings, see [CameraUiState.captureFolder]; no rebind, also while recording. */
+    data class SetCaptureFolder(val subfolder: String?) : CameraAction
 
     /**
      * Rotation for captures and recordings (`Surface.ROTATION_*`), applied without rebind. The host app

@@ -56,7 +56,11 @@ private val cameraViewModelFactory = viewModelFactory {
         val store = PreferencesSettingsStore(application)
         val media = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
         val engine = CameraXEngine(application, media, initialSettings = store.load().camera)
-        val filmchenMedia = MediaStoreFilmchenMedia(application, MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media))
+        val filmchenMedia = MediaStoreFilmchenMedia(
+            application,
+            MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media),
+            MediaNaming.relativePath(Environment.DIRECTORY_PICTURES, media),
+        )
         val filmchenStore = FilmchenStore(File(application.filesDir, "filmchen"))
         val lightSensor = application.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT)
         CameraViewModel(

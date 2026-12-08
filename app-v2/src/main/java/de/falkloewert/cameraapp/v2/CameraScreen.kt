@@ -71,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -78,6 +79,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -285,6 +288,9 @@ fun CameraScreen(
     var settingsOpen by remember { mutableStateOf(false) }
     var filmchenSheetOpen by remember { mutableStateOf(false) }
     val filmchen = viewModel.filmchen?.state?.collectAsStateWithLifecycle()?.value
+    // Where a saved capture flies to (CaptureFlight), in root coordinates; null while not on screen.
+    var thumbnailBounds by remember { mutableStateOf<Rect?>(null) }
+    var filmchenBounds by remember { mutableStateOf<Rect?>(null) }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     var bubbleMoving by remember { mutableStateOf(false) }
     // A tapped bubble shows its handle and arrows; a tap on the viewfinder then only lets go of it (Falk 2026-12-07:
@@ -419,7 +425,15 @@ fun CameraScreen(
             onOpenSettings = { settingsOpen = true },
             filmchen = filmchen?.takeIf { it.loaded },
             onOpenFilmchen = { filmchenSheetOpen = true },
+            onThumbnailBounds = { thumbnailBounds = it },
+            onFilmchenBounds = { filmchenBounds = it },
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
+        )
+        CaptureFlight(
+            media = state.lastSaved,
+            galleryTarget = thumbnailBounds,
+            filmchenTarget = filmchenBounds.takeIf { state.showFilmchen && filmchen?.loaded == true },
+            glyphAngle = glyphAngle,
         )
 
         // Over the controls: a bubble in a bottom corner shows its handle where the zoom chips are.
@@ -475,6 +489,8 @@ private fun Controls(
     onOpenSettings: () -> Unit,
     filmchen: FilmchenState?,
     onOpenFilmchen: () -> Unit,
+    onThumbnailBounds: (Rect) -> Unit,
+    onFilmchenBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -538,6 +554,7 @@ private fun Controls(
                         if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
                     },
                     onMissing = viewModel::onThumbnailMissing,
+                    modifier = Modifier.onGloballyPositioned { onThumbnailBounds(it.boundsInRoot()) },
                 )
             }
             Box(contentAlignment = Alignment.Center) {
@@ -591,7 +608,8 @@ private fun Controls(
                     FilmchenButton(
                         filmchen,
                         onClick = onOpenFilmchen,
-                        modifier = Modifier.testTag(Control.FILMCHEN.name).graphicsLayer { rotationZ = glyphAngle.value },
+                        modifier = Modifier.testTag(Control.FILMCHEN.name).graphicsLayer { rotationZ = glyphAngle.value }
+                            .onGloballyPositioned { onFilmchenBounds(it.boundsInRoot()) },
                     )
                 }
             }
@@ -1014,6 +1032,7 @@ private fun LastCaptureThumbnail(
     glyphAngle: State<Float>,
     onClick: (SavedMedia) -> Unit,
     onMissing: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -1034,7 +1053,7 @@ private fun LastCaptureThumbnail(
     }
     val description = stringResource(if (media != null) R.string.open_last_capture else R.string.no_capture_yet)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(SIDE_CONTROL_SIZE)
             .graphicsLayer { rotationZ = glyphAngle.value }
             .clip(shape)

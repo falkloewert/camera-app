@@ -131,4 +131,26 @@ class FilmchenReconcilerTest {
         )
         assertEquals(listOf("over30"), FilmchenReconciler.expired(list, t))
     }
+
+    @Test fun photosAndVideosOfTheSameFolderMakeOneFilmchenPhotosStandThreeSeconds() {
+        val f = FilmchenReconciler.reconcile(
+            emptyList(),
+            listOf(scanned("v1", "2026-12-07", 10), ScannedClip("i1", "2026-12-07", 20, 0, photo = true)),
+            now,
+        ).single()
+        assertEquals(listOf("v1", "i1"), f.clips.map { it.uri })
+        assertEquals(listOf(false, true), f.clips.map { it.photo })
+        assertEquals(1000L + FilmchenEdit.DEFAULT_HOLD_MS, f.totalDurationMs)
+    }
+
+    @Test fun aPhotoTakenForAVideoBecomesAPhotoOnceTheScanSeesIt() {
+        val existing = film(clips = listOf(FilmchenClip("i1", 10, 0, id = "p1")))
+        val f = FilmchenReconciler.reconcile(listOf(existing), listOf(ScannedClip("i1", "2026-12-07", 10, 0, photo = true)), now).single()
+        val piece = f.clips.single()
+        assertTrue(piece.photo)
+        assertEquals("p1", piece.id)
+        assertEquals(FilmchenEdit.DEFAULT_HOLD_MS, piece.lengthMs)
+        // Once a photo, nothing more to change.
+        assertTrue(FilmchenReconciler.reconcile(listOf(f), listOf(ScannedClip("i1", "2026-12-07", 10, 0, photo = true)), now).isEmpty())
+    }
 }

@@ -53,12 +53,13 @@ data class FilmchenState(
     val active: Filmchen? get() = if (target.enabled) all.firstOrNull { it.folder == target.folder && it.deletedAt == null } else null
 
     /** Subfolder for the camera engine, null while off. */
-    val videoFolder: String? get() = if (target.enabled) (target.folder ?: pendingFolder)?.let(FilmchenNaming::subfolder) else null
+    val captureFolder: String? get() = if (target.enabled) (target.folder ?: pendingFolder)?.let(FilmchenNaming::subfolder) else null
 }
 
 /**
- * Filmchen as a recording target: while on, every recording (video, dual, slow motion, time lapse) lands in the folder of the chosen
- * Filmchen (the engine's [CameraAction.SetVideoFolder]) and is added to its manifest once saved. A new
+ * Filmchen as a capture target: while on, every photo (also dual) and recording (video, dual, slow motion, time lapse)
+ * lands in the folder of the chosen Filmchen (the engine's [CameraAction.SetCaptureFolder]; photos under Pictures,
+ * recordings under Movies) and is added to its manifest once saved. A new
  * Filmchen gets its manifest with its first clip. The target survives an app restart; at [start] the manifests
  * are reconciled with the folders on disk, which also picks up clips of a recording the app did not live to
  * add. Mutations run one at a time on [io]; engine calls stay on [scope]'s (main) dispatcher.
@@ -84,17 +85,14 @@ class FilmchenController(
             engine.state.collect { camera ->
                 // The engine reads the folder when a recording starts, in every video mode.
                 if (camera.isRecording && !wasRecording) {
-                    val folder = camera.videoFolder?.let(::folderOf)
+                    val folder = camera.captureFolder?.let(::folderOf)
                     _state.update { it.copy(recordingInto = folder) }
                 }
-                // Only the end of the recording counts: a failed lens switch reports a result while it goes on.
-                if (!camera.isRecording && wasRecording) {
-                    val folder = _state.value.recordingInto
-                    _state.update { it.copy(recordingInto = null) }
-                    val result = camera.lastResult
-                    if (folder != null && camera.resultSeq != seenResultSeq && result is CameraResult.Saved && result.mode != CaptureMode.PHOTO) {
-                        mutate { addClip(folder, result.uri) }
-                    }
+                if (!camera.isRecording && wasRecording) _state.update { it.copy(recordingInto = null) }
+                // A photo or the end of a recording, saved into the folder the engine had when it began.
+                val result = camera.lastResult
+                if (camera.resultSeq != seenResultSeq && result is CameraResult.Saved && result.subfolder != null) {
+                    mutate { addClip(folderOf(result.subfolder), result.uri, photo = result.mode == CaptureMode.PHOTO) }
                 }
                 wasRecording = camera.isRecording
                 seenResultSeq = camera.resultSeq
@@ -204,9 +202,9 @@ class FilmchenController(
     fun filmchenOf(uri: String): Filmchen? = _state.value.all.firstOrNull { f -> f.deletedAt == null && uri in f.allUris }
 
     /** The saved clip joins its Filmchen, a new one gets its manifest now; the folder on disk fills the rest. */
-    private suspend fun Snapshot.addClip(folder: String, uri: String): Snapshot {
+    private suspend fun Snapshot.addClip(folder: String, uri: String, photo: Boolean): Snapshot {
         val scanned = scanOrEmpty().filter { it.folder == folder }
-        val clips = if (scanned.any { it.uri == uri }) scanned else scanned + ScannedClip(uri, folder, now(), 0)
+        val clips = if (scanned.any { it.uri == uri }) scanned else scanned + ScannedClip(uri, folder, now(), 0, photo)
         val changed = FilmchenReconciler.reconcile(all, clips, now())
         changed.forEach(store::save)
         val next = merge(all, changed)
@@ -257,9 +255,9 @@ class FilmchenController(
                         it.copy(loaded = true, scanned = next.scanned, all = all, target = next.target, pendingFolder = pending)
                     }
                 }
-                _state.value.videoFolder
+                _state.value.captureFolder
             }
-            engine.dispatch(CameraAction.SetVideoFolder(folder))
+            engine.dispatch(CameraAction.SetCaptureFolder(folder))
         }
     }
 

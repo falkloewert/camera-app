@@ -77,7 +77,7 @@ class FilmchenControllerTest {
     private fun TestScope.record(): String {
         engine.dispatch(CameraAction.StartRecording)
         runCurrent()
-        val folder = engine.state.value.videoFolder
+        val folder = engine.state.value.captureFolder
         engine.dispatch(CameraAction.StopRecording)
         val uri = (engine.state.value.lastResult as CameraResult.Saved).uri
         if (folder != null) media.onDisk += ScannedClip(uri, folder.substringAfterLast('/'), now, 2000)
@@ -90,7 +90,7 @@ class FilmchenControllerTest {
         val filmchen = controller()
         filmchen.chooseNew()
         runCurrent()
-        assertEquals("Filmchen/2026-12-07", engine.state.value.videoFolder)
+        assertEquals("Filmchen/2026-12-07", engine.state.value.captureFolder)
         assertTrue(filmchen.state.value.all.isEmpty())
 
         val first = record()
@@ -112,7 +112,7 @@ class FilmchenControllerTest {
         record()
         filmchen.turnOff()
         runCurrent()
-        assertNull(engine.state.value.videoFolder)
+        assertNull(engine.state.value.captureFolder)
 
         val normal = record()
 
@@ -128,10 +128,10 @@ class FilmchenControllerTest {
         runCurrent()
         record()
 
-        engine.dispatch(CameraAction.SetVideoFolder(null))
+        engine.dispatch(CameraAction.SetCaptureFolder(null))
         val restarted = controller()
 
-        assertEquals("Filmchen/2026-12-07", engine.state.value.videoFolder)
+        assertEquals("Filmchen/2026-12-07", engine.state.value.captureFolder)
         assertEquals(1, restarted.state.value.active?.clips?.size)
     }
 
@@ -144,7 +144,7 @@ class FilmchenControllerTest {
         filmchen.chooseNew()
         runCurrent()
 
-        assertEquals("Filmchen/2026-12-07 (2)", engine.state.value.videoFolder)
+        assertEquals("Filmchen/2026-12-07 (2)", engine.state.value.captureFolder)
         record()
         assertEquals(listOf(1, 2), filmchen.state.value.all.map { it.dayIndex }.sorted())
     }
@@ -243,6 +243,53 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun photosAndDualPhotosGoIntoTheFilmchenAndStandThreeSeconds() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clip = record()
+        engine.dispatch(CameraAction.SelectMode(CaptureMode.PHOTO))
+        runCurrent()
+        assertEquals("Filmchen/2026-12-07", engine.state.value.captureFolder)
+
+        // The scan has not seen the photos yet (the media store lags): they still join as photos.
+        val photos = listOf(false, true).map { dual ->
+            engine.dispatch(CameraAction.SetDual(dual))
+            runCurrent()
+            engine.dispatch(CameraAction.CapturePhoto)
+            val saved = engine.state.value.lastResult as CameraResult.Saved
+            assertEquals("Filmchen/2026-12-07", saved.subfolder)
+            runCurrent()
+            saved.uri
+        }
+
+        val pieces = filmchen.state.value.all.single().clips
+        assertEquals(listOf(clip) + photos, pieces.map { it.uri })
+        assertEquals(listOf(false, true, true), pieces.map { it.photo })
+        assertEquals(listOf(2000L, 3000L, 3000L), pieces.map { it.lengthMs })
+        assertEquals(pieces.map { it.uri }, filmchen.state.value.all.single().ownRecordings)
+    }
+
+    @Test
+    fun aPhotoWhileOffStaysOutOfTheFilmchen() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.turnOff()
+        engine.dispatch(CameraAction.SelectMode(CaptureMode.PHOTO))
+        runCurrent()
+
+        engine.dispatch(CameraAction.CapturePhoto)
+        val saved = engine.state.value.lastResult as CameraResult.Saved
+        runCurrent()
+
+        assertNull(saved.subfolder)
+        assertNull(filmchen.filmchenOf(saved.uri))
+        assertEquals(1, filmchen.state.value.all.single().clips.size)
+    }
+
+    @Test
     fun aNewFilmchenWhoseFirstClipTheAppDidNotAddStaysTheTarget() = runTest {
         FilmchenStore(dir.root).saveTarget(FilmchenTarget(enabled = true))
         media.onDisk += ScannedClip("content://media/9", "2026-12-07", now - 1000, 1500)
@@ -250,7 +297,7 @@ class FilmchenControllerTest {
         val filmchen = controller()
 
         assertEquals("2026-12-07", filmchen.state.value.target.folder)
-        assertEquals("Filmchen/2026-12-07", engine.state.value.videoFolder)
+        assertEquals("Filmchen/2026-12-07", engine.state.value.captureFolder)
     }
 
     @Test

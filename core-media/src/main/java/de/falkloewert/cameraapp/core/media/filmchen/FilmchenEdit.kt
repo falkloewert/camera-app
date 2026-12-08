@@ -28,11 +28,18 @@ object FilmchenEdit {
     /** A split needs this much on both sides, so no piece gets shorter than trimming allows. */
     const val MIN_SPLIT_MS = MIN_PIECE_MS
 
-    /** Splits the piece at [atMs] (time within its clip); null if too close to an end. */
+    /** How long a photo stands in the film: new photos [DEFAULT_HOLD_MS], set in [HOLD_STEP_MS] steps within the bounds. */
+    const val DEFAULT_HOLD_MS = 3_000L
+    const val MIN_HOLD_MS = 500L
+    const val MAX_HOLD_MS = 10_000L
+    const val HOLD_STEP_MS = 100L
+
+    /** Splits the piece at [atMs] (time within its clip); null if too close to an end or a photo. */
     fun split(f: Filmchen, id: String, atMs: Long): Filmchen? {
         val i = f.clips.indexOfFirst { it.id == id }
         if (i < 0) return null
         val piece = f.clips[i]
+        if (piece.photo) return null
         if (atMs - piece.startMs < MIN_SPLIT_MS || piece.outMs - atMs < MIN_SPLIT_MS) return null
         val first = piece.copy(endMs = atMs)
         val second = piece.copy(id = nextId(f), startMs = atMs)
@@ -41,9 +48,10 @@ object FilmchenEdit {
 
     /**
      * New range within the clip: the start wins, the end keeps at least [MIN_PIECE_MS] behind it. Pieces of an
-     * unknown or too short clip stay as they are.
+     * unknown or too short clip stay as they are. A photo's handles set its hold time ([setHold]).
      */
     fun trim(f: Filmchen, id: String, startMs: Long, endMs: Long): Filmchen = update(f, id) { p ->
+        if (p.photo) return@update p.held(endMs - startMs)
         if (p.durationMs < MIN_PIECE_MS) return@update p
         val start = startMs.coerceIn(0, p.durationMs - MIN_PIECE_MS)
         val end = endMs.coerceIn(start + MIN_PIECE_MS, p.durationMs)
@@ -76,13 +84,35 @@ object FilmchenEdit {
         return f.copy(clips = f.clips.toMutableList().apply { add(index, r.piece) }, removed = f.removed - r)
     }
 
-    fun setMuted(f: Filmchen, id: String, muted: Boolean): Filmchen = update(f, id) { it.copy(muted = muted) }
+    /** A photo has no sound to switch. */
+    fun setMuted(f: Filmchen, id: String, muted: Boolean): Filmchen = update(f, id) { if (it.photo) it else it.copy(muted = muted) }
+
+    /** A photo's hold time, rounded to [HOLD_STEP_MS] within [MIN_HOLD_MS]..[MAX_HOLD_MS]; videos stay as they are. */
+    fun setHold(f: Filmchen, id: String, holdMs: Long): Filmchen = update(f, id) { if (it.photo) it.held(holdMs) else it }
+
+    /** "Leichter Zoom" of a photo. */
+    fun setZoom(f: Filmchen, id: String, zoom: Boolean): Filmchen = update(f, id) { if (it.photo) it.copy(zoom = zoom) else it }
+
+    /** Scale of "Leichter Zoom" at the end of the photo's hold time; it starts at 1 and grows evenly. */
+    const val ZOOM_END_SCALE = 1.18f
+
+    /** Scale of "Leichter Zoom" at [fraction] (0..1) of the photo's hold time, the same in preview and export. */
+    fun zoomAt(fraction: Float): Float = 1f + (ZOOM_END_SCALE - 1f) * fraction.coerceIn(0f, 1f)
+
+    /** A new photo piece at the default hold time. */
+    fun photoPiece(uri: String, addedAt: Long, imported: Boolean = false) =
+        FilmchenClip(uri, addedAt, endMs = DEFAULT_HOLD_MS, imported = imported, photo = true)
+
+    private fun FilmchenClip.held(holdMs: Long): FilmchenClip {
+        val rounded = (holdMs + HOLD_STEP_MS / 2) / HOLD_STEP_MS * HOLD_STEP_MS
+        return copy(startMs = 0, endMs = rounded.coerceIn(MIN_HOLD_MS, MAX_HOLD_MS))
+    }
 
     fun setFit(f: Filmchen, id: String, fit: Boolean): Filmchen = update(f, id) { it.copy(fit = fit) }
 
     fun setFormat(f: Filmchen, format: FilmFormat?): Filmchen = f.copy(format = format?.key)
 
-    /** Appends gallery videos as whole pieces. */
+    /** Appends gallery videos as whole pieces and gallery photos at their hold time. */
     fun add(f: Filmchen, clips: List<FilmchenClip>): Filmchen {
         var g = f
         clips.forEach { g = g.copy(clips = g.clips + it.copy(id = nextId(g))) }

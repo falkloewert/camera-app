@@ -6,7 +6,10 @@ import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.feature.filmchen.editor.ClipInfo
 import kotlin.math.max
 
-/** One piece as it goes into an export: a range of a readable clip. [endMs] null = to the clip's end. */
+/**
+ * One piece as it goes into an export: a range of a readable clip. [endMs] null = to the clip's end. A [photo] stands
+ * for [lengthMs], with [zoom] slowly zooming in.
+ */
 data class ExportPiece(
     val uri: String,
     val startMs: Long,
@@ -14,6 +17,8 @@ data class ExportPiece(
     val lengthMs: Long,
     val muted: Boolean,
     val fit: Boolean,
+    val photo: Boolean = false,
+    val zoom: Boolean = false,
 )
 
 /**
@@ -61,10 +66,11 @@ data class ExportPlan(
 
         /**
          * Short side of the film for "Beste": the sharpest video piece of [f] (up to [MAX_SHORT_SIDE]); null when that
-         * is no more than [SHORT_SIDE], then 1080p already is the best and there is no choice.
+         * is no more than [SHORT_SIDE], then 1080p already is the best and there is no choice. Photos do not count,
+         * every photo is sharper than any video.
          */
         fun bestShortSide(f: Filmchen, infos: Map<String, ClipInfo?>): Int? =
-            f.clips.mapNotNull { infos[it.uri]?.shortSide }.maxOrNull()
+            f.clips.filterNot { it.photo }.mapNotNull { infos[it.uri]?.shortSide }.maxOrNull()
                 ?.coerceAtMost(MAX_SHORT_SIDE)?.let(::even)?.takeIf { it > SHORT_SIDE }
 
         /** Pieces of [plan] recorded below its short side, which an upscaled film shows softer. */
@@ -86,6 +92,7 @@ data class ExportPlan(
         ): ExportPlan {
             val pieces = f.clips.mapNotNull { p ->
                 val info = infos[p.uri] ?: return@mapNotNull null
+                if (p.photo) return@mapNotNull ExportPiece(p.uri, 0, null, p.lengthMs, muted = true, fit = p.fit, photo = true, zoom = p.zoom)
                 val duration = if (p.durationMs > 0) p.durationMs else info.durationMs
                 val length = (p.endMs ?: duration) - p.startMs
                 if (length <= 0) null else ExportPiece(p.uri, p.startMs, p.endMs, length, p.muted, p.fit)

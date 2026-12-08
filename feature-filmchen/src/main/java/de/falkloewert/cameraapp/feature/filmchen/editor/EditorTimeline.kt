@@ -257,7 +257,8 @@ private fun PieceView(
         }
     }
     if (selected && !span.missing) {
-        if (startsHere) Handle(x0, top, left = true, gestures)
+        // A photo has no start to trim: its right handle sets the time it stands.
+        if (startsHere && !span.piece.photo) Handle(x0, top, left = true, gestures)
         if (endsHere) Handle(x0 + width - with(density) { HANDLE_WIDTH.toPx() }, top, left = false, gestures)
     }
 }

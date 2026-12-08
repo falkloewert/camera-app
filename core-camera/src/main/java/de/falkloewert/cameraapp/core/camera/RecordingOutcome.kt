@@ -18,12 +18,15 @@ object RecordingOutcome {
         Finalize.ERROR_FILE_SIZE_LIMIT_REACHED,
     )
 
-    /** [uri] is null when CameraX reports no output (`Uri.EMPTY`). [cause] is only used for the message. */
-    fun resolve(errorCode: Int, uri: String?, mode: CaptureMode, cause: String? = null): Resolution = when {
+    /**
+     * [uri] is null when CameraX reports no output (`Uri.EMPTY`). [cause] is only used for the message. [folder] is
+     * the capture folder the recording went into, see [CameraResult.Saved.subfolder].
+     */
+    fun resolve(errorCode: Int, uri: String?, mode: CaptureMode, cause: String? = null, folder: String? = null): Resolution = when {
         uri != null && errorCode == Finalize.ERROR_NONE ->
-            Resolution(CameraResult.Saved(uri, mode), deleteFile = false)
+            Resolution(CameraResult.Saved(uri, mode, subfolder = folder), deleteFile = false)
         uri != null && errorCode in USABLE_DESPITE_ERROR -> Resolution(
-            CameraResult.Saved(uri, mode, CameraError(CameraErrorCode.RECORDING_INTERRUPTED, "error $errorCode")),
+            CameraResult.Saved(uri, mode, CameraError(CameraErrorCode.RECORDING_INTERRUPTED, "error $errorCode"), folder),
             deleteFile = false,
         )
         else -> Resolution(

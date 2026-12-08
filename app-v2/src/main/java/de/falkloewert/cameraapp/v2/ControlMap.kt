@@ -70,7 +70,7 @@ object ControlMap {
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
                 Control.NIGHT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.TIMER, Control.PHOTO_ASPECT, Control.LIGHT,
+                Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.PHOTO_ASPECT, Control.LIGHT,
             ),
         ),
         // A snapshot of the composited preview: no night, no flash, no manual white balance. The lens button
@@ -78,8 +78,8 @@ object ControlMap {
         ModeEntry(
             ScreenMode.DUAL_PHOTO, "Dual", CaptureWorld.PHOTO,
             setOf(
-                Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.TIMER, Control.PHOTO_ASPECT,
-                Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+                Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER,
+                Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
             ),
         ),
         ModeEntry(

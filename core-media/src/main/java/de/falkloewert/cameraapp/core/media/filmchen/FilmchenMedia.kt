@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.provider.MediaStore
@@ -18,36 +19,43 @@ interface FilmchenMedia {
     /** Moves the clips into (true) or out of (false) the system trash; returns how many succeeded. */
     suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int
 
-    /** Gives back the persisted read grants of imported gallery videos. */
+    /** Gives back the persisted read grants of imported gallery videos and photos. */
     suspend fun releaseAccess(uris: List<String>) = Unit
 }
 
-/** [albumPath] e.g. "Movies/Falks Kamera" (already sanitized). */
-class MediaStoreFilmchenMedia(context: Context, albumPath: String) : FilmchenMedia {
+/** [videoAlbum] e.g. "Movies/Falks Kamera", [photoAlbum] e.g. "Pictures/Falks Kamera" (already sanitized). */
+class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: String) : FilmchenMedia {
     private val appContext = context.applicationContext
-    private val prefix = albumPath.trimEnd('/') + "/" + FilmchenNaming.ROOT + "/"
+    private val videoPrefix = prefixOf(videoAlbum)
+    private val photoPrefix = prefixOf(photoAlbum)
 
+    /** Videos and photos of the same folder name belong to the same Filmchen. */
     override suspend fun scan(): List<ScannedClip> = withContext(Dispatchers.IO) {
-        val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        val projection = arrayOf(
-            MediaStore.Video.Media._ID,
-            MediaStore.Video.Media.RELATIVE_PATH,
-            MediaStore.Video.Media.DATE_ADDED,
-            MediaStore.Video.Media.DURATION,
-        )
+        scan(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix, photo = false) +
+            scan(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix, photo = true)
+    }
+
+    private fun scan(collection: Uri, prefix: String, photo: Boolean): List<ScannedClip> {
+        // DURATION is a column of the video table only.
+        val projection = listOfNotNull(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.Video.Media.DURATION.takeUnless { photo },
+        ).toTypedArray()
         val result = ArrayList<ScannedClip>()
         val cursor = appContext.contentResolver.query(
             collection,
             projection,
-            "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ?",
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
             arrayOf("$prefix%"),
             null,
-        ) ?: return@withContext result
+        ) ?: return result
         cursor.use {
-            val idCol = it.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-            val pathCol = it.getColumnIndexOrThrow(MediaStore.Video.Media.RELATIVE_PATH)
-            val addedCol = it.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED)
-            val durCol = it.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+            val idCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val pathCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+            val addedCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            val durCol = if (photo) -1 else it.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (it.moveToNext()) {
                 // LIKE treats "_" and "%" in the album name as wildcards, so check the prefix again; only direct
                 // subfolders "<prefix><folder>/" count.
@@ -56,16 +64,15 @@ class MediaStoreFilmchenMedia(context: Context, albumPath: String) : FilmchenMed
                 val folder = path.removePrefix(prefix).removeSuffix("/")
                 if (folder.isEmpty() || '/' in folder) continue
                 val uri = ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
-                val duration = if (it.isNull(durCol)) 0L else it.getLong(durCol)
-                result += ScannedClip(
-                    uri = uri,
-                    folder = folder,
-                    dateAddedMs = it.getLong(addedCol) * 1000,
-                    durationMs = if (duration > 0) duration else probeDuration(uri),
-                )
+                val duration = when {
+                    photo -> 0L
+                    it.isNull(durCol) -> probeDuration(uri)
+                    else -> it.getLong(durCol).takeIf { d -> d > 0 } ?: probeDuration(uri)
+                }
+                result += ScannedClip(uri, folder, it.getLong(addedCol) * 1000, duration, photo)
             }
         }
-        result
+        return result
     }
 
     override suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int = withContext(Dispatchers.IO) {
@@ -96,6 +103,8 @@ class MediaStoreFilmchenMedia(context: Context, albumPath: String) : FilmchenMed
             }
         }
     }
+
+    private fun prefixOf(album: String) = album.trimEnd('/') + "/" + FilmchenNaming.ROOT + "/"
 
     private fun probeDuration(uri: String): Long {
         val retriever = MediaMetadataRetriever()

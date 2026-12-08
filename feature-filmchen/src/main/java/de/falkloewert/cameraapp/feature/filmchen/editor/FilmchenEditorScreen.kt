@@ -91,6 +91,20 @@ import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -153,8 +167,8 @@ fun FilmchenEditorScreen(
         val filled = g.copy(clips = g.clips.map(::fill), removed = g.removed.map { it.copy(piece = fill(it.piece)) })
         if (filled != g) editor.settle(filled)
     }
-    // Missing, and pieces still without a length: a placeholder, not in the playlist.
-    val missing = infos.filterValues { it == null }.keys + failed + editor.filmchen.clips.filter { it.durationMs == 0L }.map { it.uri }
+    // Missing, and videos still without a length (a photo has none, it holds its time): a placeholder, not in the playlist.
+    val missing = infos.filterValues { it == null }.keys + failed + editor.filmchen.clips.filter { it.durationMs == 0L && !it.photo }.map { it.uri }
 
     val f = editor.filmchen
     val format = FilmFormat.of(f.format)
@@ -236,16 +250,18 @@ fun FilmchenEditorScreen(
         // ponytail: the whole playlist is set again after every edit (a short re-buffer); diff by id if it flickers.
         val items = committed.playable.map { span ->
             val p = span.piece
-            MediaItem.Builder()
-                .setUri(p.uri)
-                .setMediaId(p.id)
-                .setClippingConfiguration(
+            val item = MediaItem.Builder().setUri(p.uri).setMediaId(p.id)
+            if (p.photo) {
+                item.setImageDurationMs(p.lengthMs).setMimeType(infos[p.uri]?.mimeType)
+            } else {
+                item.setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(p.startMs)
                         .setEndPositionMs(p.endMs ?: C.TIME_END_OF_SOURCE)
                         .build(),
                 )
-                .build()
+            }
+            item.build()
         }
         val at = committed.playableAt(timeMs)
         player.setMediaItems(items, at?.let { committed.playable.indexOf(it.first) } ?: 0, at?.second ?: 0)
@@ -401,6 +417,13 @@ fun FilmchenEditorScreen(
     val selectFirst = stringResource(R.string.filmchen_editor_select_first)
     val tooClose = stringResource(R.string.filmchen_editor_split_too_close)
     val outside = stringResource(R.string.filmchen_editor_split_outside)
+    val photoNoSplit = stringResource(R.string.filmchen_editor_photo_no_split)
+    val photoNoSound = stringResource(R.string.filmchen_editor_photo_no_sound)
+    // "Leichter Zoom" of the photo under the playhead, as far as its time has run (the export zooms the same way).
+    val shownSpan = committed.playableAt(timeMs)
+    val previewScale = shownSpan?.let { (span, offset) ->
+        if (span.piece.photo && span.piece.zoom && span.piece.lengthMs > 0) FilmchenEdit.zoomAt(offset.toFloat() / span.piece.lengthMs) else 1f
+    } ?: 1f
 
     Scaffold(
         topBar = {
@@ -440,7 +463,8 @@ fun FilmchenEditorScreen(
             Preview(
                 player = player,
                 format = format,
-                fit = committed.playableAt(timeMs)?.first?.piece?.fit == true,
+                fit = shownSpan?.first?.piece?.fit == true,
+                scale = previewScale,
                 peek = peek,
                 empty = committed.playable.isEmpty(),
                 playing = playing,
@@ -474,8 +498,17 @@ fun FilmchenEditorScreen(
                 EditorTimeline(shown, viewX, editor.selectedId, reorder, media, gestures)
             }
             val selected = editor.selected
+            if (selected?.photo == true) {
+                PhotoRow(
+                    holdMs = selected.lengthMs,
+                    zoom = selected.zoom,
+                    onHold = { ms -> editor.apply { FilmchenEdit.setHold(it, selected.id, ms) } },
+                    onZoom = { on -> editor.apply { FilmchenEdit.setZoom(it, selected.id, on) } },
+                )
+            }
             Toolbar(
                 selected = selected != null,
+                photo = selected?.photo == true,
                 muted = selected?.muted == true,
                 fit = selected?.fit == true,
                 removedCount = f.removed.size,
@@ -485,6 +518,8 @@ fun FilmchenEditorScreen(
                     val span = at?.first
                     if (selected != null && span?.piece?.id != selected.id) {
                         message(outside)
+                    } else if (span?.piece?.photo == true) {
+                        message(photoNoSplit)
                     } else if (span == null) {
                         message(tooClose)
                     } else {
@@ -499,10 +534,16 @@ fun FilmchenEditorScreen(
                 },
                 onRemove = { selected?.let { p -> editor.apply { FilmchenEdit.remove(it, p.id) } } ?: message(selectFirst) },
                 onFit = { selected?.let { p -> editor.apply { FilmchenEdit.setFit(it, p.id, !p.fit) } } ?: message(selectFirst) },
-                onMute = { selected?.let { p -> editor.apply { FilmchenEdit.setMuted(it, p.id, !p.muted) } } ?: message(selectFirst) },
+                onMute = {
+                    when {
+                        selected == null -> message(selectFirst)
+                        selected.photo -> message(photoNoSound)
+                        else -> editor.apply { FilmchenEdit.setMuted(it, selected.id, !selected.muted) }
+                    }
+                },
                 onAdd = {
                     player.pause()
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 },
                 onRemoved = { sheet = Sheet.REMOVED },
             )
@@ -550,6 +591,7 @@ private fun Preview(
     player: ExoPlayer,
     format: FilmFormat,
     fit: Boolean,
+    scale: Float,
     peek: Bitmap?,
     empty: Boolean,
     playing: Boolean,
@@ -569,8 +611,11 @@ private fun Preview(
                 factory = { ctx ->
                     (LayoutInflater.from(ctx).inflate(R.layout.filmchen_player_view, null) as PlayerView).also { it.player = player }
                 },
-                update = { it.resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM },
-                modifier = Modifier.fillMaxSize(),
+                update = {
+                    it.resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    it.setImageDisplayMode(if (fit) PlayerView.IMAGE_DISPLAY_MODE_FIT else PlayerView.IMAGE_DISPLAY_MODE_FILL)
+                },
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale },
             )
             peek?.let {
                 Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(Color.Black))
@@ -637,9 +682,84 @@ private fun TimeRow(
     }
 }
 
+/**
+ * The selected photo's hold time with ‹ › in [FilmchenEdit.HOLD_STEP_MS] steps (holding a button repeats, faster
+ * the longer it is held) and its "Leichter Zoom".
+ */
+@Composable
+private fun PhotoRow(holdMs: Long, zoom: Boolean, onHold: (Long) -> Unit, onZoom: (Boolean) -> Unit) {
+    val hold by rememberUpdatedState(holdMs)
+    val step by rememberUpdatedState(onHold)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.filmchen_editor_hold), style = MaterialTheme.typography.bodyMedium)
+        RepeatButton(R.drawable.ic_frame_back, stringResource(R.string.filmchen_editor_hold_less), enabled = holdMs > FilmchenEdit.MIN_HOLD_MS) {
+            step(hold - FilmchenEdit.HOLD_STEP_MS)
+        }
+        Text(
+            FilmchenLabels.seconds(holdMs),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(52.dp),
+        )
+        RepeatButton(R.drawable.ic_frame_next, stringResource(R.string.filmchen_editor_hold_more), enabled = holdMs < FilmchenEdit.MAX_HOLD_MS) {
+            step(hold + FilmchenEdit.HOLD_STEP_MS)
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.toggleable(value = zoom, role = Role.Switch, onValueChange = onZoom),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.filmchen_editor_zoom), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 8.dp))
+            Switch(checked = zoom, onCheckedChange = null)
+        }
+    }
+}
+
+/** A button that fires on press and then repeats while held, from [REPEAT_START_MS] down to [REPEAT_FAST_MS]. */
+@Composable
+private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onStep: () -> Unit) {
+    val step by rememberUpdatedState(onStep)
+    val live by rememberUpdatedState(enabled)
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .alpha(if (enabled) 1f else 0.38f)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+                if (enabled) onClick { step(); true }
+            }
+            .pointerInput(Unit) {
+                // ponytail: every step is its own undo step and save; one step per press if undoing a long hold annoys.
+                coroutineScope {
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        if (!live) return@awaitEachGesture
+                        val repeat = launch {
+                            step()
+                            var wait = REPEAT_START_MS
+                            while (live) {
+                                delay(wait)
+                                step()
+                                wait = (wait * 3 / 4).coerceAtLeast(REPEAT_FAST_MS)
+                            }
+                        }
+                        waitForUpOrCancellation()
+                        repeat.cancel()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = null)
+    }
+}
+
 @Composable
 private fun Toolbar(
     selected: Boolean,
+    photo: Boolean,
     muted: Boolean,
     fit: Boolean,
     removedCount: Int,
@@ -651,13 +771,13 @@ private fun Toolbar(
     onRemoved: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
-        Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = true, on = false, onSplit)
+        Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = !photo, on = false, onSplit)
         Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected, on = false, onRemove)
         Tool(R.drawable.ic_fit, stringResource(R.string.filmchen_editor_fit), selected, on = fit, onFit)
         Tool(
             if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
             stringResource(if (muted) R.string.filmchen_editor_sound_off else R.string.filmchen_editor_sound_on),
-            selected,
+            selected && !photo,
             on = muted,
             onMute,
         )
@@ -747,7 +867,15 @@ private fun RemovedSheet(f: Filmchen, missing: Set<String>, media: EditorMedia, 
                         Text(if (gone) stringResource(R.string.filmchen_editor_missing) else FilmchenLabels.duration(p.lengthMs))
                     },
                     supportingContent = {
-                        if (!gone) Text(stringResource(R.string.filmchen_editor_piece_range, FilmchenLabels.precise(p.startMs), FilmchenLabels.precise(p.outMs)))
+                        if (!gone) {
+                            Text(
+                                if (p.photo) {
+                                    stringResource(R.string.filmchen_editor_photo_piece, FilmchenLabels.seconds(p.lengthMs))
+                                } else {
+                                    stringResource(R.string.filmchen_editor_piece_range, FilmchenLabels.precise(p.startMs), FilmchenLabels.precise(p.outMs))
+                                },
+                            )
+                        }
                     },
                     leadingContent = {
                         Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
@@ -767,3 +895,5 @@ private fun RemovedSheet(f: Filmchen, missing: Set<String>, media: EditorMedia, 
 private const val FRAME_MS = 33L // one frame at 30 fps; ponytail: 60 fps clips step two frames, read the rate if it matters
 private const val PEEK_STEP_MS = 40L
 private const val ZOOM_STEP = 1.6f
+private const val REPEAT_START_MS = 400L
+private const val REPEAT_FAST_MS = 50L

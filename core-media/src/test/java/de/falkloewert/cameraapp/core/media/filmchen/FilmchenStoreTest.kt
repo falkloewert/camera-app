@@ -136,4 +136,15 @@ class FilmchenStoreTest {
         }
         assertNull(s.loadAll().firstOrNull())
     }
+
+    @Test fun aPhotoPieceRoundTripsAndOldPiecesAreVideos() {
+        val photo = FilmchenEdit.setZoom(
+            Filmchen(folder = "2026-12-08", createdAt = 1, clips = listOf(FilmchenEdit.photoPiece("content://media/external/images/media/4", 2).copy(id = "p1")), updatedAt = 3),
+            "p1",
+            true,
+        )
+        store().save(photo)
+        assertEquals(photo, store().loadAll().single())
+        assertFalse(FilmchenClip("u", 1, 1000).photo)
+    }
 }

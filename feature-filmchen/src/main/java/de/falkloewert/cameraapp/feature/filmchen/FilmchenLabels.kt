@@ -45,6 +45,9 @@ object FilmchenLabels {
         return "%s,%02d".format(duration(t), t % 1000 / 10)
     }
 
+    /** `3,0 s`, tenths, for a photo's hold time. */
+    fun seconds(ms: Long): String = "%d,%d s".format(ms / 1000, ms % 1000 / 100)
+
     /** Whole days until a deleted Filmchen is gone for good, at least 0. */
     fun daysLeft(deletedAt: Long, now: Long): Int {
         val left = TimeUnit.DAYS.toMillis(FilmchenReconciler.TRASH_DAYS.toLong()) - (now - deletedAt)
