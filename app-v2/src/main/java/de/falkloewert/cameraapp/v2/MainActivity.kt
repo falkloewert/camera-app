@@ -19,6 +19,7 @@ import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenMedia
+import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
 import java.io.File
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
@@ -45,7 +46,8 @@ class MainActivity : ComponentActivity() {
 
 /**
  * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera` (Filmchen clips in `Movies/Falks
- * Kamera/Filmchen/<folder>`, their manifests in the app's files), released with the ViewModel; the
+ * Kamera/Filmchen/<folder>`, their manifests in the app's files; exported films next to the videos, clips for
+ * editing apps in `Movies/Falks Kamera/Schnitt-Apps/<name>`), released with the ViewModel; the
  * settings sheet's choices come back from the last start. Without a light sensor there is no auto night.
  */
 private val cameraViewModelFactory = viewModelFactory {
@@ -63,6 +65,7 @@ private val cameraViewModelFactory = viewModelFactory {
             settingsStore = store,
             hasLightSensor = lightSensor != null,
             filmchenFactory = { scope -> FilmchenController(engine, filmchenStore, filmchenMedia, scope) },
+            exporter = FilmchenExporter.get(application, filmchenMedia, MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media)),
         )
     }
 }

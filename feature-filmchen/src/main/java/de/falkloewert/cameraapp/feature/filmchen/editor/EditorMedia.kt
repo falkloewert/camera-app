@@ -18,6 +18,29 @@ import kotlinx.coroutines.withContext
 /** What the editor needs to know about a clip file; [portrait] after the rotation tag. */
 data class ClipInfo(val durationMs: Long, val portrait: Boolean)
 
+/** Null = no readable video (no duration). */
+internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
+    val duration = extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return null
+    val w = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+    val h = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+    val rotation = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+    val turned = rotation % 180 != 0
+    return ClipInfo(duration, if (turned) w > h else h > w)
+}
+
+/** [ClipInfo] of one clip outside the editor (the export sheet); null = missing, as in the editor. */
+suspend fun probeClip(context: Context, uri: String): ClipInfo? = withContext(Dispatchers.IO) {
+    val r = MediaMetadataRetriever()
+    try {
+        r.setDataSource(context.applicationContext, uri.toUri())
+        r.clipInfo()
+    } catch (_: Exception) {
+        null
+    } finally {
+        r.release()
+    }
+}
+
 /**
  * The editor's reads of the clip files: facts, timeline frames (cached) and exact frames for trimming. One
  * retriever per clip for the [OPEN_RETRIEVERS] most recently read clips, all calls one at a time (retrievers are
@@ -33,14 +56,7 @@ class EditorMedia(context: Context) {
     private val frames = LruCache<String, Bitmap>(FRAME_CACHE)
 
     /** Null = the clip is gone or unreadable ("Clip fehlt"). */
-    suspend fun info(uri: String): ClipInfo? = read(uri) { r ->
-        val duration = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return@read null
-        val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-        val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-        val rotation = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-        val turned = rotation % 180 != 0
-        ClipInfo(duration, if (turned) w > h else h > w)
-    }
+    suspend fun info(uri: String): ClipInfo? = read(uri) { it.clipInfo() }
 
     /** A small frame near [timeMs] (nearest key frame) for the timeline. */
     suspend fun thumb(uri: String, timeMs: Long, sizePx: Int): Bitmap? {

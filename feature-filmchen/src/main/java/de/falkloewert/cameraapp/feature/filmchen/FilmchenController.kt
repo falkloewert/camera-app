@@ -4,6 +4,7 @@ import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
@@ -40,9 +41,12 @@ data class FilmchenState(
     val pendingFolder: String? = null,
     val recordingInto: String? = null,
 ) {
-    /** Not exported and not deleted, most recently changed first: the choices of the chip's sheet. */
-    val open: List<Filmchen> get() = all.filter { it.deletedAt == null && it.exportedAt == null }
-    val exported: List<Filmchen> get() = all.filter { it.deletedAt == null && it.exportedAt != null }
+    /** Not deleted and not [Filmchen.finished], most recently changed first. */
+    val open: List<Filmchen> get() = all.filter { it.deletedAt == null && !it.finished }
+    val finished: List<Filmchen> get() = all.filter { it.finished }
+
+    /** The chip sheet's choices: the open ones and the target, also when that one is finished. */
+    val choices: List<Filmchen> get() = all.filter { it.deletedAt == null && (!it.finished || it.folder == active?.folder) }
     val trash: List<Filmchen> get() = all.filter { it.deletedAt != null }
 
     /** The Filmchen the next clip goes to; null while off or for a new one. */
@@ -128,7 +132,7 @@ class FilmchenController(
      * The editor's save: [next] replaces the Filmchen only if it still is [expected] (ignoring updatedAt), else
      * [onConflict] gets the current state (null = gone) on [scope] and nothing is written; the editor then
      * reloads. Editor saves queue up in order, so a conflict means a change from outside (a reconcile, another
-     * screen) or an earlier save that failed.
+     * screen) or an earlier save that failed. The exports stay as they are now: the editor does not own them.
      */
     fun replace(expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) = mutate {
         val current = all.firstOrNull { it.folder == expected.folder }
@@ -137,9 +141,20 @@ class FilmchenController(
             return@mutate this
         }
         if (current.sameContent(next)) return@mutate this
-        val saved = next.copy(updatedAt = now())
+        val saved = next.copy(updatedAt = now(), film = current.film, cuts = current.cuts)
         store.save(saved)
         copy(all = merge(all, listOf(saved)))
+    }
+
+    /**
+     * A finished export of [folder]: [record] replaces the last one of its kind (the exporter has trashed those
+     * files). Kept also for a Filmchen in the trash, its film stays in the gallery.
+     */
+    fun recordExport(folder: String, cuts: Boolean, record: ExportRecord) = mutate {
+        val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
+        val exported = if (cuts) filmchen.copy(cuts = record) else filmchen.copy(film = record)
+        store.save(exported)
+        copy(all = merge(all, listOf(exported)))
     }
 
     /** Next clips go to [folder]. */

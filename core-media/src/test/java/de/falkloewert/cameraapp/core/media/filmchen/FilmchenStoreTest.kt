@@ -25,7 +25,7 @@ class FilmchenStoreTest {
             customName = "Urlaub",
             clips = listOf(FilmchenClip("content://media/1", 11, 2000), FilmchenClip("content://media/2", 12)),
             updatedAt = 20,
-            exportedAt = 30,
+            film = ExportRecord(30, "key", listOf("content://media/9")),
             deletedAt = 40,
         )
         val s = store()

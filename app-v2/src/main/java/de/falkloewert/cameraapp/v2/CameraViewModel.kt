@@ -20,6 +20,7 @@ import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
+import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -48,7 +49,8 @@ private const val COUNTDOWN_TICK_MS = 1000L
  * [settingsStore] keeps the settings sheet's choices; the engine gets its camera part at construction, the
  * ViewModel the self-timer, and every change is saved. [hasLightSensor]: the device can measure the ambient
  * light, see [onAmbientLight]. [clock] is injectable for tests. [filmchenFactory] builds the Filmchen target on the
- * ViewModel's scope; without it the camera has no Filmchen.
+ * ViewModel's scope; without it the camera has no Filmchen. [exporter] outlives the ViewModel; its finished exports
+ * go into the manifests here, also one that finished while no ViewModel was alive.
  */
 class CameraViewModel(
     private val engine: CameraEngine,
@@ -57,9 +59,23 @@ class CameraViewModel(
     private val settingsStore: SettingsStore = SettingsStore.InMemory(),
     hasLightSensor: Boolean = true,
     filmchenFactory: ((CoroutineScope) -> FilmchenController)? = null,
+    val exporter: FilmchenExporter? = null,
 ) : ViewModel() {
 
     val filmchen: FilmchenController? = filmchenFactory?.invoke(viewModelScope)?.also { it.start() }
+
+    init {
+        if (filmchen != null && exporter != null) {
+            viewModelScope.launch {
+                exporter.results.collect { outcomes ->
+                    outcomes.forEach {
+                        filmchen.recordExport(it.folder, it.cuts, it.record)
+                        exporter.recorded(it)
+                    }
+                }
+            }
+        }
+    }
 
     private val _filmchenList = MutableStateFlow<FilmchenListRequest?>(null)
 

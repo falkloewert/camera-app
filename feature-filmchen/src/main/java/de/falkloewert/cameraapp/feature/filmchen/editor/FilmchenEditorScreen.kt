@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -107,6 +108,7 @@ fun FilmchenEditorScreen(
     onSave: (expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) -> Unit,
     onBack: () -> Unit,
     onContinueFilming: () -> Unit,
+    onExport: () -> Unit,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -411,7 +413,8 @@ fun FilmchenEditorScreen(
                 },
                 actions = {
                     OutlinedButton(onClick = { sheet = Sheet.FORMAT }, contentPadding = PaddingValues(start = 12.dp, end = 6.dp)) {
-                        Text(if (f.format == null) stringResource(R.string.filmchen_editor_format_auto, format.key) else format.key)
+                        // "Automatisch" shows in the sheet; the bar needs the room for "Exportieren".
+                        Text(format.key)
                         Icon(painterResource(R.drawable.ic_drop_down), contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     IconButton(onClick = {
@@ -420,6 +423,14 @@ fun FilmchenEditorScreen(
                     }) {
                         Icon(painterResource(R.drawable.ic_videocam), contentDescription = stringResource(R.string.filmchen_continue))
                     }
+                    Button(
+                        onClick = {
+                            player.pause()
+                            onExport()
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier.padding(end = 8.dp),
+                    ) { Text(stringResource(R.string.filmchen_export)) }
                 },
             )
         },

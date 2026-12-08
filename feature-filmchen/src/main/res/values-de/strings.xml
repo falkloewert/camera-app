@@ -12,7 +12,7 @@
     <string name="filmchen_chip_on_count_description">Clips kommen ins Filmchen „%1$s“, bisher %2$s. Antippen zum Ändern.</string>
     <string name="filmchen_recording_description">Aufnahme ins Filmchen „%1$s“</string>
     <string name="filmchen_section_open">Offen</string>
-    <string name="filmchen_section_exported">Exportiert</string>
+    <string name="filmchen_section_finished">Fertig</string>
     <string name="filmchen_section_trash">Papierkorb</string>
     <string name="filmchen_rename">Umbenennen</string>
     <string name="filmchen_rename_named">%1$s umbenennen</string>
@@ -44,7 +44,6 @@
     <string name="filmchen_editor_sound_off">Ton aus</string>
     <string name="filmchen_editor_add">Video</string>
     <string name="filmchen_editor_removed">Entfernt (%1$d)</string>
-    <string name="filmchen_editor_format_auto">Auto · %1$s</string>
     <string name="filmchen_editor_format_title">Format des Films</string>
     <string name="filmchen_editor_format_text">Stücke mit anderem Format werden zugeschnitten (Bildmitte). Pro Stück geht stattdessen „Ganz zeigen“ mit Balken.</string>
     <string name="filmchen_editor_format_auto_option">Automatisch</string>
@@ -72,4 +71,37 @@
     <string name="filmchen_editor_piece_range">%1$s bis %2$s</string>
     <string name="filmchen_editor_new_start">Neuer Anfang</string>
     <string name="filmchen_editor_new_end">Neues Ende</string>
+    <string name="filmchen_export">Exportieren</string>
+    <string name="filmchen_export_film">Film</string>
+    <string name="filmchen_export_film_supporting">Ein Video, %1$s · 1080p · %2$s\nAlbum „%3$s“ · %4$s</string>
+    <string name="filmchen_export_cuts">Für Schnitt-Apps</string>
+    <plurals name="filmchen_export_cuts_supporting">
+        <item quantity="one">%1$d Clip, nur geschnitten, Bild wie aufgenommen\nOrdner „%2$s“</item>
+        <item quantity="other">%1$d Einzelclips, nummeriert, nur geschnitten, Bild wie aufgenommen\nOrdner „%2$s“</item>
+    </plurals>
+    <plurals name="filmchen_export_missing">
+        <item quantity="one">%d Stück fehlt (gelöscht oder verschoben) und wird übersprungen.</item>
+        <item quantity="other">%d Stücke fehlen (gelöscht oder verschoben) und werden übersprungen.</item>
+    </plurals>
+    <string name="filmchen_export_replaces_film">Der Film vom %1$s wird ersetzt, der alte geht in den Papierkorb (30 Tage).</string>
+    <string name="filmchen_export_replaces_cuts">Die Clips vom %1$s werden ersetzt, die alten gehen in den Papierkorb (30 Tage).</string>
+    <string name="filmchen_export_nothing">Keine Stücke zum Exportieren.</string>
+    <string name="filmchen_export_running_film">Film wird exportiert</string>
+    <string name="filmchen_export_running_cuts">Clips werden exportiert</string>
+    <string name="filmchen_export_piece">Stück %1$d von %2$d</string>
+    <string name="filmchen_export_percent">%1$d %%</string>
+    <string name="filmchen_export_running_hint">Du kannst die App verlassen, eine Benachrichtigung zeigt den Fortschritt.</string>
+    <string name="filmchen_export_done_film">Film exportiert</string>
+    <string name="filmchen_export_done_cuts">Clips exportiert</string>
+    <string name="filmchen_export_done_cuts_detail">%1$s bis %2$s in „%3$s“</string>
+    <string name="filmchen_export_share">Teilen</string>
+    <string name="filmchen_export_view">Ansehen</string>
+    <string name="filmchen_export_done">Fertig</string>
+    <string name="filmchen_export_failed">Export fehlgeschlagen</string>
+    <string name="filmchen_export_failed_space">Nicht genug freier Speicher.</string>
+    <string name="filmchen_export_failed_text">Ein Clip ließ sich nicht verarbeiten. Die Originale sind unverändert.</string>
+    <string name="filmchen_export_channel">Export</string>
+    <string name="filmchen_export_notification_open">Tippen zum Ansehen</string>
+    <string name="filmchen_exported_on">✓ Exportiert %1$s</string>
+    <string name="filmchen_changed_since_export">Exportiert %1$s, seitdem geändert</string>
 </resources>
