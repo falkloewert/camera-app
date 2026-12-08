@@ -81,6 +81,7 @@
     </plurals>
     <string name="filmchen_export_quality_share">1080p · for sharing</string>
     <string name="filmchen_export_quality_best">Best · %1$s</string>
+    <string name="filmchen_export_larger">File about %1$d× as large.</string>
     <plurals name="filmchen_export_soft">
         <item quantity="one">%1$d piece has a lower resolution and looks a little softer. File about %2$d× as large.</item>
         <item quantity="other">%1$d pieces have a lower resolution and look a little softer. File about %2$d× as large.</item>

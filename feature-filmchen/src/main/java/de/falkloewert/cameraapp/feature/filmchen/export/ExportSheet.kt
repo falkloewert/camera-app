@@ -118,18 +118,24 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     var cuts by rememberSaveable(filmchen.folder) { mutableStateOf(false) }
     val uris = filmchen.clips.map { it.uri }.distinct()
     val infos by produceState<Map<String, ClipInfo?>?>(null, uris) { value = uris.associateWith { probeClip(context, it) } }
-    // "Beste" only where a piece is sharper than 1080p and the encoder takes the film's frame.
-    val bestSide by produceState<Int?>(null, infos, filmchen, all) {
+    // "Beste" only where a piece is sharper than 1080p and the encoder takes the film's frame; no plan (and no
+    // export button) before that is known, so a quick tap never exports 1080p against the remembered choice.
+    val best by produceState<BestSide?>(null, infos, filmchen, all) {
         val i = infos ?: return@produceState
-        value = ExportPlan.bestShortSide(filmchen, i)?.takeIf { side ->
-            val p = ExportPlan.of(filmchen, false, i, all, side)
-            withContext(Dispatchers.Default) { FilmchenExporter.encoderSupports(p.width, p.height) }
-        }
+        value = BestSide(
+            ExportPlan.bestShortSide(filmchen, i)?.takeIf { side ->
+                val p = ExportPlan.of(filmchen, false, i, all, side)
+                withContext(Dispatchers.Default) { FilmchenExporter.encoderSupports(p.width, p.height) }
+            },
+        )
     }
     var preferBest by remember { mutableStateOf(exporter.preferBest) }
+    val bestSide = best?.side
     val side = bestSide?.takeIf { preferBest } ?: ExportPlan.SHORT_SIDE
-    val plans = remember(infos, filmchen, all, side) {
-        infos?.let { i -> mapOf(false to ExportPlan.of(filmchen, false, i, all, side), true to ExportPlan.of(filmchen, true, i, all)) }
+    val plans = remember(infos, best, filmchen, all, side) {
+        infos?.takeIf { best != null }?.let { i ->
+            mapOf(false to ExportPlan.of(filmchen, false, i, all, side), true to ExportPlan.of(filmchen, true, i, all))
+        }
     }
     val plan = plans?.get(cuts)
     val last = if (cuts) filmchen.cuts else filmchen.film
@@ -166,17 +172,23 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
         selected = !cuts,
         onClick = { cuts = false },
     )
-    val best = bestSide
-    if (!cuts && best != null && film != null) {
-        Quality(best, preferBest) {
+    if (!cuts && bestSide != null && film != null) {
+        Quality(bestSide, preferBest) {
             preferBest = it
             exporter.preferBest = it
         }
         val soft = infos?.let { ExportPlan.softPieces(film, it) } ?: 0
-        if (preferBest && soft > 0) {
-            val larger = (film.shortSide * film.shortSide + 540 * 1080) / (1080 * 1080)
+        // The bitrate grows about with the pixels.
+        val larger = (film.shortSide * film.shortSide + 540 * 1080) / (1080 * 1080)
+        val hint = when {
+            !preferBest -> null
+            soft > 0 -> pluralStringResource(R.plurals.filmchen_export_soft, soft, soft, larger)
+            larger >= 2 -> stringResource(R.string.filmchen_export_larger, larger)
+            else -> null
+        }
+        if (hint != null) {
             Text(
-                pluralStringResource(R.plurals.filmchen_export_soft, soft, soft, larger),
+                hint,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 72.dp, end = 24.dp, bottom = 4.dp),
@@ -207,6 +219,9 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
         }
     }
 }
+
+/** [side] of "Beste", null = no choice (1080p is the best, or the encoder cannot do more). */
+private data class BestSide(val side: Int?)
 
 /** 1080p or "Beste" for the film, under its option. */
 @Composable

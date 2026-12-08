@@ -217,14 +217,20 @@ class FilmchenExporter private constructor(
         putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2))
     }
 
-    /** Length of the picture of [uri] in ms, null if unreadable (then the piece runs as the player sees it). */
+    /**
+     * Where the picture of [uri] ends in ms: its first frame's time plus its length (a picture may start after the
+     * sound); null if unreadable, then the piece runs as the player sees it.
+     */
     private fun videoTrackMs(uri: String): Long? {
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(app, uri.toUri(), null)
-            (0 until extractor.trackCount).map(extractor::getTrackFormat)
-                .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true && it.containsKey(MediaFormat.KEY_DURATION) }
-                ?.getLong(MediaFormat.KEY_DURATION)?.div(1000)
+            val track = (0 until extractor.trackCount).firstOrNull { i ->
+                extractor.getTrackFormat(i).let { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true && it.containsKey(MediaFormat.KEY_DURATION) }
+            } ?: return null
+            extractor.selectTrack(track)
+            val first = extractor.sampleTime.coerceAtLeast(0)
+            (first + extractor.getTrackFormat(track).getLong(MediaFormat.KEY_DURATION)) / 1000
         } catch (_: Exception) {
             null
         } finally {
@@ -412,12 +418,12 @@ class FilmchenExporter private constructor(
             private set
 
         /**
-         * Whether the device's H.264 encoder takes a [width] x [height] film at 30 fps; either way round, the
-         * Transformer may encode a portrait film turned.
+         * Whether a hardware H.264 encoder takes a [width] x [height] film at 30 fps (own clips' rate); either way
+         * round, the Transformer may encode a portrait film turned. A software encoder alone would crawl through 4K.
          */
         fun encoderSupports(width: Int, height: Int): Boolean =
             MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
-                info.isEncoder && info.supportedTypes.any { it.equals(MimeTypes.VIDEO_H264, ignoreCase = true) } &&
+                info.isEncoder && !info.isSoftwareOnly && info.supportedTypes.any { it.equals(MimeTypes.VIDEO_H264, ignoreCase = true) } &&
                     runCatching {
                         val caps = info.getCapabilitiesForType(MimeTypes.VIDEO_H264).videoCapabilities
                         caps.areSizeAndRateSupported(width, height, 30.0) || caps.areSizeAndRateSupported(height, width, 30.0)
