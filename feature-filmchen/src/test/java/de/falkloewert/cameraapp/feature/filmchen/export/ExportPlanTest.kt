@@ -52,6 +52,25 @@ class ExportPlanTest {
         assertEquals(1080 to 1080, size(FilmFormat.SQUARE))
     }
 
+    @Test fun bestFollowsTheSharpestVideoAndOnlyAbove1080p() {
+        val f = film(piece("p1"), piece("p2"), piece("p3", uri = "content://media/gone"))
+        val uhd = ClipInfo(10_000, portrait = true, shortSide = 2160)
+        val fhd = ClipInfo(10_000, portrait = true, shortSide = 1080)
+        // All 1080p (or a missing clip): no choice, 1080p is the best.
+        assertNull(ExportPlan.bestShortSide(f, mapOf("content://media/p1" to fhd, "content://media/p2" to fhd, "content://media/gone" to null)))
+        val mixed = mapOf("content://media/p1" to uhd, "content://media/p2" to fhd, "content://media/gone" to null)
+        val best = ExportPlan.bestShortSide(f, mixed)
+        assertEquals(2160, best)
+        val plan = ExportPlan.of(f, false, mixed, emptyList(), shortSide = best!!)
+        assertEquals(2160 to 3840, plan.width to plan.height)
+        // The 1080p piece is upscaled; the missing one does not count.
+        assertEquals(1, ExportPlan.softPieces(plan, mixed))
+        // The default stays 1080p, a sharper clip than 4K is capped, an odd size stays even.
+        assertEquals(1080 to 1920, ExportPlan.of(f, false, mixed, emptyList()).let { it.width to it.height })
+        assertEquals(2160, ExportPlan.bestShortSide(f, mapOf("content://media/p1" to uhd.copy(shortSide = 3000))))
+        assertEquals(1200 to 2132, ExportPlan.of(f, false, mixed, emptyList(), shortSide = 1200).let { it.width to it.height })
+    }
+
     @Test fun aLengthTheManifestDoesNotKnowYetComesFromTheClip() {
         val f = film(piece("p1", dur = 0))
         val plan = ExportPlan.of(f, false, mapOf("content://media/p1" to ClipInfo(4_000, true)), emptyList())

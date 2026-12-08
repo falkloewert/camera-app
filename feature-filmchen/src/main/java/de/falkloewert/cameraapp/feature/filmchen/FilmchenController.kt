@@ -57,7 +57,7 @@ data class FilmchenState(
 }
 
 /**
- * Filmchen as a recording target: while on, every normal or dual video lands in the folder of the chosen
+ * Filmchen as a recording target: while on, every recording (video, dual, slow motion, time lapse) lands in the folder of the chosen
  * Filmchen (the engine's [CameraAction.SetVideoFolder]) and is added to its manifest once saved. A new
  * Filmchen gets its manifest with its first clip. The target survives an app restart; at [start] the manifests
  * are reconciled with the folders on disk, which also picks up clips of a recording the app did not live to
@@ -82,9 +82,9 @@ class FilmchenController(
     fun start() {
         scope.launch {
             engine.state.collect { camera ->
-                // The engine reads the folder when a recording starts and applies it to VIDEO only.
+                // The engine reads the folder when a recording starts, in every video mode.
                 if (camera.isRecording && !wasRecording) {
-                    val folder = camera.videoFolder?.takeIf { camera.mode == CaptureMode.VIDEO }?.let(::folderOf)
+                    val folder = camera.videoFolder?.let(::folderOf)
                     _state.update { it.copy(recordingInto = folder) }
                 }
                 // Only the end of the recording counts: a failed lens switch reports a result while it goes on.
@@ -92,7 +92,7 @@ class FilmchenController(
                     val folder = _state.value.recordingInto
                     _state.update { it.copy(recordingInto = null) }
                     val result = camera.lastResult
-                    if (folder != null && camera.resultSeq != seenResultSeq && result is CameraResult.Saved && result.mode == CaptureMode.VIDEO) {
+                    if (folder != null && camera.resultSeq != seenResultSeq && result is CameraResult.Saved && result.mode != CaptureMode.PHOTO) {
                         mutate { addClip(folder, result.uri) }
                     }
                 }

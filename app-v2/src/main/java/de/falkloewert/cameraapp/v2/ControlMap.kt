@@ -27,6 +27,7 @@ enum class Place(val label: String) {
     ABOVE_SHUTTER("über dem Auslöser"),
     SHUTTER_ROW("Auslöser-Zeile"),
     DOCK("Dock links"),
+    DOCK_RIGHT("Dock rechts"),
     SETTINGS_SHEET("Einstellungs-Blatt"),
     BUBBLE("an der Blase"),
 }
@@ -37,13 +38,13 @@ enum class Control(val label: String, val place: Place) {
     SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
     TIME_LAPSE_FACTOR("Zeitraffer-Stärke", Place.TOP_BAR),
     MIC_HINT("Hinweis „Kein Ton“", Place.TOP_BAR),
-    FILMCHEN("Filmchen", Place.TOP_BAR),
     BRIGHTNESS("Helligkeit", Place.FOCUS_RING),
     WARMTH("Warm/Kalt", Place.FOCUS_RING),
     ZOOM("Zoom-Stufen", Place.ABOVE_SHUTTER),
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
     PAUSE("Pause", Place.SHUTTER_ROW),
     SETTINGS("Einstellungen", Place.DOCK),
+    FILMCHEN("Filmchen", Place.DOCK_RIGHT),
     TIMER("Timer", Place.SETTINGS_SHEET),
     PHOTO_ASPECT("Seitenverhältnis", Place.SETTINGS_SHEET),
     LIGHT("Mehr Licht", Place.SETTINGS_SHEET),
@@ -101,7 +102,7 @@ object ControlMap {
             ScreenMode.SLOW_MOTION, "Zeitlupe", CaptureWorld.VIDEO,
             setOf(
                 Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.TORCH,
+                Control.SETTINGS, Control.FILMCHEN, Control.TORCH,
             ),
         ),
         // Time-lapse clips carry no sound, so no microphone hint.
@@ -109,7 +110,7 @@ object ControlMap {
             ScreenMode.TIME_LAPSE, "Zeitraffer", CaptureWorld.VIDEO,
             setOf(
                 Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
+                Control.SETTINGS, Control.FILMCHEN, Control.VIDEO_QUALITY, Control.TORCH,
             ),
         ),
     )

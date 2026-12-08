@@ -15,8 +15,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** What the editor needs to know about a clip file; [portrait] after the rotation tag. */
-data class ClipInfo(val durationMs: Long, val portrait: Boolean)
+/** What the editor needs to know about a clip file; [portrait] after the rotation tag, [shortSide] in pixels (0 = unknown). */
+data class ClipInfo(val durationMs: Long, val portrait: Boolean, val shortSide: Int = 0)
 
 /** Null = no readable video (no duration). */
 internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
@@ -25,7 +25,7 @@ internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
     val h = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
     val rotation = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
     val turned = rotation % 180 != 0
-    return ClipInfo(duration, if (turned) w > h else h > w)
+    return ClipInfo(duration, if (turned) w > h else h > w, minOf(w, h))
 }
 
 /** [ClipInfo] of one clip outside the editor (the export sheet); null = missing, as in the editor. */

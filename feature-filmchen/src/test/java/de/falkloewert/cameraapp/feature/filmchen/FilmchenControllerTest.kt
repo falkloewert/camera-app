@@ -222,20 +222,24 @@ class FilmchenControllerTest {
     }
 
     @Test
-    fun slowMotionAndTimeLapseNeverGoIntoTheFilmchen() = runTest {
+    fun slowMotionAndTimeLapseGoIntoTheFilmchenLikeVideos() = runTest {
         val filmchen = controller()
         filmchen.chooseNew()
         runCurrent()
-        engine.dispatch(CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
-        runCurrent()
 
-        engine.dispatch(CameraAction.StartRecording)
-        runCurrent()
-        assertNull(filmchen.state.value.recordingInto)
-        engine.dispatch(CameraAction.StopRecording)
-        runCurrent()
+        val clips = listOf(CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE).map { mode ->
+            engine.dispatch(CameraAction.SelectMode(mode))
+            runCurrent()
+            engine.dispatch(CameraAction.StartRecording)
+            runCurrent()
+            assertEquals("2026-12-07", filmchen.state.value.recordingInto)
+            engine.dispatch(CameraAction.StopRecording)
+            val uri = (engine.state.value.lastResult as CameraResult.Saved).uri
+            runCurrent()
+            uri
+        }
 
-        assertTrue(filmchen.state.value.all.isEmpty())
+        assertEquals(clips, filmchen.state.value.all.single().clips.map { it.uri })
     }
 
     @Test

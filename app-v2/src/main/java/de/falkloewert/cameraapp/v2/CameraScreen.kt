@@ -118,9 +118,10 @@ import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
-import de.falkloewert.cameraapp.feature.filmchen.FilmchenChip
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenButton
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenState
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -387,14 +388,6 @@ fun CameraScreen(
                             state.timeLapseFactor,
                             filmchenName = filmchen?.let { recordingName(it) },
                         )
-                    // Both fit side by side; the Filmchen chip must stay visible, it decides where the clip goes.
-                    state.showFilmchen && filmchen?.loaded == true -> Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
-                        // Measured last: a long name shortens instead of pushing the hint off screen.
-                        Box(Modifier.weight(1f, fill = false).testTag(Control.FILMCHEN.name)) {
-                            FilmchenChip(filmchen, containerColor = overlayContainer(), onClick = { filmchenSheetOpen = true })
-                        }
-                        if (state.showMicHint) Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
-                    }
                     state.showMicHint -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
                     state.slowMotionRates.isNotEmpty() -> Tagged(Control.SLOW_MOTION_RATE) {
                         SlowMotionRates(state.slowMotionRates, onRate = viewModel::setSlowMotionRate)
@@ -424,6 +417,8 @@ fun CameraScreen(
             state = state,
             glyphAngle = glyphAngle,
             onOpenSettings = { settingsOpen = true },
+            filmchen = filmchen?.takeIf { it.loaded },
+            onOpenFilmchen = { filmchenSheetOpen = true },
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
         )
 
@@ -478,6 +473,8 @@ private fun Controls(
     state: CameraScreenState,
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
+    filmchen: FilmchenState?,
+    onOpenFilmchen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -572,7 +569,7 @@ private fun Controls(
             }
         }
         Spacer(Modifier.height(CameraSpacing.Sm))
-        // Settings left of the switch, the same width free on the right keeps the switch centered.
+        // Settings left of the switch, the Filmchen button in the same width on the right keeps it centered.
         Row(verticalAlignment = Alignment.CenterVertically) {
             SettingsButton(
                 visible = state.canOpenSettings,
@@ -587,7 +584,17 @@ private fun Controls(
                 visible = !state.isRecording,
                 glyphAngle = glyphAngle,
             )
-            Spacer(Modifier.size(CameraSpacing.Lg + CameraSpacing.MinTouchTarget))
+            Spacer(Modifier.size(CameraSpacing.Lg))
+            // Like the switch: a recording hides it, the space stays. Hidden, it carries no test tag (UI walk).
+            Box(Modifier.size(CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
+                if (state.showFilmchen && filmchen != null) {
+                    FilmchenButton(
+                        filmchen,
+                        onClick = onOpenFilmchen,
+                        modifier = Modifier.testTag(Control.FILMCHEN.name).graphicsLayer { rotationZ = glyphAngle.value },
+                    )
+                }
+            }
         }
     }
 }

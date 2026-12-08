@@ -3,6 +3,9 @@ package de.falkloewert.cameraapp.feature.filmchen.export
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaCodecList
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +20,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
@@ -117,6 +122,13 @@ class FilmchenExporter private constructor(
         writePending(_results.updateAndGet { it - outcome })
     }
 
+    private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** The last choice between 1080p and "Beste" in the sheet, kept for the next export. */
+    var preferBest: Boolean
+        get() = prefs.getBoolean(PREF_BEST, false)
+        set(value) = prefs.edit().putBoolean(PREF_BEST, value).apply()
+
     /** The album the film goes to, e.g. "Falks Kamera". */
     val albumName: String get() = albumPath.substringAfterLast('/')
 
@@ -168,18 +180,22 @@ class FilmchenExporter private constructor(
         }
     }
 
-    /** All pieces in one sequence; a forced audio track keeps the silence of muted pieces and of clips without sound. */
+    /**
+     * All pieces in one sequence; a forced audio track keeps the silence of muted pieces and of clips without sound.
+     * Every piece's sound is made stereo (mono on both sides), so the film is stereo whatever the first piece is, and
+     * ends with its picture: a CameraX clip carries about 25 ms more sound, which pushed the sound of every later
+     * piece behind its picture (#90).
+     */
     private suspend fun writeFilm(plan: ExportPlan, dir: File): File {
+        val pictureEnds = withContext(Dispatchers.IO) { plan.pieces.map { it.uri }.distinct().associateWith(::videoTrackMs) }
         val items = plan.pieces.map { p ->
             val layout = if (p.fit) Presentation.LAYOUT_SCALE_TO_FIT else Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-            EditedMediaItem.Builder(p.mediaItem())
+            val end = listOfNotNull(p.endMs, pictureEnds[p.uri]).minOrNull()
+            EditedMediaItem.Builder(p.mediaItem(end))
                 .setRemoveAudio(p.muted)
-                .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(plan.width, plan.height, layout))))
+                .setEffects(Effects(listOf(stereo()), listOf(Presentation.createForWidthAndHeight(plan.width, plan.height, layout))))
                 .build()
         }
-        // ponytail: own CameraX clips carry about 25 ms more sound than picture, so the pieces after one lag 27 ms
-        // behind (measured on the Pixel, #90; under the lip-sync threshold), and the film takes the first piece's
-        // channel count (own clips are mono). Fix with an audio trim per piece once someone notices it.
         val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
             // Gallery videos may be HDR, own clips are not; one SDR film plays everywhere.
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
@@ -190,6 +206,36 @@ class FilmchenExporter private constructor(
             progress(plan, it)
         }
         return out
+    }
+
+    /**
+     * Mono to both sides, stereo as it is. ponytail: other channel counts (5.1 gallery videos) fail the export; mix
+     * them down here once one turns up.
+     */
+    private fun stereo() = ChannelMixingAudioProcessor().apply {
+        putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1, 2))
+        putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2))
+    }
+
+    /**
+     * Where the picture of [uri] ends in ms: its first frame's time plus its length (a picture may start after the
+     * sound); null if unreadable, then the piece runs as the player sees it.
+     */
+    private fun videoTrackMs(uri: String): Long? {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(app, uri.toUri(), null)
+            val track = (0 until extractor.trackCount).firstOrNull { i ->
+                extractor.getTrackFormat(i).let { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true && it.containsKey(MediaFormat.KEY_DURATION) }
+            } ?: return null
+            extractor.selectTrack(track)
+            val first = extractor.sampleTime.coerceAtLeast(0)
+            (first + extractor.getTrackFormat(track).getLong(MediaFormat.KEY_DURATION)) / 1000
+        } catch (_: Exception) {
+            null
+        } finally {
+            extractor.release()
+        }
     }
 
     /** One file per piece, picture as recorded: only the range and "Ton aus"; the codec stays where it can. */
@@ -211,9 +257,9 @@ class FilmchenExporter private constructor(
         if (current is ExportJob.Running && current.plan == plan) _job.value = current.copy(fraction = fraction)
     }
 
-    private fun ExportPiece.mediaItem(): MediaItem {
+    private fun ExportPiece.mediaItem(end: Long? = endMs): MediaItem {
         val clipping = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs)
-        endMs?.let(clipping::setEndPositionMs)
+        end?.let(clipping::setEndPositionMs)
         return MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping.build()).build()
     }
 
@@ -346,7 +392,8 @@ class FilmchenExporter private constructor(
 
     /** The cache file and its copy in the gallery side by side, with a margin. */
     private fun enoughSpace(dir: File, plan: ExportPlan): Boolean {
-        val bytesPerSecond = if (plan.cuts) CUTS_BYTES_PER_S else FILM_BYTES_PER_S
+        // The film's bitrate grows about with its pixels.
+        val bytesPerSecond = if (plan.cuts) CUTS_BYTES_PER_S else FILM_BYTES_PER_S * plan.width * plan.height / (1920 * 1080)
         val needed = 2 * plan.totalMs / 1000 * bytesPerSecond + MARGIN_BYTES
         return StatFs(dir.path).availableBytes > needed
     }
@@ -356,6 +403,8 @@ class FilmchenExporter private constructor(
         private const val CACHE_DIR = "export"
         private const val PENDING_FILE = "filmchen-exports-pending.json"
         private const val PROGRESS_MS = 200L
+        private const val PREFS = "filmchen-export"
+        private const val PREF_BEST = "best"
 
         // Rough upper bounds: a 1080p film, clips that may be 4K as recorded.
         private const val FILM_BYTES_PER_S = 3_000_000L
@@ -367,6 +416,19 @@ class FilmchenExporter private constructor(
         @Volatile
         var current: FilmchenExporter? = null
             private set
+
+        /**
+         * Whether a hardware H.264 encoder takes a [width] x [height] film at 30 fps (own clips' rate); either way
+         * round, the Transformer may encode a portrait film turned. A software encoder alone would crawl through 4K.
+         */
+        fun encoderSupports(width: Int, height: Int): Boolean =
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                info.isEncoder && !info.isSoftwareOnly && info.supportedTypes.any { it.equals(MimeTypes.VIDEO_H264, ignoreCase = true) } &&
+                    runCatching {
+                        val caps = info.getCapabilitiesForType(MimeTypes.VIDEO_H264).videoCapabilities
+                        caps.areSizeAndRateSupported(width, height, 30.0) || caps.areSizeAndRateSupported(height, width, 30.0)
+                    }.getOrDefault(false)
+            }
 
         /** The one exporter of the process; [albumPath] e.g. "Movies/Falks Kamera". */
         fun get(context: Context, media: FilmchenMedia, albumPath: String): FilmchenExporter =

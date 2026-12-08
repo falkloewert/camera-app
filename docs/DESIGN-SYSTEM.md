@@ -163,12 +163,12 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 ### 6.5 Modus-Karussell & Unterstes Dock
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
   - Foto-Welt: `Foto · Panorama · Porträt` *(später + `360°`, `Dual`)*
-  - Video-Welt: `Video · Dual · Zeitlupe · Zeitraffer` (Filmchen ist kein Modus, sondern ein Aufnahme-Ziel: Chip `FILMCHEN` in Video und Dual, SPEC §4.2)
+  - Video-Welt: `Video · Dual · Zeitlupe · Zeitraffer` (Filmchen ist kein Modus, sondern ein Aufnahme-Ziel: runder Knopf `FILMCHEN` rechts neben dem Foto/Video-Umschalter, in allen Video-Modi, SPEC §4.2)
   - Umschalten erst beim Einrasten; während Aufnahme unsichtbar (`INVISIBLE`, Platz bleibt).
 - **Unterstes Dock:** Mitte **85 dp** von unten:
   - **Links:** Settings-Button ⌀ **48 dp** `#333333` (`settings_photo_camera`) → öffnet Einstellungs-Blatt.
   - **Mitte:** Foto/Video-Umschalter — Pille **96 × 40 dp** (zwei 48-dp-Touchziele) `#333333`, weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
-  - **Rechts:** Pro-Panel-Button ⌀ **48 dp** `#333333` (`ms_tune`). In Zeitlupe/Zeitraffer sitzt die dunkle **Stärke-Pille** (`5×` / `1/4×`) **72 dp** links neben dem Pro-Button und öffnet das Pro-Panel direkt auf dem Reiter „Geschwindigkeit“.
+  - **Rechts:** Filmchen-Knopf ⌀ **48 dp** (`FILMCHEN`, seit #95, Falks Wahl 2026-12-08): aus ohne Fläche wie der Einstellungen-Knopf, an gefüllt in `primary` mit der Clip-Zahl als Badge; während der Aufnahme unsichtbar, Platz bleibt. Der hier früher vorgesehene Pro-Panel-Button (`ms_tune`) braucht einen neuen Platz, sobald die Pro-Steuerung kommt. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
 
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
@@ -180,13 +180,13 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | ✓ | – |
 | Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | ✓ |
 | Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | ✓ | ✓ | – | – |
-| Filmchen `FILMCHEN` | Kopfzeile | – | – | ✓ | ✓ | – | – |
 | Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | ✓ | – | – | ✓ |
 | Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Pause `PAUSE` | Auslöser-Zeile | – | – | ✓ | ✓ | – | – |
 | Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Filmchen `FILMCHEN` | Dock rechts | – | – | ✓ | ✓ | ✓ | ✓ |
 | Timer `TIMER` | Einstellungs-Blatt | ✓ | ✓ | – | – | – | – |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | – | – | – | – |
 | Mehr Licht `LIGHT` | Einstellungs-Blatt | ✓ | – | – | – | – | – |

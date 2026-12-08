@@ -18,10 +18,10 @@ data class ExportPiece(
 
 /**
  * What one export writes, fixed before it starts: the playable pieces in film order (pieces of missing clips are
- * skipped, as in the editor's playback), the film's frame in 1080p, where the files go ([subfolder] below the
- * album, [names] one per output file) and the [content] it is made from ([Filmchen.exportKey]). [cuts] = the
- * clips for editing apps, one file per piece and the picture as recorded; else one film. [replaces] are the files
- * of the last export of this kind.
+ * skipped, as in the editor's playback), the film's frame with [shortSide] (1080p, or "Beste"), where the files go
+ * ([subfolder] below the album, [names] one per output file) and the [content] it is made from
+ * ([Filmchen.exportKey]). [cuts] = the clips for editing apps, one file per piece and the picture as recorded; else
+ * one film. [replaces] are the files of the last export of this kind.
  */
 data class ExportPlan(
     val folder: String,
@@ -33,12 +33,13 @@ data class ExportPlan(
     val subfolder: String?,
     val names: List<String>,
     val replaces: List<String>,
+    val shortSide: Int = SHORT_SIDE,
 ) {
     val totalMs: Long get() = pieces.sumOf { it.lengthMs }
 
-    /** Output frame of the film, the short side [SHORT_SIDE]. */
-    val width: Int get() = if (format.width >= format.height) SHORT_SIDE * format.width / format.height else SHORT_SIDE
-    val height: Int get() = if (format.height > format.width) SHORT_SIDE * format.height / format.width else SHORT_SIDE
+    /** Output frame of the film, the short side [shortSide]; even, as encoders want it. */
+    val width: Int get() = if (format.width >= format.height) even(shortSide * format.width / format.height) else shortSide
+    val height: Int get() = if (format.height > format.width) even(shortSide * format.height / format.width) else shortSide
 
     /** 1-based number of the piece being written at [fraction] of the film's time. */
     fun pieceAt(fraction: Float): Int {
@@ -53,13 +54,36 @@ data class ExportPlan(
 
     companion object {
         const val SHORT_SIDE = 1080
+
+        /** "Beste" goes up to 4K. */
+        const val MAX_SHORT_SIDE = 2160
         const val CUTS_ROOT = "Schnitt-Apps"
 
         /**
-         * [infos] of every clip of [f], null = missing; a piece whose clip is missing or has no known length is
-         * skipped, as the editor does. [all] for names that must not clash.
+         * Short side of the film for "Beste": the sharpest video piece of [f] (up to [MAX_SHORT_SIDE]); null when that
+         * is no more than [SHORT_SIDE], then 1080p already is the best and there is no choice.
          */
-        fun of(f: Filmchen, cuts: Boolean, infos: Map<String, ClipInfo?>, all: List<Filmchen>): ExportPlan {
+        fun bestShortSide(f: Filmchen, infos: Map<String, ClipInfo?>): Int? =
+            f.clips.mapNotNull { infos[it.uri]?.shortSide }.maxOrNull()
+                ?.coerceAtMost(MAX_SHORT_SIDE)?.let(::even)?.takeIf { it > SHORT_SIDE }
+
+        /** Pieces of [plan] recorded below its short side, which an upscaled film shows softer. */
+        fun softPieces(plan: ExportPlan, infos: Map<String, ClipInfo?>): Int =
+            plan.pieces.count { (infos[it.uri]?.shortSide ?: 0) in 1 until plan.shortSide }
+
+        private fun even(px: Int) = px / 2 * 2
+
+        /**
+         * [infos] of every clip of [f], null = missing; a piece whose clip is missing or has no known length is
+         * skipped, as the editor does. [all] for names that must not clash. [shortSide] of the film, see [bestShortSide].
+         */
+        fun of(
+            f: Filmchen,
+            cuts: Boolean,
+            infos: Map<String, ClipInfo?>,
+            all: List<Filmchen>,
+            shortSide: Int = SHORT_SIDE,
+        ): ExportPlan {
             val pieces = f.clips.mapNotNull { p ->
                 val info = infos[p.uri] ?: return@mapNotNull null
                 val duration = if (p.durationMs > 0) p.durationMs else info.durationMs
@@ -77,6 +101,7 @@ data class ExportPlan(
                 subfolder = if (cuts) "$CUTS_ROOT/${uniqueName(f, all)}" else null,
                 names = if (cuts) pieces.indices.map { cutFile(it, pieces.size) } else listOf(uniqueName(f, all) + ".mp4"),
                 replaces = (if (cuts) f.cuts else f.film)?.uris.orEmpty(),
+                shortSide = shortSide,
             )
         }
 
