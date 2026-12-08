@@ -121,6 +121,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenChip
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
+import de.falkloewert.cameraapp.feature.filmchen.recordingName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -384,7 +385,7 @@ fun CameraScreen(
                             state.isPaused,
                             state.mode,
                             state.timeLapseFactor,
-                            intoFilmchen = filmchen?.recordingInto != null,
+                            filmchenName = filmchen?.let { recordingName(it) },
                         )
                     // Both fit side by side; the Filmchen chip must stay visible, it decides where the clip goes.
                     state.showFilmchen && filmchen?.loaded == true -> Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
@@ -1056,7 +1057,7 @@ private fun LastCaptureThumbnail(
 /**
  * Red dot and running time, ticking from the recording start the ViewModel noted and standing still from
  * [stoppedAt]; while [paused] the dot turns grey. Slow motion says so, a time lapse ([timeLapseFactor]) adds the
- * clip length so far, a clip [intoFilmchen] shows the film mark.
+ * clip length so far, a clip into a Filmchen shows its [filmchenName].
  */
 @Composable
 private fun RecordingTimer(
@@ -1065,7 +1066,7 @@ private fun RecordingTimer(
     paused: Boolean,
     mode: CaptureMode,
     timeLapseFactor: Int?,
-    intoFilmchen: Boolean = false,
+    filmchenName: String? = null,
 ) {
     val elapsed by produceState(initialValue = 0L, startedAt, stoppedAt) {
         if (startedAt != null && stoppedAt != null) value = stoppedAt - startedAt
@@ -1082,12 +1083,12 @@ private fun RecordingTimer(
         ) {
             val dot = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else CameraAppTheme.chromeColors.videoAccent
             Box(Modifier.size(10.dp).background(dot, CircleShape))
-            if (intoFilmchen) FilmchenRecordingMark()
             Text(
                 text = timeLapseFactor?.let { formatTimeLapse(elapsed, it) } ?: formatElapsed(elapsed),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            filmchenName?.let { FilmchenRecordingMark(it) }
             if (mode == CaptureMode.SLOW_MOTION) {
                 Text(
                     text = stringResource(R.string.mode_slow_motion),

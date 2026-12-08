@@ -6,6 +6,7 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
@@ -267,5 +268,12 @@ class FilmchenControllerTest {
         assertEquals(0, FilmchenLabels.daysLeft(0, 30 * day))
         assertEquals("Dec 7 (2)", FilmchenLabels.pendingName("2026-12-07 (2)") { "Dec ${it.dayOfMonth}" })
         assertNull(FilmchenLabels.pendingName("Urlaub") { "x" })
+    }
+
+    @Test
+    fun aNewFilmchenChosenBeforeMidnightKeepsTheDayOfItsFolder() {
+        val firstClipAfterMidnight = LocalDate.of(2026, 12, 8).atTime(0, 5).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val filmchen = Filmchen(folder = "2026-12-07", createdAt = firstClipAfterMidnight, updatedAt = firstClipAfterMidnight)
+        assertEquals("Dec 7", FilmchenLabels.name(filmchen, { "Dec ${it.dayOfMonth}" }, ZoneOffset.UTC))
     }
 }

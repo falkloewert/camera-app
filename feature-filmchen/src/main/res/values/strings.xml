@@ -8,8 +8,8 @@
     <string name="filmchen_all">All Filmchen</string>
     <string name="filmchen_sheet_title">Record clips into</string>
     <string name="filmchen_chip_off_description">Filmchen off. Tap to collect clips in a Filmchen.</string>
-    <string name="filmchen_chip_on_description">Clips go into Filmchen %1$s. Tap to change.</string>
-    <string name="filmchen_recording_description">Recording into a Filmchen</string>
+    <string name="filmchen_chip_on_description">Clips go into Filmchen “%1$s”. Tap to change.</string>
+    <string name="filmchen_recording_description">Recording into Filmchen “%1$s”</string>
     <string name="filmchen_section_open">Open</string>
     <string name="filmchen_section_exported">Exported</string>
     <string name="filmchen_section_trash">Trash</string>
