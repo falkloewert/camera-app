@@ -3,20 +3,29 @@ package de.falkloewert.cameraapp.feature.filmchen.editor
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.LruCache
+import android.util.Size
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
-/** What the editor needs to know about a clip file; [portrait] after the rotation tag, [shortSide] in pixels (0 = unknown). */
-data class ClipInfo(val durationMs: Long, val portrait: Boolean, val shortSide: Int = 0)
+/**
+ * What the editor needs to know about a clip file; [portrait] after the rotation tag, [shortSide] in pixels (0 =
+ * unknown). A [photo] has no duration (0), its piece holds the time it stands; [mimeType] tells the player its kind,
+ * a content URI has no file extension.
+ */
+data class ClipInfo(val durationMs: Long, val portrait: Boolean, val shortSide: Int = 0, val photo: Boolean = false, val mimeType: String? = null)
 
 /** Null = no readable video (no duration). */
 internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
@@ -28,8 +37,36 @@ internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
     return ClipInfo(duration, if (turned) w > h else h > w, minOf(w, h))
 }
 
+/** Whether [uri] is a photo; asks the provider, so off the main thread. */
+internal fun isPhoto(context: Context, uri: String): Boolean = mimeTypeOf(context, uri)?.startsWith("image/") == true
+
+/** The provider's MIME type of [uri], null if unknown or gone; off the main thread. */
+internal fun mimeTypeOf(context: Context, uri: String): String? = runCatching { context.contentResolver.getType(uri.toUri()) }.getOrNull()
+
+/** Size and orientation (EXIF) of a photo without decoding it; null = gone or no image. */
+internal fun photoInfo(context: Context, uri: String): ClipInfo? = try {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri.toUri())?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    val w = bounds.outWidth
+    val h = bounds.outHeight
+    if (w <= 0 || h <= 0) {
+        null
+    } else {
+        val orientation = resolver.openInputStream(uri.toUri())?.use {
+            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        } ?: ExifInterface.ORIENTATION_NORMAL
+        // 5 to 8: turned by 90 or 270 degrees (with or without mirroring).
+        val turned = orientation in ExifInterface.ORIENTATION_TRANSPOSE..ExifInterface.ORIENTATION_ROTATE_270
+        ClipInfo(0, if (turned) w > h else h > w, minOf(w, h), photo = true, mimeType = mimeTypeOf(context, uri))
+    }
+} catch (_: Exception) {
+    null
+}
+
 /** [ClipInfo] of one clip outside the editor (the export sheet); null = missing, as in the editor. */
 suspend fun probeClip(context: Context, uri: String): ClipInfo? = withContext(Dispatchers.IO) {
+    if (isPhoto(context, uri)) return@withContext photoInfo(context, uri)
     val r = MediaMetadataRetriever()
     try {
         r.setDataSource(context.applicationContext, uri.toUri())
@@ -44,7 +81,8 @@ suspend fun probeClip(context: Context, uri: String): ClipInfo? = withContext(Di
 /**
  * The editor's reads of the clip files: facts, timeline frames (cached) and exact frames for trimming. One
  * retriever per clip for the [OPEN_RETRIEVERS] most recently read clips, all calls one at a time (retrievers are
- * not thread-safe and decoding is heavy). [close] when the editor goes.
+ * not thread-safe and decoding is heavy). Photos are read by the content resolver instead, their frame is the
+ * system thumbnail. [close] when the editor goes.
  */
 class EditorMedia(context: Context) {
     private val appContext = context.applicationContext
@@ -54,25 +92,39 @@ class EditorMedia(context: Context) {
             (size > OPEN_RETRIEVERS).also { if (it) eldest.value?.release() }
     }
     private val frames = LruCache<String, Bitmap>(FRAME_CACHE)
+    private val photos = ConcurrentHashMap<String, Boolean>()
 
     /** Null = the clip is gone or unreadable ("Clip fehlt"). */
-    suspend fun info(uri: String): ClipInfo? = read(uri) { it.clipInfo() }
+    suspend fun info(uri: String): ClipInfo? =
+        if (photo(uri)) withContext(Dispatchers.IO) { photoInfo(appContext, uri) } else read(uri) { it.clipInfo() }
 
-    /** A small frame near [timeMs] (nearest key frame) for the timeline. */
+    /** A small frame near [timeMs] (nearest key frame) for the timeline; a photo's thumbnail. */
     suspend fun thumb(uri: String, timeMs: Long, sizePx: Int): Bitmap? {
-        val key = "$uri@$timeMs/$sizePx"
+        val photo = photo(uri)
+        val key = if (photo) "$uri/$sizePx" else "$uri@$timeMs/$sizePx"
         frames.get(key)?.let { return it }
-        return read(uri) { r -> r.getScaledFrameAtTime(timeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, sizePx, sizePx) }
-            ?.also { frames.put(key, it) }
+        val frame = if (photo) {
+            withContext(Dispatchers.IO) {
+                runCatching { appContext.contentResolver.loadThumbnail(uri.toUri(), Size(sizePx, sizePx), null) }.getOrNull()
+            }
+        } else {
+            read(uri) { r -> r.getScaledFrameAtTime(timeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, sizePx, sizePx) }
+        }
+        return frame?.also { frames.put(key, it) }
     }
 
-    /** The exact frame at [timeMs], for the preview while a trim handle moves. */
+    /** The exact frame at [timeMs], for the preview while a trim handle moves; a photo is always the same. */
     suspend fun exact(uri: String, timeMs: Long, sizePx: Int): Bitmap? =
-        read(uri) { r -> r.getScaledFrameAtTime(timeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST, sizePx, sizePx) }
+        if (photo(uri)) {
+            thumb(uri, 0, sizePx)
+        } else {
+            read(uri) { r -> r.getScaledFrameAtTime(timeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST, sizePx, sizePx) }
+        }
 
     /**
-     * A gallery video from the photo picker as a whole piece: keeps the read grant across restarts (not every
-     * picker grants that, then it works until the next restart and shows as missing after), null if unreadable.
+     * A gallery video from the photo picker as a whole piece, a gallery photo at the default hold time: keeps the
+     * read grant across restarts (not every picker grants that, then it works until the next restart and shows as
+     * missing after), null if unreadable.
      */
     suspend fun import(uri: Uri, now: Long): FilmchenClip? {
         try {
@@ -81,8 +133,12 @@ class EditorMedia(context: Context) {
             // no persistable grant offered
         }
         val info = info(uri.toString()) ?: return null
+        if (info.photo) return FilmchenEdit.photoPiece(uri.toString(), now, imported = true)
         return FilmchenClip(uri.toString(), addedAt = now, durationMs = info.durationMs, imported = true)
     }
+
+    private suspend fun photo(uri: String): Boolean =
+        photos[uri] ?: withContext(Dispatchers.IO) { isPhoto(appContext, uri) }.also { photos[uri] = it }
 
     /** After the running read, so no retriever is released under it. */
     fun close() {

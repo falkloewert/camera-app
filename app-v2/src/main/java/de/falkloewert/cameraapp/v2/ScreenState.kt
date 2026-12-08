@@ -63,8 +63,11 @@ enum class MessageKind {
 /** [id] is unique per message, so the same kind twice in a row still shows twice. */
 data class UiMessage(val id: Long, val kind: MessageKind)
 
-/** Last saved capture, for the thumbnail and the gallery link. [uri] is the MediaStore content URI. */
-data class SavedMedia(val uri: String, val mode: CaptureMode)
+/**
+ * Last saved capture, for the thumbnail and the gallery link. [uri] is the MediaStore content URI, [subfolder] set =
+ * it went into a Filmchen (see CameraResult.Saved.subfolder).
+ */
+data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null)
 
 /** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
 data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
@@ -154,7 +157,7 @@ data class CameraScreenState(
     val notice: ViewfinderNotice? = null,
     /** Video mode without microphone permission: the clip would be silent. */
     val showMicHint: Boolean = false,
-    /** Video or dual video, not recording: the Filmchen chip may show (the screen needs a Filmchen too). */
+    /** Not recording: the Filmchen button may show, in every mode (the screen needs a Filmchen too). */
     val showFilmchen: Boolean = false,
     val lastSaved: SavedMedia? = null,
     val message: UiMessage? = null,

@@ -106,4 +106,36 @@ class FilmchenEditTest {
         assertEquals(abc.clips.map { it.uri }, f.ownRecordings.sorted())
         assertEquals(abc.clips.map { it.uri }.toSet() + picker.uri, f.allUris)
     }
+
+    private val withPhoto = film(piece("p1"), FilmchenEdit.photoPiece("content://media/external/images/media/9", 2).copy(id = "p2"))
+
+    @Test fun aPhotoStandsThreeSecondsAndItsHoldIsSetInTenthsWithinBounds() {
+        assertEquals(13_000L, withPhoto.totalDurationMs)
+        assertEquals(3_400L, FilmchenEdit.setHold(withPhoto, "p2", 3_449).clips[1].lengthMs)
+        assertEquals(3_500L, FilmchenEdit.setHold(withPhoto, "p2", 3_450).clips[1].lengthMs)
+        assertEquals(500L, FilmchenEdit.setHold(withPhoto, "p2", 10).clips[1].lengthMs)
+        assertEquals(10_000L, FilmchenEdit.setHold(withPhoto, "p2", 60_000).clips[1].lengthMs)
+        // A video has no hold time.
+        assertEquals(withPhoto, FilmchenEdit.setHold(withPhoto, "p1", 3_000))
+    }
+
+    @Test fun aPhotosHandlesSetItsHoldAndNeverMoveItsStart() {
+        val longer = FilmchenEdit.trim(withPhoto, "p2", -1_000, 3_000).clips[1]
+        assertEquals(0L to 4_000L, longer.startMs to longer.outMs)
+        val shorter = FilmchenEdit.trim(withPhoto, "p2", 0, 2_000).clips[1]
+        assertEquals(0L to 2_000L, shorter.startMs to shorter.outMs)
+    }
+
+    @Test fun aPhotoCannotBeSplitOrMutedButZooms() {
+        assertNull(FilmchenEdit.split(withPhoto, "p2", 1_500))
+        assertEquals(withPhoto, FilmchenEdit.setMuted(withPhoto, "p2", true))
+        assertTrue(FilmchenEdit.setZoom(withPhoto, "p2", true).clips[1].zoom)
+        assertEquals(withPhoto, FilmchenEdit.setZoom(withPhoto, "p1", true))
+    }
+
+    @Test fun theGentleZoomGrowsEvenlyToItsEndScale() {
+        assertEquals(1f, FilmchenEdit.zoomAt(0f), 0f)
+        assertEquals(1f + (FilmchenEdit.ZOOM_END_SCALE - 1f) / 2, FilmchenEdit.zoomAt(0.5f), 1e-6f)
+        assertEquals(FilmchenEdit.ZOOM_END_SCALE, FilmchenEdit.zoomAt(2f), 0f)
+    }
 }

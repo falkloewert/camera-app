@@ -828,12 +828,12 @@ class CameraStateReducerTest {
     }
 
     @Test
-    fun theVideoFolderChangesWithoutRebindAlsoWhileRecording() {
-        val set = reduce(bound(CaptureMode.VIDEO, recording = true), CameraAction.SetVideoFolder("Filmchen/2026-12-07"))
+    fun theCaptureFolderChangesWithoutRebindAlsoWhileRecording() {
+        val set = reduce(bound(CaptureMode.VIDEO, recording = true), CameraAction.SetCaptureFolder("Filmchen/2026-12-07"))
         assertTrue(set.accepted)
-        assertEquals("Filmchen/2026-12-07", set.state.videoFolder)
+        assertEquals("Filmchen/2026-12-07", set.state.captureFolder)
         assertEquals(BindingStatus.BOUND, set.state.binding)
-        assertNull(reduce(set.state, CameraAction.SetVideoFolder(null)).state.videoFolder)
+        assertNull(reduce(set.state, CameraAction.SetCaptureFolder(null)).state.captureFolder)
         assertEquals(0L, set.state.rejectionSeq)
     }
 }

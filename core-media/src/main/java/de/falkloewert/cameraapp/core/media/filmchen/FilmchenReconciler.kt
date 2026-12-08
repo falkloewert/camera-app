@@ -2,8 +2,10 @@ package de.falkloewert.cameraapp.core.media.filmchen
 
 import java.util.concurrent.TimeUnit
 
-/** A video found under Movies/<album>/Filmchen/<folder>/ (not trashed). */
-data class ScannedClip(val uri: String, val folder: String, val dateAddedMs: Long, val durationMs: Long)
+/** A video found under Movies/<album>/Filmchen/<folder>/ or a [photo] under Pictures/<album>/Filmchen/<folder>/ (not trashed). */
+data class ScannedClip(val uri: String, val folder: String, val dateAddedMs: Long, val durationMs: Long, val photo: Boolean = false) {
+    fun piece(): FilmchenClip = if (photo) FilmchenEdit.photoPiece(uri, dateAddedMs) else FilmchenClip(uri, dateAddedMs, durationMs)
+}
 
 object FilmchenReconciler {
     const val TRASH_DAYS = 30
@@ -12,7 +14,8 @@ object FilmchenReconciler {
      * Brings manifests in line with the clips on disk, e.g. after a crash before the manifest was written, or for a
      * folder without a manifest. Returns only the changed or new Filmchen (with updatedAt = now). Rules:
      * - known folder, not deleted: append clips whose uri is neither in the film nor removed from it, ordered by
-     *   dateAddedMs; fill durationMs of known pieces (in the film or removed) that have 0.
+     *   dateAddedMs; fill durationMs of known pieces (in the film or removed) that have 0, and turn a piece the
+     *   scan finds to be a photo into one.
      * - deleted Filmchen (deletedAt != null): never changed.
      * - folder without manifest: new Filmchen, createdAt = earliest dateAddedMs, dayIndex from parseFolder if it
      *   parses, else customName = folder.
@@ -41,7 +44,7 @@ object FilmchenReconciler {
             createdAt = sorted.first().dateAddedMs,
             dayIndex = parsed?.second ?: 1,
             customName = if (parsed == null) folder else null,
-            clips = sorted.distinctBy { it.uri }.map { FilmchenClip(it.uri, it.dateAddedMs, it.durationMs) },
+            clips = sorted.distinctBy { it.uri }.map { it.piece() },
             updatedAt = now,
         )
     }
@@ -50,7 +53,13 @@ object FilmchenReconciler {
         val byUri = sorted.associateBy { it.uri }
         fun FilmchenClip.filled(): FilmchenClip {
             val found = byUri[uri]
-            return if (durationMs == 0L && found != null && found.durationMs > 0) copy(durationMs = found.durationMs) else this
+            return when {
+                found == null -> this
+                // Added before the scan saw it and taken for a video: a photo without a length.
+                found.photo && !photo -> copy(photo = true, durationMs = 0, startMs = 0, endMs = FilmchenEdit.DEFAULT_HOLD_MS)
+                durationMs == 0L && found.durationMs > 0 -> copy(durationMs = found.durationMs)
+                else -> this
+            }
         }
         val filled = known.clips.map { it.filled() }
         val removed = known.removed.map { it.copy(piece = it.piece.filled()) }
@@ -58,7 +67,7 @@ object FilmchenReconciler {
         val added = sorted
             .filter { it.uri !in knownUris }
             .distinctBy { it.uri }
-            .map { FilmchenClip(it.uri, it.dateAddedMs, it.durationMs) }
+            .map { it.piece() }
         if (added.isEmpty() && filled == known.clips && removed == known.removed) return null
         return known.copy(clips = filled + added, removed = removed, updatedAt = now)
     }

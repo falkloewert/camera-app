@@ -110,7 +110,7 @@ class FilmchenStoreTest {
     @Test fun unknownKeysAreIgnored() {
         val dir = File(tmp.root, "filmchen").also { it.mkdirs() }
         File(dir, "x.json").writeText(
-            """{"folder":"x","createdAt":1,"updatedAt":2,"future":{"a":1},"clips":[{"uri":"u","addedAt":3,"zoom":2}]}""",
+            """{"folder":"x","createdAt":1,"updatedAt":2,"future":{"a":1},"clips":[{"uri":"u","addedAt":3,"wobble":2}]}""",
         )
         File(dir, "target.json").writeText("""{"enabled":true,"newField":7}""")
         val s = FilmchenStore(dir)
@@ -135,5 +135,16 @@ class FilmchenStoreTest {
             assertFalse(bad, ok)
         }
         assertNull(s.loadAll().firstOrNull())
+    }
+
+    @Test fun aPhotoPieceRoundTripsAndOldPiecesAreVideos() {
+        val photo = FilmchenEdit.setZoom(
+            Filmchen(folder = "2026-12-08", createdAt = 1, clips = listOf(FilmchenEdit.photoPiece("content://media/external/images/media/4", 2).copy(id = "p1")), updatedAt = 3),
+            "p1",
+            true,
+        )
+        store().save(photo)
+        assertEquals(photo, store().loadAll().single())
+        assertFalse(FilmchenClip("u", 1, 1000).photo)
     }
 }

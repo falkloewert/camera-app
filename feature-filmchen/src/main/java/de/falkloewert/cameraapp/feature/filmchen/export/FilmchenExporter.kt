@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.feature.filmchen.export
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Matrix
 import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -18,12 +19,14 @@ import androidx.annotation.OptIn
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
@@ -34,7 +37,9 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
+import de.falkloewert.cameraapp.feature.filmchen.editor.mimeTypeOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -181,20 +186,27 @@ class FilmchenExporter private constructor(
     }
 
     /**
-     * All pieces in one sequence; a forced audio track keeps the silence of muted pieces and of clips without sound.
+     * All pieces in one sequence; a forced audio track keeps the silence of muted pieces, photos and clips without sound.
      * Every piece's sound is made stereo (mono on both sides), so the film is stereo whatever the first piece is, and
      * ends with its picture: a CameraX clip carries about 25 ms more sound, which pushed the sound of every later
      * piece behind its picture (#90).
      */
     private suspend fun writeFilm(plan: ExportPlan, dir: File): File {
-        val pictureEnds = withContext(Dispatchers.IO) { plan.pieces.map { it.uri }.distinct().associateWith(::videoTrackMs) }
+        val pictureEnds = withContext(Dispatchers.IO) {
+            plan.pieces.filterNot { it.photo }.map { it.uri }.distinct().associateWith(::videoTrackMs)
+        }
         val items = plan.pieces.map { p ->
             val layout = if (p.fit) Presentation.LAYOUT_SCALE_TO_FIT else Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-            val end = listOfNotNull(p.endMs, pictureEnds[p.uri]).minOrNull()
-            EditedMediaItem.Builder(p.mediaItem(end))
-                .setRemoveAudio(p.muted)
-                .setEffects(Effects(listOf(stereo()), listOf(Presentation.createForWidthAndHeight(plan.width, plan.height, layout))))
-                .build()
+            val video = listOfNotNull(Presentation.createForWidthAndHeight(plan.width, plan.height, layout), p.zoomEffect())
+            if (p.photo) {
+                photoItem(p, video)
+            } else {
+                val end = listOfNotNull(p.endMs, pictureEnds[p.uri]).minOrNull()
+                EditedMediaItem.Builder(p.mediaItem(end))
+                    .setRemoveAudio(p.muted)
+                    .setEffects(Effects(listOf(stereo()), video))
+                    .build()
+            }
         }
         val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
             // Gallery videos may be HDR, own clips are not; one SDR film plays everywhere.
@@ -238,13 +250,21 @@ class FilmchenExporter private constructor(
         }
     }
 
-    /** One file per piece, picture as recorded: only the range and "Ton aus"; the codec stays where it can. */
+    /**
+     * One file per piece, picture as recorded: only the range and "Ton aus"; the codec stays where it can. A photo
+     * becomes a still clip of its hold time (with its zoom), in its own frame, so editing apps take it like a video.
+     */
     private suspend fun writeCuts(plan: ExportPlan, dir: File): List<File> {
         var doneMs = 0L
         return plan.pieces.mapIndexed { i, p ->
-            val item = EditedMediaItem.Builder(p.mediaItem()).setRemoveAudio(p.muted).build()
+            val item = if (p.photo) {
+                photoItem(p, listOfNotNull(Presentation.createForShortSide(ExportPlan.SHORT_SIDE), p.zoomEffect()))
+            } else {
+                EditedMediaItem.Builder(p.mediaItem()).setRemoveAudio(p.muted).build()
+            }
             val out = File(dir, "cut$i.mp4")
-            transform(Transformer.Builder(app).experimentalSetTrimOptimizationEnabled(true), out, { it.start(item, out.path) }) {
+            val builder = if (p.photo) Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264) else Transformer.Builder(app).experimentalSetTrimOptimizationEnabled(true)
+            transform(builder, out, { it.start(item, out.path) }) {
                 progress(plan, (doneMs + it * p.lengthMs) / plan.totalMs)
             }
             doneMs += p.lengthMs
@@ -255,6 +275,31 @@ class FilmchenExporter private constructor(
     private fun progress(plan: ExportPlan, fraction: Float) {
         val current = _job.value
         if (current is ExportJob.Running && current.plan == plan) _job.value = current.copy(fraction = fraction)
+    }
+
+    /**
+     * A photo as a still clip of [ExportPiece.lengthMs] at the rate of own clips; it has no sound of its own. The MIME
+     * type, since a content URI has no extension to tell an image by.
+     */
+    private fun photoItem(p: ExportPiece, video: List<Effect>): EditedMediaItem =
+        EditedMediaItem.Builder(MediaItem.Builder().setUri(p.uri).setMimeType(mimeTypeOf(app, p.uri)).setImageDurationMs(p.lengthMs).build())
+            .setFrameRate(PHOTO_FPS)
+            .setEffects(Effects(emptyList(), video))
+            .build()
+
+    /**
+     * "Leichter Zoom": grows from 1 to [FilmchenEdit.ZOOM_END_SCALE] over the photo's time, after the frame is set (as
+     * the preview scales the framed picture). Counted from the photo's first frame: in a sequence the times may run on
+     * from the pieces before.
+     */
+    private fun ExportPiece.zoomEffect(): MatrixTransformation? {
+        if (!photo || !zoom) return null
+        val totalUs = lengthMs * 1000
+        var firstUs = -1L
+        return MatrixTransformation { us ->
+            if (firstUs < 0 || us < firstUs) firstUs = us
+            Matrix().apply { FilmchenEdit.zoomAt((us - firstUs).toFloat() / totalUs).let { setScale(it, it) } }
+        }
     }
 
     private fun ExportPiece.mediaItem(end: Long? = endMs): MediaItem {
@@ -403,6 +448,7 @@ class FilmchenExporter private constructor(
         private const val CACHE_DIR = "export"
         private const val PENDING_FILE = "filmchen-exports-pending.json"
         private const val PROGRESS_MS = 200L
+        private const val PHOTO_FPS = 30
         private const val PREFS = "filmchen-export"
         private const val PREF_BEST = "best"
 

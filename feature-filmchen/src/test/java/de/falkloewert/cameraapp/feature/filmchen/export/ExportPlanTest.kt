@@ -4,6 +4,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.feature.filmchen.editor.ClipInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -114,5 +115,22 @@ class ExportPlanTest {
         val infos = mapOf("content://media/p1" to portrait)
         assertEquals(listOf("content://media/film"), ExportPlan.of(f, false, infos, emptyList()).replaces)
         assertEquals(listOf("content://media/c1", "content://media/c2"), ExportPlan.of(f, true, infos, emptyList()).replaces)
+    }
+
+    @Test fun aPhotoStandsItsHoldTimeAndDoesNotRaiseBest() {
+        val photo = FilmchenEdit.setZoom(film(FilmchenEdit.photoPiece("content://media/i1", 1).copy(id = "p2")), "p2", true).clips.single()
+        val f = film(piece("p1"), FilmchenEdit.setHold(film(photo), "p2", 2_500).clips.single())
+        val infos = mapOf(
+            "content://media/p1" to ClipInfo(10_000, portrait = false, shortSide = 1080),
+            "content://media/i1" to ClipInfo(0, portrait = true, shortSide = 3072, photo = true),
+        )
+        val plan = ExportPlan.of(f, cuts = true, infos, listOf(f))
+        val still = plan.pieces[1]
+        assertTrue(still.photo && still.zoom && still.muted)
+        assertEquals(2_500L, still.lengthMs)
+        assertEquals(12_500L, plan.totalMs)
+        assertEquals(listOf("01.mp4", "02.mp4"), plan.names)
+        // A 12 MP photo is no reason for a 4K film.
+        assertNull(ExportPlan.bestShortSide(f, infos))
     }
 }

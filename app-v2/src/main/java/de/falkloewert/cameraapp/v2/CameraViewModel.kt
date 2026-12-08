@@ -177,7 +177,7 @@ class CameraViewModel(
         if (state.resultSeq != s.seenResultSeq) {
             next = next.copy(seenResultSeq = state.resultSeq)
             val result = state.lastResult
-            if (result is CameraResult.Saved) next = next.copy(lastSaved = SavedMedia(result.uri, result.mode))
+            if (result is CameraResult.Saved) next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder))
             if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
         }
         if (state.triggerSeq != s.seenTriggerSeq) {

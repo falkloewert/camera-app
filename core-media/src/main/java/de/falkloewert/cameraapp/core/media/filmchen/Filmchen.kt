@@ -5,8 +5,10 @@ import java.security.MessageDigest
 
 /**
  * One piece ("Stück") of the film: a range of a clip. [uri] is the clip's content URI (MediaStore, or the photo
- * picker's for [imported] gallery videos); several pieces may share it after a split. [endMs] null = to the end.
- * [id] is unique within its Filmchen, empty only until [Filmchen.withIds] runs (old manifests, the reconciler).
+ * picker's for [imported] gallery videos and photos); several pieces may share it after a split. [endMs] null = to
+ * the end. [id] is unique within its Filmchen, empty only until [Filmchen.withIds] runs (old manifests, the
+ * reconciler). A [photo] stands still for its hold time, kept as [endMs] (from 0, [durationMs] stays 0), so the
+ * range, the length and [Filmchen.exportKey] work as for a video; [zoom] = "Leichter Zoom", it slowly zooms in.
  */
 @Serializable
 data class FilmchenClip(
@@ -19,8 +21,10 @@ data class FilmchenClip(
     val muted: Boolean = false,
     val fit: Boolean = false, // "Ganz zeigen": letterboxed instead of cropped to the film's format
     val imported: Boolean = false,
+    val photo: Boolean = false,
+    val zoom: Boolean = false,
 ) {
-    val outMs: Long get() = endMs ?: durationMs
+    val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)
 }
 
@@ -62,7 +66,7 @@ data class Filmchen(
     /** Every clip URI the Filmchen knows, in the film or removed. */
     val allUris: Set<String> get() = clips.mapTo(LinkedHashSet()) { it.uri }.apply { removed.mapTo(this) { it.piece.uri } }
 
-    /** Own recordings only, never imported gallery videos: what deleting moves to the system trash. */
+    /** Own recordings and photos only, never imported gallery media: what deleting moves to the system trash. */
     val ownRecordings: List<String>
         get() = (clips + removed.map { it.piece }).filter { !it.imported }.map { it.uri }.distinct()
 
@@ -81,13 +85,18 @@ data class Filmchen(
     private fun withoutBookkeeping() = copy(updatedAt = 0, film = null, cuts = null)
 
     /**
-     * What an export is made of: format and each piece's clip, range, sound and fit. Not the ids, lengths or
-     * names, so filling in a length or renaming keeps a Filmchen finished.
+     * What an export is made of: format and each piece's clip, range, sound, fit and zoom. Not the ids, lengths or
+     * names, so filling in a length or renaming keeps a Filmchen finished. The zoom only where on, so keys of
+     * Filmchen from before photos stay the same.
      */
     fun exportKey(): String {
         val text = buildString {
             append(format).append('\n')
-            clips.forEach { append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit).append('\n') }
+            clips.forEach {
+                append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit)
+                if (it.zoom) append(" zoom")
+                append('\n')
+            }
         }
         return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
     }
@@ -103,6 +112,6 @@ data class Filmchen(
     val finished: Boolean get() = deletedAt == null && currentExport != null
 }
 
-/** Where the next video goes: [enabled] false = normal saving; [folder] null while enabled = a new Filmchen. */
+/** Where the next photo or video goes: [enabled] false = normal saving; [folder] null while enabled = a new Filmchen. */
 @Serializable
 data class FilmchenTarget(val enabled: Boolean = false, val folder: String? = null)

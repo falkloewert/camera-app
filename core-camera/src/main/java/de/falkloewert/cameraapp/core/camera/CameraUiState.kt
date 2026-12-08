@@ -85,12 +85,14 @@ data class CameraError(val code: CameraErrorCode, val message: String? = null)
 sealed interface CameraResult {
     /**
      * [uri] is the MediaStore content URI as string, kept free of android.net.Uri for JVM tests.
-     * [endReason] is set when a recording ended early but the file is usable.
+     * [endReason] is set when a recording ended early but the file is usable. [subfolder] is the
+     * [CameraUiState.captureFolder] the file went into (it may have changed since, a night shot takes seconds).
      */
     data class Saved(
         val uri: String,
         val mode: CaptureMode,
         val endReason: CameraError? = null,
+        val subfolder: String? = null,
     ) : CameraResult
     data class Failed(val error: CameraError) : CameraResult
 }
@@ -136,10 +138,11 @@ data class CameraUiState(
      */
     val torch: Boolean = false,
     /**
-     * Subfolder below the app's video album for every recording (video, dual, slow motion, time lapse), e.g.
-     * `Filmchen/2026-12-07`; null saves into the album itself. Read when a recording starts.
+     * Subfolder below the app's album for every capture, e.g. `Filmchen/2026-12-07`: recordings (video, dual, slow
+     * motion, time lapse) under Movies, photos (also dual) under Pictures; null saves into the album itself. Read
+     * when a recording starts or a photo is taken, and reported back in [CameraResult.Saved.subfolder].
      */
-    val videoFolder: String? = null,
+    val captureFolder: String? = null,
     /**
      * Frame the bound photo capture really delivers; it can differ from the wish where a session (night,
      * Ultra HDR) offers no such size. Kept through rebinds until the next bind reports, so the viewfinder does

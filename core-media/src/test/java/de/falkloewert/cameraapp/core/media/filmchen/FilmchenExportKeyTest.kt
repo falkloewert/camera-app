@@ -51,4 +51,18 @@ class FilmchenExportKeyTest {
         assertTrue(film.sameContent(film.exported()))
         assertNotEquals(film.exportKey(), FilmchenEdit.setMuted(film, "p1", true).exportKey())
     }
+
+    @Test fun aPhotosHoldAndZoomCountKeysWithoutZoomStayAsTheyWere() {
+        val photo = FilmchenEdit.photoPiece("content://media/i1", 1).copy(id = "p3")
+        val done = film.copy(clips = film.clips + photo).exported()
+        assertTrue(done.finished)
+        assertFalse(FilmchenEdit.setHold(done, "p3", 4_000).finished)
+        assertFalse(FilmchenEdit.setZoom(done, "p3", true).finished)
+        assertTrue(FilmchenEdit.setZoom(FilmchenEdit.setZoom(done, "p3", true), "p3", false).finished)
+        // The key text of a piece without zoom is unchanged since before photos (the SHA-256 of format and pieces).
+        val legacy = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("null\ncontent://media/p1 0 null false false\ncontent://media/p2 0 null false false\n".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        assertEquals(legacy, film.exportKey())
+    }
 }

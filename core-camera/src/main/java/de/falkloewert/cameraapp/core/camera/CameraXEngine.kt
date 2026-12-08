@@ -361,7 +361,7 @@ class CameraXEngine(
             is CameraAction.FocusAt -> focusAt(action.point)
             is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch -> Unit
             // Read when the next recording starts.
-            is CameraAction.SetVideoFolder -> Unit
+            is CameraAction.SetCaptureFolder -> Unit
             CameraAction.StartRecording -> startRecording()
             CameraAction.StopRecording -> recording?.stop()
             // An interrupted recording is stopped but kept until its finalize; CameraX throws on it then.
@@ -852,10 +852,11 @@ class CameraXEngine(
         val capture = imageCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no image capture bound"))
         val night = boundNight
         val lens = _state.value.lens
+        val folder = _state.value.captureFolder
         val options = ImageCapture.OutputFileOptions.Builder(
             context.contentResolver,
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES),
+            contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder),
         ).build()
         capture.takePicture(
             options,
@@ -867,7 +868,7 @@ class CameraXEngine(
                     val uri = outputFileResults.savedUri
                     emit(
                         if (uri != null) {
-                            CameraEvent.Finished(CameraResult.Saved(uri.toString(), CaptureMode.PHOTO))
+                            CameraEvent.Finished(CameraResult.Saved(uri.toString(), CaptureMode.PHOTO, subfolder = folder))
                         } else {
                             failure(CameraErrorCode.CAPTURE_FAILED, "no URI returned")
                         },
@@ -906,10 +907,11 @@ class CameraXEngine(
         val snapshot = attachment?.snapshot?.invoke()
             ?: return emit(failure(CameraErrorCode.CAPTURE_FAILED, "no preview snapshot"))
         val clockwise = DualLayout.snapshotTurn(snapshot.displayRotation, _state.value.targetRotation)
-        val values = contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES)
+        val folder = _state.value.captureFolder
+        val values = contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder)
         fileScope.launch {
             val result = try {
-                CameraResult.Saved(SnapshotPhoto.save(context, snapshot.bitmap, clockwise, values).toString(), CaptureMode.PHOTO)
+                CameraResult.Saved(SnapshotPhoto.save(context, snapshot.bitmap, clockwise, values).toString(), CaptureMode.PHOTO, subfolder = folder)
             } catch (t: Throwable) {
                 Log.w(TAG, "Dual photo could not be saved", t)
                 CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED, "${t::class.simpleName}: ${t.message}"))
@@ -1001,7 +1003,8 @@ class CameraXEngine(
         val capture = videoCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no video capture bound"))
         val mode = _state.value.mode
         val factor = _state.value.timeLapseFactor
-        val values = contentValues(mode, Environment.DIRECTORY_MOVIES, _state.value.videoFolder)
+        val folder = _state.value.captureFolder
+        val values = contentValues(mode, Environment.DIRECTORY_MOVIES, folder)
         // A time lapse records into the cache first and lands in MediaStore once retimed.
         val timeLapseFile =
             if (mode == CaptureMode.TIME_LAPSE) File(context.cacheDir, "$TIME_LAPSE_FILE_PREFIX${System.nanoTime()}.mp4") else null
@@ -1038,7 +1041,7 @@ class CameraXEngine(
                         event.error
                     }
                     if (interrupted === started) interrupted = null
-                    val resolution = RecordingOutcome.resolve(error, uri, mode, event.cause?.message)
+                    val resolution = RecordingOutcome.resolve(error, uri, mode, event.cause?.message, folder)
                     if (timeLapseFile != null) return@start finishTimeLapse(timeLapseFile, resolution.result, values)
                     if (resolution.deleteFile && uri != null) {
                         // CameraX leaves a failed recording's file to the app.
@@ -1074,7 +1077,7 @@ class CameraXEngine(
         fileScope.launch {
             val result = try {
                 val uri = TimeLapseClip.save(context, file, values)
-                CameraResult.Saved(uri.toString(), CaptureMode.TIME_LAPSE, recorded.endReason)
+                CameraResult.Saved(uri.toString(), CaptureMode.TIME_LAPSE, recorded.endReason, recorded.subfolder)
             } catch (t: Throwable) {
                 // Also errors (out of memory): the recording must end in the state either way.
                 Log.w(TAG, "Time-lapse clip could not be saved", t)

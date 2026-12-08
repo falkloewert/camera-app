@@ -324,8 +324,8 @@ object CameraStateReducer {
             }
 
             // A running recording keeps the folder it started with (the engine reads it at the start).
-            is CameraAction.SetVideoFolder ->
-                if (action.subfolder == state.videoFolder) ignore(state) else accept(state.copy(videoFolder = action.subfolder))
+            is CameraAction.SetCaptureFolder ->
+                if (action.subfolder == state.captureFolder) ignore(state) else accept(state.copy(captureFolder = action.subfolder))
 
             is CameraAction.SetTargetRotation -> when {
                 action.rotation !in ROTATIONS ->
