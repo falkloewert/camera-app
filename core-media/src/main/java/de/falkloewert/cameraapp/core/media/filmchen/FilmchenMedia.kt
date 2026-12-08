@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.core.media.filmchen
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.provider.MediaStore
@@ -16,6 +17,9 @@ interface FilmchenMedia {
 
     /** Moves the clips into (true) or out of (false) the system trash; returns how many succeeded. */
     suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int
+
+    /** Gives back the persisted read grants of imported gallery videos. */
+    suspend fun releaseAccess(uris: List<String>) = Unit
 }
 
 /** [albumPath] e.g. "Movies/Falks Kamera" (already sanitized). */
@@ -77,6 +81,18 @@ class MediaStoreFilmchenMedia(context: Context, albumPath: String) : FilmchenMed
                 false // not our file any more (e.g. after a reinstall)
             } catch (_: IllegalArgumentException) {
                 false
+            } catch (_: UnsupportedOperationException) {
+                false // not a MediaStore item (e.g. a photo picker URI)
+            }
+        }
+    }
+
+    override suspend fun releaseAccess(uris: List<String>) = withContext(Dispatchers.IO) {
+        uris.forEach { uri ->
+            try {
+                appContext.contentResolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // no grant (any more)
             }
         }
     }

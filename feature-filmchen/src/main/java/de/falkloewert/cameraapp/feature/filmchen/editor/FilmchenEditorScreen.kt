@@ -1,0 +1,723 @@
+package de.falkloewert.cameraapp.feature.filmchen.editor
+
+import android.graphics.Bitmap
+import android.view.LayoutInflater
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
+import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
+import de.falkloewert.cameraapp.feature.filmchen.R
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/**
+ * The mini editor of one Filmchen (#89): preview of the whole film at the playhead, the timeline below, tools at
+ * the bottom. Non-destructive and saved after every step through [onSave] (see FilmchenController.replace);
+ * [filmchen] is the controller's latest state of it, read when a save conflicts.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FilmchenEditorScreen(
+    filmchen: Filmchen,
+    name: String,
+    onSave: (expected: Filmchen, next: Filmchen, onConflict: () -> Unit) -> Unit,
+    onBack: () -> Unit,
+    onContinueFilming: () -> Unit,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val latest by rememberUpdatedState(filmchen)
+    val save by rememberUpdatedState(onSave)
+    val changedText = stringResource(R.string.filmchen_editor_changed)
+
+    val editor = remember(filmchen.folder) {
+        lateinit var self: FilmchenEditorState
+        FilmchenEditorState(filmchen) { expected, next ->
+            save(expected, next) {
+                self.reload(latest)
+                scope.launch { snackbar.showSnackbar(changedText) }
+            }
+        }.also { self = it }
+    }
+    fun message(text: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
+    }
+
+    // What the clip files are; null = missing. Unknown while probing counts as there.
+    val media = remember { EditorMedia(context) }
+    DisposableEffect(media) { onDispose { media.close() } }
+    val infos = remember { mutableStateMapOf<String, ClipInfo?>() }
+    val failed = remember { mutableStateListOf<String>() }
+    val uris = editor.filmchen.allUris
+    LaunchedEffect(uris) {
+        uris.filterNot { it in infos }.forEach { infos[it] = media.info(it) }
+    }
+    val missing = infos.filterValues { it == null }.keys + failed
+
+    val f = editor.filmchen
+    val format = FilmFormat.of(f.format)
+        ?: FilmFormat.auto(f.clips.firstOrNull { it.uri !in missing }?.let { infos[it.uri]?.portrait })
+
+    // Timeline scale and position: the film time at the playhead is the truth, dragX only while panning/trimming.
+    val missingWidth = with(density) { 56.dp.toPx() }
+    val minScale = with(density) { 1.dp.toPx() } / 1000f
+    val maxScale = with(density) { 1.dp.toPx() }
+    var pxPerMs by remember { mutableFloatStateOf(with(density) { 24.dp.toPx() } / 1000f) }
+    var timeMs by remember { mutableLongStateOf(0L) }
+    var dragX by remember { mutableStateOf<Float?>(null) }
+    var draft by remember { mutableStateOf<Filmchen?>(null) }
+    var trim by remember { mutableStateOf<TrimDrag?>(null) }
+    var reorder by remember { mutableStateOf<Reorder?>(null) }
+    var snapEdge by remember { mutableStateOf<Float?>(null) }
+
+    val committed = remember(f.clips, missing) { TimelineLayout(f.clips, missing, 1f, missingWidth) }
+    val shown = remember(draft?.clips ?: f.clips, missing, pxPerMs) { TimelineLayout(draft?.clips ?: f.clips, missing, pxPerMs, missingWidth) }
+    val viewX = dragX ?: shown.xOf(timeMs)
+    LaunchedEffect(committed.totalMs) { if (timeMs > committed.totalMs) timeMs = committed.totalMs }
+
+    // The preview player: the playable pieces as a clipped playlist.
+    val player = remember {
+        ExoPlayer.Builder(context).build().apply { setSeekParameters(SeekParameters.EXACT) }
+    }
+    var playing by remember { mutableStateOf(false) }
+    var currentId by remember { mutableStateOf<String?>(null) }
+    val mutedIds = f.clips.filter { it.muted }.map { it.id }.toSet()
+    val currentMuted by rememberUpdatedState(mutedIds)
+    val currentCommitted by rememberUpdatedState(committed)
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentId = mediaItem?.mediaId
+                // ponytail: the volume switches on the app thread, a muted piece may let the first ~0.1 s through
+                // in the preview; the export (#90) mutes exactly. Per-piece audio processing if it bothers.
+                player.volume = if (mediaItem?.mediaId in currentMuted) 0f else 1f
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) timeMs = currentCommitted.totalMs
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                // A clip vanished or lost its grant while the editor was open: it becomes "Clip fehlt".
+                val uri = currentCommitted.playable.getOrNull(player.currentMediaItemIndex)?.piece?.uri
+                if (uri != null && uri !in failed) failed += uri
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { player.pause() }
+
+    fun seekPlayer(t: Long) {
+        val (span, offset) = committed.playableAt(t) ?: return
+        val index = committed.playable.indexOf(span)
+        // Right after an edit the playlist may not be set yet; it starts at the time then anyway.
+        if (index < player.mediaItemCount) player.seekTo(index, offset)
+    }
+    val playlist = committed.playable.map { Triple(it.piece.id, it.piece.uri, it.piece.startMs to it.piece.endMs) }
+    LaunchedEffect(playlist) {
+        // ponytail: the whole playlist is set again after every edit (a short re-buffer); diff by id if it flickers.
+        val items = committed.playable.map { span ->
+            val p = span.piece
+            MediaItem.Builder()
+                .setUri(p.uri)
+                .setMediaId(p.id)
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(p.startMs)
+                        .setEndPositionMs(p.endMs ?: C.TIME_END_OF_SOURCE)
+                        .build(),
+                )
+                .build()
+        }
+        val at = committed.playableAt(timeMs)
+        player.setMediaItems(items, at?.let { committed.playable.indexOf(it.first) } ?: 0, at?.second ?: 0)
+        player.prepare()
+    }
+    LaunchedEffect(mutedIds, currentId) { player.volume = if (currentId in mutedIds) 0f else 1f }
+    LaunchedEffect(playing) {
+        while (playing) {
+            withFrameMillis { }
+            val span = currentCommitted.playable.getOrNull(player.currentMediaItemIndex) ?: continue
+            timeMs = span.startMs + player.currentPosition.coerceIn(0, span.piece.lengthMs)
+        }
+    }
+    fun setTime(t: Long) {
+        timeMs = t.coerceIn(0, committed.totalMs)
+        seekPlayer(timeMs)
+    }
+
+    // The exact frame under a moving trim handle.
+    val peek by produceState<Bitmap?>(null, trim?.peekUri, trim?.peekMs?.div(PEEK_STEP_MS)) {
+        val t = trim
+        value = if (t == null) null else media.exact(t.peekUri, t.peekMs, with(density) { 360.dp.roundToPx() })
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { picked ->
+        if (picked.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val clips = picked.mapNotNull { media.import(it, System.currentTimeMillis()) }
+            if (clips.size < picked.size) message(context.getString(R.string.filmchen_editor_import_failed))
+            if (clips.isNotEmpty()) {
+                val before = committed.totalMs
+                editor.apply { FilmchenEdit.add(it, clips) }
+                setTime(before)
+            }
+        }
+    }
+
+    val gestures = object : TimelineGestures {
+        override fun tap(contentX: Float) {
+            val span = shown.spanAt(contentX)?.takeIf { contentX >= 0 && contentX <= shown.widthPx }
+            editor.selectedId = span?.piece?.id?.takeIf { it != editor.selectedId }
+        }
+
+        override fun panStart() {
+            player.pause()
+            player.setScrubbingModeEnabled(true)
+            dragX = shown.xOf(timeMs)
+        }
+
+        override fun pan(dx: Float) {
+            var x = ((dragX ?: shown.xOf(timeMs)) - dx).coerceIn(0f, shown.widthPx)
+            val snapPx = with(density) { 8.dp.toPx() }
+            val edge = shown.edges.firstOrNull { abs(it - x) < snapPx }
+            if (edge != null) {
+                if (snapEdge != edge) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                x = edge
+            }
+            snapEdge = edge
+            dragX = x
+            timeMs = shown.timeAt(x)
+            seekPlayer(timeMs)
+        }
+
+        override fun zoom(factor: Float) {
+            pxPerMs = (pxPerMs * factor).coerceIn(minScale, maxScale)
+            dragX = null
+        }
+
+        override fun panEnd() {
+            dragX = null
+            snapEdge = null
+            player.setScrubbingModeEnabled(false)
+        }
+
+        override fun longPress(contentX: Float, screenX: Float) {
+            val span = shown.spanAt(contentX) ?: return
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            player.pause()
+            editor.selectedId = null
+            reorder = Reorder(span.piece.id, shown.spans.indexOf(span), screenX)
+        }
+
+        override fun longMove(screenX: Float) {
+            reorder?.fingerX = screenX
+        }
+
+        override fun longEnd() {
+            val r = reorder ?: return
+            val target = r.target(f.clips.size, with(density) { TILE_STEP.toPx() })
+            reorder = null
+            editor.apply { FilmchenEdit.move(it, r.id, target) }
+            setTime(0)
+        }
+
+        override fun handleStart(left: Boolean) {
+            val p = editor.selected ?: return
+            player.pause()
+            trim = TrimDrag(p.id, left, p.startMs, p.outMs, viewX, p.uri, if (left) p.startMs else p.outMs)
+        }
+
+        override fun handleDrag(dx: Float) {
+            val t = trim ?: return
+            val accumPx = t.accumPx + dx
+            val deltaMs = (accumPx / pxPerMs).toLong()
+            val next = if (t.left) FilmchenEdit.trim(f, t.id, t.start0 + deltaMs, t.end0) else FilmchenEdit.trim(f, t.id, t.start0, t.end0 + deltaMs)
+            val p = next.clips.first { it.id == t.id }
+            // The left handle moves the piece's start: keep its right end where it is on screen.
+            dragX = if (t.left) t.viewX0 - (p.startMs - t.start0) * pxPerMs else t.viewX0
+            draft = next
+            trim = t.copy(accumPx = accumPx, peekMs = if (t.left) p.startMs else (p.outMs - FRAME_MS).coerceAtLeast(p.startMs))
+        }
+
+        override fun handleEnd() {
+            val t = trim ?: return
+            val d = draft
+            val x = dragX
+            trim = null
+            draft = null
+            dragX = null
+            if (d == null) return
+            val p = d.clips.first { it.id == t.id }
+            editor.apply { FilmchenEdit.trim(it, t.id, p.startMs, p.outMs) }
+            if (x != null) setTime(TimelineLayout(d.clips, missing, pxPerMs, missingWidth).timeAt(x))
+        }
+    }
+
+    // Sorting: the tile row scrolls when the finger nears an edge.
+    LaunchedEffect(reorder) {
+        val r = reorder ?: return@LaunchedEffect
+        val edge = with(density) { 48.dp.toPx() }
+        val speed = with(density) { 6.dp.toPx() }
+        while (true) {
+            withFrameMillis { }
+            val width = context.resources.displayMetrics.widthPixels
+            if (r.fingerX < edge) r.shift += speed else if (r.fingerX > width - edge) r.shift -= speed
+        }
+    }
+
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    val selectFirst = stringResource(R.string.filmchen_editor_select_first)
+    val tooClose = stringResource(R.string.filmchen_editor_split_too_close)
+    val outside = stringResource(R.string.filmchen_editor_split_outside)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(name, maxLines = 1) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.filmchen_back))
+                    }
+                },
+                actions = {
+                    OutlinedButton(onClick = { sheet = Sheet.FORMAT }, contentPadding = PaddingValues(start = 12.dp, end = 6.dp)) {
+                        Text(if (f.format == null) stringResource(R.string.filmchen_editor_format_auto, format.key) else format.key)
+                        Icon(painterResource(R.drawable.ic_drop_down), contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = {
+                        player.pause()
+                        onContinueFilming()
+                    }) {
+                        Icon(painterResource(R.drawable.ic_videocam), contentDescription = stringResource(R.string.filmchen_continue))
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Preview(
+                player = player,
+                format = format,
+                fit = committed.playableAt(timeMs)?.first?.piece?.fit == true,
+                peek = peek,
+                empty = committed.playable.isEmpty(),
+                playing = playing,
+                progress = if (committed.totalMs > 0) timeMs.toFloat() / committed.totalMs else 0f,
+                onPlay = {
+                    if (playing) {
+                        player.pause()
+                    } else {
+                        if (timeMs >= committed.totalMs - 50) setTime(0)
+                        player.play()
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            TimeRow(
+                timeMs = timeMs,
+                totalMs = committed.totalMs,
+                canUndo = editor.canUndo,
+                canRedo = editor.canRedo,
+                zoom = pxPerMs / (with(density) { 24.dp.toPx() } / 1000f),
+                onUndo = editor::undo,
+                onRedo = editor::redo,
+                onFrame = { step -> player.pause(); setTime(timeMs + step * FRAME_MS) },
+                onZoom = { factor -> pxPerMs = (pxPerMs * factor).coerceIn(minScale, maxScale) },
+            )
+            if (f.clips.isEmpty()) {
+                Box(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.filmchen_editor_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
+                }
+            } else {
+                EditorTimeline(shown, viewX, editor.selectedId, reorder, media, gestures)
+            }
+            val selected = editor.selected
+            Toolbar(
+                selected = selected != null,
+                muted = selected?.muted == true,
+                fit = selected?.fit == true,
+                removedCount = f.removed.size,
+                onSplit = {
+                    player.pause()
+                    val at = committed.playableAt(timeMs)
+                    val span = at?.first
+                    if (selected != null && span?.piece?.id != selected.id) {
+                        message(outside)
+                    } else if (span == null) {
+                        message(tooClose)
+                    } else {
+                        val ok = editor.apply { FilmchenEdit.split(it, span.piece.id, span.piece.startMs + at.second) }
+                        if (ok) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            editor.selectedId = null
+                        } else {
+                            message(tooClose)
+                        }
+                    }
+                },
+                onRemove = { selected?.let { p -> editor.apply { FilmchenEdit.remove(it, p.id) } } ?: message(selectFirst) },
+                onFit = { selected?.let { p -> editor.apply { FilmchenEdit.setFit(it, p.id, !p.fit) } } ?: message(selectFirst) },
+                onMute = { selected?.let { p -> editor.apply { FilmchenEdit.setMuted(it, p.id, !p.muted) } } ?: message(selectFirst) },
+                onAdd = {
+                    player.pause()
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                },
+                onRemoved = { sheet = Sheet.REMOVED },
+            )
+        }
+    }
+
+    when (sheet) {
+        Sheet.FORMAT -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
+            FormatSheet(
+                current = FilmFormat.of(f.format),
+                auto = FilmFormat.auto(f.clips.firstOrNull { it.uri !in missing }?.let { infos[it.uri]?.portrait }),
+                onPick = {
+                    editor.apply { g -> FilmchenEdit.setFormat(g, it) }
+                    sheet = null
+                },
+            )
+        }
+        Sheet.REMOVED -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
+            RemovedSheet(f, missing, media) { id ->
+                editor.apply { FilmchenEdit.restore(it, id) }
+                if (editor.filmchen.removed.isEmpty()) sheet = null
+            }
+        }
+        null -> Unit
+    }
+}
+
+private enum class Sheet { FORMAT, REMOVED }
+
+/** A trim handle on the move: the piece's range when it started, the view then, the way so far, the frame to show. */
+private data class TrimDrag(
+    val id: String,
+    val left: Boolean,
+    val start0: Long,
+    val end0: Long,
+    val viewX0: Float,
+    val peekUri: String,
+    val peekMs: Long,
+    val accumPx: Float = 0f,
+)
+
+@Composable
+private fun Preview(
+    player: ExoPlayer,
+    format: FilmFormat,
+    fit: Boolean,
+    peek: Bitmap?,
+    empty: Boolean,
+    playing: Boolean,
+    progress: Float,
+    onPlay: () -> Unit,
+    modifier: Modifier,
+) {
+    Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .padding(8.dp)
+                .aspectRatio(format.ratio)
+                .clipToBounds()
+                .border(1.dp, Color.White.copy(alpha = 0.16f)),
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    (LayoutInflater.from(ctx).inflate(R.layout.filmchen_player_view, null) as PlayerView).also { it.player = player }
+                },
+                update = { it.resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM },
+                modifier = Modifier.fillMaxSize(),
+            )
+            peek?.let {
+                Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(Color.Black))
+            }
+        }
+        if (!empty) {
+            IconButton(
+                onClick = onPlay,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(48.dp).clip(CircleShape).background(Color.White),
+            ) {
+                Icon(
+                    painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+                    contentDescription = stringResource(if (playing) R.string.filmchen_editor_pause else R.string.filmchen_editor_play),
+                    tint = Color(0xFF1B1B1B),
+                )
+            }
+        }
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Color.White))
+    }
+}
+
+@Composable
+private fun TimeRow(
+    timeMs: Long,
+    totalMs: Long,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    zoom: Float,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onFrame: (Int) -> Unit,
+    onZoom: (Float) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onUndo, enabled = canUndo) {
+            Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.filmchen_editor_undo))
+        }
+        IconButton(onClick = onRedo, enabled = canRedo) {
+            Icon(painterResource(R.drawable.ic_redo), contentDescription = stringResource(R.string.filmchen_editor_redo))
+        }
+        IconButton(onClick = { onFrame(-1) }) {
+            Icon(painterResource(R.drawable.ic_frame_back), contentDescription = stringResource(R.string.filmchen_editor_frame_back))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(FilmchenLabels.precise(timeMs), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+            Text(FilmchenLabels.duration(totalMs), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+        }
+        IconButton(onClick = { onFrame(1) }) {
+            Icon(painterResource(R.drawable.ic_frame_next), contentDescription = stringResource(R.string.filmchen_editor_frame_next))
+        }
+        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { onZoom(1 / ZOOM_STEP) }, modifier = Modifier.size(40.dp)) {
+                Icon(painterResource(R.drawable.ic_remove), contentDescription = stringResource(R.string.filmchen_editor_zoom_out))
+            }
+            Text("%.1f×".format(zoom).replace('.', ','), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(36.dp), textAlign = TextAlign.Center)
+            IconButton(onClick = { onZoom(ZOOM_STEP) }, modifier = Modifier.size(40.dp)) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.filmchen_editor_zoom_in))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Toolbar(
+    selected: Boolean,
+    muted: Boolean,
+    fit: Boolean,
+    removedCount: Int,
+    onSplit: () -> Unit,
+    onRemove: () -> Unit,
+    onFit: () -> Unit,
+    onMute: () -> Unit,
+    onAdd: () -> Unit,
+    onRemoved: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+        Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = true, on = false, onSplit)
+        Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected, on = false, onRemove)
+        Tool(R.drawable.ic_fit, stringResource(R.string.filmchen_editor_fit), selected, on = fit, onFit)
+        Tool(
+            if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+            stringResource(if (muted) R.string.filmchen_editor_sound_off else R.string.filmchen_editor_sound_on),
+            selected,
+            on = muted,
+            onMute,
+        )
+        Tool(R.drawable.ic_add, stringResource(R.string.filmchen_editor_add), enabled = true, on = false, onAdd)
+        if (removedCount > 0) {
+            Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)
+        }
+    }
+}
+
+/** A disabled tool still answers a tap (with "tap a piece first"), so it is only dimmed. */
+@Composable
+private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .alpha(if (enabled) 1f else 0.38f)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier
+                .then(if (on) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp)) else Modifier)
+                .padding(2.dp),
+        )
+        Text(label, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun FormatSheet(current: FilmFormat?, auto: FilmFormat, onPick: (FilmFormat?) -> Unit) {
+    val names = mapOf(
+        FilmFormat.PORTRAIT to stringResource(R.string.filmchen_format_portrait),
+        FilmFormat.LANDSCAPE to stringResource(R.string.filmchen_format_landscape),
+        FilmFormat.SQUARE to stringResource(R.string.filmchen_format_square),
+    )
+    Column(Modifier.padding(bottom = 24.dp)) {
+        Text(stringResource(R.string.filmchen_editor_format_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
+        Text(
+            stringResource(R.string.filmchen_editor_format_text),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+        Option(stringResource(R.string.filmchen_editor_format_auto_option), stringResource(R.string.filmchen_editor_format_auto_supporting, names.getValue(auto)), current == null) { onPick(null) }
+        FilmFormat.entries.forEach { Option(names.getValue(it), null, current == it) { onPick(it) } }
+    }
+}
+
+@Composable
+private fun Option(title: String, supporting: String?, selected: Boolean, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = if (supporting != null) {
+            { Text(supporting) }
+        } else {
+            null
+        },
+        leadingContent = { RadioButton(selected = selected, onClick = null) },
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+private fun RemovedSheet(f: Filmchen, missing: Set<String>, media: EditorMedia, onBringBack: (String) -> Unit) {
+    val density = LocalDensity.current
+    Column(Modifier.padding(bottom = 24.dp)) {
+        Text(stringResource(R.string.filmchen_editor_removed, f.removed.size), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
+        Text(
+            stringResource(R.string.filmchen_editor_removed_text),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+        LazyColumn {
+            items(f.removed, key = { it.piece.id }) { r ->
+                val p = r.piece
+                val gone = p.uri in missing
+                val thumb by produceState<Bitmap?>(null, p.uri, p.startMs) {
+                    value = if (gone) null else media.thumb(p.uri, p.startMs, with(density) { 48.dp.roundToPx() })
+                }
+                ListItem(
+                    headlineContent = {
+                        Text(if (gone) stringResource(R.string.filmchen_editor_missing) else FilmchenLabels.duration(p.lengthMs))
+                    },
+                    supportingContent = {
+                        if (!gone) Text(stringResource(R.string.filmchen_editor_piece_range, FilmchenLabels.precise(p.startMs), FilmchenLabels.precise(p.outMs)))
+                    },
+                    leadingContent = {
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                            thumb?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                                ?: Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    trailingContent = {
+                        FilledTonalButton(onClick = { onBringBack(p.id) }) { Text(stringResource(R.string.filmchen_editor_bring_back)) }
+                    },
+                )
+            }
+        }
+    }
+}
+
+private const val FRAME_MS = 33L // one frame at 30 fps; ponytail: 60 fps clips step two frames, read the rate if it matters
+private const val PEEK_STEP_MS = 40L
+private const val ZOOM_STEP = 1.6f

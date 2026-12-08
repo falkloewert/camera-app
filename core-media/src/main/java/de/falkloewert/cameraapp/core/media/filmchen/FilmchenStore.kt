@@ -8,8 +8,9 @@ import java.nio.file.StandardCopyOption
 
 /**
  * Manifests as `<dir>/<folder>.json` (write to temp file, then atomic rename) plus `<dir>/target.json`.
- * Blocking, call off the main thread. Unreadable/corrupt files are skipped (not deleted), a corrupt target
- * reads as default. Unknown JSON keys are ignored for forward compatibility.
+ * Blocking, call off the main thread. A manifest that cannot be decoded is renamed to `<folder>.json.bad` (never
+ * deleted), so the next scan can rebuild the folder without overwriting it; a corrupt target reads as default.
+ * Unknown JSON keys are ignored for forward compatibility.
  */
 class FilmchenStore(private val dir: File) {
 
@@ -17,7 +18,7 @@ class FilmchenStore(private val dir: File) {
     fun loadAll(): List<Filmchen> =
         dir.listFiles { f -> f.isFile && f.name.endsWith(EXT) && f.name != TARGET_FILE }
             .orEmpty()
-            .mapNotNull { read<Filmchen>(it) }
+            .mapNotNull { file -> read<Filmchen>(file).also { if (it == null) setAside(file) } }
             .filter { FilmchenNaming.isValidFolder(it.folder) }
             .sortedWith(
                 compareByDescending<Filmchen> { it.updatedAt }
@@ -64,10 +65,18 @@ class FilmchenStore(private val dir: File) {
             null
         }
 
+    /** Only undecodable files: an unreadable one (I/O) stays, a later start may read it. */
+    private fun setAside(file: File) {
+        val text = runCatching { file.readText() }.getOrNull() ?: return
+        if (runCatching { json.decodeFromString<Filmchen>(text) }.isSuccess) return
+        file.renameTo(File(dir, file.name + BAD_SUFFIX))
+    }
+
     private companion object {
         const val EXT = ".json"
         const val TARGET_FILE = "target.json"
         const val TMP_SUFFIX = ".tmp"
+        const val BAD_SUFFIX = ".bad"
         val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true

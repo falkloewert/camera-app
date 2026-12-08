@@ -153,7 +153,7 @@ fun FilmchenSheet(
             items(state.open, key = { it.folder }) { filmchen ->
                 ChoiceRow(
                     title = FilmchenLabels.name(filmchen, dateText),
-                    supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clips.size, filmchen.clips.size) +
+                    supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount) +
                         " · " + FilmchenLabels.duration(filmchen.totalDurationMs),
                     selected = state.target.enabled && state.target.folder == filmchen.folder,
                     colors = colors,

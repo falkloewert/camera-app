@@ -53,7 +53,7 @@ class FilmchenStoreTest {
         assertEquals(listOf("b", "c", "a"), s.loadAll().map { it.folder })
     }
 
-    @Test fun corruptAndForeignFilesAreSkippedNotDeleted() {
+    @Test fun corruptFilesAreSetAsideNotDeleted() {
         val s = store()
         s.save(film("good", 1))
         val dir = File(tmp.root, "filmchen")
@@ -61,8 +61,27 @@ class FilmchenStoreTest {
         File(dir, "empty.json").writeText("")
         File(dir, "stale.json.tmp").writeText("{}")
         assertEquals(listOf("good"), s.loadAll().map { it.folder })
-        assertTrue(File(dir, "bad.json").exists())
-        assertTrue(File(dir, "empty.json").exists())
+        // Renamed, so a rebuilt manifest for the folder cannot overwrite the cut.
+        assertEquals("{ not json", File(dir, "bad.json.bad").readText())
+        assertTrue(File(dir, "empty.json.bad").exists())
+        assertFalse(File(dir, "bad.json").exists())
+        assertTrue(File(dir, "stale.json.tmp").exists())
+        assertEquals(listOf("good"), s.loadAll().map { it.folder })
+    }
+
+    @Test fun oldManifestWithoutEditorFieldsReadsWithDefaults() {
+        val dir = File(tmp.root, "filmchen").apply { mkdirs() }
+        File(dir, "2026-12-07.json").writeText(
+            """{"folder":"2026-12-07","createdAt":1,"dayIndex":1,"customName":null,""" +
+                """"clips":[{"uri":"content://media/external/video/media/1","addedAt":2,"durationMs":3000}],"updatedAt":5}""",
+        )
+        val f = store().loadAll().single()
+        val piece = f.clips.single()
+        assertEquals(0L, piece.startMs)
+        assertEquals(3000L, piece.lengthMs)
+        assertFalse(piece.muted || piece.fit || piece.imported)
+        assertTrue(f.removed.isEmpty())
+        assertNull(f.format)
     }
 
     @Test fun emptyOrMissingDirIsEmpty() {
