@@ -211,6 +211,8 @@ fun FilmchenEditorScreen(
     var currentId by remember { mutableStateOf<String?>(null) }
     // The photo on screen, shown by the editor itself so only the photo zooms, from the moment it appears.
     var still by remember { mutableStateOf<Still?>(null) }
+    // Its piece: stays the photo until a video frame replaces it, while the player already counts the next piece.
+    var stillId by remember { mutableStateOf<String?>(null) }
     var frameNanos by remember { mutableLongStateOf(0L) }
     val stillOutput = remember {
         val main = Handler(Looper.getMainLooper())
@@ -239,6 +241,7 @@ fun FilmchenEditorScreen(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentId = mediaItem?.mediaId
+                if (currentCommitted.playable.any { it.piece.id == mediaItem?.mediaId && it.piece.photo }) stillId = mediaItem?.mediaId
                 // ponytail: the volume switches on the app thread, a muted piece may let the first ~0.1 s through
                 // in the preview; the export (#90) mutes exactly. Per-piece audio processing if it bothers.
                 player.volume = if (mediaItem?.mediaId in currentMuted) 0f else 1f
@@ -288,6 +291,7 @@ fun FilmchenEditorScreen(
             }
             item.build()
         }
+        if (items.isEmpty()) still = null // no video frame will come to clear the last photo
         val at = committed.playableAt(timeMs)
         player.setMediaItems(items, at?.let { committed.playable.indexOf(it.first) } ?: 0, at?.second ?: 0)
         player.prepare()
@@ -448,14 +452,17 @@ fun FilmchenEditorScreen(
     // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
     // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
     val shownSpan = committed.playableAt(timeMs)
+    val stillSpan = committed.playable.firstOrNull { it.piece.id == stillId }
     val stillScale = still?.let { s ->
-        val (piece, offset) = if (playing) {
-            val span = committed.playable.firstOrNull { it.piece.id == currentId }
-            span?.piece to s.offsetMs + ((frameNanos - s.shownAtNanos) / 1_000_000).coerceAtLeast(0)
-        } else {
-            shownSpan?.first?.piece to (shownSpan?.second ?: 0L)
+        val span = stillSpan ?: return@let 1f
+        val offset = when {
+            playing -> s.offsetMs + ((frameNanos - s.shownAtNanos) / 1_000_000).coerceAtLeast(0)
+            shownSpan != null && shownSpan.first == span -> shownSpan.second
+            // The line already in the next or previous piece, its first frame not yet drawn.
+            timeMs >= span.startMs -> span.piece.lengthMs
+            else -> 0L
         }
-        if (piece != null && piece.photo && piece.zoom && piece.lengthMs > 0) FilmchenEdit.zoomAt(offset.toFloat() / piece.lengthMs) else 1f
+        if (span.piece.zoom && span.piece.lengthMs > 0) FilmchenEdit.zoomAt(offset.toFloat() / span.piece.lengthMs) else 1f
     } ?: 1f
 
     Scaffold(
@@ -498,6 +505,7 @@ fun FilmchenEditorScreen(
                 stillOutput = stillOutput,
                 format = format,
                 fit = shownSpan?.first?.piece?.fit == true,
+                stillFit = stillSpan?.piece?.fit == true,
                 still = still?.bitmap,
                 stillScale = stillScale,
                 peek = peek,
@@ -631,6 +639,7 @@ private fun Preview(
     format: FilmFormat,
     fit: Boolean,
     still: Bitmap?,
+    stillFit: Boolean,
     stillScale: Float,
     peek: Bitmap?,
     empty: Boolean,
@@ -663,7 +672,7 @@ private fun Preview(
                 Image(
                     it.asImageBitmap(),
                     contentDescription = null,
-                    contentScale = if (fit) ContentScale.Fit else ContentScale.Crop,
+                    contentScale = if (stillFit) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().background(Color.Black).graphicsLayer { scaleX = stillScale; scaleY = stillScale },
                 )
             }
