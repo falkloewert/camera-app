@@ -7,6 +7,8 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
@@ -279,10 +281,81 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun theEditorSavesOnlyOverTheStateItStartedFrom() = runTest {
+        val filmchen = controller()
+        assertTrue(filmchen.state.value.scanned)
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        record()
+        val shown = filmchen.state.value.all.single()
+        assertEquals(listOf("p1", "p2"), shown.clips.map { it.id })
+
+        val cut = FilmchenEdit.split(shown, "p1", 1000)!!
+        var conflicts = 0
+        filmchen.replace(shown, cut) { conflicts++ }
+        // A second save builds on the first one, queued in order.
+        val muted = FilmchenEdit.setMuted(cut, "p3", true)
+        filmchen.replace(cut, muted) { conflicts++ }
+        runCurrent()
+        assertEquals(0, conflicts)
+        assertTrue(filmchen.state.value.all.single().sameContent(muted))
+        assertTrue(FilmchenStore(dir.root).loadAll().single().sameContent(muted))
+
+        // A change from outside (here a new clip) makes the editor's old state stale: nothing is overwritten.
+        record()
+        var reloaded: Filmchen? = null
+        filmchen.replace(muted, FilmchenEdit.remove(muted, "p1")) { conflicts++; reloaded = it }
+        runCurrent()
+        assertEquals(1, conflicts)
+        assertEquals(4, reloaded!!.clips.size)
+        assertEquals(4, filmchen.state.value.all.single().clips.size)
+    }
+
+    @Test
+    fun deletingLeavesImportedGalleryVideosAlone() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val own = record()
+        val shown = filmchen.state.value.all.single()
+        val gallery = FilmchenClip("content://media/picker/0/x/7", addedAt = now, durationMs = 3000, imported = true)
+        filmchen.replace(shown, FilmchenEdit.add(shown, listOf(gallery))) {}
+        runCurrent()
+
+        filmchen.delete("2026-12-07")
+        runCurrent()
+
+        assertEquals(setOf(own), media.trashed)
+        assertEquals(filmchen.state.value.trash.single().folder, "2026-12-07")
+    }
+
+    @Test
+    fun aClipRemovedFromTheFilmIsNotAddedAgainAtTheNextStart() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        record()
+        val shown = filmchen.state.value.all.single()
+        filmchen.replace(shown, FilmchenEdit.remove(shown, "p1")) {}
+        runCurrent()
+
+        val later = controller()
+
+        val f = later.state.value.all.single()
+        assertEquals(listOf("p2"), f.clips.map { it.id })
+        assertEquals(listOf("p1"), f.removed.map { it.piece.id })
+        assertTrue(later.filmchenOf(f.removed.single().piece.uri) != null)
+    }
+
+    @Test
     fun labels() {
         assertEquals("0:05", FilmchenLabels.duration(5_400))
         assertEquals("12:03", FilmchenLabels.duration(723_000))
         assertEquals("1:00:00", FilmchenLabels.duration(3_600_000))
+        assertEquals("0:07,50", FilmchenLabels.precise(7_504))
+        assertEquals("0:00,00", FilmchenLabels.precise(-3))
         val day = TimeUnit.DAYS.toMillis(1)
         assertEquals(30, FilmchenLabels.daysLeft(0, 0))
         assertEquals(30, FilmchenLabels.daysLeft(0, 1))

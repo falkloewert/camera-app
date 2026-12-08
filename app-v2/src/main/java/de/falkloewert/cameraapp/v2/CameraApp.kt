@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,7 +39,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
+import de.falkloewert.cameraapp.feature.filmchen.editor.FilmchenEditorScreen
+import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen
@@ -116,11 +120,31 @@ fun CameraApp(viewModel: CameraViewModel) {
     when (state.access) {
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
         // Instead of the camera, which unbinds meanwhile.
-        CameraAccess.GRANTED -> if (filmchenList != null && filmchen != null && controller != null) {
+        CameraAccess.GRANTED -> if (filmchenList?.editing != null && filmchen != null && controller != null) {
+            val folder = filmchenList?.editing
+            val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null }
+            BackHandler(onBack = viewModel::closeFilmchenEditor)
+            when {
+                // Waits for the start's reconcile, so the editor never saves over a stale manifest.
+                !filmchen.scanned -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+                editing == null -> LaunchedEffect(folder) { viewModel.closeFilmchenEditor() }
+                else -> FilmchenEditorScreen(
+                    filmchen = editing,
+                    name = FilmchenLabels.name(editing, rememberDateText()),
+                    onSave = controller::replace,
+                    onBack = viewModel::closeFilmchenEditor,
+                    onContinueFilming = {
+                        controller.choose(editing.folder)
+                        viewModel.closeFilmchenList()
+                    },
+                )
+            }
+        } else if (filmchenList != null && filmchen != null && controller != null) {
             BackHandler(onBack = viewModel::closeFilmchenList)
             FilmchenListScreen(
                 state = filmchen,
                 onBack = viewModel::closeFilmchenList,
+                onOpen = viewModel::openFilmchenEditor,
                 onContinue = { folder ->
                     controller.choose(folder)
                     viewModel.closeFilmchenList()

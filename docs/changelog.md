@@ -104,3 +104,6 @@
 
 - **2026-12-08 (Filmchen Teil 1, Qualitätsloop 4 Runden, PR #92, Refs #88):**
   Stift im Chip-Blatt benennt direkt um, der Name ist markiert. Chip „an“ weiß gefüllt mit „· N Clips“, Aufnahme-Pille zeigt den Filmchen-Namen. Im Blatt steht „Aus“ oben, „Alle Filmchen“ in der Titelzeile. Der Name kommt aus dem Ordnerdatum (über Mitternacht stabil), Umbenennen verschiebt nicht. Im Papierkorb stellt nur das Menü wieder her. Ein kaputtes Manifest wird als `.broken` beiseitegelegt statt überschrieben.
+
+- **2026-12-08 (Filmchen Teil 2: Mini-Editor, Closes #89):**
+  Tipp auf ein Filmchen öffnet den Editor (Entwurf „A+“, Demo `~/vorschau/filmchen-editor/`), „Weiterfilmen“ wandert ins ⋮-Menü und als Kamera-Knopf in den Editor. Zeitleiste mit fester Abspiel-Linie, Zoom, Einzelbild-Schritt und Einrasten; Teilen, Trimmen per Griffe, Sortieren per Langdruck, Ton aus und „Ganz zeigen“ pro Stück, Format automatisch oder fest, Galerie-Videos per Photo Picker (nur verknüpft), Ablage „Entfernt“, Rückgängig/Wiederholen für alle Schritte. Vorschau mit Media3 ExoPlayer 1.11.1. Manifest abwärtskompatibel erweitert (`FilmchenClip` = Stück, `removed`, `format`); Löschen trifft nur eigene Aufnahmen. Gegenprüfung vor dem Bau (13 Einwände, alle übernommen außer CompositionPlayer: ExoPlayer ist stabil, der Export in #90 schneidet exakt).

@@ -1,0 +1,372 @@
+package de.falkloewert.cameraapp.feature.filmchen.editor
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
+import de.falkloewert.cameraapp.feature.filmchen.R
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/** Sorting after a long press: the pieces become equal tiles, the held one follows the finger. */
+internal class Reorder(val id: String, val from: Int, val startX: Float) {
+    var fingerX by mutableFloatStateOf(startX)
+    var shift by mutableFloatStateOf(0f) // auto-scroll of the tile row
+
+    /** Index the held tile would land on, for [count] pieces with tiles [step] apart. */
+    fun target(count: Int, step: Float): Int =
+        (from + ((fingerX - startX - shift) / step).roundToInt()).coerceIn(0, count - 1)
+}
+
+/** What the timeline reports; content x = position on the whole timeline, screen x = within the view. */
+internal interface TimelineGestures {
+    fun tap(contentX: Float)
+    fun panStart()
+    fun pan(dx: Float)
+    fun zoom(factor: Float)
+    fun panEnd()
+    fun longPress(contentX: Float, screenX: Float)
+    fun longMove(screenX: Float)
+    fun longEnd()
+    fun handleStart(left: Boolean)
+    fun handleDrag(dx: Float)
+    fun handleEnd()
+}
+
+/**
+ * The timeline: ruler, pieces as wide as long with frames, the selected piece with trim handles, the playhead fixed
+ * in the middle at [viewX]. Only the visible part is composed (a long clip at full zoom is far wider than a view
+ * may be). While [reorder] runs it shows equal tiles instead.
+ */
+@Composable
+internal fun EditorTimeline(
+    layout: TimelineLayout,
+    viewX: Float,
+    selectedId: String?,
+    reorder: Reorder?,
+    media: EditorMedia,
+    gestures: TimelineGestures,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val currentViewX by rememberUpdatedState(viewX)
+    val handler by rememberUpdatedState(gestures)
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(TIMELINE_HEIGHT)
+            .clipToBounds()
+            .pointerInput(Unit) { timelineGestures({ handler }, { currentViewX - size.width / 2f }) },
+    ) {
+        val viewWidth = constraints.maxWidth.toFloat()
+        val left = viewX - viewWidth / 2f
+        if (reorder != null) {
+            ReorderTiles(layout, reorder, media)
+            return@BoxWithConstraints
+        }
+        Ruler(layout, left, viewWidth)
+        val margin = with(density) { 48.dp.toPx() }
+        for (span in layout.spans) {
+            if (span.right < left - margin || span.x > left + viewWidth + margin) continue
+            // Keyed: while a handle moves the view, pieces come and go and the held handle must stay the same.
+            key(span.piece.id) {
+                PieceView(span, left, viewWidth, margin, span.piece.id == selectedId, layout.pxPerMs, media, handler)
+            }
+        }
+        // The playhead.
+        Box(
+            Modifier
+                .offset { IntOffset((viewWidth / 2f - with(density) { 1.dp.toPx() }).roundToInt(), with(density) { RULER_HEIGHT.roundToPx() } - 4) }
+                .width(2.dp)
+                .height(PIECE_HEIGHT + 8.dp)
+                .background(Color.White),
+        )
+    }
+}
+
+/** One gesture at a time: tap, pan (one finger) and pinch (two), or long press + drag to sort. */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timelineGestures(
+    handler: () -> TimelineGestures,
+    left: () -> Float,
+) = awaitEachGesture {
+    val down = awaitFirstDown() // a trim handle consumes its own downs
+    val slop = viewConfiguration.touchSlop
+    val kind = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.changes.any { it.isConsumed }) return@withTimeoutOrNull Kind.NONE
+            if (event.changes.count { it.pressed } > 1) return@withTimeoutOrNull Kind.PAN
+            val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull Kind.NONE
+            if (!change.pressed) return@withTimeoutOrNull Kind.TAP
+            if ((change.position - down.position).getDistance() > slop) return@withTimeoutOrNull Kind.PAN
+        }
+        @Suppress("UNREACHABLE_CODE")
+        Kind.NONE
+    } ?: Kind.LONG
+    when (kind) {
+        Kind.TAP -> handler().tap(left() + down.position.x)
+        Kind.PAN -> {
+            handler().panStart()
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.none { it.pressed }) break
+                // Pan first, in the scale the view has; then zoom about the playhead.
+                handler().pan(event.calculatePan().x)
+                val zoom = event.calculateZoom()
+                if (zoom != 1f) handler().zoom(zoom)
+                event.changes.forEach { it.consume() }
+            }
+            handler().panEnd()
+        }
+        Kind.LONG -> {
+            handler().longPress(left() + down.position.x, down.position.x)
+            drag(down.id) { change ->
+                handler().longMove(change.position.x)
+                change.consume()
+            }
+            handler().longEnd()
+        }
+        Kind.NONE -> Unit
+    }
+}
+
+private enum class Kind { TAP, PAN, LONG, NONE }
+
+@Composable
+private fun Ruler(layout: TimelineLayout, left: Float, viewWidth: Float) {
+    val density = LocalDensity.current
+    val minGap = with(density) { 64.dp.toPx() }
+    val step = STEPS_MS.firstOrNull { it * layout.pxPerMs >= minGap } ?: STEPS_MS.last()
+    val from = floor(layout.timeAt(left) / step.toDouble()).toLong().coerceAtLeast(0)
+    val to = ceil(layout.timeAt(left + viewWidth) / step.toDouble()).toLong()
+    val labelWidth = 64.dp
+    for (i in from..to) {
+        val t = i * step
+        if (t > layout.totalMs) break
+        val x = layout.xOf(t) - left
+        Text(
+            text = if (step < 1000) FilmchenLabels.precise(t).dropLast(1) else FilmchenLabels.duration(t),
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.outline,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .offset { IntOffset((x - with(density) { labelWidth.toPx() } / 2f).roundToInt(), 0) }
+                .width(labelWidth)
+                .padding(top = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun PieceView(
+    span: TimelineLayout.Span,
+    left: Float,
+    viewWidth: Float,
+    margin: Float,
+    selected: Boolean,
+    pxPerMs: Float,
+    media: EditorMedia,
+    gestures: TimelineGestures,
+) {
+    val density = LocalDensity.current
+    // Only the visible part of the piece; its rounded ends only where the piece really ends.
+    val from = maxOf(span.x, left - margin)
+    val to = minOf(span.right, left + viewWidth + margin)
+    val startsHere = from == span.x
+    val endsHere = to == span.right
+    val corner = 6.dp
+    val shape = RoundedCornerShape(
+        topStart = if (startsHere) corner else 0.dp,
+        bottomStart = if (startsHere) corner else 0.dp,
+        topEnd = if (endsHere) corner else 0.dp,
+        bottomEnd = if (endsHere) corner else 0.dp,
+    )
+    val gap = with(density) { 2.dp.toPx() }
+    val x0 = from - left + if (startsHere) gap / 2 else 0f
+    val width = (to - from - if (startsHere) gap else 0f).coerceAtLeast(1f)
+    val top = with(density) { RULER_HEIGHT.roundToPx() }
+    Box(
+        Modifier
+            .offset { IntOffset(x0.roundToInt(), top) }
+            .size(with(density) { width.toDp() }, PIECE_HEIGHT)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier),
+    ) {
+        if (span.missing) {
+            Column(Modifier.fillMaxWidth().padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.filmchen_editor_missing), fontSize = 10.sp, lineHeight = 11.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            Frames(span, from, to, pxPerMs, media)
+            if (span.piece.muted && endsHere) {
+                Icon(
+                    painterResource(R.drawable.ic_volume_off),
+                    contentDescription = stringResource(R.string.filmchen_editor_sound_off),
+                    tint = Color.White,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = if (selected) 22.dp else 4.dp, bottom = 4.dp)
+                        .size(16.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)),
+                )
+            }
+        }
+    }
+    if (selected && !span.missing) {
+        if (startsHere) Handle(x0, top, left = true, gestures)
+        if (endsHere) Handle(x0 + width - with(density) { HANDLE_WIDTH.toPx() }, top, left = false, gestures)
+    }
+}
+
+/** Frames along the visible part, one per cell, at the time under the cell's middle (rounded, so zoom reuses them). */
+@Composable
+private fun Frames(span: TimelineLayout.Span, from: Float, to: Float, pxPerMs: Float, media: EditorMedia) {
+    val density = LocalDensity.current
+    val cell = with(density) { CELL_WIDTH.toPx() }
+    val sizePx = with(density) { PIECE_HEIGHT.roundToPx() }
+    val first = floor((from - span.x) / cell).toInt()
+    val last = ceil((to - span.x) / cell).toInt()
+    for (k in first until last) {
+        val t = span.piece.startMs + (((k + 0.5f) * cell) / pxPerMs).toLong()
+        val rounded = (t / FRAME_STEP_MS * FRAME_STEP_MS).coerceAtMost(span.piece.outMs)
+        Frame(span.piece, rounded, sizePx, media, Modifier.offset { IntOffset((span.x + k * cell - from).roundToInt(), 0) }.size(CELL_WIDTH, PIECE_HEIGHT))
+    }
+}
+
+@Composable
+private fun Frame(piece: FilmchenClip, timeMs: Long, sizePx: Int, media: EditorMedia, modifier: Modifier) {
+    val bitmap by produceState<Bitmap?>(null, piece.uri, timeMs) { value = media.thumb(piece.uri, timeMs, sizePx) }
+    bitmap?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
+}
+
+@Composable
+private fun Handle(x: Float, top: Int, left: Boolean, gestures: TimelineGestures) {
+    val handler by rememberUpdatedState(gestures)
+    val shape = if (left) RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp) else RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp)
+    Box(
+        Modifier
+            .offset { IntOffset(x.roundToInt(), top - 4) }
+            .size(HANDLE_WIDTH, PIECE_HEIGHT + 8.dp)
+            .clip(shape)
+            .background(Color.White)
+            .pointerInput(left) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    handler.handleStart(left)
+                    try {
+                        drag(down.id) { change ->
+                            handler.handleDrag(change.positionChange().x)
+                            change.consume()
+                        }
+                    } finally {
+                        handler.handleEnd()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.width(2.dp).height(22.dp).background(Color(0xFF555555)))
+    }
+}
+
+@Composable
+private fun ReorderTiles(layout: TimelineLayout, reorder: Reorder, media: EditorMedia) {
+    val density = LocalDensity.current
+    val tile = with(density) { TILE_WIDTH.toPx() }
+    val step = with(density) { TILE_STEP.toPx() }
+    val pieces = layout.spans
+    val target = reorder.target(pieces.size, step)
+    val held = pieces.firstOrNull { it.piece.id == reorder.id } ?: return
+    val others = pieces.filter { it !== held }
+    val order = others.toMutableList().apply { add(target, held) }
+    // Slot of the held tile at the start sits under the finger.
+    val origin = reorder.startX - reorder.from * step - tile / 2 + reorder.shift
+    val top = with(density) { (TIMELINE_HEIGHT - TILE_HEIGHT).roundToPx() / 2 }
+    order.forEachIndexed { i, span ->
+        if (span === held) return@forEachIndexed
+        Tile(span, media, Modifier.offset { IntOffset((origin + i * step).roundToInt(), top) })
+    }
+    Tile(held, media, Modifier.offset { IntOffset((reorder.fingerX - tile / 2).roundToInt(), top - with(density) { 6.dp.roundToPx() }) }, lifted = true)
+}
+
+@Composable
+private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifier, lifted: Boolean = false) {
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier
+            .size(TILE_WIDTH, TILE_HEIGHT)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .then(if (lifted) Modifier.border(3.dp, Color.White, shape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (span.missing) {
+            Icon(painterResource(R.drawable.ic_warning), contentDescription = stringResource(R.string.filmchen_editor_missing), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Frame(span.piece, span.piece.startMs, with(density) { TILE_HEIGHT.roundToPx() }, media, Modifier.fillMaxHeight().fillMaxWidth())
+            Text(
+                FilmchenLabels.duration(span.piece.lengthMs),
+                fontSize = 10.sp,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+internal val TIMELINE_HEIGHT = 104.dp
+internal val TILE_STEP = 68.dp // tile + gap, also for the auto-scroll
+private val RULER_HEIGHT = 24.dp
+private val PIECE_HEIGHT = 64.dp
+private val HANDLE_WIDTH = 18.dp
+private val CELL_WIDTH = 44.dp
+private val TILE_WIDTH = 60.dp
+private val TILE_HEIGHT = 84.dp
+private const val FRAME_STEP_MS = 500L
+private val STEPS_MS = longArrayOf(100, 200, 500, 1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 120_000, 300_000)

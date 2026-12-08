@@ -1,5 +1,5 @@
 # Datenmodell
-Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `feature-filmchen/src/main/java/de/falkloewert/cameraapp/feature/filmchen/FilmchenController.kt` `core-media/src/main/java/de/falkloewert/cameraapp/core/media/filmchen/Filmchen.kt` `app-v2/src/main/java/de/falkloewert/cameraapp/v2/SettingsStore.kt` `core-camera/src/main/java/de/falkloewert/cameraapp/core/camera/CameraUiState.kt`
+Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `feature-filmchen/src/main/java/de/falkloewert/cameraapp/feature/filmchen/FilmchenController.kt` `core-media/src/main/java/de/falkloewert/cameraapp/core/media/filmchen/Filmchen.kt` `core-media/src/main/java/de/falkloewert/cameraapp/core/media/filmchen/FilmchenEdit.kt` `app-v2/src/main/java/de/falkloewert/cameraapp/v2/SettingsStore.kt` `core-camera/src/main/java/de/falkloewert/cameraapp/core/camera/CameraUiState.kt`
 
 ## Begriffe
 - **Modus**: Eintrag der Moduswahl (Foto, Dual-Foto, Video, Dual-Video, Zeitlupe, Zeitraffer). Nicht: Szene, Profil.
@@ -11,7 +11,10 @@ Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `feat
 - **Einstellungs-Blatt**: das Blatt mit den dauerhaften Wünschen (Timer, Seitenverhältnis, Licht, Video-Auflösung) und der Taschenlampe.
 - **Filmchen**: gesammelte Clips über Tage, mit Reihenfolge und (ab #89) Schnitten; das Projekt. Nicht: Projekt, Film (der Film ist erst das Export-Ergebnis).
 - **Aufnahme-Ziel**: wohin das nächste Video geht, normal oder in ein Filmchen (`FilmchenTarget`). Kein Modus.
-- **Clip**: eine Videoaufnahme; im Filmchen ein Eintrag mit MediaStore-URI.
+- **Clip**: eine Videodatei (eigene Aufnahme mit MediaStore-URI, oder Galerie-Video aus dem Photo Picker). Nicht: Stück.
+- **Stück**: ein Eintrag im Filmchen = Bereich eines Clips (`startMs`/`endMs`) plus Ton aus und „Ganz zeigen“ (`FilmchenClip`). Nach „Teilen“ zeigen mehrere Stücke auf denselben Clip.
+- **Ablage „Entfernt“**: Stücke, die aus dem Film genommen wurden (`Filmchen.removed`), zurückholbar. Kein eigener Papierkorb, die Dateien bleiben.
+- **Editor-Werkzeug**: Knopf im Filmchen-Editor (Teilen, Entfernen, Ganz zeigen, Ton, Video, Entfernt). Kein Bedienelement der Kamera, steht nicht in `ControlMap`.
 - **Wunsch**: gespeicherte Einstellung, gilt nur dort, wo Kamera und Modus sie können. Nicht: Zustand der Kamera.
 
 ## Regeln
@@ -27,4 +30,8 @@ Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `feat
 - Der Timer gilt nur für Fotos und liegt nur im lokalen Seitenzustand, nicht in der Kamera (CameraViewModel.kt:56, gespeichert über `StoredSettings.timerSeconds`).
 - Ein Filmchen ist ein JSON-Manifest `<filesDir>/filmchen/<Ordner>.json`, der Ordner ist zugleich seine Kennung und der MediaStore-Unterordner `Movies/<Album>/Filmchen/<Ordner>/` (FilmchenStore.kt, FilmchenNaming.kt). Zugehörigkeit eines Clips nur über das Manifest; der Ordner wird beim Start und nach jedem Clip abgeglichen (FilmchenReconciler.kt, Test: FilmchenReconcilerTest, FilmchenControllerTest::clipsOfARecordingTheAppDidNotAddArePickedUpAtStart).
 - Das Aufnahme-Ziel lebt nur in `FilmchenTarget` (`target.json`), übersteht den Neustart (Test: FilmchenControllerTest::theTargetSurvivesARestart). Die Kamera kennt nur den Unterordner `CameraUiState.videoFolder` und wendet ihn nur auf `CaptureMode.VIDEO` an (normal und Dual), nicht auf Zeitlupe oder Zeitraffer (CameraXEngine.startRecording).
-- Ein gelöschtes Filmchen hat `deletedAt`; seine Clips liegen im Android-Papierkorb (`IS_TRASHED`), nach 30 Tagen entfällt das Manifest (Test: FilmchenControllerTest::theTrashEmptiesAfterThirtyDays). Exportiert = `exportedAt` (ab #90).
+- Ein gelöschtes Filmchen hat `deletedAt`; seine eigenen Aufnahmen (`Filmchen.ownRecordings`, ohne `imported`, auch aus der Ablage) liegen im Android-Papierkorb (`IS_TRASHED`), Galerie-Videos nie (Test: FilmchenControllerTest::deletingLeavesImportedGalleryVideosAlone). Nach 30 Tagen entfällt das Manifest und die Lese-Freigaben seiner Galerie-Videos werden zurückgegeben (Test: FilmchenControllerTest::theTrashEmptiesAfterThirtyDays). Exportiert = `exportedAt` (ab #90).
+- Schnitte sind nur Daten im Manifest (`FilmchenClip.startMs/endMs/muted/fit`, `Filmchen.removed`, `Filmchen.format`), alle Felder mit Standardwert, alte Manifeste bleiben lesbar (Test: FilmchenStoreTest::oldManifestWithoutEditorFieldsReadsWithDefaults). Ein Manifest, das sich nicht lesen lässt, wird zu `<Ordner>.json.<Zeit>.broken` beiseitegelegt, nie überschrieben (FilmchenStore.kt, Test: FilmchenStoreTest::corruptFilesAreSetAsideNotDeletedOrOverwritten).
+- Die Bearbeitungen sind reine Funktionen in `FilmchenEdit` (Test: FilmchenEditTest). Stück-IDs (`p<n>`) vergibt nur `Filmchen.withIds`, an einer Stelle im `FilmchenController.mutate`.
+- Der Abgleich zählt Clips aus Film und Ablage als bekannt, ein entferntes Stück kommt nicht zurück (Test: FilmchenControllerTest::aClipRemovedFromTheFilmIsNotAddedAgainAtTheNextStart).
+- Der Editor speichert jeden Schritt über `FilmchenController.replace(expected, next)`: geschrieben wird nur, wenn das Filmchen noch dem Stand des Editors entspricht, sonst lädt der Editor neu (Test: FilmchenControllerTest::theEditorSavesOnlyOverTheStateItStartedFrom). Er öffnet erst nach dem Abgleich beim Start (`FilmchenState.scanned`). Rückgängig/Wiederholen lebt nur im offenen Editor (`EditHistory`), nicht auf Platte. Welches Filmchen im Editor offen ist, steht nur in `FilmchenListRequest.editing` (CameraViewModel.kt).

@@ -72,6 +72,21 @@ class FilmchenStoreTest {
         assertTrue(File(dir, "stale.json.tmp").exists())
     }
 
+    @Test fun oldManifestWithoutEditorFieldsReadsWithDefaults() {
+        val dir = File(tmp.root, "filmchen").apply { mkdirs() }
+        File(dir, "2026-12-07.json").writeText(
+            """{"folder":"2026-12-07","createdAt":1,"dayIndex":1,"customName":null,""" +
+                """"clips":[{"uri":"content://media/external/video/media/1","addedAt":2,"durationMs":3000}],"updatedAt":5}""",
+        )
+        val f = store().loadAll().single()
+        val piece = f.clips.single()
+        assertEquals(0L, piece.startMs)
+        assertEquals(3000L, piece.lengthMs)
+        assertFalse(piece.muted || piece.fit || piece.imported)
+        assertTrue(f.removed.isEmpty())
+        assertNull(f.format)
+    }
+
     @Test fun emptyOrMissingDirIsEmpty() {
         assertTrue(store().loadAll().isEmpty())
         assertEquals(FilmchenTarget(), store().loadTarget())

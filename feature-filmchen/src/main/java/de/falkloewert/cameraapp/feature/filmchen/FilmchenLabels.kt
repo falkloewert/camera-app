@@ -39,6 +39,12 @@ object FilmchenLabels {
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
+    /** `m:ss,cc` (hundredths), for the editor's playhead. */
+    fun precise(ms: Long): String {
+        val t = ms.coerceAtLeast(0)
+        return "%s,%02d".format(duration(t), t % 1000 / 10)
+    }
+
     /** Whole days until a deleted Filmchen is gone for good, at least 0. */
     fun daysLeft(deletedAt: Long, now: Long): Int {
         val left = TimeUnit.DAYS.toMillis(FilmchenReconciler.TRASH_DAYS.toLong()) - (now - deletedAt)

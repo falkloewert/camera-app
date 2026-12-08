@@ -29,10 +29,12 @@ import java.time.ZoneId
 
 /**
  * What the screen shows of the Filmchen: every manifest, the recording target and, while the target is a new
- * Filmchen, the folder it will get. [recordingInto] is the Filmchen folder of the running recording.
+ * Filmchen, the folder it will get. [recordingInto] is the Filmchen folder of the running recording. [scanned]:
+ * the start's reconcile with the folders is done (the editor waits for it, so it never edits a stale manifest).
  */
 data class FilmchenState(
     val loaded: Boolean = false,
+    val scanned: Boolean = false,
     val all: List<Filmchen> = emptyList(),
     val target: FilmchenTarget = FilmchenTarget(),
     val pendingFolder: String? = null,
@@ -101,6 +103,11 @@ class FilmchenController(
             val expired = FilmchenReconciler.expired(stored, now()).toSet()
             expired.forEach(store::remove)
             val all = stored.filterNot { it.folder in expired }
+            // Gallery videos keep a persisted read grant; give back the ones no Filmchen uses any more.
+            val stillUsed = all.flatMapTo(HashSet()) { it.allUris }
+            val released = stored.filter { it.folder in expired }.flatMap { f -> (f.clips + f.removed.map { it.piece }).filter { it.imported } }
+                .map { it.uri }.filter { it !in stillUsed }.distinct()
+            if (released.isNotEmpty()) runCatching { media.releaseAccess(released) }
             // A target whose Filmchen is gone (deleted, expired) falls back to a new one.
             val target = store.loadTarget()
             val alive = target.folder == null || all.any { it.folder == target.folder && it.deletedAt == null }
@@ -108,12 +115,31 @@ class FilmchenController(
         }
         mutate {
             val reconciled = FilmchenReconciler.reconcile(all, scanOrEmpty(), now())
-            reconciled.forEach(store::save)
+            // A failed save (full disk) still opens the editor on the loaded state; the next start saves again.
+            runCatching { reconciled.forEach(store::save) }.onFailure { Log.w(TAG, "Filmchen reconcile not saved: ${it.javaClass.simpleName}") }
             // The app died before it added the first clip of a new Filmchen: that Filmchen is the target.
             val pending = _state.value.pendingFolder
             val adopt = target.enabled && target.folder == null && reconciled.any { it.folder == pending && all.none { f -> f.folder == pending } }
-            copy(all = merge(all, reconciled), target = if (adopt) target.copy(folder = pending) else target)
+            copy(all = merge(all, reconciled), target = if (adopt) target.copy(folder = pending) else target, scanned = true)
         }
+    }
+
+    /**
+     * The editor's save: [next] replaces the Filmchen only if it still is [expected] (ignoring updatedAt), else
+     * [onConflict] gets the current state (null = gone) on [scope] and nothing is written; the editor then
+     * reloads. Editor saves queue up in order, so a conflict means a change from outside (a reconcile, another
+     * screen) or an earlier save that failed.
+     */
+    fun replace(expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) = mutate {
+        val current = all.firstOrNull { it.folder == expected.folder }
+        if (current == null || !current.sameContent(expected) || next.folder != expected.folder) {
+            scope.launch { onConflict(current) }
+            return@mutate this
+        }
+        if (current.sameContent(next)) return@mutate this
+        val saved = next.copy(updatedAt = now())
+        store.save(saved)
+        copy(all = merge(all, listOf(saved)))
     }
 
     /** Next clips go to [folder]. */
@@ -138,7 +164,7 @@ class FilmchenController(
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         // ponytail: a clip the system refuses to trash (not ours after a reinstall) stays in the gallery and comes
         // back as a Filmchen once the manifest expires; show the count once that happens in practice.
-        media.setTrashed(filmchen.clips.map { it.uri }, trashed = true)
+        media.setTrashed(filmchen.ownRecordings, trashed = true)
         val deleted = filmchen.copy(deletedAt = now(), updatedAt = now())
         store.save(deleted)
         copy(all = merge(all, listOf(deleted)), target = if (target.folder == folder) FilmchenTarget(target.enabled) else target)
@@ -147,14 +173,14 @@ class FilmchenController(
     /** Out of the trash, with the clips the system trash still holds. */
     fun restore(folder: String) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
-        media.setTrashed(filmchen.clips.map { it.uri }, trashed = false)
+        media.setTrashed(filmchen.ownRecordings, trashed = false)
         val restored = filmchen.copy(deletedAt = null, updatedAt = now())
         store.save(restored)
         copy(all = merge(all, listOf(restored)))
     }
 
     /** The Filmchen a saved clip belongs to, e.g. for the thumbnail of the last capture. */
-    fun filmchenOf(uri: String): Filmchen? = _state.value.all.firstOrNull { f -> f.deletedAt == null && f.clips.any { it.uri == uri } }
+    fun filmchenOf(uri: String): Filmchen? = _state.value.all.firstOrNull { f -> f.deletedAt == null && uri in f.allUris }
 
     /** The saved clip joins its Filmchen, a new one gets its manifest now; the folder on disk fills the rest. */
     private suspend fun Snapshot.addClip(folder: String, uri: String): Snapshot {
@@ -179,7 +205,7 @@ class FilmchenController(
         emptyList()
     }
 
-    private data class Snapshot(val all: List<Filmchen>, val target: FilmchenTarget)
+    private data class Snapshot(val all: List<Filmchen>, val target: FilmchenTarget, val scanned: Boolean = false)
 
     /**
      * Runs [change] after the earlier ones and publishes its result before the next one starts, then points the
@@ -192,7 +218,7 @@ class FilmchenController(
                 val next = try {
                     withContext(io) {
                         val current = _state.value
-                        Snapshot(current.all, current.target).change().also {
+                        Snapshot(current.all, current.target, current.scanned).change().also {
                             if (it.target != current.target) store.saveTarget(it.target)
                         }
                     }
@@ -205,7 +231,9 @@ class FilmchenController(
                 if (next != null) {
                     val pending = if (next.target.enabled && next.target.folder == null) pendingFolder(next.all) else null
                     _state.update {
-                        it.copy(loaded = true, all = next.all.sortedByDescending(Filmchen::updatedAt), target = next.target, pendingFolder = pending)
+                        // The one place pieces get their ids (old manifests, reconciled clips).
+                        val all = next.all.map(Filmchen::withIds).sortedByDescending(Filmchen::updatedAt)
+                        it.copy(loaded = true, scanned = next.scanned, all = all, target = next.target, pendingFolder = pending)
                     }
                 }
                 _state.value.videoFolder

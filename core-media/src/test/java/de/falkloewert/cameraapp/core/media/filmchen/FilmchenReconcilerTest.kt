@@ -33,6 +33,24 @@ class FilmchenReconcilerTest {
         assertEquals(existing.createdAt, f.createdAt)
     }
 
+    @Test fun removedPiecesAreNotAddedAgainButGetTheirDuration() {
+        val existing = film(clips = listOf(FilmchenClip("u1", 10, 1000, id = "p1")))
+            .copy(removed = listOf(RemovedPiece(FilmchenClip("u2", 20, 0, id = "p2"), afterId = "p1")))
+        val f = FilmchenReconciler.reconcile(
+            listOf(existing),
+            listOf(scanned("u1", "2026-12-07", 10), scanned("u2", "2026-12-07", 20, dur = 4000)),
+            now,
+        ).single()
+        assertEquals(listOf("u1"), f.clips.map { it.uri })
+        assertEquals(4000L, f.removed.single().piece.durationMs)
+    }
+
+    @Test fun splitPiecesOfOneClipAllGetTheDuration() {
+        val existing = film(clips = listOf(FilmchenClip("u1", 10, 0, id = "p1", endMs = 500), FilmchenClip("u1", 10, 0, id = "p2", startMs = 500)))
+        val f = FilmchenReconciler.reconcile(listOf(existing), listOf(scanned("u1", "2026-12-07", 10, dur = 3000)), now).single()
+        assertEquals(listOf(500L, 2500L), f.clips.map { it.lengthMs })
+    }
+
     @Test fun unchangedFilmchenIsNotReturned() {
         val existing = film(clips = listOf(FilmchenClip("u1", 10, 1000)))
         assertTrue(FilmchenReconciler.reconcile(listOf(existing), listOf(scanned("u1", "2026-12-07", 10)), now).isEmpty())

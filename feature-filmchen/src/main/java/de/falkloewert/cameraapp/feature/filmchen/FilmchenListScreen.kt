@@ -59,15 +59,16 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /**
- * All Filmchen in three sections: open, exported, trash. Tapping an open or exported one makes it the target and
- * goes back to the camera; the menu renames, deletes (with confirmation) or restores. [highlight] is the one the
- * camera's thumbnail pointed at.
+ * All Filmchen in three sections: open, exported, trash. Tapping an open or exported one opens the editor; the
+ * menu continues filming into it (makes it the target, back to the camera), renames, deletes (with confirmation)
+ * or restores. [highlight] is the one the camera's thumbnail pointed at.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FilmchenListScreen(
     state: FilmchenState,
     onBack: () -> Unit,
+    onOpen: (String) -> Unit,
     onContinue: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
@@ -111,7 +112,7 @@ fun FilmchenListScreen(
                         filmchen = filmchen,
                         name = FilmchenLabels.name(filmchen, dateText),
                         detail = buildString {
-                            append(pluralStringResource(R.plurals.filmchen_clips, filmchen.clips.size, filmchen.clips.size))
+                            append(pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount))
                             append(" · ")
                             append(FilmchenLabels.duration(filmchen.totalDurationMs))
                             val deletedAt = filmchen.deletedAt
@@ -127,11 +128,12 @@ fun FilmchenListScreen(
                         },
                         highlighted = filmchen.folder == highlight,
                         // In the trash only the menu restores, a stray tap must not.
-                        onClick = if (inTrash) null else { { onContinue(filmchen.folder) } },
+                        onClick = if (inTrash) null else { { onOpen(filmchen.folder) } },
                         menu = if (inTrash) {
                             listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) })
                         } else {
                             listOf(
+                                stringResource(R.string.filmchen_continue) to { onContinue(filmchen.folder) },
                                 stringResource(R.string.filmchen_rename) to { renaming = filmchen },
                                 stringResource(R.string.filmchen_delete) to { deleting = filmchen },
                             )

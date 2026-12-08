@@ -88,7 +88,7 @@ fun recordingName(state: FilmchenState): String? {
 fun FilmchenChip(state: FilmchenState, containerColor: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val name = targetName(state)
-    val clips = state.active?.clips?.size
+    val clips = state.active?.clipCount
     val description = when {
         name == null -> stringResource(R.string.filmchen_chip_off_description)
         clips != null -> stringResource(R.string.filmchen_chip_on_count_description, name, pluralStringResource(R.plurals.filmchen_clips, clips, clips))
@@ -207,7 +207,7 @@ fun FilmchenSheet(
             items(state.open, key = { it.folder }) { filmchen ->
                 ChoiceRow(
                     title = FilmchenLabels.name(filmchen, dateText),
-                    supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clips.size, filmchen.clips.size) +
+                    supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount) +
                         " · " + FilmchenLabels.duration(filmchen.totalDurationMs),
                     selected = state.target.enabled && state.target.folder == filmchen.folder,
                     colors = colors,
