@@ -91,8 +91,9 @@ class FilmchenController(
                 if (!camera.isRecording && wasRecording) _state.update { it.copy(recordingInto = null) }
                 // A photo or the end of a recording, saved into the folder the engine had when it began.
                 val result = camera.lastResult
-                if (camera.resultSeq != seenResultSeq && result is CameraResult.Saved && result.subfolder != null) {
-                    mutate { addClip(folderOf(result.subfolder), result.uri, photo = result.mode == CaptureMode.PHOTO) }
+                val subfolder = (result as? CameraResult.Saved)?.subfolder
+                if (camera.resultSeq != seenResultSeq && result is CameraResult.Saved && subfolder != null) {
+                    mutate { addClip(folderOf(subfolder), result.uri, photo = result.mode == CaptureMode.PHOTO) }
                 }
                 wasRecording = camera.isRecording
                 seenResultSeq = camera.resultSeq
