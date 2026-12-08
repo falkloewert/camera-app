@@ -74,8 +74,8 @@ data class ExportPlan(
                 format = format,
                 skipped = f.clips.size - pieces.size,
                 content = f.exportKey(),
-                subfolder = if (cuts) "$CUTS_ROOT/${cutsFolder(f, all)}" else null,
-                names = if (cuts) pieces.indices.map { cutFile(it, pieces.size) } else listOf(baseName(f) + ".mp4"),
+                subfolder = if (cuts) "$CUTS_ROOT/${uniqueName(f, all)}" else null,
+                names = if (cuts) pieces.indices.map { cutFile(it, pieces.size) } else listOf(uniqueName(f, all) + ".mp4"),
                 replaces = (if (cuts) f.cuts else f.film)?.uris.orEmpty(),
             )
         }
@@ -86,8 +86,11 @@ data class ExportPlan(
             return if (own.isNullOrEmpty()) "Filmchen ${f.folder}" else own
         }
 
-        /** Folder of the clips: the name, plus the Filmchen's folder when another one has the same name. */
-        fun cutsFolder(f: Filmchen, all: List<Filmchen>): String {
+        /**
+         * Name of the film and of the clips' folder: the name, plus the Filmchen's folder when another one has the
+         * same name (the gallery ignores case), so two Filmchen never replace or mix each other's files.
+         */
+        fun uniqueName(f: Filmchen, all: List<Filmchen>): String {
             val name = baseName(f)
             val clash = all.any { it.folder != f.folder && baseName(it).equals(name, ignoreCase = true) }
             return if (clash) "$name (${f.folder})" else name

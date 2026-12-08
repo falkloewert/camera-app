@@ -148,12 +148,18 @@ class FilmchenController(
 
     /**
      * A finished export of [folder]: [record] replaces the last one of its kind (the exporter has trashed those
-     * files). Kept also for a Filmchen in the trash, its film stays in the gallery.
+     * files). Kept also for a Filmchen in the trash, its film stays in the gallery. [onSaved] runs once it is on
+     * disk, or when there is no such Filmchen any more; not when saving failed (it is tried again at the next start).
      */
-    fun recordExport(folder: String, cuts: Boolean, record: ExportRecord) = mutate {
-        val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
+    fun recordExport(folder: String, cuts: Boolean, record: ExportRecord, onSaved: () -> Unit = {}) = mutate {
+        val filmchen = all.firstOrNull { it.folder == folder }
+        if (filmchen == null) {
+            onSaved()
+            return@mutate this
+        }
         val exported = if (cuts) filmchen.copy(cuts = record) else filmchen.copy(film = record)
         store.save(exported)
+        onSaved()
         copy(all = merge(all, listOf(exported)))
     }
 

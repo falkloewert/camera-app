@@ -8,8 +8,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
@@ -35,10 +38,12 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -55,7 +60,8 @@ sealed interface ExportJob {
         override val folder get() = plan.folder
     }
 
-    data class Done(val plan: ExportPlan, val uris: List<String>) : ExportJob {
+    /** [names] as the gallery has them (it may have added " (1)"). */
+    data class Done(val plan: ExportPlan, val uris: List<String>, val names: List<String>) : ExportJob {
         override val folder get() = plan.folder
     }
 
@@ -68,8 +74,9 @@ data class ExportOutcome(val folder: String, val cuts: Boolean, val record: Expo
 /**
  * Writes films and clips for editing apps with the Media3 Transformer, while [ExportService] keeps the process in
  * the foreground. Lives as long as the process, not the screen: leaving the app, or a new activity, finds the
- * running export in [job]. A finished export waits in [results] until a [FilmchenController] has recorded it
- * ([recorded]). Main thread only (the Transformer's looper).
+ * running export in [job]. A finished export waits in [results], also on disk ([PENDING_FILE], the old files are in
+ * the trash by then), until a [FilmchenController] has saved it ([recorded]). Main thread only (the Transformer's
+ * looper).
  */
 @OptIn(UnstableApi::class, ExperimentalApi::class) // Transformer, trim optimization
 class FilmchenExporter private constructor(
@@ -85,7 +92,8 @@ class FilmchenExporter private constructor(
     private val _job = MutableStateFlow<ExportJob?>(null)
     val job: StateFlow<ExportJob?> = _job.asStateFlow()
 
-    private val _results = MutableStateFlow<List<ExportOutcome>>(emptyList())
+    private val pendingFile = File(app.filesDir, PENDING_FILE)
+    private val _results = MutableStateFlow(readPending())
     val results: StateFlow<List<ExportOutcome>> = _results.asStateFlow()
 
     /** Opens the sheet for [folder]; ignored while an export runs. */
@@ -93,16 +101,21 @@ class FilmchenExporter private constructor(
         if (_job.value !is ExportJob.Running) _job.value = ExportJob.Choosing(folder)
     }
 
-    /** Closes the sheet; not while an export runs, that only [cancel] ends. */
+    /** Closes the sheet; not while an export runs, that only [cancel] ends. Also the "exported" notification. */
     fun dismiss() {
-        if (_job.value !is ExportJob.Running) _job.value = null
+        if (_job.value is ExportJob.Running) return
+        _job.value = null
+        NotificationManagerCompat.from(app).cancel(ExportService.ENDED_ID)
     }
 
     fun cancel() {
         running?.cancel()
     }
 
-    fun recorded(outcome: ExportOutcome) = _results.update { it - outcome }
+    /** [outcome] is in its manifest now. */
+    fun recorded(outcome: ExportOutcome) {
+        writePending(_results.updateAndGet { it - outcome })
+    }
 
     /** The album the film goes to, e.g. "Falks Kamera". */
     val albumName: String get() = albumPath.substringAfterLast('/')
@@ -123,27 +136,34 @@ class FilmchenExporter private constructor(
         running = scope.launch {
             val dir = File(app.cacheDir, CACHE_DIR)
             try {
-                // Left over from an export the process did not survive.
-                dir.deleteRecursively()
-                dir.mkdirs()
-                if (!enoughSpace(dir, plan)) {
+                val space = withContext(Dispatchers.IO) {
+                    // Left over from an export the process did not survive.
+                    dir.deleteRecursively()
+                    dir.mkdirs()
+                    enoughSpace(dir, plan)
+                }
+                if (!space) {
                     _job.value = ExportJob.Failed(plan.folder, noSpace = true)
                     return@launch
                 }
                 val files = if (plan.cuts) writeCuts(plan, dir) else listOf(writeFilm(plan, dir))
                 // Half a publish would leave a pending file or trash the old film without a new one.
-                val uris = withContext(NonCancellable) { publish(plan, files) }
-                _results.update { it + ExportOutcome(plan.folder, plan.cuts, ExportRecord(now(), plan.content, uris)) }
-                _job.value = ExportJob.Done(plan, uris)
+                val published = withContext(NonCancellable) {
+                    publish(plan, files).also { (uris, _) ->
+                        val outcome = ExportOutcome(plan.folder, plan.cuts, ExportRecord(now(), plan.content, uris))
+                        withContext(Dispatchers.IO) { writePending(_results.updateAndGet { it + outcome }) }
+                    }
+                }
+                _job.value = ExportJob.Done(plan, published.first, published.second)
             } catch (e: CancellationException) {
                 _job.value = null
                 throw e
             } catch (e: Exception) {
                 // Only the kind: messages can name paths.
                 Log.w(TAG, "Export failed: ${e.javaClass.simpleName}" + ((e as? ExportException)?.errorCodeName?.let { " $it" } ?: ""))
-                _job.value = ExportJob.Failed(plan.folder, noSpace = false)
+                _job.value = ExportJob.Failed(plan.folder, noSpace = e.isNoSpace())
             } finally {
-                withContext(NonCancellable) { dir.deleteRecursively() }
+                withContext(NonCancellable + Dispatchers.IO) { dir.deleteRecursively() }
             }
         }
     }
@@ -235,7 +255,7 @@ class FilmchenExporter private constructor(
      * into the system trash, then the new files get their names; that order frees the names and never leaves
      * neither. A failure before the trash removes the new files again, after it brings the old ones back.
      */
-    private suspend fun publish(plan: ExportPlan, files: List<File>): List<String> = withContext(Dispatchers.IO) {
+    private suspend fun publish(plan: ExportPlan, files: List<File>): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
         val resolver = app.contentResolver
         val path = listOfNotNull(albumPath, plan.subfolder).joinToString("/")
         val stamp = now()
@@ -258,22 +278,68 @@ class FilmchenExporter private constructor(
             throw t
         }
         val replaced = existing(plan.replaces)
-        media.setTrashed(replaced, trashed = true)
+        val trashed = media.setTrashed(replaced, trashed = true)
+        // Not ours any more (a reinstall): it stays, the new file gets " (1)", the sheet shows the real name.
+        if (trashed < replaced.size) Log.w(TAG, "Only $trashed of ${replaced.size} old export files went to the trash")
         try {
             inserted.forEachIndexed { i, uri ->
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, plan.names[i])
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                 }
-                resolver.update(uri, values, null, null)
+                // Else it would stay pending, invisible, and the system deletes it after a week.
+                check(resolver.update(uri, values, null, null) == 1) { "MediaStore publish failed" }
             }
         } catch (t: Throwable) {
             inserted.forEach { runCatching { resolver.delete(it, null, null) } }
             media.setTrashed(replaced, trashed = false)
             throw t
         }
-        inserted.map(Uri::toString)
+        val names = inserted.mapIndexed { i, uri ->
+            runCatching {
+                resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            }.getOrNull() ?: plan.names[i]
+        }
+        inserted.map(Uri::toString) to names
     }
+
+    /** The outcomes not yet in a manifest; a broken file counts as none (the files are in the gallery anyway). */
+    private fun readPending(): List<ExportOutcome> = runCatching {
+        if (!pendingFile.exists()) return@runCatching emptyList()
+        val array = JSONArray(pendingFile.readText())
+        (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            val uris = o.getJSONArray("uris").let { u -> (0 until u.length()).map(u::getString) }
+            ExportOutcome(o.getString("folder"), o.getBoolean("cuts"), ExportRecord(o.getLong("at"), o.getString("content"), uris))
+        }
+    }.getOrElse {
+        Log.w(TAG, "Pending exports unreadable: ${it.javaClass.simpleName}")
+        emptyList()
+    }
+
+    private fun writePending(outcomes: List<ExportOutcome>) {
+        if (outcomes.isEmpty()) {
+            pendingFile.delete()
+            return
+        }
+        val array = JSONArray()
+        outcomes.forEach { o ->
+            array.put(
+                JSONObject()
+                    .put("folder", o.folder)
+                    .put("cuts", o.cuts)
+                    .put("at", o.record.at)
+                    .put("content", o.record.content)
+                    .put("uris", JSONArray(o.record.uris)),
+            )
+        }
+        val tmp = File(pendingFile.path + ".tmp")
+        tmp.writeText(array.toString())
+        tmp.renameTo(pendingFile)
+    }
+
+    private fun Throwable.isNoSpace(): Boolean =
+        generateSequence(this) { it.cause }.any { (it as? ErrnoException)?.errno == OsConstants.ENOSPC || it.message?.contains("ENOSPC") == true }
 
     /** The cache file and its copy in the gallery side by side, with a margin. */
     private fun enoughSpace(dir: File, plan: ExportPlan): Boolean {
@@ -285,11 +351,12 @@ class FilmchenExporter private constructor(
     companion object {
         private const val TAG = "FilmchenExport"
         private const val CACHE_DIR = "export"
+        private const val PENDING_FILE = "filmchen-exports-pending.json"
         private const val PROGRESS_MS = 200L
 
         // Rough upper bounds: a 1080p film, clips that may be 4K as recorded.
         private const val FILM_BYTES_PER_S = 3_000_000L
-        private const val CUTS_BYTES_PER_S = 8_000_000L
+        private const val CUTS_BYTES_PER_S = 15_000_000L
         private const val MARGIN_BYTES = 100_000_000L
 
         // Holds only the application context.

@@ -113,7 +113,8 @@ fun FilmchenListScreen(
                 item(key = "header-$title") { SectionHeader(stringResource(title)) }
                 items(list, key = { it.folder }) { filmchen ->
                     val inTrash = filmchen.deletedAt != null
-                    val exportedOn = filmchen.lastExport?.let { dateText(Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate()) }
+                    // Finished: the export it is finished by; else the last one, which it changed since.
+                    val exportedOn = (filmchen.currentExport ?: filmchen.lastExport)?.let { dateText(Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate()) }
                     FilmchenRow(
                         filmchen = filmchen,
                         name = FilmchenLabels.name(filmchen, dateText),

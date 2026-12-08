@@ -74,6 +74,8 @@ class ExportPlanTest {
         assertEquals(listOf("01.mp4", "02.mp4"), plan.names)
         assertEquals("Schnitt-Apps/Urlaub (2026-12-07)", plan.subfolder)
         assertEquals("Schnitt-Apps/Urlaub", ExportPlan.of(f, true, infos, listOf(f)).subfolder)
+        // The film too: two "Urlaub" never replace each other's film.
+        assertEquals(listOf("Urlaub (2026-12-07).mp4"), ExportPlan.of(f, false, infos, listOf(f, other)).names)
         assertEquals("100.mp4", ExportPlan.cutFile(99, 100))
         assertEquals("007.mp4", ExportPlan.cutFile(6, 120))
     }

@@ -41,6 +41,8 @@ class FilmchenExportKeyTest {
         val staleFilm = cutsOnly.copy(film = ExportRecord(9, "old", emptyList()))
         assertTrue(staleFilm.finished)
         assertEquals(9L, staleFilm.lastExport?.at)
+        // The list shows the date of the export it is finished by, not the newer stale one.
+        assertEquals(3L, staleFilm.currentExport?.at)
         assertFalse(film.exported().copy(deletedAt = 10).finished)
         assertFalse(film.finished)
     }

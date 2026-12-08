@@ -67,10 +67,13 @@ class CameraViewModel(
     init {
         if (filmchen != null && exporter != null) {
             viewModelScope.launch {
+                // Once each: a pending outcome stays in the list until its save is done.
+                val asked = mutableSetOf<Any>()
                 exporter.results.collect { outcomes ->
-                    outcomes.forEach {
-                        filmchen.recordExport(it.folder, it.cuts, it.record)
-                        exporter.recorded(it)
+                    outcomes.filter(asked::add).forEach { outcome ->
+                        filmchen.recordExport(outcome.folder, outcome.cuts, outcome.record) {
+                            viewModelScope.launch { exporter.recorded(outcome) }
+                        }
                     }
                 }
             }

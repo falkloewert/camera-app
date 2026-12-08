@@ -11,7 +11,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -38,7 +37,10 @@ class ExportService : Service() {
         )
     }
 
-    /** Every start goes foreground at once (the system demands it), also a new export while the last one stops. */
+    /**
+     * Every start goes foreground at once (the system demands it), also a new export while the last one stops; a
+     * start without a running export stops right away.
+     */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStart = startId
         val type = if (Build.VERSION.SDK_INT >= 35) {
@@ -46,19 +48,27 @@ class ExportService : Service() {
         } else {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         }
-        ServiceCompat.startForeground(this, RUNNING_ID, running(FilmchenExporter.current?.job?.value as? ExportJob.Running), type)
         val exporter = FilmchenExporter.current
-        if (exporter == null) {
+        val job = exporter?.job?.value as? ExportJob.Running
+        // Not ServiceCompat: androidx.core 1.16 drops the API 35 type "mediaProcessing" (crash "type none").
+        startForeground(RUNNING_ID, running(job), type)
+        if (exporter == null || job == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
         } else if (!watching) {
             watching = true
             scope.launch {
-                exporter.job.collect { job ->
-                    if (job is ExportJob.Running) {
-                        manager.notify(RUNNING_ID, running(job))
+                var shown = -1
+                exporter.job.collect { current ->
+                    if (current is ExportJob.Running) {
+                        // Whole percents only, the system drops too frequent updates.
+                        val percent = (current.fraction * 100).toInt()
+                        if (percent != shown) manager.notify(RUNNING_ID, running(current))
+                        shown = percent
                     } else {
-                        ServiceCompat.stopForeground(this@ExportService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                        if (!inForeground()) ended(job)?.let { manager.notify(ENDED_ID, it) }
+                        shown = -1
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        if (!inForeground()) ended(current)?.let { manager.notify(ENDED_ID, it) }
                         // Only if no newer export has started meanwhile.
                         stopSelf(lastStart)
                     }
@@ -66,6 +76,13 @@ class ExportService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** API 35 limits "mediaProcessing" to 6 hours a day: end the export instead of crashing. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        FilmchenExporter.current?.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -111,9 +128,9 @@ class ExportService : Service() {
         return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
-    private companion object {
-        const val CHANNEL = "filmchen_export"
-        const val RUNNING_ID = 9001
-        const val ENDED_ID = 9002
+    companion object {
+        private const val CHANNEL = "filmchen_export"
+        private const val RUNNING_ID = 9001
+        internal const val ENDED_ID = 9002
     }
 }

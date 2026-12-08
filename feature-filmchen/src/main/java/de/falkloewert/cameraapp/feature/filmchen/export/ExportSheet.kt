@@ -23,6 +23,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -43,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -192,9 +194,9 @@ private fun Result(job: ExportJob.Done, onDone: () -> Unit) {
     Title(stringResource(if (plan.cuts) R.string.filmchen_export_done_cuts else R.string.filmchen_export_done_film))
     Text(
         if (plan.cuts) {
-            stringResource(R.string.filmchen_export_done_cuts_detail, plan.names.first(), plan.names.last(), plan.subfolder.orEmpty())
+            stringResource(R.string.filmchen_export_done_cuts_detail, job.names.first(), job.names.last(), plan.subfolder.orEmpty())
         } else {
-            plan.names.single() + " · " + FilmchenLabels.duration(plan.totalMs)
+            job.names.single() + " · " + FilmchenLabels.duration(plan.totalMs)
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -234,6 +236,8 @@ private fun Option(title: String, supporting: String?, selected: Boolean, onClic
         headlineContent = { Text(title) },
         supportingContent = supporting?.let { { Text(it) } },
         leadingContent = { RadioButton(selected = selected, onClick = null) },
+        // On the sheet's own colour, not the list's.
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = onClick),
     )
 }

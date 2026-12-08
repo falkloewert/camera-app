@@ -95,9 +95,12 @@ data class Filmchen(
     /** The newest export of either kind. */
     val lastExport: ExportRecord? get() = listOfNotNull(film, cuts).maxByOrNull { it.at }
 
+    /** The newest export made from the content as it is now; null = changed since (or never exported). */
+    val currentExport: ExportRecord?
+        get() = exportKey().let { key -> listOfNotNull(film, cuts).filter { it.content == key }.maxByOrNull { it.at } }
+
     /** "Fertig": exported and the content is still what an export was made from. */
-    val finished: Boolean
-        get() = deletedAt == null && listOfNotNull(film, cuts).any { it.content == exportKey() }
+    val finished: Boolean get() = deletedAt == null && currentExport != null
 }
 
 /** Where the next video goes: [enabled] false = normal saving; [folder] null while enabled = a new Filmchen. */
