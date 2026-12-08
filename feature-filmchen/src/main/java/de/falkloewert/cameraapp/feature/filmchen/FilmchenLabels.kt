@@ -11,9 +11,19 @@ import java.util.concurrent.TimeUnit
 /** Texts derived from a Filmchen; [dateText] formats a day in the user's locale (e.g. "7. Dez."). */
 object FilmchenLabels {
 
-    /** The chosen name, else the start day, with "(2)" for the second Filmchen of that day. */
+    /**
+     * The chosen name, else the day of its folder, with "(2)" for the second Filmchen of that day. The folder, not
+     * the first clip, names it: a new Filmchen chosen before midnight keeps that day, so date names stay unique
+     * within a year.
+     */
     fun name(filmchen: Filmchen, dateText: (LocalDate) -> String, zone: ZoneId = ZoneId.systemDefault()): String =
-        filmchen.customName ?: dayName(Instant.ofEpochMilli(filmchen.createdAt).atZone(zone).toLocalDate(), filmchen.dayIndex, dateText)
+        filmchen.customName
+            ?: pendingName(filmchen.folder, dateText)
+            ?: dayName(day(filmchen, zone), filmchen.dayIndex, dateText)
+
+    /** The day of its folder, else of its first clip. */
+    fun day(filmchen: Filmchen, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
+        FilmchenNaming.parseFolder(filmchen.folder)?.first ?: Instant.ofEpochMilli(filmchen.createdAt).atZone(zone).toLocalDate()
 
     /** Name a new Filmchen in [folder] will get; null for a folder not made by [FilmchenNaming.newFolder]. */
     fun pendingName(folder: String, dateText: (LocalDate) -> String): String? =

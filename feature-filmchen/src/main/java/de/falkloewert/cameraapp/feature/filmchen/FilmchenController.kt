@@ -114,9 +114,9 @@ class FilmchenController(
             Snapshot(all, if (alive) target else FilmchenTarget(enabled = target.enabled))
         }
         mutate {
-            val reconciled = FilmchenReconciler.reconcile(all, runCatching { media.scan() }.getOrDefault(emptyList()), now())
+            val reconciled = FilmchenReconciler.reconcile(all, scanOrEmpty(), now())
             // A failed save (full disk) still opens the editor on the loaded state; the next start saves again.
-            runCatching { reconciled.forEach(store::save) }.onFailure { Log.w(TAG, "Filmchen reconcile not saved", it) }
+            runCatching { reconciled.forEach(store::save) }.onFailure { Log.w(TAG, "Filmchen reconcile not saved: ${it.javaClass.simpleName}") }
             // The app died before it added the first clip of a new Filmchen: that Filmchen is the target.
             val pending = _state.value.pendingFolder
             val adopt = target.enabled && target.folder == null && reconciled.any { it.folder == pending && all.none { f -> f.folder == pending } }
@@ -151,8 +151,13 @@ class FilmchenController(
     /** Videos are saved normally again; the chosen Filmchen stays preselected for the next time. */
     fun turnOff() = mutate { copy(target = target.copy(enabled = false)) }
 
-    /** [name] blank goes back to the date name. */
-    fun rename(folder: String, name: String) = edit(folder) { it.copy(customName = name.trim().ifEmpty { null }) }
+    /** [name] blank goes back to the date name. Keeps its place in the lists, which follow clips, delete and restore. */
+    fun rename(folder: String, name: String) = mutate {
+        val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
+        val renamed = filmchen.copy(customName = name.trim().ifEmpty { null })
+        store.save(renamed)
+        copy(all = merge(all, listOf(renamed)))
+    }
 
     /** Into the trash: the clips go to the system trash, the Filmchen stays restorable for 30 days. */
     fun delete(folder: String) = mutate {
@@ -177,16 +182,9 @@ class FilmchenController(
     /** The Filmchen a saved clip belongs to, e.g. for the thumbnail of the last capture. */
     fun filmchenOf(uri: String): Filmchen? = _state.value.all.firstOrNull { f -> f.deletedAt == null && uri in f.allUris }
 
-    private fun edit(folder: String, change: (Filmchen) -> Filmchen) = mutate {
-        val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
-        val changed = change(filmchen).copy(updatedAt = now())
-        store.save(changed)
-        copy(all = merge(all, listOf(changed)))
-    }
-
     /** The saved clip joins its Filmchen, a new one gets its manifest now; the folder on disk fills the rest. */
     private suspend fun Snapshot.addClip(folder: String, uri: String): Snapshot {
-        val scanned = runCatching { media.scan() }.getOrDefault(emptyList()).filter { it.folder == folder }
+        val scanned = scanOrEmpty().filter { it.folder == folder }
         val clips = if (scanned.any { it.uri == uri }) scanned else scanned + ScannedClip(uri, folder, now(), 0)
         val changed = FilmchenReconciler.reconcile(all, clips, now())
         changed.forEach(store::save)
@@ -194,6 +192,17 @@ class FilmchenController(
         // The new Filmchen now exists: keep recording into it.
         val adopted = if (target.enabled && target.folder == null && _state.value.pendingFolder == folder) target.copy(folder = folder) else target
         return copy(all = next, target = adopted)
+    }
+
+    /** Without a scan the manifests stay as they are; the next start reconciles again. */
+    private suspend fun scanOrEmpty(): List<ScannedClip> = try {
+        media.scan()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Only the kind: media store messages can name paths.
+        Log.w(TAG, "Filmchen scan failed: ${e.javaClass.simpleName}")
+        emptyList()
     }
 
     private data class Snapshot(val all: List<Filmchen>, val target: FilmchenTarget, val scanned: Boolean = false)

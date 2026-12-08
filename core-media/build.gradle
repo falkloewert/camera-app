@@ -26,6 +26,11 @@ android {
         abortOnError true
         checkReleaseBuilds false
     }
+
+    testOptions {
+        // android.util.Log in the store, stubs in JVM tests.
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {

@@ -53,7 +53,7 @@ class FilmchenStoreTest {
         assertEquals(listOf("b", "c", "a"), s.loadAll().map { it.folder })
     }
 
-    @Test fun corruptFilesAreSetAsideNotDeleted() {
+    @Test fun corruptFilesAreSetAsideNotDeletedOrOverwritten() {
         val s = store()
         s.save(film("good", 1))
         val dir = File(tmp.root, "filmchen")
@@ -61,17 +61,15 @@ class FilmchenStoreTest {
         File(dir, "empty.json").writeText("")
         File(dir, "stale.json.tmp").writeText("{}")
         assertEquals(listOf("good"), s.loadAll().map { it.folder })
-        // Renamed, so a rebuilt manifest for the folder cannot overwrite the cut.
-        assertEquals("{ not json", File(dir, "bad.json.bad").readText())
-        assertTrue(File(dir, "empty.json.bad").exists())
-        assertFalse(File(dir, "bad.json").exists())
+        val aside = dir.list().orEmpty().filter { it.endsWith(".broken") }
+        assertEquals(2, aside.size)
+        assertTrue(aside.any { it.startsWith("bad.json.") })
+        assertEquals("{ not json", File(dir, aside.first { it.startsWith("bad.json.") }).readText())
+        // A new manifest for the folder no longer replaces the broken one.
+        s.save(film("bad", 2))
+        assertEquals(listOf("bad", "good"), s.loadAll().map { it.folder })
+        assertEquals(2, dir.list().orEmpty().count { it.endsWith(".broken") })
         assertTrue(File(dir, "stale.json.tmp").exists())
-        assertEquals(listOf("good"), s.loadAll().map { it.folder })
-        // Broken again later: the first copy stays.
-        File(dir, "bad.json").writeText("{ still not json")
-        s.loadAll()
-        assertEquals("{ not json", File(dir, "bad.json.bad").readText())
-        assertEquals(1, dir.listFiles()!!.count { it.name.startsWith("bad.json.") && it.name.endsWith(".bad") && it.name != "bad.json.bad" })
     }
 
     @Test fun oldManifestWithoutEditorFieldsReadsWithDefaults() {

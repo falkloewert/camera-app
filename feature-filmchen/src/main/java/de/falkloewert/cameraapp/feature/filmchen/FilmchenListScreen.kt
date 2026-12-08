@@ -26,7 +26,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -35,19 +38,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
+import java.time.LocalDate
 
 /**
  * All Filmchen in three sections: open, exported, trash. Tapping an open or exported one opens the editor; the
@@ -106,17 +115,20 @@ fun FilmchenListScreen(
                             append(pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount))
                             append(" · ")
                             append(FilmchenLabels.duration(filmchen.totalDurationMs))
-                            append(" · ")
                             val deletedAt = filmchen.deletedAt
                             if (deletedAt != null) {
                                 val days = FilmchenLabels.daysLeft(deletedAt, now())
+                                append(" · ")
                                 append(pluralStringResource(R.plurals.filmchen_days_left, days, days))
-                            } else {
-                                append(dateText(Instant.ofEpochMilli(filmchen.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()))
+                            } else if (filmchen.customName != null) {
+                                // A date name already says the day.
+                                append(" · ")
+                                append(dateText(FilmchenLabels.day(filmchen)))
                             }
                         },
                         highlighted = filmchen.folder == highlight,
-                        onClick = { if (inTrash) onRestore(filmchen.folder) else onOpen(filmchen.folder) },
+                        // In the trash only the menu restores, a stray tap must not.
+                        onClick = if (inTrash) null else { { onOpen(filmchen.folder) } },
                         menu = if (inTrash) {
                             listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) })
                         } else {
@@ -133,15 +145,7 @@ fun FilmchenListScreen(
     }
 
     renaming?.let { filmchen ->
-        RenameDialog(
-            current = FilmchenLabels.name(filmchen, dateText),
-            onDone = { name ->
-                // Saving the shown date unchanged must not freeze it as a name (it follows the locale).
-                if (name.trim() != FilmchenLabels.name(filmchen, dateText)) onRename(filmchen.folder, name)
-                renaming = null
-            },
-            onDismiss = { renaming = null },
-        )
+        RenameFilmchenDialog(filmchen, dateText, onRename, onDismiss = { renaming = null })
     }
     deleting?.let { filmchen ->
         AlertDialog(
@@ -175,12 +179,12 @@ private fun FilmchenRow(
     name: String,
     detail: String,
     highlighted: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     menu: List<Pair<String, () -> Unit>>,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     ListItem(
-        headlineContent = { Text(name) },
+        headlineContent = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(detail) },
         leadingContent = { Thumbnail(filmchen.clips.firstOrNull()?.uri) },
         trailingContent = {
@@ -200,7 +204,7 @@ private fun FilmchenRow(
         },
         // The item paints its own container, a background modifier would stay hidden behind it.
         colors = if (highlighted) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
-        modifier = Modifier.clickableRow(onClick),
+        modifier = if (onClick != null) Modifier.clickableRow(onClick) else Modifier,
     )
 }
 
@@ -224,23 +228,62 @@ private fun Thumbnail(uri: String?) {
     }
 }
 
+/** Rename dialog; saving the shown date name unchanged keeps it a date name (it follows the locale). */
+@Composable
+internal fun RenameFilmchenDialog(
+    filmchen: Filmchen,
+    dateText: (LocalDate) -> String,
+    onRename: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val current = FilmchenLabels.name(filmchen, dateText)
+    RenameDialog(
+        current = current,
+        onDone = { name ->
+            if (name.trim() != current) onRename(filmchen.folder, name)
+            onDismiss()
+        },
+        onDismiss = onDismiss,
+    )
+}
+
+/** Opens with the keyboard up and the name selected, so typing replaces it. */
 @Composable
 private fun RenameDialog(current: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf(current) }
+    var text by remember { mutableStateOf(TextFieldValue(current, selection = TextRange(0, current.length))) }
+    val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.filmchen_rename)) },
         text = {
             OutlinedTextField(
                 value = text,
-                onValueChange = { text = it.take(MAX_NAME) },
+                onValueChange = { text = limitName(text, it, MAX_NAME) },
                 singleLine = true,
                 label = { Text(stringResource(R.string.filmchen_name)) },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onDone(text.text) }),
+                modifier = Modifier.focusRequester(focus),
             )
+            LaunchedEffect(Unit) { focus.requestFocus() }
         },
-        confirmButton = { TextButton(onClick = { onDone(text) }) { Text(stringResource(R.string.filmchen_save)) } },
+        confirmButton = { TextButton(onClick = { onDone(text.text) }) { Text(stringResource(R.string.filmchen_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.filmchen_cancel)) } },
     )
+}
+
+/**
+ * At most [max] characters, or the old length if a name from an own folder is longer: what goes over is cut from
+ * the newly inserted text before the cursor, never from the old name, and never half an emoji.
+ */
+internal fun limitName(old: TextFieldValue, new: TextFieldValue, max: Int): TextFieldValue {
+    val excess = new.text.length - maxOf(max, old.text.length)
+    if (excess <= 0) return new
+    val end = new.selection.start
+    var start = end - excess
+    if (start < 0) return old
+    if (start > 0 && new.text[start].isLowSurrogate()) start--
+    return TextFieldValue(new.text.removeRange(start, end), TextRange(start))
 }
 
 private const val THUMB_PX = 192

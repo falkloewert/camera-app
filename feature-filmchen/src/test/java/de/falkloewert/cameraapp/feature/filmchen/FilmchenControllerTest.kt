@@ -26,6 +26,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
@@ -203,9 +206,13 @@ class FilmchenControllerTest {
         runCurrent()
         record()
 
+        val before = filmchen.state.value.all.single().updatedAt
+        now += 60_000
         filmchen.rename("2026-12-07", "  Urlaub ")
         runCurrent()
         assertEquals("Urlaub", filmchen.state.value.all.single().customName)
+        // Renaming does not move it up in the lists.
+        assertEquals(before, filmchen.state.value.all.single().updatedAt)
 
         filmchen.rename("2026-12-07", " ")
         runCurrent()
@@ -239,6 +246,21 @@ class FilmchenControllerTest {
 
         assertEquals("2026-12-07", filmchen.state.value.target.folder)
         assertEquals("Filmchen/2026-12-07", engine.state.value.videoFolder)
+    }
+
+    @Test
+    fun aCorruptManifestIsKeptAsideWhileTheClipsComeBackAsAFilmchen() {
+        runTest {
+            val store = FilmchenStore(dir.root)
+            File(dir.root, "2026-12-06.json").writeText("{ broken")
+            media.onDisk += ScannedClip("content://media/3", "2026-12-06", now - 1000, 1500)
+
+            val filmchen = controller()
+
+            assertEquals(listOf("content://media/3"), filmchen.state.value.all.single().clips.map { it.uri })
+            assertEquals(listOf("2026-12-06"), store.loadAll().map { it.folder })
+            assertEquals(1, dir.root.list().orEmpty().count { it.startsWith("2026-12-06.json.") && it.endsWith(".broken") })
+        }
     }
 
     @Test
@@ -341,5 +363,30 @@ class FilmchenControllerTest {
         assertEquals(0, FilmchenLabels.daysLeft(0, 30 * day))
         assertEquals("Dec 7 (2)", FilmchenLabels.pendingName("2026-12-07 (2)") { "Dec ${it.dayOfMonth}" })
         assertNull(FilmchenLabels.pendingName("Urlaub") { "x" })
+    }
+
+    @Test
+    fun aLongPasteIsCutWithoutTouchingTheOldName() {
+        val old = TextFieldValue("Urlaub", TextRange(0))
+        val pasted = TextFieldValue("x".repeat(70) + "Urlaub", TextRange(70))
+        val limited = limitName(old, pasted, 60)
+        assertEquals("x".repeat(54) + "Urlaub", limited.text)
+        assertEquals(TextRange(54), limited.selection)
+
+        // A longer name from an own folder keeps its length and loses nothing when one character is typed.
+        val long = "a".repeat(80)
+        val typed = TextFieldValue(long.substring(0, 40) + "b" + long.substring(40), TextRange(41))
+        assertEquals(long, limitName(TextFieldValue(long, TextRange(40)), typed, 60).text)
+
+        // Never half an emoji.
+        val emoji = TextFieldValue("a".repeat(59) + "\uD83C\uDFAC", TextRange(61))
+        assertEquals("a".repeat(59), limitName(TextFieldValue("a".repeat(59), TextRange(59)), emoji, 60).text)
+    }
+
+    @Test
+    fun aNewFilmchenChosenBeforeMidnightKeepsTheDayOfItsFolder() {
+        val firstClipAfterMidnight = LocalDate.of(2026, 12, 8).atTime(0, 5).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val filmchen = Filmchen(folder = "2026-12-07", createdAt = firstClipAfterMidnight, updatedAt = firstClipAfterMidnight)
+        assertEquals("Dec 7", FilmchenLabels.name(filmchen, { "Dec ${it.dayOfMonth}" }, ZoneOffset.UTC))
     }
 }
