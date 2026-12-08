@@ -73,11 +73,17 @@
     <string name="filmchen_editor_new_end">Neues Ende</string>
     <string name="filmchen_export">Exportieren</string>
     <string name="filmchen_export_film">Film</string>
-    <string name="filmchen_export_film_supporting">Ein Video, %1$s · 1080p · %2$s\nAlbum „%3$s“ · %4$s</string>
+    <string name="filmchen_export_film_supporting">Ein Video, %1$s · %5$s · %2$s · Stereo\nAlbum „%3$s“ · %4$s</string>
     <string name="filmchen_export_cuts">Für Schnitt-Apps</string>
     <plurals name="filmchen_export_cuts_supporting">
         <item quantity="one">%1$d Clip, nur geschnitten, Bild wie aufgenommen\nOrdner „%2$s“</item>
         <item quantity="other">%1$d Einzelclips, nummeriert, nur geschnitten, Bild wie aufgenommen\nOrdner „%2$s“</item>
+    </plurals>
+    <string name="filmchen_export_quality_share">1080p · zum Teilen</string>
+    <string name="filmchen_export_quality_best">Beste · %1$s</string>
+    <plurals name="filmchen_export_soft">
+        <item quantity="one">%1$d Stück ist niedriger aufgelöst und wirkt daneben etwas weicher. Datei etwa %2$d× so groß.</item>
+        <item quantity="other">%1$d Stücke sind niedriger aufgelöst und wirken daneben etwas weicher. Datei etwa %2$d× so groß.</item>
     </plurals>
     <plurals name="filmchen_export_missing">
         <item quantity="one">%d Stück fehlt (gelöscht oder verschoben) und wird übersprungen.</item>

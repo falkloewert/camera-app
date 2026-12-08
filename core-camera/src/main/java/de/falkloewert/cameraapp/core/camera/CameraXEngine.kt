@@ -636,6 +636,7 @@ class CameraXEngine(
         val recorder = Recorder.Builder()
             .setQualitySelector(QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)))
             .setAspectRatio(ratio)
+            .setTargetAudioChannelCount(STEREO)
             .build()
         val capture = VideoCapture.withOutput(recorder).also {
             it.targetRotation = current.targetRotation
@@ -792,6 +793,8 @@ class CameraXEngine(
                 QualitySelector.from(quality.toCameraXQuality(), FallbackStrategy.lowerQualityOrHigherThan(quality.toCameraXQuality()))
             },
         )
+        // The camcorder profile asks for mono on the Pixel; a device without stereo falls back on its own.
+        .setTargetAudioChannelCount(STEREO)
         .build()
 
     /**
@@ -998,7 +1001,7 @@ class CameraXEngine(
         val capture = videoCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no video capture bound"))
         val mode = _state.value.mode
         val factor = _state.value.timeLapseFactor
-        val values = contentValues(mode, Environment.DIRECTORY_MOVIES, _state.value.videoFolder.takeIf { mode == CaptureMode.VIDEO })
+        val values = contentValues(mode, Environment.DIRECTORY_MOVIES, _state.value.videoFolder)
         // A time lapse records into the cache first and lands in MediaStore once retimed.
         val timeLapseFile =
             if (mode == CaptureMode.TIME_LAPSE) File(context.cacheDir, "$TIME_LAPSE_FILE_PREFIX${System.nanoTime()}.mp4") else null
@@ -1119,6 +1122,9 @@ class CameraXEngine(
 private const val TAG = "CameraXEngine"
 
 private const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
+
+/** Audio channels of every recording with sound (video and dual). */
+private const val STEREO = 2
 
 /** Free space kept beside a time-lapse recording and its copy (the recorder itself stops below 50 MB). */
 private const val COPY_RESERVE_BYTES = 100L * 1024 * 1024

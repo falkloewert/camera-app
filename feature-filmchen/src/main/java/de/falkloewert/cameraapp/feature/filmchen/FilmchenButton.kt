@@ -14,12 +14,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
@@ -81,11 +82,12 @@ fun recordingName(state: FilmchenState): String? {
 }
 
 /**
- * Head bar chip of the video modes: off it reads "Filmchen" on the overlay, on it is filled in the accent colour
- * and names the Filmchen the next clip goes to, with its clip count. A tap opens [FilmchenSheet].
+ * Round button right of the Foto/Video switch: off it is a plain film mark, on it is filled in the accent colour and
+ * carries the clip count of the Filmchen the next clip goes to. The name shows in the sheet and while recording
+ * ([FilmchenRecordingMark]). A tap opens [FilmchenSheet].
  */
 @Composable
-fun FilmchenChip(state: FilmchenState, containerColor: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun FilmchenButton(state: FilmchenState, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val name = targetName(state)
     val clips = state.active?.clipCount
@@ -95,39 +97,24 @@ fun FilmchenChip(state: FilmchenState, containerColor: Color, onClick: () -> Uni
         else -> stringResource(R.string.filmchen_chip_on_description, name)
     }
     val on = name != null
-    AssistChip(
-        onClick = onClick,
-        label = {
-            // Only the name shortens, the clip count stays.
-            Row {
-                Text(
-                    name ?: stringResource(R.string.filmchen),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).widthIn(max = MAX_LABEL_WIDTH),
-                )
-                if (clips != null) {
-                    Text(" · " + pluralStringResource(R.plurals.filmchen_clips, clips, clips), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                }
-            }
-        },
-        leadingIcon = {
-            Icon(
-                painter = painterResource(R.drawable.ic_filmchen),
-                contentDescription = null,
-                modifier = Modifier.size(AssistChipDefaults.IconSize),
-            )
-        },
-        // primary like the active zoom: the M3 default secondaryContainer is as grey as the overlay.
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = if (on) scheme.primary else containerColor,
-            labelColor = if (on) scheme.onPrimary else scheme.onSurface,
-            leadingIconContentColor = if (on) scheme.onPrimary else scheme.onSurface,
-        ),
-        border = null,
-        modifier = modifier.semantics { contentDescription = description },
-    )
+    // The badge outside the button: inside, the button's round clip cuts it off.
+    BadgedBox(
+        badge = { if (clips != null) Badge(containerColor = scheme.inverseSurface, contentColor = scheme.inverseOnSurface) { Text("$clips") } },
+        modifier = modifier,
+    ) {
+        IconButton(
+            onClick = onClick,
+            // primary like the active zoom; off it sits bare on the scrim like the settings button.
+            colors = if (on) {
+                IconButtonDefaults.filledIconButtonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary)
+            } else {
+                IconButtonDefaults.iconButtonColors(contentColor = scheme.onSurface)
+            },
+            modifier = Modifier.semantics { contentDescription = description },
+        ) {
+            Icon(painter = painterResource(R.drawable.ic_filmchen), contentDescription = null)
+        }
+    }
 }
 
 /** Film mark and [name] beside the recording time while the clip goes into a Filmchen, in the chip's colours. */

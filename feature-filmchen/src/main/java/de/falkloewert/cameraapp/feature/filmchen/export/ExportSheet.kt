@@ -28,6 +28,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,6 +55,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
@@ -113,7 +118,19 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     var cuts by rememberSaveable(filmchen.folder) { mutableStateOf(false) }
     val uris = filmchen.clips.map { it.uri }.distinct()
     val infos by produceState<Map<String, ClipInfo?>?>(null, uris) { value = uris.associateWith { probeClip(context, it) } }
-    val plans = remember(infos, filmchen, all) { infos?.let { i -> listOf(false, true).associateWith { ExportPlan.of(filmchen, it, i, all) } } }
+    // "Beste" only where a piece is sharper than 1080p and the encoder takes the film's frame.
+    val bestSide by produceState<Int?>(null, infos, filmchen, all) {
+        val i = infos ?: return@produceState
+        value = ExportPlan.bestShortSide(filmchen, i)?.takeIf { side ->
+            val p = ExportPlan.of(filmchen, false, i, all, side)
+            withContext(Dispatchers.Default) { FilmchenExporter.encoderSupports(p.width, p.height) }
+        }
+    }
+    var preferBest by remember { mutableStateOf(exporter.preferBest) }
+    val side = bestSide?.takeIf { preferBest } ?: ExportPlan.SHORT_SIDE
+    val plans = remember(infos, filmchen, all, side) {
+        infos?.let { i -> mapOf(false to ExportPlan.of(filmchen, false, i, all, side), true to ExportPlan.of(filmchen, true, i, all)) }
+    }
     val plan = plans?.get(cuts)
     val last = if (cuts) filmchen.cuts else filmchen.film
     val replaced by produceState(emptyList<String>(), last) { value = last?.uris?.let { exporter.existing(it) }.orEmpty() }
@@ -137,11 +154,35 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     Option(
         title = stringResource(R.string.filmchen_export_film),
         supporting = film?.let {
-            stringResource(R.string.filmchen_export_film_supporting, FilmchenLabels.duration(it.totalMs), it.format.key, albumName, it.names.single())
+            stringResource(
+                R.string.filmchen_export_film_supporting,
+                FilmchenLabels.duration(it.totalMs),
+                it.format.key,
+                albumName,
+                it.names.single(),
+                resolution(it.shortSide),
+            )
         },
         selected = !cuts,
         onClick = { cuts = false },
     )
+    val best = bestSide
+    if (!cuts && best != null && film != null) {
+        Quality(best, preferBest) {
+            preferBest = it
+            exporter.preferBest = it
+        }
+        val soft = infos?.let { ExportPlan.softPieces(film, it) } ?: 0
+        if (preferBest && soft > 0) {
+            val larger = (film.shortSide * film.shortSide + 540 * 1080) / (1080 * 1080)
+            Text(
+                pluralStringResource(R.plurals.filmchen_export_soft, soft, soft, larger),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 72.dp, end = 24.dp, bottom = 4.dp),
+            )
+        }
+    }
     val clips = plans?.get(true)
     Option(
         title = stringResource(R.string.filmchen_export_cuts),
@@ -166,6 +207,26 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
         }
     }
 }
+
+/** 1080p or "Beste" for the film, under its option. */
+@Composable
+private fun Quality(best: Int, preferBest: Boolean, onChange: (Boolean) -> Unit) {
+    val labels = listOf(stringResource(R.string.filmchen_export_quality_share), stringResource(R.string.filmchen_export_quality_best, resolution(best)))
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 72.dp, end = 24.dp, bottom = 8.dp)) {
+        labels.forEachIndexed { index, label ->
+            val selected = (index == 1) == preferBest
+            SegmentedButton(
+                selected = selected,
+                onClick = { onChange(index == 1) },
+                shape = SegmentedButtonDefaults.itemShape(index, labels.size),
+                icon = {},
+            ) { Text(label, maxLines = 1) }
+        }
+    }
+}
+
+/** "1080p", "1440p", "4K". */
+private fun resolution(shortSide: Int) = if (shortSide >= ExportPlan.MAX_SHORT_SIDE) "4K" else "${shortSide}p"
 
 @Composable
 private fun Progress(job: ExportJob.Running, onCancel: () -> Unit) {

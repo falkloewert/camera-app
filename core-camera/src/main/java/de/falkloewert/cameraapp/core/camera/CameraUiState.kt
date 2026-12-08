@@ -136,8 +136,8 @@ data class CameraUiState(
      */
     val torch: Boolean = false,
     /**
-     * Subfolder below the app's video album for normal video recordings (also dual), e.g. `Filmchen/2026-12-07`;
-     * null saves into the album itself. Read when a recording starts; slow motion and time lapse ignore it.
+     * Subfolder below the app's video album for every recording (video, dual, slow motion, time lapse), e.g.
+     * `Filmchen/2026-12-07`; null saves into the album itself. Read when a recording starts.
      */
     val videoFolder: String? = null,
     /**
