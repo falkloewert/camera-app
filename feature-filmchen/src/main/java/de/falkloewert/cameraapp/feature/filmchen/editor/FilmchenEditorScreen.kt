@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -79,6 +80,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -97,6 +99,7 @@ import kotlin.math.abs
  * [filmchen] is the controller's latest state of it, read when a save conflicts.
  */
 @OptIn(ExperimentalMaterial3Api::class)
+@androidx.annotation.OptIn(UnstableApi::class) // ExoPlayer seek parameters and scrubbing, PlayerView resize modes
 @Composable
 fun FilmchenEditorScreen(
     filmchen: Filmchen,
@@ -247,11 +250,12 @@ fun FilmchenEditorScreen(
         value = if (t == null) null else media.exact(t.peekUri, t.peekMs, with(density) { 360.dp.roundToPx() })
     }
 
+    val importFailed = stringResource(R.string.filmchen_editor_import_failed)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { picked ->
         if (picked.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             val clips = picked.mapNotNull { media.import(it, System.currentTimeMillis()) }
-            if (clips.size < picked.size) message(context.getString(R.string.filmchen_editor_import_failed))
+            if (clips.size < picked.size) message(importFailed)
             if (clips.isNotEmpty()) {
                 val before = committed.totalMs
                 editor.apply { FilmchenEdit.add(it, clips) }
@@ -350,14 +354,14 @@ fun FilmchenEditorScreen(
     }
 
     // Sorting: the tile row scrolls when the finger nears an edge.
+    val screenWidth = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
     LaunchedEffect(reorder) {
         val r = reorder ?: return@LaunchedEffect
         val edge = with(density) { 48.dp.toPx() }
         val speed = with(density) { 6.dp.toPx() }
         while (true) {
             withFrameMillis { }
-            val width = context.resources.displayMetrics.widthPixels
-            if (r.fingerX < edge) r.shift += speed else if (r.fingerX > width - edge) r.shift -= speed
+            if (r.fingerX < edge) r.shift += speed else if (r.fingerX > screenWidth - edge) r.shift -= speed
         }
     }
 
@@ -499,6 +503,7 @@ private data class TrimDrag(
     val accumPx: Float = 0f,
 )
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun Preview(
     player: ExoPlayer,
