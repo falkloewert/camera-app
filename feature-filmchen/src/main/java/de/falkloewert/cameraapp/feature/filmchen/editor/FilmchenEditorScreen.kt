@@ -1,6 +1,8 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -56,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -84,6 +87,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.image.ImageOutput
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
@@ -205,6 +209,31 @@ fun FilmchenEditorScreen(
     }
     var playing by remember { mutableStateOf(false) }
     var currentId by remember { mutableStateOf<String?>(null) }
+    // The photo on screen, shown by the editor itself so only the photo zooms, from the moment it appears.
+    var still by remember { mutableStateOf<Still?>(null) }
+    // Its piece: stays the photo until a video frame replaces it, while the player already counts the next piece.
+    var stillId by remember { mutableStateOf<String?>(null) }
+    var frameNanos by remember { mutableLongStateOf(0L) }
+    // Photos near the playhead, decoded ahead: the player decodes a photo only once its piece has started, the last
+    // video frame stood about a second and the photo lost that time.
+    val stills = remember { mutableStateMapOf<String, Bitmap>() }
+    // The player's own picture, for a photo not decoded ahead yet; it may come a little before its piece starts.
+    var delivered by remember { mutableStateOf<Pair<Bitmap, Long>?>(null) }
+    val stillOutput = remember {
+        val main = Handler(Looper.getMainLooper())
+        object : ImageOutput {
+            override fun onImageAvailable(presentationTimeUs: Long, bitmap: Bitmap) {
+                main.post {
+                    delivered = bitmap to System.nanoTime()
+                    val s = still
+                    if (s == null) still = Still(bitmap, presentationTimeUs / 1000, System.nanoTime())
+                    else if (s.bitmap == null) still = s.copy(bitmap = bitmap)
+                }
+            }
+
+            override fun onDisabled() {}
+        }
+    }
     val mutedIds = f.clips.filter { it.muted }.map { it.id }.toSet()
     val currentMuted by rememberUpdatedState(mutedIds)
     val currentCommitted by rememberUpdatedState(committed)
@@ -212,10 +241,22 @@ fun FilmchenEditorScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
+                // The zoom runs on its own clock while playing: start it where the player is now.
+                if (isPlaying) still = still?.copy(offsetMs = player.currentPosition, shownAtNanos = System.nanoTime())
+            }
+
+            override fun onRenderedFirstFrame() {
+                still = null // a video frame is on screen
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentId = mediaItem?.mediaId
+                val photo = currentCommitted.playable.firstOrNull { it.piece.id == mediaItem?.mediaId && it.piece.photo }?.piece
+                if (photo != null) {
+                    stillId = photo.id
+                    val recent = delivered?.takeIf { System.nanoTime() - it.second < DELIVERED_FRESH_NANOS }?.first
+                    still = Still(stills[photo.uri] ?: recent, player.currentPosition, System.nanoTime())
+                }
                 // ponytail: the volume switches on the app thread, a muted piece may let the first ~0.1 s through
                 // in the preview; the export (#90) mutes exactly. Per-piece audio processing if it bothers.
                 player.volume = if (mediaItem?.mediaId in currentMuted) 0f else 1f
@@ -265,6 +306,7 @@ fun FilmchenEditorScreen(
             }
             item.build()
         }
+        if (items.isEmpty()) still = null // no video frame will come to clear the last photo
         val at = committed.playableAt(timeMs)
         player.setMediaItems(items, at?.let { committed.playable.indexOf(it.first) } ?: 0, at?.second ?: 0)
         player.prepare()
@@ -272,7 +314,7 @@ fun FilmchenEditorScreen(
     LaunchedEffect(mutedIds, currentId) { player.volume = if (currentId in mutedIds) 0f else 1f }
     LaunchedEffect(playing) {
         while (playing) {
-            withFrameMillis { }
+            withFrameNanos { frameNanos = it }
             val span = currentCommitted.playable.getOrNull(player.currentMediaItemIndex) ?: continue
             timeMs = span.startMs + player.currentPosition.coerceIn(0, span.piece.lengthMs)
         }
@@ -421,10 +463,28 @@ fun FilmchenEditorScreen(
     val outside = stringResource(R.string.filmchen_editor_split_outside)
     val photoNoSplit = stringResource(R.string.filmchen_editor_photo_no_split)
     val photoNoSound = stringResource(R.string.filmchen_editor_photo_no_sound)
-    // "Leichter Zoom" of the photo under the playhead, as far as its time has run (the export zooms the same way).
+    // "Leichter Zoom" of the photo on screen, as far as its time has run (the export zooms the same way). While playing
+    // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
+    // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
     val shownSpan = committed.playableAt(timeMs)
-    val previewScale = shownSpan?.let { (span, offset) ->
-        if (span.piece.photo && span.piece.zoom && span.piece.lengthMs > 0) FilmchenEdit.zoomAt(offset.toFloat() / span.piece.lengthMs) else 1f
+    val stillPx = with(density) { 480.dp.roundToPx() }
+    val nearPhotos = committed.playable.drop(shownSpan?.let { committed.playable.indexOf(it.first) } ?: 0)
+        .take(PRELOAD_PIECES).filter { it.piece.photo }.map { it.piece.uri }
+    LaunchedEffect(nearPhotos) {
+        stills.keys.retainAll(nearPhotos.toSet())
+        for (uri in nearPhotos) if (uri !in stills) media.still(uri, stillPx)?.let { stills[uri] = it }
+    }
+    val stillSpan = committed.playable.firstOrNull { it.piece.id == stillId }
+    val stillScale = still?.let { s ->
+        val span = stillSpan ?: return@let 1f
+        val offset = when {
+            playing -> s.offsetMs + ((frameNanos - s.shownAtNanos) / 1_000_000).coerceAtLeast(0)
+            shownSpan != null && shownSpan.first == span -> shownSpan.second
+            // The line already in the next or previous piece, its first frame not yet drawn.
+            timeMs >= span.startMs -> span.piece.lengthMs
+            else -> 0L
+        }
+        if (span.piece.zoom && span.piece.lengthMs > 0) FilmchenEdit.zoomAt(offset.toFloat() / span.piece.lengthMs) else 1f
     } ?: 1f
 
     Scaffold(
@@ -464,9 +524,12 @@ fun FilmchenEditorScreen(
         Column(Modifier.padding(padding).fillMaxSize()) {
             Preview(
                 player = player,
+                stillOutput = stillOutput,
                 format = format,
                 fit = shownSpan?.first?.piece?.fit == true,
-                scale = previewScale,
+                stillFit = stillSpan?.piece?.fit == true,
+                still = still?.bitmap,
+                stillScale = stillScale,
                 peek = peek,
                 empty = committed.playable.isEmpty(),
                 playing = playing,
@@ -575,6 +638,9 @@ fun FilmchenEditorScreen(
 
 private enum class Sheet { FORMAT, REMOVED }
 
+/** A photo the player put on screen: [offsetMs] into its piece at [shownAtNanos] (System.nanoTime). */
+private data class Still(val bitmap: Bitmap?, val offsetMs: Long, val shownAtNanos: Long)
+
 /** A trim handle on the move: the piece's range when it started, the view then, the way so far, the frame to show. */
 private data class TrimDrag(
     val id: String,
@@ -591,9 +657,12 @@ private data class TrimDrag(
 @Composable
 private fun Preview(
     player: ExoPlayer,
+    stillOutput: ImageOutput,
     format: FilmFormat,
     fit: Boolean,
-    scale: Float,
+    still: Bitmap?,
+    stillFit: Boolean,
+    stillScale: Float,
     peek: Bitmap?,
     empty: Boolean,
     playing: Boolean,
@@ -611,14 +680,24 @@ private fun Preview(
         ) {
             AndroidView(
                 factory = { ctx ->
-                    (LayoutInflater.from(ctx).inflate(R.layout.filmchen_player_view, null) as PlayerView).also { it.player = player }
+                    (LayoutInflater.from(ctx).inflate(R.layout.filmchen_player_view, null) as PlayerView).also {
+                        it.player = player
+                        player.setImageOutput(stillOutput) // after PlayerView took it: photos show in the Image over it
+                    }
                 },
                 update = {
                     it.resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    it.setImageDisplayMode(if (fit) PlayerView.IMAGE_DISPLAY_MODE_FIT else PlayerView.IMAGE_DISPLAY_MODE_FILL)
                 },
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale },
+                modifier = Modifier.fillMaxSize(),
             )
+            still?.let {
+                Image(
+                    it.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = if (stillFit) ContentScale.Fit else ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().background(Color.Black).graphicsLayer { scaleX = stillScale; scaleY = stillScale },
+                )
+            }
             peek?.let {
                 Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(Color.Black))
             }
@@ -898,5 +977,7 @@ private const val FRAME_MS = 33L // one frame at 30 fps; ponytail: 60 fps clips 
 private const val PEEK_STEP_MS = 40L
 private const val ZOOM_STEP = 1.6f
 private const val PLAYLIST_SETTLE_MS = 250L
+private const val PRELOAD_PIECES = 4 // the piece at the line and the next three
+private const val DELIVERED_FRESH_NANOS = 200_000_000L
 private const val REPEAT_START_MS = 400L
 private const val REPEAT_FAST_MS = 50L
