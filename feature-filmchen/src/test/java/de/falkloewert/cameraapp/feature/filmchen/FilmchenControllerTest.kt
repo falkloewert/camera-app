@@ -211,6 +211,26 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun renamingToANameAnotherHasAddsANumber() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.rename("2026-12-07", "Urlaub")
+        filmchen.rename("2026-12-07 (2)", "urlaub")
+        runCurrent()
+        assertEquals("urlaub (2)", filmchen.state.value.all.first { it.folder == "2026-12-07 (2)" }.customName)
+
+        // Its own name again stays as it is.
+        filmchen.rename("2026-12-07", "Urlaub")
+        runCurrent()
+        assertEquals("Urlaub", filmchen.state.value.all.first { it.folder == "2026-12-07" }.customName)
+    }
+
+    @Test
     fun theTrashEmptiesAfterThirtyDays() = runTest {
         val filmchen = controller()
         filmchen.chooseNew()

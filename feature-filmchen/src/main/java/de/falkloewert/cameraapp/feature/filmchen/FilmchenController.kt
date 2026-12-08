@@ -171,10 +171,13 @@ class FilmchenController(
     /** Videos are saved normally again; the chosen Filmchen stays preselected for the next time. */
     fun turnOff() = mutate { copy(target = target.copy(enabled = false)) }
 
-    /** [name] blank goes back to the date name. Keeps its place in the lists, which follow clips, delete and restore. */
+    /**
+     * [name] blank goes back to the date name, a name another one has gets "(2)". Keeps its place in the lists, which
+     * follow clips, delete and restore.
+     */
     fun rename(folder: String, name: String) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
-        val renamed = filmchen.copy(customName = name.trim().ifEmpty { null })
+        val renamed = filmchen.copy(customName = name.trim().ifEmpty { null }?.let { freeName(it, folder) })
         store.save(renamed)
         copy(all = merge(all, listOf(renamed)))
     }
@@ -194,9 +197,7 @@ class FilmchenController(
     fun restore(folder: String) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         media.setTrashed(filmchen.ownRecordings, trashed = false)
-        val taken = all.filter { it.folder != folder && it.deletedAt == null }.mapNotNull { it.customName?.lowercase() }.toSet()
-        val name = filmchen.customName?.let { n -> (sequenceOf(n) + generateSequence(2) { it + 1 }.map { "$n ($it)" }).first { it.lowercase() !in taken } }
-        val restored = filmchen.copy(customName = name, deletedAt = null, updatedAt = now())
+        val restored = filmchen.copy(customName = filmchen.customName?.let { freeName(it, folder) }, deletedAt = null, updatedAt = now())
         store.save(restored)
         copy(all = merge(all, listOf(restored)))
     }
@@ -268,6 +269,12 @@ class FilmchenController(
         FilmchenNaming.newFolder(Instant.ofEpochMilli(now()).atZone(zone).toLocalDate(), all.map { it.folder }.toSet()).first
 
     private fun folderOf(subfolder: String): String = subfolder.substringAfterLast('/')
+
+    /** [name], else "[name] (2)", "(3)" …: the first no other open Filmchen has (the gallery ignores case). */
+    private fun Snapshot.freeName(name: String, folder: String): String {
+        val taken = all.filter { it.folder != folder && it.deletedAt == null }.mapNotNull { it.customName?.lowercase() }.toSet()
+        return (sequenceOf(name) + generateSequence(2) { it + 1 }.map { "$name ($it)" }).first { it.lowercase() !in taken }
+    }
 
     private fun merge(all: List<Filmchen>, changed: List<Filmchen>): List<Filmchen> {
         val byFolder = changed.associateBy { it.folder }
