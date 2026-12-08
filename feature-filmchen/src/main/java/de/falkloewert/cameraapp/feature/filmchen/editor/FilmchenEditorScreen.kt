@@ -169,6 +169,8 @@ fun FilmchenEditorScreen(
     var trim by remember { mutableStateOf<TrimDrag?>(null) }
     var reorder by remember { mutableStateOf<Reorder?>(null) }
     var snapEdge by remember { mutableStateOf<Float?>(null) }
+    // Where the finger has dragged the timeline, before snapping: small moves add up and leave a cut again.
+    var panRaw by remember { mutableStateOf<Float?>(null) }
 
     val committed = remember(f.clips, missing) { TimelineLayout(f.clips, missing, 1f, missingWidth) }
     val shown = remember(draft?.clips ?: f.clips, missing, pxPerMs) { TimelineLayout(draft?.clips ?: f.clips, missing, pxPerMs, missingWidth) }
@@ -290,10 +292,13 @@ fun FilmchenEditorScreen(
             player.pause()
             player.setScrubbingModeEnabled(true)
             dragX = shown.xOf(timeMs)
+            panRaw = dragX
         }
 
         override fun pan(dx: Float) {
-            var x = ((dragX ?: shown.xOf(timeMs)) - dx).coerceIn(0f, shown.widthPx)
+            val raw = ((panRaw ?: dragX ?: shown.xOf(timeMs)) - dx).coerceIn(0f, shown.widthPx)
+            panRaw = raw
+            var x = raw
             val snapPx = with(density) { 8.dp.toPx() }
             val edge = shown.edges.firstOrNull { abs(it - x) < snapPx }
             if (edge != null) {
@@ -310,11 +315,13 @@ fun FilmchenEditorScreen(
             val next = (pxPerMs * factor).coerceIn(minScale, maxScale)
             // Keep panning from the same time: the drag position in the new scale.
             dragX = dragX?.let { TimelineLayout(shown.spans.map { s -> s.piece }, missing, next, missingWidth).xOf(timeMs) }
+            panRaw = dragX
             pxPerMs = next
         }
 
         override fun panEnd() {
             dragX = null
+            panRaw = null
             snapEdge = null
             player.setScrubbingModeEnabled(false)
         }
