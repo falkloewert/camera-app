@@ -190,11 +190,13 @@ class FilmchenController(
         copy(all = merge(all, listOf(deleted)), target = if (target.folder == folder) FilmchenTarget(target.enabled) else target)
     }
 
-    /** Out of the trash, with the clips the system trash still holds. */
+    /** Out of the trash, with the clips the system trash still holds; a name taken meanwhile gets "(2)". */
     fun restore(folder: String) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         media.setTrashed(filmchen.ownRecordings, trashed = false)
-        val restored = filmchen.copy(deletedAt = null, updatedAt = now())
+        val taken = all.filter { it.folder != folder && it.deletedAt == null }.mapNotNull { it.customName?.lowercase() }.toSet()
+        val name = filmchen.customName?.let { n -> (sequenceOf(n) + generateSequence(2) { it + 1 }.map { "$n ($it)" }).first { it.lowercase() !in taken } }
+        val restored = filmchen.copy(customName = name, deletedAt = null, updatedAt = now())
         store.save(restored)
         copy(all = merge(all, listOf(restored)))
     }
