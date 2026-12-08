@@ -256,8 +256,7 @@ private fun RenameDialog(current: String, onDone: (String) -> Unit, onDismiss: (
         text = {
             OutlinedTextField(
                 value = text,
-                // Longer pastes are cut; a longer name from an own folder can still be shortened.
-                onValueChange = { text = if (it.text.length <= maxOf(MAX_NAME, text.text.length)) it else it.copy(text = it.text.take(MAX_NAME)) },
+                onValueChange = { text = limitName(text, it, MAX_NAME) },
                 singleLine = true,
                 label = { Text(stringResource(R.string.filmchen_name)) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
@@ -269,6 +268,20 @@ private fun RenameDialog(current: String, onDone: (String) -> Unit, onDismiss: (
         confirmButton = { TextButton(onClick = { onDone(text.text) }) { Text(stringResource(R.string.filmchen_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.filmchen_cancel)) } },
     )
+}
+
+/**
+ * At most [max] characters, or the old length if a name from an own folder is longer: what goes over is cut from
+ * the newly inserted text before the cursor, never from the old name, and never half an emoji.
+ */
+internal fun limitName(old: TextFieldValue, new: TextFieldValue, max: Int): TextFieldValue {
+    val excess = new.text.length - maxOf(max, old.text.length)
+    if (excess <= 0) return new
+    val end = new.selection.start
+    var start = end - excess
+    if (start < 0) return old
+    if (start > 0 && new.text[start].isLowSurrogate()) start--
+    return TextFieldValue(new.text.removeRange(start, end), TextRange(start))
 }
 
 private const val THUMB_PX = 192

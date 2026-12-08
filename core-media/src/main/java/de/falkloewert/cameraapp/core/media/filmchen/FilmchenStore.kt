@@ -71,6 +71,8 @@ class FilmchenStore(private val dir: File) {
         }
 
     private fun setAside(file: File) {
+        // Written or removed meanwhile (a second controller during an activity restart): leave it.
+        if (!file.exists() || read<Filmchen>(file) != null) return
         val aside = File(dir, "${file.name}.${System.currentTimeMillis()}$BROKEN_SUFFIX")
         if (!file.renameTo(aside)) Log.w(TAG, "Could not set aside ${file.name}")
     }

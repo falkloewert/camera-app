@@ -174,7 +174,8 @@ class FilmchenController(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w(TAG, "Filmchen scan failed", e)
+        // Only the kind: media store messages can name paths.
+        Log.w(TAG, "Filmchen scan failed: ${e.javaClass.simpleName}")
         emptyList()
     }
 

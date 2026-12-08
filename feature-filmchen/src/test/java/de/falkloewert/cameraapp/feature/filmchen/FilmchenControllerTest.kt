@@ -24,6 +24,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -288,6 +290,24 @@ class FilmchenControllerTest {
         assertEquals(0, FilmchenLabels.daysLeft(0, 30 * day))
         assertEquals("Dec 7 (2)", FilmchenLabels.pendingName("2026-12-07 (2)") { "Dec ${it.dayOfMonth}" })
         assertNull(FilmchenLabels.pendingName("Urlaub") { "x" })
+    }
+
+    @Test
+    fun aLongPasteIsCutWithoutTouchingTheOldName() {
+        val old = TextFieldValue("Urlaub", TextRange(0))
+        val pasted = TextFieldValue("x".repeat(70) + "Urlaub", TextRange(70))
+        val limited = limitName(old, pasted, 60)
+        assertEquals("x".repeat(54) + "Urlaub", limited.text)
+        assertEquals(TextRange(54), limited.selection)
+
+        // A longer name from an own folder keeps its length and loses nothing when one character is typed.
+        val long = "a".repeat(80)
+        val typed = TextFieldValue(long.substring(0, 40) + "b" + long.substring(40), TextRange(41))
+        assertEquals(long, limitName(TextFieldValue(long, TextRange(40)), typed, 60).text)
+
+        // Never half an emoji.
+        val emoji = TextFieldValue("a".repeat(59) + "\uD83C\uDFAC", TextRange(61))
+        assertEquals("a".repeat(59), limitName(TextFieldValue("a".repeat(59), TextRange(59)), emoji, 60).text)
     }
 
     @Test
