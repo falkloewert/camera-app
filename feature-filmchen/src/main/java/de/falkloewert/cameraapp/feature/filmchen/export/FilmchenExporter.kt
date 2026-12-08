@@ -177,6 +177,9 @@ class FilmchenExporter private constructor(
                 .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(plan.width, plan.height, layout))))
                 .build()
         }
+        // ponytail: own CameraX clips carry about 25 ms more sound than picture, so the pieces after one lag 27 ms
+        // behind (measured on the Pixel, #90; under the lip-sync threshold), and the film takes the first piece's
+        // channel count (own clips are mono). Fix with an audio trim per piece once someone notices it.
         val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
             // Gallery videos may be HDR, own clips are not; one SDR film plays everywhere.
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
