@@ -189,6 +189,48 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun restoringBesideOneOfTheSameNameAddsANumber() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.rename("2026-12-07", "Test")
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.rename("2026-12-07 (2)", "test")
+        runCurrent()
+
+        filmchen.restore("2026-12-07")
+        runCurrent()
+
+        // The gallery ignores case, so "test" takes "Test" too.
+        assertEquals(setOf("Test (2)", "test"), filmchen.state.value.open.map { it.customName }.toSet())
+    }
+
+    @Test
+    fun renamingToANameAnotherHasAddsANumber() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.rename("2026-12-07", "Urlaub")
+        filmchen.rename("2026-12-07 (2)", "urlaub")
+        runCurrent()
+        assertEquals("urlaub (2)", filmchen.state.value.all.first { it.folder == "2026-12-07 (2)" }.customName)
+
+        // Its own name again stays as it is.
+        filmchen.rename("2026-12-07", "Urlaub")
+        runCurrent()
+        assertEquals("Urlaub", filmchen.state.value.all.first { it.folder == "2026-12-07" }.customName)
+    }
+
+    @Test
     fun theTrashEmptiesAfterThirtyDays() = runTest {
         val filmchen = controller()
         filmchen.chooseNew()
