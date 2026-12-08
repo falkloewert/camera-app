@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
@@ -241,6 +242,21 @@ class FilmchenControllerTest {
 
         assertEquals("2026-12-07", filmchen.state.value.target.folder)
         assertEquals("Filmchen/2026-12-07", engine.state.value.videoFolder)
+    }
+
+    @Test
+    fun aCorruptManifestIsKeptAsideWhileTheClipsComeBackAsAFilmchen() {
+        runTest {
+            val store = FilmchenStore(dir.root)
+            File(dir.root, "2026-12-06.json").writeText("{ broken")
+            media.onDisk += ScannedClip("content://media/3", "2026-12-06", now - 1000, 1500)
+
+            val filmchen = controller()
+
+            assertEquals(listOf("content://media/3"), filmchen.state.value.all.single().clips.map { it.uri })
+            assertEquals(listOf("2026-12-06"), store.loadAll().map { it.folder })
+            assertEquals(1, dir.root.list().orEmpty().count { it.startsWith("2026-12-06.json.") && it.endsWith(".broken") })
+        }
     }
 
     @Test

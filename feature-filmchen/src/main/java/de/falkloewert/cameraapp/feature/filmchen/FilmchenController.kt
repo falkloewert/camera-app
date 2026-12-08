@@ -125,7 +125,7 @@ class FilmchenController(
     /** Videos are saved normally again; the chosen Filmchen stays preselected for the next time. */
     fun turnOff() = mutate { copy(target = target.copy(enabled = false)) }
 
-    /** [name] blank goes back to the date name. Keeps its place in the lists: only clips count as a change. */
+    /** [name] blank goes back to the date name. Keeps its place in the lists, which follow clips, delete and restore. */
     fun rename(folder: String, name: String) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         val renamed = filmchen.copy(customName = name.trim().ifEmpty { null })

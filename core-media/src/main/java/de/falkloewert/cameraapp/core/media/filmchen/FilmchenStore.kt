@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
+import android.util.Log
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
@@ -8,8 +9,10 @@ import java.nio.file.StandardCopyOption
 
 /**
  * Manifests as `<dir>/<folder>.json` (write to temp file, then atomic rename) plus `<dir>/target.json`.
- * Blocking, call off the main thread. Unreadable/corrupt files are skipped (not deleted), a corrupt target
- * reads as default. Unknown JSON keys are ignored for forward compatibility.
+ * Blocking, call off the main thread. A corrupt manifest is moved aside to `<folder>.json.<time>.broken` and
+ * logged: the start's reconcile then makes a new one from the clips instead of overwriting what is left of
+ * the old one (name, later cuts). A corrupt target reads as default. Unknown JSON keys are ignored for forward
+ * compatibility.
  */
 class FilmchenStore(private val dir: File) {
 
@@ -17,7 +20,7 @@ class FilmchenStore(private val dir: File) {
     fun loadAll(): List<Filmchen> =
         dir.listFiles { f -> f.isFile && f.name.endsWith(EXT) && f.name != TARGET_FILE }
             .orEmpty()
-            .mapNotNull { read<Filmchen>(it) }
+            .mapNotNull { file -> read<Filmchen>(file) ?: null.also { setAside(file) } }
             .filter { FilmchenNaming.isValidFolder(it.folder) }
             .sortedWith(
                 compareByDescending<Filmchen> { it.updatedAt }
@@ -60,14 +63,22 @@ class FilmchenStore(private val dir: File) {
     private inline fun <reified T> read(file: File): T? =
         try {
             json.decodeFromString<T>(file.readText())
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (file.exists()) Log.w(TAG, "Unreadable Filmchen file ${file.name}", e)
             null
         }
+
+    private fun setAside(file: File) {
+        val aside = File(dir, "${file.name}.${System.currentTimeMillis()}$BROKEN_SUFFIX")
+        if (!file.renameTo(aside)) Log.w(TAG, "Could not set aside ${file.name}")
+    }
 
     private companion object {
         const val EXT = ".json"
         const val TARGET_FILE = "target.json"
         const val TMP_SUFFIX = ".tmp"
+        const val BROKEN_SUFFIX = ".broken"
+        const val TAG = "Filmchen"
         val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true

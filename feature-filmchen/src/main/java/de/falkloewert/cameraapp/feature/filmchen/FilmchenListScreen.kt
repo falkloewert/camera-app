@@ -47,6 +47,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
@@ -181,7 +182,7 @@ private fun FilmchenRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     ListItem(
-        headlineContent = { Text(name) },
+        headlineContent = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(detail) },
         leadingContent = { Thumbnail(filmchen.clips.firstOrNull()?.uri) },
         trailingContent = {

@@ -389,7 +389,8 @@ fun CameraScreen(
                         )
                     // Both fit side by side; the Filmchen chip must stay visible, it decides where the clip goes.
                     state.showFilmchen && filmchen?.loaded == true -> Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
-                        Tagged(Control.FILMCHEN) {
+                        // Measured last: a long name shortens instead of pushing the hint off screen.
+                        Box(Modifier.weight(1f, fill = false).testTag(Control.FILMCHEN.name)) {
                             FilmchenChip(filmchen, containerColor = overlayContainer(), onClick = { filmchenSheetOpen = true })
                         }
                         if (state.showMicHint) Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
