@@ -88,8 +88,6 @@
     <string name="filmchen_editor_pause">Pause</string>
     <string name="filmchen_editor_frame_back">One frame back</string>
     <string name="filmchen_editor_frame_next">One frame forward</string>
-    <string name="filmchen_editor_zoom_in">Zoom in</string>
-    <string name="filmchen_editor_zoom_out">Zoom out</string>
     <string name="filmchen_editor_sorting">Drag and let go</string>
     <string name="filmchen_editor_import_failed">Could not add it</string>
     <string name="filmchen_editor_empty">No pieces yet. Add photos or videos, or keep filming.</string>

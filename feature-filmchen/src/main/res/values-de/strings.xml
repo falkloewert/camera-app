@@ -88,8 +88,6 @@
     <string name="filmchen_editor_pause">Pause</string>
     <string name="filmchen_editor_frame_back">Ein Bild zurück</string>
     <string name="filmchen_editor_frame_next">Ein Bild vor</string>
-    <string name="filmchen_editor_zoom_in">Hineinzoomen</string>
-    <string name="filmchen_editor_zoom_out">Herauszoomen</string>
     <string name="filmchen_editor_sorting">Ziehen und loslassen</string>
     <string name="filmchen_editor_import_failed">Ließ sich nicht hinzufügen</string>
     <string name="filmchen_editor_empty">Noch keine Stücke. Füge Fotos oder Videos hinzu oder nimm weiter auf.</string>

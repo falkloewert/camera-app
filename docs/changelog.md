@@ -141,3 +141,5 @@
 
 - **2026-12-11 (In Galerie speichern ohne Unterordner, Refs #116):**
   Kopien landen direkt in `Movies|Pictures/Falks Kamera/` statt in einem Ordner je Filmchen-Name (Falk: sonst entsteht bei jedem Speichern und nach jedem Umbenennen ein neuer Ordner). `FilmchenMedia.copyToAlbum` ohne `subfolder`.
+- **2026-12-11 (Filmchen-Editor: Steuerzeile wie Snapchat, Refs #128):**
+  Zeile über der Zeitleiste liegt auf deren Sekunden-Band: links `0:03/0:33`, Mitte ‹ Play › (Play aus der Vorschau-Ecke hierher), rechts ↶ ↷. Zoom-Knöpfe −/+ weg (zwei Finger bleiben), Werkzeug „Hinzufügen“ wird zum „+“ am Ende der Zeitleiste, jedes Stück zeigt unten links seine Länge. Gesamthöhe von Zeile + Zeitleiste unverändert, die Vorschau bleibt gleich groß.
