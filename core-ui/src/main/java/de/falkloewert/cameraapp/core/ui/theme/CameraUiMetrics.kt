@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.ui.theme
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -18,11 +19,17 @@ object CameraUiMetrics {
     // Zoom pill & wheel (§6.3)
     val ZoomPillWidth = 192.dp
     val ZoomPillHeight = 48.dp
+
+    /** One stop's cell in the pill, also its touch target (the pill is [zoomPillWidth] wide for any number of stops). */
+    val ZoomCellSize = 48.dp
     val ZoomActiveCircleDiameter = 44.dp
     val ZoomPillCenterFromBottom = 344.dp
     val ZoomWheelWidth = 300.dp
     val ZoomWheelEdgeFadeWidth = 40.dp
     val ZoomBadgeHeight = 28.dp
+
+    /** The four stops of §6.3 give [ZoomPillWidth]; a pinch value or a missing stop changes the width by a cell. */
+    fun zoomPillWidth(stops: Int): Dp = ZoomCellSize * stops
 
     // Shutter row (§6.4 & Issue #28)
     val ShutterRowCenterFromBottom = 241.dp

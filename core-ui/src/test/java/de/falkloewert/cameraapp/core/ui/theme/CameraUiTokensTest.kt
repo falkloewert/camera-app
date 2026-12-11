@@ -145,6 +145,8 @@ class CameraUiTokensTest {
         assertEquals(192.dp, CameraUiMetrics.ZoomPillWidth)
         assertEquals(48.dp, CameraUiMetrics.ZoomPillHeight)
         assertEquals(44.dp, CameraUiMetrics.ZoomActiveCircleDiameter)
+        assertEquals(CameraUiMetrics.ZoomPillWidth, CameraUiMetrics.zoomPillWidth(4))
+        assertEquals(CameraUiMetrics.ZoomPillHeight, CameraUiMetrics.ZoomCellSize)
     }
 
     @Test
