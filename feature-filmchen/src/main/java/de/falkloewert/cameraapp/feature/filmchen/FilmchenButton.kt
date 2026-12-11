@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -147,9 +148,10 @@ fun FilmchenRecordingMark(name: String, modifier: Modifier = Modifier) {
 
 /**
  * The Filmchen card (#127): a switch on/off with what the next clips go to beside it, the way to the list, and while
- * on "Aufnahmen speichern in" with a new Filmchen first and the open ones. Switching on picks a new one, which only
- * starts with the next clip, so off and on again leaves no empty Filmchen. Each open one has the pencil (rename)
- * and the arrow straight into its editor ([onOpenEditor]).
+ * "Aufnahmen speichern in" with a new Filmchen first and the open ones, dimmed while off (a tap switches on with
+ * that one). Switching on picks a new one, which only starts with the next clip, so off and on again leaves no empty
+ * Filmchen. Each open one has the pencil (rename) and the arrow straight into its editor ([onOpenEditor]), also
+ * while off.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -197,43 +199,43 @@ fun FilmchenSheet(
             )
         }
         LazyColumn(Modifier.fillMaxWidth()) {
-            if (on) {
-                item {
-                    Text(
-                        stringResource(R.string.filmchen_sheet_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
-                    )
-                    ChoiceRow(
-                        title = newName,
-                        supporting = stringResource(R.string.filmchen_new_supporting),
-                        selected = state.target.folder == null,
-                        colors = colors,
-                        onClick = { choose(onNew) },
-                    )
-                }
-                items(state.choices, key = { it.folder }) { filmchen ->
-                    val name = FilmchenLabels.name(filmchen, dateText)
-                    ChoiceRow(
-                        title = name,
-                        supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount) +
-                            " · " + FilmchenLabels.duration(filmchen.totalDurationMs),
-                        selected = state.target.folder == filmchen.folder,
-                        colors = colors,
-                        onClick = { choose { onChoose(filmchen.folder) } },
-                        trailing = {
-                            Row {
-                                IconButton(onClick = { renaming = filmchen }) {
-                                    Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.filmchen_rename_named, name))
-                                }
-                                IconButton(onClick = { choose { onOpenEditor(filmchen.folder) } }) {
-                                    Icon(painterResource(R.drawable.ic_open_editor), contentDescription = stringResource(R.string.filmchen_open_editor_named, name))
-                                }
+            item {
+                Text(
+                    stringResource(R.string.filmchen_sheet_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+                )
+                ChoiceRow(
+                    title = newName,
+                    supporting = stringResource(R.string.filmchen_new_supporting),
+                    selected = on && state.target.folder == null,
+                    dimmed = !on,
+                    colors = colors,
+                    onClick = { choose(onNew) },
+                )
+            }
+            items(state.choices, key = { it.folder }) { filmchen ->
+                val name = FilmchenLabels.name(filmchen, dateText)
+                ChoiceRow(
+                    title = name,
+                    supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount) +
+                        " · " + FilmchenLabels.duration(filmchen.totalDurationMs),
+                    selected = on && state.target.folder == filmchen.folder,
+                    dimmed = !on,
+                    colors = colors,
+                    onClick = { choose { onChoose(filmchen.folder) } },
+                    trailing = {
+                        Row {
+                            IconButton(onClick = { renaming = filmchen }) {
+                                Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.filmchen_rename_named, name))
                             }
-                        },
-                    )
-                }
+                            IconButton(onClick = { choose { onOpenEditor(filmchen.folder) } }) {
+                                Icon(painterResource(R.drawable.ic_open_editor), contentDescription = stringResource(R.string.filmchen_open_editor_named, name))
+                            }
+                        }
+                    },
+                )
             }
             item { Spacer(Modifier.height(16.dp)) }
         }
@@ -249,12 +251,15 @@ private fun ChoiceRow(
     selected: Boolean,
     colors: ListItemColors,
     onClick: () -> Unit,
+    dimmed: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // Dimmed only the choice itself: rename and editor stay usable.
+    val choice = Modifier.alpha(if (dimmed) 0.38f else 1f)
     ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = supporting?.let { { Text(it) } },
-        leadingContent = { RadioButton(selected = selected, onClick = null) },
+        headlineContent = { Text(title, modifier = choice) },
+        supportingContent = supporting?.let { { Text(it, modifier = choice) } },
+        leadingContent = { RadioButton(selected = selected, onClick = null, modifier = choice) },
         trailingContent = trailing,
         colors = colors,
         modifier = Modifier.clickableRow(onClick),

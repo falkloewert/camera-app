@@ -786,15 +786,26 @@ private fun TimeRow(
     // Equal sides keep ‹ play › in the middle; a long time or a big font shortens the time instead of overlapping it.
     Row(Modifier.fillMaxWidth().height(RULER_HEIGHT).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            Text(
-                FilmchenLabels.duration(timeMs) + "/" + FilmchenLabels.duration(totalMs),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
+            // Exact to the hundredth, so a frame step shows; the length small below.
+            Column(
+                Modifier
                     .background(surface, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    FilmchenLabels.precise(timeMs),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "/ " + FilmchenLabels.duration(totalMs),
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1,
+                )
+            }
         }
         Row(Modifier.background(surface, CircleShape), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onFrame(-1) }) {
