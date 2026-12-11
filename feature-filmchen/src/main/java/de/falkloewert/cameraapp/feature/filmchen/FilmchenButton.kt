@@ -2,6 +2,11 @@ package de.falkloewert.cameraapp.feature.filmchen
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
@@ -180,7 +185,8 @@ fun FilmchenSheet(
         ?.let { stringResource(R.string.filmchen_new_named, it) }
         ?: stringResource(R.string.filmchen_new)
     val title = stringResource(R.string.filmchen)
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // Fully open right away: no half state that a scroll up would first pull open.
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         HideStatusBarInDialog()
         // Switch and heading stay put; only the list below scrolls.
         Row(
@@ -219,6 +225,7 @@ fun FilmchenSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = ROW_HEIGHT * 2.5f)
+                .nestedScroll(KeepScroll)
                 .scrollBar(list, bar),
         ) {
             item {
@@ -288,6 +295,16 @@ private fun ChoiceRow(
         colors = colors,
         modifier = Modifier.clickableRow(onClick),
     )
+}
+
+/**
+ * Keeps what the list does not use for itself: scrolling or flinging past its top would otherwise drag the sheet
+ * down or close it. The sheet still moves when dragged by itself.
+ */
+private val KeepScroll = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = available
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
 }
 
 /** A thin bar at the right edge while [list] can scroll, sized and placed by the rows in view. */

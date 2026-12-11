@@ -163,3 +163,5 @@
   Steuerzeile zeigt wieder die genaue Zeit (`0:03,27`, Gesamt klein darunter), damit ein Bildschritt sichtbar ist. Filmchen-Karte zeigt die Liste auch bei ausgeschaltetem Schalter: Auswahl ausgegraut (Tipp schaltet mit diesem Ziel ein), Stift und Editor-Pfeil bleiben bedienbar.
 - **2026-12-11 (Zweite Durchsicht am Pixel, Refs #128 #127):**
   ‹ › springt genau ein Bild in der Bildrate des Clips (`ClipInfo.frameMs` aus `METADATA_KEY_VIDEO_FRAME_COUNT`, `frameStep` auf dem Bildraster, `FrameStepTest`). Sekunden-Marken unter den Stücken statt hinter den Knöpfen. Karte: Schalter fest oben, Liste höchstens 2,5 Zeilen mit Scroll-Leiste, „Alle Filmchen“ nur noch als letzte Zeile (sonst wären Papierkorb und Sicherung nach Neuinstallation unerreichbar, bis #117); Editor aus der Karte führt mit Zurück zur Filmchen-Liste.
+- **2026-12-12 (Filmchen-Karte zieht beim Scrollen nicht mehr mit, Refs #127):**
+  Die Liste behält Scrollen und Wischen über ihren Rand hinaus (`KeepScroll`), die Karte öffnet gleich ganz; sie bewegt sich nur, wenn man sie selbst zieht.
