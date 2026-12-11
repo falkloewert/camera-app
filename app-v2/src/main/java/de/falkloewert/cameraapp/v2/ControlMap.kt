@@ -5,7 +5,11 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 /** The half of the camera a mode belongs to; the Foto/Video switch picks one (docs/DESIGN-SYSTEM.md §6.5). */
 enum class CaptureWorld { PHOTO, VIDEO }
 
-/** One mode of the mode bar: the engine's [capture] mode, with [dual] the dual camera (selfie bubble) on top. */
+/**
+ * One mode the screen can be in: the engine's [capture] mode, with [dual] the dual camera (selfie bubble) on top. The
+ * mode bar shows only the capture modes; dual is a switch in the rail (#125), so DUAL_PHOTO and DUAL_VIDEO are the
+ * combinations, kept here because they offer other controls.
+ */
 enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false) {
     PHOTO(CaptureMode.PHOTO),
     DUAL_PHOTO(CaptureMode.PHOTO, dual = true),
@@ -27,14 +31,14 @@ enum class Place(val label: String) {
     ABOVE_SHUTTER("über dem Auslöser"),
     SHUTTER_ROW("Auslöser-Zeile"),
     DOCK("Dock links"),
-    DOCK_RIGHT("Dock rechts"),
+    RAIL("Leiste oben rechts"),
+    RAIL_MORE("Leiste, aufgeklappt"),
     SETTINGS_SHEET("Einstellungs-Blatt"),
     BUBBLE("an der Blase"),
 }
 
 /** Every control the camera screen can show, each at exactly one [place]. */
 enum class Control(val label: String, val place: Place) {
-    NIGHT("Nacht-Anzeige", Place.TOP_BAR),
     SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
     TIME_LAPSE_FACTOR("Zeitraffer-Stärke", Place.TOP_BAR),
     MIC_HINT("Hinweis „Kein Ton“", Place.TOP_BAR),
@@ -44,12 +48,18 @@ enum class Control(val label: String, val place: Place) {
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
     PAUSE("Pause", Place.SHUTTER_ROW),
     SETTINGS("Einstellungen", Place.DOCK),
-    FILMCHEN("Filmchen", Place.DOCK_RIGHT),
-    TIMER("Timer", Place.SETTINGS_SHEET),
+
+    /** Flash for a photo, the torch for a recording; one button, what it lights depends on the mode. */
+    LIGHT("Licht", Place.RAIL),
+
+    /** Auto night; shares [de.falkloewert.cameraapp.core.camera.CaptureSettings.light] with the flash, so one turns the other off. */
+    NIGHT("Nacht", Place.RAIL),
+    DUAL("Dual", Place.RAIL),
+    FILMCHEN("Filmchen", Place.RAIL),
+    TIMER("Timer", Place.RAIL_MORE),
+    GRID("Raster", Place.RAIL_MORE),
     PHOTO_ASPECT("Seitenverhältnis", Place.SETTINGS_SHEET),
-    LIGHT("Mehr Licht", Place.SETTINGS_SHEET),
     VIDEO_QUALITY("Video-Auflösung", Place.SETTINGS_SHEET),
-    TORCH("Taschenlampe", Place.SETTINGS_SHEET),
     BUBBLE_SIZE("Blasen-Griff", Place.BUBBLE),
     BUBBLE_LOOK("Blasen-Look", Place.BUBBLE),
     BUBBLE_LOOKS("Blasen-Looks im Durchschalten", Place.SETTINGS_SHEET),
@@ -71,8 +81,8 @@ object ControlMap {
         ModeEntry(
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
-                Control.NIGHT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.PHOTO_ASPECT, Control.LIGHT,
+                Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS,
+                Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
         ),
         // A snapshot of the composited preview: no night, no flash, no manual white balance. The lens button
@@ -80,31 +90,35 @@ object ControlMap {
         ModeEntry(
             ScreenMode.DUAL_PHOTO, "Dual", CaptureWorld.PHOTO,
             setOf(
-                Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER,
-                Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK, Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
+                Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.DUAL, Control.FILMCHEN,
+                Control.TIMER, Control.GRID, Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+                Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
         ),
+        // Light is the torch here. Night video comes with #126.
         ModeEntry(
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
-                Control.MIC_HINT, Control.FILMCHEN, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
-                Control.PAUSE, Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
+                Control.MIC_HINT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
+                Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),
         // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p).
         ModeEntry(
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
             setOf(
-                Control.MIC_HINT, Control.FILMCHEN, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
-                Control.SETTINGS, Control.TORCH, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK, Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
+                Control.MIC_HINT, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.SETTINGS,
+                Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+                Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
         ),
-        // The high-speed session takes no manual white balance and records its own quality.
+        // The high-speed session takes no manual white balance and records its own quality, so the sheet has nothing.
+        // Dual turns on with video (CameraStateReducer: SetDual).
         ModeEntry(
             ScreenMode.SLOW_MOTION, "Zeitlupe", CaptureWorld.VIDEO,
             setOf(
                 Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.FILMCHEN, Control.TORCH,
+                Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID,
             ),
         ),
         // Time-lapse clips carry no sound, so no microphone hint.
@@ -112,7 +126,7 @@ object ControlMap {
             ScreenMode.TIME_LAPSE, "Zeitraffer", CaptureWorld.VIDEO,
             setOf(
                 Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.FILMCHEN, Control.VIDEO_QUALITY, Control.TORCH,
+                Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),
     )
@@ -125,8 +139,8 @@ object ControlMap {
 
     fun world(mode: ScreenMode): CaptureWorld = entry(mode).world
 
-    /** Modes of [world] in the order of the mode bar. */
-    fun modes(world: CaptureWorld): List<ScreenMode> = entries.filter { it.world == world }.map { it.mode }
+    /** Modes of [world] in the order of the mode bar: the capture modes, dual is the rail's switch. */
+    fun modes(world: CaptureWorld): List<ScreenMode> = entries.filter { it.world == world && !it.mode.dual }.map { it.mode }
 
     /** The table as it stands in docs/DESIGN-SYSTEM.md: one row per control, one column per mode. */
     fun markdownTable(): String = buildString {

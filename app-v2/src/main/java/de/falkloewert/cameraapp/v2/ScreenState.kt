@@ -88,28 +88,46 @@ data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boo
 /** One row of the settings sheet with several choices ticked at once; [selected] never goes empty. */
 data class MultiSettingRow<T>(val options: List<T>, val selected: Set<T>)
 
-/**
- * The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not
- * offer it. [light] offers auto night only with a light sensor and a lens that does night, flash only with a
- * flash unit, and shows a wish the lens cannot follow as [LightMode.OFF].
- */
+/** The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not offer it. */
 data class SettingsSheetState(
-    val timer: SettingRow<Int>? = null,
     val photoAspect: SettingRow<PhotoAspect>? = null,
-    val light: SettingRow<LightMode>? = null,
     val videoQuality: SettingRow<VideoQuality>? = null,
-    val torch: SettingRow<Boolean>? = null,
     /** The dual bubble's looks the arrows step through, see [CameraUiState.settings]. */
     val bubbleLooks: MultiSettingRow<BubbleStyle>? = null,
     val bubbleBorder: SettingRow<BubbleBorderColor>? = null,
 )
+
+/** What the light button lights: the flash of a photo or the torch of the video modes. */
+enum class LightKind { FLASH, TORCH }
+
+/**
+ * The rail top right (#125) with the switches photo and video share; Filmchen sits there too ([CameraScreenState.showFilmchen]).
+ * A button is null where [ControlMap] or the camera does not offer it right now. While recording, counting down or
+ * taking a night photo only the torch stays.
+ */
+data class RailState(
+    val light: LightKind? = null,
+    val lightOn: Boolean = false,
+    /** Auto night wished; offered only with a light sensor and a lens that does night. Shares the wish with the flash. */
+    val night: Boolean? = null,
+    /** The bound photo session runs night (auto night in the dark). */
+    val nightRunning: Boolean = false,
+    val dual: Boolean? = null,
+    /** Self-timer of the next photo in seconds, behind the arrow. */
+    val timer: Int? = null,
+    /** Grid over the viewfinder, behind the arrow. */
+    val grid: Boolean? = null,
+) {
+    /** Timer and grid sit behind the arrow; without them there is no arrow. */
+    val hasMore: Boolean get() = timer != null || grid != null
+}
 
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
 data class CameraScreenState(
     val access: CameraAccess = CameraAccess.UNKNOWN,
     val micAccess: CameraAccess = CameraAccess.UNKNOWN,
     val mode: CaptureMode = CaptureMode.PHOTO,
-    /** [mode] as the mode bar shows it, with or without the dual camera. */
+    /** [mode] with or without the dual camera; the mode bar marks the capture mode. */
     val screenMode: ScreenMode = ScreenMode.PHOTO,
     val modes: List<ScreenMode> = listOf(ScreenMode.PHOTO, ScreenMode.VIDEO),
     /** Half of the camera the Foto/Video switch shows, see [ControlMap]. */
@@ -147,8 +165,9 @@ data class CameraScreenState(
     val holdStill: Boolean = false,
     /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
     val captureProgress: Float? = null,
-    /** The photo session runs night (auto night in the dark): the top bar says so. */
-    val nightIndicator: Boolean = false,
+    val rail: RailState = RailState(),
+    /** Thirds over the viewfinder. */
+    val showGrid: Boolean = false,
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
     val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
     /** Speed choice in time lapse before recording, see [timeLapseChips]. */
@@ -178,7 +197,7 @@ data class CameraScreenState(
     val settings: SettingsSheetState? = null,
     /** The settings button can open the sheet; not during a countdown or a night shot. */
     val canOpenSettings: Boolean = false,
-    /** Self-timer of the next photo in seconds, 0 = off; shown on the settings button in photo mode. */
+    /** Self-timer of the next photo in seconds, 0 = off. */
     val timerSeconds: Int = 0,
     /** Seconds left until the self-timer takes the photo; null while no countdown runs. */
     val countdown: Int? = null,
@@ -200,6 +219,8 @@ internal data class LocalState(
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
     /** Self-timer setting, one of [TIMER_SECONDS]. */
     val timerSeconds: Int = 0,
+    /** Grid over the viewfinder wished. */
+    val grid: Boolean = false,
     /** The device has an ambient light sensor, which auto night needs. */
     val hasLightSensor: Boolean = true,
     /** Seconds left of the running self-timer, null while none runs. */
@@ -238,16 +259,14 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     val bothLenses = caps.forFacing(LensFacing.BACK) != null && caps.forFacing(LensFacing.FRONT) != null
     val modes = buildList {
         add(ScreenMode.PHOTO)
-        if (caps.supportsDual) add(ScreenMode.DUAL_PHOTO)
         add(ScreenMode.VIDEO)
-        if (caps.supportsDual) add(ScreenMode.DUAL_VIDEO)
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
     }
     val screenMode = ScreenMode.of(engine.mode, engine.dual)
     val world = ControlMap.world(screenMode)
     fun allows(control: Control) = ControlMap.allows(screenMode, control)
-    val settings = settingsSheet(engine, caps, local.timerSeconds, local.hasLightSensor)
+    val settings = settingsSheet(engine, caps)
     return CameraScreenState(
         access = local.access,
         micAccess = local.micAccess,
@@ -285,7 +304,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         },
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
-        nightIndicator = allows(Control.NIGHT) && engine.binding == BindingStatus.BOUND && engine.boundNight,
+        rail = rail(engine, caps, local, screenMode),
+        showGrid = allows(Control.GRID) && local.grid,
         slowMotionRates = if (allows(Control.SLOW_MOTION_RATE)) {
             slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
         } else {
@@ -313,48 +333,61 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     )
 }
 
-/** Rows that still change while recording: the torch (it gets dark in the middle of a clip) and the bubble, which is composed live. */
-private val LIVE_WHILE_RECORDING = setOf(Control.TORCH, Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER)
+/** Rows that still change while recording: the bubble, which is composed live. */
+private val LIVE_WHILE_RECORDING = setOf(Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER)
 
 /**
  * Rows [ControlMap] allows in the current mode and the lens supports. While recording only the [LIVE_WHILE_RECORDING]
  * ones can change; the video quality is fixed for the clip. Null without any row.
  */
-internal fun settingsSheet(
-    engine: CameraUiState,
-    caps: CameraCapabilities,
-    timerSeconds: Int,
-    hasLightSensor: Boolean = true,
-): SettingsSheetState? {
+internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities): SettingsSheetState? {
     val camera = caps.forFacing(engine.lens)
     fun allows(control: Control) =
         ControlMap.allows(ScreenMode.of(engine.mode, engine.dual), control) && (!engine.isRecording || control in LIVE_WHILE_RECORDING)
-    val flashUnit = camera?.hasFlashUnit == true
-    val autoNight = hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
-    val lights = LightMode.entries.filter {
-        when (it) {
-            LightMode.OFF -> true
-            LightMode.AUTO_NIGHT -> autoNight
-            LightMode.FLASH -> flashUnit
-        }
-    }
     val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }
     val sheet = SettingsSheetState(
-        timer = SettingRow(TIMER_SECONDS, timerSeconds).takeIf { allows(Control.TIMER) },
         photoAspect = SettingRow(PhotoAspect.entries, engine.settings.photoAspect).takeIf { allows(Control.PHOTO_ASPECT) },
-        // A wish this lens cannot follow shows what applies (nothing); it comes back on the other lens.
-        light = SettingRow(lights, engine.settings.light.takeIf { it in lights } ?: LightMode.OFF)
-            .takeIf { allows(Control.LIGHT) && lights.size > 1 },
         videoQuality = CameraStateReducer.videoQuality(engine, camera)
             ?.let { SettingRow(qualities, it) }
             .takeIf { allows(Control.VIDEO_QUALITY) && qualities.size > 1 },
-        torch = SettingRow(listOf(false, true), engine.torch).takeIf { allows(Control.TORCH) && flashUnit && !engine.liveSwapped },
         bubbleLooks = MultiSettingRow(BubbleStyle.entries, engine.settings.bubbleLooks).takeIf { allows(Control.BUBBLE_LOOKS) },
         // Without a look with a border the color would change nothing.
         bubbleBorder = SettingRow(BubbleBorderColor.entries, engine.settings.bubbleBorderColor)
             .takeIf { allows(Control.BUBBLE_BORDER) && engine.settings.bubbleLooks.any { it.border } },
     )
     return sheet.takeIf { it != SettingsSheetState() }
+}
+
+/**
+ * Buttons of the rail where [ControlMap] allows them and the lens can. Flash and night are one wish
+ * ([CaptureSettings.light][de.falkloewert.cameraapp.core.camera.CaptureSettings.light]): a wish the lens cannot
+ * follow shows as off, it comes back on the other lens.
+ */
+internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalState, mode: ScreenMode): RailState {
+    val camera = caps.forFacing(engine.lens)
+    val busy = engine.isRecording || local.countdown != null || engine.nightCaptureRunning
+    fun allows(control: Control) = ControlMap.allows(mode, control) && !busy
+    val flashUnit = camera?.hasFlashUnit == true && !engine.liveSwapped
+    val light = when {
+        !flashUnit || !ControlMap.allows(mode, Control.LIGHT) -> null
+        engine.mode == CaptureMode.PHOTO -> LightKind.FLASH.takeIf { !busy }
+        // The torch shines on while recording: it gets dark in the middle of a clip.
+        else -> LightKind.TORCH
+    }
+    val autoNight = local.hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
+    return RailState(
+        light = light,
+        lightOn = when (light) {
+            LightKind.FLASH -> engine.settings.light == LightMode.FLASH
+            LightKind.TORCH -> engine.torch
+            null -> false
+        },
+        night = (engine.settings.light == LightMode.AUTO_NIGHT).takeIf { allows(Control.NIGHT) && autoNight },
+        nightRunning = ControlMap.allows(mode, Control.NIGHT) && engine.binding == BindingStatus.BOUND && engine.boundNight,
+        dual = engine.dual.takeIf { allows(Control.DUAL) && caps.isScanned && caps.supportsDual },
+        timer = local.timerSeconds.takeIf { allows(Control.TIMER) },
+        grid = local.grid.takeIf { allows(Control.GRID) },
+    )
 }
 
 /**
@@ -429,12 +462,10 @@ internal fun messageFor(rejection: CameraError): MessageKind = when (rejection.c
     else -> MessageKind.GENERIC
 }
 
-/** Mode bar id of a mode ([ModeBarDefaults] ids, shared with `:core-ui`, the dual ids are this app's own). */
+/** Mode bar id of a mode ([ModeBarDefaults] ids, shared with `:core-ui`); with the dual camera on, photo or video stays marked. */
 fun ScreenMode.modeBarId(): String = when (this) {
-    ScreenMode.PHOTO -> ModeBarDefaults.MODE_PHOTO
-    ScreenMode.DUAL_PHOTO -> "dual_photo"
-    ScreenMode.VIDEO -> ModeBarDefaults.MODE_VIDEO
-    ScreenMode.DUAL_VIDEO -> "dual_video"
+    ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> ModeBarDefaults.MODE_PHOTO
+    ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> ModeBarDefaults.MODE_VIDEO
     ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
 }

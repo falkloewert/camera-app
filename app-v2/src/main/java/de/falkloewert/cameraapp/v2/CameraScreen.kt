@@ -37,8 +37,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -116,7 +114,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
 import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
-import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -128,10 +125,8 @@ import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
-import de.falkloewert.cameraapp.feature.filmchen.FilmchenButton
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
-import de.falkloewert.cameraapp.feature.filmchen.FilmchenState
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -319,6 +314,7 @@ fun CameraScreen(
             ) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
                 frozen.image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                if (state.showGrid) ThirdsGrid()
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -412,13 +408,28 @@ fun CameraScreen(
                         TimeLapseFactors(state.timeLapseFactors, onFactor = viewModel::setTimeLapseFactor)
                     }
                     state.holdStill -> HoldStillHint()
-                    state.nightIndicator -> Tagged(Control.NIGHT) {
-                        NightIndicator(onClick = { settingsOpen = true }.takeIf { state.canOpenSettings })
-                    }
                 }
             }
             SnackbarHost(snackbarHostState)
         }
+
+        Rail(
+            rail = state.rail,
+            filmchen = filmchen?.takeIf { it.loaded && state.showFilmchen },
+            glyphAngle = glyphAngle,
+            onLight = viewModel::toggleLight,
+            onNight = viewModel::toggleNight,
+            onDual = viewModel::toggleDual,
+            onOpenFilmchen = { filmchenSheetOpen = true },
+            onFilmchenBounds = { filmchenBounds = it },
+            onTimer = viewModel::stepTimer,
+            onGrid = viewModel::setGrid,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(cameraTopInsets)
+                .padding(top = CameraSpacing.Sm, end = CameraSpacing.Sm)
+                .graphicsLayer { alpha = controlsAlpha },
+        )
 
         state.notice?.let { notice ->
             NoticeCard(
@@ -433,10 +444,7 @@ fun CameraScreen(
             state = state,
             glyphAngle = glyphAngle,
             onOpenSettings = { settingsOpen = true },
-            filmchen = filmchen?.takeIf { it.loaded },
-            onOpenFilmchen = { filmchenSheetOpen = true },
             onThumbnailBounds = { thumbnailBounds = it },
-            onFilmchenBounds = { filmchenBounds = it },
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
         )
         CaptureFlight(
@@ -498,10 +506,7 @@ private fun Controls(
     state: CameraScreenState,
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
-    filmchen: FilmchenState?,
-    onOpenFilmchen: () -> Unit,
     onThumbnailBounds: (Rect) -> Unit,
-    onFilmchenBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -510,15 +515,13 @@ private fun Controls(
     val video = stringResource(R.string.mode_video)
     val slowMotion = stringResource(R.string.mode_slow_motion)
     val timeLapse = stringResource(R.string.mode_time_lapse)
-    val dual = stringResource(R.string.mode_dual)
-    val modeItems = remember(state.worldModes, photo, video, slowMotion, timeLapse, dual) {
+    val modeItems = remember(state.worldModes, photo, video, slowMotion, timeLapse) {
         modeBarItems(state.worldModes) {
             when (it) {
-                ScreenMode.PHOTO -> photo
-                ScreenMode.VIDEO -> video
+                ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
+                ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse
-                ScreenMode.DUAL_PHOTO, ScreenMode.DUAL_VIDEO -> dual
             }
         }
     }
@@ -537,7 +540,7 @@ private fun Controls(
             modes = modeItems,
             selectedModeId = state.screenMode.modeBarId(),
             onModeSelected = { item ->
-                state.modes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectMode)
+                state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
             },
             modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
             // Space kept also for a single mode, so the shutter does not jump when the world changes.
@@ -597,14 +600,9 @@ private fun Controls(
             }
         }
         Spacer(Modifier.height(CameraSpacing.Sm))
-        // Settings left of the switch, the Filmchen button in the same width on the right keeps it centered.
+        // Settings left of the switch, the same width free on the right keeps it centered.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsButton(
-                visible = state.canOpenSettings,
-                timerSeconds = state.timerSeconds.takeIf { state.mode == CaptureMode.PHOTO } ?: 0,
-                glyphAngle = glyphAngle,
-                onClick = onOpenSettings,
-            )
+            SettingsButton(visible = state.canOpenSettings, glyphAngle = glyphAngle, onClick = onOpenSettings)
             Spacer(Modifier.size(CameraSpacing.Lg))
             WorldSwitch(
                 world = state.world,
@@ -613,32 +611,16 @@ private fun Controls(
                 glyphAngle = glyphAngle,
             )
             Spacer(Modifier.size(CameraSpacing.Lg))
-            // Like the switch: a recording hides it, the space stays. Hidden, it carries no test tag (UI walk).
-            Box(Modifier.size(CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
-                if (state.showFilmchen && filmchen != null) {
-                    FilmchenButton(
-                        filmchen,
-                        onClick = onOpenFilmchen,
-                        // Bounds before the turn, so a turning glyph neither moves the target nor recomposes the screen.
-                        modifier = Modifier.testTag(Control.FILMCHEN.name).onGloballyPositioned { onFilmchenBounds(it.boundsInRoot()) }
-                            .graphicsLayer { rotationZ = glyphAngle.value },
-                    )
-                }
-            }
+            Spacer(Modifier.size(CameraSpacing.MinTouchTarget))
         }
     }
 }
 
-/**
- * Opens the settings sheet; invisible with its space kept (like the mode bar) where nothing can be set. A set
- * self-timer shows as badge, so a delayed shutter does not come as a surprise.
- */
+/** Opens the settings sheet; invisible with its space kept (like the mode bar) where nothing can be set. */
 @Composable
-private fun SettingsButton(visible: Boolean, timerSeconds: Int, glyphAngle: State<Float>, onClick: () -> Unit) {
-    // The badge outside the button: inside, the button's round clip cuts it off.
-    BadgedBox(
-        badge = { if (timerSeconds > 0) Badge { Text(stringResource(R.string.timer_seconds, timerSeconds)) } },
-        modifier = Modifier.graphicsLayer {
+private fun SettingsButton(visible: Boolean, glyphAngle: State<Float>, onClick: () -> Unit) {
+    Box(
+        Modifier.graphicsLayer {
             alpha = if (visible) 1f else 0f
             rotationZ = glyphAngle.value
         },
@@ -663,8 +645,6 @@ private fun SettingsButton(visible: Boolean, timerSeconds: Int, glyphAngle: Stat
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewModel, onDismiss: () -> Unit) {
-    val off = stringResource(R.string.option_off)
-    val on = stringResource(R.string.option_on)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -681,39 +661,11 @@ private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewMod
             verticalArrangement = Arrangement.spacedBy(CameraSpacing.Md),
         ) {
             Text(stringResource(R.string.settings), style = MaterialTheme.typography.titleLarge)
-            settings.timer?.let { row ->
-                val seconds = row.options.associateWith { if (it == 0) off else stringResource(R.string.timer_seconds, it) }
-                SettingRowView(Control.TIMER, stringResource(R.string.setting_timer), row, { seconds.getValue(it) }, viewModel::setTimer)
-            }
             settings.photoAspect?.let { row ->
                 SettingRowView(Control.PHOTO_ASPECT, stringResource(R.string.setting_photo_aspect), row, { "${it.long}:${it.short}" }, viewModel::setPhotoAspect)
             }
-            settings.light?.let { row ->
-                val labels = mapOf(
-                    LightMode.OFF to stringResource(R.string.light_off),
-                    LightMode.AUTO_NIGHT to stringResource(R.string.light_auto_night),
-                    LightMode.FLASH to stringResource(R.string.light_flash),
-                )
-                SettingRowView(
-                    Control.LIGHT,
-                    stringResource(R.string.setting_light),
-                    row,
-                    { labels.getValue(it) },
-                    viewModel::setLight,
-                    optionIcon = {
-                        when (it) {
-                            LightMode.OFF -> R.drawable.ic_light_off
-                            LightMode.AUTO_NIGHT -> R.drawable.ic_night_auto
-                            LightMode.FLASH -> R.drawable.ic_flash
-                        }
-                    },
-                )
-            }
             settings.videoQuality?.let { row ->
                 SettingRowView(Control.VIDEO_QUALITY, stringResource(R.string.setting_video_quality), row, { it.label() }, viewModel::setVideoQuality)
-            }
-            settings.torch?.let { row ->
-                SettingRowView(Control.TORCH, stringResource(R.string.setting_torch), row, { if (it) on else off }, viewModel::setTorch)
             }
             settings.bubbleLooks?.let { row -> BubbleLooksRow(row, viewModel::setBubbleLooks) }
             settings.bubbleBorder?.let { row ->
@@ -764,7 +716,7 @@ private fun BubbleLooksRow(row: MultiSettingRow<BubbleStyle>, onChange: (Set<Bub
     }
 }
 
-/** Label and one segmented button per option; with [optionIcon] the unselected options show their icon. */
+/** Label and one segmented button per option. */
 @Composable
 private fun <T> SettingRowView(
     control: Control,
@@ -772,7 +724,6 @@ private fun <T> SettingRowView(
     row: SettingRow<T>,
     optionLabel: (T) -> String,
     onSelect: (T) -> Unit,
-    optionIcon: ((T) -> Int)? = null,
 ) {
     Column(Modifier.fillMaxWidth().testTag(control.name), verticalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
         Text(label, style = MaterialTheme.typography.titleSmall)
@@ -784,20 +735,6 @@ private fun <T> SettingRowView(
                     onClick = { onSelect(option) },
                     shape = SegmentedButtonDefaults.itemShape(index, row.options.size),
                     enabled = row.enabled,
-                    // The selected option keeps the check mark like every row, the others show their icon.
-                    icon = {
-                        if (optionIcon == null) {
-                            SegmentedButtonDefaults.Icon(selected)
-                        } else {
-                            SegmentedButtonDefaults.Icon(selected, inactiveContent = {
-                                Icon(
-                                    painter = painterResource(optionIcon(option)),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
-                                )
-                            })
-                        }
-                    },
                 ) { Text(optionLabel(option), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
@@ -1001,35 +938,6 @@ private fun HoldStillHint() {
             Text(stringResource(R.string.night_hold_still), style = MaterialTheme.typography.labelLarge)
         }
     }
-}
-
-/** Says that the photo session runs night (auto night in the dark); a tap opens the settings sheet. */
-@Composable
-private fun NightIndicator(onClick: (() -> Unit)?) {
-    val scheme = MaterialTheme.colorScheme
-    val actionLabel = stringResource(R.string.night_indicator_action)
-    AssistChip(
-        onClick = { onClick?.invoke() },
-        enabled = onClick != null,
-        label = { Text(stringResource(R.string.night_mode), style = MaterialTheme.typography.labelLarge) },
-        leadingIcon = {
-            Icon(
-                painter = painterResource(R.drawable.ic_night),
-                contentDescription = null,
-                modifier = Modifier.size(AssistChipDefaults.IconSize),
-            )
-        },
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = scheme.primary,
-            labelColor = scheme.onPrimary,
-            leadingIconContentColor = scheme.onPrimary,
-            disabledContainerColor = scheme.primary,
-            disabledLabelColor = scheme.onPrimary,
-            disabledLeadingIconContentColor = scheme.onPrimary,
-        ),
-        border = null,
-        modifier = Modifier.semantics { if (onClick != null) onClick(actionLabel) { onClick(); true } },
-    )
 }
 
 /** Pause or resume of a running video recording, in the thumbnail's place left of the shutter. */

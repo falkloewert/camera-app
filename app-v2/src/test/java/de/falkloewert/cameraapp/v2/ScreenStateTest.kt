@@ -144,15 +144,6 @@ class ScreenStateTest {
     }
 
     @Test
-    fun nightIndicatorOnlyWhileTheBoundPhotoSessionRunsNight() {
-        assertFalse(buildScreenState(bound(), caps, granted).nightIndicator)
-        assertTrue(buildScreenState(bound().copy(boundNight = true), caps, granted).nightIndicator)
-        // Not while the next session binds (it may come without night), and never outside photo.
-        assertFalse(buildScreenState(bound().copy(boundNight = true, binding = BindingStatus.BINDING), caps, granted).nightIndicator)
-        assertFalse(buildScreenState(bound(CaptureMode.VIDEO).copy(boundNight = true), caps, granted).nightIndicator)
-    }
-
-    @Test
     fun glyphRotationFollowsSensorAndDisplayRotation() {
         val local = granted.copy(snappedDegrees = 90f, displayRotation = android.view.Surface.ROTATION_270)
 

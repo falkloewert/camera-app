@@ -137,7 +137,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - Höhe **70,7 dp**, blickdicht `#000000`; während laufender Aufnahme komplett ausgeblendet.
 - **Einheitliches Chip-Maß (verbindlich für alle Chips):** weißer Kasten `#FFFFFF`, Inhalt `#000000`, Eckenradius **2 dp**, 3 dp Innenabstand, **18 × 18 dp** (`FHD` `21,3 × 16,0 dp`), vertikale Mittelachse **42,9 dp** von oben.
 - **Links (Achse x 38,0 dp, 4 dp Lücke):** Modus-Chip (nur wenn aktiv, z. B. HDR/DRO, nie im Video) · Auflösungs-Chip (`12 MP`, `9 MP`, `4K`, `FHD`) · Video-Aufnahmerate (`30`, `60`, `120`, `240`, nur im Video). Kein `?`-Hilfe-Icon, kein Makro-Chip.
-- **Rechts (16 dp Rand, auf derselben Achse):** Zustands-Chips nur wenn aktiv/relevant — RAW (nur wenn an), GPS, Ausrichtungssperre, Textstempel, Gesichtserkennung, Auto-Ausrichten, Ton aus, **Timer (tippbar: aus → 3 → 5 → 10 → aus, nicht im Panorama)**, **Blitz/Mond/Taschenlampe** (im Foto immer sichtbar; bei Nacht Mond statt Blitz; im Video Taschenlampe).
+- **Rechts (16 dp Rand, auf derselben Achse):** Zustands-Chips nur wenn aktiv/relevant — RAW (nur wenn an), GPS, Ausrichtungssperre, Textstempel, Gesichtserkennung, Auto-Ausrichten, Ton aus. Timer, Blitz, Nacht und Taschenlampe sitzen seit #125 in der Leiste (§6.5b).
 
 ### 6.2 Sucher & Sucher-Overlays
 - **Sucher-Lage:** 4:3 endet **178 dp** über der Bildschirmunterkante (Bedienelemente liegen darüber); **kein** 28-dp-Eckradius-Clipping.
@@ -169,13 +169,20 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.5 Modus-Karussell & Unterstes Dock
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
-  - Foto-Welt: `Foto · Panorama · Porträt` *(später + `360°`, `Dual`)*
-  - Video-Welt: `Video · Dual · Zeitlupe · Zeitraffer` (Filmchen ist kein Modus, sondern ein Aufnahme-Ziel: runder Knopf `FILMCHEN` rechts neben dem Foto/Video-Umschalter, in allen Modi, seit #96 auch Foto und Dual-Foto, SPEC §4.2)
+  - Foto-Welt: `Foto · Panorama · Porträt` *(später + `360°`)*
+  - Video-Welt: `Video · Zeitlupe · Zeitraffer`. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
   - Umschalten erst beim Einrasten; während Aufnahme unsichtbar (`INVISIBLE`, Platz bleibt).
 - **Unterstes Dock:** Mitte **85 dp** von unten:
   - **Links:** Settings-Button ⌀ **48 dp** `#333333` (`settings_photo_camera`) → öffnet Einstellungs-Blatt.
   - **Mitte:** Foto/Video-Umschalter — Pille **96 × 40 dp** (zwei 48-dp-Touchziele) `#333333`, weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
-  - **Rechts:** Filmchen-Knopf ⌀ **48 dp** (`FILMCHEN`, seit #95, Falks Wahl 2026-12-08): aus ohne Fläche wie der Einstellungen-Knopf, an gefüllt in `primary` mit der Clip-Zahl als Badge; während der Aufnahme unsichtbar, Platz bleibt. Nach dem Auslösen fliegt ein kleines Vorschaubild der Aufnahme (ca. 400 ms) in diesen Knopf, wenn sie ins Filmchen ging, sonst ins Galerie-Vorschaubild (seit #96, kein Schalter). Der hier früher vorgesehene Pro-Panel-Button (`ms_tune`) braucht einen neuen Platz, sobald die Pro-Steuerung kommt. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
+  - **Rechts:** frei (gleiche Breite, hält den Umschalter mittig). Der Filmchen-Knopf sitzt seit #125 in der Leiste (§6.5b). Der früher vorgesehene Pro-Panel-Button (`ms_tune`) braucht einen neuen Platz, sobald die Pro-Steuerung kommt. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
+
+### 6.5b Leiste oben rechts (`Rail`, seit #125)
+Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11). Senkrecht oben rechts im Sucher (8 dp Rand unter der Statusleiste), Knöpfe ⌀ **48 dp**, 4 dp Abstand, Fläche `surfaceContainer` 72 %; an = weiß gefüllt mit dunkler Glyphe. Zugeklappt nur Symbole, der Pfeil unten klappt auf, dann steht links neben jedem Knopf sein Name als Pille.
+- **Immer sichtbar:** **Licht** (Foto hinten: Blitz, Video-Modi: Taschenlampe, ab #123 vorne und Dual: Bildschirm-Licht) · **Nacht** (nur Foto; ist es dunkel und Nacht läuft, ist der Knopf in `primary` gefüllt) · **Dual** · **Filmchen** (Inhalt `FilmchenButton`, Clip-Zahl als Badge; nach dem Auslösen fliegt das Vorschaubild hierher, wenn die Aufnahme ins Filmchen ging).
+- **Hinter dem Pfeil:** **Timer** (Tippen schaltet aus → 3 → 5 → 10 s → aus, Sekunden als Badge; ein gesetzter Timer steht zugeklappt als Badge am Pfeil) · **Raster** (Drittel-Linien, weiß 50 %, gespeichert).
+- Licht und Nacht sind **ein** Wunsch (`CaptureSettings.light`): Blitz an schaltet Nacht aus und umgekehrt, sichtbar an beiden Knöpfen. Die Taschenlampe bleibt flüchtig.
+- Während Aufnahme, Countdown und Nacht-Foto bleibt nur die Taschenlampe, alles andere verschwindet.
 
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
@@ -183,7 +190,6 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 <!-- control-map:start -->
 | Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
 |---|---|---|---|---|---|---|---|
-| Nacht-Anzeige `NIGHT` | Kopfzeile | ✓ | – | – | – | – | – |
 | Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | ✓ | – |
 | Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | ✓ |
 | Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | ✓ | ✓ | – | – |
@@ -192,13 +198,15 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Pause `PAUSE` | Auslöser-Zeile | – | – | ✓ | ✓ | – | – |
-| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Filmchen `FILMCHEN` | Dock rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Timer `TIMER` | Einstellungs-Blatt | ✓ | ✓ | – | – | – | – |
+| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | – | ✓ |
+| Licht `LIGHT` | Leiste oben rechts | ✓ | – | ✓ | ✓ | ✓ | ✓ |
+| Nacht `NIGHT` | Leiste oben rechts | ✓ | – | – | – | – | – |
+| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | – | – | – | – |
+| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | – | – | – | – |
-| Mehr Licht `LIGHT` | Einstellungs-Blatt | ✓ | – | – | – | – | – |
 | Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | ✓ | – | – | ✓ |
-| Taschenlampe `TORCH` | Einstellungs-Blatt | – | – | ✓ | ✓ | ✓ | ✓ |
 | Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | ✓ | – | – |
 | Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | ✓ | – | – |
 | Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | ✓ | – | – |
@@ -206,16 +214,16 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
-> **Stand Meilenstein 1 (2026-12-01):** Logik fertig, Oberfläche bewusst schlicht mit M3-Standardteilen (`ModalBottomSheet` ohne Abdunklung, `SegmentedButton`-Zeilen, kein Reiter, kein „…“), Öffnen nur per Knopf links neben dem Foto/Video-Umschalter. Inhalt: Foto Timer · Seitenverhältnis · Mehr Licht, Video Auflösung · Taschenlampe (siehe §6.5a). Maße unten gelten, sobald die Designsprache steht.
+> **Stand Meilenstein 1 (2026-12-01):** Logik fertig, Oberfläche bewusst schlicht mit M3-Standardteilen (`ModalBottomSheet` ohne Abdunklung, `SegmentedButton`-Zeilen, kein Reiter, kein „…“), Öffnen nur per Knopf links neben dem Foto/Video-Umschalter. Inhalt seit #125: Foto Seitenverhältnis, Video Auflösung, Dual Looks und Randfarbe (siehe §6.5a); Licht, Nacht, Timer und Taschenlampe sitzen in der Leiste (§6.5b). Die Zeitlupe hat keine Zeile, dort fehlt der Knopf. Maße unten gelten, sobald die Designsprache steht.
 - **Öffnen:** Linker Dock-Button oder Swipe-Down auf dem Sucher (immer in Fenster-`+y`-Richtung). **Sucher dahinter bleibt hell (keine Abdunklung).**
 - **Maße:** Hochformat volle Breite × **538 dp** (obere Ecken Radius 24 dp); Querformat **470,7 dp** breit (36 dp sucherseitig + 394,7 dp Inhalt + 40 dp außen, alle y-Maße 20 dp höher). Füllung `#EB000000`.
 - **Kopf:** Ziehgriff `36 × 4 dp` (`#919191`, 16 dp oben), Titel (`24 sp`), rechts „…“-Button (`52 × 40 dp`, Radius 20, 1 dp Kontur `#919191`, öffnet volle Einstellungen).
 - **Reiter:** Höhe **44 dp**, Radius 22 dp, 16 dp Rand, 2 dp Lücke; Umschalten ohne Animation; beim Öffnen immer linker Reiter aktiv.
 - **Zeilen:** 56-dp-Raster, links Label (`14 sp`, `#E2E2E2`) + Wert (`18 sp`, `#FFFFFF`), rechts **40 × 40 dp** Options-Knöpfe im 48-dp-Raster (20 dp zum rechten Rand): aktiv = `#FFFFFF`-Kreis mit `#000000`-Glyph, inaktiv = `#1F1F1F`-Quadrat (Radius 12 dp) mit `#E2E2E2`-Glyph.
 - **Inhalte:**
-  - *Foto → Allgemein:* **Mehr Licht** (`Nichts · Auto-Nacht · Blitz an`, exakt 1 aktiv, drei Symbole wie bei der Google-Kamera; Falk 2026-12-01, „Nacht immer an“ und „Auto Blitz“ entfallen. Auto-Nacht schaltet bei dunkler Umgebung in die Nacht-Sitzung, oben steht dann die Nacht-Anzeige) · **Timer** (`Aus · 3 s · 5 s · 10 s`, entfällt im Panorama) · **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama).
+  - *Foto → Allgemein:* **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama). Licht, Nacht und Timer: Leiste (§6.5b).
   - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, im Panorama `Automatisch · Weitwinkel`).
-  - *Video → Allgemein:* **Taschenlampe** (`Aus · An`, kein Auto) · **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability).
+  - *Video → Allgemein:* **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability).
   - *Dual (Foto und Video, Issue #70):* **Looks beim Durchschalten** (fünf Chips Kapsel · Kapsel ohne Rand · Abgerundet · Abgerundet ohne Rand · Eckig, mindestens einer bleibt an, der letzte ist gesperrt; ist der gezeigte Look abgewählt, springt die Blase auf den nächsten angekreuzten, bei nur einem Look entfallen die Pfeile an der Blase) · **Randfarbe** (`Weiß · Blau · Grün · Violett`, wirkt auf alle Looks mit Rand, live auch beim Filmen). Beides, Größe und Look der Blase werden gespeichert.
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
 

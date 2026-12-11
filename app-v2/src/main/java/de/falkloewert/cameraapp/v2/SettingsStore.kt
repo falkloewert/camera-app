@@ -10,14 +10,14 @@ import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 
-/** Self-timer choices of the settings sheet in seconds; 0 is off. */
+/** Self-timer choices of the rail in seconds, stepped through in this order; 0 is off. */
 val TIMER_SECONDS = listOf(0, 3, 5, 10)
 
 /**
- * The settings that outlive the app: the camera's [CaptureSettings] plus the self-timer, which only the screen
- * uses. The torch is left out on purpose, it would light up on the next start.
+ * The settings that outlive the app: the camera's [CaptureSettings] plus the self-timer and the [grid] over the
+ * viewfinder, which only the screen uses. The torch is left out on purpose, it would light up on the next start.
  */
-data class StoredSettings(val camera: CaptureSettings = CaptureSettings(), val timerSeconds: Int = 0)
+data class StoredSettings(val camera: CaptureSettings = CaptureSettings(), val timerSeconds: Int = 0, val grid: Boolean = false)
 
 interface SettingsStore {
     fun load(): StoredSettings
@@ -43,6 +43,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
 }
 
 private const val KEY_TIMER = "timer_seconds"
+private const val KEY_GRID = "grid"
 private const val KEY_ASPECT = "photo_aspect"
 private const val KEY_LIGHT = "light"
 private const val KEY_VIDEO_QUALITY = "video_quality"
@@ -54,6 +55,7 @@ private const val KEY_BUBBLE_BORDER = "bubble_border"
 /** Enum names as values (the ticked bubble looks comma-separated); no video quality wish is stored as an empty string. */
 internal fun encode(settings: StoredSettings): Map<String, String> = mapOf(
     KEY_TIMER to settings.timerSeconds.toString(),
+    KEY_GRID to settings.grid.toString(),
     KEY_ASPECT to settings.camera.photoAspect.name,
     KEY_LIGHT to settings.camera.light.name,
     KEY_VIDEO_QUALITY to settings.camera.videoQuality?.name.orEmpty(),
@@ -83,6 +85,7 @@ internal fun decode(read: (String) -> String?): StoredSettings {
             bubbleBorderColor = read(KEY_BUBBLE_BORDER).toEnum<BubbleBorderColor>() ?: defaults.camera.bubbleBorderColor,
         ),
         timerSeconds = read(KEY_TIMER)?.toIntOrNull()?.takeIf { it in TIMER_SECONDS } ?: defaults.timerSeconds,
+        grid = read(KEY_GRID)?.toBooleanStrictOrNull() ?: defaults.grid,
     )
 }
 
