@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -103,6 +104,8 @@ import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
+import de.falkloewert.cameraapp.feature.filmchen.RenameFilmchenDialog
+import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import de.falkloewert.cameraapp.feature.filmchen.rememberSavedText
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -126,7 +129,8 @@ import kotlin.math.abs
  * the bottom. Non-destructive and saved after every step through [onSave] (see FilmchenController.replace);
  * [filmchen] is the controller's latest state of it, read when a save conflicts. "Hinzufügen" takes clips from the
  * gallery or goes filming into this Filmchen ([onContinueFilming]); the menu saves the chosen piece's clip as a copy
- * into the gallery ([onSaveToGallery], see FilmchenController.saveToGallery).
+ * into the gallery ([onSaveToGallery], see FilmchenController.saveToGallery). A tap on the name renames it with the
+ * list's dialog ([onRename], #124).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class) // ExoPlayer seek parameters and scrubbing, PlayerView resize modes
@@ -139,6 +143,7 @@ fun FilmchenEditorScreen(
     onBack: () -> Unit,
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
+    onRename: (folder: String, name: String) -> Unit,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -479,6 +484,7 @@ fun FilmchenEditorScreen(
     val saving = stringResource(R.string.filmchen_saving_to_gallery)
     val savedText = rememberSavedText()
     var menuOpen by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     // "Leichter Zoom" of the photo on screen, as far as its time has run (the export zooms the same way). While playing
     // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
     // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
@@ -506,7 +512,14 @@ fun FilmchenEditorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(name, maxLines = 1) },
+                title = {
+                    Text(
+                        name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(onClickLabel = stringResource(R.string.filmchen_rename)) { renaming = true },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.filmchen_back))
@@ -648,6 +661,8 @@ fun FilmchenEditorScreen(
         }
     }
 
+    // The latest state, not the editor's: the dialog shows the name the controller has.
+    if (renaming) RenameFilmchenDialog(filmchen, rememberDateText(), onRename, onDismiss = { renaming = false })
     when (sheet) {
         Sheet.FORMAT -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             FormatSheet(

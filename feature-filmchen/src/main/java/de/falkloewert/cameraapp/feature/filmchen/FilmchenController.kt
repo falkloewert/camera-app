@@ -178,12 +178,14 @@ class FilmchenController(
      */
     fun replace(expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) = mutate {
         val current = all.firstOrNull { it.folder == expected.folder }
-        if (current == null || !current.sameContent(expected) || next.folder != expected.folder) {
+        // The editor never changes the name: a rename while it is open (#124) is no conflict and stays.
+        val name = current?.customName
+        if (current == null || !current.sameContent(expected.copy(customName = name)) || next.folder != expected.folder) {
             scope.launch { onConflict(current) }
             return@mutate this
         }
-        if (current.sameContent(next)) return@mutate this
-        val saved = next.copy(updatedAt = now(), film = current.film, cuts = current.cuts)
+        if (current.sameContent(next.copy(customName = name))) return@mutate this
+        val saved = next.copy(updatedAt = now(), film = current.film, cuts = current.cuts, customName = name)
         store.save(saved)
         copy(all = merge(all, listOf(saved)))
     }

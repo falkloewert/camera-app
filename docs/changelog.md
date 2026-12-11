@@ -143,3 +143,5 @@
   Kopien landen direkt in `Movies|Pictures/Falks Kamera/` statt in einem Ordner je Filmchen-Name (Falk: sonst entsteht bei jedem Speichern und nach jedem Umbenennen ein neuer Ordner). `FilmchenMedia.copyToAlbum` ohne `subfolder`.
 - **2026-12-11 (Filmchen-Editor: Steuerzeile wie Snapchat, Refs #128):**
   Zeile über der Zeitleiste liegt auf deren Sekunden-Band: links `0:03/0:33`, Mitte ‹ Play › (Play aus der Vorschau-Ecke hierher), rechts ↶ ↷. Zoom-Knöpfe −/+ weg (zwei Finger bleiben), Werkzeug „Hinzufügen“ wird zum „+“ am Ende der Zeitleiste, jedes Stück zeigt unten links seine Länge. Gesamthöhe von Zeile + Zeitleiste unverändert, die Vorschau bleibt gleich groß.
+- **2026-12-11 (Filmchen-Editor: Name antippen zum Umbenennen, Refs #124):**
+  Tipp auf den Namen in der Kopfzeile öffnet `RenameFilmchenDialog` aus der Liste. `FilmchenController.replace` übernimmt den aktuellen Namen: ein Umbenennen bei offenem Editor ist kein Konflikt, und Rückgängig stellt den alten Namen nicht wieder her (`FilmchenControllerTest`).
