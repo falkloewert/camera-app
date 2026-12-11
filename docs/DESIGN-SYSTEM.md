@@ -179,7 +179,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.5b Leiste oben rechts (`Rail`, seit #125)
 Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11). Senkrecht oben rechts im Sucher (8 dp Rand unter der Statusleiste), Knöpfe ⌀ **48 dp**, 4 dp Abstand, Fläche `surfaceContainer` 72 %; an = weiß gefüllt mit dunkler Glyphe. Zugeklappt nur Symbole, der Pfeil unten klappt auf, dann steht links neben jedem Knopf sein Name als Pille.
-- **Immer sichtbar:** **Licht** (Foto hinten: Blitz, Video-Modi: Taschenlampe, ab #123 vorne und Dual: Bildschirm-Licht) · **Nacht** (nur Foto; ist es dunkel und Nacht läuft, ist der Knopf in `primary` gefüllt) · **Dual** · **Filmchen** (Inhalt `FilmchenButton`, Clip-Zahl als Badge; nach dem Auslösen fliegt das Vorschaubild hierher, wenn die Aufnahme ins Filmchen ging).
+- **Immer sichtbar:** **Licht** (Foto hinten: Blitz, Video-Modi: Taschenlampe; vorne (Foto und Video) und Dual: Ringlicht, #123, Symbol Taschenlampe, Dauerlicht statt Blitz, die Flächen um den Sucher leuchten weiß, das Bild selbst bleibt ganz, Helligkeit voll, bei Dual dazu die Taschenlampe, wenn die hintere Kamera das große Bild ist; in der Blase geht keine Taschenlampe, CameraX steuert nur die Kamera des großen Bilds) · **Nacht** (nur Foto; ist es dunkel und Nacht läuft, ist der Knopf in `primary` gefüllt) · **Dual** · **Filmchen** (Inhalt `FilmchenButton`, Clip-Zahl als Badge; nach dem Auslösen fliegt das Vorschaubild hierher, wenn die Aufnahme ins Filmchen ging).
 - **Hinter dem Pfeil:** **Timer** (Tippen schaltet aus → 3 → 5 → 10 s → aus, Sekunden als Badge; ein gesetzter Timer steht zugeklappt als Badge am Pfeil) · **Raster** (Drittel-Linien, weiß 50 %, gespeichert).
 - Licht und Nacht sind **ein** Wunsch (`CaptureSettings.light`): Blitz an schaltet Nacht aus und umgekehrt, sichtbar an beiden Knöpfen. Die Taschenlampe bleibt flüchtig.
 - Während Aufnahme, Countdown und Nacht-Foto bleibt nur die Taschenlampe, alles andere verschwindet.
@@ -199,7 +199,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Pause `PAUSE` | Auslöser-Zeile | – | – | ✓ | ✓ | – | – |
 | Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| Licht `LIGHT` | Leiste oben rechts | ✓ | – | ✓ | ✓ | ✓ | ✓ |
+| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Nacht `NIGHT` | Leiste oben rechts | ✓ | – | – | – | – | – |
 | Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |

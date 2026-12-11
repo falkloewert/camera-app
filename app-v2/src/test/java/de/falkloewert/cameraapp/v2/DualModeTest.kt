@@ -127,8 +127,12 @@ class DualModeTest {
     @Test
     fun dualOffersNoNightLightOrWarmth() {
         vm.selectMode(ScreenMode.DUAL_PHOTO)
-        assertNull(state.rail.light)
         assertNull(state.rail.night)
+        // The light is the ring around the viewfinder for the bubble, plus the torch for the frame (#123).
+        assertEquals(LightKind.RING, state.rail.light)
+        vm.toggleLight()
+        assertTrue(state.ringLight)
+        assertTrue(engine.state.value.torch)
         assertTrue(state.rail.timer != null && state.settings?.photoAspect != null)
         assertNull(state.warmth)
     }

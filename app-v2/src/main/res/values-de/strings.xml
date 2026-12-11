@@ -89,4 +89,5 @@
     <string name="rail_grid">Raster</string>
     <string name="rail_more">Mehr Schalter</string>
     <string name="rail_less">Weniger Schalter</string>
+    <string name="rail_ring_light">Ringlicht</string>
 </resources>

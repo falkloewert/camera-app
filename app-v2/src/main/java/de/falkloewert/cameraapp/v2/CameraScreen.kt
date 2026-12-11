@@ -302,8 +302,11 @@ fun CameraScreen(
     LaunchedEffect(state.bubbleCorner == null) { if (state.bubbleCorner == null) bubbleSelection.select(false) }
     val controlsAlpha by animateFloatAsState(if (bubbleMoving) MOVING_BUBBLE_CONTROLS_ALPHA else 1f, label = "controlsAlpha")
 
-    // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/).
-    Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground).semantics { testTagsAsResourceId = true }) {
+    if (state.ringLight) FullBrightness()
+    // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/). With the
+    // ring light on, the bars around the viewfinder shine white; the picture itself stays whole (Falk 2026-12-11).
+    val background = if (state.ringLight) Color.White else chrome.cameraChromeBackground
+    Box(Modifier.fillMaxSize().background(background).semantics { testTagsAsResourceId = true }) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
             val aspect = state.viewfinderAspect
             val width = viewfinderWidth(maxWidth, maxHeight, aspect)

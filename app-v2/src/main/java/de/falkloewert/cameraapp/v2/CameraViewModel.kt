@@ -395,10 +395,13 @@ class CameraViewModel(
 
     fun setTorch(enabled: Boolean) = engine.dispatch(CameraAction.SetTorch(enabled))
 
-    /** The light button: the flash for a photo, the torch in the video modes (see [RailState.light]). */
+    /**
+     * The light button: the flash for a back photo, else the torch, which on the front lens and in the dual camera
+     * also lights the screen as ring light (see [RailState.light]).
+     */
     fun toggleLight() {
         val state = engine.state.value
-        if (state.mode == CaptureMode.PHOTO) {
+        if (state.mode == CaptureMode.PHOTO && !state.dual && engine.capabilities.value.forFacing(state.lens)?.hasFlashUnit == true) {
             setLight(if (state.settings.light == LightMode.FLASH) LightMode.OFF else LightMode.FLASH)
         } else {
             setTorch(!state.torch)
