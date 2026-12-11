@@ -39,6 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -82,6 +83,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -102,6 +104,8 @@ import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
+import de.falkloewert.cameraapp.feature.filmchen.RenameFilmchenDialog
+import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import de.falkloewert.cameraapp.feature.filmchen.rememberSavedText
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -125,7 +129,8 @@ import kotlin.math.abs
  * the bottom. Non-destructive and saved after every step through [onSave] (see FilmchenController.replace);
  * [filmchen] is the controller's latest state of it, read when a save conflicts. "Hinzufügen" takes clips from the
  * gallery or goes filming into this Filmchen ([onContinueFilming]); the menu saves the chosen piece's clip as a copy
- * into the gallery ([onSaveToGallery], see FilmchenController.saveToGallery).
+ * into the gallery ([onSaveToGallery], see FilmchenController.saveToGallery). A tap on the name renames it with the
+ * list's dialog ([onRename], #124).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class) // ExoPlayer seek parameters and scrubbing, PlayerView resize modes
@@ -138,6 +143,7 @@ fun FilmchenEditorScreen(
     onBack: () -> Unit,
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
+    onRename: (folder: String, name: String) -> Unit,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -478,6 +484,7 @@ fun FilmchenEditorScreen(
     val saving = stringResource(R.string.filmchen_saving_to_gallery)
     val savedText = rememberSavedText()
     var menuOpen by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     // "Leichter Zoom" of the photo on screen, as far as its time has run (the export zooms the same way). While playing
     // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
     // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
@@ -505,7 +512,14 @@ fun FilmchenEditorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(name, maxLines = 1) },
+                title = {
+                    Text(
+                        name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(onClickLabel = stringResource(R.string.filmchen_rename)) { renaming = true },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.filmchen_back))
@@ -563,36 +577,59 @@ fun FilmchenEditorScreen(
                 still = still?.bitmap,
                 stillScale = stillScale,
                 peek = peek,
-                empty = committed.playable.isEmpty(),
-                playing = playing,
                 progress = if (committed.totalMs > 0) timeMs.toFloat() / committed.totalMs else 0f,
-                onPlay = {
-                    if (playing) {
-                        player.pause()
-                    } else {
-                        if (timeMs >= committed.totalMs - 50) setTime(0)
-                        player.play()
-                    }
-                },
                 modifier = Modifier.weight(1f),
             )
-            TimeRow(
-                timeMs = timeMs,
-                totalMs = committed.totalMs,
-                canUndo = editor.canUndo,
-                canRedo = editor.canRedo,
-                zoom = pxPerMs / (with(density) { 24.dp.toPx() } / 1000f),
-                onUndo = editor::undo,
-                onRedo = editor::redo,
-                onFrame = { step -> player.pause(); setTime(timeMs + step * FRAME_MS) },
-                onZoom = { factor -> pxPerMs = (pxPerMs * factor).coerceIn(minScale, maxScale) },
-            )
-            if (f.clips.isEmpty()) {
-                Box(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.filmchen_editor_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
+            // The control row lies on the timeline's top band, the second marks are below the pieces.
+            Box(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT)) {
+                if (f.clips.isEmpty()) {
+                    Row(Modifier.fillMaxSize().padding(top = CONTROLS_HEIGHT, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.filmchen_editor_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(16.dp))
+                        AddButton(onClick = { sheet = Sheet.ADD })
+                    }
+                } else {
+                    EditorTimeline(shown, viewX, editor.selectedId, reorder, media, gestures, onAdd = { sheet = Sheet.ADD })
                 }
-            } else {
-                EditorTimeline(shown, viewX, editor.selectedId, reorder, media, gestures)
+                if (reorder == null) {
+                    TimeRow(
+                        timeMs = timeMs,
+                        totalMs = committed.totalMs,
+                        playing = playing,
+                        canPlay = committed.playable.isNotEmpty(),
+                        canUndo = editor.canUndo,
+                        canRedo = editor.canRedo,
+                        onPlay = {
+                            if (playing) {
+                                player.pause()
+                            } else {
+                                if (timeMs >= committed.totalMs - 50) setTime(0)
+                                player.play()
+                            }
+                        },
+                        onUndo = editor::undo,
+                        onRedo = editor::redo,
+                        onFrame = { step ->
+                            player.pause()
+                            // One frame of the clip at the line, at its own rate (30 or 60 fps).
+                            val at = committed.playableAt(timeMs)
+                            if (at == null) {
+                                setTime(timeMs + step * FRAME_MS)
+                            } else {
+                                val (span, offset) = at
+                                val source = span.piece.startMs + offset
+                                val target = frameStep(source, infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS, step) - source + offset
+                                // Out of the piece: to its edge, the next piece starts with its own first frame.
+                                setTime(
+                                    when {
+                                        target < 0 -> span.startMs - 1
+                                        target >= span.piece.lengthMs -> span.startMs + span.piece.lengthMs
+                                        else -> span.startMs + target
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
             }
             val selected = editor.selected
             if (selected?.photo == true) {
@@ -638,12 +675,13 @@ fun FilmchenEditorScreen(
                         else -> editor.apply { FilmchenEdit.setMuted(it, selected.id, !selected.muted) }
                     }
                 },
-                onAdd = { sheet = Sheet.ADD },
                 onRemoved = { sheet = Sheet.REMOVED },
             )
         }
     }
 
+    // The latest state, not the editor's: the dialog shows the name the controller has.
+    if (renaming) RenameFilmchenDialog(filmchen, rememberDateText(), onRename, onDismiss = { renaming = false })
     when (sheet) {
         Sheet.FORMAT -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             FormatSheet(
@@ -707,10 +745,7 @@ private fun Preview(
     stillFit: Boolean,
     stillScale: Float,
     peek: Bitmap?,
-    empty: Boolean,
-    playing: Boolean,
     progress: Float,
-    onPlay: () -> Unit,
     modifier: Modifier,
 ) {
     Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -745,62 +780,73 @@ private fun Preview(
                 Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(Color.Black))
             }
         }
-        if (!empty) {
-            IconButton(
-                onClick = onPlay,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(48.dp).clip(CircleShape).background(Color.White),
-            ) {
-                Icon(
-                    painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
-                    contentDescription = stringResource(if (playing) R.string.filmchen_editor_pause else R.string.filmchen_editor_play),
-                    tint = Color(0xFF1B1B1B),
-                )
-            }
-        }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Color.White))
     }
 }
 
+/**
+ * The row over the timeline (#128, like Snapchat): time / length left, ‹ play › in the middle, undo / redo right.
+ * Zoom is two fingers on the timeline.
+ */
 @Composable
 private fun TimeRow(
     timeMs: Long,
     totalMs: Long,
+    playing: Boolean,
+    canPlay: Boolean,
     canUndo: Boolean,
     canRedo: Boolean,
-    zoom: Float,
+    onPlay: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onFrame: (Int) -> Unit,
-    onZoom: (Float) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onUndo, enabled = canUndo) {
-            Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.filmchen_editor_undo))
-        }
-        IconButton(onClick = onRedo, enabled = canRedo) {
-            Icon(painterResource(R.drawable.ic_redo), contentDescription = stringResource(R.string.filmchen_editor_redo))
-        }
-        IconButton(onClick = { onFrame(-1) }) {
-            Icon(painterResource(R.drawable.ic_frame_back), contentDescription = stringResource(R.string.filmchen_editor_frame_back))
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(FilmchenLabels.precise(timeMs), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-            Text(FilmchenLabels.duration(totalMs), fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-        }
-        IconButton(onClick = { onFrame(1) }) {
-            Icon(painterResource(R.drawable.ic_frame_next), contentDescription = stringResource(R.string.filmchen_editor_frame_next))
-        }
-        Spacer(Modifier.weight(1f))
-        Row(
-            Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { onZoom(1 / ZOOM_STEP) }, modifier = Modifier.size(40.dp)) {
-                Icon(painterResource(R.drawable.ic_remove), contentDescription = stringResource(R.string.filmchen_editor_zoom_out))
+    // Equal sides keep ‹ play › in the middle; a long time or a big font shortens the time instead of overlapping it.
+    Row(Modifier.fillMaxWidth().height(CONTROLS_HEIGHT).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            // Exact to the hundredth, so a frame step shows; the length small below.
+            Column(Modifier.padding(horizontal = 8.dp)) {
+                Text(
+                    FilmchenLabels.precise(timeMs),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "/ " + FilmchenLabels.duration(totalMs),
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1,
+                )
             }
-            Text("%.1f×".format(zoom).replace('.', ','), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(36.dp), textAlign = TextAlign.Center)
-            IconButton(onClick = { onZoom(ZOOM_STEP) }, modifier = Modifier.size(40.dp)) {
-                Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.filmchen_editor_zoom_in))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onFrame(-1) }) {
+                Icon(painterResource(R.drawable.ic_frame_back), contentDescription = stringResource(R.string.filmchen_editor_frame_back))
+            }
+            IconButton(
+                onClick = onPlay,
+                enabled = canPlay,
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color(0xFF1B1B1B)),
+            ) {
+                Icon(
+                    painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+                    contentDescription = stringResource(if (playing) R.string.filmchen_editor_pause else R.string.filmchen_editor_play),
+                )
+            }
+            IconButton(onClick = { onFrame(1) }) {
+                Icon(painterResource(R.drawable.ic_frame_next), contentDescription = stringResource(R.string.filmchen_editor_frame_next))
+            }
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onUndo, enabled = canUndo) {
+                    Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.filmchen_editor_undo))
+                }
+                IconButton(onClick = onRedo, enabled = canRedo) {
+                    Icon(painterResource(R.drawable.ic_redo), contentDescription = stringResource(R.string.filmchen_editor_redo))
+                }
             }
         }
     }
@@ -880,7 +926,7 @@ private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onSte
     }
 }
 
-/** Up to six tools: they wrap into a second row on a narrow screen or a big font instead of cutting their labels. */
+/** Up to six tools (room for one more, e.g. a speed tool): they wrap into a second row on a narrow screen or a big font instead of cutting their labels. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Toolbar(
@@ -893,7 +939,6 @@ private fun Toolbar(
     onRemove: () -> Unit,
     onFit: () -> Unit,
     onMute: () -> Unit,
-    onAdd: () -> Unit,
     onRemoved: () -> Unit,
 ) {
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
@@ -907,7 +952,6 @@ private fun Toolbar(
             on = muted,
             onMute,
         )
-        Tool(R.drawable.ic_add, stringResource(R.string.filmchen_editor_add), enabled = true, on = false, onAdd)
         if (removedCount > 0) {
             Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)
         }
@@ -1040,9 +1084,8 @@ private fun RemovedSheet(f: Filmchen, missing: Set<String>, media: EditorMedia, 
     }
 }
 
-private const val FRAME_MS = 33L // one frame at 30 fps; ponytail: 60 fps clips step two frames, read the rate if it matters
+private const val FRAME_MS = 33L // about one frame, for the trim peek and a missing clip; ‹ › use the clip's rate
 private const val PEEK_STEP_MS = 40L
-private const val ZOOM_STEP = 1.6f
 private const val PLAYLIST_SETTLE_MS = 250L
 private const val PRELOAD_PIECES = 4 // the piece at the line and the next three
 private const val DELIVERED_FRESH_NANOS = 200_000_000L

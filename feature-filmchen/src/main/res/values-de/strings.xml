@@ -4,9 +4,10 @@
     <string name="filmchen_new">Neues Filmchen</string>
     <string name="filmchen_new_named">Neues Filmchen (%1$s)</string>
     <string name="filmchen_new_supporting">Beginnt mit dem nächsten Clip</string>
-    <string name="filmchen_off">Aus, normal speichern</string>
+    <string name="filmchen_off_supporting">Aus: Aufnahmen normal in die Galerie</string>
+    <string name="filmchen_open_editor_named">%1$s im Editor öffnen</string>
     <string name="filmchen_all">Alle Filmchen</string>
-    <string name="filmchen_sheet_title">Clips aufnehmen in</string>
+    <string name="filmchen_sheet_title">Aufnahmen speichern in</string>
     <string name="filmchen_chip_off_description">Filmchen aus. Antippen, um Clips in einem Filmchen zu sammeln.</string>
     <string name="filmchen_chip_on_description">Clips kommen ins Filmchen „%1$s“. Antippen zum Ändern.</string>
     <string name="filmchen_chip_on_count_description">Clips kommen ins Filmchen „%1$s“, bisher %2$s. Antippen zum Ändern.</string>
@@ -88,8 +89,6 @@
     <string name="filmchen_editor_pause">Pause</string>
     <string name="filmchen_editor_frame_back">Ein Bild zurück</string>
     <string name="filmchen_editor_frame_next">Ein Bild vor</string>
-    <string name="filmchen_editor_zoom_in">Hineinzoomen</string>
-    <string name="filmchen_editor_zoom_out">Herauszoomen</string>
     <string name="filmchen_editor_sorting">Ziehen und loslassen</string>
     <string name="filmchen_editor_import_failed">Ließ sich nicht hinzufügen</string>
     <string name="filmchen_editor_empty">Noch keine Stücke. Füge Fotos oder Videos hinzu oder nimm weiter auf.</string>

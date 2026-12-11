@@ -159,6 +159,7 @@ fun CameraApp(viewModel: CameraViewModel) {
                         viewModel.closeFilmchenList()
                     },
                     onExport = { viewModel.exporter?.choose(editing.folder) },
+                    onRename = controller::rename,
                 )
             }
         } else if (filmchenList != null && filmchen != null && controller != null) {

@@ -23,9 +23,32 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * What the editor needs to know about a clip file; [portrait] after the rotation tag, [shortSide] in pixels (0 =
  * unknown). A [photo] has no duration (0), its piece holds the time it stands; [mimeType] tells the player its kind,
- * a content URI has no file extension.
+ * a content URI has no file extension. [frameMs] is one frame's length (average over the clip, 30 fps if unknown).
  */
-data class ClipInfo(val durationMs: Long, val portrait: Boolean, val shortSide: Int = 0, val photo: Boolean = false, val mimeType: String? = null)
+data class ClipInfo(
+    val durationMs: Long,
+    val portrait: Boolean,
+    val shortSide: Int = 0,
+    val photo: Boolean = false,
+    val mimeType: String? = null,
+    val frameMs: Double = DEFAULT_FRAME_MS,
+)
+
+internal const val DEFAULT_FRAME_MS = 1000.0 / 30
+
+/** One frame's length from a clip's length and frame count; 30 fps when the count is missing. */
+internal fun frameMsOf(durationMs: Long, frameCount: Int?): Double =
+    if (frameCount != null && frameCount > 0 && durationMs > 0) durationMs.toDouble() / frameCount else DEFAULT_FRAME_MS
+
+/**
+ * The source time [step] frames from [sourceMs] in a clip with frames [frameMs] long: the start of that frame on the
+ * clip's grid, rounded down to the ms (an exact seek shows the first frame from there on), so a 60 fps clip steps one
+ * frame, not two, and steps never drift. It counts from the frame shown at [sourceMs] (the first from there on; up
+ * to 1 ms before a frame's start counts as that frame, the rounding).
+ * ponytail: the grid is the clip's average frame length; a variable frame rate may step two frames now and then.
+ */
+internal fun frameStep(sourceMs: Long, frameMs: Double, step: Int): Long =
+    ((kotlin.math.ceil((sourceMs - 1) / frameMs) + step) * frameMs).toLong().coerceAtLeast(0)
 
 /** Null = no readable video (no duration). */
 internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
@@ -34,7 +57,8 @@ internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
     val h = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
     val rotation = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
     val turned = rotation % 180 != 0
-    return ClipInfo(duration, if (turned) w > h else h > w, minOf(w, h))
+    val frames = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull()
+    return ClipInfo(duration, if (turned) w > h else h > w, minOf(w, h), frameMs = frameMsOf(duration, frames))
 }
 
 /** Whether [uri] is a photo; asks the provider, so off the main thread. */

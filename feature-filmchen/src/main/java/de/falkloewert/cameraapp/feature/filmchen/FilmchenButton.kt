@@ -2,8 +2,21 @@ package de.falkloewert.cameraapp.feature.filmchen
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,8 +40,8 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -143,7 +157,13 @@ fun FilmchenRecordingMark(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Where the next clips go: one of the open Filmchen, a new one, or normal saving; plus the way to the list. */
+/**
+ * The Filmchen card (#127): a switch on/off with what the next clips go to beside it, the way to the list, and while
+ * "Aufnahmen speichern in" with a new Filmchen first and the open ones, dimmed while off (a tap switches on with
+ * that one). Switching on picks a new one, which only starts with the next clip, so off and on again leaves no empty
+ * Filmchen. Each open one has the pencil (rename) and the arrow straight into its editor ([onOpenEditor]), also
+ * while off.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FilmchenSheet(
@@ -153,66 +173,103 @@ fun FilmchenSheet(
     onOff: () -> Unit,
     onShowAll: () -> Unit,
     onRename: (String, String) -> Unit,
+    onOpenEditor: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val dateText = rememberDateText()
     var renaming by remember { mutableStateOf<Filmchen?>(null) }
     val choose = { action: () -> Unit -> action(); onDismiss() }
     val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val on = state.target.enabled
+    val newName = state.pendingFolder?.let { FilmchenLabels.pendingName(it, dateText) }
+        ?.let { stringResource(R.string.filmchen_new_named, it) }
+        ?: stringResource(R.string.filmchen_new)
+    val title = stringResource(R.string.filmchen)
+    // Fully open right away: no half state that a scroll up would first pull open.
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         HideStatusBarInDialog()
-        // The way to the list stays in reach however many Filmchen are open.
+        // Switch and heading stay put; only the list below scrolls.
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(R.string.filmchen_sheet_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    targetName(state) ?: stringResource(R.string.filmchen_off_supporting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Switch(
+                checked = on,
+                onCheckedChange = { if (it) onNew() else onOff() },
+                modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = title },
             )
-            TextButton(onClick = { choose(onShowAll) }) { Text(stringResource(R.string.filmchen_all)) }
         }
-        LazyColumn(Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.filmchen_sheet_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+        )
+        // Two and a half rows at most: the cut row shows there is more, the bar how much.
+        // Opens at the chosen one (the new one is the first row).
+        val chosen = state.choices.indexOfFirst { it.folder == state.target.folder }
+        val list = rememberLazyListState(initialFirstVisibleItemIndex = if (chosen >= 0) chosen + 1 else 0)
+        val bar = MaterialTheme.colorScheme.outline
+        LazyColumn(
+            state = list,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = ROW_HEIGHT * 2.5f)
+                .nestedScroll(KeepScroll)
+                .scrollBar(list, bar),
+        ) {
             item {
                 ChoiceRow(
-                    title = state.pendingFolder?.let { FilmchenLabels.pendingName(it, dateText) }
-                        ?.let { stringResource(R.string.filmchen_new_named, it) }
-                        ?: stringResource(R.string.filmchen_new),
+                    title = newName,
                     supporting = stringResource(R.string.filmchen_new_supporting),
-                    selected = state.target.enabled && state.target.folder == null,
+                    selected = on && state.target.folder == null,
+                    dimmed = !on,
                     colors = colors,
                     onClick = { choose(onNew) },
                 )
-                ChoiceRow(
-                    title = stringResource(R.string.filmchen_off),
-                    supporting = null,
-                    selected = !state.target.enabled,
-                    colors = colors,
-                    onClick = { choose(onOff) },
-                )
-                if (state.choices.isNotEmpty()) HorizontalDivider()
             }
             items(state.choices, key = { it.folder }) { filmchen ->
+                val name = FilmchenLabels.name(filmchen, dateText)
                 ChoiceRow(
-                    title = FilmchenLabels.name(filmchen, dateText),
+                    title = name,
                     supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount) +
                         " · " + FilmchenLabels.duration(filmchen.totalDurationMs),
-                    selected = state.target.enabled && state.target.folder == filmchen.folder,
+                    selected = on && state.target.folder == filmchen.folder,
+                    dimmed = !on,
                     colors = colors,
                     onClick = { choose { onChoose(filmchen.folder) } },
                     trailing = {
-                        IconButton(onClick = { renaming = filmchen }) {
-                            Icon(
-                                painterResource(R.drawable.ic_edit),
-                                contentDescription = stringResource(R.string.filmchen_rename_named, FilmchenLabels.name(filmchen, dateText)),
-                            )
+                        Row {
+                            IconButton(onClick = { renaming = filmchen }) {
+                                Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.filmchen_rename_named, name))
+                            }
+                            IconButton(onClick = { choose { onOpenEditor(filmchen.folder) } }) {
+                                Icon(painterResource(R.drawable.ic_open_editor), contentDescription = stringResource(R.string.filmchen_open_editor_named, name))
+                            }
                         }
                     },
                 )
             }
-            item { Spacer(Modifier.height(16.dp)) }
+            // Until the gallery leads there (#117): the only way to finished ones, the trash and an old backup.
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.filmchen_all)) },
+                    colors = colors,
+                    modifier = Modifier.clickableRow { choose(onShowAll) },
+                )
+            }
         }
+        Spacer(Modifier.height(16.dp))
     }
     // Over the sheet, which stays open: the new name shows right away.
     renaming?.let { RenameFilmchenDialog(it, dateText, onRename, onDismiss = { renaming = null }, immersive = true) }
@@ -225,19 +282,51 @@ private fun ChoiceRow(
     selected: Boolean,
     colors: ListItemColors,
     onClick: () -> Unit,
+    dimmed: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // Dimmed only the choice itself: rename and editor stay usable.
+    val choice = Modifier.alpha(if (dimmed) 0.38f else 1f)
     ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = supporting?.let { { Text(it) } },
-        leadingContent = { RadioButton(selected = selected, onClick = null) },
+        headlineContent = { Text(title, modifier = choice) },
+        supportingContent = supporting?.let { { Text(it, modifier = choice) } },
+        leadingContent = { RadioButton(selected = selected, onClick = null, modifier = choice) },
         trailingContent = trailing,
         colors = colors,
         modifier = Modifier.clickableRow(onClick),
     )
 }
 
+/**
+ * Keeps what the list does not use for itself: scrolling or flinging past its top would otherwise drag the sheet
+ * down or close it. The sheet still moves when dragged by itself.
+ */
+private val KeepScroll = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = available
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
+}
+
+/** A thin bar at the right edge while [list] can scroll, sized and placed by the rows in view. */
+private fun Modifier.scrollBar(list: LazyListState, color: Color): Modifier = drawWithContent {
+    drawContent()
+    val info = list.layoutInfo
+    val total = info.totalItemsCount
+    val shown = info.visibleItemsInfo
+    if (total == 0 || shown.isEmpty() || !(list.canScrollForward || list.canScrollBackward)) return@drawWithContent
+    val rowHeight = shown.sumOf { it.size }.toFloat() / shown.size
+    val content = rowHeight * total
+    val thumb = (size.height * size.height / content).coerceIn(24.dp.toPx(), size.height)
+    val scrolled = list.firstVisibleItemIndex * rowHeight + list.firstVisibleItemScrollOffset
+    val top = (scrolled / (content - size.height).coerceAtLeast(1f)).coerceIn(0f, 1f) * (size.height - thumb)
+    val width = 4.dp.toPx()
+    drawRoundRect(color, Offset(size.width - width - 4.dp.toPx(), top), Size(width, thumb), CornerRadius(width / 2))
+}
+
 internal fun Modifier.clickableRow(onClick: () -> Unit): Modifier = clickable(role = Role.Button, onClick = onClick)
 
 /** Leaves room for the microphone hint beside the chip. */
 private val MAX_LABEL_WIDTH = 140.dp
+
+/** A two-line list row, for the card's height of two and a half rows. */
+private val ROW_HEIGHT = 72.dp

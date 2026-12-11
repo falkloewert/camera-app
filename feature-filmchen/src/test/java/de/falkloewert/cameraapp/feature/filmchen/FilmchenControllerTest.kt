@@ -484,6 +484,31 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun aRenameWhileTheEditorIsOpenIsNoConflictAndStays() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        val editorState = filmchen.state.value.all.single()
+        // Renamed from the editor's title (#124): the editor's own state still has the old name.
+        filmchen.rename(editorState.folder, "Urlaub")
+        runCurrent()
+
+        var conflicts = 0
+        val muted = FilmchenEdit.setMuted(editorState, "p1", true)
+        filmchen.replace(editorState, muted) { conflicts++ }
+        runCurrent()
+        assertEquals(0, conflicts)
+        assertEquals("Urlaub", filmchen.state.value.all.single().customName)
+        assertEquals("Urlaub", FilmchenStore(dir.root).loadAll().single().customName)
+        // Undo builds on the editor's state without the name: the name still stays.
+        filmchen.replace(muted, editorState) { conflicts++ }
+        runCurrent()
+        assertEquals(0, conflicts)
+        assertEquals("Urlaub", filmchen.state.value.all.single().customName)
+    }
+
+    @Test
     fun anExportIsRecordedAndTheEditorKeepsSavingOverIt() = runTest {
         val filmchen = controller()
         filmchen.chooseNew()

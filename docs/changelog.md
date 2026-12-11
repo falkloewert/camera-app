@@ -141,6 +141,12 @@
 
 - **2026-12-11 (In Galerie speichern ohne Unterordner, Refs #116):**
   Kopien landen direkt in `Movies|Pictures/Falks Kamera/` statt in einem Ordner je Filmchen-Name (Falk: sonst entsteht bei jedem Speichern und nach jedem Umbenennen ein neuer Ordner). `FilmchenMedia.copyToAlbum` ohne `subfolder`.
+- **2026-12-11 (Filmchen-Editor: Steuerzeile wie Snapchat, Refs #128):**
+  Zeile über der Zeitleiste liegt auf deren Sekunden-Band: links `0:03/0:33`, Mitte ‹ Play › (Play aus der Vorschau-Ecke hierher), rechts ↶ ↷. Zoom-Knöpfe −/+ weg (zwei Finger bleiben), Werkzeug „Hinzufügen“ wird zum „+“ am Ende der Zeitleiste, jedes Stück zeigt unten links seine Länge. Gesamthöhe von Zeile + Zeitleiste unverändert, die Vorschau bleibt gleich groß.
+- **2026-12-11 (Filmchen-Editor: Name antippen zum Umbenennen, Refs #124):**
+  Tipp auf den Namen in der Kopfzeile öffnet `RenameFilmchenDialog` aus der Liste. `FilmchenController.replace` übernimmt den aktuellen Namen: ein Umbenennen bei offenem Editor ist kein Konflikt, und Rückgängig stellt den alten Namen nicht wieder her (`FilmchenControllerTest`).
+- **2026-12-11 (Filmchen-Karte: Schalter, Ziel, Pfeil in den Editor, Refs #127):**
+  `FilmchenSheet`: Schalter an/aus statt der Zeilen „Neues Filmchen“/„Aus, normal speichern“; Einschalten wählt ein neues Filmchen (entsteht erst mit dem ersten Clip). An: „Aufnahmen speichern in“ mit Neu zuerst und den offenen. Neben dem Stift ein Pfeil, der den Editor direkt öffnet (`openFilmchenEditor(alone = true)`, Zurück führt zur Kamera).
 
 - **2026-12-11 (Telegram-Anbindung entfernt):**
   Falk hat Telegram für die App nie genutzt, APKs installiert der Agent per adb. Entfernt: `pr-notify.yml`, Telegram-Ping in `quality-milestone.yml`, Bot (`telegram-bot.py`, Test, Dockerfile, Compose-Dienst) und `notify-telegram.sh`. Gemeinsamer Debug-Keystore bleibt. Sammelbot (loewert-lab-ops) hat einen eigenen Bot und ist nicht betroffen.
@@ -153,3 +159,9 @@
 
 - **2026-12-11 (Kein Nacht-Video, Closes #126, PR #130 geschlossen):**
   Gebaut und am Pixel 9 Pro gemessen: Auto-Nacht im Video mit fester Bildrate 15 fps (`CONTROL_AE_TARGET_FPS_RANGE`, Pixel bietet mindestens 15) plus Rauschunterdrückung `HIGH_QUALITY`, Clip nachweislich 15 statt 30 fps. Falks Vergleich: kaum heller, der Bildverlust lohnt nicht. Darum verworfen; im Dunkeln hilft im Video nur die Taschenlampe (dazu Helligkeit am Fokus-Ring). Weitere Wege geprüft und verworfen: weniger als 15 fps bietet das Pixel nicht; Google „Nachtsicht-Video“ rechnet in der Cloud (Video Boost); CameraX-Night-Extension nur für Fotos; eigenes Mehrbild-Entrauschen (GPU-Effekt mit Bildausrichtung) wäre ein großes Eigenprojekt mit unsicherem Ergebnis. Code bleibt auf Branch `feat/126-nacht-video`, falls das Thema wiederkommt.
+- **2026-12-11 (Nachbesserung nach Falks Durchsicht, Refs #128 #127):**
+  Steuerzeile zeigt wieder die genaue Zeit (`0:03,27`, Gesamt klein darunter), damit ein Bildschritt sichtbar ist. Filmchen-Karte zeigt die Liste auch bei ausgeschaltetem Schalter: Auswahl ausgegraut (Tipp schaltet mit diesem Ziel ein), Stift und Editor-Pfeil bleiben bedienbar.
+- **2026-12-11 (Zweite Durchsicht am Pixel, Refs #128 #127):**
+  ‹ › springt genau ein Bild in der Bildrate des Clips (`ClipInfo.frameMs` aus `METADATA_KEY_VIDEO_FRAME_COUNT`, `frameStep` auf dem Bildraster, `FrameStepTest`). Sekunden-Marken unter den Stücken statt hinter den Knöpfen. Karte: Schalter fest oben, Liste höchstens 2,5 Zeilen mit Scroll-Leiste, „Alle Filmchen“ nur noch als letzte Zeile (sonst wären Papierkorb und Sicherung nach Neuinstallation unerreichbar, bis #117); Editor aus der Karte führt mit Zurück zur Filmchen-Liste.
+- **2026-12-12 (Filmchen-Karte zieht beim Scrollen nicht mehr mit, Refs #127):**
+  Die Liste behält Scrollen und Wischen über ihren Rand hinaus (`KeepScroll`), die Karte öffnet gleich ganz; sie bewegt sich nur, wenn man sie selbst zieht.

@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,7 +83,8 @@ internal interface TimelineGestures {
 /**
  * The timeline: ruler, pieces as wide as long with frames, the selected piece with trim handles, the playhead fixed
  * in the middle at [viewX]. Only the visible part is composed (a long clip at full zoom is far wider than a view
- * may be). While [reorder] runs it shows equal tiles instead.
+ * may be). While [reorder] runs it shows equal tiles instead. The plus right after the last piece opens "Hinzufügen";
+ * it stays at the view's right edge while the end is further right.
  */
 @Composable
 internal fun EditorTimeline(
@@ -91,6 +94,7 @@ internal fun EditorTimeline(
     reorder: Reorder?,
     media: EditorMedia,
     gestures: TimelineGestures,
+    onAdd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -118,10 +122,22 @@ internal fun EditorTimeline(
                 PieceView(span, left, viewWidth, margin, span.piece.id == selectedId, layout.pxPerMs, media, handler)
             }
         }
+        val addSize = with(density) { ADD_SIZE.toPx() }
+        val addGap = with(density) { 8.dp.toPx() }
+        val addX = minOf(layout.widthPx - left + addGap, viewWidth - addSize - addGap)
+        // Floating over the pieces it would hide the selected piece's right handle: it gives way while one is under it.
+        val selectedEnd = layout.spans.firstOrNull { it.piece.id == selectedId }?.right?.minus(left)
+        val handleWidth = with(density) { HANDLE_WIDTH.toPx() }
+        if (selectedEnd == null || selectedEnd <= addX || selectedEnd - handleWidth > addX + addSize) {
+            AddButton(
+                onAdd,
+                Modifier.offset { IntOffset(addX.roundToInt(), (PIECE_TOP + (PIECE_HEIGHT - ADD_SIZE) / 2).roundToPx()) },
+            )
+        }
         // The playhead.
         Box(
             Modifier
-                .offset { IntOffset((viewWidth / 2f - with(density) { 1.dp.toPx() }).roundToInt(), with(density) { RULER_HEIGHT.roundToPx() } - 4) }
+                .offset { IntOffset((viewWidth / 2f - with(density) { 1.dp.toPx() }).roundToInt(), with(density) { PIECE_TOP.roundToPx() } - 4) }
                 .width(2.dp)
                 .height(PIECE_HEIGHT + 8.dp)
                 .background(Color.White),
@@ -189,16 +205,19 @@ private fun Ruler(layout: TimelineLayout, left: Float, viewWidth: Float) {
         val t = i * step
         if (t > layout.totalMs) break
         val x = layout.xOf(t) - left
-        Text(
-            text = if (step < 1000) FilmchenLabels.precise(t).dropLast(1) else FilmchenLabels.duration(t),
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.outline,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .offset { IntOffset((x - with(density) { labelWidth.toPx() } / 2f).roundToInt(), 0) }
-                .width(labelWidth)
-                .padding(top = 2.dp),
-        )
+        Box(
+            Modifier
+                .offset { IntOffset((x - with(density) { labelWidth.toPx() } / 2f).roundToInt(), (PIECE_TOP + PIECE_HEIGHT + 4.dp).roundToPx()) }
+                .size(labelWidth, RULER_HEIGHT),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (step < 1000) FilmchenLabels.precise(t).dropLast(1) else FilmchenLabels.duration(t),
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.outline,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -229,7 +248,7 @@ private fun PieceView(
     val gap = with(density) { 2.dp.toPx() }
     val x0 = from - left + if (startsHere) gap / 2 else 0f
     val width = (to - from - if (startsHere) gap else 0f).coerceAtLeast(1f)
-    val top = with(density) { RULER_HEIGHT.roundToPx() }
+    val top = with(density) { PIECE_TOP.roundToPx() }
     Box(
         Modifier
             .offset { IntOffset(x0.roundToInt(), top) }
@@ -245,6 +264,22 @@ private fun PieceView(
             }
         } else {
             Frames(span, from, to, pxPerMs, media)
+            // Its length bottom left, held at the view's left edge while the piece runs on past it.
+            if (minOf(x0 + width, viewWidth) - maxOf(x0, 0f) >= with(density) { MIN_LABEL_PIECE.toPx() }) {
+                val handle = if (selected && startsHere && !span.piece.photo) HANDLE_WIDTH else 0.dp
+                Text(
+                    FilmchenLabels.seconds(span.piece.lengthMs),
+                    fontSize = 10.sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = with(density) { (-x0).coerceAtLeast(0f).toDp() } + handle + 4.dp, bottom = 4.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp),
+                )
+            }
             if (span.piece.muted && endsHere) {
                 Icon(
                     painterResource(R.drawable.ic_volume_off),
@@ -327,7 +362,7 @@ private fun ReorderTiles(layout: TimelineLayout, reorder: Reorder, media: Editor
     val order = others.toMutableList().apply { add(target, held) }
     // Slot of the held tile at the start sits under the finger.
     val origin = reorder.startX - reorder.from * step - tile / 2 + reorder.shift
-    val top = with(density) { (TIMELINE_HEIGHT - TILE_HEIGHT).roundToPx() / 2 }
+    val top = with(density) { (PIECE_TOP + (PIECE_HEIGHT - TILE_HEIGHT) / 2).roundToPx() }
     order.forEachIndexed { i, span ->
         if (span === held) return@forEachIndexed
         Tile(span, media, Modifier.offset { IntOffset((origin + i * step).roundToInt(), top) })
@@ -361,9 +396,27 @@ private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifi
     }
 }
 
-internal val TIMELINE_HEIGHT = 104.dp
-internal val TILE_STEP = 68.dp // tile + gap, also for the auto-scroll
+/** The plus at the end of the timeline, also beside the empty-timeline hint. */
+@Composable
+internal fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FilledIconButton(
+        onClick = onClick,
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color(0xFF1B1B1B)),
+        modifier = modifier.size(ADD_SIZE),
+    ) {
+        Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.filmchen_editor_add))
+    }
+}
+
+// The editor's control row on top, the pieces, the second marks below them (#128: under the buttons they were hidden):
+// as tall as the old control row and timeline together, so the preview keeps its size.
+internal val TIMELINE_HEIGHT = 152.dp
+internal val CONTROLS_HEIGHT = 48.dp
 private val RULER_HEIGHT = 24.dp
+internal val TILE_STEP = 68.dp // tile + gap, also for the auto-scroll
+private val PIECE_TOP = CONTROLS_HEIGHT + 8.dp
+private val ADD_SIZE = 40.dp
+private val MIN_LABEL_PIECE = 40.dp
 private val PIECE_HEIGHT = 64.dp
 private val HANDLE_WIDTH = 18.dp
 private val CELL_WIDTH = 44.dp

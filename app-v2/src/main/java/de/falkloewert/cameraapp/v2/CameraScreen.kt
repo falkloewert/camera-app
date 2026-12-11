@@ -496,6 +496,8 @@ fun CameraScreen(
                 onOff = controller::turnOff,
                 onShowAll = { viewModel.openFilmchenList() },
                 onRename = controller::rename,
+                // Back from the editor leads to the list.
+                onOpenEditor = viewModel::openFilmchenEditor,
                 onDismiss = { filmchenSheetOpen = false },
             )
         }
