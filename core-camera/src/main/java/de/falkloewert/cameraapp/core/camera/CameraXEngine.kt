@@ -962,9 +962,7 @@ class CameraXEngine(
         }
         val torch = CameraStateReducer.torchActive(state, caps)
         if (torch != appliedTorch) {
-            // The dual camera lights its back camera, in the frame or in the bubble.
-            val lamp = dualBinding?.cameras?.cameras?.firstOrNull { it.cameraInfo.lensFacing == CameraSelector.LENS_FACING_BACK } ?: bound
-            lamp.cameraControl.enableTorch(torch)
+            bound.cameraControl.enableTorch(torch)
             appliedTorch = torch
         }
         if (state.exposureIndex != appliedExposure) {

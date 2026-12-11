@@ -116,14 +116,20 @@ object CameraStateReducer {
             caps.forFacing(state.lens)?.hasFlashUnit == true && !nightSession
 
     /**
-     * Whether the torch shines: wished, a video mode or the dual camera (#123), and a bound camera. The dual camera
-     * lights its back camera wherever it sits, frame or bubble, so the lens in the frame does not matter there.
+     * Whether the torch shines: wished, a video mode or the dual camera (#123), a bound camera with a flash unit. In
+     * the dual camera only the camera bound for the frame takes controls (CameraX composites the other one in), so a
+     * back camera in the bubble stays dark; after a live swap the bound camera sits in the bubble and still lights.
      */
     fun torchActive(state: CameraUiState, caps: CameraCapabilities): Boolean {
         if (!state.torch || state.binding != BindingStatus.BOUND) return false
-        if (state.dual) return caps.forFacing(LensFacing.BACK)?.hasFlashUnit == true
+        if (state.dual) {
+            val boundLens = if (state.liveSwapped) state.lens.other() else state.lens
+            return caps.forFacing(boundLens)?.hasFlashUnit == true
+        }
         return state.mode != CaptureMode.PHOTO && !state.liveSwapped && caps.forFacing(state.lens)?.hasFlashUnit == true
     }
+
+    private fun LensFacing.other() = if (this == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK
 
     /**
      * Whether the screen shines as ring light around the viewfinder (#123): the torch wish where a face is in the

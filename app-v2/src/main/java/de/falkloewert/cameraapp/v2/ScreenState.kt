@@ -378,7 +378,7 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
     // The torch and the ring shine on while recording: it gets dark in the middle of a clip.
     val light = when {
         !ControlMap.allows(mode, Control.LIGHT) -> null
-        // The bubble is a face: ring light, plus the torch of the back camera, in the frame or in the bubble.
+        // The bubble is a face: ring light, plus the torch where the back camera fills the frame.
         engine.dual -> LightKind.RING
         engine.mode == CaptureMode.PHOTO && flashUnit -> LightKind.FLASH.takeIf { !busy }
         flashUnit -> LightKind.TORCH
