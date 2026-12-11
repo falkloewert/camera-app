@@ -204,6 +204,14 @@ class FilmchenController(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Filmchen delete failed: ${e.javaClass.simpleName}")
+            // The target may already be on disk: put the old one back, else a restart records into a new Filmchen.
+            if (target.folder == folder) withContext(NonCancellable) {
+                try {
+                    store.saveTarget(target)
+                } catch (undo: Exception) {
+                    Log.w(TAG, "Filmchen target not undone: ${undo.javaClass.simpleName}")
+                }
+            }
             scope.launch { onFailed() }
             this
         }
@@ -233,7 +241,9 @@ class FilmchenController(
      */
     private suspend fun trashAndSave(next: Filmchen, clips: List<String>, trashed: Boolean) {
         try {
-            media.setTrashed(clips, trashed)
+            val moved = media.setTrashed(clips, trashed)
+            // A clip the system keeps in the trash would be emptied in 30 days while the Filmchen counts as open.
+            check(trashed || moved == clips.size) { "clip stayed in the trash" }
             store.save(next)
         } catch (e: Exception) {
             withContext(NonCancellable) {

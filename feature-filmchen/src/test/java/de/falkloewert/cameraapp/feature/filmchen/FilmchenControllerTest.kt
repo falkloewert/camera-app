@@ -51,6 +51,8 @@ class FilmchenControllerTest {
         var trashOnlyFirst: Int? = null
         var failMove = false
         var failScan = false
+        /** Clips the system refuses to move in or out of the trash (not ours any more), counted as not done. */
+        val refused = mutableSetOf<String>()
         val movedOut = mutableListOf<String>()
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
 
@@ -75,8 +77,9 @@ class FilmchenControllerTest {
                 trashOnlyFirst = null
                 error("media store gone midway")
             }
-            if (trashed) this.trashed += uris else this.trashed -= uris.toSet()
-            return uris.size
+            val done = uris - refused
+            if (trashed) this.trashed += done else this.trashed -= done.toSet()
+            return done.size
         }
     }
 
@@ -401,6 +404,43 @@ class FilmchenControllerTest {
         filmchen.rename("2026-12-07", "Noch da")
         runCurrent()
         assertEquals("Noch da", filmchen.state.value.all.single().customName)
+    }
+
+    @Test
+    fun aClipTheSystemKeepsInTheTrashFailsTheRestoreAndLeavesTheFilmchenInTheTrash() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val first = record()
+        val second = record()
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        media.refused += second
+        val failed = Failed()
+
+        filmchen.restore("2026-12-07", failed.callback)
+        runCurrent()
+
+        // Restored as open, the refused clip would be emptied from the trash unnoticed.
+        assertEquals(1, failed.count)
+        assertEquals(setOf(first, second), media.trashed)
+        assertTrue(filmchen.state.value.open.isEmpty())
+    }
+
+    @Test
+    fun aFailedDeleteKeepsTheTargetOnDiskToo() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        media.failTrash = true
+
+        filmchen.delete("2026-12-07")
+        runCurrent()
+
+        // Else the next start records into a new Filmchen while the screen still shows this one as the target.
+        assertEquals("2026-12-07", filmchen.state.value.target.folder)
+        assertEquals("2026-12-07", FilmchenStore(dir.root).loadTarget().folder)
     }
 
     @Test

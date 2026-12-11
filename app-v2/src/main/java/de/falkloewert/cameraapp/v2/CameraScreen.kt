@@ -356,6 +356,7 @@ fun CameraScreen(
                         size = state.bubbleSize,
                         style = state.bubbleStyle,
                         looks = state.bubbleLooks,
+                        borderColor = state.bubbleBorderColor,
                         selection = bubbleSelection,
                         recording = state.isRecording,
                         viewfinderWidth = width,
