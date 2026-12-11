@@ -373,8 +373,9 @@ class FilmchenExporter private constructor(
             throw t
         }
         val replaced = existing(plan.replaces)
-        val trashed = media.setTrashed(replaced, trashed = true)
-        // Not ours any more (a reinstall): it stays, the new file gets " (1)", the sheet shows the real name.
+        val trashed = media.setTrashed(replaced, trashed = true, ask = false).size
+        // Not ours any more (a reinstall): it stays, no question in the middle of an export (the app may be in the
+        // background); the new file gets " (1)", the sheet shows the real name.
         if (trashed < replaced.size) Log.w(TAG, "Only $trashed of ${replaced.size} old export files went to the trash")
         try {
             inserted.forEachIndexed { i, uri ->
@@ -387,7 +388,7 @@ class FilmchenExporter private constructor(
             }
         } catch (t: Throwable) {
             inserted.forEach { runCatching { resolver.delete(it, null, null) } }
-            media.setTrashed(replaced, trashed = false)
+            media.setTrashed(replaced, trashed = false, ask = false)
             throw t
         }
         val names = inserted.mapIndexed { i, uri ->

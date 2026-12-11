@@ -136,4 +136,15 @@
     <string name="filmchen_export_notification_open">Tap to view</string>
     <string name="filmchen_exported_on">✓ Exported %1$s</string>
     <string name="filmchen_changed_since_export">Exported %1$s, changed since</string>
+    <string name="filmchen_backup_offer_title">Filmchen from before found</string>
+    <string name="filmchen_backup_offer_text">The app was reinstalled or its data cleared. Documents/Falks Kamera holds a Filmchen backup with your Filmchen and cuts. To bring them back the app asks for access to photos and videos (please allow all), then you pick the file „Filmchen-Sicherung.json“.</string>
+    <string name="filmchen_backup_take">Bring back</string>
+    <string name="filmchen_backup_decline">Leave</string>
+    <string name="filmchen_backup_decline_title">Leave the old Filmchen?</string>
+    <string name="filmchen_backup_decline_text">The cuts of the old Filmchen will not come back. The file stays in Documents/Falks Kamera.</string>
+    <string name="filmchen_backup_not_a_backup">That is no Filmchen backup. Please pick „Filmchen-Sicherung.json“.</string>
+    <string name="filmchen_backup_failed">Could not bring them back, please try again.</string>
+    <string name="filmchen_backup_access_title">Old clips need access</string>
+    <string name="filmchen_backup_access_text">The app can show and export the clips from before the reinstall only with access to all photos and videos.</string>
+    <string name="filmchen_backup_access_allow">Allow access</string>
 </resources>

@@ -136,4 +136,15 @@
     <string name="filmchen_export_notification_open">Tippen zum Ansehen</string>
     <string name="filmchen_exported_on">✓ Exportiert %1$s</string>
     <string name="filmchen_changed_since_export">Exportiert %1$s, seitdem geändert</string>
+    <string name="filmchen_backup_offer_title">Filmchen von früher gefunden</string>
+    <string name="filmchen_backup_offer_text">Die App wurde neu installiert oder ihre Daten gelöscht. In Dokumente/Falks Kamera liegt eine Filmchen-Sicherung mit deinen Filmchen und Schnitten. Zum Holen fragt die App nach Zugriff auf Fotos und Videos (bitte „Alle erlauben“), dann wählst du die Datei „Filmchen-Sicherung.json“.</string>
+    <string name="filmchen_backup_take">Holen</string>
+    <string name="filmchen_backup_decline">Nicht holen</string>
+    <string name="filmchen_backup_decline_title">Alte Filmchen nicht holen?</string>
+    <string name="filmchen_backup_decline_text">Die Schnitte der alten Filmchen kommen dann nicht zurück. Die Datei bleibt in Dokumente/Falks Kamera liegen.</string>
+    <string name="filmchen_backup_not_a_backup">Das ist keine Filmchen-Sicherung. Bitte „Filmchen-Sicherung.json“ wählen.</string>
+    <string name="filmchen_backup_failed">Holen ging nicht, bitte nochmal versuchen.</string>
+    <string name="filmchen_backup_access_title">Alte Clips brauchen Zugriff</string>
+    <string name="filmchen_backup_access_text">Die Clips von vor der Neuinstallation kann die App nur mit Zugriff auf alle Fotos und Videos zeigen und exportieren.</string>
+    <string name="filmchen_backup_access_allow">Zugriff erlauben</string>
 </resources>

@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
+import android.app.PendingIntent
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
@@ -25,8 +26,12 @@ interface FilmchenMedia {
      */
     suspend fun clipsIn(folder: String): Set<String>
 
-    /** Moves the clips into (true) or out of (false) the system trash; returns how many succeeded. */
-    suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int
+    /**
+     * Moves the clips into (true) or out of (false) the system trash; returns the ones that moved. Clips of an earlier
+     * install (not ours any more) need the user's "Allow" ([MediaConsent]), one question for all of them; [ask] false
+     * leaves them as they are (an undo must not ask again).
+     */
+    suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean = true): List<String>
 
     /**
      * "In Galerie speichern": copies the clip at [uri] as a new file into `<album>/<subfolder>/` ([photo]: Pictures,
@@ -110,23 +115,29 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
         return found
     }
 
-    override suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int = withContext(Dispatchers.IO) {
+    override suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean): List<String> = withContext(Dispatchers.IO) {
+        val resolver = appContext.contentResolver
         val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, if (trashed) 1 else 0) }
         // Trashed rows are hidden from updates unless asked for, needed to restore.
         val extras = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
         }
-        uris.count { uri ->
+        val foreign = ArrayList<String>()
+        val done = uris.filter { uri ->
             try {
-                appContext.contentResolver.update(uri.toUri(), values, extras) > 0
+                resolver.update(uri.toUri(), values, extras) > 0
             } catch (_: SecurityException) {
-                false // not our file any more (e.g. after a reinstall)
+                foreign += uri // not our file any more (after a reinstall)
+                false
             } catch (_: IllegalArgumentException) {
                 false
             } catch (_: UnsupportedOperationException) {
                 false // not a MediaStore item (e.g. a photo picker URI)
             }
         }
+        // Once allowed, the system moves them itself.
+        val allowed = ask && foreign.isNotEmpty() && consent { MediaStore.createTrashRequest(resolver, foreign.map { it.toUri() }, trashed) }
+        if (allowed) done + foreign else done
     }
 
     override suspend fun copyToAlbum(uri: String, photo: Boolean, subfolder: String): Boolean = withContext(Dispatchers.IO) {
@@ -164,6 +175,15 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             if (!done) copy?.let { runCatching { resolver.delete(it, null, null) } }
         }
         done
+    }
+
+    /** Asks the user through the activity; false if the request cannot even be made (e.g. a URI that is gone). */
+    private suspend fun consent(request: () -> PendingIntent): Boolean = try {
+        MediaConsent.ask(request().intentSender)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
     }
 
     override suspend fun releaseAccess(uris: List<String>) = withContext(Dispatchers.IO) {
