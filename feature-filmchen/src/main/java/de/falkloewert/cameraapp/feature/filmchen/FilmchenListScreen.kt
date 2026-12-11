@@ -24,6 +24,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -96,10 +97,10 @@ fun FilmchenListScreen(
     val restoreFailed = stringResource(R.string.filmchen_restore_failed)
     val saving = stringResource(R.string.filmchen_saving_to_gallery)
     val savedText = rememberSavedText()
-    fun message(text: String) {
+    fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(text)
+            snackbar.showSnackbar(text, duration = duration)
         }
     }
     Scaffold(
@@ -170,7 +171,7 @@ fun FilmchenListScreen(
                                 stringResource(R.string.filmchen_export) to { onExport(filmchen.folder) },
                                 stringResource(R.string.filmchen_continue) to { onContinue(filmchen.folder) },
                                 stringResource(R.string.filmchen_save_to_gallery) to {
-                                    message(saving)
+                                    message(saving, SnackbarDuration.Indefinite) // until the result replaces it, else a second tap copies twice
                                     onSaveToGallery(filmchen.folder) { saved, of -> message(savedText(saved, of)) }
                                 },
                                 stringResource(R.string.filmchen_rename) to { renaming = filmchen },

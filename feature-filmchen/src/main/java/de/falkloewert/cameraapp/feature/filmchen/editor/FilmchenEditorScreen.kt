@@ -45,6 +45,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -156,10 +157,10 @@ fun FilmchenEditorScreen(
             }
         }.also { self = it }
     }
-    fun message(text: String) {
+    fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(text)
+            snackbar.showSnackbar(text, duration = duration)
         }
     }
 
@@ -539,7 +540,7 @@ fun FilmchenEditorScreen(
                                         piece == null -> message(selectFirst)
                                         piece.imported -> message(alreadyInGallery)
                                         else -> {
-                                            message(saving)
+                                            message(saving, SnackbarDuration.Indefinite) // until the result replaces it, else a second tap copies twice
                                             onSaveToGallery(piece.uri) { saved, of -> message(savedText(saved, of)) }
                                         }
                                     }
