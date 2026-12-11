@@ -1,7 +1,6 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -140,16 +139,4 @@ class FilmchenEditTest {
         assertEquals(FilmchenEdit.ZOOM_END_SCALE, FilmchenEdit.zoomAt(2f), 0f)
     }
 
-    @Test fun inGalleryTurnsEveryPieceOfTheClipIntoGalleryMediaAndKeepsThemInTheFilm() {
-        val split = FilmchenEdit.split(abc, "p1", 500)!!
-        val gone = FilmchenEdit.remove(split, "p4")
-        val moved = gone.inGallery(abc.clips.first().uri)
-        val uri = abc.clips.first().uri
-        assertEquals(gone.clips.map { it.uri }, moved.clips.map { it.uri })
-        assertEquals(1, moved.removed.size)
-        assertTrue((moved.clips + moved.removed.map { it.piece }).filter { it.uri == uri }.all { it.imported })
-        assertFalse(moved.clips.first { it.uri != uri }.imported)
-        assertEquals(setOf(abc.clips[1].uri, abc.clips[2].uri), moved.ownRecordings.toSet())
-        assertEquals(gone.exportKey(), moved.exportKey()) // not content, a finished Filmchen stays finished
-    }
 }

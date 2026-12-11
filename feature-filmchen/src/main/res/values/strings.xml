@@ -44,11 +44,22 @@
     <string name="filmchen_editor_fit">Show whole</string>
     <string name="filmchen_editor_sound_on">Sound on</string>
     <string name="filmchen_editor_sound_off">Sound off</string>
-    <string name="filmchen_editor_add">Gallery</string>
-    <string name="filmchen_editor_to_gallery">To gallery</string>
-    <string name="filmchen_editor_to_gallery_done">Moved to the gallery, the piece stays in the Filmchen</string>
-    <string name="filmchen_editor_to_gallery_failed">Could not move it to the gallery</string>
-    <string name="filmchen_editor_to_gallery_not_saved">Moved, but not saved. Please tap again.</string>
+    <string name="filmchen_editor_add">Add</string>
+    <string name="filmchen_editor_add_gallery">From the gallery</string>
+    <string name="filmchen_editor_add_gallery_text">Pick videos and photos</string>
+    <string name="filmchen_editor_add_camera">With the camera</string>
+    <string name="filmchen_editor_add_camera_text">Keep filming, new clips go into this Filmchen</string>
+    <string name="filmchen_editor_more">More</string>
+    <string name="filmchen_editor_save_piece">Save this piece to the gallery</string>
+    <string name="filmchen_save_to_gallery">Save to gallery</string>
+    <string name="filmchen_saving_to_gallery">Saving to the gallery …</string>
+    <plurals name="filmchen_saved_to_gallery">
+        <item quantity="one">%1$d clip saved to the gallery as a copy</item>
+        <item quantity="other">%1$d clips saved to the gallery as copies</item>
+    </plurals>
+    <string name="filmchen_saved_some">Only %1$d of %2$d clips saved</string>
+    <string name="filmchen_save_failed">Could not save to the gallery</string>
+    <string name="filmchen_nothing_to_save">No own recordings to save</string>
     <string name="filmchen_editor_to_gallery_already">This piece is already in the gallery</string>
     <string name="filmchen_editor_removed">Removed (%1$d)</string>
     <string name="filmchen_editor_format_title">Format of the film</string>

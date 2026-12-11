@@ -49,11 +49,12 @@ class FilmchenControllerTest {
         var failTrash = false
         /** Trashes this many clips of a call, then throws (the media store going away midway). */
         var trashOnlyFirst: Int? = null
-        var failMove = false
         var failScan = false
         /** Clips the system refuses to move in or out of the trash (not ours any more), counted as not done. */
         val refused = mutableSetOf<String>()
-        val movedOut = mutableListOf<String>()
+        /** What "In Galerie speichern" copied: clip, photo, subfolder. */
+        val copies = mutableListOf<Triple<String, Boolean, String>>()
+        val uncopyable = mutableSetOf<String>()
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
 
         /** Like the media store's: trashed clips stay in their folder, only the normal scan hides them. */
@@ -62,11 +63,9 @@ class FilmchenControllerTest {
             return onDisk.filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
         }
 
-        override suspend fun moveToAlbum(uri: String, photo: Boolean): Boolean {
-            if (failMove) return false
-            // Leaves the Filmchen folder: the scan does not see it there any more.
-            movedOut += uri
-            onDisk.removeAll { it.uri == uri }
+        override suspend fun copyToAlbum(uri: String, photo: Boolean, subfolder: String): Boolean {
+            if (uri in uncopyable) return false
+            copies += Triple(uri, photo, subfolder)
             return true
         }
 
@@ -708,11 +707,8 @@ class FilmchenControllerTest {
         runCurrent()
         val first = record()
         val second = record()
-        // The move reaches the album, the manifest save fails: still listed as own, in the album.
-        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
-        filmchen.moveToGallery("2026-12-07", first, Moved().callback)
-        runCurrent()
-        blocker.delete()
+        // Moved to the album by an older version whose manifest save failed: still listed as own, not in the folder.
+        media.onDisk.removeAll { it.uri == first }
         // The user deletes it in the gallery, then the Filmchen goes to the trash and comes back.
         media.trashed += first
         filmchen.delete("2026-12-07")
@@ -726,136 +722,16 @@ class FilmchenControllerTest {
         assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
     }
 
-    /** What [FilmchenController.moveToGallery] reported, null = nothing happened; [done] says whether it called back. */
-    private class Moved {
-        var done = false
-        var outcome: GalleryMove? = null
-        val result: Filmchen? get() = (outcome as? GalleryMove.Done)?.filmchen
-        val callback: (GalleryMove) -> Unit = { done = true; outcome = it }
-    }
-
     @Test
-    fun movingToTheGalleryKeepsThePieceInTheFilmAndTurnsItIntoGalleryMedia() = runTest {
+    fun aClipThatLeftTheFolderSurvivesDeletingTheFilmchen() = runTest {
         val filmchen = controller()
         filmchen.chooseNew()
         runCurrent()
         val first = record()
         val second = record()
-        val moved = Moved()
-
-        filmchen.moveToGallery("2026-12-07", first, moved.callback)
-        runCurrent()
-
-        assertEquals(listOf(first), media.movedOut)
-        val f = filmchen.state.value.all.single()
-        assertEquals(listOf(first, second), f.clips.map { it.uri })
-        assertEquals(listOf(true, false), f.clips.map { it.imported })
-        assertEquals(listOf(second), f.ownRecordings)
-        assertEquals(f, moved.result)
-        assertEquals(now, f.updatedAt)
-        // On disk too: a restart reads it the same.
-        assertEquals(listOf(true, false), controller().state.value.all.single().clips.map { it.imported })
-    }
-
-    @Test
-    fun deletingAndRestoringTheFilmchenLeavesAMovedClipInTheGallery() = runTest {
-        val filmchen = controller()
-        filmchen.chooseNew()
-        runCurrent()
-        val first = record()
-        val second = record()
-        filmchen.moveToGallery("2026-12-07", first, Moved().callback)
-        runCurrent()
-
-        filmchen.delete("2026-12-07")
-        runCurrent()
-        assertEquals(setOf(second), media.trashed)
-
-        filmchen.restore("2026-12-07")
-        runCurrent()
-        assertTrue(media.trashed.isEmpty())
-        assertEquals(listOf(true, false), filmchen.state.value.all.single().clips.map { it.imported })
-    }
-
-    @Test
-    fun theStartsReconcileNeitherLosesNorDoublesAMovedClip() = runTest {
-        val filmchen = controller()
-        filmchen.chooseNew()
-        runCurrent()
-        val first = record()
-        record()
-        filmchen.moveToGallery("2026-12-07", first, Moved().callback)
-        runCurrent()
-
-        val later = controller()
-        val third = later.run { engine.dispatch(CameraAction.SetCaptureFolder("Filmchen/2026-12-07")); record() }
-
-        val f = later.state.value.all.single()
-        assertEquals(3, f.clips.size)
-        assertEquals(1, f.clips.count { it.uri == first })
-        assertTrue(f.clips.first { it.uri == first }.imported)
-        assertEquals(third, f.clips.last().uri)
-    }
-
-    @Test
-    fun movingMarksTheRemovedAndSplitPiecesOfTheClipToo() = runTest {
-        val filmchen = controller()
-        filmchen.chooseNew()
-        runCurrent()
-        val first = record()
-        val shown = filmchen.state.value.all.single()
-        val split = FilmchenEdit.split(shown, "p1", 1000)!!
-        filmchen.replace(shown, FilmchenEdit.remove(split, "p2")) {}
-        runCurrent()
-
-        filmchen.moveToGallery("2026-12-07", first, Moved().callback)
-        runCurrent()
-
-        val f = filmchen.state.value.all.single()
-        assertTrue(f.clips.single().imported)
-        assertTrue(f.removed.single().piece.imported)
-        assertTrue(f.ownRecordings.isEmpty())
-    }
-
-    @Test
-    fun aRefusedMoveChangesNothing() = runTest {
-        val filmchen = controller()
-        filmchen.chooseNew()
-        runCurrent()
-        val first = record()
-        val before = filmchen.state.value.all.single()
-        val moved = Moved()
-        media.failMove = true
-
-        filmchen.moveToGallery("2026-12-07", first, moved.callback)
-        runCurrent()
-
-        assertTrue(moved.done)
-        assertEquals(GalleryMove.Failed, moved.outcome)
-        assertEquals(before, filmchen.state.value.all.single())
-        assertEquals(listOf(first), before.ownRecordings)
-    }
-
-    @Test
-    fun aMovedClipWhoseManifestWasNotSavedSurvivesDeletingTheFilmchen() = runTest {
-        val filmchen = controller()
-        filmchen.chooseNew()
-        runCurrent()
-        val first = record()
-        val second = record()
-        // A directory where the store writes its temp file: the save fails after the file has moved.
-        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
-        val failed = Moved()
-
-        filmchen.moveToGallery("2026-12-07", first, failed.callback)
-        runCurrent()
-
-        assertEquals(listOf(first), media.movedOut)
-        assertTrue(failed.done)
-        assertEquals(GalleryMove.NotSaved, failed.outcome)
-        // Still listed as an own recording, but it is in the album now: deleting must not trash it.
+        media.onDisk.removeAll { it.uri == first }
         assertEquals(listOf(first, second), filmchen.state.value.all.single().ownRecordings)
-        blocker.delete()
+
         filmchen.delete("2026-12-07")
         runCurrent()
 
@@ -864,74 +740,118 @@ class FilmchenControllerTest {
     }
 
     @Test
-    fun movingAgainAfterAFailedSaveSavesTheManifest() = runTest {
+    fun aClipAnOlderVersionMovedToTheGalleryStaysGalleryMedia() = runTest {
+        // "In Galerie" (#105) marked the moved clip imported; such manifests stay as they are.
+        val moved = "content://media/external/video/media/1"
+        val own = "content://media/external/video/media/2"
+        FilmchenStore(dir.root).save(
+            Filmchen(
+                folder = "2026-12-07",
+                createdAt = now,
+                clips = listOf(FilmchenClip(moved, now, 2000, imported = true), FilmchenClip(own, now, 2000)),
+                updatedAt = now,
+            ),
+        )
+        media.onDisk += ScannedClip(own, "2026-12-07", now, 2000)
+        val filmchen = controller()
+        assertEquals(listOf(moved, own), filmchen.state.value.all.single().clips.map { it.uri })
+        val copied = Saved()
+
+        filmchen.saveToGallery("2026-12-07", onDone = copied.callback)
+        filmchen.delete("2026-12-07")
+        runCurrent()
+
+        assertEquals(listOf(own), media.copies.map { it.first })
+        assertEquals(setOf(own), media.trashed)
+        filmchen.restore("2026-12-07")
+        runCurrent()
+        assertTrue(media.trashed.isEmpty())
+        assertTrue(filmchen.state.value.all.single().clips.first().imported)
+    }
+
+    /** What [FilmchenController.saveToGallery] reported: saved of total, null = not yet. */
+    private class Saved {
+        var result: Pair<Int, Int>? = null
+        val callback: (Int, Int) -> Unit = { saved, of -> result = saved to of }
+    }
+
+    @Test
+    fun savingToTheGalleryCopiesEachOwnClipOfTheFilmOnceAndLeavesTheFilmchenAsItIs() = runTest {
         val filmchen = controller()
         filmchen.chooseNew()
         runCurrent()
         val first = record()
-        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
-        filmchen.moveToGallery("2026-12-07", first, Moved().callback)
+        val shelved = record()
+        engine.dispatch(CameraAction.SelectMode(CaptureMode.PHOTO))
         runCurrent()
-        blocker.delete()
-        val again = Moved()
+        engine.dispatch(CameraAction.CapturePhoto)
+        val photo = (engine.state.value.lastResult as CameraResult.Saved).uri
+        media.onDisk += ScannedClip(photo, "2026-12-07", now, 0, photo = true)
+        runCurrent()
+        // Split (two pieces, one clip), a gallery clip (already there), a piece in the shelf (not in the film).
+        val gallery = FilmchenClip("content://media/picker/0/x/7", addedAt = now, durationMs = 3000, imported = true)
+        var shown = filmchen.state.value.all.single()
+        val edited = FilmchenEdit.add(FilmchenEdit.split(shown, "p1", 1000)!!, listOf(gallery))
+        filmchen.replace(shown, FilmchenEdit.remove(edited, edited.clips.first { it.uri == shelved }.id)) {}
+        filmchen.rename("2026-12-07", "Urlaub")
+        runCurrent()
+        shown = filmchen.state.value.all.single()
+        val copied = Saved()
 
-        filmchen.moveToGallery("2026-12-07", first, again.callback)
+        filmchen.saveToGallery("2026-12-07", onDone = copied.callback)
         runCurrent()
 
-        assertTrue(filmchen.state.value.all.single().clips.single().imported)
-        assertEquals(again.result, filmchen.state.value.all.single())
+        assertEquals(listOf(Triple(first, false, "Urlaub"), Triple(photo, true, "Urlaub")), media.copies)
+        assertEquals(2 to 2, copied.result)
+        assertEquals(shown, filmchen.state.value.all.single())
+        // The copies are not the Filmchen's: deleting it trashes only its own clips.
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        assertEquals(setOf(first, shelved, photo), media.trashed)
     }
 
     @Test
-    fun galleryMediaAndAlreadyMovedClipsAreNotMovedAgain() = runTest {
+    fun savingOnePieceCopiesOnlyItsClipAndGalleryMediaNothing() = runTest {
         val filmchen = controller()
         filmchen.chooseNew()
         runCurrent()
-        val own = record()
+        record()
+        val second = record()
         val shown = filmchen.state.value.all.single()
         val gallery = FilmchenClip("content://media/picker/0/x/7", addedAt = now, durationMs = 3000, imported = true)
         filmchen.replace(shown, FilmchenEdit.add(shown, listOf(gallery))) {}
         runCurrent()
-        val picked = Moved()
-        val unknown = Moved()
-        val again = Moved()
+        val one = Saved()
+        val picked = Saved()
+        val unknown = Saved()
 
-        filmchen.moveToGallery("2026-12-07", gallery.uri, picked.callback)
-        filmchen.moveToGallery("2026-12-07", "content://media/external/video/media/999", unknown.callback)
-        filmchen.moveToGallery("2026-12-07", own, Moved().callback)
-        filmchen.moveToGallery("2026-12-07", own, again.callback)
+        filmchen.saveToGallery("2026-12-07", second, one.callback)
+        filmchen.saveToGallery("2026-12-07", gallery.uri, picked.callback)
+        filmchen.saveToGallery("2026-12-08", second, unknown.callback)
         runCurrent()
 
-        assertEquals(listOf(own), media.movedOut) // once
-        assertNull(picked.result)
-        assertNull(unknown.result)
-        assertNull(again.result)
-        assertTrue(picked.done && unknown.done && again.done)
+        // Without an own name the folder is the export's "Filmchen <folder>".
+        assertEquals(listOf(Triple(second, false, "Filmchen 2026-12-07")), media.copies)
+        assertEquals(1 to 1, one.result)
+        assertEquals(0 to 0, picked.result)
+        assertEquals(0 to 0, unknown.result)
     }
 
     @Test
-    fun anEditorSaveAfterTheMoveStartsFromTheMovedState() = runTest {
+    fun aClipThatCannotBeCopiedIsCountedAndTheOthersStillAre() = runTest {
         val filmchen = controller()
         filmchen.chooseNew()
         runCurrent()
         val first = record()
-        val before = filmchen.state.value.all.single()
-        val moved = Moved()
-        filmchen.moveToGallery("2026-12-07", first, moved.callback)
-        runCurrent()
-        var conflict: Filmchen? = null
-        var conflicted = false
+        val second = record()
+        media.uncopyable += first
+        val copied = Saved()
 
-        // The editor still on the old state: refused, it reloads from the moved one (the flag is content).
-        filmchen.replace(before, FilmchenEdit.setMuted(before, "p1", true)) { conflicted = true; conflict = it }
+        filmchen.saveToGallery("2026-12-07", onDone = copied.callback)
         runCurrent()
-        assertTrue(conflicted)
-        assertEquals(moved.result, conflict)
-        // From the moved state the save goes through and the flag stays.
-        val next = FilmchenEdit.setMuted(moved.result!!, "p1", true)
-        filmchen.replace(moved.result!!, next) {}
-        runCurrent()
-        assertTrue(filmchen.state.value.all.single().clips.single().let { it.muted && it.imported })
+
+        assertEquals(listOf(second), media.copies.map { it.first })
+        assertEquals(1 to 2, copied.result)
     }
 
     @Test

@@ -69,7 +69,7 @@ import java.time.ZoneId
 /**
  * All Filmchen in three sections: open, finished (exported and unchanged since), trash. Tapping an open or
  * finished one opens the editor; the menu exports it, continues filming into it (makes it the target, back to the
- * camera), renames, deletes (with confirmation) or restores. [highlight] is the one the camera's thumbnail pointed
+ * camera), saves its clips as copies into the gallery, renames, deletes (with confirmation) or restores. [highlight] is the one the camera's thumbnail pointed
  * at.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,6 +80,7 @@ fun FilmchenListScreen(
     onOpen: (String) -> Unit,
     onExport: (String) -> Unit,
     onContinue: (String) -> Unit,
+    onSaveToGallery: (folder: String, onDone: (saved: Int, of: Int) -> Unit) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (folder: String, onFailed: () -> Unit) -> Unit,
     onRestore: (folder: String, onFailed: () -> Unit) -> Unit,
@@ -93,6 +94,8 @@ fun FilmchenListScreen(
     val scope = rememberCoroutineScope()
     val deleteFailed = stringResource(R.string.filmchen_delete_failed)
     val restoreFailed = stringResource(R.string.filmchen_restore_failed)
+    val saving = stringResource(R.string.filmchen_saving_to_gallery)
+    val savedText = rememberSavedText()
     fun message(text: String) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
@@ -166,6 +169,10 @@ fun FilmchenListScreen(
                             listOf(
                                 stringResource(R.string.filmchen_export) to { onExport(filmchen.folder) },
                                 stringResource(R.string.filmchen_continue) to { onContinue(filmchen.folder) },
+                                stringResource(R.string.filmchen_save_to_gallery) to {
+                                    message(saving)
+                                    onSaveToGallery(filmchen.folder) { saved, of -> message(savedText(saved, of)) }
+                                },
                                 stringResource(R.string.filmchen_rename) to { renaming = filmchen },
                                 stringResource(R.string.filmchen_delete) to { deleting = filmchen },
                             )
@@ -192,6 +199,22 @@ fun FilmchenListScreen(
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.filmchen_cancel)) } },
         )
+    }
+}
+
+/** What "In Galerie speichern" reports: [saved] of [of] clips copied, 0 of 0 = nothing of its own to copy. */
+@Composable
+internal fun rememberSavedText(): (saved: Int, of: Int) -> String {
+    val resources = LocalContext.current.resources
+    return remember(resources) {
+        { saved, of ->
+            when {
+                of == 0 -> resources.getString(R.string.filmchen_nothing_to_save)
+                saved == of -> resources.getQuantityString(R.plurals.filmchen_saved_to_gallery, saved, saved)
+                saved == 0 -> resources.getString(R.string.filmchen_save_failed)
+                else -> resources.getString(R.string.filmchen_saved_some, saved, of)
+            }
+        }
     }
 }
 
