@@ -5,7 +5,8 @@ import java.security.MessageDigest
 
 /**
  * One piece ("Stück") of the film: a range of a clip. [uri] is the clip's content URI (MediaStore, or the photo
- * picker's for [imported] gallery videos and photos); several pieces may share it after a split. [endMs] null = to
+ * picker's for [imported] gallery videos and photos, also the clip of an own recording moved to the album with
+ * [Filmchen.inGallery], which keeps its URI); several pieces may share it after a split. [endMs] null = to
  * the end. [id] is unique within its Filmchen, empty only until [Filmchen.withIds] runs (old manifests, the
  * reconciler). A [photo] stands still for its hold time, kept as [endMs] (from 0, [durationMs] stays 0), so the
  * range, the length and [Filmchen.exportKey] work as for a video; [zoom] = "Leichter Zoom", it slowly zooms in.
@@ -66,9 +67,22 @@ data class Filmchen(
     /** Every clip URI the Filmchen knows, in the film or removed. */
     val allUris: Set<String> get() = clips.mapTo(LinkedHashSet()) { it.uri }.apply { removed.mapTo(this) { it.piece.uri } }
 
-    /** Own recordings and photos only, never imported gallery media: what deleting moves to the system trash. */
+    /**
+     * Own recordings and photos only, never imported gallery media (nor a clip moved to the gallery, see [inGallery]):
+     * what deleting moves to the system trash.
+     */
     val ownRecordings: List<String>
         get() = (clips + removed.map { it.piece }).filter { !it.imported }.map { it.uri }.distinct()
+
+    /**
+     * The clip at [uri] now lives in the normal album ("In Galerie", same URI): all its pieces, also the removed ones,
+     * count as gallery media from now on, so deleting the Filmchen leaves the file alone and nothing offers to move
+     * it again. The pieces stay in the film. Not an editor step: the file cannot be moved back, so no undo.
+     */
+    fun inGallery(uri: String): Filmchen {
+        fun FilmchenClip.moved() = if (this.uri == uri) copy(imported = true) else this
+        return copy(clips = clips.map { it.moved() }, removed = removed.map { it.copy(piece = it.piece.moved()) })
+    }
 
     /** Gives pieces without an id the next free "p<n>"; deterministic, so a reload yields the same ids. */
     fun withIds(): Filmchen {

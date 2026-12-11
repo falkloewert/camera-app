@@ -43,6 +43,10 @@
     <string name="filmchen_editor_sound_on">Ton an</string>
     <string name="filmchen_editor_sound_off">Ton aus</string>
     <string name="filmchen_editor_add">Galerie</string>
+    <string name="filmchen_editor_to_gallery">In Galerie</string>
+    <string name="filmchen_editor_to_gallery_done">In die Galerie verschoben, das Stück bleibt im Filmchen</string>
+    <string name="filmchen_editor_to_gallery_failed">Konnte nicht in die Galerie verschoben werden</string>
+    <string name="filmchen_editor_to_gallery_already">Dieses Stück liegt schon in der Galerie</string>
     <string name="filmchen_editor_removed">Entfernt (%1$d)</string>
     <string name="filmchen_editor_format_title">Format des Films</string>
     <string name="filmchen_editor_format_text">Stücke mit anderem Format werden zugeschnitten (Bildmitte). Pro Stück geht stattdessen „Ganz zeigen“ mit Balken.</string>

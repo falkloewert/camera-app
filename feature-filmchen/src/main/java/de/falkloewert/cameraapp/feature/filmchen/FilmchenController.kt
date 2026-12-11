@@ -187,7 +187,10 @@ class FilmchenController(
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         // ponytail: a clip the system refuses to trash (not ours after a reinstall) stays in the gallery and comes
         // back as a Filmchen once the manifest expires; show the count once that happens in practice.
-        media.setTrashed(filmchen.ownRecordings, trashed = true)
+        // Only what still lies in this Filmchen's folder: a clip moved to the album whose manifest save failed or got
+        // lost is still listed as own, but belongs to the gallery now.
+        val here = media.scan().filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
+        media.setTrashed(filmchen.ownRecordings.filter { it in here }, trashed = true)
         val deleted = filmchen.copy(deletedAt = now(), updatedAt = now())
         store.save(deleted)
         copy(all = merge(all, listOf(deleted)), target = if (target.folder == folder) FilmchenTarget(target.enabled) else target)
@@ -200,6 +203,44 @@ class FilmchenController(
         val restored = filmchen.copy(customName = filmchen.customName?.let { freeName(it, folder) }, deletedAt = null, updatedAt = now())
         store.save(restored)
         copy(all = merge(all, listOf(restored)))
+    }
+
+    /**
+     * "In Galerie": the own recording at [uri] moves from the Filmchen folder into the normal album (same URI) and
+     * counts as gallery media afterwards ([Filmchen.inGallery]), so deleting the Filmchen leaves it alone. [onDone]
+     * gets the saved Filmchen on [scope], null if nothing happened (no such own clip, or the system refused). Runs
+     * in line with the editor's saves; the editor starts over from the result, as there is no way back for the file.
+     */
+    fun moveToGallery(folder: String, uri: String, onDone: (Filmchen?) -> Unit) = mutate {
+        val filmchen = all.firstOrNull { it.folder == folder && it.deletedAt == null }
+        val piece = filmchen?.let { f -> (f.clips + f.removed.map { it.piece }).firstOrNull { it.uri == uri } }
+        // Still in its Filmchen folder = an own recording; gallery media and moved clips are not.
+        val moved = filmchen != null && piece != null && !piece.imported && try {
+            media.moveToAlbum(uri, piece.photo)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Filmchen move failed: ${e.javaClass.simpleName}")
+            false
+        }
+        if (filmchen == null || !moved) {
+            scope.launch { onDone(null) }
+            return@mutate this
+        }
+        val next = filmchen.inGallery(uri).copy(updatedAt = now())
+        try {
+            store.save(next)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The file is in the album already; the manifest still lists it as own, which delete() tolerates. Trying
+            // again moves it onto itself and saves anew.
+            Log.w(TAG, "Filmchen move not saved: ${e.javaClass.simpleName}")
+            scope.launch { onDone(null) }
+            return@mutate this
+        }
+        scope.launch { onDone(next) }
+        copy(all = merge(all, listOf(next)))
     }
 
     /** The Filmchen a saved clip belongs to, e.g. for the thumbnail of the last capture. */

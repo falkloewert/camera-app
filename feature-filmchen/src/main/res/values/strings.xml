@@ -43,6 +43,10 @@
     <string name="filmchen_editor_sound_on">Sound on</string>
     <string name="filmchen_editor_sound_off">Sound off</string>
     <string name="filmchen_editor_add">Gallery</string>
+    <string name="filmchen_editor_to_gallery">To gallery</string>
+    <string name="filmchen_editor_to_gallery_done">Moved to the gallery, the piece stays in the Filmchen</string>
+    <string name="filmchen_editor_to_gallery_failed">Could not move it to the gallery</string>
+    <string name="filmchen_editor_to_gallery_already">This piece is already in the gallery</string>
     <string name="filmchen_editor_removed">Removed (%1$d)</string>
     <string name="filmchen_editor_format_title">Format of the film</string>
     <string name="filmchen_editor_format_text">Pieces in another format are cropped (centre). Per piece, “Show whole” letterboxes instead.</string>

@@ -87,6 +87,14 @@ class FilmchenStoreTest {
         assertNull(f.format)
     }
 
+    @Test fun aMovedClipKeepsItsGalleryFlagOnDisk() {
+        val moved = film("a", 1).copy(clips = listOf(FilmchenClip("content://media/1", 11, 2000, id = "p1").let { it.copy(imported = true) }))
+        val s = store()
+        s.save(moved)
+        assertTrue(s.loadAll().single().clips.single().imported)
+        assertTrue(s.loadAll().single().ownRecordings.isEmpty())
+    }
+
     @Test fun emptyOrMissingDirIsEmpty() {
         assertTrue(store().loadAll().isEmpty())
         assertEquals(FilmchenTarget(), store().loadTarget())

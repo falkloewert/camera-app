@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,9 +23,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -124,6 +128,7 @@ fun FilmchenEditorScreen(
     filmchen: Filmchen,
     name: String,
     onSave: (expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) -> Unit,
+    onMoveToGallery: (folder: String, uri: String, onDone: (Filmchen?) -> Unit) -> Unit,
     onBack: () -> Unit,
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
@@ -463,6 +468,9 @@ fun FilmchenEditorScreen(
     val outside = stringResource(R.string.filmchen_editor_split_outside)
     val photoNoSplit = stringResource(R.string.filmchen_editor_photo_no_split)
     val photoNoSound = stringResource(R.string.filmchen_editor_photo_no_sound)
+    val movedText = stringResource(R.string.filmchen_editor_to_gallery_done)
+    val moveFailed = stringResource(R.string.filmchen_editor_to_gallery_failed)
+    val alreadyInGallery = stringResource(R.string.filmchen_editor_to_gallery_already)
     // "Leichter Zoom" of the photo on screen, as far as its time has run (the export zooms the same way). While playing
     // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
     // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
@@ -576,6 +584,7 @@ fun FilmchenEditorScreen(
                 photo = selected?.photo == true,
                 muted = selected?.muted == true,
                 fit = selected?.fit == true,
+                inGallery = selected?.imported == true,
                 removedCount = f.removed.size,
                 onSplit = {
                     player.pause()
@@ -604,6 +613,17 @@ fun FilmchenEditorScreen(
                         selected == null -> message(selectFirst)
                         selected.photo -> message(photoNoSound)
                         else -> editor.apply { FilmchenEdit.setMuted(it, selected.id, !selected.muted) }
+                    }
+                },
+                onToGallery = {
+                    when {
+                        selected == null -> message(selectFirst)
+                        selected.imported -> message(alreadyInGallery)
+                        else -> onMoveToGallery(f.folder, selected.uri) { moved ->
+                            // Not an undo step, the file cannot go back: start over from the saved state.
+                            if (moved != null) editor.reload(moved)
+                            message(if (moved != null) movedText else moveFailed)
+                        }
                     }
                 },
                 onAdd = {
@@ -837,21 +857,25 @@ private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onSte
     }
 }
 
+/** Seven tools: they wrap into a second row on a narrow screen or a big font instead of cutting their labels. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Toolbar(
     selected: Boolean,
     photo: Boolean,
     muted: Boolean,
     fit: Boolean,
+    inGallery: Boolean,
     removedCount: Int,
     onSplit: () -> Unit,
     onRemove: () -> Unit,
     onFit: () -> Unit,
     onMute: () -> Unit,
+    onToGallery: () -> Unit,
     onAdd: () -> Unit,
     onRemoved: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
         Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = !photo, on = false, onSplit)
         Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected, on = false, onRemove)
         Tool(R.drawable.ic_fit, stringResource(R.string.filmchen_editor_fit), selected, on = fit, onFit)
@@ -862,6 +886,7 @@ private fun Toolbar(
             on = muted,
             onMute,
         )
+        Tool(R.drawable.ic_to_gallery, stringResource(R.string.filmchen_editor_to_gallery), enabled = selected && !inGallery, on = false, onToGallery)
         Tool(R.drawable.ic_add, stringResource(R.string.filmchen_editor_add), enabled = true, on = false, onAdd)
         if (removedCount > 0) {
             Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)
@@ -877,7 +902,9 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .alpha(if (enabled) 1f else 0.38f)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .widthIn(min = 48.dp)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
@@ -887,7 +914,7 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
                 .then(if (on) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp)) else Modifier)
                 .padding(2.dp),
         )
-        Text(label, fontSize = 11.sp, maxLines = 1)
+        Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false)
     }
 }
 

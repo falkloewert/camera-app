@@ -19,6 +19,12 @@ interface FilmchenMedia {
     /** Moves the clips into (true) or out of (false) the system trash; returns how many succeeded. */
     suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int
 
+    /**
+     * Moves the own recording at [uri] from its Filmchen folder into the normal album ([photo]: Pictures, else Movies),
+     * same URI, no copy; a name taken there gets a number from the media store. False if it did not work (not our file, gone).
+     */
+    suspend fun moveToAlbum(uri: String, photo: Boolean): Boolean
+
     /** Gives back the persisted read grants of imported gallery videos and photos. */
     suspend fun releaseAccess(uris: List<String>) = Unit
 }
@@ -26,6 +32,8 @@ interface FilmchenMedia {
 /** [videoAlbum] e.g. "Movies/Falks Kamera", [photoAlbum] e.g. "Pictures/Falks Kamera" (already sanitized). */
 class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: String) : FilmchenMedia {
     private val appContext = context.applicationContext
+    private val videoDir = videoAlbum.trimEnd('/') + "/"
+    private val photoDir = photoAlbum.trimEnd('/') + "/"
     private val videoPrefix = prefixOf(videoAlbum)
     private val photoPrefix = prefixOf(photoAlbum)
 
@@ -91,6 +99,25 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             } catch (_: UnsupportedOperationException) {
                 false // not a MediaStore item (e.g. a photo picker URI)
             }
+        }
+    }
+
+    override suspend fun moveToAlbum(uri: String, photo: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val resolver = appContext.contentResolver
+        val dir = if (photo) photoDir else videoDir
+        try {
+            val item = uri.toUri()
+            // A name taken there is the media store's to solve ("name (1).mp4").
+            val values = ContentValues().apply { put(MediaStore.MediaColumns.RELATIVE_PATH, dir) }
+            resolver.update(item, values, null, null) > 0
+        } catch (_: SecurityException) {
+            false // not our file any more (e.g. after a reinstall)
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: IllegalStateException) {
+            false // the media store refused the new place
+        } catch (_: UnsupportedOperationException) {
+            false // not a MediaStore item
         }
     }
 
