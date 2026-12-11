@@ -144,3 +144,6 @@
 
 - **2026-12-11 (Telegram-Anbindung entfernt):**
   Falk hat Telegram für die App nie genutzt, APKs installiert der Agent per adb. Entfernt: `pr-notify.yml`, Telegram-Ping in `quality-milestone.yml`, Bot (`telegram-bot.py`, Test, Dockerfile, Compose-Dienst) und `notify-telegram.sh`. Gemeinsamer Debug-Keystore bleibt. Sammelbot (loewert-lab-ops) hat einen eigenen Bot und ist nicht betroffen.
+
+- **2026-12-11 (Kein Nacht-Video, Closes #126, PR #130 geschlossen):**
+  Gebaut und am Pixel 9 Pro gemessen: Auto-Nacht im Video mit fester Bildrate 15 fps (`CONTROL_AE_TARGET_FPS_RANGE`, Pixel bietet mindestens 15) plus Rauschunterdrückung `HIGH_QUALITY`, Clip nachweislich 15 statt 30 fps. Falks Vergleich: kaum heller, der Bildverlust lohnt nicht. Darum verworfen; im Dunkeln hilft im Video nur die Taschenlampe (dazu Helligkeit am Fokus-Ring). Weitere Wege geprüft und verworfen: weniger als 15 fps bietet das Pixel nicht; Google „Nachtsicht-Video“ rechnet in der Cloud (Video Boost); CameraX-Night-Extension nur für Fotos; eigenes Mehrbild-Entrauschen (GPU-Effekt mit Bildausrichtung) wäre ein großes Eigenprojekt mit unsicherem Ergebnis. Code bleibt auf Branch `feat/126-nacht-video`, falls das Thema wiederkommt.
