@@ -311,7 +311,7 @@ fun CameraScreen(
 
     if (state.ringLight) FullBrightness()
     // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/). With the
-    // ring light on, everything around the viewfinder shines white as well.
+    // ring light on, the bars around the viewfinder shine white; the picture itself stays whole (Falk 2026-12-11).
     val background = if (state.ringLight) Color.White else chrome.cameraChromeBackground
     Box(Modifier.fillMaxSize().background(background).semantics { testTagsAsResourceId = true }) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
@@ -325,8 +325,6 @@ fun CameraScreen(
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
                 frozen.image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 if (state.showGrid) ThirdsGrid()
-                // Inside the viewfinder too, so the face is lit from every side; under the bubble and the controls.
-                if (state.ringLight) Box(Modifier.fillMaxSize().border(RING_LIGHT_WIDTH, Color.White))
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -784,9 +782,6 @@ private fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifier
 }
 
 private val SIDE_CONTROL_SIZE = 56.dp
-
-/** Width of the ring light's white frame inside the viewfinder (#123). */
-private val RING_LIGHT_WIDTH = 32.dp
 
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
 @Composable

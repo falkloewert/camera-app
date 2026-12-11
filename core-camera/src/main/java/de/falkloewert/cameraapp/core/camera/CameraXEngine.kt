@@ -203,6 +203,7 @@ class CameraXEngine(
 
     private var cameraStateSource: LiveData<CameraState>? = null
     private val cameraStateObserver = Observer<CameraState> { cameraState ->
+        cameraState.error?.let { Log.w(TAG, "Camera ${cameraState.type} error ${it.code}", it.cause) }
         CameraHealth.evaluate(cameraState.type == CameraState.Type.OPEN, cameraState.error?.code)?.let {
             // A persistent recording would run on without frames; the closed camera dropped the torch.
             if (it is CameraEvent.CameraUnavailable) {
@@ -307,9 +308,16 @@ class CameraXEngine(
             )
             return
         }
-        val reduction = CameraStateReducer.reduce(_state.value, action, _capabilities.value)
+        val before = _state.value
+        val reduction = CameraStateReducer.reduce(before, action, _capabilities.value)
         _state.value = reduction.state
-        if (!reduction.accepted) return
+        logTransition(before, reduction.state)
+        if (!reduction.accepted) {
+            if (reduction.state.rejectionSeq != before.rejectionSeq) {
+                Log.i(TAG, "Rejected ${action::class.simpleName}: ${reduction.state.lastRejection}")
+            }
+            return
+        }
 
         when (action) {
             is CameraAction.BindPreview -> {
@@ -951,9 +959,12 @@ class CameraXEngine(
             // The screen flash needs the host's implementation set before its mode.
             val screen = attachment?.screenFlash
             if (capture.screenFlash !== screen) capture.screenFlash = screen
+            // A lens switch syncs before its rebind: the state names the new lens, the capture still runs on the
+            // old one, and CameraX throws on a screen flash for a back camera.
+            val boundFront = bound.cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT
             val flash = when {
                 CameraStateReducer.flashActive(state, caps, boundNight) -> ImageCapture.FLASH_MODE_ON
-                screen != null && CameraStateReducer.screenFlashActive(state, caps, boundNight) -> ImageCapture.FLASH_MODE_SCREEN
+                screen != null && boundFront && CameraStateReducer.screenFlashActive(state, caps, boundNight) -> ImageCapture.FLASH_MODE_SCREEN
                 else -> ImageCapture.FLASH_MODE_OFF
             }
             if (capture.flashMode != flash) capture.flashMode = flash
@@ -1105,8 +1116,11 @@ class CameraXEngine(
     }
 
     private fun emit(event: CameraEvent) {
-        val wasBinding = _state.value.binding == BindingStatus.BINDING
-        _state.value = CameraStateReducer.reduce(_state.value, event)
+        val before = _state.value
+        val wasBinding = before.binding == BindingStatus.BINDING
+        if (event !is CameraEvent.CaptureProgress) Log.i(TAG, "Event $event")
+        _state.value = CameraStateReducer.reduce(before, event)
+        logTransition(before, _state.value)
         // The end of a live-swapped recording rebinds (see CameraUiState.liveSwapped).
         if (!wasBinding && _state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
         // Stopped and recovered cameras start neutral again.
@@ -1122,8 +1136,17 @@ class CameraXEngine(
         emit(CameraEvent.BindFailed(error))
     }
 
-    private fun fail(code: CameraErrorCode, t: Throwable) =
+    private fun fail(code: CameraErrorCode, t: Throwable) {
+        Log.w(TAG, "Bind failed ($code)", t)
         bindFailed(CameraError(code, "${t::class.simpleName}: ${t.message}"))
+    }
+
+    /** One log line per change of what the camera is set to, so a device log shows the way to a fault. */
+    private fun logTransition(before: CameraUiState, after: CameraUiState) {
+        if (before.binding != after.binding || before.lens != after.lens || before.mode != after.mode || before.dual != after.dual) {
+            Log.i(TAG, "State ${after.binding} lens=${after.lens} mode=${after.mode} dual=${after.dual}")
+        }
+    }
 
     private fun LensFacing.toCameraX(): Int = when (this) {
         LensFacing.BACK -> CameraSelector.LENS_FACING_BACK
