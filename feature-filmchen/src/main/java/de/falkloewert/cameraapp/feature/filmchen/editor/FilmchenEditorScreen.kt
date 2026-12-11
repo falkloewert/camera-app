@@ -124,6 +124,7 @@ fun FilmchenEditorScreen(
     filmchen: Filmchen,
     name: String,
     onSave: (expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) -> Unit,
+    onMoveToGallery: (folder: String, uri: String, onDone: (Filmchen?) -> Unit) -> Unit,
     onBack: () -> Unit,
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
@@ -463,6 +464,9 @@ fun FilmchenEditorScreen(
     val outside = stringResource(R.string.filmchen_editor_split_outside)
     val photoNoSplit = stringResource(R.string.filmchen_editor_photo_no_split)
     val photoNoSound = stringResource(R.string.filmchen_editor_photo_no_sound)
+    val movedText = stringResource(R.string.filmchen_editor_to_gallery_done)
+    val moveFailed = stringResource(R.string.filmchen_editor_to_gallery_failed)
+    val alreadyInGallery = stringResource(R.string.filmchen_editor_to_gallery_already)
     // "Leichter Zoom" of the photo on screen, as far as its time has run (the export zooms the same way). While playing
     // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
     // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
@@ -576,6 +580,7 @@ fun FilmchenEditorScreen(
                 photo = selected?.photo == true,
                 muted = selected?.muted == true,
                 fit = selected?.fit == true,
+                inGallery = selected?.imported == true,
                 removedCount = f.removed.size,
                 onSplit = {
                     player.pause()
@@ -604,6 +609,17 @@ fun FilmchenEditorScreen(
                         selected == null -> message(selectFirst)
                         selected.photo -> message(photoNoSound)
                         else -> editor.apply { FilmchenEdit.setMuted(it, selected.id, !selected.muted) }
+                    }
+                },
+                onToGallery = {
+                    when {
+                        selected == null -> message(selectFirst)
+                        selected.imported -> message(alreadyInGallery)
+                        else -> onMoveToGallery(f.folder, selected.uri) { moved ->
+                            // Not an undo step, the file cannot go back: start over from the saved state.
+                            if (moved != null) editor.reload(moved)
+                            message(if (moved != null) movedText else moveFailed)
+                        }
                     }
                 },
                 onAdd = {
@@ -843,11 +859,13 @@ private fun Toolbar(
     photo: Boolean,
     muted: Boolean,
     fit: Boolean,
+    inGallery: Boolean,
     removedCount: Int,
     onSplit: () -> Unit,
     onRemove: () -> Unit,
     onFit: () -> Unit,
     onMute: () -> Unit,
+    onToGallery: () -> Unit,
     onAdd: () -> Unit,
     onRemoved: () -> Unit,
 ) {
@@ -862,6 +880,7 @@ private fun Toolbar(
             on = muted,
             onMute,
         )
+        Tool(R.drawable.ic_to_gallery, stringResource(R.string.filmchen_editor_to_gallery), enabled = !inGallery, on = false, onToGallery)
         Tool(R.drawable.ic_add, stringResource(R.string.filmchen_editor_add), enabled = true, on = false, onAdd)
         if (removedCount > 0) {
             Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)

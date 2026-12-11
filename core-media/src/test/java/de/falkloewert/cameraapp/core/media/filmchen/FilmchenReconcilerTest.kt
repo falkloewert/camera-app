@@ -153,4 +153,26 @@ class FilmchenReconcilerTest {
         // Once a photo, nothing more to change.
         assertTrue(FilmchenReconciler.reconcile(listOf(f), listOf(ScannedClip("i1", "2026-12-07", 10, 0, photo = true)), now).isEmpty())
     }
+
+    @Test fun aClipMovedToTheGalleryStaysInTheFilmAndIsNotAddedOrDroppedByTheScan() {
+        val moved = FilmchenClip("u1", 10, 1000, id = "p1", imported = true)
+        val removed = RemovedPiece(FilmchenClip("u2", 20, 1000, id = "p2", imported = true))
+        val existing = film(clips = listOf(moved, FilmchenClip("u3", 30, 1000, id = "p3"))).copy(removed = listOf(removed))
+        // The folder holds only what was not moved: u1 and u2 are gone from it.
+        assertTrue(FilmchenReconciler.reconcile(listOf(existing), listOf(scanned("u3", "2026-12-07", 30)), now).isEmpty())
+        // Another clip arrives: the moved ones stay as they are, the new one is appended once.
+        val f = FilmchenReconciler.reconcile(
+            listOf(existing),
+            listOf(scanned("u3", "2026-12-07", 30), scanned("u4", "2026-12-07", 40), scanned("u4", "2026-12-07", 40)),
+            now,
+        ).single()
+        assertEquals(listOf("u1", "u3", "u4"), f.clips.map { it.uri })
+        assertTrue(f.clips.first().imported)
+        assertEquals(listOf(removed), f.removed)
+    }
+
+    @Test fun aFolderScanWithNothingLeftDoesNotTouchAMovedOnlyFilmchen() {
+        val existing = film(clips = listOf(FilmchenClip("u1", 10, 1000, id = "p1", imported = true)))
+        assertTrue(FilmchenReconciler.reconcile(listOf(existing), emptyList(), now).isEmpty())
+    }
 }

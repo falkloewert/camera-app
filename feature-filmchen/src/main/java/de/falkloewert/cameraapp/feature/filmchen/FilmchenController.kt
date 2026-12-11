@@ -202,6 +202,36 @@ class FilmchenController(
         copy(all = merge(all, listOf(restored)))
     }
 
+    /**
+     * "In Galerie": the own recording at [uri] moves from the Filmchen folder into the normal album (same URI) and
+     * counts as gallery media afterwards ([Filmchen.inGallery]), so deleting the Filmchen leaves it alone. [onDone]
+     * gets the saved Filmchen on [scope], null if nothing happened (no such own clip, or the system refused). Runs
+     * in line with the editor's saves; the editor starts over from the result, as there is no way back for the file.
+     */
+    fun moveToGallery(folder: String, uri: String, onDone: (Filmchen?) -> Unit) = mutate {
+        val filmchen = all.firstOrNull { it.folder == folder && it.deletedAt == null }
+        val piece = filmchen?.let { f -> (f.clips + f.removed.map { it.piece }).firstOrNull { it.uri == uri } }
+        // Still in its Filmchen folder = an own recording; gallery media and moved clips are not.
+        val moved = filmchen != null && piece != null && !piece.imported && try {
+            media.moveToAlbum(uri, piece.photo)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Filmchen move failed: ${e.javaClass.simpleName}")
+            false
+        }
+        if (filmchen == null || !moved) {
+            scope.launch { onDone(null) }
+            return@mutate this
+        }
+        // ponytail: if this save fails (full disk) the file is in the album but still counts as an own recording, so
+        // deleting the Filmchen would trash it (restorable from the system trash for 30 days); trigger: a report of it.
+        val next = filmchen.inGallery(uri).copy(updatedAt = now())
+        store.save(next)
+        scope.launch { onDone(next) }
+        copy(all = merge(all, listOf(next)))
+    }
+
     /** The Filmchen a saved clip belongs to, e.g. for the thumbnail of the last capture. */
     fun filmchenOf(uri: String): Filmchen? = _state.value.all.firstOrNull { f -> f.deletedAt == null && uri in f.allUris }
 

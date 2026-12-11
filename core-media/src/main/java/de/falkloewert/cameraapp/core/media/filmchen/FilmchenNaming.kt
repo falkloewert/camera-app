@@ -44,4 +44,17 @@ object FilmchenNaming {
     fun isValidFolder(folder: String): Boolean =
         folder.isNotBlank() && folder != "target" && !folder.startsWith(".") &&
             '/' !in folder && '\\' !in folder && '\u0000' !in folder
+
+    /**
+     * [name] if no file of [taken] has it (the gallery ignores case), else "name (2).ext", "(3)" ...: the first free
+     * one. The extension is the part after the last dot, none for names without one.
+     */
+    fun freeFileName(name: String, taken: Set<String>): String {
+        val used = taken.mapTo(HashSet()) { it.lowercase() }
+        if (name.lowercase() !in used) return name
+        val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+        val base = name.substring(0, dot)
+        val ext = name.substring(dot)
+        return generateSequence(2) { it + 1 }.map { "$base ($it)$ext" }.first { it.lowercase() !in used }
+    }
 }
