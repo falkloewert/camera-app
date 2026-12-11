@@ -13,7 +13,6 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenReconciler
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
 import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
-import de.falkloewert.cameraapp.feature.filmchen.export.ExportPlan
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -315,22 +314,20 @@ class FilmchenController(
 
     /**
      * "In Galerie speichern": copies the own recordings in [folder]'s film, or only the clip at [uri], as new files into
-     * `<album>/<name>/` (the name the export uses, [ExportPlan.uniqueName]). The copies have nothing to do with the
-     * Filmchen: deleting it leaves them, its edits do not apply (the whole original). Gallery media is there already
+     * the album itself, next to the normal photos and videos (Falk 2026-12-11: one folder, not one per Filmchen). The
+     * copies have nothing to do with the Filmchen: deleting it leaves them, its edits do not apply (the whole original). Gallery media is there already
      * and is skipped, as are the pieces in the shelf. Not a change of the Filmchen, so it does not wait behind the
      * editor's saves; [onDone] gets on [scope] how many of how many clips were copied (0 of 0: nothing to copy).
      */
     fun saveToGallery(folder: String, uri: String? = null, onDone: (saved: Int, of: Int) -> Unit) {
-        val all = _state.value.all
-        val filmchen = all.firstOrNull { it.folder == folder && it.deletedAt == null }
+        val filmchen = _state.value.all.firstOrNull { it.folder == folder && it.deletedAt == null }
         val clips = filmchen?.clips.orEmpty().filter { !it.imported && (uri == null || it.uri == uri) }.distinctBy { it.uri }
         scope.launch {
             // ponytail: saving again copies again, the media store numbers the names ("(1)"); skip known copies if it bothers.
-            val saved = if (filmchen == null) 0 else withContext(io) {
-                val name = ExportPlan.uniqueName(filmchen, all)
+            val saved = withContext(io) {
                 clips.count { clip ->
                     try {
-                        media.copyToAlbum(clip.uri, clip.photo, name)
+                        media.copyToAlbum(clip.uri, clip.photo)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

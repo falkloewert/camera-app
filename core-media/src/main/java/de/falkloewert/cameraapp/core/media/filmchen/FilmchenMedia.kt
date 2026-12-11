@@ -34,11 +34,11 @@ interface FilmchenMedia {
     suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean = true): List<String>
 
     /**
-     * "In Galerie speichern": copies the clip at [uri] as a new file into `<album>/<subfolder>/` ([photo]: Pictures,
+     * "In Galerie speichern": copies the clip at [uri] as a new file into the album itself ([photo]: Pictures,
      * else Movies), under its own name and date (a name taken there gets a number from the media store). The copy has
      * nothing to do with the Filmchen. False if it did not work (not readable any more, disk full); no half file stays.
      */
-    suspend fun copyToAlbum(uri: String, photo: Boolean, subfolder: String): Boolean
+    suspend fun copyToAlbum(uri: String, photo: Boolean): Boolean
 
     /** Gives back the persisted read grants of imported gallery videos and photos. */
     suspend fun releaseAccess(uris: List<String>) = Unit
@@ -140,7 +140,7 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
         if (allowed) done + foreign else done
     }
 
-    override suspend fun copyToAlbum(uri: String, photo: Boolean, subfolder: String): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun copyToAlbum(uri: String, photo: Boolean): Boolean = withContext(Dispatchers.IO) {
         val resolver = appContext.contentResolver
         val source = uri.toUri()
         var copy: Uri? = null
@@ -156,7 +156,7 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
                     if (!it.isNull(2)) put(MediaStore.MediaColumns.DATE_TAKEN, it.getLong(2))
                 }
             } ?: return@withContext false
-            values.put(MediaStore.MediaColumns.RELATIVE_PATH, (if (photo) photoDir else videoDir) + subfolder + "/")
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, if (photo) photoDir else videoDir)
             values.put(MediaStore.MediaColumns.IS_PENDING, 1)
             val collection = if (photo) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             val target = resolver.insert(collection, values) ?: return@withContext false
