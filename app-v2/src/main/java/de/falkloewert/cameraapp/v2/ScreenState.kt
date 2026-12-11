@@ -97,8 +97,11 @@ data class SettingsSheetState(
     val bubbleBorder: SettingRow<BubbleBorderColor>? = null,
 )
 
-/** What the light button lights: the flash of a photo or the torch of the video modes. */
-enum class LightKind { FLASH, TORCH }
+/**
+ * What the light button lights: the flash of a photo, the torch of the video modes, on the front lens the screen for
+ * a photo ([SCREEN_FLASH]) or as ring light around the viewfinder ([RING], also the dual camera's bubble, #123).
+ */
+enum class LightKind { FLASH, TORCH, SCREEN_FLASH, RING }
 
 /**
  * The rail top right (#125) with the switches photo and video share; Filmchen sits there too ([CameraScreenState.showFilmchen]).
@@ -166,6 +169,8 @@ data class CameraScreenState(
     /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
     val captureProgress: Float? = null,
     val rail: RailState = RailState(),
+    /** The screen shines as ring light around the viewfinder, at full brightness (#123). */
+    val ringLight: Boolean = false,
     /** Thirds over the viewfinder. */
     val showGrid: Boolean = false,
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
@@ -305,6 +310,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
         rail = rail(engine, caps, local, screenMode),
+        ringLight = CameraStateReducer.ringLightActive(engine),
         showGrid = allows(Control.GRID) && local.grid,
         slowMotionRates = if (allows(Control.SLOW_MOTION_RATE)) {
             slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
@@ -368,18 +374,24 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
     val busy = engine.isRecording || local.countdown != null || engine.nightCaptureRunning
     fun allows(control: Control) = ControlMap.allows(mode, control) && !busy
     val flashUnit = camera?.hasFlashUnit == true && !engine.liveSwapped
+    val front = camera?.facing == LensFacing.FRONT
+    // The torch and the ring shine on while recording: it gets dark in the middle of a clip.
     val light = when {
-        !flashUnit || !ControlMap.allows(mode, Control.LIGHT) -> null
-        engine.mode == CaptureMode.PHOTO -> LightKind.FLASH.takeIf { !busy }
-        // The torch shines on while recording: it gets dark in the middle of a clip.
-        else -> LightKind.TORCH
+        !ControlMap.allows(mode, Control.LIGHT) -> null
+        // The bubble is a face: ring light, plus the torch where the frame camera has one.
+        engine.dual -> LightKind.RING
+        engine.mode == CaptureMode.PHOTO && flashUnit -> LightKind.FLASH.takeIf { !busy }
+        engine.mode == CaptureMode.PHOTO && front -> LightKind.SCREEN_FLASH.takeIf { !busy }
+        flashUnit -> LightKind.TORCH
+        front -> LightKind.RING
+        else -> null
     }
     val autoNight = local.hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
     return RailState(
         light = light,
         lightOn = when (light) {
-            LightKind.FLASH -> engine.settings.light == LightMode.FLASH
-            LightKind.TORCH -> engine.torch
+            LightKind.FLASH, LightKind.SCREEN_FLASH -> engine.settings.light == LightMode.FLASH
+            LightKind.TORCH, LightKind.RING -> engine.torch
             null -> false
         },
         night = (engine.settings.light == LightMode.AUTO_NIGHT).takeIf { allows(Control.NIGHT) && autoNight },

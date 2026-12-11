@@ -49,7 +49,10 @@ enum class Control(val label: String, val place: Place) {
     PAUSE("Pause", Place.SHUTTER_ROW),
     SETTINGS("Einstellungen", Place.DOCK),
 
-    /** Flash for a photo, the torch for a recording; one button, what it lights depends on the mode. */
+    /**
+     * Flash for a photo, the torch for a recording, the screen in front (flash or ring light, #123); one button, what
+     * it lights depends on mode and lens.
+     */
     LIGHT("Licht", Place.RAIL),
 
     /** Auto night; shares [de.falkloewert.cameraapp.core.camera.CaptureSettings.light] with the flash, so one turns the other off. */
@@ -85,12 +88,13 @@ object ControlMap {
                 Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
         ),
-        // A snapshot of the composited preview: no night, no flash, no manual white balance. The lens button
-        // swaps frame and bubble; zoom, focus and brightness act on the camera in the frame.
+        // A snapshot of the composited preview: no night, no flash, no manual white balance; light is the ring light
+        // plus the torch for the frame (#123). The lens button swaps frame and bubble; zoom, focus and brightness act
+        // on the camera in the frame.
         ModeEntry(
             ScreenMode.DUAL_PHOTO, "Dual", CaptureWorld.PHOTO,
             setOf(
-                Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.DUAL, Control.FILMCHEN,
+                Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN,
                 Control.TIMER, Control.GRID, Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),

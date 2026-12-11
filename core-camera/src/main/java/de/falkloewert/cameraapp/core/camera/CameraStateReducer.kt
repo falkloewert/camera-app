@@ -115,10 +115,34 @@ object CameraStateReducer {
         state.settings.light == LightMode.FLASH && state.mode == CaptureMode.PHOTO && !state.dual &&
             caps.forFacing(state.lens)?.hasFlashUnit == true && !nightSession
 
-    /** Whether the torch shines: wished, a video mode on a lens with a flash unit, and a bound camera. */
+    /**
+     * Whether a photo of [state] lights the face with the screen (#123): the flash wish on a front lens without a
+     * flash unit, the host turns the screen white and bright for the shot (ImageCapture.FLASH_MODE_SCREEN).
+     */
+    fun screenFlashActive(state: CameraUiState, caps: CameraCapabilities, nightSession: Boolean): Boolean {
+        val camera = caps.forFacing(state.lens)
+        return state.settings.light == LightMode.FLASH && state.mode == CaptureMode.PHOTO && !state.dual &&
+            camera?.facing == LensFacing.FRONT && !camera.hasFlashUnit && !nightSession
+    }
+
+    /** A lens that can light at all: its flash unit, or the screen in front of it. */
+    fun canLight(camera: CameraCapability?): Boolean = camera?.hasFlashUnit == true || camera?.facing == LensFacing.FRONT
+
+    /**
+     * Whether the torch shines: wished, a video mode or the dual camera (its frame is the photo, #123), a lens with a
+     * flash unit, and a bound camera.
+     */
     fun torchActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
-        state.torch && state.mode != CaptureMode.PHOTO && state.binding == BindingStatus.BOUND && !state.liveSwapped &&
-            caps.forFacing(state.lens)?.hasFlashUnit == true
+        state.torch && (state.mode != CaptureMode.PHOTO || state.dual) && state.binding == BindingStatus.BOUND &&
+            !state.liveSwapped && caps.forFacing(state.lens)?.hasFlashUnit == true
+
+    /**
+     * Whether the screen shines as ring light around the viewfinder (#123): the torch wish where a face is in the
+     * picture, in the dual camera (the bubble) and in the video modes on the front lens.
+     */
+    fun ringLightActive(state: CameraUiState): Boolean =
+        state.torch && state.binding == BindingStatus.BOUND &&
+            (state.dual || (state.lens == LensFacing.FRONT && state.mode != CaptureMode.PHOTO))
 
     /**
      * Quality a normal video or time-lapse binding of [state] on [camera] records: the wish where the lens has
@@ -262,7 +286,7 @@ object CameraStateReducer {
                         reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                     action.light == LightMode.AUTO_NIGHT && camera?.supportsNight != true ->
                         reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
-                    action.light == LightMode.FLASH && camera?.hasFlashUnit != true ->
+                    action.light == LightMode.FLASH && !canLight(camera) ->
                         reject(state, CameraErrorCode.UNSUPPORTED, "no flash on ${state.lens}")
                     // A rebind would fail the pending capture (a night shot takes seconds).
                     nightChanges && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
@@ -331,7 +355,8 @@ object CameraStateReducer {
             is CameraAction.SetTorch -> when {
                 action.enabled == state.torch -> ignore(state)
                 action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
-                action.enabled && caps.forFacing(state.lens)?.hasFlashUnit != true ->
+                // The front lens and the dual camera light with the screen (ring light, see ringLightActive).
+                action.enabled && !canLight(caps.forFacing(state.lens)) && !state.dual ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no torch on ${state.lens}")
                 else -> accept(state.copy(torch = action.enabled))
             }

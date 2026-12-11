@@ -147,3 +147,6 @@
 
 - **2026-12-11 (Schnell-Leiste oben rechts, Closes #125):**
   Neue Leiste oben rechts für Foto und Video (`Rail.kt`, `RailState`, `ControlMap`-Orte `RAIL`/`RAIL_MORE`): Licht (Blitz in Foto, Taschenlampe in den Video-Modi), Nacht (nur Foto, gefüllt, wenn Nacht läuft), Dual als Schalter, Filmchen (aus dem Dock rechts); hinter dem Pfeil Timer (Tippen schaltet durch) und neu Raster (gespeichert). Licht und Nacht bleiben ein Feld `CaptureSettings.light`. Modus-Zeile nur noch Aufnahme-Arten, Dual bleibt beim Foto/Video-Wechsel an; Nacht-Anzeige der Kopfzeile, `TORCH` und „Mehr Licht“ im Blatt entfallen, Zeitlupe hat kein Blatt mehr. Entscheid aus #63 („Nacht als Modus“) überholt.
+
+- **2026-12-11 (Licht vorne und bei Dual, Closes #123):**
+  Frontkamera-Foto mit Licht: Bildschirm-Blitz über CameraX (`FLASH_MODE_SCREEN`, `PreviewView.screenFlash`). Selfie-Video und Dual (Foto und Video): Ringlicht, weißer Rahmen im Sucher, Umgebung weiß, Helligkeit voll; bei Dual dazu die Taschenlampe der Rahmen-Kamera (jetzt auch in Dual-Foto). Kein neues Feld: Blitz-Wunsch bzw. `torch` (`CameraStateReducer.screenFlashActive`, `ringLightActive`). Nacht bei Dual bleibt aus (Schnappschuss der Vorschau).

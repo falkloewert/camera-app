@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
 import android.graphics.Bitmap
+import androidx.camera.core.ImageCapture
 import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
@@ -28,6 +29,8 @@ sealed interface CameraAction {
         val snapshot: (() -> PreviewSnapshot?)? = null,
         val streaming: (() -> Boolean)? = null,
         val beforeRebind: (() -> Unit)? = null,
+        /** Turns the screen white and bright for a front photo with the flash wish, see [CameraStateReducer.screenFlashActive]. */
+        val screenFlash: ImageCapture.ScreenFlash? = null,
     ) : CameraAction
 
     /** Releases the camera; a running recording is stopped. */

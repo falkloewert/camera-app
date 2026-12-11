@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import androidx.camera.core.ImageCapture
 import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
@@ -248,7 +249,7 @@ class CameraViewModel(
 
     /**
      * [snapshot] is the dual camera's photo, [streaming] holds a rebind back, [beforeRebind] precedes its
-     * black preview, see [CameraAction.BindPreview].
+     * black preview, [screenFlash] lights a front photo with the screen, see [CameraAction.BindPreview].
      */
     fun bind(
         surfaceProvider: Preview.SurfaceProvider,
@@ -256,7 +257,8 @@ class CameraViewModel(
         snapshot: (() -> PreviewSnapshot?)? = null,
         streaming: (() -> Boolean)? = null,
         beforeRebind: (() -> Unit)? = null,
-    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming, beforeRebind))
+        screenFlash: ImageCapture.ScreenFlash? = null,
+    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming, beforeRebind, screenFlash))
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
@@ -395,10 +397,13 @@ class CameraViewModel(
 
     fun setTorch(enabled: Boolean) = engine.dispatch(CameraAction.SetTorch(enabled))
 
-    /** The light button: the flash for a photo, the torch in the video modes (see [RailState.light]). */
+    /**
+     * The light button: the flash for a photo (on the front lens the screen), the torch in the video modes and in the
+     * dual camera, where the screen adds a ring light (see [RailState.light]).
+     */
     fun toggleLight() {
         val state = engine.state.value
-        if (state.mode == CaptureMode.PHOTO) {
+        if (state.mode == CaptureMode.PHOTO && !state.dual) {
             setLight(if (state.settings.light == LightMode.FLASH) LightMode.OFF else LightMode.FLASH)
         } else {
             setTorch(!state.torch)

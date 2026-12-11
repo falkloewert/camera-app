@@ -150,6 +150,7 @@ class CameraXEngine(
         val snapshot: (() -> PreviewSnapshot?)?,
         val streaming: (() -> Boolean)?,
         val beforeRebind: (() -> Unit)?,
+        val screenFlash: ImageCapture.ScreenFlash?,
     ) {
         private val observer = LifecycleEventObserver { _, event ->
             if (attachment !== this) return@LifecycleEventObserver
@@ -319,7 +320,9 @@ class CameraXEngine(
                 if (action.lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
                     return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, "lifecycle owner already destroyed")))
                 }
-                attachment = Attachment(action.surfaceProvider, action.lifecycleOwner, action.snapshot, action.streaming, action.beforeRebind)
+                attachment = Attachment(
+                    action.surfaceProvider, action.lifecycleOwner, action.snapshot, action.streaming, action.beforeRebind, action.screenFlash,
+                )
                 bindRequests.trySend(Unit)
             }
             CameraAction.UnbindPreview -> {
@@ -945,10 +948,13 @@ class CameraXEngine(
         val state = _state.value
         val caps = _capabilities.value
         imageCapture?.let { capture ->
-            val flash = if (CameraStateReducer.flashActive(state, caps, boundNight)) {
-                ImageCapture.FLASH_MODE_ON
-            } else {
-                ImageCapture.FLASH_MODE_OFF
+            // The screen flash needs the host's implementation set before its mode.
+            val screen = attachment?.screenFlash
+            if (capture.screenFlash !== screen) capture.screenFlash = screen
+            val flash = when {
+                CameraStateReducer.flashActive(state, caps, boundNight) -> ImageCapture.FLASH_MODE_ON
+                screen != null && CameraStateReducer.screenFlashActive(state, caps, boundNight) -> ImageCapture.FLASH_MODE_SCREEN
+                else -> ImageCapture.FLASH_MODE_OFF
             }
             if (capture.flashMode != flash) capture.flashMode = flash
         }

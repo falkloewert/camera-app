@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.util.Size
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.animateDpAsState
@@ -240,8 +241,14 @@ fun CameraScreen(
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
     val frozen = remember(previewView) { FrozenFrame(previewView) }
+    // The preview view's own screen flash (CameraX) turns the window white and bright for a front photo (#123).
+    val window = LocalActivity.current?.window
+    remember(previewView, window) { previewView.setScreenFlashWindow(window) }
     val bind = {
-        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming, frozen::freeze)
+        viewModel.bind(
+            previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming, frozen::freeze,
+            previewView.screenFlash,
+        )
     }
     DisposableEffect(previewView, lifecycleOwner) {
         bind()
@@ -302,8 +309,11 @@ fun CameraScreen(
     LaunchedEffect(state.bubbleCorner == null) { if (state.bubbleCorner == null) bubbleSelection.select(false) }
     val controlsAlpha by animateFloatAsState(if (bubbleMoving) MOVING_BUBBLE_CONTROLS_ALPHA else 1f, label = "controlsAlpha")
 
-    // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/).
-    Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground).semantics { testTagsAsResourceId = true }) {
+    if (state.ringLight) FullBrightness()
+    // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/). With the
+    // ring light on, everything around the viewfinder shines white as well.
+    val background = if (state.ringLight) Color.White else chrome.cameraChromeBackground
+    Box(Modifier.fillMaxSize().background(background).semantics { testTagsAsResourceId = true }) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
             val aspect = state.viewfinderAspect
             val width = viewfinderWidth(maxWidth, maxHeight, aspect)
@@ -315,6 +325,8 @@ fun CameraScreen(
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
                 frozen.image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 if (state.showGrid) ThirdsGrid()
+                // Inside the viewfinder too, so the face is lit from every side; under the bubble and the controls.
+                if (state.ringLight) Box(Modifier.fillMaxSize().border(RING_LIGHT_WIDTH, Color.White))
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -772,6 +784,9 @@ private fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifier
 }
 
 private val SIDE_CONTROL_SIZE = 56.dp
+
+/** Width of the ring light's white frame inside the viewfinder (#123). */
+private val RING_LIGHT_WIDTH = 32.dp
 
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
 @Composable

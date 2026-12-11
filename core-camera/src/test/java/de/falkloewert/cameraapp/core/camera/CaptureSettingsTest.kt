@@ -187,10 +187,25 @@ class CaptureSettingsTest {
     }
 
     @Test
-    fun torchNeedsAFlashUnit() {
+    fun theFrontLensLightsWithTheScreenNotTheTorch() {
         val r = reduce(bound(mode = CaptureMode.VIDEO, lens = LensFacing.FRONT), CameraAction.SetTorch(true))
-        assertFalse(r.accepted)
-        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(r.state))
+        assertTrue(r.accepted)
+        assertFalse(CameraStateReducer.torchActive(r.state, caps))
+        assertTrue(CameraStateReducer.ringLightActive(r.state))
+        // A front photo flashes with the screen instead of a ring.
+        assertFalse(CameraStateReducer.ringLightActive(r.state.copy(mode = CaptureMode.PHOTO)))
+        assertFalse(CameraStateReducer.ringLightActive(bound(mode = CaptureMode.VIDEO, torch = true)))
+    }
+
+    @Test
+    fun dualLightsTheBubbleWithARingAndTheFrameWithTheTorch() {
+        for (mode in listOf(CaptureMode.PHOTO, CaptureMode.VIDEO)) {
+            val dual = reduce(bound(mode = mode).copy(dual = true), CameraAction.SetTorch(true)).state
+            assertTrue("$mode", CameraStateReducer.ringLightActive(dual))
+            assertTrue("$mode", CameraStateReducer.torchActive(dual, caps))
+        }
+        // Without dual a photo has the flash, not the torch.
+        assertFalse(CameraStateReducer.torchActive(bound(torch = true), caps))
     }
 
     @Test

@@ -66,6 +66,8 @@ internal fun Rail(
             val (icon, label) = when (kind) {
                 LightKind.FLASH -> R.drawable.ic_flash to R.string.rail_flash
                 LightKind.TORCH -> R.drawable.ic_torch to R.string.rail_torch
+                LightKind.SCREEN_FLASH -> R.drawable.ic_flash to R.string.rail_screen_flash
+                LightKind.RING -> R.drawable.ic_ring_light to R.string.rail_ring_light
             }
             RailToggle(Control.LIGHT, icon, stringResource(label), rail.lightOn, open, glyphAngle, onLight)
         }
