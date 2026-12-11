@@ -141,3 +141,6 @@
 
 - **2026-12-11 (In Galerie speichern ohne Unterordner, Refs #116):**
   Kopien landen direkt in `Movies|Pictures/Falks Kamera/` statt in einem Ordner je Filmchen-Name (Falk: sonst entsteht bei jedem Speichern und nach jedem Umbenennen ein neuer Ordner). `FilmchenMedia.copyToAlbum` ohne `subfolder`.
+
+- **2026-12-11 (Telegram-Anbindung entfernt):**
+  Falk hat Telegram für die App nie genutzt, APKs installiert der Agent per adb. Entfernt: `pr-notify.yml`, Telegram-Ping in `quality-milestone.yml`, Bot (`telegram-bot.py`, Test, Dockerfile, Compose-Dienst) und `notify-telegram.sh`. Gemeinsamer Debug-Keystore bleibt. Sammelbot (loewert-lab-ops) hat einen eigenen Bot und ist nicht betroffen.
