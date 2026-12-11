@@ -115,6 +115,20 @@ object CameraStateReducer {
     }
 
     /**
+     * After a clip ends: a clip carried over a lens switch kept its frame rate, so a video binding whose night no
+     * longer matches the lens rebinds now (a lens without the night frame rate, or night that could not start
+     * during the clip). Unchanged otherwise.
+     */
+    fun afterClip(state: CameraUiState, caps: CameraCapabilities): CameraUiState =
+        if (state.mode == CaptureMode.VIDEO && state.binding == BindingStatus.BOUND && !state.isRecording &&
+            state.boundNight != nightActive(state, caps)
+        ) {
+            rebinding(state)
+        } else {
+            state
+        }
+
+    /**
      * Whether the photo capture of [state] fires the flash: chosen, photo mode, a lens with a flash unit. Never
      * in a night session (the engine asks its bound session, which may not match the wish while it rebinds) nor
      * in a dual photo, which is a snapshot of the preview.

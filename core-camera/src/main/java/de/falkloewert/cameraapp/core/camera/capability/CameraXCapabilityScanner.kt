@@ -100,6 +100,8 @@ object CameraXCapabilityScanner {
             hasFlashUnit = info.hasFlashUnit(),
             videoQualities = videoQualities,
             videoFrameRates = info.supportedFrameRateRanges.map { FpsRange(it.lower, it.upper) },
+            supportsHighQualityNoiseReduction = chars.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES)
+                ?.contains(CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY) == true,
         )
     }
 

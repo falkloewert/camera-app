@@ -78,7 +78,7 @@ class SettingsSheetTest {
         // Night video, but no flash: video has the torch.
         assertEquals(listOf(LightMode.OFF, LightMode.AUTO_NIGHT), rows.light!!.options)
         assertEquals(LightMode.AUTO_NIGHT, rows.light!!.selected)
-        // A flash wish shows as what applies in video and stays for photos.
+        // A flash wish shows as what applies in video (choosing "none" there clears it for photos too: one choice).
         val flash = bound(CaptureMode.VIDEO).copy(settings = CaptureSettings(light = LightMode.FLASH))
         assertEquals(LightMode.OFF, sheet(flash)!!.light!!.selected)
         // Night video needs the night frame rate on the lens, a light sensor and a single camera.

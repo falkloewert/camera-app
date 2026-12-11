@@ -500,9 +500,11 @@ class CameraXEngine(
                     val quality = CameraStateReducer.videoQuality(current, caps.forFacing(current.lens))
                     // ponytail: a kept capture keeps the frame rate the clip started with, also on a lens without
                     // it (none on the Pixel 9 Pro); start a new clip there if a device ever refuses that bind.
-                    val nightFps = caps.forFacing(current.lens)?.nightVideoFps
+                    val lens = caps.forFacing(current.lens)
+                    val nightFps = lens?.nightVideoFps
                         ?.takeIf { keptCapture == null && CameraStateReducer.nightActive(current, caps) }
-                    val capture = (keptCapture ?: videoCapture(recorder(quality), nightFps)).also { videoCapture = it }
+                    val capture = (keptCapture ?: videoCapture(recorder(quality), nightFps, lens?.supportsHighQualityNoiseReduction == true))
+                        .also { videoCapture = it }
                     boundNightVideo = capture.targetFrameRate.upper == NightVideo.FPS
                     capture.targetRotation = current.targetRotation
                     val preview = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY, watchWhiteBalance)
@@ -799,16 +801,19 @@ class CameraXEngine(
 
     /**
      * Normal video capture; with [nightFps] the auto exposure holds that lower frame rate (longer exposure per
-     * frame) and the noise reduction runs its high-quality mode, see [NightVideo].
+     * frame) and, where the lens offers it ([highQualityNoise]), the noise reduction runs its high-quality mode,
+     * see [NightVideo].
      */
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun videoCapture(recorder: Recorder, nightFps: FpsRange?): VideoCapture<Recorder> =
+    private fun videoCapture(recorder: Recorder, nightFps: FpsRange?, highQualityNoise: Boolean): VideoCapture<Recorder> =
         VideoCapture.Builder(recorder)
             .apply {
                 if (nightFps != null) {
                     setTargetFrameRate(Range(nightFps.lower, nightFps.upper))
-                    Camera2Interop.Extender(this)
-                        .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+                    if (highQualityNoise) {
+                        Camera2Interop.Extender(this)
+                            .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+                    }
                 }
             }
             .build()
@@ -1078,7 +1083,10 @@ class CameraXEngine(
                         // CameraX leaves a failed recording's file to the app.
                         runCatching { context.contentResolver.delete(uri.toUri(), null, null) }
                     }
-                    if (!newerRunning) emit(CameraEvent.Finished(resolution.result))
+                    if (!newerRunning) {
+                        emit(CameraEvent.Finished(resolution.result))
+                        reconcileNightVideo()
+                    }
                 }
             }
         } catch (e: RuntimeException) {
@@ -1133,6 +1141,13 @@ class CameraXEngine(
         if (!wasBinding && _state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
         // Stopped and recovered cameras start neutral again.
         syncAdjustments()
+    }
+
+    /** Rebinds where a clip carried over a lens switch left the wrong night, see [CameraStateReducer.afterClip]. */
+    private fun reconcileNightVideo() {
+        val wasBinding = _state.value.binding == BindingStatus.BINDING
+        _state.value = CameraStateReducer.afterClip(_state.value, _capabilities.value)
+        if (!wasBinding && _state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
     }
 
     private fun failure(code: CameraErrorCode, message: String?) =

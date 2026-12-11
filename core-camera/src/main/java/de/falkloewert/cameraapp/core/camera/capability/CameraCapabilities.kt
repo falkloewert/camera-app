@@ -70,6 +70,8 @@ data class CameraCapability(
     val videoQualities: List<VideoQuality> = emptyList(),
     /** Frame-rate ranges the lens's auto exposure takes in video (Camera2 AE target fps ranges). */
     val videoFrameRates: List<FpsRange> = emptyList(),
+    /** Camera2 offers noise reduction HIGH_QUALITY (not guaranteed, only OFF and FAST are), used by night video. */
+    val supportsHighQualityNoiseReduction: Boolean = false,
 ) {
     val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
 

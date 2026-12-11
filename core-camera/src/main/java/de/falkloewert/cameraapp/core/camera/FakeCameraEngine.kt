@@ -94,7 +94,8 @@ class FakeCameraEngine(
         val result = if (failure != null) CameraResult.Failed(failure) else CameraResult.Saved(uri, mode, subfolder = folder)
         val wasBinding = _state.value.binding == BindingStatus.BINDING
         _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(result))
-        // Like the real engine: the end of a live-swapped dual recording rebinds.
+            .let { if (mode == CaptureMode.PHOTO) it else CameraStateReducer.afterClip(it, _capabilities.value) }
+        // Like the real engine: the end of a live-swapped dual recording or a clip with the wrong night rebinds.
         if (!wasBinding && _state.value.binding == BindingStatus.BINDING) completeBind()
     }
 
@@ -143,6 +144,7 @@ class FakeCameraEngine(
                     hasFlashUnit = true,
                     videoQualities = listOf(VideoQuality.HD, VideoQuality.FHD, VideoQuality.UHD),
                     videoFrameRates = listOf(FpsRange(15, 15), FpsRange(24, 24), FpsRange(15, 30), FpsRange(30, 30)),
+                    supportsHighQualityNoiseReduction = true,
                     highSpeed = listOf(
                         HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(120, 120), FpsRange(120, 240), FpsRange(240, 240))),
                     ),

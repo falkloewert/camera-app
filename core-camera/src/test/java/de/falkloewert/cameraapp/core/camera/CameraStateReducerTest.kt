@@ -341,6 +341,20 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun aClipCarriedOverALensSwitchRebindsWhenItsNightNoLongerFits() {
+        // Night clip from the back camera, now on the front lens without the night frame rate.
+        val front = bound(mode = CaptureMode.VIDEO, lens = LensFacing.FRONT).copy(sceneDark = true, boundNight = true)
+        assertEquals(BindingStatus.BINDING, CameraStateReducer.afterClip(front, caps).binding)
+        // The other way: night could not start on the front lens, the back lens has it.
+        val back = bound(mode = CaptureMode.VIDEO).copy(sceneDark = true)
+        assertEquals(BindingStatus.BINDING, CameraStateReducer.afterClip(back, caps).binding)
+        // Fitting night, a running clip and photos stay as they are.
+        assertEquals(back.copy(boundNight = true), CameraStateReducer.afterClip(back.copy(boundNight = true), caps))
+        assertEquals(back.copy(isRecording = true), CameraStateReducer.afterClip(back.copy(isRecording = true), caps))
+        assertEquals(dark, CameraStateReducer.afterClip(dark, caps))
+    }
+
+    @Test
     fun autoNightNeedsNightPhotoOrNightVideoOnTheLens() {
         val off = CaptureSettings(light = LightMode.OFF)
         val videoOnly = caps.copy(cameras = caps.cameras.map { if (it.facing == LensFacing.BACK) it.copy(supportsNight = false) else it })
