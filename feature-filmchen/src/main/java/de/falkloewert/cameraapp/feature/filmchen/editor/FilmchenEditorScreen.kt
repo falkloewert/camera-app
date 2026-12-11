@@ -97,6 +97,7 @@ import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.feature.filmchen.GalleryMove
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -128,7 +129,7 @@ fun FilmchenEditorScreen(
     filmchen: Filmchen,
     name: String,
     onSave: (expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) -> Unit,
-    onMoveToGallery: (folder: String, uri: String, onDone: (Filmchen?) -> Unit) -> Unit,
+    onMoveToGallery: (folder: String, uri: String, onDone: (GalleryMove) -> Unit) -> Unit,
     onBack: () -> Unit,
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
@@ -470,6 +471,7 @@ fun FilmchenEditorScreen(
     val photoNoSound = stringResource(R.string.filmchen_editor_photo_no_sound)
     val movedText = stringResource(R.string.filmchen_editor_to_gallery_done)
     val moveFailed = stringResource(R.string.filmchen_editor_to_gallery_failed)
+    val moveNotSaved = stringResource(R.string.filmchen_editor_to_gallery_not_saved)
     val alreadyInGallery = stringResource(R.string.filmchen_editor_to_gallery_already)
     // "Leichter Zoom" of the photo on screen, as far as its time has run (the export zooms the same way). While playing
     // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
@@ -621,8 +623,14 @@ fun FilmchenEditorScreen(
                         selected.imported -> message(alreadyInGallery)
                         else -> onMoveToGallery(f.folder, selected.uri) { moved ->
                             // Not an undo step, the file cannot go back: start over from the saved state.
-                            if (moved != null) editor.reload(moved)
-                            message(if (moved != null) movedText else moveFailed)
+                            if (moved is GalleryMove.Done) editor.reload(moved.filmchen)
+                            message(
+                                when (moved) {
+                                    is GalleryMove.Done -> movedText
+                                    GalleryMove.NotSaved -> moveNotSaved
+                                    GalleryMove.Failed -> moveFailed
+                                },
+                            )
                         }
                     }
                 },

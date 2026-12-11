@@ -47,9 +47,19 @@ class FilmchenControllerTest {
         val onDisk = mutableListOf<ScannedClip>()
         val trashed = mutableSetOf<String>()
         var failTrash = false
+        /** Trashes this many clips of a call, then throws (the media store going away midway). */
+        var trashOnlyFirst: Int? = null
         var failMove = false
+        var failScan = false
         val movedOut = mutableListOf<String>()
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
+
+        /** Like the media store's: trashed clips stay in their folder, only the normal scan hides them. */
+        override suspend fun clipsIn(folder: String): Set<String> {
+            check(!failScan) { "media store gone" }
+            return onDisk.filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
+        }
+
         override suspend fun moveToAlbum(uri: String, photo: Boolean): Boolean {
             if (failMove) return false
             // Leaves the Filmchen folder: the scan does not see it there any more.
@@ -60,6 +70,11 @@ class FilmchenControllerTest {
 
         override suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int {
             check(!failTrash) { "media store gone" }
+            trashOnlyFirst?.let { n ->
+                if (trashed) this.trashed += uris.take(n) else this.trashed -= uris.take(n).toSet()
+                trashOnlyFirst = null
+                error("media store gone midway")
+            }
             if (trashed) this.trashed += uris else this.trashed -= uris.toSet()
             return uris.size
         }
@@ -499,11 +514,184 @@ class FilmchenControllerTest {
         assertEquals(filmchen.state.value.trash.single().folder, "2026-12-07")
     }
 
+    /** What [FilmchenController.delete] or [FilmchenController.restore] reported as failed. */
+    private class Failed {
+        var count = 0
+        val callback: () -> Unit = { count++ }
+    }
+
+    @Test
+    fun aFailingScanWhileDeletingTellsTheUserAndLeavesTheFilmchenAlone() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clip = record()
+        media.failScan = true
+        val failed = Failed()
+
+        filmchen.delete("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertTrue(media.trashed.isEmpty())
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+        assertEquals(listOf(clip), filmchen.state.value.open.single().ownRecordings)
+        // Nothing was changed, so trying again once the media store is back works.
+        media.failScan = false
+        filmchen.delete("2026-12-07", failed.callback)
+        runCurrent()
+        assertEquals(1, failed.count)
+        assertEquals(setOf(clip), media.trashed)
+    }
+
+    @Test
+    fun aFailingMediaStoreWhileRestoringTellsTheUser() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        media.failScan = true
+        val failed = Failed()
+
+        filmchen.restore("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.trash.map { it.folder })
+    }
+
+    @Test
+    fun restoringBringsBackAllOwnClipsOfANormallyDeletedFilmchen() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val video = record()
+        val removedVideo = record()
+        val third = record()
+        engine.dispatch(CameraAction.SelectMode(CaptureMode.PHOTO))
+        runCurrent()
+        engine.dispatch(CameraAction.CapturePhoto)
+        val photo = (engine.state.value.lastResult as CameraResult.Saved).uri
+        media.onDisk += ScannedClip(photo, "2026-12-07", now, 0, photo = true)
+        runCurrent()
+        val gallery = FilmchenClip("content://media/picker/0/x/7", addedAt = now, durationMs = 3000, imported = true)
+        var shown = filmchen.state.value.all.single()
+        filmchen.replace(shown, FilmchenEdit.add(shown, listOf(gallery))) {}
+        runCurrent()
+        // A piece taken out of the film (shelf "Entfernt") still is an own recording.
+        shown = filmchen.state.value.all.single()
+        filmchen.replace(shown, FilmchenEdit.remove(shown, shown.clips.first { it.uri == removedVideo }.id)) {}
+        runCurrent()
+        assertEquals(listOf(removedVideo), filmchen.state.value.all.single().removed.map { it.piece.uri })
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        assertEquals(setOf(video, removedVideo, third, photo), media.trashed)
+
+        filmchen.restore("2026-12-07")
+        runCurrent()
+
+        assertTrue(media.trashed.isEmpty())
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+    }
+
+    @Test
+    fun aManifestThatCannotBeSavedWhileDeletingPutsTheClipsBackOutOfTheTrash() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clip = record()
+        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        val failed = Failed()
+
+        filmchen.delete("2026-12-07", failed.callback)
+        runCurrent()
+
+        // Otherwise the system would empty the trash for a Filmchen that still counts as open.
+        assertEquals(1, failed.count)
+        assertTrue(media.trashed.isEmpty())
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+        blocker.delete()
+        filmchen.delete("2026-12-07", failed.callback)
+        runCurrent()
+        assertEquals(1, failed.count)
+        assertEquals(setOf(clip), media.trashed)
+    }
+
+    @Test
+    fun aMediaStoreFailingMidwayWhileDeletingPutsTheFirstClipsBackOutOfTheTrash() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        record()
+        media.trashOnlyFirst = 1
+        val failed = Failed()
+
+        filmchen.delete("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertTrue(media.trashed.isEmpty())
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+    }
+
+    @Test
+    fun aManifestThatCannotBeSavedWhileRestoringPutsTheClipsBackIntoTheTrash() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clip = record()
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        val failed = Failed()
+
+        filmchen.restore("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertEquals(setOf(clip), media.trashed)
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.trash.map { it.folder })
+        blocker.delete()
+        filmchen.restore("2026-12-07", failed.callback)
+        runCurrent()
+        assertEquals(1, failed.count)
+        assertTrue(media.trashed.isEmpty())
+    }
+
+    @Test
+    fun restoringLeavesAClipAloneThatLeftTheFolderAndWasTrashedInTheGallery() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val first = record()
+        val second = record()
+        // The move reaches the album, the manifest save fails: still listed as own, in the album.
+        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        filmchen.moveToGallery("2026-12-07", first, Moved().callback)
+        runCurrent()
+        blocker.delete()
+        // The user deletes it in the gallery, then the Filmchen goes to the trash and comes back.
+        media.trashed += first
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        assertEquals(setOf(first, second), media.trashed)
+
+        filmchen.restore("2026-12-07")
+        runCurrent()
+
+        assertEquals(setOf(first), media.trashed)
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+    }
+
     /** What [FilmchenController.moveToGallery] reported, null = nothing happened; [done] says whether it called back. */
     private class Moved {
         var done = false
-        var result: Filmchen? = null
-        val callback: (Filmchen?) -> Unit = { done = true; result = it }
+        var outcome: GalleryMove? = null
+        val result: Filmchen? get() = (outcome as? GalleryMove.Done)?.filmchen
+        val callback: (GalleryMove) -> Unit = { done = true; outcome = it }
     }
 
     @Test
@@ -603,7 +791,7 @@ class FilmchenControllerTest {
         runCurrent()
 
         assertTrue(moved.done)
-        assertNull(moved.result)
+        assertEquals(GalleryMove.Failed, moved.outcome)
         assertEquals(before, filmchen.state.value.all.single())
         assertEquals(listOf(first), before.ownRecordings)
     }
@@ -624,7 +812,7 @@ class FilmchenControllerTest {
 
         assertEquals(listOf(first), media.movedOut)
         assertTrue(failed.done)
-        assertNull(failed.result)
+        assertEquals(GalleryMove.NotSaved, failed.outcome)
         // Still listed as an own recording, but it is in the album now: deleting must not trash it.
         assertEquals(listOf(first, second), filmchen.state.value.all.single().ownRecordings)
         blocker.delete()

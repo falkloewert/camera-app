@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -182,36 +183,89 @@ class FilmchenController(
         copy(all = merge(all, listOf(renamed)))
     }
 
-    /** Into the trash: the clips go to the system trash, the Filmchen stays restorable for 30 days. */
-    fun delete(folder: String) = mutate {
+    /**
+     * Into the trash: the clips go to the system trash, the Filmchen stays restorable for 30 days. [onFailed] runs on
+     * [scope] when nothing was changed because the media store did not answer (the user should try again).
+     */
+    fun delete(folder: String, onFailed: () -> Unit = {}) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         // ponytail: a clip the system refuses to trash (not ours after a reinstall) stays in the gallery and comes
         // back as a Filmchen once the manifest expires; show the count once that happens in practice.
-        // Only what still lies in this Filmchen's folder: a clip moved to the album whose manifest save failed or got
-        // lost is still listed as own, but belongs to the gallery now.
-        val here = media.scan().filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
-        media.setTrashed(filmchen.ownRecordings.filter { it in here }, trashed = true)
-        val deleted = filmchen.copy(deletedAt = now(), updatedAt = now())
-        store.save(deleted)
-        copy(all = merge(all, listOf(deleted)), target = if (target.folder == folder) FilmchenTarget(target.enabled) else target)
+        try {
+            val clips = ownClipsHere(filmchen)
+            // The target first: if it cannot be saved nothing else changed; once the clips are in the trash, a target
+            // still pointing here would save the manifest as open again with the next clip.
+            val nextTarget = if (target.folder == folder) FilmchenTarget(target.enabled) else target
+            if (nextTarget != target) store.saveTarget(nextTarget)
+            val deleted = filmchen.copy(deletedAt = now(), updatedAt = now())
+            trashAndSave(deleted, clips, trashed = true)
+            copy(all = merge(all, listOf(deleted)), target = nextTarget)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Filmchen delete failed: ${e.javaClass.simpleName}")
+            scope.launch { onFailed() }
+            this
+        }
     }
 
-    /** Out of the trash, with the clips the system trash still holds; a name taken meanwhile gets "(2)". */
-    fun restore(folder: String) = mutate {
+    /** Out of the trash, with the clips the system trash still holds; a name taken meanwhile gets "(2)". [onFailed] as for [delete]. */
+    fun restore(folder: String, onFailed: () -> Unit = {}) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
-        media.setTrashed(filmchen.ownRecordings, trashed = false)
-        val restored = filmchen.copy(customName = filmchen.customName?.let { freeName(it, folder) }, deletedAt = null, updatedAt = now())
-        store.save(restored)
-        copy(all = merge(all, listOf(restored)))
+        try {
+            val clips = ownClipsHere(filmchen)
+            val restored = filmchen.copy(customName = filmchen.customName?.let { freeName(it, folder) }, deletedAt = null, updatedAt = now())
+            trashAndSave(restored, clips, trashed = false)
+            copy(all = merge(all, listOf(restored)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Filmchen restore failed: ${e.javaClass.simpleName}")
+            scope.launch { onFailed() }
+            this
+        }
+    }
+
+    /**
+     * Moves [clips] into ([trashed]) or out of the system trash, then saves [next]. If either fails, also midway through
+     * the clips, the manifest keeps its old state, so the clips go back to where the manifest says they are (else
+     * Android would empty the trash for a Filmchen that counts as open), and the failure goes on.
+     */
+    private suspend fun trashAndSave(next: Filmchen, clips: List<String>, trashed: Boolean) {
+        try {
+            media.setTrashed(clips, trashed)
+            store.save(next)
+        } catch (e: Exception) {
+            withContext(NonCancellable) {
+                try {
+                    media.setTrashed(clips, !trashed)
+                } catch (undo: Exception) {
+                    Log.w(TAG, "Filmchen trash not undone: ${undo.javaClass.simpleName}")
+                }
+            }
+            throw e
+        }
+    }
+
+    /**
+     * What delete and restore may move in and out of the system trash: the own recordings that lie in this Filmchen's
+     * folder. A clip moved to the album whose manifest save failed or got lost is still listed as own, but belongs to
+     * the gallery now. Trashed clips count, they stay in their folder.
+     */
+    private suspend fun ownClipsHere(filmchen: Filmchen): List<String> {
+        val here = media.clipsIn(filmchen.folder)
+        return filmchen.ownRecordings.filter { it in here }
     }
 
     /**
      * "In Galerie": the own recording at [uri] moves from the Filmchen folder into the normal album (same URI) and
      * counts as gallery media afterwards ([Filmchen.inGallery]), so deleting the Filmchen leaves it alone. [onDone]
-     * gets the saved Filmchen on [scope], null if nothing happened (no such own clip, or the system refused). Runs
+     * gets the result on [scope]: [GalleryMove.Done] with the saved Filmchen, [GalleryMove.Failed] if nothing happened
+     * (no such own clip, or the system refused), [GalleryMove.NotSaved] if the file moved but the manifest did not
+     * save (the user taps again). Runs
      * in line with the editor's saves; the editor starts over from the result, as there is no way back for the file.
      */
-    fun moveToGallery(folder: String, uri: String, onDone: (Filmchen?) -> Unit) = mutate {
+    fun moveToGallery(folder: String, uri: String, onDone: (GalleryMove) -> Unit) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder && it.deletedAt == null }
         val piece = filmchen?.let { f -> (f.clips + f.removed.map { it.piece }).firstOrNull { it.uri == uri } }
         // Still in its Filmchen folder = an own recording; gallery media and moved clips are not.
@@ -224,7 +278,7 @@ class FilmchenController(
             false
         }
         if (filmchen == null || !moved) {
-            scope.launch { onDone(null) }
+            scope.launch { onDone(GalleryMove.Failed) }
             return@mutate this
         }
         val next = filmchen.inGallery(uri).copy(updatedAt = now())
@@ -236,10 +290,10 @@ class FilmchenController(
             // The file is in the album already; the manifest still lists it as own, which delete() tolerates. Trying
             // again moves it onto itself and saves anew.
             Log.w(TAG, "Filmchen move not saved: ${e.javaClass.simpleName}")
-            scope.launch { onDone(null) }
+            scope.launch { onDone(GalleryMove.NotSaved) }
             return@mutate this
         }
-        scope.launch { onDone(next) }
+        scope.launch { onDone(GalleryMove.Done(next)) }
         copy(all = merge(all, listOf(next)))
     }
 
@@ -324,3 +378,10 @@ class FilmchenController(
 }
 
 private const val TAG = "Filmchen"
+
+/** How [FilmchenController.moveToGallery] ended. */
+sealed interface GalleryMove {
+    data class Done(val filmchen: Filmchen) : GalleryMove
+    data object Failed : GalleryMove
+    data object NotSaved : GalleryMove
+}

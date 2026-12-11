@@ -23,6 +23,8 @@
     <string name="filmchen_delete_title">Delete “%1$s”?</string>
     <string name="filmchen_delete_text">Its clips go to the trash and can be restored for 30 days.</string>
     <string name="filmchen_restore">Restore</string>
+    <string name="filmchen_delete_failed">Could not delete, please try again</string>
+    <string name="filmchen_restore_failed">Could not restore, please try again</string>
     <string name="filmchen_menu">Options for %1$s</string>
     <string name="filmchen_back">Back</string>
     <string name="filmchen_empty">No Filmchen yet. Tap the Filmchen button and take a photo or record a clip.</string>
@@ -46,6 +48,7 @@
     <string name="filmchen_editor_to_gallery">To gallery</string>
     <string name="filmchen_editor_to_gallery_done">Moved to the gallery, the piece stays in the Filmchen</string>
     <string name="filmchen_editor_to_gallery_failed">Could not move it to the gallery</string>
+    <string name="filmchen_editor_to_gallery_not_saved">Moved, but not saved. Please tap again.</string>
     <string name="filmchen_editor_to_gallery_already">This piece is already in the gallery</string>
     <string name="filmchen_editor_removed">Removed (%1$d)</string>
     <string name="filmchen_editor_format_title">Format of the film</string>

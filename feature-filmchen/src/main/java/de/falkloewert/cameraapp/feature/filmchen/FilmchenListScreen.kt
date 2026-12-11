@@ -24,6 +24,8 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -35,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +60,7 @@ import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -77,15 +81,26 @@ fun FilmchenListScreen(
     onExport: (String) -> Unit,
     onContinue: (String) -> Unit,
     onRename: (String, String) -> Unit,
-    onDelete: (String) -> Unit,
-    onRestore: (String) -> Unit,
+    onDelete: (folder: String, onFailed: () -> Unit) -> Unit,
+    onRestore: (folder: String, onFailed: () -> Unit) -> Unit,
     highlight: String? = null,
     now: () -> Long = System::currentTimeMillis,
 ) {
     val dateText = rememberDateText()
     var renaming by remember { mutableStateOf<Filmchen?>(null) }
     var deleting by remember { mutableStateOf<Filmchen?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val deleteFailed = stringResource(R.string.filmchen_delete_failed)
+    val restoreFailed = stringResource(R.string.filmchen_restore_failed)
+    fun message(text: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
+    }
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.filmchen_all)) },
@@ -146,7 +161,7 @@ fun FilmchenListScreen(
                         // In the trash only the menu restores, a stray tap must not.
                         onClick = if (inTrash) null else { { onOpen(filmchen.folder) } },
                         menu = if (inTrash) {
-                            listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) })
+                            listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) { message(restoreFailed) } })
                         } else {
                             listOf(
                                 stringResource(R.string.filmchen_export) to { onExport(filmchen.folder) },
@@ -171,7 +186,7 @@ fun FilmchenListScreen(
             text = { Text(stringResource(R.string.filmchen_delete_text)) },
             confirmButton = {
                 TextButton(onClick = {
-                    onDelete(filmchen.folder)
+                    onDelete(filmchen.folder) { message(deleteFailed) }
                     deleting = null
                 }) { Text(stringResource(R.string.filmchen_delete)) }
             },
