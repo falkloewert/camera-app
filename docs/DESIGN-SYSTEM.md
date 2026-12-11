@@ -215,7 +215,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 - **Inhalte:**
   - *Foto → Allgemein:* **Mehr Licht** (`Nichts · Auto-Nacht · Blitz an`, exakt 1 aktiv, drei Symbole wie bei der Google-Kamera; Falk 2026-12-01, „Nacht immer an“ und „Auto Blitz“ entfallen. Auto-Nacht schaltet bei dunkler Umgebung in die Nacht-Sitzung, oben steht dann die Nacht-Anzeige) · **Timer** (`Aus · 3 s · 5 s · 10 s`, entfällt im Panorama) · **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama).
   - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, im Panorama `Automatisch · Weitwinkel`).
-  - *Video → Allgemein:* **Taschenlampe** (`Aus · An`, kein Auto) · **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability).
+  - *Video → Allgemein:* **Taschenlampe** (`Aus · An`, kein Auto; im Dunkeln die einzige Hilfe, kein Nacht-Video, siehe Changelog 2026-12-11 Issue #126) · **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability).
   - *Dual (Foto und Video, Issue #70):* **Looks beim Durchschalten** (fünf Chips Kapsel · Kapsel ohne Rand · Abgerundet · Abgerundet ohne Rand · Eckig, mindestens einer bleibt an, der letzte ist gesperrt; ist der gezeigte Look abgewählt, springt die Blase auf den nächsten angekreuzten, bei nur einem Look entfallen die Pfeile an der Blase) · **Randfarbe** (`Weiß · Blau · Grün · Violett`, wirkt auf alle Looks mit Rand, live auch beim Filmen). Beides, Größe und Look der Blase werden gespeichert.
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
 
