@@ -1,6 +1,5 @@
 package de.falkloewert.cameraapp.v2
 
-import androidx.camera.core.ImageCapture
 import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.lifecycle.LifecycleOwner
@@ -249,7 +248,7 @@ class CameraViewModel(
 
     /**
      * [snapshot] is the dual camera's photo, [streaming] holds a rebind back, [beforeRebind] precedes its
-     * black preview, [screenFlash] lights a front photo with the screen, see [CameraAction.BindPreview].
+     * black preview, see [CameraAction.BindPreview].
      */
     fun bind(
         surfaceProvider: Preview.SurfaceProvider,
@@ -257,8 +256,7 @@ class CameraViewModel(
         snapshot: (() -> PreviewSnapshot?)? = null,
         streaming: (() -> Boolean)? = null,
         beforeRebind: (() -> Unit)? = null,
-        screenFlash: ImageCapture.ScreenFlash? = null,
-    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming, beforeRebind, screenFlash))
+    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming, beforeRebind))
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
@@ -398,12 +396,12 @@ class CameraViewModel(
     fun setTorch(enabled: Boolean) = engine.dispatch(CameraAction.SetTorch(enabled))
 
     /**
-     * The light button: the flash for a photo (on the front lens the screen), the torch in the video modes and in the
-     * dual camera, where the screen adds a ring light (see [RailState.light]).
+     * The light button: the flash for a back photo, else the torch, which on the front lens and in the dual camera
+     * also lights the screen as ring light (see [RailState.light]).
      */
     fun toggleLight() {
         val state = engine.state.value
-        if (state.mode == CaptureMode.PHOTO && !state.dual) {
+        if (state.mode == CaptureMode.PHOTO && !state.dual && engine.capabilities.value.forFacing(state.lens)?.hasFlashUnit == true) {
             setLight(if (state.settings.light == LightMode.FLASH) LightMode.OFF else LightMode.FLASH)
         } else {
             setTorch(!state.torch)

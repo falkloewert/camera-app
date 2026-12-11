@@ -98,10 +98,10 @@ data class SettingsSheetState(
 )
 
 /**
- * What the light button lights: the flash of a photo, the torch of the video modes, on the front lens the screen for
- * a photo ([SCREEN_FLASH]) or as ring light around the viewfinder ([RING], also the dual camera's bubble, #123).
+ * What the light button lights: the flash of a photo, the torch of the video modes, on the front lens and in the dual
+ * camera the screen as ring light around the viewfinder ([RING], #123).
  */
-enum class LightKind { FLASH, TORCH, SCREEN_FLASH, RING }
+enum class LightKind { FLASH, TORCH, RING }
 
 /**
  * The rail top right (#125) with the switches photo and video share; Filmchen sits there too ([CameraScreenState.showFilmchen]).
@@ -378,19 +378,19 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
     // The torch and the ring shine on while recording: it gets dark in the middle of a clip.
     val light = when {
         !ControlMap.allows(mode, Control.LIGHT) -> null
-        // The bubble is a face: ring light, plus the torch where the frame camera has one.
+        // The bubble is a face: ring light, plus the torch of the back camera, in the frame or in the bubble.
         engine.dual -> LightKind.RING
         engine.mode == CaptureMode.PHOTO && flashUnit -> LightKind.FLASH.takeIf { !busy }
-        engine.mode == CaptureMode.PHOTO && front -> LightKind.SCREEN_FLASH.takeIf { !busy }
         flashUnit -> LightKind.TORCH
-        front -> LightKind.RING
+        // A steady light for the front photo too, no flash that blinds (Falk 2026-12-11).
+        front -> LightKind.RING.takeIf { engine.mode != CaptureMode.PHOTO || !busy }
         else -> null
     }
     val autoNight = local.hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
     return RailState(
         light = light,
         lightOn = when (light) {
-            LightKind.FLASH, LightKind.SCREEN_FLASH -> engine.settings.light == LightMode.FLASH
+            LightKind.FLASH -> engine.settings.light == LightMode.FLASH
             LightKind.TORCH, LightKind.RING -> engine.torch
             null -> false
         },

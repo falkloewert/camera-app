@@ -303,15 +303,8 @@ class CameraStateReducerTest {
     fun lightChoiceNeedsALensThatOffersIt() {
         val front = bound(lens = LensFacing.FRONT).copy(settings = CaptureSettings(light = LightMode.OFF))
         assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(front, CameraAction.SetLight(LightMode.AUTO_NIGHT)).state))
-        // The front lens flashes with the screen (#123).
-        val screen = reduce(front, CameraAction.SetLight(LightMode.FLASH)).state
-        assertEquals(LightMode.FLASH, screen.settings.light)
-        assertTrue(CameraStateReducer.screenFlashActive(screen, caps, nightSession = false))
-        assertFalse(CameraStateReducer.flashActive(screen, caps, nightSession = false))
-        // Never in a night session, a dual snapshot or on the back lens, which has its flash unit.
-        assertFalse(CameraStateReducer.screenFlashActive(screen, caps, nightSession = true))
-        assertFalse(CameraStateReducer.screenFlashActive(screen.copy(dual = true), caps, nightSession = false))
-        assertFalse(CameraStateReducer.screenFlashActive(screen.copy(lens = LensFacing.BACK), caps, nightSession = false))
+        // No flash in front: its light is the ring light, a steady torch wish (#123).
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(front, CameraAction.SetLight(LightMode.FLASH)).state))
         val notScanned = CameraStateReducer.reduce(bound(), CameraAction.SetLight(LightMode.FLASH), CameraCapabilities.NOT_SCANNED)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(notScanned.state))
         // Off is always allowed.

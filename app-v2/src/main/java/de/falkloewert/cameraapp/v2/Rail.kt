@@ -2,7 +2,9 @@ package de.falkloewert.cameraapp.v2
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,7 +68,6 @@ internal fun Rail(
             val (icon, label) = when (kind) {
                 LightKind.FLASH -> R.drawable.ic_flash to R.string.rail_flash
                 LightKind.TORCH -> R.drawable.ic_torch to R.string.rail_torch
-                LightKind.SCREEN_FLASH -> R.drawable.ic_flash to R.string.rail_screen_flash
                 LightKind.RING -> R.drawable.ic_torch to R.string.rail_ring_light
             }
             RailToggle(Control.LIGHT, icon, stringResource(label), rail.lightOn, open, glyphAngle, onLight)
@@ -78,13 +79,17 @@ internal fun Rail(
         rail.dual?.let { on -> RailToggle(Control.DUAL, R.drawable.ic_dual, stringResource(R.string.mode_dual), on, open, glyphAngle, { onDual() }) }
         filmchen?.let {
             RailRow(stringResource(R.string.rail_filmchen), open) {
-                FilmchenButton(
-                    it,
-                    onClick = onOpenFilmchen,
-                    // Bounds before the turn, so a turning glyph neither moves the target nor recomposes the screen.
-                    modifier = Modifier.testTag(Control.FILMCHEN.name).onGloballyPositioned { c -> onFilmchenBounds(c.boundsInRoot()) }
-                        .graphicsLayer { rotationZ = glyphAngle.value },
-                )
+                // The button sits bare when off; the circle behind gives it the rail's look, filled on top when on.
+                Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(RAIL_BUTTON_SIZE).background(overlayContainer(), CircleShape))
+                    FilmchenButton(
+                        it,
+                        onClick = onOpenFilmchen,
+                        // Bounds before the turn, so a turning glyph neither moves the target nor recomposes the screen.
+                        modifier = Modifier.testTag(Control.FILMCHEN.name).onGloballyPositioned { c -> onFilmchenBounds(c.boundsInRoot()) }
+                            .graphicsLayer { rotationZ = glyphAngle.value },
+                    )
+                }
             }
         }
         if (open) {
@@ -186,3 +191,6 @@ internal fun ThirdsGrid() = Canvas(Modifier.fillMaxSize()) {
 }
 
 private val GRID_COLOR = Color.White.copy(alpha = 0.5f)
+
+/** Container of an icon button (Material 3), the circle of every rail button. */
+private val RAIL_BUTTON_SIZE = 40.dp

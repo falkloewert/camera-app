@@ -96,13 +96,13 @@ class DualCameraTest {
     }
 
     @Test
-    fun afterALiveSwapFocusBrightnessAndTorchLeaveTheBubbleCameraAlone() {
+    fun afterALiveSwapFocusAndBrightnessLeaveTheBubbleCameraAlone() {
         val swapped = bound(CaptureMode.VIDEO, dual = true, recording = true)
             .copy(liveSwapped = true, exposureRange = FakeCameraEngine.EXPOSURE_RANGE, torch = true)
         assertFalse(reduce(swapped, CameraAction.SetExposure(3)).accepted)
         assertFalse(reduce(swapped, CameraAction.FocusAt(SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f))).accepted)
-        assertFalse(CameraStateReducer.torchActive(swapped, caps))
-        assertTrue(CameraStateReducer.torchActive(swapped.copy(liveSwapped = false), caps))
+        // The torch stays on the back camera, now in the bubble.
+        assertTrue(CameraStateReducer.torchActive(swapped, caps))
     }
 
     @Test

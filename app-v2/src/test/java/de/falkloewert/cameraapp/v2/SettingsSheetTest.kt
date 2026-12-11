@@ -94,9 +94,9 @@ class SettingsSheetTest {
 
     @Test
     fun theFrontLensLightsWithTheScreen() {
-        // The fake front lens has neither night nor a flash unit: a photo flashes with the screen, a clip gets the ring.
+        // The fake front lens has neither night nor a flash unit: photo and clip get the ring light, no flash.
         val front = rail(bound(lens = LensFacing.FRONT))
-        assertEquals(LightKind.SCREEN_FLASH, front.light)
+        assertEquals(LightKind.RING, front.light)
         assertNull(front.night)
         val video = bound(CaptureMode.VIDEO, LensFacing.FRONT).copy(torch = true)
         assertEquals(LightKind.RING, rail(video).light)
@@ -150,14 +150,17 @@ class SettingsSheetTest {
     }
 
     @Test
-    fun theScreenFlashIsTheFlashWishAndTheRingTheTorch() {
+    fun theRingLightIsTheTorchWishAlsoForAFrontPhoto() {
         val vm = session()
         vm.switchLens()
+        val wish = engine.state.value.settings.light
         vm.toggleLight()
-        assertEquals(LightMode.FLASH, engine.state.value.settings.light)
+        assertTrue(engine.state.value.torch)
+        assertEquals(wish, engine.state.value.settings.light)
         assertTrue(vm.uiState.value.rail.lightOn)
+        assertTrue(vm.uiState.value.ringLight)
+        // It stays on into video, the torch wish carries over.
         vm.selectWorld(CaptureWorld.VIDEO)
-        vm.toggleLight()
         assertTrue(vm.uiState.value.ringLight)
     }
 
