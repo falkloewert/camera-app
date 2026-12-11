@@ -99,7 +99,7 @@ object ControlMap {
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
         ),
-        // Light is the torch here. Night video comes with #126.
+        // Light is the torch here, the only help in the dark: night video was dropped (#126).
         ModeEntry(
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
