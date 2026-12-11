@@ -783,16 +783,20 @@ private fun TimeRow(
     onFrame: (Int) -> Unit,
 ) {
     val surface = MaterialTheme.colorScheme.surface
-    Box(Modifier.fillMaxWidth().height(RULER_HEIGHT).padding(horizontal = 4.dp)) {
-        Text(
-            FilmchenLabels.duration(timeMs) + "/" + FilmchenLabels.duration(totalMs),
-            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .background(surface, RoundedCornerShape(12.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-        Row(Modifier.align(Alignment.Center).background(surface, CircleShape), verticalAlignment = Alignment.CenterVertically) {
+    // Equal sides keep ‹ play › in the middle; a long time or a big font shortens the time instead of overlapping it.
+    Row(Modifier.fillMaxWidth().height(RULER_HEIGHT).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            Text(
+                FilmchenLabels.duration(timeMs) + "/" + FilmchenLabels.duration(totalMs),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .background(surface, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        Row(Modifier.background(surface, CircleShape), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onFrame(-1) }) {
                 Icon(painterResource(R.drawable.ic_frame_back), contentDescription = stringResource(R.string.filmchen_editor_frame_back))
             }
@@ -810,12 +814,14 @@ private fun TimeRow(
                 Icon(painterResource(R.drawable.ic_frame_next), contentDescription = stringResource(R.string.filmchen_editor_frame_next))
             }
         }
-        Row(Modifier.align(Alignment.CenterEnd).background(surface, CircleShape), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onUndo, enabled = canUndo) {
-                Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.filmchen_editor_undo))
-            }
-            IconButton(onClick = onRedo, enabled = canRedo) {
-                Icon(painterResource(R.drawable.ic_redo), contentDescription = stringResource(R.string.filmchen_editor_redo))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Row(Modifier.background(surface, CircleShape), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onUndo, enabled = canUndo) {
+                    Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.filmchen_editor_undo))
+                }
+                IconButton(onClick = onRedo, enabled = canRedo) {
+                    Icon(painterResource(R.drawable.ic_redo), contentDescription = stringResource(R.string.filmchen_editor_redo))
+                }
             }
         }
     }

@@ -124,15 +124,16 @@ internal fun EditorTimeline(
         }
         val addSize = with(density) { ADD_SIZE.toPx() }
         val addGap = with(density) { 8.dp.toPx() }
-        AddButton(
-            onAdd,
-            Modifier.offset {
-                IntOffset(
-                    minOf(layout.widthPx - left + addGap, viewWidth - addSize - addGap).roundToInt(),
-                    (PIECE_TOP + (PIECE_HEIGHT - ADD_SIZE) / 2).roundToPx(),
-                )
-            },
-        )
+        val addX = minOf(layout.widthPx - left + addGap, viewWidth - addSize - addGap)
+        // Floating over the pieces it would hide the selected piece's right handle: it gives way while one is under it.
+        val selectedEnd = layout.spans.firstOrNull { it.piece.id == selectedId }?.right?.minus(left)
+        val handleWidth = with(density) { HANDLE_WIDTH.toPx() }
+        if (selectedEnd == null || selectedEnd <= addX || selectedEnd - handleWidth > addX + addSize) {
+            AddButton(
+                onAdd,
+                Modifier.offset { IntOffset(addX.roundToInt(), (PIECE_TOP + (PIECE_HEIGHT - ADD_SIZE) / 2).roundToPx()) },
+            )
+        }
         // The playhead.
         Box(
             Modifier
@@ -264,7 +265,7 @@ private fun PieceView(
         } else {
             Frames(span, from, to, pxPerMs, media)
             // Its length bottom left, held at the view's left edge while the piece runs on past it.
-            if (width >= with(density) { MIN_LABEL_PIECE.toPx() }) {
+            if (minOf(x0 + width, viewWidth) - maxOf(x0, 0f) >= with(density) { MIN_LABEL_PIECE.toPx() }) {
                 val handle = if (selected && startsHere && !span.piece.photo) HANDLE_WIDTH else 0.dp
                 Text(
                     FilmchenLabels.seconds(span.piece.lengthMs),
@@ -361,7 +362,7 @@ private fun ReorderTiles(layout: TimelineLayout, reorder: Reorder, media: Editor
     val order = others.toMutableList().apply { add(target, held) }
     // Slot of the held tile at the start sits under the finger.
     val origin = reorder.startX - reorder.from * step - tile / 2 + reorder.shift
-    val top = with(density) { (TIMELINE_HEIGHT - TILE_HEIGHT).roundToPx() / 2 }
+    val top = with(density) { (PIECE_TOP + (PIECE_HEIGHT - TILE_HEIGHT) / 2).roundToPx() }
     order.forEachIndexed { i, span ->
         if (span === held) return@forEachIndexed
         Tile(span, media, Modifier.offset { IntOffset((origin + i * step).roundToInt(), top) })
