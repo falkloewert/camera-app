@@ -223,6 +223,8 @@ internal fun DualBubble(
                 customActions = listOf(
                     CustomAccessibilityAction(larger) { resize(currentSize, 1) != currentSize },
                     CustomAccessibilityAction(smaller) { resize(currentSize, -1) != currentSize },
+                ) + if (looks.size < 2) emptyList() else listOf(
+                    // Like the arrows: gone with only one look to show.
                     CustomAccessibilityAction(nextLook) {
                         currentOnStyle(currentStyle.steppedIn(currentLooks, 1))
                         true

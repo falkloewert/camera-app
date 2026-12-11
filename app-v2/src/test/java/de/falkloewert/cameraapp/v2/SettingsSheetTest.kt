@@ -305,6 +305,10 @@ class SettingsSheetTest {
         assertNotNull(recording.bubbleLooks)
         assertNotNull(recording.bubbleBorder)
         assertNull(recording.timer)
+        // Only looks without a border: the color would change nothing, so its row is gone.
+        val noBorder = dual.copy(settings = dual.settings.copy(bubbleLooks = BubbleStyle.entries.filterNot { it.border }.toSet()))
+        assertNotNull(sheet(noBorder)!!.bubbleLooks)
+        assertNull(sheet(noBorder)!!.bubbleBorder)
     }
 
     // Auto night: ambient light to dark/bright

@@ -51,7 +51,7 @@
     <string name="light_flash">Flash</string>
     <string name="setting_video_quality">Resolution</string>
     <string name="setting_torch">Torch</string>
-    <string name="setting_bubble_looks">Bubble looks in the arrows</string>
+    <string name="setting_bubble_looks">Looks to cycle through</string>
     <string name="setting_bubble_border">Border color</string>
     <string name="border_white">White</string>
     <string name="border_blue">Blue</string>

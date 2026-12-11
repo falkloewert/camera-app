@@ -8,7 +8,7 @@ Wächter: `app-v2/src/main/java/de/falkloewert/cameraapp/v2/ControlMap.kt` `feat
 - **Blase**: das kleine Bild der zweiten Kamera im Dual-Modus, sitzt in einer der vier Ecken.
 - **Look** (der Blase): Form der Ecken plus Rand an/aus, fest vorgegeben. Nicht: Preset, Stil, Thema. **Randfarbe**: Farbe des Rands bei den Looks mit Rand (Weiß oder eine von drei festen Farben), gilt für alle Looks gleich, kein eigener Look.
 - **Bedienelement**: ein Knopf oder Regler der Kamera-Seite (z. B. Zoom, Timer, Taschenlampe), je an genau einem Ort.
-- **Einstellungs-Blatt**: das Blatt mit den dauerhaften Wünschen (Timer, Seitenverhältnis, Licht, Video-Auflösung) und der Taschenlampe.
+- **Einstellungs-Blatt**: das Blatt mit den dauerhaften Wünschen (Timer, Seitenverhältnis, Licht, Video-Auflösung, in Dual angekreuzte Looks und Randfarbe der Blase) und der Taschenlampe.
 - **Filmchen**: gesammelte Clips über Tage, mit Reihenfolge und (ab #89) Schnitten; das Projekt. Nicht: Projekt, Film (der Film ist erst das Export-Ergebnis).
 - **Film**: das exportierte MP4 eines Filmchens (1080p oder „Beste“, Format des Films, Stereo), liegt im Album neben den Videos. **Clips für Schnitt-Apps**: die Stücke als nummerierte Einzeldateien in `Schnitt-Apps/<Name>/`, nur Bereich und Ton angewandt. Beides zusammen: Export (`Filmchen.film`, `Filmchen.cuts`).
 - **Fertig**: Abschnitt der Liste, ein Filmchen, dessen Inhalt noch dem eines Exports entspricht (`Filmchen.finished`). Nicht: Exportiert, Archiv.

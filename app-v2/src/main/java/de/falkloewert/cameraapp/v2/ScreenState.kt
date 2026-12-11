@@ -124,8 +124,6 @@ data class CameraScreenState(
     val bubbleStyle: BubbleStyle = BubbleStyle.CAPSULE,
     /** The looks the arrows step through. */
     val bubbleLooks: Set<BubbleStyle> = BubbleStyle.entries.toSet(),
-    /** Border color of the looks with a border. */
-    val bubbleBorderColor: BubbleBorderColor = BubbleBorderColor.WHITE,
     val canSwitchLens: Boolean = false,
     val shutter: ShutterButtonState = ShutterButtonState.PhotoIdle,
     val shutterEnabled: Boolean = false,
@@ -260,7 +258,6 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         bubbleSize = engine.bubbleSize,
         bubbleStyle = engine.bubbleStyle,
         bubbleLooks = engine.settings.bubbleLooks,
-        bubbleBorderColor = engine.settings.bubbleBorderColor,
         // A video recording continues with the other lens (dual: frame and bubble swap), slow motion and time lapse
         // record on one lens only. A dual swap waits for the one before.
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
@@ -350,7 +347,9 @@ internal fun settingsSheet(
             .takeIf { allows(Control.VIDEO_QUALITY) && qualities.size > 1 },
         torch = SettingRow(listOf(false, true), engine.torch).takeIf { allows(Control.TORCH) && flashUnit && !engine.liveSwapped },
         bubbleLooks = MultiSettingRow(BubbleStyle.entries, engine.settings.bubbleLooks).takeIf { allows(Control.BUBBLE_LOOKS) },
-        bubbleBorder = SettingRow(BubbleBorderColor.entries, engine.settings.bubbleBorderColor).takeIf { allows(Control.BUBBLE_BORDER) },
+        // Without a look with a border the color would change nothing.
+        bubbleBorder = SettingRow(BubbleBorderColor.entries, engine.settings.bubbleBorderColor)
+            .takeIf { allows(Control.BUBBLE_BORDER) && engine.settings.bubbleLooks.any { it.border } },
     )
     return sheet.takeIf { it != SettingsSheetState() }
 }
