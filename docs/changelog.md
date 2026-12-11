@@ -145,3 +145,5 @@
   Zeile über der Zeitleiste liegt auf deren Sekunden-Band: links `0:03/0:33`, Mitte ‹ Play › (Play aus der Vorschau-Ecke hierher), rechts ↶ ↷. Zoom-Knöpfe −/+ weg (zwei Finger bleiben), Werkzeug „Hinzufügen“ wird zum „+“ am Ende der Zeitleiste, jedes Stück zeigt unten links seine Länge. Gesamthöhe von Zeile + Zeitleiste unverändert, die Vorschau bleibt gleich groß.
 - **2026-12-11 (Filmchen-Editor: Name antippen zum Umbenennen, Refs #124):**
   Tipp auf den Namen in der Kopfzeile öffnet `RenameFilmchenDialog` aus der Liste. `FilmchenController.replace` übernimmt den aktuellen Namen: ein Umbenennen bei offenem Editor ist kein Konflikt, und Rückgängig stellt den alten Namen nicht wieder her (`FilmchenControllerTest`).
+- **2026-12-11 (Filmchen-Karte: Schalter, Ziel, Pfeil in den Editor, Refs #127):**
+  `FilmchenSheet`: Schalter an/aus statt der Zeilen „Neues Filmchen“/„Aus, normal speichern“; Einschalten wählt ein neues Filmchen (entsteht erst mit dem ersten Clip). An: „Aufnahmen speichern in“ mit Neu zuerst und den offenen. Neben dem Stift ein Pfeil, der den Editor direkt öffnet (`openFilmchenEditor(alone = true)`, Zurück führt zur Kamera).

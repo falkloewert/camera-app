@@ -4,9 +4,10 @@
     <string name="filmchen_new">New Filmchen</string>
     <string name="filmchen_new_named">New Filmchen (%1$s)</string>
     <string name="filmchen_new_supporting">Starts with the next clip</string>
-    <string name="filmchen_off">Off, save normally</string>
+    <string name="filmchen_off_supporting">Off: recordings go to the gallery as usual</string>
+    <string name="filmchen_open_editor_named">Open %1$s in the editor</string>
     <string name="filmchen_all">All Filmchen</string>
-    <string name="filmchen_sheet_title">Record clips into</string>
+    <string name="filmchen_sheet_title">Save recordings to</string>
     <string name="filmchen_chip_off_description">Filmchen off. Tap to collect clips in a Filmchen.</string>
     <string name="filmchen_chip_on_description">Clips go into Filmchen “%1$s”. Tap to change.</string>
     <string name="filmchen_chip_on_count_description">Clips go into Filmchen “%1$s”, %2$s so far. Tap to change.</string>

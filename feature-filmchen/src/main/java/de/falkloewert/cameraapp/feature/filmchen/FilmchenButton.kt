@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -143,7 +145,12 @@ fun FilmchenRecordingMark(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Where the next clips go: one of the open Filmchen, a new one, or normal saving; plus the way to the list. */
+/**
+ * The Filmchen card (#127): a switch on/off with what the next clips go to beside it, the way to the list, and while
+ * on "Aufnahmen speichern in" with a new Filmchen first and the open ones. Switching on picks a new one, which only
+ * starts with the next clip, so off and on again leaves no empty Filmchen. Each open one has the pencil (rename)
+ * and the arrow straight into its editor ([onOpenEditor]).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FilmchenSheet(
@@ -153,63 +160,80 @@ fun FilmchenSheet(
     onOff: () -> Unit,
     onShowAll: () -> Unit,
     onRename: (String, String) -> Unit,
+    onOpenEditor: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val dateText = rememberDateText()
     var renaming by remember { mutableStateOf<Filmchen?>(null) }
     val choose = { action: () -> Unit -> action(); onDismiss() }
     val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    val on = state.target.enabled
+    val newName = state.pendingFolder?.let { FilmchenLabels.pendingName(it, dateText) }
+        ?.let { stringResource(R.string.filmchen_new_named, it) }
+        ?: stringResource(R.string.filmchen_new)
+    val title = stringResource(R.string.filmchen)
     ModalBottomSheet(onDismissRequest = onDismiss) {
         HideStatusBarInDialog()
         // The way to the list stays in reach however many Filmchen are open.
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(R.string.filmchen_sheet_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    targetName(state) ?: stringResource(R.string.filmchen_off_supporting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             TextButton(onClick = { choose(onShowAll) }) { Text(stringResource(R.string.filmchen_all)) }
+            Switch(
+                checked = on,
+                onCheckedChange = { if (it) onNew() else onOff() },
+                modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = title },
+            )
         }
         LazyColumn(Modifier.fillMaxWidth()) {
-            item {
-                ChoiceRow(
-                    title = state.pendingFolder?.let { FilmchenLabels.pendingName(it, dateText) }
-                        ?.let { stringResource(R.string.filmchen_new_named, it) }
-                        ?: stringResource(R.string.filmchen_new),
-                    supporting = stringResource(R.string.filmchen_new_supporting),
-                    selected = state.target.enabled && state.target.folder == null,
-                    colors = colors,
-                    onClick = { choose(onNew) },
-                )
-                ChoiceRow(
-                    title = stringResource(R.string.filmchen_off),
-                    supporting = null,
-                    selected = !state.target.enabled,
-                    colors = colors,
-                    onClick = { choose(onOff) },
-                )
-                if (state.choices.isNotEmpty()) HorizontalDivider()
-            }
-            items(state.choices, key = { it.folder }) { filmchen ->
-                ChoiceRow(
-                    title = FilmchenLabels.name(filmchen, dateText),
-                    supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount) +
-                        " · " + FilmchenLabels.duration(filmchen.totalDurationMs),
-                    selected = state.target.enabled && state.target.folder == filmchen.folder,
-                    colors = colors,
-                    onClick = { choose { onChoose(filmchen.folder) } },
-                    trailing = {
-                        IconButton(onClick = { renaming = filmchen }) {
-                            Icon(
-                                painterResource(R.drawable.ic_edit),
-                                contentDescription = stringResource(R.string.filmchen_rename_named, FilmchenLabels.name(filmchen, dateText)),
-                            )
-                        }
-                    },
-                )
+            if (on) {
+                item {
+                    Text(
+                        stringResource(R.string.filmchen_sheet_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                    ChoiceRow(
+                        title = newName,
+                        supporting = stringResource(R.string.filmchen_new_supporting),
+                        selected = state.target.folder == null,
+                        colors = colors,
+                        onClick = { choose(onNew) },
+                    )
+                }
+                items(state.choices, key = { it.folder }) { filmchen ->
+                    val name = FilmchenLabels.name(filmchen, dateText)
+                    ChoiceRow(
+                        title = name,
+                        supporting = pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount) +
+                            " · " + FilmchenLabels.duration(filmchen.totalDurationMs),
+                        selected = state.target.folder == filmchen.folder,
+                        colors = colors,
+                        onClick = { choose { onChoose(filmchen.folder) } },
+                        trailing = {
+                            Row {
+                                IconButton(onClick = { renaming = filmchen }) {
+                                    Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.filmchen_rename_named, name))
+                                }
+                                IconButton(onClick = { choose { onOpenEditor(filmchen.folder) } }) {
+                                    Icon(painterResource(R.drawable.ic_open_editor), contentDescription = stringResource(R.string.filmchen_open_editor_named, name))
+                                }
+                            }
+                        },
+                    )
+                }
             }
             item { Spacer(Modifier.height(16.dp)) }
         }

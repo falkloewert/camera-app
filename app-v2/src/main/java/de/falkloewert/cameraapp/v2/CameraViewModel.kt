@@ -432,13 +432,13 @@ class CameraViewModel(
         _filmchenList.value = null
     }
 
-    /** The editor of [folder] over the list; back returns to the list. */
-    fun openFilmchenEditor(folder: String) {
-        _filmchenList.value = (_filmchenList.value ?: FilmchenListRequest(null)).copy(editing = folder)
+    /** The editor of [folder] over the list; back returns to the list, or [alone] (from the camera's card) to the camera. */
+    fun openFilmchenEditor(folder: String, alone: Boolean = false) {
+        _filmchenList.value = (_filmchenList.value ?: FilmchenListRequest(null, editorAlone = alone)).copy(editing = folder)
     }
 
     fun closeFilmchenEditor() {
-        _filmchenList.value = _filmchenList.value?.copy(editing = null)
+        _filmchenList.value = _filmchenList.value?.let { if (it.editorAlone) null else it.copy(editing = null) }
     }
 
     /** Thumbnail tap: a Filmchen clip opens its Filmchen in the list; false for any other capture. */
@@ -453,6 +453,6 @@ class CameraViewModel(
 
 /**
  * The Filmchen list is open, [highlight] marks the Filmchen the camera's thumbnail pointed at; [editing] = the
- * editor of that Filmchen is open over it.
+ * editor of that Filmchen is open over it, [editorAlone] = opened from the camera without the list.
  */
-data class FilmchenListRequest(val highlight: String?, val editing: String? = null)
+data class FilmchenListRequest(val highlight: String?, val editing: String? = null, val editorAlone: Boolean = false)

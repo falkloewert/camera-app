@@ -213,7 +213,7 @@ class FilmchenController(
     /** Next clip starts a new Filmchen. */
     fun chooseNew() = mutate { copy(target = FilmchenTarget(enabled = true)) }
 
-    /** Videos are saved normally again; the chosen Filmchen stays preselected for the next time. */
+    /** Captures are saved normally again; switching on in the card (#127) starts a new Filmchen. */
     fun turnOff() = mutate { copy(target = target.copy(enabled = false)) }
 
     /**
