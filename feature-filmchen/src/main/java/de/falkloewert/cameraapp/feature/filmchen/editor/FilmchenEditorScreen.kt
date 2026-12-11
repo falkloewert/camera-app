@@ -33,6 +33,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -97,9 +100,9 @@ import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
-import de.falkloewert.cameraapp.feature.filmchen.GalleryMove
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
+import de.falkloewert.cameraapp.feature.filmchen.rememberSavedText
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -120,7 +123,9 @@ import kotlin.math.abs
 /**
  * The mini editor of one Filmchen (#89): preview of the whole film at the playhead, the timeline below, tools at
  * the bottom. Non-destructive and saved after every step through [onSave] (see FilmchenController.replace);
- * [filmchen] is the controller's latest state of it, read when a save conflicts.
+ * [filmchen] is the controller's latest state of it, read when a save conflicts. "Hinzufügen" takes clips from the
+ * gallery or goes filming into this Filmchen ([onContinueFilming]); the menu saves the chosen piece's clip as a copy
+ * into the gallery ([onSaveToGallery], see FilmchenController.saveToGallery).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class) // ExoPlayer seek parameters and scrubbing, PlayerView resize modes
@@ -129,7 +134,7 @@ fun FilmchenEditorScreen(
     filmchen: Filmchen,
     name: String,
     onSave: (expected: Filmchen, next: Filmchen, onConflict: (Filmchen?) -> Unit) -> Unit,
-    onMoveToGallery: (folder: String, uri: String, onDone: (GalleryMove) -> Unit) -> Unit,
+    onSaveToGallery: (uri: String, onDone: (saved: Int, of: Int) -> Unit) -> Unit,
     onBack: () -> Unit,
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
@@ -152,10 +157,10 @@ fun FilmchenEditorScreen(
             }
         }.also { self = it }
     }
-    fun message(text: String) {
+    fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(text)
+            snackbar.showSnackbar(text, duration = duration)
         }
     }
 
@@ -469,10 +474,10 @@ fun FilmchenEditorScreen(
     val outside = stringResource(R.string.filmchen_editor_split_outside)
     val photoNoSplit = stringResource(R.string.filmchen_editor_photo_no_split)
     val photoNoSound = stringResource(R.string.filmchen_editor_photo_no_sound)
-    val movedText = stringResource(R.string.filmchen_editor_to_gallery_done)
-    val moveFailed = stringResource(R.string.filmchen_editor_to_gallery_failed)
-    val moveNotSaved = stringResource(R.string.filmchen_editor_to_gallery_not_saved)
     val alreadyInGallery = stringResource(R.string.filmchen_editor_to_gallery_already)
+    val saving = stringResource(R.string.filmchen_saving_to_gallery)
+    val savedText = rememberSavedText()
+    var menuOpen by remember { mutableStateOf(false) }
     // "Leichter Zoom" of the photo on screen, as far as its time has run (the export zooms the same way). While playing
     // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
     // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
@@ -512,20 +517,37 @@ fun FilmchenEditorScreen(
                         Text(format.key)
                         Icon(painterResource(R.drawable.ic_drop_down), contentDescription = null, modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = {
-                        player.pause()
-                        onContinueFilming()
-                    }) {
-                        Icon(painterResource(R.drawable.ic_videocam), contentDescription = stringResource(R.string.filmchen_continue))
-                    }
                     Button(
                         onClick = {
                             player.pause()
                             onExport()
                         },
                         contentPadding = PaddingValues(horizontal = 16.dp),
-                        modifier = Modifier.padding(end = 8.dp),
                     ) { Text(stringResource(R.string.filmchen_export)) }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.filmchen_editor_more))
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            val piece = editor.selected
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.filmchen_editor_save_piece)) },
+                                // Dimmed but tappable like the tools: the tap says why.
+                                modifier = Modifier.alpha(if (piece != null && !piece.imported) 1f else 0.38f),
+                                onClick = {
+                                    menuOpen = false
+                                    when {
+                                        piece == null -> message(selectFirst)
+                                        piece.imported -> message(alreadyInGallery)
+                                        else -> {
+                                            message(saving, SnackbarDuration.Indefinite) // until the result replaces it, else a second tap copies twice
+                                            onSaveToGallery(piece.uri) { saved, of -> message(savedText(saved, of)) }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
                 },
             )
         },
@@ -586,7 +608,6 @@ fun FilmchenEditorScreen(
                 photo = selected?.photo == true,
                 muted = selected?.muted == true,
                 fit = selected?.fit == true,
-                inGallery = selected?.imported == true,
                 removedCount = f.removed.size,
                 onSplit = {
                     player.pause()
@@ -617,27 +638,7 @@ fun FilmchenEditorScreen(
                         else -> editor.apply { FilmchenEdit.setMuted(it, selected.id, !selected.muted) }
                     }
                 },
-                onToGallery = {
-                    when {
-                        selected == null -> message(selectFirst)
-                        selected.imported -> message(alreadyInGallery)
-                        else -> onMoveToGallery(f.folder, selected.uri) { moved ->
-                            // Not an undo step, the file cannot go back: start over from the saved state.
-                            if (moved is GalleryMove.Done) editor.reload(moved.filmchen)
-                            message(
-                                when (moved) {
-                                    is GalleryMove.Done -> movedText
-                                    GalleryMove.NotSaved -> moveNotSaved
-                                    GalleryMove.Failed -> moveFailed
-                                },
-                            )
-                        }
-                    }
-                },
-                onAdd = {
-                    player.pause()
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                },
+                onAdd = { sheet = Sheet.ADD },
                 onRemoved = { sheet = Sheet.REMOVED },
             )
         }
@@ -654,6 +655,20 @@ fun FilmchenEditorScreen(
                 },
             )
         }
+        Sheet.ADD -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
+            AddSheet(
+                onGallery = {
+                    sheet = null
+                    player.pause()
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                },
+                onCamera = {
+                    sheet = null
+                    player.pause()
+                    onContinueFilming()
+                },
+            )
+        }
         Sheet.REMOVED -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             RemovedSheet(f, missing, media) { id ->
                 editor.apply { FilmchenEdit.restore(it, id) }
@@ -664,7 +679,7 @@ fun FilmchenEditorScreen(
     }
 }
 
-private enum class Sheet { FORMAT, REMOVED }
+private enum class Sheet { FORMAT, ADD, REMOVED }
 
 /** A photo the player put on screen: [offsetMs] into its piece at [shownAtNanos] (System.nanoTime). */
 private data class Still(val bitmap: Bitmap?, val offsetMs: Long, val shownAtNanos: Long)
@@ -865,7 +880,7 @@ private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onSte
     }
 }
 
-/** Seven tools: they wrap into a second row on a narrow screen or a big font instead of cutting their labels. */
+/** Up to six tools: they wrap into a second row on a narrow screen or a big font instead of cutting their labels. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Toolbar(
@@ -873,13 +888,11 @@ private fun Toolbar(
     photo: Boolean,
     muted: Boolean,
     fit: Boolean,
-    inGallery: Boolean,
     removedCount: Int,
     onSplit: () -> Unit,
     onRemove: () -> Unit,
     onFit: () -> Unit,
     onMute: () -> Unit,
-    onToGallery: () -> Unit,
     onAdd: () -> Unit,
     onRemoved: () -> Unit,
 ) {
@@ -894,7 +907,6 @@ private fun Toolbar(
             on = muted,
             onMute,
         )
-        Tool(R.drawable.ic_to_gallery, stringResource(R.string.filmchen_editor_to_gallery), enabled = selected && !inGallery, on = false, onToGallery)
         Tool(R.drawable.ic_add, stringResource(R.string.filmchen_editor_add), enabled = true, on = false, onAdd)
         if (removedCount > 0) {
             Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)
@@ -923,6 +935,26 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
                 .padding(2.dp),
         )
         Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+/** "Hinzufügen": clips from the gallery, or filming into this Filmchen right away. */
+@Composable
+private fun AddSheet(onGallery: () -> Unit, onCamera: () -> Unit) {
+    Column(Modifier.padding(bottom = 24.dp)) {
+        Text(stringResource(R.string.filmchen_editor_add), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.filmchen_editor_add_gallery)) },
+            supportingContent = { Text(stringResource(R.string.filmchen_editor_add_gallery_text)) },
+            leadingContent = { Icon(painterResource(R.drawable.ic_to_gallery), contentDescription = null) },
+            modifier = Modifier.clickable(onClick = onGallery),
+        )
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.filmchen_editor_add_camera)) },
+            supportingContent = { Text(stringResource(R.string.filmchen_editor_add_camera_text)) },
+            leadingContent = { Icon(painterResource(R.drawable.ic_videocam), contentDescription = null) },
+            modifier = Modifier.clickable(onClick = onCamera),
+        )
     }
 }
 

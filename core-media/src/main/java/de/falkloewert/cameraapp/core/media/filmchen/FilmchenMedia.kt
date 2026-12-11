@@ -10,6 +10,7 @@ import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.core.net.toUri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -28,10 +29,11 @@ interface FilmchenMedia {
     suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int
 
     /**
-     * Moves the own recording at [uri] from its Filmchen folder into the normal album ([photo]: Pictures, else Movies),
-     * same URI, no copy; a name taken there gets a number from the media store. False if it did not work (not our file, gone).
+     * "In Galerie speichern": copies the clip at [uri] as a new file into `<album>/<subfolder>/` ([photo]: Pictures,
+     * else Movies), under its own name and date (a name taken there gets a number from the media store). The copy has
+     * nothing to do with the Filmchen. False if it did not work (not readable any more, disk full); no half file stays.
      */
-    suspend fun moveToAlbum(uri: String, photo: Boolean): Boolean
+    suspend fun copyToAlbum(uri: String, photo: Boolean, subfolder: String): Boolean
 
     /** Gives back the persisted read grants of imported gallery videos and photos. */
     suspend fun releaseAccess(uris: List<String>) = Unit
@@ -127,23 +129,41 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
         }
     }
 
-    override suspend fun moveToAlbum(uri: String, photo: Boolean): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun copyToAlbum(uri: String, photo: Boolean, subfolder: String): Boolean = withContext(Dispatchers.IO) {
         val resolver = appContext.contentResolver
-        val dir = if (photo) photoDir else videoDir
+        val source = uri.toUri()
+        var copy: Uri? = null
+        var done = false
         try {
-            val item = uri.toUri()
-            // A name taken there is the media store's to solve ("name (1).mp4").
-            val values = ContentValues().apply { put(MediaStore.MediaColumns.RELATIVE_PATH, dir) }
-            resolver.update(item, values, null, null) > 0
-        } catch (_: SecurityException) {
-            false // not our file any more (e.g. after a reinstall)
-        } catch (_: IllegalArgumentException) {
-            false
-        } catch (_: IllegalStateException) {
-            false // the media store refused the new place
-        } catch (_: UnsupportedOperationException) {
-            false // not a MediaStore item
+            val columns = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DATE_TAKEN)
+            val values = resolver.query(source, columns, null, null)?.use {
+                if (!it.moveToFirst()) return@use null
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, it.getString(0))
+                    put(MediaStore.MediaColumns.MIME_TYPE, it.getString(1) ?: if (photo) "image/jpeg" else "video/mp4")
+                    // Else the gallery sorts the copy under today.
+                    if (!it.isNull(2)) put(MediaStore.MediaColumns.DATE_TAKEN, it.getLong(2))
+                }
+            } ?: return@withContext false
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, (if (photo) photoDir else videoDir) + subfolder + "/")
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1)
+            val collection = if (photo) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            val target = resolver.insert(collection, values) ?: return@withContext false
+            copy = target
+            (resolver.openInputStream(source) ?: error("cannot read")).use { input ->
+                (resolver.openOutputStream(target) ?: error("cannot write")).use { input.copyTo(it) }
+            }
+            val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            // Else it would stay pending, invisible, and the system deletes it after a week.
+            done = resolver.update(target, publish, null, null) == 1
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // not ours any more, gone, disk full: the copy did not happen
+        } finally {
+            if (!done) copy?.let { runCatching { resolver.delete(it, null, null) } }
         }
+        done
     }
 
     override suspend fun releaseAccess(uris: List<String>) = withContext(Dispatchers.IO) {

@@ -132,3 +132,7 @@
 
 - **2026-12-11 (Qualitätsloop über die Nacht-PRs #104–#109):**
   `FilmchenMedia.clipsIn` wirft bei einem `null`-Cursor statt eine leere Menge zu melden: vorher galt ein Wiederherstellen ohne MediaStore-Antwort als gelungen, die Clips blieben im System-Papierkorb und wären nach 30 Tagen gelöscht worden. Scheitert das Löschen eines Filmchens, wird das Aufnahme-Ziel auf Platte zurückgeschrieben. Der Umriss beim Ziehen der Dual-Blase hat die gewählte Randfarbe statt immer Weiß. Agenten-Regel: am Pixel nie deinstallieren oder `pm clear` ohne Datenprüfung (#111).
+
+- **2026-12-11 (Filmchen: „Hinzufügen“ und „In Galerie speichern“ als Kopie, Closes #116):**
+  Editor-Werkzeug „Galerie“ heißt „Hinzufügen“ und fragt: Aus der Galerie (Photo Picker) oder Mit der Kamera (Weiterfilmen in dieses Filmchen, bisheriger Weg über `FilmchenController.choose`). Der Kamera-Knopf oben im Editor weicht einem ⋮-Menü.
+  „In Galerie“ (Verschieben, #98/#105) ist ersetzt durch „In Galerie speichern“: `FilmchenController.saveToGallery` kopiert per `FilmchenMedia.copyToAlbum` (ganzes Filmchen aus ⋮ in der Liste, ein Stück aus ⋮ im Editor) die Originale nach `Movies|Pictures/<Album>/<Name>/`; die Kopien hängen nicht am Filmchen. Entfernt: `moveToGallery`, `GalleryMove`, `Filmchen.inGallery`, `moveToAlbum`. Alte Manifeste mit verschobenen Clips (`imported`) bleiben lesbar. `ownClipsHere` bleibt: es schützt auch Clips, die den Ordner anders verlassen haben.

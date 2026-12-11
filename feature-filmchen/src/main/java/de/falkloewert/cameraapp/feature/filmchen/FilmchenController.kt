@@ -12,6 +12,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenReconciler
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
 import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
+import de.falkloewert.cameraapp.feature.filmchen.export.ExportPlan
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -259,8 +260,8 @@ class FilmchenController(
 
     /**
      * What delete and restore may move in and out of the system trash: the own recordings that lie in this Filmchen's
-     * folder. A clip moved to the album whose manifest save failed or got lost is still listed as own, but belongs to
-     * the gallery now. Trashed clips count, they stay in their folder.
+     * folder. A clip that left it (moved to the album by an older version whose manifest save failed, deleted
+     * elsewhere) is still listed as own, but is not the Filmchen's to trash. Trashed clips count, they stay in their folder.
      */
     private suspend fun ownClipsHere(filmchen: Filmchen): List<String> {
         val here = media.clipsIn(filmchen.folder)
@@ -268,43 +269,33 @@ class FilmchenController(
     }
 
     /**
-     * "In Galerie": the own recording at [uri] moves from the Filmchen folder into the normal album (same URI) and
-     * counts as gallery media afterwards ([Filmchen.inGallery]), so deleting the Filmchen leaves it alone. [onDone]
-     * gets the result on [scope]: [GalleryMove.Done] with the saved Filmchen, [GalleryMove.Failed] if nothing happened
-     * (no such own clip, or the system refused), [GalleryMove.NotSaved] if the file moved but the manifest did not
-     * save (the user taps again). Runs
-     * in line with the editor's saves; the editor starts over from the result, as there is no way back for the file.
+     * "In Galerie speichern": copies the own recordings in [folder]'s film, or only the clip at [uri], as new files into
+     * `<album>/<name>/` (the name the export uses, [ExportPlan.uniqueName]). The copies have nothing to do with the
+     * Filmchen: deleting it leaves them, its edits do not apply (the whole original). Gallery media is there already
+     * and is skipped, as are the pieces in the shelf. Not a change of the Filmchen, so it does not wait behind the
+     * editor's saves; [onDone] gets on [scope] how many of how many clips were copied (0 of 0: nothing to copy).
      */
-    fun moveToGallery(folder: String, uri: String, onDone: (GalleryMove) -> Unit) = mutate {
+    fun saveToGallery(folder: String, uri: String? = null, onDone: (saved: Int, of: Int) -> Unit) {
+        val all = _state.value.all
         val filmchen = all.firstOrNull { it.folder == folder && it.deletedAt == null }
-        val piece = filmchen?.let { f -> (f.clips + f.removed.map { it.piece }).firstOrNull { it.uri == uri } }
-        // Still in its Filmchen folder = an own recording; gallery media and moved clips are not.
-        val moved = filmchen != null && piece != null && !piece.imported && try {
-            media.moveToAlbum(uri, piece.photo)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Filmchen move failed: ${e.javaClass.simpleName}")
-            false
+        val clips = filmchen?.clips.orEmpty().filter { !it.imported && (uri == null || it.uri == uri) }.distinctBy { it.uri }
+        scope.launch {
+            // ponytail: saving again copies again, the media store numbers the names ("(1)"); skip known copies if it bothers.
+            val saved = if (filmchen == null) 0 else withContext(io) {
+                val name = ExportPlan.uniqueName(filmchen, all)
+                clips.count { clip ->
+                    try {
+                        media.copyToAlbum(clip.uri, clip.photo, name)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Filmchen copy failed: ${e.javaClass.simpleName}")
+                        false
+                    }
+                }
+            }
+            onDone(saved, clips.size)
         }
-        if (filmchen == null || !moved) {
-            scope.launch { onDone(GalleryMove.Failed) }
-            return@mutate this
-        }
-        val next = filmchen.inGallery(uri).copy(updatedAt = now())
-        try {
-            store.save(next)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // The file is in the album already; the manifest still lists it as own, which delete() tolerates. Trying
-            // again moves it onto itself and saves anew.
-            Log.w(TAG, "Filmchen move not saved: ${e.javaClass.simpleName}")
-            scope.launch { onDone(GalleryMove.NotSaved) }
-            return@mutate this
-        }
-        scope.launch { onDone(GalleryMove.Done(next)) }
-        copy(all = merge(all, listOf(next)))
     }
 
     /** The Filmchen a saved clip belongs to, e.g. for the thumbnail of the last capture. */
@@ -388,10 +379,3 @@ class FilmchenController(
 }
 
 private const val TAG = "Filmchen"
-
-/** How [FilmchenController.moveToGallery] ended. */
-sealed interface GalleryMove {
-    data class Done(val filmchen: Filmchen) : GalleryMove
-    data object Failed : GalleryMove
-    data object NotSaved : GalleryMove
-}

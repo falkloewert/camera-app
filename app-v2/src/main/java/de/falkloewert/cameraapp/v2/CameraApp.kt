@@ -133,7 +133,7 @@ fun CameraApp(viewModel: CameraViewModel) {
                     filmchen = editing,
                     name = FilmchenLabels.name(editing, rememberDateText()),
                     onSave = controller::replace,
-                    onMoveToGallery = controller::moveToGallery,
+                    onSaveToGallery = { uri, onDone -> controller.saveToGallery(editing.folder, uri, onDone) },
                     onBack = viewModel::closeFilmchenEditor,
                     onContinueFilming = {
                         controller.choose(editing.folder)
@@ -153,6 +153,7 @@ fun CameraApp(viewModel: CameraViewModel) {
                     controller.choose(folder)
                     viewModel.closeFilmchenList()
                 },
+                onSaveToGallery = { folder, onDone -> controller.saveToGallery(folder, onDone = onDone) },
                 onRename = controller::rename,
                 onDelete = controller::delete,
                 onRestore = controller::restore,

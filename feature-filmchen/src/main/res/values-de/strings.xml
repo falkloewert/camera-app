@@ -44,11 +44,22 @@
     <string name="filmchen_editor_fit">Ganz zeigen</string>
     <string name="filmchen_editor_sound_on">Ton an</string>
     <string name="filmchen_editor_sound_off">Ton aus</string>
-    <string name="filmchen_editor_add">Galerie</string>
-    <string name="filmchen_editor_to_gallery">In Galerie</string>
-    <string name="filmchen_editor_to_gallery_done">In die Galerie verschoben, das Stück bleibt im Filmchen</string>
-    <string name="filmchen_editor_to_gallery_failed">Konnte nicht in die Galerie verschoben werden</string>
-    <string name="filmchen_editor_to_gallery_not_saved">Verschoben, aber nicht gespeichert. Bitte nochmal tippen.</string>
+    <string name="filmchen_editor_add">Hinzufügen</string>
+    <string name="filmchen_editor_add_gallery">Aus der Galerie</string>
+    <string name="filmchen_editor_add_gallery_text">Videos und Fotos auswählen</string>
+    <string name="filmchen_editor_add_camera">Mit der Kamera</string>
+    <string name="filmchen_editor_add_camera_text">Weiterfilmen, neue Aufnahmen kommen in dieses Filmchen</string>
+    <string name="filmchen_editor_more">Mehr</string>
+    <string name="filmchen_editor_save_piece">Dieses Stück in Galerie speichern</string>
+    <string name="filmchen_save_to_gallery">In Galerie speichern</string>
+    <string name="filmchen_saving_to_gallery">Wird in der Galerie gespeichert …</string>
+    <plurals name="filmchen_saved_to_gallery">
+        <item quantity="one">%1$d Clip als Kopie in der Galerie gespeichert</item>
+        <item quantity="other">%1$d Clips als Kopie in der Galerie gespeichert</item>
+    </plurals>
+    <string name="filmchen_saved_some">Nur %1$d von %2$d Clips gespeichert</string>
+    <string name="filmchen_save_failed">Konnte nicht in der Galerie speichern</string>
+    <string name="filmchen_nothing_to_save">Keine eigenen Aufnahmen zum Speichern</string>
     <string name="filmchen_editor_to_gallery_already">Dieses Stück liegt schon in der Galerie</string>
     <string name="filmchen_editor_removed">Entfernt (%1$d)</string>
     <string name="filmchen_editor_format_title">Format des Films</string>
