@@ -103,9 +103,9 @@ class SettingsSheetTest {
         assertTrue(buildScreenState(video, caps, granted).ringLight)
         assertFalse(buildScreenState(bound(CaptureMode.VIDEO).copy(torch = true), caps, granted).ringLight)
         // FHD only from FHD up: no choice, no row; nothing left to set in video, so no button either.
-        val video = buildScreenState(bound(CaptureMode.VIDEO, LensFacing.FRONT), caps, granted)
-        assertNull(video.settings)
-        assertFalse(video.canOpenSettings)
+        val noChoice = buildScreenState(bound(CaptureMode.VIDEO, LensFacing.FRONT), caps, granted)
+        assertNull(noChoice.settings)
+        assertFalse(noChoice.canOpenSettings)
     }
 
     @Test
