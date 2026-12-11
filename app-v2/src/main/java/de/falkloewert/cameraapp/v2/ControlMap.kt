@@ -52,6 +52,8 @@ enum class Control(val label: String, val place: Place) {
     TORCH("Taschenlampe", Place.SETTINGS_SHEET),
     BUBBLE_SIZE("Blasen-Griff", Place.BUBBLE),
     BUBBLE_LOOK("Blasen-Look", Place.BUBBLE),
+    BUBBLE_LOOKS("Blasen-Looks im Durchschalten", Place.SETTINGS_SHEET),
+    BUBBLE_BORDER("Blasen-Randfarbe", Place.SETTINGS_SHEET),
 }
 
 /** One mode: its world and the controls it may show (each still only where the camera supports it). */
@@ -79,7 +81,7 @@ object ControlMap {
             ScreenMode.DUAL_PHOTO, "Dual", CaptureWorld.PHOTO,
             setOf(
                 Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER,
-                Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+                Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK, Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
         ),
         ModeEntry(
@@ -94,7 +96,7 @@ object ControlMap {
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
             setOf(
                 Control.MIC_HINT, Control.FILMCHEN, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
-                Control.SETTINGS, Control.TORCH, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+                Control.SETTINGS, Control.TORCH, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK, Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
         ),
         // The high-speed session takes no manual white balance and records its own quality.

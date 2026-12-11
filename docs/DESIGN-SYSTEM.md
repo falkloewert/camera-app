@@ -59,7 +59,7 @@ Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**,
 | `outline` / `outlineVariant` | `#919191` / `#474747` | Konturen, Trenner |
 | `error` / `onError` | `#FFB4AB` / `#690005` | Fehlerzustände |
 
-**Funktionsfarben bleiben farbig** (sie sind Signale, kein Branding): Aufnahme-Rot `videoAccent` `#E53935`, Fokus/Wasserwaage-Gelb `levelerFocusSignal` `#FEE75C`, Fehler-Rot aus dem Schema.
+**Funktionsfarben bleiben farbig** (sie sind Signale, kein Branding): Aufnahme-Rot `videoAccent` `#E53935`, Fokus/Wasserwaage-Gelb `levelerFocusSignal` `#FEE75C`, Fehler-Rot aus dem Schema. **Blasen-Rand (Issue #70):** Weiß `#FFFFFF` (Standard), Blau `#4FA3FF`, Grün `#4CD08A`, Violett `#B388FF` (`BubbleBorderColor`); Gelb und Rot bleiben den Signalen vorbehalten, ein Test prüft das.
 
 ---
 
@@ -194,6 +194,8 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Taschenlampe `TORCH` | Einstellungs-Blatt | – | – | ✓ | ✓ | ✓ | ✓ |
 | Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | ✓ | – | – |
 | Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | ✓ | – | – |
+| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | ✓ | – | – |
+| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | ✓ | – | – |
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
@@ -207,6 +209,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
   - *Foto → Allgemein:* **Mehr Licht** (`Nichts · Auto-Nacht · Blitz an`, exakt 1 aktiv, drei Symbole wie bei der Google-Kamera; Falk 2026-12-01, „Nacht immer an“ und „Auto Blitz“ entfallen. Auto-Nacht schaltet bei dunkler Umgebung in die Nacht-Sitzung, oben steht dann die Nacht-Anzeige) · **Timer** (`Aus · 3 s · 5 s · 10 s`, entfällt im Panorama) · **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama).
   - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, im Panorama `Automatisch · Weitwinkel`).
   - *Video → Allgemein:* **Taschenlampe** (`Aus · An`, kein Auto) · **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability).
+  - *Dual (Foto und Video, Issue #70):* **Looks beim Durchschalten** (fünf Chips Kapsel · Kapsel ohne Rand · Abgerundet · Abgerundet ohne Rand · Eckig, mindestens einer bleibt an, der letzte ist gesperrt; ist der gezeigte Look abgewählt, springt die Blase auf den nächsten angekreuzten, bei nur einem Look entfallen die Pfeile an der Blase) · **Randfarbe** (`Weiß · Blau · Grün · Violett`, wirkt auf alle Looks mit Rand, live auch beim Filmen). Beides, Größe und Look der Blase werden gespeichert.
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
 
 ### 6.7 Pro-Panel (`ProPanel` & `RulerSlider`)

@@ -4,6 +4,9 @@ import androidx.camera.core.Preview
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
+import de.falkloewert.cameraapp.core.camera.BubbleSize
+import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
@@ -230,6 +233,82 @@ class SettingsSheetTest {
         val broken = mapOf("timer_seconds" to "7", "photo_aspect" to "RATIO_1_1", "flash" to "ON", "light" to "FLASH", "video_quality" to "")
         assertEquals(StoredSettings(CaptureSettings(light = LightMode.FLASH)), decode { broken[it] })
         assertEquals(LightMode.AUTO_NIGHT, decode { mapOf("flash" to "ON")[it] }.camera.light)
+    }
+
+    @Test
+    fun bubbleSettingsRoundTripAndUnknownBubbleValuesFallBackOneByOne() {
+        val bubble = CaptureSettings(
+            bubbleSize = BubbleSize.SMALL,
+            bubbleStyle = BubbleStyle.ROUNDED,
+            bubbleLooks = setOf(BubbleStyle.ROUNDED, BubbleStyle.SQUARE_PLAIN),
+            bubbleBorderColor = BubbleBorderColor.VIOLET,
+        )
+        val encoded = encode(StoredSettings(bubble))
+        assertEquals(StoredSettings(bubble), decode { encoded[it] })
+        // Names from a newer app version drop out; what is left stays, the rest takes the defaults.
+        val newer = mapOf(
+            "bubble_size" to "HUGE",
+            "bubble_style" to "STAR",
+            "bubble_looks" to "STAR,SQUARE_PLAIN,CAPSULE_PLAIN",
+            "bubble_border" to "ORANGE",
+        )
+        val decoded = decode { newer[it] }.camera
+        assertEquals(BubbleSize.MEDIUM, decoded.bubbleSize)
+        assertEquals(setOf(BubbleStyle.SQUARE_PLAIN, BubbleStyle.CAPSULE_PLAIN), decoded.bubbleLooks)
+        // The unknown look is no ticked one: the first ticked after the default capsule shows.
+        assertEquals(BubbleStyle.CAPSULE_PLAIN, decoded.bubbleStyle)
+        assertEquals(BubbleBorderColor.WHITE, decoded.bubbleBorderColor)
+        // No known look left (or none stored) ticks all of them; a stored look outside the ticked ones moves on.
+        assertEquals(BubbleStyle.entries.toSet(), decode { mapOf("bubble_looks" to "STAR", "bubble_style" to "ROUNDED")[it] }.camera.bubbleLooks)
+        assertEquals(BubbleStyle.ROUNDED, decode { mapOf("bubble_looks" to "STAR", "bubble_style" to "ROUNDED")[it] }.camera.bubbleStyle)
+        assertEquals(
+            BubbleStyle.SQUARE_PLAIN,
+            decode { mapOf("bubble_looks" to "SQUARE_PLAIN", "bubble_style" to "ROUNDED")[it] }.camera.bubbleStyle,
+        )
+    }
+
+    @Test
+    fun theBubbleLooksSizeAndBorderAreSavedAndComeBackAfterARestart() {
+        val store = SettingsStore.InMemory()
+        val vm = session(store)
+        vm.resizeBubble(BubbleSize.LARGE)
+        vm.styleBubble(BubbleStyle.SQUARE_PLAIN)
+        vm.setBubbleLooks(setOf(BubbleStyle.SQUARE_PLAIN, BubbleStyle.ROUNDED))
+        vm.setBubbleBorderColor(BubbleBorderColor.GREEN)
+        val saved = store.load().camera
+        assertEquals(BubbleSize.LARGE, saved.bubbleSize)
+        assertEquals(BubbleStyle.SQUARE_PLAIN, saved.bubbleStyle)
+        assertEquals(setOf(BubbleStyle.SQUARE_PLAIN, BubbleStyle.ROUNDED), saved.bubbleLooks)
+        assertEquals(BubbleBorderColor.GREEN, saved.bubbleBorderColor)
+        // The next start builds the engine from the store (MainActivity) and the other settings stay as they were.
+        vm.setTimer(5)
+        val restarted = FakeCameraEngine(initialState = CameraUiState(settings = store.load().camera))
+        assertEquals(BubbleSize.LARGE, restarted.state.value.bubbleSize)
+        assertEquals(BubbleStyle.SQUARE_PLAIN, restarted.state.value.bubbleStyle)
+        assertEquals(5, store.load().timerSeconds)
+        assertEquals(LightMode.AUTO_NIGHT, store.load().camera.light)
+    }
+
+    @Test
+    fun theBubbleRowsBelongToTheDualModesAndStayLiveWhileRecording() {
+        assertNull(sheet(bound())!!.bubbleLooks)
+        assertNull(sheet(bound())!!.bubbleBorder)
+        assertNull(sheet(bound(CaptureMode.VIDEO))!!.bubbleBorder)
+        val dual = bound().copy(dual = true)
+        val rows = sheet(dual)!!
+        assertEquals(BubbleStyle.entries, rows.bubbleLooks!!.options)
+        assertEquals(BubbleStyle.entries.toSet(), rows.bubbleLooks!!.selected)
+        assertEquals(BubbleBorderColor.entries, rows.bubbleBorder!!.options)
+        assertEquals(BubbleBorderColor.WHITE, rows.bubbleBorder!!.selected)
+        // Dual video while recording: the torch and the bubble rows stay, nothing else.
+        val recording = sheet(bound(CaptureMode.VIDEO, recording = true).copy(dual = true))!!
+        assertNotNull(recording.bubbleLooks)
+        assertNotNull(recording.bubbleBorder)
+        assertNull(recording.timer)
+        // Only looks without a border: the color would change nothing, so its row is gone.
+        val noBorder = dual.copy(settings = dual.settings.copy(bubbleLooks = BubbleStyle.entries.filterNot { it.border }.toSet()))
+        assertNotNull(sheet(noBorder)!!.bubbleLooks)
+        assertNull(sheet(noBorder)!!.bubbleBorder)
     }
 
     // Auto night: ambient light to dark/bright

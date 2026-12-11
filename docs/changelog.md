@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-11 (Blase merken, Looks wählen, Randfarbe, Refs #70):**
+  Größe und Look der Dual-Blase überstehen den App-Neustart (`CaptureSettings` → `StoredSettings`, unbekannte Werte fallen einzeln auf den Standard). Im Einstellungs-Blatt (nur Dual) wählt man, welche der 5 Looks die Pfeile durchschalten (mindestens einer bleibt, ein abgewählter aktueller Look springt weiter), und die Randfarbe (Weiß, Blau, Grün, Violett, nie Gelb oder Rot), live auch beim Filmen. Kreis/Stern bleiben offen.
+
 - **2026-11-21 (Architektur-Audit & Grundsatzbeschluss, PR #19, Refs #18):**
   Bestands-Scan des Open-Camera-Forks (`docs/ARCHITECTURE-AUDIT.md`) und Grundsatzbeschluss **Option C → B**: kurzer Hardware-Spike am Pixel 9 Pro, danach sauberer modularer Neubau als Hybrid-Stack (**Kotlin + Jetpack Compose + CameraX 1.6 + Media3** + **Rust-Stitching-Kern**). Neues strategisches Ziel **Public-Ready** (`minSdk = 31`, Capability-Discovery, 100 % eigener Code/Assets), Autonomie-Regel in `AGENTS.md` und Branding-Richtung (Salbei-Blenden-Icon, Arbeitsname „Falks Kamera“, Issue #16) verankert.
 

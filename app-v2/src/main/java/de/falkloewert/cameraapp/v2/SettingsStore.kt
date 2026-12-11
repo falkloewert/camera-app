@@ -1,6 +1,9 @@
 package de.falkloewert.cameraapp.v2
 
 import android.content.Context
+import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
+import de.falkloewert.cameraapp.core.camera.BubbleSize
+import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
@@ -42,23 +45,41 @@ private const val KEY_TIMER = "timer_seconds"
 private const val KEY_ASPECT = "photo_aspect"
 private const val KEY_LIGHT = "light"
 private const val KEY_VIDEO_QUALITY = "video_quality"
+private const val KEY_BUBBLE_SIZE = "bubble_size"
+private const val KEY_BUBBLE_STYLE = "bubble_style"
+private const val KEY_BUBBLE_LOOKS = "bubble_looks"
+private const val KEY_BUBBLE_BORDER = "bubble_border"
 
-/** Enum names as values; no video quality wish is stored as an empty string. */
+/** Enum names as values (the ticked bubble looks comma-separated); no video quality wish is stored as an empty string. */
 internal fun encode(settings: StoredSettings): Map<String, String> = mapOf(
     KEY_TIMER to settings.timerSeconds.toString(),
     KEY_ASPECT to settings.camera.photoAspect.name,
     KEY_LIGHT to settings.camera.light.name,
     KEY_VIDEO_QUALITY to settings.camera.videoQuality?.name.orEmpty(),
+    KEY_BUBBLE_SIZE to settings.camera.bubbleSize.name,
+    KEY_BUBBLE_STYLE to settings.camera.bubbleStyle.name,
+    KEY_BUBBLE_LOOKS to settings.camera.bubbleLooks.joinToString(",") { it.name },
+    KEY_BUBBLE_BORDER to settings.camera.bubbleBorderColor.name,
 )
 
-/** Missing or unknown values (an older or newer app version) fall back to the defaults, one by one. */
+/**
+ * Missing or unknown values (an older or newer app version) fall back to the defaults, one by one; unknown bubble
+ * looks drop out of the ticked ones, none left means all, and a shown look that is not ticked moves on to the next.
+ */
 internal fun decode(read: (String) -> String?): StoredSettings {
     val defaults = StoredSettings()
+    val looks = read(KEY_BUBBLE_LOOKS)?.split(",")?.mapNotNull { name -> BubbleStyle.entries.firstOrNull { it.name == name } }
+        .orEmpty().toSet().ifEmpty { defaults.camera.bubbleLooks }
+    val style = read(KEY_BUBBLE_STYLE).toEnum<BubbleStyle>() ?: defaults.camera.bubbleStyle
     return StoredSettings(
         camera = CaptureSettings(
             photoAspect = read(KEY_ASPECT).toEnum<PhotoAspect>() ?: defaults.camera.photoAspect,
             light = read(KEY_LIGHT).toEnum<LightMode>() ?: defaults.camera.light,
             videoQuality = read(KEY_VIDEO_QUALITY).toEnum<VideoQuality>(),
+            bubbleSize = read(KEY_BUBBLE_SIZE).toEnum<BubbleSize>() ?: defaults.camera.bubbleSize,
+            bubbleStyle = style.takeIf { it in looks } ?: style.steppedIn(looks, 1),
+            bubbleLooks = looks,
+            bubbleBorderColor = read(KEY_BUBBLE_BORDER).toEnum<BubbleBorderColor>() ?: defaults.camera.bubbleBorderColor,
         ),
         timerSeconds = read(KEY_TIMER)?.toIntOrNull()?.takeIf { it in TIMER_SECONDS } ?: defaults.timerSeconds,
     )

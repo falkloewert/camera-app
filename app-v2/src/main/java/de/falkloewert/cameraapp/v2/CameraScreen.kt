@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,6 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -109,6 +113,8 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
+import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
@@ -347,6 +353,7 @@ fun CameraScreen(
                         corner = corner,
                         size = state.bubbleSize,
                         style = state.bubbleStyle,
+                        looks = state.bubbleLooks,
                         selection = bubbleSelection,
                         recording = state.isRecording,
                         viewfinderWidth = width,
@@ -446,6 +453,7 @@ fun CameraScreen(
                         corner = corner,
                         size = state.bubbleSize,
                         style = state.bubbleStyle,
+                        looks = state.bubbleLooks,
                         selection = bubbleSelection,
                         recording = state.isRecording,
                         viewfinderWidth = width,
@@ -663,6 +671,7 @@ private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewMod
         Column(
             Modifier
                 .semantics { testTagsAsResourceId = true }
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = CameraSpacing.Lg)
                 .padding(bottom = CameraSpacing.Lg),
             verticalArrangement = Arrangement.spacedBy(CameraSpacing.Md),
@@ -701,6 +710,51 @@ private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewMod
             }
             settings.torch?.let { row ->
                 SettingRowView(Control.TORCH, stringResource(R.string.setting_torch), row, { if (it) on else off }, viewModel::setTorch)
+            }
+            settings.bubbleLooks?.let { row -> BubbleLooksRow(row, viewModel::setBubbleLooks) }
+            settings.bubbleBorder?.let { row ->
+                val labels = mapOf(
+                    BubbleBorderColor.WHITE to stringResource(R.string.border_white),
+                    BubbleBorderColor.BLUE to stringResource(R.string.border_blue),
+                    BubbleBorderColor.GREEN to stringResource(R.string.border_green),
+                    BubbleBorderColor.VIOLET to stringResource(R.string.border_violet),
+                )
+                SettingRowView(Control.BUBBLE_BORDER, stringResource(R.string.setting_bubble_border), row, { labels.getValue(it) }, viewModel::setBubbleBorderColor)
+            }
+        }
+    }
+}
+
+/**
+ * The looks the arrows of the bubble step through, one chip each: ticked ones are in, the last tick stays (the chip
+ * is disabled then), so the arrows always have a look to show.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BubbleLooksRow(row: MultiSettingRow<BubbleStyle>, onChange: (Set<BubbleStyle>) -> Unit) {
+    val labels = mapOf(
+        BubbleStyle.CAPSULE to stringResource(R.string.look_capsule),
+        BubbleStyle.CAPSULE_PLAIN to stringResource(R.string.look_capsule_plain),
+        BubbleStyle.ROUNDED to stringResource(R.string.look_rounded),
+        BubbleStyle.ROUNDED_PLAIN to stringResource(R.string.look_rounded_plain),
+        BubbleStyle.SQUARE_PLAIN to stringResource(R.string.look_square),
+    )
+    Column(Modifier.fillMaxWidth().testTag(Control.BUBBLE_LOOKS.name), verticalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
+        Text(stringResource(R.string.setting_bubble_looks), style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
+            row.options.forEach { look ->
+                val ticked = look in row.selected
+                FilterChip(
+                    selected = ticked,
+                    onClick = { onChange(if (ticked) row.selected - look else row.selected + look) },
+                    label = { Text(labels.getValue(look), maxLines = 1) },
+                    enabled = !(ticked && row.selected.size == 1),
+                    leadingIcon = if (ticked) {
+                        { Icon(painter = painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                    } else {
+                        null
+                    },
+                )
             }
         }
     }

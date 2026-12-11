@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.v2
 
 import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.BubbleStyle
@@ -84,6 +85,9 @@ data class TimeLapseChip(val factor: Int, val active: Boolean)
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
 data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boolean = true)
 
+/** One row of the settings sheet with several choices ticked at once; [selected] never goes empty. */
+data class MultiSettingRow<T>(val options: List<T>, val selected: Set<T>)
+
 /**
  * The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not
  * offer it. [light] offers auto night only with a light sensor and a lens that does night, flash only with a
@@ -95,6 +99,9 @@ data class SettingsSheetState(
     val light: SettingRow<LightMode>? = null,
     val videoQuality: SettingRow<VideoQuality>? = null,
     val torch: SettingRow<Boolean>? = null,
+    /** The dual bubble's looks the arrows step through, see [CameraUiState.settings]. */
+    val bubbleLooks: MultiSettingRow<BubbleStyle>? = null,
+    val bubbleBorder: SettingRow<BubbleBorderColor>? = null,
 )
 
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
@@ -115,6 +122,8 @@ data class CameraScreenState(
     val bubbleSize: BubbleSize = BubbleSize.MEDIUM,
     /** Look of the dual camera's selfie bubble. */
     val bubbleStyle: BubbleStyle = BubbleStyle.CAPSULE,
+    /** The looks the arrows step through. */
+    val bubbleLooks: Set<BubbleStyle> = BubbleStyle.entries.toSet(),
     val canSwitchLens: Boolean = false,
     val shutter: ShutterButtonState = ShutterButtonState.PhotoIdle,
     val shutterEnabled: Boolean = false,
@@ -248,6 +257,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
         bubbleSize = engine.bubbleSize,
         bubbleStyle = engine.bubbleStyle,
+        bubbleLooks = engine.settings.bubbleLooks,
         // A video recording continues with the other lens (dual: frame and bubble swap), slow motion and time lapse
         // record on one lens only. A dual swap waits for the one before.
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
@@ -300,9 +310,12 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     )
 }
 
+/** Rows that still change while recording: the torch (it gets dark in the middle of a clip) and the bubble, which is composed live. */
+private val LIVE_WHILE_RECORDING = setOf(Control.TORCH, Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER)
+
 /**
- * Rows [ControlMap] allows in the current mode and the lens supports. While recording only the torch can change
- * (it gets dark in the middle of a clip); the video quality is fixed for the clip. Null without any row.
+ * Rows [ControlMap] allows in the current mode and the lens supports. While recording only the [LIVE_WHILE_RECORDING]
+ * ones can change; the video quality is fixed for the clip. Null without any row.
  */
 internal fun settingsSheet(
     engine: CameraUiState,
@@ -312,7 +325,7 @@ internal fun settingsSheet(
 ): SettingsSheetState? {
     val camera = caps.forFacing(engine.lens)
     fun allows(control: Control) =
-        ControlMap.allows(ScreenMode.of(engine.mode, engine.dual), control) && (!engine.isRecording || control == Control.TORCH)
+        ControlMap.allows(ScreenMode.of(engine.mode, engine.dual), control) && (!engine.isRecording || control in LIVE_WHILE_RECORDING)
     val flashUnit = camera?.hasFlashUnit == true
     val autoNight = hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
     val lights = LightMode.entries.filter {
@@ -333,6 +346,10 @@ internal fun settingsSheet(
             ?.let { SettingRow(qualities, it) }
             .takeIf { allows(Control.VIDEO_QUALITY) && qualities.size > 1 },
         torch = SettingRow(listOf(false, true), engine.torch).takeIf { allows(Control.TORCH) && flashUnit && !engine.liveSwapped },
+        bubbleLooks = MultiSettingRow(BubbleStyle.entries, engine.settings.bubbleLooks).takeIf { allows(Control.BUBBLE_LOOKS) },
+        // Without a look with a border the color would change nothing.
+        bubbleBorder = SettingRow(BubbleBorderColor.entries, engine.settings.bubbleBorderColor)
+            .takeIf { allows(Control.BUBBLE_BORDER) && engine.settings.bubbleLooks.any { it.border } },
     )
     return sheet.takeIf { it != SettingsSheetState() }
 }
