@@ -20,6 +20,7 @@ interface FilmchenMedia {
     /**
      * The clips lying in the folder of [folder] right now, also those in the system trash (which [scan] does not
      * list), each with its URI only: the Filmchen's own recordings among them are the ones delete and restore may touch.
+     * Throws when the media store does not answer: an empty answer would let restore leave the clips in the trash.
      */
     suspend fun clipsIn(folder: String): Set<String>
 
@@ -94,7 +95,9 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
         }
         val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.RELATIVE_PATH)
         val found = HashSet<String>()
-        appContext.contentResolver.query(collection, projection, query, null)?.use {
+        // A null cursor (media provider restarting) is no answer, not an empty folder.
+        val cursor = appContext.contentResolver.query(collection, projection, query, null) ?: error("media store gone")
+        cursor.use {
             val idCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val pathCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
             while (it.moveToNext()) {

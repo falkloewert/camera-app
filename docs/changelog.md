@@ -5,9 +5,6 @@
 
 ## Einträge
 
-- **2026-12-11 (Blase merken, Looks wählen, Randfarbe, Refs #70):**
-  Größe und Look der Dual-Blase überstehen den App-Neustart (`CaptureSettings` → `StoredSettings`, unbekannte Werte fallen einzeln auf den Standard). Im Einstellungs-Blatt (nur Dual) wählt man, welche der 5 Looks die Pfeile durchschalten (mindestens einer bleibt, ein abgewählter aktueller Look springt weiter), und die Randfarbe (Weiß, Blau, Grün, Violett, nie Gelb oder Rot), live auch beim Filmen. Kreis/Stern bleiben offen.
-
 - **2026-11-21 (Architektur-Audit & Grundsatzbeschluss, PR #19, Refs #18):**
   Bestands-Scan des Open-Camera-Forks (`docs/ARCHITECTURE-AUDIT.md`) und Grundsatzbeschluss **Option C → B**: kurzer Hardware-Spike am Pixel 9 Pro, danach sauberer modularer Neubau als Hybrid-Stack (**Kotlin + Jetpack Compose + CameraX 1.6 + Media3** + **Rust-Stitching-Kern**). Neues strategisches Ziel **Public-Ready** (`minSdk = 31`, Capability-Discovery, 100 % eigener Code/Assets), Autonomie-Regel in `AGENTS.md` und Branding-Richtung (Salbei-Blenden-Icon, Arbeitsname „Falks Kamera“, Issue #16) verankert.
 
@@ -123,3 +120,15 @@
 - **2026-12-11 (Filmchen 6: „In Galerie“, Closes #98):**
   Neues Editor-Werkzeug „In Galerie“ am gewählten Stück (Foto und Video, nur bei eigener Aufnahme im Filmchen-Ordner): die Datei wandert per MediaStore `RELATIVE_PATH` ins normale Album (gleiche URI, keine Kopie, belegter Name: MediaStore hängt selbst „(1)“ an), das Stück bleibt im Film. Im Manifest gilt der Clip danach als `imported` (kein neues Feld, alte Manifeste unverändert lesbar), das Löschen des Filmchens lässt ihn stehen. Kein Editor-Schritt: der Editor lädt danach neu, Rückgängig beginnt von vorn.
   Nachbesserung (Review): Löschen schickt nur Clips in den Papierkorb, die noch im Ordner des Filmchens liegen (scheitert das Speichern nach dem Verschieben, bleibt die Datei im Album unangetastet, der Editor meldet den Fehler); Werkzeugleiste umbricht statt Beschriftungen zu kürzen (sieben Werkzeuge auf 412 dp); „In Galerie“ ohne gewähltes Stück gedimmt; eigene Namenslogik entfernt, MediaStore löst Namenskollisionen selbst.
+
+- **2026-12-11 (Blase merken, Looks wählen, Randfarbe, Refs #70):**
+  Größe und Look der Dual-Blase überstehen den App-Neustart (`CaptureSettings` → `StoredSettings`, unbekannte Werte fallen einzeln auf den Standard). Im Einstellungs-Blatt (nur Dual) wählt man, welche der 5 Looks die Pfeile durchschalten (mindestens einer bleibt, ein abgewählter aktueller Look springt weiter), und die Randfarbe (Weiß, Blau, Grün, Violett, nie Gelb oder Rot), live auch beim Filmen. Kreis/Stern bleiben offen.
+
+- **2026-12-11 (Statusleiste aus, Zoom als eine Pille, PR #108, Refs #63):**
+  Die Android-Statusleiste (Uhr, Akku, Meldungen) ist nur auf der Kamera-Seite ausgeblendet, ein Wisch vom oberen Rand holt sie kurz zurück; Filmchen-Seiten und Berechtigungsseite behalten sie, Einstellungs-, Filmchen-Blatt und Umbenennen blenden sie ebenfalls aus. Der Platz oben bleibt in Höhe der Leiste reserviert (`cameraTopInsets`), nichts springt. Zoom-Stufen als eine Kapsel (`ZoomPill`, DESIGN-SYSTEM §6.3), 48-dp-Zellen, aktive Stufe weißer Kreis; Stufen und Werte unverändert.
+
+- **2026-12-11 (Umschalter ohne Neuzeichnen pro Bild, PR #109, Refs #81):**
+  Foto/Video-Umschalter liest die Knopf-Animation in der Layout-Phase (`offset { }`), `SharedPreferences.edit { }` (KTX); Verhalten gleich, Lint-Warnungen app-v2 10 → 8.
+
+- **2026-12-11 (Qualitätsloop über die Nacht-PRs #104–#109):**
+  `FilmchenMedia.clipsIn` wirft bei einem `null`-Cursor statt eine leere Menge zu melden: vorher galt ein Wiederherstellen ohne MediaStore-Antwort als gelungen, die Clips blieben im System-Papierkorb und wären nach 30 Tagen gelöscht worden. Scheitert das Löschen eines Filmchens, wird das Aufnahme-Ziel auf Platte zurückgeschrieben. Der Umriss beim Ziehen der Dual-Blase hat die gewählte Randfarbe statt immer Weiß. Agenten-Regel: am Pixel nie deinstallieren oder `pm clear` ohne Datenprüfung (#111).

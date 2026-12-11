@@ -404,6 +404,22 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun aFailedDeleteKeepsTheTargetOnDiskToo() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        media.failTrash = true
+
+        filmchen.delete("2026-12-07")
+        runCurrent()
+
+        // Else the next start records into a new Filmchen while the screen still shows this one as the target.
+        assertEquals("2026-12-07", filmchen.state.value.target.folder)
+        assertEquals("2026-12-07", FilmchenStore(dir.root).loadTarget().folder)
+    }
+
+    @Test
     fun theEditorSavesOnlyOverTheStateItStartedFrom() = runTest {
         val filmchen = controller()
         assertTrue(filmchen.state.value.scanned)

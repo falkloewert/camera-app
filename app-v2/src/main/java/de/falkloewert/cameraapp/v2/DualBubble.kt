@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleRect
 import de.falkloewert.cameraapp.core.camera.BubbleSize
@@ -155,6 +156,7 @@ internal fun DualBubble(
     size: BubbleSize,
     style: BubbleStyle,
     looks: Set<BubbleStyle>,
+    borderColor: BubbleBorderColor,
     selection: BubbleSelection,
     recording: Boolean,
     viewfinderWidth: Dp,
@@ -215,7 +217,7 @@ internal fun DualBubble(
             .size(viewfinderWidth * size.scale, viewfinderHeight * size.scale)
             // The camera picture follows a frame or more late (camera pipeline); the outline shows at once where the
             // finger has the bubble.
-            .then(if (moving) Modifier.border(MovingOutline, Color.White, RoundedCornerShape(percent = (style.cornerRatio * 50).roundToInt())) else Modifier)
+            .then(if (moving) Modifier.border(MovingOutline, Color(borderColor.argb), RoundedCornerShape(percent = (style.cornerRatio * 50).roundToInt())) else Modifier)
             .testTag(DUAL_BUBBLE_TAG)
             .semantics {
                 contentDescription = description
