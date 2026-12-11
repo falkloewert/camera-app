@@ -15,10 +15,11 @@ import time
 from pathlib import Path
 
 PKG = "de.falkloewert.cameraapp.v2"
-CONTROLS = {"NIGHT", "SLOW_MOTION_RATE", "TIME_LAPSE_FACTOR", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH",
-            "SETTINGS", "FILMCHEN", "TIMER", "PHOTO_ASPECT", "LIGHT", "VIDEO_QUALITY", "TORCH"}
+# TIMER and GRID sit behind the rail's arrow (#125), the walk leaves it closed.
+CONTROLS = {"SLOW_MOTION_RATE", "TIME_LAPSE_FACTOR", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH",
+            "SETTINGS", "LIGHT", "NIGHT", "DUAL", "FILMCHEN", "TIMER", "GRID", "PHOTO_ASPECT", "VIDEO_QUALITY"}
 # Rows of the settings sheet, only on screen while it is open.
-SHEET_ROWS = {"TIMER", "PHOTO_ASPECT", "LIGHT", "VIDEO_QUALITY", "TORCH"}
+SHEET_ROWS = {"PHOTO_ASPECT", "VIDEO_QUALITY"}
 
 
 class Device:

@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,6 +27,19 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 internal val cameraTopInsets: WindowInsets
     @OptIn(ExperimentalLayoutApi::class)
     @Composable get() = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
+
+/**
+ * Screen at full brightness while this is in the composition (ring light, #123); back to the system's level after.
+ */
+@Composable
+internal fun FullBrightness() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val before = window.attributes.screenBrightness
+        window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL }
+        onDispose { window.attributes = window.attributes.apply { screenBrightness = before } }
+    }
+}
 
 /**
  * Hides the status bar while this is in the composition (the camera screen, Issue #63); a swipe from the top

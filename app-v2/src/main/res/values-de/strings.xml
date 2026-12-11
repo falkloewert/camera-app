@@ -37,7 +37,6 @@
     <string name="slow_motion_rate">%1$d-fach langsamer</string>
     <string name="time_lapse_factor">%1$d-fach schneller</string>
     <string name="night_mode">Nacht</string>
-    <string name="night_indicator_action">Einstellungen öffnen</string>
     <string name="night_hold_still">Ruhig halten</string>
     <string name="focus_brightness">Helligkeit</string>
     <string name="focus_warmth">Warm oder kalt</string>
@@ -45,12 +44,7 @@
     <string name="settings">Einstellungen</string>
     <string name="setting_timer">Timer</string>
     <string name="setting_photo_aspect">Seitenverhältnis</string>
-    <string name="setting_light">Mehr Licht</string>
-    <string name="light_off">Nichts</string>
-    <string name="light_auto_night">Auto-Nacht</string>
-    <string name="light_flash">Blitz</string>
     <string name="setting_video_quality">Auflösung</string>
-    <string name="setting_torch">Taschenlampe</string>
     <string name="setting_bubble_looks">Looks beim Durchschalten</string>
     <string name="setting_bubble_border">Randfarbe</string>
     <string name="border_white">Weiß</string>
@@ -62,8 +56,6 @@
     <string name="look_rounded">Abgerundet</string>
     <string name="look_rounded_plain">Abgerundet ohne Rand</string>
     <string name="look_square">Eckig</string>
-    <string name="option_off">Aus</string>
-    <string name="option_on">An</string>
     <string name="timer_seconds">%1$d s</string>
     <plurals name="countdown_description">
         <item quantity="one">Foto in %1$d Sekunde, Auslöser tippen bricht ab</item>
@@ -91,4 +83,11 @@
     <string name="message_unsupported">Von dieser Kamera nicht unterstützt</string>
     <string name="message_no_viewer">Keine Galerie-App gefunden</string>
     <string name="message_generic">Etwas ist schiefgelaufen</string>
+    <string name="rail_flash">Blitz</string>
+    <string name="rail_torch">Taschenlampe</string>
+    <string name="rail_filmchen">Filmchen</string>
+    <string name="rail_grid">Raster</string>
+    <string name="rail_more">Mehr Schalter</string>
+    <string name="rail_less">Weniger Schalter</string>
+    <string name="rail_ring_light">Ringlicht</string>
 </resources>

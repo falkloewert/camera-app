@@ -144,15 +144,6 @@ class ScreenStateTest {
     }
 
     @Test
-    fun nightIndicatorOnlyWhileTheBoundPhotoSessionRunsNight() {
-        assertFalse(buildScreenState(bound(), caps, granted).nightIndicator)
-        assertTrue(buildScreenState(bound().copy(boundNight = true), caps, granted).nightIndicator)
-        // Not while the next session binds (it may come without night), and never outside photo.
-        assertFalse(buildScreenState(bound().copy(boundNight = true, binding = BindingStatus.BINDING), caps, granted).nightIndicator)
-        assertFalse(buildScreenState(bound(CaptureMode.VIDEO).copy(boundNight = true), caps, granted).nightIndicator)
-    }
-
-    @Test
     fun glyphRotationFollowsSensorAndDisplayRotation() {
         val local = granted.copy(snappedDegrees = 90f, displayRotation = android.view.Surface.ROTATION_270)
 
@@ -335,8 +326,11 @@ class ScreenStateTest {
         assertEquals(ModeBarDefaults.MODE_VIDEO, ScreenMode.VIDEO.modeBarId())
         assertEquals(ModeBarDefaults.MODE_SLOW_MOTION, ScreenMode.SLOW_MOTION.modeBarId())
         assertEquals(ModeBarDefaults.MODE_TIME_LAPSE, ScreenMode.TIME_LAPSE.modeBarId())
-        // The acceptance UI walk reads the mode from the id (mode_<id> upper case is the ControlMap name).
-        for (mode in ScreenMode.entries) assertEquals(mode.name, mode.modeBarId().uppercase())
+        // The acceptance UI walk reads the mode from the id (mode_<id> upper case is the ControlMap name). Dual is no
+        // mode of the bar (#125): with it on, photo or video stays marked.
+        for (mode in ScreenMode.entries.filterNot { it.dual }) assertEquals(mode.name, mode.modeBarId().uppercase())
+        assertEquals(ModeBarDefaults.MODE_PHOTO, ScreenMode.DUAL_PHOTO.modeBarId())
+        assertEquals(ModeBarDefaults.MODE_VIDEO, ScreenMode.DUAL_VIDEO.modeBarId())
 
         val items = modeBarItems(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO)) { it.name }
         assertEquals(listOf("PHOTO", "VIDEO"), items.map { it.label })

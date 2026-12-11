@@ -98,6 +98,7 @@ class CameraViewModel(
             seenRejectionSeq = engine.state.value.rejectionSeq,
             seenTriggerSeq = engine.state.value.triggerSeq,
             timerSeconds = settingsStore.load().timerSeconds,
+            grid = settingsStore.load().grid,
             hasLightSensor = hasLightSensor,
         ),
     )
@@ -123,13 +124,13 @@ class CameraViewModel(
             }
         }
         viewModelScope.launch {
-            combine(engine.state, local) { camera, ui -> StoredSettings(camera.settings, ui.timerSeconds) }
+            combine(engine.state, local) { camera, ui -> StoredSettings(camera.settings, ui.timerSeconds, ui.grid) }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect(settingsStore::save)
         }
         if (filmchen != null && backup != null) {
-            val settings = combine(engine.state, local) { camera, ui -> encode(StoredSettings(camera.settings, ui.timerSeconds)) }
+            val settings = combine(engine.state, local) { camera, ui -> encode(StoredSettings(camera.settings, ui.timerSeconds, ui.grid)) }
             backup.start(viewModelScope, filmchen, settings.distinctUntilChanged()) { applySettings(decode(it::get)) }
         }
     }
@@ -146,6 +147,7 @@ class CameraViewModel(
         engine.dispatch(CameraAction.SetBubbleStyle(camera.bubbleStyle))
         engine.dispatch(CameraAction.SetBubbleBorderColor(camera.bubbleBorderColor))
         setTimer(settings.timerSeconds)
+        setGrid(settings.grid)
     }
 
     /** Turns the ambient light into [CameraAction.SetSceneDark] while the light sensor runs. */
@@ -269,6 +271,18 @@ class CameraViewModel(
     }
 
     /**
+     * Mode bar: a capture mode. The dual camera stays on where it can (photo and video); slow motion and time lapse
+     * turn it off.
+     */
+    fun selectBarMode(mode: ScreenMode) {
+        val dual = engine.state.value.dual
+        selectMode(ScreenMode.entries.firstOrNull { it.capture == mode.capture && it.dual == dual } ?: mode)
+    }
+
+    /** Dual switch in the rail: photo and video stay what they are, slow motion and time lapse go to video. */
+    fun toggleDual() = engine.dispatch(CameraAction.SetDual(!engine.state.value.dual))
+
+    /**
      * Foto/Video switch: photo, or the video mode used last (video if it is gone, e.g. on the other lens). The
      * dual camera stays on, it is in both worlds.
      */
@@ -368,6 +382,11 @@ class CameraViewModel(
         if (seconds in TIMER_SECONDS) local.update { it.copy(timerSeconds = seconds) }
     }
 
+    /** The timer button in the rail: off, 3, 5, 10 s, off. */
+    fun stepTimer() = local.update { it.copy(timerSeconds = TIMER_SECONDS[(TIMER_SECONDS.indexOf(it.timerSeconds) + 1) % TIMER_SECONDS.size]) }
+
+    fun setGrid(on: Boolean) = local.update { it.copy(grid = on) }
+
     fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))
 
     fun setLight(light: LightMode) = engine.dispatch(CameraAction.SetLight(light))
@@ -375,6 +394,23 @@ class CameraViewModel(
     fun setVideoQuality(quality: VideoQuality) = engine.dispatch(CameraAction.SetVideoQuality(quality))
 
     fun setTorch(enabled: Boolean) = engine.dispatch(CameraAction.SetTorch(enabled))
+
+    /**
+     * The light button: the flash for a back photo, else the torch, which on the front lens and in the dual camera
+     * also lights the screen as ring light (see [RailState.light]).
+     */
+    fun toggleLight() {
+        val state = engine.state.value
+        if (state.mode == CaptureMode.PHOTO && !state.dual && engine.capabilities.value.forFacing(state.lens)?.hasFlashUnit == true) {
+            setLight(if (state.settings.light == LightMode.FLASH) LightMode.OFF else LightMode.FLASH)
+        } else {
+            setTorch(!state.torch)
+        }
+    }
+
+    /** The night button; flash and auto night are one choice, so night on turns the flash off and the other way round. */
+    fun toggleNight() =
+        setLight(if (engine.state.value.settings.light == LightMode.AUTO_NIGHT) LightMode.OFF else LightMode.AUTO_NIGHT)
 
     fun switchLens() {
         val other = if (engine.state.value.lens == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK

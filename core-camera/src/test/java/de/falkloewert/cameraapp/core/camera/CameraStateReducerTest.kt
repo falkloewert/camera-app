@@ -303,6 +303,7 @@ class CameraStateReducerTest {
     fun lightChoiceNeedsALensThatOffersIt() {
         val front = bound(lens = LensFacing.FRONT).copy(settings = CaptureSettings(light = LightMode.OFF))
         assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(front, CameraAction.SetLight(LightMode.AUTO_NIGHT)).state))
+        // No flash in front: its light is the ring light, a steady torch wish (#123).
         assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(front, CameraAction.SetLight(LightMode.FLASH)).state))
         val notScanned = CameraStateReducer.reduce(bound(), CameraAction.SetLight(LightMode.FLASH), CameraCapabilities.NOT_SCANNED)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(notScanned.state))
