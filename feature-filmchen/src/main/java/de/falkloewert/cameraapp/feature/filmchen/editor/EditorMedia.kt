@@ -41,11 +41,14 @@ internal fun frameMsOf(durationMs: Long, frameCount: Int?): Double =
     if (frameCount != null && frameCount > 0 && durationMs > 0) durationMs.toDouble() / frameCount else DEFAULT_FRAME_MS
 
 /**
- * The source time [step] frames from [sourceMs] in a clip with frames [frameMs] long: the middle of that frame, on
- * the clip's frame grid, so a 60 fps clip steps one frame (not two) and steps never drift or show a frame twice.
+ * The source time [step] frames from [sourceMs] in a clip with frames [frameMs] long: the start of that frame on the
+ * clip's grid, rounded down to the ms (an exact seek shows the first frame from there on), so a 60 fps clip steps one
+ * frame, not two, and steps never drift. It counts from the frame shown at [sourceMs] (the first from there on; up
+ * to 1 ms before a frame's start counts as that frame, the rounding).
+ * ponytail: the grid is the clip's average frame length; a variable frame rate may step two frames now and then.
  */
 internal fun frameStep(sourceMs: Long, frameMs: Double, step: Int): Long =
-    ((kotlin.math.floor(sourceMs / frameMs) + step + 0.5) * frameMs).toLong().coerceAtLeast(0)
+    ((kotlin.math.ceil((sourceMs - 1) / frameMs) + step) * frameMs).toLong().coerceAtLeast(0)
 
 /** Null = no readable video (no duration). */
 internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {

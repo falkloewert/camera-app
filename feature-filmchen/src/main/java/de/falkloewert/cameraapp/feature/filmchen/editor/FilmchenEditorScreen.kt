@@ -615,9 +615,17 @@ fun FilmchenEditorScreen(
                             if (at == null) {
                                 setTime(timeMs + step * FRAME_MS)
                             } else {
-                                val source = at.first.piece.startMs + at.second
-                                val frame = infos[at.first.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS
-                                setTime(timeMs + frameStep(source, frame, step) - source)
+                                val (span, offset) = at
+                                val source = span.piece.startMs + offset
+                                val target = frameStep(source, infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS, step) - source + offset
+                                // Out of the piece: to its edge, the next piece starts with its own first frame.
+                                setTime(
+                                    when {
+                                        target < 0 -> span.startMs - 1
+                                        target >= span.piece.lengthMs -> span.startMs + span.piece.lengthMs
+                                        else -> span.startMs + target
+                                    },
+                                )
                             }
                         },
                     )

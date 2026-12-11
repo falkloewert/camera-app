@@ -4,7 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FrameStepTest {
-    private fun frameOf(sourceMs: Long, frameMs: Double) = kotlin.math.floor(sourceMs / frameMs).toLong()
+    // An exact seek shows the first frame starting at or after the time.
+    private fun frameOf(sourceMs: Long, frameMs: Double) = kotlin.math.ceil(sourceMs / frameMs - 1e-9).toLong()
 
     @Test fun theFrameLengthFollowsTheClipsRate() {
         assertEquals(1000.0 / 60, frameMsOf(10_000, 600), 0.001)
@@ -29,11 +30,20 @@ class FrameStepTest {
         }
     }
 
+    @Test fun theFirstStepFromAFrameStartShowsTheNextFrame() {
+        val frame = 1000.0 / 60
+        assertEquals(1L, frameOf(frameStep(0, frame, 1), frame))
+        // 33 ms is frame 2's start rounded down (33.3): it counts as frame 2.
+        assertEquals(3L, frameOf(frameStep(33, frame, 1), frame))
+        assertEquals(1L, frameOf(frameStep(33, frame, -1), frame))
+    }
+
     @Test fun aStepFromInsideAFrameGoesToTheNextOneNotFurther() {
         val frame = 1000.0 / 60
-        // 40 ms is in frame 2 (33.3–50.0): forward is frame 3, back is frame 1.
-        assertEquals(3L, frameOf(frameStep(40, frame, 1), frame))
-        assertEquals(1L, frameOf(frameStep(40, frame, -1), frame))
+        // At 40 ms (after scrubbing) the seek shows frame 3 (from 50.0): forward is frame 4, back is frame 2.
+        assertEquals(3L, frameOf(40, frame))
+        assertEquals(4L, frameOf(frameStep(40, frame, 1), frame))
+        assertEquals(2L, frameOf(frameStep(40, frame, -1), frame))
         assertEquals(0L, frameStep(5, frame, -1))
     }
 }

@@ -166,6 +166,7 @@ fun FilmchenSheet(
     onChoose: (String) -> Unit,
     onNew: () -> Unit,
     onOff: () -> Unit,
+    onShowAll: () -> Unit,
     onRename: (String, String) -> Unit,
     onOpenEditor: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -209,7 +210,9 @@ fun FilmchenSheet(
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
         )
         // Two and a half rows at most: the cut row shows there is more, the bar how much.
-        val list = rememberLazyListState()
+        // Opens at the chosen one (the new one is the first row).
+        val chosen = state.choices.indexOfFirst { it.folder == state.target.folder }
+        val list = rememberLazyListState(initialFirstVisibleItemIndex = if (chosen >= 0) chosen + 1 else 0)
         val bar = MaterialTheme.colorScheme.outline
         LazyColumn(
             state = list,
@@ -248,6 +251,14 @@ fun FilmchenSheet(
                             }
                         }
                     },
+                )
+            }
+            // Until the gallery leads there (#117): the only way to finished ones, the trash and an old backup.
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.filmchen_all)) },
+                    colors = colors,
+                    modifier = Modifier.clickableRow { choose(onShowAll) },
                 )
             }
         }
@@ -290,7 +301,7 @@ private fun Modifier.scrollBar(list: LazyListState, color: Color): Modifier = dr
     val content = rowHeight * total
     val thumb = (size.height * size.height / content).coerceIn(24.dp.toPx(), size.height)
     val scrolled = list.firstVisibleItemIndex * rowHeight + list.firstVisibleItemScrollOffset
-    val top = (scrolled / (content - size.height)).coerceIn(0f, 1f) * (size.height - thumb)
+    val top = (scrolled / (content - size.height).coerceAtLeast(1f)).coerceIn(0f, 1f) * (size.height - thumb)
     val width = 4.dp.toPx()
     drawRoundRect(color, Offset(size.width - width - 4.dp.toPx(), top), Size(width, thumb), CornerRadius(width / 2))
 }
