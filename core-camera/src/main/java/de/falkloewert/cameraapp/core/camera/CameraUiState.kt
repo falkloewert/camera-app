@@ -13,7 +13,8 @@ enum class PhotoAspect(val long: Int, val short: Int) { RATIO_4_3(4, 3), RATIO_1
 
 /**
  * More light for a photo, one choice (Falk's decision 2026-12-01, like Google Camera): [OFF] neither,
- * [AUTO_NIGHT] the night extension once the host reports a dark scene (see [CameraUiState.sceneDark]),
+ * [AUTO_NIGHT] night once the host reports a dark scene (see [CameraUiState.sceneDark]): the night extension for
+ * photos, a lower frame rate for normal video ([de.falkloewert.cameraapp.core.camera.capability.NightVideo]),
  * [FLASH] the flash on every shot.
  */
 enum class LightMode { OFF, AUTO_NIGHT, FLASH }
@@ -131,7 +132,7 @@ data class CameraUiState(
     val slowMotionFps: Int? = null,
     /** Chosen time-lapse speed-up, one of [TimeLapse.FACTORS]. */
     val timeLapseFactor: Int = TimeLapse.DEFAULT_FACTOR,
-    /** The host measures a dark scene; with [LightMode.AUTO_NIGHT] the photo session then runs night. */
+    /** The host measures a dark scene; with [LightMode.AUTO_NIGHT] the photo or video session then runs night. */
     val sceneDark: Boolean = false,
     /** Lenses whose night session failed (bind, stream or capture); they take normal photos from then on. */
     val nightRefused: Set<LensFacing> = emptySet(),
@@ -153,7 +154,7 @@ data class CameraUiState(
      * not jump; null outside photo mode, before the first photo bind and after a new wish.
      */
     val boundPhotoAspect: PhotoAspect? = null,
-    /** The bound session runs the night extension; false where it fell back to a normal photo session. */
+    /** The bound session runs night (photo extension or night video); false where a photo fell back to normal. */
     val boundNight: Boolean = false,
     val isRecording: Boolean = false,
     /** A stop was accepted; the recording ends (and a time lapse is saved, which takes a while) with Finished. */

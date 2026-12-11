@@ -12,6 +12,7 @@ import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.LensKind
+import de.falkloewert.cameraapp.core.camera.capability.NightVideo
 import de.falkloewert.cameraapp.core.camera.capability.PhysicalLens
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
@@ -144,12 +145,18 @@ class ScreenStateTest {
     }
 
     @Test
-    fun nightIndicatorOnlyWhileTheBoundPhotoSessionRunsNight() {
+    fun nightIndicatorOnlyWhileTheBoundSessionRunsNight() {
         assertFalse(buildScreenState(bound(), caps, granted).nightIndicator)
-        assertTrue(buildScreenState(bound().copy(boundNight = true), caps, granted).nightIndicator)
-        // Not while the next session binds (it may come without night), and never outside photo.
+        val photo = buildScreenState(bound().copy(boundNight = true), caps, granted)
+        assertTrue(photo.nightIndicator)
+        assertNull(photo.nightVideoFps)
+        // Not while the next session binds (it may come without night).
         assertFalse(buildScreenState(bound().copy(boundNight = true, binding = BindingStatus.BINDING), caps, granted).nightIndicator)
-        assertFalse(buildScreenState(bound(CaptureMode.VIDEO).copy(boundNight = true), caps, granted).nightIndicator)
+        // A night video says its lower frame rate (fewer frames, smears with motion).
+        val video = buildScreenState(bound(CaptureMode.VIDEO).copy(boundNight = true), caps, granted)
+        assertTrue(video.nightIndicator)
+        assertEquals(NightVideo.FPS, video.nightVideoFps)
+        assertFalse(buildScreenState(bound(CaptureMode.SLOW_MOTION).copy(boundNight = true), caps, granted).nightIndicator)
     }
 
     @Test

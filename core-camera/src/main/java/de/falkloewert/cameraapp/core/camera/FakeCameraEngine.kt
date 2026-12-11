@@ -77,7 +77,7 @@ class FakeCameraEngine(
                 exposureRange = EXPOSURE_RANGE,
                 warmthAvailable = !_state.value.dual && CameraStateReducer.warmthSupported(
                     _state.value.mode,
-                    CameraStateReducer.nightActive(_state.value, caps),
+                    _state.value.mode == CaptureMode.PHOTO && CameraStateReducer.nightActive(_state.value, caps),
                     camera,
                 ),
                 photoAspect = _state.value.settings.photoAspect.takeIf { _state.value.mode == CaptureMode.PHOTO },
@@ -127,9 +127,9 @@ class FakeCameraEngine(
         val EXPOSURE_RANGE = ExposureRange(-12, 12, 1f / 6)
 
         /**
-         * Back 0.5x to 30x with 120 and 240 fps slow motion, manual white balance, a flash unit and video up to
-         * UHD, front 1x to 4x without any of these and video up to FHD; both with time lapse. Values are test
-         * data only.
+         * Back 0.5x to 30x with 120 and 240 fps slow motion, night photo and video, manual white balance, a flash
+         * unit and video up to UHD, front 1x to 4x without any of these and video up to FHD; both with time
+         * lapse. Values are test data only.
          */
         val DEFAULT_CAPABILITIES = CameraCapabilities(
             cameras = listOf(
@@ -142,6 +142,7 @@ class FakeCameraEngine(
                     supportsTimeLapse = true,
                     hasFlashUnit = true,
                     videoQualities = listOf(VideoQuality.HD, VideoQuality.FHD, VideoQuality.UHD),
+                    videoFrameRates = listOf(FpsRange(15, 15), FpsRange(24, 24), FpsRange(15, 30), FpsRange(30, 30)),
                     highSpeed = listOf(
                         HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(120, 120), FpsRange(120, 240), FpsRange(240, 240))),
                     ),

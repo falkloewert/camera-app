@@ -252,7 +252,7 @@ class CameraStateReducerTest {
         assertEquals(LightMode.AUTO_NIGHT, bound().settings.light)
         assertFalse(CameraStateReducer.nightActive(bound(), caps))
         assertTrue(CameraStateReducer.nightActive(dark, caps))
-        assertFalse(CameraStateReducer.nightActive(dark.copy(mode = CaptureMode.VIDEO), caps))
+        assertTrue(CameraStateReducer.nightActive(dark.copy(mode = CaptureMode.VIDEO), caps))
         assertFalse(CameraStateReducer.nightActive(dark.copy(settings = CaptureSettings(light = LightMode.OFF)), caps))
         assertFalse(CameraStateReducer.nightActive(dark.copy(settings = CaptureSettings(light = LightMode.FLASH)), caps))
     }
@@ -265,10 +265,10 @@ class CameraStateReducerTest {
         val back = reduce(dark, CameraAction.SetSceneDark(false))
         assertEquals(BindingStatus.BINDING, back.state.binding)
         assertFalse(back.state.sceneDark)
-        // Video and a lens without night only remember it.
-        val video = reduce(bound(mode = CaptureMode.VIDEO), CameraAction.SetSceneDark(true))
-        assertTrue(video.state.sceneDark)
-        assertEquals(BindingStatus.BOUND, video.state.binding)
+        // Slow motion and a lens without night only remember it.
+        val slowMotion = reduce(bound(mode = CaptureMode.SLOW_MOTION), CameraAction.SetSceneDark(true))
+        assertTrue(slowMotion.state.sceneDark)
+        assertEquals(BindingStatus.BOUND, slowMotion.state.binding)
         assertEquals(BindingStatus.BOUND, reduce(bound(lens = LensFacing.FRONT), CameraAction.SetSceneDark(true)).state.binding)
         assertFalse(reduce(dark, CameraAction.SetSceneDark(true)).accepted)
     }
@@ -308,6 +308,46 @@ class CameraStateReducerTest {
         assertEquals(CameraErrorCode.NOT_READY, errorCode(notScanned.state))
         // Off is always allowed.
         assertTrue(reduce(bound(lens = LensFacing.FRONT), CameraAction.SetLight(LightMode.OFF)).accepted)
+    }
+
+    @Test
+    fun nightVideoRunsInADarkSceneOnALensWithTheNightFrameRate() {
+        val video = bound(mode = CaptureMode.VIDEO)
+        assertFalse(CameraStateReducer.nightActive(video, caps))
+        assertTrue(CameraStateReducer.nightActive(video.copy(sceneDark = true), caps))
+        // The front lens of the test device has no 15 fps, slow motion and time lapse keep their frame rates.
+        assertFalse(CameraStateReducer.nightActive(video.copy(sceneDark = true, lens = LensFacing.FRONT), caps))
+        assertFalse(CameraStateReducer.nightActive(dark.copy(mode = CaptureMode.SLOW_MOTION), caps))
+        assertFalse(CameraStateReducer.nightActive(dark.copy(mode = CaptureMode.TIME_LAPSE), caps))
+        // A refused night photo session says nothing about video.
+        assertTrue(CameraStateReducer.nightActive(video.copy(sceneDark = true, nightRefused = setOf(LensFacing.BACK)), caps))
+    }
+
+    @Test
+    fun darkSceneRebindsTheVideoButNotARunningClip() {
+        val video = bound(mode = CaptureMode.VIDEO)
+        val r = reduce(video, CameraAction.SetSceneDark(true))
+        assertTrue(r.state.sceneDark)
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+        // A clip keeps its frame rate; the host reports again once it ends.
+        val recording = reduce(video.copy(isRecording = true), CameraAction.SetSceneDark(true))
+        assertFalse(recording.accepted)
+        assertFalse(recording.state.sceneDark)
+        assertNull(recording.state.lastRejection)
+        val darkClip = video.copy(sceneDark = true, isRecording = true)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(darkClip, CameraAction.SetLight(LightMode.OFF)).state))
+        // Where night does not change, a clip takes the light choice at once (the flash acts on photos only).
+        assertTrue(reduce(video.copy(isRecording = true), CameraAction.SetLight(LightMode.FLASH)).accepted)
+    }
+
+    @Test
+    fun autoNightNeedsNightPhotoOrNightVideoOnTheLens() {
+        val off = CaptureSettings(light = LightMode.OFF)
+        val videoOnly = caps.copy(cameras = caps.cameras.map { if (it.facing == LensFacing.BACK) it.copy(supportsNight = false) else it })
+        val r = CameraStateReducer.reduce(bound(mode = CaptureMode.VIDEO).copy(settings = off), CameraAction.SetLight(LightMode.AUTO_NIGHT), videoOnly)
+        assertTrue(r.accepted)
+        // That lens takes normal photos in the dark.
+        assertFalse(CameraStateReducer.nightActive(dark.copy(settings = CaptureSettings()), videoOnly))
     }
 
     @Test

@@ -141,3 +141,6 @@
 
 - **2026-12-11 (In Galerie speichern ohne Unterordner, Refs #116):**
   Kopien landen direkt in `Movies|Pictures/Falks Kamera/` statt in einem Ordner je Filmchen-Name (Falk: sonst entsteht bei jedem Speichern und nach jedem Umbenennen ein neuer Ordner). `FilmchenMedia.copyToAlbum` ohne `subfolder`.
+
+- **2026-12-11 (Nacht-Video, Refs #126):**
+  Auto-Nacht wirkt jetzt auch im normalen Video: im Dunkeln bindet die Videoaufnahme mit fester Bildrate 15 fps (`CONTROL_AE_TARGET_FPS_RANGE` über `VideoCapture.setTargetFrameRate`, längere Belichtung je Bild) und Rauschunterdrückung `HIGH_QUALITY`. Google „Nachtsicht-Video“ (Video Boost, Cloud) und CameraX-Extensions (nur Foto) sind keine Wege. Spike Pixel 9 Pro: alle Linsen bieten [15,15] und [24,24]. Kein neues Feld: `CaptureSettings.light` bleibt die eine Wahl, die Linse meldet ihre Bildraten (`CameraCapability.videoFrameRates`, Wahl in `NightVideo`). Während einer Aufnahme wechselt Nacht nicht. Chip „Nacht · 15 fps“; 15 oder 24 fps entscheidet Falks Vergleich am Pixel.

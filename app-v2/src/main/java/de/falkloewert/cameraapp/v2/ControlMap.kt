@@ -87,8 +87,8 @@ object ControlMap {
         ModeEntry(
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
-                Control.MIC_HINT, Control.FILMCHEN, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
-                Control.PAUSE, Control.SETTINGS, Control.VIDEO_QUALITY, Control.TORCH,
+                Control.NIGHT, Control.MIC_HINT, Control.FILMCHEN, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM,
+                Control.LENS_SWITCH, Control.PAUSE, Control.SETTINGS, Control.LIGHT, Control.VIDEO_QUALITY, Control.TORCH,
             ),
         ),
         // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p).

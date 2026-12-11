@@ -37,6 +37,7 @@
     <string name="slow_motion_rate">%1$d-fach langsamer</string>
     <string name="time_lapse_factor">%1$d-fach schneller</string>
     <string name="night_mode">Nacht</string>
+    <string name="night_video">Nacht · %1$d fps</string>
     <string name="night_indicator_action">Einstellungen öffnen</string>
     <string name="night_hold_still">Ruhig halten</string>
     <string name="focus_brightness">Helligkeit</string>

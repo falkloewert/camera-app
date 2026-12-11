@@ -15,6 +15,7 @@ import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.NightVideo
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +75,17 @@ class SettingsSheetTest {
         assertEquals(VideoQuality.UHD, rows.videoQuality!!.selected)
         assertEquals(listOf(false, true), rows.torch!!.options)
         assertNull(rows.timer)
-        assertNull(rows.light)
+        // Night video, but no flash: video has the torch.
+        assertEquals(listOf(LightMode.OFF, LightMode.AUTO_NIGHT), rows.light!!.options)
+        assertEquals(LightMode.AUTO_NIGHT, rows.light!!.selected)
+        // A flash wish shows as what applies in video and stays for photos.
+        val flash = bound(CaptureMode.VIDEO).copy(settings = CaptureSettings(light = LightMode.FLASH))
+        assertEquals(LightMode.OFF, sheet(flash)!!.light!!.selected)
+        // Night video needs the night frame rate on the lens, a light sensor and a single camera.
+        val noNightVideo = caps.copy(cameras = caps.cameras.map { it.copy(videoFrameRates = emptyList()) })
+        assertNull(settingsSheet(bound(CaptureMode.VIDEO), noNightVideo, timerSeconds = 0)!!.light)
+        assertNull(buildScreenState(bound(CaptureMode.VIDEO), caps, granted.copy(hasLightSensor = false)).settings!!.light)
+        assertNull(sheet(bound(CaptureMode.VIDEO).copy(dual = true))!!.light)
     }
 
     @Test
@@ -111,6 +122,7 @@ class SettingsSheetTest {
     fun whileRecordingOnlyTheTorchCanChange() {
         val rows = sheet(bound(CaptureMode.VIDEO, recording = true))!!
         assertNull(rows.videoQuality)
+        assertNull(rows.light)
         assertNotNull(rows.torch)
     }
 
@@ -384,6 +396,25 @@ class SettingsSheetTest {
         val sent = engine.actions
         assertTrue(sent.indexOf(CameraAction.CapturePhoto) < sent.indexOf(CameraAction.SetSceneDark(true)))
         assertNull(engine.state.value.lastRejection)
+    }
+
+    @Test
+    fun aRunningClipKeepsItsFrameRateUntilItEnds() {
+        val vm = session()
+        vm.onAmbientLight(200f)
+        scheduler.advanceTimeBy(SCENE_HOLD_MS)
+        vm.selectWorld(CaptureWorld.VIDEO)
+        vm.onShutter()
+        assertTrue(engine.state.value.isRecording)
+        vm.onAmbientLight(2f)
+        scheduler.advanceTimeBy(SCENE_SETTLE_MS + 1)
+        // Night video would rebind in the middle of the clip.
+        assertFalse(darkScene)
+        assertNull(engine.state.value.lastRejection)
+        vm.onShutter()
+        assertTrue(darkScene)
+        assertTrue(engine.state.value.boundNight)
+        assertEquals(NightVideo.FPS, vm.uiState.value.nightVideoFps)
     }
 
     @Test

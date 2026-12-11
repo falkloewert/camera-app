@@ -73,14 +73,15 @@ sealed interface CameraAction {
     data class SetZoom(val ratio: Float) : CameraAction
 
     /**
-     * More light for photos; a wish that applies where the lens can, see [CameraStateReducer.nightActive] and
-     * [CameraStateReducer.flashActive]. Rebinds when night starts or ends, not while a photo is processed.
+     * More light for photos and night for video; a wish that applies where the lens can, see
+     * [CameraStateReducer.nightActive] and [CameraStateReducer.flashActive]. Rebinds when night starts or ends,
+     * not while a photo is processed or a clip records.
      */
     data class SetLight(val light: LightMode) : CameraAction
 
     /**
      * The host's light measurement, see [CameraUiState.sceneDark]. Rebinds when night starts or ends; ignored
-     * while a photo is processed, so the host reports again once it is saved.
+     * while a photo is processed or a clip records, so the host reports again once it is saved or ends.
      */
     data class SetSceneDark(val dark: Boolean) : CameraAction
 

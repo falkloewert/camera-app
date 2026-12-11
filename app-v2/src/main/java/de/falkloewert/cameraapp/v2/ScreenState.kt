@@ -147,8 +147,10 @@ data class CameraScreenState(
     val holdStill: Boolean = false,
     /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
     val captureProgress: Float? = null,
-    /** The photo session runs night (auto night in the dark): the top bar says so. */
+    /** The session runs night (auto night in the dark): the top bar says so. */
     val nightIndicator: Boolean = false,
+    /** Frame rate of a night video, shown with the indicator (fewer frames, smears with motion); null for photos. */
+    val nightVideoFps: Int? = null,
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
     val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
     /** Speed choice in time lapse before recording, see [timeLapseChips]. */
@@ -286,6 +288,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
         nightIndicator = allows(Control.NIGHT) && engine.binding == BindingStatus.BOUND && engine.boundNight,
+        nightVideoFps = caps.forFacing(engine.lens)?.nightVideoFps?.upper?.takeIf { engine.mode == CaptureMode.VIDEO },
         slowMotionRates = if (allows(Control.SLOW_MOTION_RATE)) {
             slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
         } else {
@@ -330,12 +333,18 @@ internal fun settingsSheet(
     fun allows(control: Control) =
         ControlMap.allows(ScreenMode.of(engine.mode, engine.dual), control) && (!engine.isRecording || control in LIVE_WHILE_RECORDING)
     val flashUnit = camera?.hasFlashUnit == true
-    val autoNight = hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
+    val photo = engine.mode == CaptureMode.PHOTO
+    val autoNight = hasLightSensor && if (photo) {
+        camera?.supportsNight == true && engine.lens !in engine.nightRefused
+    } else {
+        camera?.nightVideoFps != null
+    }
+    // The flash acts on photos only; video has the torch.
     val lights = LightMode.entries.filter {
         when (it) {
             LightMode.OFF -> true
             LightMode.AUTO_NIGHT -> autoNight
-            LightMode.FLASH -> flashUnit
+            LightMode.FLASH -> flashUnit && photo
         }
     }
     val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }

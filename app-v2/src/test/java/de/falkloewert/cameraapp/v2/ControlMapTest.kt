@@ -43,9 +43,10 @@ class ControlMapTest {
             )
         }
         fun modesWith(control: Control) = ControlMap.entries.filter { control in it.controls }.map { it.mode }
-        // Night and light are photo processing a dual snapshot does not have; the strengths belong to their mode.
-        assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
-        assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.LIGHT))
+        // Night is a single camera's session (photo extension or night video, CameraStateReducer.nightActive); slow
+        // motion and time lapse keep their frame rates. The strengths belong to their mode.
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO), modesWith(Control.NIGHT))
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO), modesWith(Control.LIGHT))
         assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
         // High-speed and time-lapse clips carry no sound.

@@ -183,7 +183,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 <!-- control-map:start -->
 | Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
 |---|---|---|---|---|---|---|---|
-| Nacht-Anzeige `NIGHT` | Kopfzeile | ✓ | – | – | – | – | – |
+| Nacht-Anzeige `NIGHT` | Kopfzeile | ✓ | – | ✓ | – | – | – |
 | Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | ✓ | – |
 | Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | ✓ |
 | Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | ✓ | ✓ | – | – |
@@ -196,7 +196,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Filmchen `FILMCHEN` | Dock rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Timer `TIMER` | Einstellungs-Blatt | ✓ | ✓ | – | – | – | – |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | – | – | – | – |
-| Mehr Licht `LIGHT` | Einstellungs-Blatt | ✓ | – | – | – | – | – |
+| Mehr Licht `LIGHT` | Einstellungs-Blatt | ✓ | – | ✓ | – | – | – |
 | Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | ✓ | – | – | ✓ |
 | Taschenlampe `TORCH` | Einstellungs-Blatt | – | – | ✓ | ✓ | ✓ | ✓ |
 | Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | ✓ | – | – |
@@ -215,7 +215,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 - **Inhalte:**
   - *Foto → Allgemein:* **Mehr Licht** (`Nichts · Auto-Nacht · Blitz an`, exakt 1 aktiv, drei Symbole wie bei der Google-Kamera; Falk 2026-12-01, „Nacht immer an“ und „Auto Blitz“ entfallen. Auto-Nacht schaltet bei dunkler Umgebung in die Nacht-Sitzung, oben steht dann die Nacht-Anzeige) · **Timer** (`Aus · 3 s · 5 s · 10 s`, entfällt im Panorama) · **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama).
   - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, im Panorama `Automatisch · Weitwinkel`).
-  - *Video → Allgemein:* **Taschenlampe** (`Aus · An`, kein Auto) · **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability).
+  - *Video → Allgemein:* **Mehr Licht** (`Nichts · Auto-Nacht`, dieselbe Wahl wie im Foto; Issue #126, Falk 2026-12-11: Auto-Nacht filmt im Dunkeln mit 15 statt 30 Bildern pro Sekunde und starker Rauschunterdrückung, heller, verschmiert aber bei Bewegung, gedacht für ruhige Videos; oben steht dann „Nacht · 15 fps“; während der Aufnahme fest) · **Taschenlampe** (`Aus · An`, kein Auto) · **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability).
   - *Dual (Foto und Video, Issue #70):* **Looks beim Durchschalten** (fünf Chips Kapsel · Kapsel ohne Rand · Abgerundet · Abgerundet ohne Rand · Eckig, mindestens einer bleibt an, der letzte ist gesperrt; ist der gezeigte Look abgewählt, springt die Blase auf den nächsten angekreuzten, bei nur einem Look entfallen die Pfeile an der Blase) · **Randfarbe** (`Weiß · Blau · Grün · Violett`, wirkt auf alle Looks mit Rand, live auch beim Filmen). Beides, Größe und Look der Blase werden gespeichert.
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
 

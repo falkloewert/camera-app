@@ -99,6 +99,7 @@ object CameraXCapabilityScanner {
             supportsTimeLapse = videoQualities.isNotEmpty(),
             hasFlashUnit = info.hasFlashUnit(),
             videoQualities = videoQualities,
+            videoFrameRates = info.supportedFrameRateRanges.map { FpsRange(it.lower, it.upper) },
         )
     }
 

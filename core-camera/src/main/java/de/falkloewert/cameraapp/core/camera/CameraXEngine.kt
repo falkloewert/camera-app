@@ -68,8 +68,10 @@ import androidx.lifecycle.Observer
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraXCapabilityScanner
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
+import de.falkloewert.cameraapp.core.camera.capability.FpsRange
 import de.falkloewert.cameraapp.core.camera.capability.HighSpeedPlanner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.NightVideo
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.camera.capability.concurrentFrontBack
@@ -105,7 +107,8 @@ private const val START_CUE_MUTE_MS = 1000L
  * CameraX implementation of [CameraEngine]. All calls and state changes happen on the main thread.
  * Which use cases get bound depends on the mode: photo = preview + image capture (in an extension NIGHT
  * session while night is active, see [CameraStateReducer.nightActive]), video = preview +
- * video capture, slow motion = high-speed session (preview + video capture, always with preview), time lapse =
+ * video capture (at the lower frame rate of [NightVideo] while night is active), slow motion = high-speed
+ * session (preview + video capture, always with preview), time lapse =
  * preview + video capture behind an effect that passes only the frames the clip keeps. The dual camera (photo or
  * video) binds back and front camera to one shared preview + video capture, which CameraX composites with the
  * bubble; a dual photo is a snapshot of that preview.
@@ -192,6 +195,9 @@ class CameraXEngine(
 
     /** The bound photo session runs the night extension. */
     private var boundNight = false
+
+    /** The bound video capture records at the night frame rate, see [NightVideo]. */
+    private var boundNightVideo = false
 
     /** Frame dropping of the bound time-lapse session, closed on unbind. */
     private var timeLapseEffect: OverlayEffect? = null
@@ -492,7 +498,12 @@ class CameraXEngine(
                     // ponytail: the kept recorder keeps its first resolution; check other lenses with a
                     // different HIGHEST quality if a device ever stalls after a switch.
                     val quality = CameraStateReducer.videoQuality(current, caps.forFacing(current.lens))
-                    val capture = (keptCapture ?: VideoCapture.withOutput(recorder(quality))).also { videoCapture = it }
+                    // ponytail: a kept capture keeps the frame rate the clip started with, also on a lens without
+                    // it (none on the Pixel 9 Pro); start a new clip there if a device ever refuses that bind.
+                    val nightFps = caps.forFacing(current.lens)?.nightVideoFps
+                        ?.takeIf { keptCapture == null && CameraStateReducer.nightActive(current, caps) }
+                    val capture = (keptCapture ?: videoCapture(recorder(quality), nightFps)).also { videoCapture = it }
+                    boundNightVideo = capture.targetFrameRate.upper == NightVideo.FPS
                     capture.targetRotation = current.targetRotation
                     val preview = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY, watchWhiteBalance)
                     cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
@@ -546,7 +557,7 @@ class CameraXEngine(
                 photoAspect = (imageCapture?.resolutionInfo?.resolution ?: videoCapture?.resolutionInfo?.resolution)
                     ?.takeIf { current.mode == CaptureMode.PHOTO }
                     ?.let(::aspectOf),
-                night = boundNight,
+                night = boundNight || boundNightVideo,
                 nightRefused = current.mode == CaptureMode.PHOTO && CameraStateReducer.nightActive(current, caps) && !boundNight,
             ),
         )
@@ -786,6 +797,22 @@ class CameraXEngine(
         return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, group)
     }
 
+    /**
+     * Normal video capture; with [nightFps] the auto exposure holds that lower frame rate (longer exposure per
+     * frame) and the noise reduction runs its high-quality mode, see [NightVideo].
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun videoCapture(recorder: Recorder, nightFps: FpsRange?): VideoCapture<Recorder> =
+        VideoCapture.Builder(recorder)
+            .apply {
+                if (nightFps != null) {
+                    setTargetFrameRate(Range(nightFps.lower, nightFps.upper))
+                    Camera2Interop.Extender(this)
+                        .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+                }
+            }
+            .build()
+
     /** [quality] from [CameraStateReducer.videoQuality]; null (a lens without quality data) takes the highest. */
     private fun recorder(quality: VideoQuality?) = Recorder.Builder()
         .setQualitySelector(
@@ -845,6 +872,7 @@ class CameraXEngine(
         dualBinding = null
         camera = null
         boundNight = false
+        boundNightVideo = false
         imageCapture = null
         videoCapture = null
         recording = null

@@ -68,11 +68,16 @@ data class CameraCapability(
     val hasFlashUnit: Boolean = false,
     /** Qualities the lens records as normal SDR video, ascending. */
     val videoQualities: List<VideoQuality> = emptyList(),
+    /** Frame-rate ranges the lens's auto exposure takes in video (Camera2 AE target fps ranges). */
+    val videoFrameRates: List<FpsRange> = emptyList(),
 ) {
     val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
 
     /** Slow-motion capture rates in fps, ascending, see [HighSpeedPlanner.rates]. */
     val slowMotionRates: List<Int> get() = HighSpeedPlanner.rates(highSpeed)
+
+    /** Frame rate of a night video on this lens, null without one, see [NightVideo]. */
+    val nightVideoFps: FpsRange? get() = NightVideo.fps(videoFrameRates)
 }
 
 /**

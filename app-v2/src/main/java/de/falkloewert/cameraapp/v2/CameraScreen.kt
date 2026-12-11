@@ -413,7 +413,7 @@ fun CameraScreen(
                     }
                     state.holdStill -> HoldStillHint()
                     state.nightIndicator -> Tagged(Control.NIGHT) {
-                        NightIndicator(onClick = { settingsOpen = true }.takeIf { state.canOpenSettings })
+                        NightIndicator(state.nightVideoFps, onClick = { settingsOpen = true }.takeIf { state.canOpenSettings })
                     }
                 }
             }
@@ -1003,15 +1003,21 @@ private fun HoldStillHint() {
     }
 }
 
-/** Says that the photo session runs night (auto night in the dark); a tap opens the settings sheet. */
+/**
+ * Says that the session runs night (auto night in the dark), for a night video with its lower frame rate [videoFps];
+ * a tap opens the settings sheet.
+ */
 @Composable
-private fun NightIndicator(onClick: (() -> Unit)?) {
+private fun NightIndicator(videoFps: Int?, onClick: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     val actionLabel = stringResource(R.string.night_indicator_action)
     AssistChip(
         onClick = { onClick?.invoke() },
         enabled = onClick != null,
-        label = { Text(stringResource(R.string.night_mode), style = MaterialTheme.typography.labelLarge) },
+        label = {
+            val label = videoFps?.let { stringResource(R.string.night_video, it) } ?: stringResource(R.string.night_mode)
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        },
         leadingIcon = {
             Icon(
                 painter = painterResource(R.drawable.ic_night),
