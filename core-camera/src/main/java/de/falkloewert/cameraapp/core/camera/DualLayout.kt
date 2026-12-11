@@ -35,6 +35,32 @@ enum class BubbleStyle(val cornerRatio: Float, val border: Boolean) {
 
     /** [steps] on in the ring, the last wraps to the first and back. */
     fun stepped(steps: Int): BubbleStyle = entries[Math.floorMod(ordinal + steps, entries.size)]
+
+    /**
+     * [steps] on in the ring of the [allowed] looks only (the ones the settings sheet ticks): each step goes to the
+     * next allowed look in that direction, so a look that is not allowed (just unticked) moves on to the next
+     * allowed one instead of staying. Nothing allowed leaves it as it is.
+     */
+    fun steppedIn(allowed: Set<BubbleStyle>, steps: Int): BubbleStyle {
+        if (allowed.isEmpty()) return this
+        val direction = if (steps < 0) -1 else 1
+        var look = this
+        repeat(kotlin.math.abs(steps)) {
+            do look = look.stepped(direction) while (look !in allowed)
+        }
+        return look
+    }
+}
+
+/**
+ * Border color of the bubble looks that have a border (Issue #70): white as before, or one of three signal-free
+ * colors, none like the focus yellow or the recording red (docs/DESIGN-SYSTEM.md §2.2). [argb] is what CameraX draws.
+ */
+enum class BubbleBorderColor(val argb: Int) {
+    WHITE(0xFFFFFFFF.toInt()),
+    BLUE(0xFF4FA3FF.toInt()),
+    GREEN(0xFF4CD08A.toInt()),
+    VIOLET(0xFFB388FF.toInt()),
 }
 
 /** Bubble frame in fractions of the viewfinder (0..1, origin top left). */

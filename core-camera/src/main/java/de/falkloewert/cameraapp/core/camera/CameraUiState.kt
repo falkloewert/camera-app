@@ -29,6 +29,14 @@ data class CaptureSettings(
     val light: LightMode = LightMode.AUTO_NIGHT,
     /** Wanted quality of normal video and time lapse; null records the highest the lens offers. */
     val videoQuality: VideoQuality? = null,
+    /** How large the dual bubble is (pinch or handle on the bubble, Issue #70); kept across app starts. */
+    val bubbleSize: BubbleSize = BubbleSize.MEDIUM,
+    /** Look of the dual bubble (rounding, border), stepped by the arrows; kept across app starts. */
+    val bubbleStyle: BubbleStyle = BubbleStyle.CAPSULE,
+    /** The looks the arrows step through; never empty (the settings sheet keeps one ticked). */
+    val bubbleLooks: Set<BubbleStyle> = BubbleStyle.entries.toSet(),
+    /** Border color of the looks with a border. */
+    val bubbleBorderColor: BubbleBorderColor = BubbleBorderColor.WHITE,
 )
 
 /** What the user just triggered, for instant feedback (sound, flash, haptic) before any result exists. */
@@ -110,10 +118,6 @@ data class CameraUiState(
     val dual: Boolean = false,
     /** Where the dual bubble sits; kept when dual ends, so it comes back in the same corner. */
     val bubbleCorner: BubbleCorner = BubbleCorner.TOP_RIGHT,
-    /** How large the dual bubble is; kept when dual ends, like [bubbleCorner], not saved to disk. */
-    val bubbleSize: BubbleSize = BubbleSize.MEDIUM,
-    /** Look of the dual bubble (rounding, border); kept when dual ends, like [bubbleSize], not saved to disk. */
-    val bubbleStyle: BubbleStyle = BubbleStyle.CAPSULE,
     /**
      * A dual recording swapped frame and bubble without rebind: [lens] fills the frame, but the bound main camera
      * (the other one) sits in the bubble, so the frame zooms by a crop only (see [DualLayout.SWAPPED_ZOOM]) until
@@ -193,4 +197,10 @@ data class CameraUiState(
     val lastRejection: CameraError? = null,
     /** Counts [lastRejection] updates, same purpose as [resultSeq]. */
     val rejectionSeq: Long = 0,
-)
+) {
+    /** Size of the dual bubble; lives in [settings], so it is kept when dual ends and across app starts. */
+    val bubbleSize: BubbleSize get() = settings.bubbleSize
+
+    /** Look of the dual bubble, kept like [bubbleSize]. */
+    val bubbleStyle: BubbleStyle get() = settings.bubbleStyle
+}

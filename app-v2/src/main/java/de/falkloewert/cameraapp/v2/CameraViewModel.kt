@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.BubbleStyle
@@ -274,6 +275,12 @@ class CameraViewModel(
 
     /** The arrows of the selected selfie bubble chose [style]. */
     fun styleBubble(style: BubbleStyle) = engine.dispatch(CameraAction.SetBubbleStyle(style))
+
+    /** The settings sheet ticked [looks] for the arrows of the selfie bubble to step through. */
+    fun setBubbleLooks(looks: Set<BubbleStyle>) = engine.dispatch(CameraAction.SetBubbleLooks(looks))
+
+    /** The settings sheet chose the border [color] of the selfie bubble. */
+    fun setBubbleBorderColor(color: BubbleBorderColor) = engine.dispatch(CameraAction.SetBubbleBorderColor(color))
 
     /** The selfie bubble is on its way, centered at ([x], [y]) in viewfinder fractions. */
     fun dragBubble(x: Float, y: Float) = engine.dispatch(CameraAction.MoveBubble(x, y))

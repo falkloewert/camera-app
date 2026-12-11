@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
@@ -351,7 +350,9 @@ class CameraXEngine(
                     camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
                 }
             }
-            is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleSize, is CameraAction.SetBubbleStyle ->
+            is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleSize, is CameraAction.SetBubbleStyle,
+            is CameraAction.SetBubbleLooks, is CameraAction.SetBubbleBorderColor,
+            ->
                 dualBinding?.let { applyComposition(it, restingBubble(it)) }
             is CameraAction.MoveBubble -> dualBinding?.let {
                 applyComposition(it, DualLayout.bubbleAt(action.x, action.y, _state.value.bubbleSize, it.viewfinderAspect))
@@ -647,8 +648,9 @@ class CameraXEngine(
             .addUseCase(capture)
             .build()
         val viewfinderAspect = aspect.short.toFloat() / aspect.long
+        val bubbleFrame = DualLayout.bubble(current.bubbleCorner, current.bubbleSize, viewfinderAspect)
         val (mainSettings, bubbleSettings) =
-            composition(DualLayout.bubble(current.bubbleCorner, current.bubbleSize, viewfinderAspect), current.bubbleStyle, swapped = false, swappedZoom = 1f)
+            composition(bubbleFrame, current.bubbleStyle, current.settings.bubbleBorderColor, swapped = false, swappedZoom = 1f)
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
                 ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
@@ -678,6 +680,7 @@ class CameraXEngine(
     private fun composition(
         bubble: BubbleRect,
         style: BubbleStyle,
+        borderColor: BubbleBorderColor,
         swapped: Boolean,
         swappedZoom: Float,
     ): Pair<CompositionSettings, CompositionSettings> {
@@ -689,7 +692,7 @@ class CameraXEngine(
             .setScale(placement.scaleX, placement.scaleY)
             .setRoundedCornerRatio(style.cornerRatio)
             .setBorderWidthRatio(if (style.border) DualLayout.BORDER_RATIO else 0f)
-            .setBorderColor(Color.WHITE)
+            .setBorderColor(borderColor.argb)
             .setZOrder(1)
             .build()
         return if (swapped) inBubble to frame else frame to inBubble
@@ -702,7 +705,7 @@ class CameraXEngine(
     /** Moves the bubble of the bound dual camera to [bubble], without rebind (also while recording). */
     private fun applyComposition(binding: DualBinding, bubble: BubbleRect) {
         val state = _state.value
-        val (mainSettings, bubbleSettings) = composition(bubble, state.bubbleStyle, state.liveSwapped, state.zoomRatio)
+        val (mainSettings, bubbleSettings) = composition(bubble, state.bubbleStyle, state.settings.bubbleBorderColor, state.liveSwapped, state.zoomRatio)
         binding.cameras.setCompositionSettings(listOf(mainSettings, bubbleSettings))
     }
 

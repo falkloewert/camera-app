@@ -154,6 +154,7 @@ internal fun DualBubble(
     corner: BubbleCorner,
     size: BubbleSize,
     style: BubbleStyle,
+    looks: Set<BubbleStyle>,
     selection: BubbleSelection,
     recording: Boolean,
     viewfinderWidth: Dp,
@@ -197,6 +198,7 @@ internal fun DualBubble(
     val previousLook = stringResource(R.string.dual_bubble_style_previous)
     val nextLook = stringResource(R.string.dual_bubble_style_next)
     val currentStyle by rememberUpdatedState(style)
+    val currentLooks by rememberUpdatedState(looks)
     val currentOnStyle by rememberUpdatedState(onStyle)
     fun resize(from: BubbleSize, steps: Int): BubbleSize {
         val target = from.stepped(steps)
@@ -222,11 +224,11 @@ internal fun DualBubble(
                     CustomAccessibilityAction(larger) { resize(currentSize, 1) != currentSize },
                     CustomAccessibilityAction(smaller) { resize(currentSize, -1) != currentSize },
                     CustomAccessibilityAction(nextLook) {
-                        currentOnStyle(currentStyle.stepped(1))
+                        currentOnStyle(currentStyle.steppedIn(currentLooks, 1))
                         true
                     },
                     CustomAccessibilityAction(previousLook) {
-                        currentOnStyle(currentStyle.stepped(-1))
+                        currentOnStyle(currentStyle.steppedIn(currentLooks, -1))
                         true
                     },
                 )
@@ -334,13 +336,14 @@ internal fun DualBubble(
  * Handle and arrows of the [selection]ed bubble in [corner], in a viewfinder of [viewfinderWidth] laid over the
  * camera controls (the bubble's bottom corners lie behind them): the handle sits on its rounded corner toward the
  * viewfinder middle and steps the [size] as it is pulled in or out, the arrows sit on its side toward the middle
- * (above a bubble in a bottom corner) and step the [style]. No tick while [recording].
+ * (above a bubble in a bottom corner) and step the [style] through the ticked [looks]. No tick while [recording].
  */
 @Composable
 internal fun BubbleControls(
     corner: BubbleCorner,
     size: BubbleSize,
     style: BubbleStyle,
+    looks: Set<BubbleStyle>,
     selection: BubbleSelection,
     recording: Boolean,
     viewfinderWidth: Dp,
@@ -361,8 +364,9 @@ internal fun BubbleControls(
     // Steps from a fast second tap build on the first, the state comes back a frame later.
     var shownStyle by remember { mutableStateOf(style) }
     LaunchedEffect(style) { shownStyle = style }
+    val currentLooks by rememberUpdatedState(looks)
     fun stepStyle(steps: Int) {
-        shownStyle = shownStyle.stepped(steps)
+        shownStyle = shownStyle.steppedIn(currentLooks, steps)
         onStyle(shownStyle)
         selection.touch()
     }
@@ -419,21 +423,24 @@ internal fun BubbleControls(
                 .border(2.dp, Color.Black.copy(alpha = 0.4f), CircleShape),
         )
     }
-    Row(
-        Modifier.offset {
-            val width = (ControlTarget * 2 + ArrowGap).toPx()
-            val x = ((rect.left + rect.width / 2f) * viewfinderWidth.toPx() - width / 2f)
-                .coerceIn(0f, (viewfinderWidth.toPx() - width).coerceAtLeast(0f))
-            val gap = (ControlTarget / 2).toPx()
-            val y = innerY * viewfinderHeight.toPx() + if (bottom) -gap - ControlTarget.toPx() else gap
-            IntOffset(x.roundToInt(), y.roundToInt())
+    // One look alone leaves nothing to step to (the settings sheet ticks the looks).
+    if (looks.size > 1) {
+        Row(
+            Modifier.offset {
+                val width = (ControlTarget * 2 + ArrowGap).toPx()
+                val x = ((rect.left + rect.width / 2f) * viewfinderWidth.toPx() - width / 2f)
+                    .coerceIn(0f, (viewfinderWidth.toPx() - width).coerceAtLeast(0f))
+                val gap = (ControlTarget / 2).toPx()
+                val y = innerY * viewfinderHeight.toPx() + if (bottom) -gap - ControlTarget.toPx() else gap
+                IntOffset(x.roundToInt(), y.roundToInt())
+            }
+                .testTag(Control.BUBBLE_LOOK.name)
+                .holding(selection::hold),
+            horizontalArrangement = Arrangement.spacedBy(ArrowGap),
+        ) {
+            StyleArrow(R.drawable.ic_chevron_left, R.string.dual_bubble_style_previous) { stepStyle(-1) }
+            StyleArrow(R.drawable.ic_chevron_right, R.string.dual_bubble_style_next) { stepStyle(1) }
         }
-            .testTag(Control.BUBBLE_LOOK.name)
-            .holding(selection::hold),
-        horizontalArrangement = Arrangement.spacedBy(ArrowGap),
-    ) {
-        StyleArrow(R.drawable.ic_chevron_left, R.string.dual_bubble_style_previous) { stepStyle(-1) }
-        StyleArrow(R.drawable.ic_chevron_right, R.string.dual_bubble_style_next) { stepStyle(1) }
     }
 }
 

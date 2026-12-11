@@ -228,9 +228,22 @@ object CameraStateReducer {
             is CameraAction.SetBubbleCorner ->
                 if (action.corner == state.bubbleCorner) ignore(state) else accept(state.copy(bubbleCorner = action.corner))
             is CameraAction.SetBubbleSize ->
-                if (action.size == state.bubbleSize) ignore(state) else accept(state.copy(bubbleSize = action.size))
+                if (action.size == state.bubbleSize) ignore(state) else accept(state.withSettings { copy(bubbleSize = action.size) })
             is CameraAction.SetBubbleStyle ->
-                if (action.style == state.bubbleStyle) ignore(state) else accept(state.copy(bubbleStyle = action.style))
+                if (action.style == state.bubbleStyle) ignore(state) else accept(state.withSettings { copy(bubbleStyle = action.style) })
+            // A look that is no longer ticked moves on to the next ticked one; the last tick cannot go.
+            is CameraAction.SetBubbleLooks ->
+                if (action.looks.isEmpty() || action.looks == state.settings.bubbleLooks) {
+                    ignore(state)
+                } else {
+                    accept(
+                        state.withSettings {
+                            copy(bubbleLooks = action.looks, bubbleStyle = bubbleStyle.takeIf { it in action.looks } ?: bubbleStyle.steppedIn(action.looks, 1))
+                        },
+                    )
+                }
+            is CameraAction.SetBubbleBorderColor ->
+                if (action.color == state.settings.bubbleBorderColor) ignore(state) else accept(state.withSettings { copy(bubbleBorderColor = action.color) })
 
             is CameraAction.SetZoom -> {
                 // After a live swap the camera in the frame is not the one the zoom control reaches; the engine
@@ -489,6 +502,8 @@ object CameraStateReducer {
         } else {
             state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutAdjustments()
         }
+
+    private inline fun CameraUiState.withSettings(change: CaptureSettings.() -> CaptureSettings) = copy(settings = settings.change())
 
     private fun accept(state: CameraUiState) = Reduction(state, accepted = true)
 

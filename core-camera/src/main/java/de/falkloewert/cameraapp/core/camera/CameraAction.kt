@@ -56,6 +56,15 @@ sealed interface CameraAction {
     data class SetBubbleStyle(val style: BubbleStyle) : CameraAction
 
     /**
+     * The looks the arrows step through; an empty set is ignored (one stays), a current look outside it moves on to
+     * the next one in it. Also while recording; no rebind.
+     */
+    data class SetBubbleLooks(val looks: Set<BubbleStyle>) : CameraAction
+
+    /** Changes the border color of the dual bubble's looks with a border, also while recording; no rebind. */
+    data class SetBubbleBorderColor(val color: BubbleBorderColor) : CameraAction
+
+    /**
      * Shows the dual bubble centered at ([x], [y]) in viewfinder fractions while a finger drags it or it springs
      * to a corner; changes no state, [SetBubbleCorner] ends the move. Ignored outside the dual camera.
      */

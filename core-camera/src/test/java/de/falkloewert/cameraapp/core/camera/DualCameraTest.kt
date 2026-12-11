@@ -224,7 +224,7 @@ class DualCameraTest {
         assertEquals(BindingStatus.BOUND, resized.state.binding)
         assertTrue(resized.state.isRecording)
         assertFalse(reduce(resized.state, CameraAction.SetBubbleSize(BubbleSize.LARGE)).accepted)
-        val off = reduce(bound(dual = true).copy(bubbleSize = BubbleSize.SMALL), CameraAction.SetDual(false)).state
+        val off = reduce(bound(dual = true).copy(settings = CaptureSettings(bubbleSize = BubbleSize.SMALL)), CameraAction.SetDual(false)).state
         assertEquals(BubbleSize.SMALL, off.bubbleSize)
     }
 
@@ -238,7 +238,7 @@ class DualCameraTest {
         assertEquals(BindingStatus.BOUND, styled.state.binding)
         assertTrue(styled.state.isRecording)
         assertFalse(reduce(styled.state, CameraAction.SetBubbleStyle(BubbleStyle.SQUARE_PLAIN)).accepted)
-        val off = reduce(bound(dual = true).copy(bubbleStyle = BubbleStyle.ROUNDED), CameraAction.SetDual(false)).state
+        val off = reduce(bound(dual = true).copy(settings = CaptureSettings(bubbleStyle = BubbleStyle.ROUNDED)), CameraAction.SetDual(false)).state
         assertEquals(BubbleStyle.ROUNDED, off.bubbleStyle)
     }
 
@@ -253,6 +253,63 @@ class DualCameraTest {
         assertEquals(BubbleStyle.CAPSULE, BubbleStyle.CAPSULE.stepped(BubbleStyle.entries.size))
         // Every look differs from the others.
         assertEquals(BubbleStyle.entries.size, BubbleStyle.entries.map { it.cornerRatio to it.border }.toSet().size)
+    }
+
+    @Test
+    fun theArrowsSkipTheLooksTheSheetUnticked() {
+        val some = setOf(BubbleStyle.CAPSULE, BubbleStyle.ROUNDED, BubbleStyle.SQUARE_PLAIN)
+        assertEquals(BubbleStyle.ROUNDED, BubbleStyle.CAPSULE.steppedIn(some, 1))
+        assertEquals(BubbleStyle.SQUARE_PLAIN, BubbleStyle.ROUNDED.steppedIn(some, 1))
+        assertEquals(BubbleStyle.CAPSULE, BubbleStyle.SQUARE_PLAIN.steppedIn(some, 1))
+        assertEquals(BubbleStyle.SQUARE_PLAIN, BubbleStyle.CAPSULE.steppedIn(some, -1))
+        assertEquals(BubbleStyle.SQUARE_PLAIN, BubbleStyle.CAPSULE.steppedIn(some, 2))
+        // A look that is not ticked moves on to the next ticked one in either direction.
+        assertEquals(BubbleStyle.ROUNDED, BubbleStyle.CAPSULE_PLAIN.steppedIn(some, 1))
+        assertEquals(BubbleStyle.CAPSULE, BubbleStyle.CAPSULE_PLAIN.steppedIn(some, -1))
+        // One look alone stays; all ticked is the plain ring.
+        assertEquals(BubbleStyle.ROUNDED, BubbleStyle.ROUNDED.steppedIn(setOf(BubbleStyle.ROUNDED), 1))
+        assertEquals(BubbleStyle.ROUNDED, BubbleStyle.CAPSULE.steppedIn(setOf(BubbleStyle.ROUNDED), -1))
+        for (steps in -7..7) {
+            assertEquals(BubbleStyle.CAPSULE.stepped(steps), BubbleStyle.CAPSULE.steppedIn(BubbleStyle.entries.toSet(), steps))
+        }
+        // Nothing ticked cannot happen; it stays where it is instead of looping.
+        assertEquals(BubbleStyle.CAPSULE, BubbleStyle.CAPSULE.steppedIn(emptySet(), 1))
+    }
+
+    @Test
+    fun unTickingTheShownLookMovesOnAndOneLookAlwaysStaysTicked() {
+        val recording = bound(CaptureMode.VIDEO, dual = true, recording = true)
+        assertEquals(BubbleStyle.entries.toSet(), recording.settings.bubbleLooks)
+        val without = BubbleStyle.entries.toSet() - BubbleStyle.CAPSULE
+        val moved = reduce(recording, CameraAction.SetBubbleLooks(without))
+        assertTrue(moved.accepted)
+        assertEquals(without, moved.state.settings.bubbleLooks)
+        assertEquals(BubbleStyle.CAPSULE_PLAIN, moved.state.bubbleStyle)
+        assertTrue(moved.state.isRecording)
+        assertEquals(BindingStatus.BOUND, moved.state.binding)
+        // A ticked look stays shown when other looks go.
+        val keeps = reduce(moved.state, CameraAction.SetBubbleLooks(setOf(BubbleStyle.CAPSULE_PLAIN, BubbleStyle.SQUARE_PLAIN)))
+        assertEquals(BubbleStyle.CAPSULE_PLAIN, keeps.state.bubbleStyle)
+        // The last tick cannot go, the same set is no change.
+        assertFalse(reduce(keeps.state, CameraAction.SetBubbleLooks(emptySet())).accepted)
+        assertFalse(reduce(keeps.state, CameraAction.SetBubbleLooks(keeps.state.settings.bubbleLooks)).accepted)
+        val last = reduce(keeps.state, CameraAction.SetBubbleLooks(setOf(BubbleStyle.SQUARE_PLAIN)))
+        assertEquals(BubbleStyle.SQUARE_PLAIN, last.state.bubbleStyle)
+    }
+
+    @Test
+    fun theBorderColorChangesLiveAlsoWhileRecordingAndNoneIsYellowOrRed() {
+        val recording = bound(CaptureMode.VIDEO, dual = true, recording = true)
+        assertEquals(BubbleBorderColor.WHITE, recording.settings.bubbleBorderColor)
+        val blue = reduce(recording, CameraAction.SetBubbleBorderColor(BubbleBorderColor.BLUE))
+        assertTrue(blue.accepted)
+        assertEquals(BubbleBorderColor.BLUE, blue.state.settings.bubbleBorderColor)
+        assertTrue(blue.state.isRecording)
+        assertFalse(reduce(blue.state, CameraAction.SetBubbleBorderColor(BubbleBorderColor.BLUE)).accepted)
+        // Focus yellow and recording red (DESIGN-SYSTEM §2.2) stay signals.
+        val signals = listOf(0xFFFEE75C.toInt(), 0xFFE53935.toInt())
+        assertTrue(BubbleBorderColor.entries.none { it.argb in signals })
+        assertEquals(BubbleBorderColor.entries.size, BubbleBorderColor.entries.map { it.argb }.toSet().size)
     }
 
     @Test
