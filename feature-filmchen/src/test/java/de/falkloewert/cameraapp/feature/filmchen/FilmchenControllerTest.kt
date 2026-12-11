@@ -53,8 +53,8 @@ class FilmchenControllerTest {
         var failScan = false
         /** Clips the system refuses to move in or out of the trash (not ours any more), counted as not done. */
         val refused = mutableSetOf<String>()
-        /** What "In Galerie speichern" copied: clip, photo, subfolder. */
-        val copies = mutableListOf<Triple<String, Boolean, String>>()
+        /** What "In Galerie speichern" copied: clip, photo. */
+        val copies = mutableListOf<Pair<String, Boolean>>()
         val uncopyable = mutableSetOf<String>()
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
 
@@ -64,9 +64,9 @@ class FilmchenControllerTest {
             return onDisk.filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
         }
 
-        override suspend fun copyToAlbum(uri: String, photo: Boolean, subfolder: String): Boolean {
+        override suspend fun copyToAlbum(uri: String, photo: Boolean): Boolean {
             if (uri in uncopyable) return false
-            copies += Triple(uri, photo, subfolder)
+            copies += uri to photo
             return true
         }
 
@@ -895,7 +895,7 @@ class FilmchenControllerTest {
         filmchen.saveToGallery("2026-12-07", onDone = copied.callback)
         runCurrent()
 
-        assertEquals(listOf(Triple(first, false, "Urlaub"), Triple(photo, true, "Urlaub")), media.copies)
+        assertEquals(listOf(first to false, photo to true), media.copies)
         assertEquals(2 to 2, copied.result)
         assertEquals(shown, filmchen.state.value.all.single())
         // The copies are not the Filmchen's: deleting it trashes only its own clips.
@@ -924,8 +924,7 @@ class FilmchenControllerTest {
         filmchen.saveToGallery("2026-12-08", second, unknown.callback)
         runCurrent()
 
-        // Without an own name the folder is the export's "Filmchen <folder>".
-        assertEquals(listOf(Triple(second, false, "Filmchen 2026-12-07")), media.copies)
+        assertEquals(listOf(second to false), media.copies)
         assertEquals(1 to 1, one.result)
         assertEquals(0 to 0, picked.result)
         assertEquals(0 to 0, unknown.result)
