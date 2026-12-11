@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,9 +23,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -853,6 +857,8 @@ private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onSte
     }
 }
 
+/** Seven tools: they wrap into a second row on a narrow screen or a big font instead of cutting their labels. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Toolbar(
     selected: Boolean,
@@ -869,7 +875,7 @@ private fun Toolbar(
     onAdd: () -> Unit,
     onRemoved: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
         Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = !photo, on = false, onSplit)
         Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected, on = false, onRemove)
         Tool(R.drawable.ic_fit, stringResource(R.string.filmchen_editor_fit), selected, on = fit, onFit)
@@ -880,7 +886,7 @@ private fun Toolbar(
             on = muted,
             onMute,
         )
-        Tool(R.drawable.ic_to_gallery, stringResource(R.string.filmchen_editor_to_gallery), enabled = !inGallery, on = false, onToGallery)
+        Tool(R.drawable.ic_to_gallery, stringResource(R.string.filmchen_editor_to_gallery), enabled = selected && !inGallery, on = false, onToGallery)
         Tool(R.drawable.ic_add, stringResource(R.string.filmchen_editor_add), enabled = true, on = false, onAdd)
         if (removedCount > 0) {
             Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)
@@ -896,7 +902,9 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .alpha(if (enabled) 1f else 0.38f)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .widthIn(min = 48.dp)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
@@ -906,7 +914,7 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
                 .then(if (on) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp)) else Modifier)
                 .padding(2.dp),
         )
-        Text(label, fontSize = 11.sp, maxLines = 1)
+        Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false)
     }
 }
 

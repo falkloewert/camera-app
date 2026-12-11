@@ -48,12 +48,4 @@ class FilmchenNamingTest {
         assertTrue(FilmchenNaming.isValidFolder("Urlaub"))
         for (bad in listOf("", " ", "target", "a/b", "a\\b", ".x")) assertFalse(bad, FilmchenNaming.isValidFolder(bad))
     }
-
-    @Test fun freeFileNameAppendsTheNumberBeforeTheExtension() {
-        assertEquals("FK_1.mp4", FilmchenNaming.freeFileName("FK_1.mp4", setOf("FK_2.mp4")))
-        assertEquals("FK_1 (2).mp4", FilmchenNaming.freeFileName("FK_1.mp4", setOf("FK_1.mp4")))
-        assertEquals("FK_1 (3).mp4", FilmchenNaming.freeFileName("FK_1.mp4", setOf("fk_1.MP4", "FK_1 (2).mp4")))
-        assertEquals("FK_1 (2)", FilmchenNaming.freeFileName("FK_1", setOf("FK_1")))
-        assertEquals(".hidden (2)", FilmchenNaming.freeFileName(".hidden", setOf(".hidden")))
-    }
 }

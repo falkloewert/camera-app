@@ -187,7 +187,10 @@ class FilmchenController(
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         // ponytail: a clip the system refuses to trash (not ours after a reinstall) stays in the gallery and comes
         // back as a Filmchen once the manifest expires; show the count once that happens in practice.
-        media.setTrashed(filmchen.ownRecordings, trashed = true)
+        // Only what still lies in this Filmchen's folder: a clip moved to the album whose manifest save failed or got
+        // lost is still listed as own, but belongs to the gallery now.
+        val here = media.scan().filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
+        media.setTrashed(filmchen.ownRecordings.filter { it in here }, trashed = true)
         val deleted = filmchen.copy(deletedAt = now(), updatedAt = now())
         store.save(deleted)
         copy(all = merge(all, listOf(deleted)), target = if (target.folder == folder) FilmchenTarget(target.enabled) else target)
@@ -224,10 +227,18 @@ class FilmchenController(
             scope.launch { onDone(null) }
             return@mutate this
         }
-        // ponytail: if this save fails (full disk) the file is in the album but still counts as an own recording, so
-        // deleting the Filmchen would trash it (restorable from the system trash for 30 days); trigger: a report of it.
         val next = filmchen.inGallery(uri).copy(updatedAt = now())
-        store.save(next)
+        try {
+            store.save(next)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The file is in the album already; the manifest still lists it as own, which delete() tolerates. Trying
+            // again moves it onto itself and saves anew.
+            Log.w(TAG, "Filmchen move not saved: ${e.javaClass.simpleName}")
+            scope.launch { onDone(null) }
+            return@mutate this
+        }
         scope.launch { onDone(next) }
         copy(all = merge(all, listOf(next)))
     }

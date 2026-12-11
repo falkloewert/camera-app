@@ -21,7 +21,7 @@ interface FilmchenMedia {
 
     /**
      * Moves the own recording at [uri] from its Filmchen folder into the normal album ([photo]: Pictures, else Movies),
-     * same URI, no copy; a name taken there gets "(2)". False if it did not work (not our file, gone).
+     * same URI, no copy; a name taken there gets a number from the media store. False if it did not work (not our file, gone).
      */
     suspend fun moveToAlbum(uri: String, photo: Boolean): Boolean
 
@@ -105,25 +105,10 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     override suspend fun moveToAlbum(uri: String, photo: Boolean): Boolean = withContext(Dispatchers.IO) {
         val resolver = appContext.contentResolver
         val dir = if (photo) photoDir else videoDir
-        val collection = if (photo) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         try {
             val item = uri.toUri()
-            val name = resolver.query(item, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-            } ?: return@withContext false
-            val taken = HashSet<String>()
-            resolver.query(
-                collection,
-                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-                arrayOf(dir),
-                null,
-            )?.use { while (it.moveToNext()) it.getString(0)?.let(taken::add) }
-            val free = FilmchenNaming.freeFileName(name, taken)
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.RELATIVE_PATH, dir)
-                if (free != name) put(MediaStore.MediaColumns.DISPLAY_NAME, free)
-            }
+            // A name taken there is the media store's to solve ("name (1).mp4").
+            val values = ContentValues().apply { put(MediaStore.MediaColumns.RELATIVE_PATH, dir) }
             resolver.update(item, values, null, null) > 0
         } catch (_: SecurityException) {
             false // not our file any more (e.g. after a reinstall)

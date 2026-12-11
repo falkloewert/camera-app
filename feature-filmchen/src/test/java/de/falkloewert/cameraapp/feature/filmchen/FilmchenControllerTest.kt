@@ -609,6 +609,52 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun aMovedClipWhoseManifestWasNotSavedSurvivesDeletingTheFilmchen() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val first = record()
+        val second = record()
+        // A directory where the store writes its temp file: the save fails after the file has moved.
+        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        val failed = Moved()
+
+        filmchen.moveToGallery("2026-12-07", first, failed.callback)
+        runCurrent()
+
+        assertEquals(listOf(first), media.movedOut)
+        assertTrue(failed.done)
+        assertNull(failed.result)
+        // Still listed as an own recording, but it is in the album now: deleting must not trash it.
+        assertEquals(listOf(first, second), filmchen.state.value.all.single().ownRecordings)
+        blocker.delete()
+        filmchen.delete("2026-12-07")
+        runCurrent()
+
+        assertEquals(setOf(second), media.trashed)
+        assertFalse(filmchen.state.value.trash.isEmpty())
+    }
+
+    @Test
+    fun movingAgainAfterAFailedSaveSavesTheManifest() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val first = record()
+        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        filmchen.moveToGallery("2026-12-07", first, Moved().callback)
+        runCurrent()
+        blocker.delete()
+        val again = Moved()
+
+        filmchen.moveToGallery("2026-12-07", first, again.callback)
+        runCurrent()
+
+        assertTrue(filmchen.state.value.all.single().clips.single().imported)
+        assertEquals(again.result, filmchen.state.value.all.single())
+    }
+
+    @Test
     fun galleryMediaAndAlreadyMovedClipsAreNotMovedAgain() = runTest {
         val filmchen = controller()
         filmchen.chooseNew()
