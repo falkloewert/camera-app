@@ -232,18 +232,18 @@ fun CameraScreen(
     // The viewfinder box has the aspect of the capture (4:3 photo, 16:9 video, both portrait) and the engine
     // binds the preview with the same ratio, so FIT shows the saved frame without cropping. Slow motion
     // takes no resolution selector and may deliver another ratio, FIT then letterboxes instead of cropping.
-    val previewView = remember {
+    // The preview view's own screen flash (CameraX) turns the window white and bright for a front photo (#123).
+    val window = LocalActivity.current?.window
+    val previewView = remember(window) {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FIT_CENTER
             keepScreenOn = true
+            setScreenFlashWindow(window)
         }
     }
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
     val frozen = remember(previewView) { FrozenFrame(previewView) }
-    // The preview view's own screen flash (CameraX) turns the window white and bright for a front photo (#123).
-    val window = LocalActivity.current?.window
-    remember(previewView, window) { previewView.setScreenFlashWindow(window) }
     val bind = {
         viewModel.bind(
             previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming, frozen::freeze,
