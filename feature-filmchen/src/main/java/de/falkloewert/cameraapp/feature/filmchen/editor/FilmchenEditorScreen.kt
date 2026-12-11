@@ -580,10 +580,10 @@ fun FilmchenEditorScreen(
                 progress = if (committed.totalMs > 0) timeMs.toFloat() / committed.totalMs else 0f,
                 modifier = Modifier.weight(1f),
             )
-            // The control row lies on the timeline's ruler band: the second marks run behind it.
+            // The control row lies on the timeline's top band, the second marks are below the pieces.
             Box(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT)) {
                 if (f.clips.isEmpty()) {
-                    Row(Modifier.fillMaxSize().padding(top = RULER_HEIGHT, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxSize().padding(top = CONTROLS_HEIGHT, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.filmchen_editor_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(16.dp))
                         AddButton(onClick = { sheet = Sheet.ADD })
                     }
@@ -608,7 +608,18 @@ fun FilmchenEditorScreen(
                         },
                         onUndo = editor::undo,
                         onRedo = editor::redo,
-                        onFrame = { step -> player.pause(); setTime(timeMs + step * FRAME_MS) },
+                        onFrame = { step ->
+                            player.pause()
+                            // One frame of the clip at the line, at its own rate (30 or 60 fps).
+                            val at = committed.playableAt(timeMs)
+                            if (at == null) {
+                                setTime(timeMs + step * FRAME_MS)
+                            } else {
+                                val source = at.first.piece.startMs + at.second
+                                val frame = infos[at.first.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS
+                                setTime(timeMs + frameStep(source, frame, step) - source)
+                            }
+                        },
                     )
                 }
             }
@@ -767,7 +778,7 @@ private fun Preview(
 
 /**
  * The row over the timeline (#128, like Snapchat): time / length left, ‹ play › in the middle, undo / redo right.
- * Its parts sit on the surface colour, the ruler's second marks run behind them. Zoom is two fingers on the timeline.
+ * Zoom is two fingers on the timeline.
  */
 @Composable
 private fun TimeRow(
@@ -782,16 +793,11 @@ private fun TimeRow(
     onRedo: () -> Unit,
     onFrame: (Int) -> Unit,
 ) {
-    val surface = MaterialTheme.colorScheme.surface
     // Equal sides keep ‹ play › in the middle; a long time or a big font shortens the time instead of overlapping it.
-    Row(Modifier.fillMaxWidth().height(RULER_HEIGHT).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(CONTROLS_HEIGHT).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             // Exact to the hundredth, so a frame step shows; the length small below.
-            Column(
-                Modifier
-                    .background(surface, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            ) {
+            Column(Modifier.padding(horizontal = 8.dp)) {
                 Text(
                     FilmchenLabels.precise(timeMs),
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
@@ -807,7 +813,7 @@ private fun TimeRow(
                 )
             }
         }
-        Row(Modifier.background(surface, CircleShape), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onFrame(-1) }) {
                 Icon(painterResource(R.drawable.ic_frame_back), contentDescription = stringResource(R.string.filmchen_editor_frame_back))
             }
@@ -826,7 +832,7 @@ private fun TimeRow(
             }
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            Row(Modifier.background(surface, CircleShape), verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onUndo, enabled = canUndo) {
                     Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.filmchen_editor_undo))
                 }
@@ -1070,7 +1076,7 @@ private fun RemovedSheet(f: Filmchen, missing: Set<String>, media: EditorMedia, 
     }
 }
 
-private const val FRAME_MS = 33L // one frame at 30 fps; ponytail: 60 fps clips step two frames, read the rate if it matters
+private const val FRAME_MS = 33L // about one frame, for the trim peek and a missing clip; ‹ › use the clip's rate
 private const val PEEK_STEP_MS = 40L
 private const val PLAYLIST_SETTLE_MS = 250L
 private const val PRELOAD_PIECES = 4 // the piece at the line and the next three

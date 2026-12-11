@@ -207,7 +207,7 @@ private fun Ruler(layout: TimelineLayout, left: Float, viewWidth: Float) {
         val x = layout.xOf(t) - left
         Box(
             Modifier
-                .offset { IntOffset((x - with(density) { labelWidth.toPx() } / 2f).roundToInt(), 0) }
+                .offset { IntOffset((x - with(density) { labelWidth.toPx() } / 2f).roundToInt(), (PIECE_TOP + PIECE_HEIGHT + 4.dp).roundToPx()) }
                 .size(labelWidth, RULER_HEIGHT),
             contentAlignment = Alignment.Center,
         ) {
@@ -408,12 +408,13 @@ internal fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-// Ruler band (the editor's control row lies on it) + pieces: as tall as the old control row and timeline together,
-// so the preview keeps its size (#128).
+// The editor's control row on top, the pieces, the second marks below them (#128: under the buttons they were hidden):
+// as tall as the old control row and timeline together, so the preview keeps its size.
 internal val TIMELINE_HEIGHT = 152.dp
-internal val RULER_HEIGHT = 48.dp
+internal val CONTROLS_HEIGHT = 48.dp
+private val RULER_HEIGHT = 24.dp
 internal val TILE_STEP = 68.dp // tile + gap, also for the auto-scroll
-private val PIECE_TOP = RULER_HEIGHT + 8.dp
+private val PIECE_TOP = CONTROLS_HEIGHT + 8.dp
 private val ADD_SIZE = 40.dp
 private val MIN_LABEL_PIECE = 40.dp
 private val PIECE_HEIGHT = 64.dp

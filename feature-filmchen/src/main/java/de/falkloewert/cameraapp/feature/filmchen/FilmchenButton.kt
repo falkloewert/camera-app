@@ -2,6 +2,13 @@ package de.falkloewert.cameraapp.feature.filmchen
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,7 +37,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -160,7 +166,6 @@ fun FilmchenSheet(
     onChoose: (String) -> Unit,
     onNew: () -> Unit,
     onOff: () -> Unit,
-    onShowAll: () -> Unit,
     onRename: (String, String) -> Unit,
     onOpenEditor: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -176,7 +181,7 @@ fun FilmchenSheet(
     val title = stringResource(R.string.filmchen)
     ModalBottomSheet(onDismissRequest = onDismiss) {
         HideStatusBarInDialog()
-        // The way to the list stays in reach however many Filmchen are open.
+        // Switch and heading stay put; only the list below scrolls.
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -191,21 +196,29 @@ fun FilmchenSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(onClick = { choose(onShowAll) }) { Text(stringResource(R.string.filmchen_all)) }
             Switch(
                 checked = on,
                 onCheckedChange = { if (it) onNew() else onOff() },
                 modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = title },
             )
         }
-        LazyColumn(Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.filmchen_sheet_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+        )
+        // Two and a half rows at most: the cut row shows there is more, the bar how much.
+        val list = rememberLazyListState()
+        val bar = MaterialTheme.colorScheme.outline
+        LazyColumn(
+            state = list,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = ROW_HEIGHT * 2.5f)
+                .scrollBar(list, bar),
+        ) {
             item {
-                Text(
-                    stringResource(R.string.filmchen_sheet_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
-                )
                 ChoiceRow(
                     title = newName,
                     supporting = stringResource(R.string.filmchen_new_supporting),
@@ -237,8 +250,8 @@ fun FilmchenSheet(
                     },
                 )
             }
-            item { Spacer(Modifier.height(16.dp)) }
         }
+        Spacer(Modifier.height(16.dp))
     }
     // Over the sheet, which stays open: the new name shows right away.
     renaming?.let { RenameFilmchenDialog(it, dateText, onRename, onDismiss = { renaming = null }, immersive = true) }
@@ -266,7 +279,26 @@ private fun ChoiceRow(
     )
 }
 
+/** A thin bar at the right edge while [list] can scroll, sized and placed by the rows in view. */
+private fun Modifier.scrollBar(list: LazyListState, color: Color): Modifier = drawWithContent {
+    drawContent()
+    val info = list.layoutInfo
+    val total = info.totalItemsCount
+    val shown = info.visibleItemsInfo
+    if (total == 0 || shown.isEmpty() || !(list.canScrollForward || list.canScrollBackward)) return@drawWithContent
+    val rowHeight = shown.sumOf { it.size }.toFloat() / shown.size
+    val content = rowHeight * total
+    val thumb = (size.height * size.height / content).coerceIn(24.dp.toPx(), size.height)
+    val scrolled = list.firstVisibleItemIndex * rowHeight + list.firstVisibleItemScrollOffset
+    val top = (scrolled / (content - size.height)).coerceIn(0f, 1f) * (size.height - thumb)
+    val width = 4.dp.toPx()
+    drawRoundRect(color, Offset(size.width - width - 4.dp.toPx(), top), Size(width, thumb), CornerRadius(width / 2))
+}
+
 internal fun Modifier.clickableRow(onClick: () -> Unit): Modifier = clickable(role = Role.Button, onClick = onClick)
 
 /** Leaves room for the microphone hint beside the chip. */
 private val MAX_LABEL_WIDTH = 140.dp
+
+/** A two-line list row, for the card's height of two and a half rows. */
+private val ROW_HEIGHT = 72.dp

@@ -494,9 +494,9 @@ fun CameraScreen(
                 onChoose = controller::choose,
                 onNew = controller::chooseNew,
                 onOff = controller::turnOff,
-                onShowAll = { viewModel.openFilmchenList() },
                 onRename = controller::rename,
-                onOpenEditor = { folder -> viewModel.openFilmchenEditor(folder, alone = true) },
+                // Back from the editor leads to the list (#127: the card has no "Alle Filmchen" any more).
+                onOpenEditor = viewModel::openFilmchenEditor,
                 onDismiss = { filmchenSheetOpen = false },
             )
         }
