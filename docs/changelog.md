@@ -147,3 +147,6 @@
   Tipp auf den Namen in der Kopfzeile öffnet `RenameFilmchenDialog` aus der Liste. `FilmchenController.replace` übernimmt den aktuellen Namen: ein Umbenennen bei offenem Editor ist kein Konflikt, und Rückgängig stellt den alten Namen nicht wieder her (`FilmchenControllerTest`).
 - **2026-12-11 (Filmchen-Karte: Schalter, Ziel, Pfeil in den Editor, Refs #127):**
   `FilmchenSheet`: Schalter an/aus statt der Zeilen „Neues Filmchen“/„Aus, normal speichern“; Einschalten wählt ein neues Filmchen (entsteht erst mit dem ersten Clip). An: „Aufnahmen speichern in“ mit Neu zuerst und den offenen. Neben dem Stift ein Pfeil, der den Editor direkt öffnet (`openFilmchenEditor(alone = true)`, Zurück führt zur Kamera).
+
+- **2026-12-11 (Telegram-Anbindung entfernt):**
+  Falk hat Telegram für die App nie genutzt, APKs installiert der Agent per adb. Entfernt: `pr-notify.yml`, Telegram-Ping in `quality-milestone.yml`, Bot (`telegram-bot.py`, Test, Dockerfile, Compose-Dienst) und `notify-telegram.sh`. Gemeinsamer Debug-Keystore bleibt. Sammelbot (loewert-lab-ops) hat einen eigenen Bot und ist nicht betroffen.
