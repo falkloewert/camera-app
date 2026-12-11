@@ -561,21 +561,79 @@ class FilmchenControllerTest {
         filmchen.chooseNew()
         runCurrent()
         val video = record()
-        val other = record()
+        val removedVideo = record()
         val third = record()
+        engine.dispatch(CameraAction.SelectMode(CaptureMode.PHOTO))
+        runCurrent()
+        engine.dispatch(CameraAction.CapturePhoto)
+        val photo = (engine.state.value.lastResult as CameraResult.Saved).uri
+        media.onDisk += ScannedClip(photo, "2026-12-07", now, 0, photo = true)
+        runCurrent()
         val gallery = FilmchenClip("content://media/picker/0/x/7", addedAt = now, durationMs = 3000, imported = true)
-        val shown = filmchen.state.value.all.single()
+        var shown = filmchen.state.value.all.single()
         filmchen.replace(shown, FilmchenEdit.add(shown, listOf(gallery))) {}
         runCurrent()
+        // A piece taken out of the film (shelf "Entfernt") still is an own recording.
+        shown = filmchen.state.value.all.single()
+        filmchen.replace(shown, FilmchenEdit.remove(shown, shown.clips.first { it.uri == removedVideo }.id)) {}
+        runCurrent()
+        assertEquals(listOf(removedVideo), filmchen.state.value.all.single().removed.map { it.piece.uri })
         filmchen.delete("2026-12-07")
         runCurrent()
-        assertEquals(setOf(video, other, third), media.trashed)
+        assertEquals(setOf(video, removedVideo, third, photo), media.trashed)
 
         filmchen.restore("2026-12-07")
         runCurrent()
 
         assertTrue(media.trashed.isEmpty())
         assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+    }
+
+    @Test
+    fun aManifestThatCannotBeSavedWhileDeletingPutsTheClipsBackOutOfTheTrash() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clip = record()
+        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        val failed = Failed()
+
+        filmchen.delete("2026-12-07", failed.callback)
+        runCurrent()
+
+        // Otherwise the system would empty the trash for a Filmchen that still counts as open.
+        assertEquals(1, failed.count)
+        assertTrue(media.trashed.isEmpty())
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
+        blocker.delete()
+        filmchen.delete("2026-12-07", failed.callback)
+        runCurrent()
+        assertEquals(1, failed.count)
+        assertEquals(setOf(clip), media.trashed)
+    }
+
+    @Test
+    fun aManifestThatCannotBeSavedWhileRestoringPutsTheClipsBackIntoTheTrash() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clip = record()
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        val failed = Failed()
+
+        filmchen.restore("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertEquals(setOf(clip), media.trashed)
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.trash.map { it.folder })
+        blocker.delete()
+        filmchen.restore("2026-12-07", failed.callback)
+        runCurrent()
+        assertEquals(1, failed.count)
+        assertTrue(media.trashed.isEmpty())
     }
 
     @Test

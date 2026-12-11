@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -191,9 +192,10 @@ class FilmchenController(
         // ponytail: a clip the system refuses to trash (not ours after a reinstall) stays in the gallery and comes
         // back as a Filmchen once the manifest expires; show the count once that happens in practice.
         try {
-            media.setTrashed(ownClipsHere(filmchen), trashed = true)
+            val clips = ownClipsHere(filmchen)
+            media.setTrashed(clips, trashed = true)
             val deleted = filmchen.copy(deletedAt = now(), updatedAt = now())
-            store.save(deleted)
+            saveOrUndoTrash(deleted, clips, trashed = true)
             copy(all = merge(all, listOf(deleted)), target = if (target.folder == folder) FilmchenTarget(target.enabled) else target)
         } catch (e: CancellationException) {
             throw e
@@ -208,9 +210,10 @@ class FilmchenController(
     fun restore(folder: String, onFailed: () -> Unit = {}) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         try {
-            media.setTrashed(ownClipsHere(filmchen), trashed = false)
+            val clips = ownClipsHere(filmchen)
+            media.setTrashed(clips, trashed = false)
             val restored = filmchen.copy(customName = filmchen.customName?.let { freeName(it, folder) }, deletedAt = null, updatedAt = now())
-            store.save(restored)
+            saveOrUndoTrash(restored, clips, trashed = false)
             copy(all = merge(all, listOf(restored)))
         } catch (e: CancellationException) {
             throw e
@@ -218,6 +221,26 @@ class FilmchenController(
             Log.w(TAG, "Filmchen restore failed: ${e.javaClass.simpleName}")
             scope.launch { onFailed() }
             this
+        }
+    }
+
+    /**
+     * Saves [next] after [clips] went into ([trashed]) or out of the system trash. If saving fails the manifest keeps its
+     * old state, so the clips go back to where the manifest says they are (else Android would empty the trash for a
+     * Filmchen that counts as open), and the failure goes on.
+     */
+    private suspend fun saveOrUndoTrash(next: Filmchen, clips: List<String>, trashed: Boolean) {
+        try {
+            store.save(next)
+        } catch (e: Exception) {
+            withContext(NonCancellable) {
+                try {
+                    media.setTrashed(clips, !trashed)
+                } catch (undo: Exception) {
+                    Log.w(TAG, "Filmchen trash not undone: ${undo.javaClass.simpleName}")
+                }
+            }
+            throw e
         }
     }
 

@@ -51,51 +51,58 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     }
 
     override suspend fun clipsIn(folder: String): Set<String> = withContext(Dispatchers.IO) {
-        val found = scan(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix, photo = false, folder = folder) +
-            scan(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix, photo = true, folder = folder)
-        found.filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
+        urisIn(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix, folder) +
+            urisIn(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix, folder)
     }
 
-    /** [folder] set: only that Filmchen's folder, trashed rows included, no durations (nobody needs them there). */
-    private fun scan(collection: Uri, prefix: String, photo: Boolean, folder: String? = null): List<ScannedClip> {
+    private fun scan(collection: Uri, prefix: String, photo: Boolean): List<ScannedClip> {
         // DURATION is a column of the video table only.
-        val lean = folder != null
         val projection = listOfNotNull(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.RELATIVE_PATH,
             MediaStore.MediaColumns.DATE_ADDED,
-            MediaStore.Video.Media.DURATION.takeUnless { photo || lean },
+            MediaStore.Video.Media.DURATION.takeUnless { photo },
         ).toTypedArray()
         val result = ArrayList<ScannedClip>()
-        val query = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?")
-            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$prefix${folder ?: ""}%"))
-            // Trashed rows are hidden from queries unless asked for.
-            if (folder != null) putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
-        }
-        val cursor = appContext.contentResolver.query(collection, projection, query, null) ?: return result
+        val cursor = appContext.contentResolver.query(
+            collection,
+            projection,
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+            arrayOf("$prefix%"),
+            null,
+        ) ?: return result
         cursor.use {
             val idCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val pathCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
             val addedCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
-            val durCol = if (photo || lean) -1 else it.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+            val durCol = if (photo) -1 else it.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (it.moveToNext()) {
-                // LIKE treats "_" and "%" in the album name as wildcards, so check the prefix again; only direct
-                // subfolders "<prefix><folder>/" count.
-                val path = it.getString(pathCol) ?: continue
-                if (!path.startsWith(prefix)) continue
-                val folder = path.removePrefix(prefix).removeSuffix("/")
-                if (folder.isEmpty() || '/' in folder) continue
                 val uri = ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
-                val duration = when {
-                    photo || folder != null -> 0L
-                    it.isNull(durCol) -> probeDuration(uri)
-                    else -> it.getLong(durCol).takeIf { d -> d > 0 } ?: probeDuration(uri)
-                }
-                result += ScannedClip(uri, folder, it.getLong(addedCol) * 1000, duration, photo)
+                val durationMs = if (photo || it.isNull(durCol)) null else it.getLong(durCol)
+                result += clipOfRow(prefix, it.getString(pathCol), uri, it.getLong(addedCol), durationMs, photo) { probeDuration(uri) } ?: continue
             }
         }
         return result
+    }
+
+    /** The clips of one Filmchen folder in [collection], trashed rows included (hidden from queries unless asked for), nothing else read. */
+    private fun urisIn(collection: Uri, prefix: String, folder: String): Set<String> {
+        val query = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?")
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$prefix$folder%"))
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+        }
+        val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.RELATIVE_PATH)
+        val found = HashSet<String>()
+        appContext.contentResolver.query(collection, projection, query, null)?.use {
+            val idCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val pathCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+            while (it.moveToNext()) {
+                // "<folder>%" also matches "<folder> (2)": only the exact folder counts.
+                if (folderOfPath(prefix, it.getString(pathCol)) == folder) found += ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
+            }
+        }
+        return found
     }
 
     override suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int = withContext(Dispatchers.IO) {
@@ -159,4 +166,36 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             retriever.release()
         }
     }
+}
+
+/**
+ * The Filmchen folder of a media row at [path]: only direct subfolders "<prefix><folder>/" count. LIKE treats "_" and "%"
+ * in the album name as wildcards, so the prefix is checked again here. Null for any other row.
+ */
+internal fun folderOfPath(prefix: String, path: String?): String? {
+    if (path == null || !path.startsWith(prefix)) return null
+    val folder = path.removePrefix(prefix).removeSuffix("/")
+    return folder.takeUnless { folder.isEmpty() || '/' in folder }
+}
+
+/**
+ * One scanned media row as a clip. [durationMs] is the DURATION column (null for a photo or a missing value); a video
+ * without a usable one asks [probe]. Photos have no duration.
+ */
+internal fun clipOfRow(
+    prefix: String,
+    path: String?,
+    uri: String,
+    dateAddedSec: Long,
+    durationMs: Long?,
+    photo: Boolean,
+    probe: () -> Long,
+): ScannedClip? {
+    val folder = folderOfPath(prefix, path) ?: return null
+    val duration = when {
+        photo -> 0L
+        durationMs == null -> probe()
+        else -> durationMs.takeIf { d -> d > 0 } ?: probe()
+    }
+    return ScannedClip(uri, folder, dateAddedSec * 1000, duration, photo)
 }
