@@ -56,41 +56,49 @@ class SettingsSheetTest {
 
     // Rows per mode and lens
 
+    private fun rail(state: CameraUiState, local: LocalState = granted) = buildScreenState(state, caps, local).rail
+
     @Test
-    fun photoOffersTimerAspectAndLight() {
+    fun photoSheetHasOnlyTheAspectAndTheRailTheRest() {
         val rows = sheet(bound())!!
-        assertEquals(TIMER_SECONDS, rows.timer!!.options)
         assertEquals(PhotoAspect.entries, rows.photoAspect!!.options)
-        assertEquals(LightMode.entries, rows.light!!.options)
-        assertEquals(LightMode.AUTO_NIGHT, rows.light!!.selected)
         assertNull(rows.videoQuality)
-        assertNull(rows.torch)
+        // Auto night is the default wish: night on, flash off, one field for both.
+        assertEquals(RailState(LightKind.FLASH, lightOn = false, night = true, dual = null, timer = 0, grid = false), rail(bound()))
     }
 
     @Test
-    fun videoOffersQualityFromFhdUpAndTorch() {
+    fun videoSheetOffersQualityFromFhdUpAndTheRailTheTorch() {
         val rows = sheet(bound(CaptureMode.VIDEO))!!
         assertEquals(listOf(VideoQuality.FHD, VideoQuality.UHD), rows.videoQuality!!.options)
         assertEquals(VideoQuality.UHD, rows.videoQuality!!.selected)
-        assertEquals(listOf(false, true), rows.torch!!.options)
-        assertNull(rows.timer)
-        assertNull(rows.light)
+        assertNull(rows.photoAspect)
+        val rail = rail(bound(CaptureMode.VIDEO).copy(torch = true))
+        assertEquals(LightKind.TORCH, rail.light)
+        assertTrue(rail.lightOn)
+        // No night video (dropped, #126), the timer belongs to photos.
+        assertNull(rail.night)
+        assertNull(rail.timer)
+        assertEquals(false, rail.grid)
     }
 
     @Test
-    fun slowMotionOffersOnlyTheTorchAndTimeLapseBoth() {
-        val slow = sheet(bound(CaptureMode.SLOW_MOTION))!!
-        assertNull(slow.videoQuality)
-        assertNotNull(slow.torch)
-        val lapse = sheet(bound(CaptureMode.TIME_LAPSE))!!
-        assertNotNull(lapse.videoQuality)
-        assertNotNull(lapse.torch)
+    fun slowMotionHasNoSheetButTheTorchAndTimeLapseBoth() {
+        val slow = buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted)
+        assertNull(slow.settings)
+        assertFalse(slow.canOpenSettings)
+        assertEquals(LightKind.TORCH, slow.rail.light)
+        assertNotNull(sheet(bound(CaptureMode.TIME_LAPSE))!!.videoQuality)
+        assertEquals(LightKind.TORCH, rail(bound(CaptureMode.TIME_LAPSE)).light)
     }
 
     @Test
     fun aLensWithoutFlashOffersNeitherFlashNorTorch() {
-        // The fake front lens has neither night nor flash: nothing but "none" is left, so no row.
-        assertNull(sheet(bound(lens = LensFacing.FRONT))!!.light)
+        // The fake front lens has neither night nor flash.
+        val front = rail(bound(lens = LensFacing.FRONT))
+        assertNull(front.light)
+        assertNull(front.night)
+        assertNull(rail(bound(CaptureMode.VIDEO, LensFacing.FRONT)).light)
         // FHD only from FHD up: no choice, no row; nothing left to set in video, so no button either.
         val video = buildScreenState(bound(CaptureMode.VIDEO, LensFacing.FRONT), caps, granted)
         assertNull(video.settings)
@@ -99,19 +107,65 @@ class SettingsSheetTest {
 
     @Test
     fun autoNightNeedsALightSensorAndALensThatKeepsNight() {
-        val noSensor = buildScreenState(bound(), caps, granted.copy(hasLightSensor = false)).settings!!.light!!
-        assertEquals(listOf(LightMode.OFF, LightMode.FLASH), noSensor.options)
-        // The wish it cannot follow shows as what applies.
-        assertEquals(LightMode.OFF, noSensor.selected)
-        val refused = sheet(bound().copy(nightRefused = setOf(LensFacing.BACK)))!!.light!!
-        assertEquals(listOf(LightMode.OFF, LightMode.FLASH), refused.options)
+        val noSensor = rail(bound(), granted.copy(hasLightSensor = false))
+        assertNull(noSensor.night)
+        assertEquals(LightKind.FLASH, noSensor.light)
+        assertNull(rail(bound().copy(nightRefused = setOf(LensFacing.BACK))).night)
     }
 
     @Test
-    fun whileRecordingOnlyTheTorchCanChange() {
-        val rows = sheet(bound(CaptureMode.VIDEO, recording = true))!!
-        assertNull(rows.videoQuality)
-        assertNotNull(rows.torch)
+    fun whileRecordingOnlyTheTorchStays() {
+        assertNull(sheet(bound(CaptureMode.VIDEO, recording = true)))
+        assertEquals(RailState(LightKind.TORCH), rail(bound(CaptureMode.VIDEO, recording = true)))
+        // A countdown or a night shot runs: nothing in the rail changes it.
+        assertEquals(RailState(), rail(bound(), granted.copy(countdown = 3)))
+        assertEquals(RailState(), rail(bound().copy(nightCaptureRunning = true, photosInProgress = 1)))
+    }
+
+    @Test
+    fun theNightButtonShowsTheWishAndWhetherNightRuns() {
+        assertFalse(rail(bound()).nightRunning)
+        val running = rail(bound().copy(boundNight = true))
+        assertEquals(true, running.night)
+        assertTrue(running.nightRunning)
+        assertFalse(rail(bound().copy(boundNight = true, binding = BindingStatus.BINDING)).nightRunning)
+    }
+
+    @Test
+    fun flashOnTurnsNightOffAndTheOtherWayRound() {
+        val vm = session()
+        vm.selectWorld(CaptureWorld.PHOTO)
+        assertEquals(true, vm.uiState.value.rail.night)
+        vm.toggleLight()
+        assertTrue(vm.uiState.value.rail.lightOn)
+        assertEquals(false, vm.uiState.value.rail.night)
+        vm.toggleNight()
+        assertFalse(vm.uiState.value.rail.lightOn)
+        assertEquals(true, vm.uiState.value.rail.night)
+        vm.toggleNight()
+        assertEquals(LightMode.OFF, engine.state.value.settings.light)
+    }
+
+    @Test
+    fun theLightButtonIsTheTorchInVideo() {
+        val vm = session()
+        vm.selectWorld(CaptureWorld.VIDEO)
+        vm.toggleLight()
+        assertTrue(engine.state.value.torch)
+        assertEquals(LightMode.AUTO_NIGHT, engine.state.value.settings.light)
+        vm.toggleLight()
+        assertFalse(engine.state.value.torch)
+    }
+
+    @Test
+    fun theTimerStepsThroughItsChoicesAndTheGridSwitches() {
+        val vm = session()
+        val seen = (1..TIMER_SECONDS.size).map { vm.stepTimer(); vm.uiState.value.rail.timer }
+        assertEquals(TIMER_SECONDS.drop(1) + 0, seen)
+        assertFalse(vm.uiState.value.showGrid)
+        vm.setGrid(true)
+        assertTrue(vm.uiState.value.showGrid)
+        assertEquals(true, vm.uiState.value.rail.grid)
     }
 
     @Test
@@ -213,24 +267,26 @@ class SettingsSheetTest {
         vm.selectWorld(CaptureWorld.VIDEO)
         vm.setVideoQuality(VideoQuality.FHD)
         vm.setTorch(true)
-        assertEquals(StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, LightMode.FLASH, VideoQuality.FHD), 10), store.load())
+        vm.setGrid(true)
+        assertEquals(StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, LightMode.FLASH, VideoQuality.FHD), 10, grid = true), store.load())
     }
 
     @Test
-    fun theTimerComesBackFromTheStore() {
-        val vm = session(SettingsStore.InMemory(StoredSettings(timerSeconds = 5)))
+    fun theTimerAndTheGridComeBackFromTheStore() {
+        val vm = session(SettingsStore.InMemory(StoredSettings(timerSeconds = 5, grid = true)))
         assertEquals(5, vm.uiState.value.timerSeconds)
-        assertEquals(5, vm.uiState.value.settings!!.timer!!.selected)
+        assertEquals(5, vm.uiState.value.rail.timer)
+        assertTrue(vm.uiState.value.showGrid)
     }
 
     @Test
     fun storeEncodingRoundTripsAndToleratesUnknownValues() {
-        val settings = StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, LightMode.OFF, VideoQuality.UHD), 3)
+        val settings = StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, LightMode.OFF, VideoQuality.UHD), 3, grid = true)
         val encoded = encode(settings)
         assertEquals(settings, decode { encoded[it] })
         assertEquals(StoredSettings(), decode { null })
         // The flash of an older version is no light choice: auto night as on a fresh start.
-        val broken = mapOf("timer_seconds" to "7", "photo_aspect" to "RATIO_1_1", "flash" to "ON", "light" to "FLASH", "video_quality" to "")
+        val broken = mapOf("timer_seconds" to "7", "photo_aspect" to "RATIO_1_1", "flash" to "ON", "light" to "FLASH", "video_quality" to "", "grid" to "yes")
         assertEquals(StoredSettings(CaptureSettings(light = LightMode.FLASH)), decode { broken[it] })
         assertEquals(LightMode.AUTO_NIGHT, decode { mapOf("flash" to "ON")[it] }.camera.light)
     }
@@ -300,11 +356,11 @@ class SettingsSheetTest {
         assertEquals(BubbleStyle.entries.toSet(), rows.bubbleLooks!!.selected)
         assertEquals(BubbleBorderColor.entries, rows.bubbleBorder!!.options)
         assertEquals(BubbleBorderColor.WHITE, rows.bubbleBorder!!.selected)
-        // Dual video while recording: the torch and the bubble rows stay, nothing else.
+        // Dual video while recording: the bubble rows stay, nothing else.
         val recording = sheet(bound(CaptureMode.VIDEO, recording = true).copy(dual = true))!!
         assertNotNull(recording.bubbleLooks)
         assertNotNull(recording.bubbleBorder)
-        assertNull(recording.timer)
+        assertNull(recording.videoQuality)
         // Only looks without a border: the color would change nothing, so its row is gone.
         val noBorder = dual.copy(settings = dual.settings.copy(bubbleLooks = BubbleStyle.entries.filterNot { it.border }.toSet()))
         assertNotNull(sheet(noBorder)!!.bubbleLooks)
@@ -320,9 +376,9 @@ class SettingsSheetTest {
         val vm = session()
         vm.onAmbientLight(3f)
         assertTrue(darkScene)
-        // Auto night is the default: the photo session runs night, and the top bar says so.
+        // Auto night is the default: the photo session runs night, and the night button says so.
         assertTrue(engine.state.value.boundNight)
-        assertTrue(vm.uiState.value.nightIndicator)
+        assertTrue(vm.uiState.value.rail.nightRunning)
     }
 
     @Test

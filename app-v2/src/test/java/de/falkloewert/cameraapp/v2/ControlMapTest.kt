@@ -22,9 +22,8 @@ class ControlMapTest {
     fun everyWorldHasAModeAndPhotoAndVideoLeadTheirWorld() {
         assertEquals(ScreenMode.PHOTO, ControlMap.modes(CaptureWorld.PHOTO).first())
         assertEquals(ScreenMode.VIDEO, ControlMap.modes(CaptureWorld.VIDEO).first())
-        // The dual camera sits in both worlds, right after photo and video (Falk 2026-12-01).
-        assertEquals(ScreenMode.DUAL_PHOTO, ControlMap.modes(CaptureWorld.PHOTO)[1])
-        assertEquals(ScreenMode.DUAL_VIDEO, ControlMap.modes(CaptureWorld.VIDEO)[1])
+        // The mode bar holds the capture modes only; dual is the rail's switch (#125).
+        assertTrue(ScreenMode.entries.filter { it.dual }.none { it in ControlMap.modes(ControlMap.world(it)) })
         for (mode in ScreenMode.entries) {
             assertEquals("$mode", ControlMap.world(ScreenMode.of(mode.capture, dual = false)), ControlMap.world(mode))
         }
@@ -43,9 +42,10 @@ class ControlMapTest {
             )
         }
         fun modesWith(control: Control) = ControlMap.entries.filter { control in it.controls }.map { it.mode }
-        // Night and light are photo processing a dual snapshot does not have; the strengths belong to their mode.
+        // Night is photo processing a dual snapshot does not have (night video was dropped, #126); the light is the flash of a photo
+        // and the torch of a recording, a dual snapshot has neither. The strengths belong to their mode.
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
-        assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.LIGHT))
+        assertEquals(ScreenMode.entries - ScreenMode.DUAL_PHOTO, modesWith(Control.LIGHT))
         assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
         // High-speed and time-lapse clips carry no sound.
@@ -54,19 +54,20 @@ class ControlMapTest {
         assertEquals(ScreenMode.entries.toList(), modesWith(Control.FILMCHEN))
         // Only the engine's VIDEO recording pauses (CameraStateReducer: PauseRecording).
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.PAUSE))
-        // Timer and frame belong to the photo world, the torch to the video world; slow motion and the dual camera
-        // record their own quality.
+        // Timer and frame belong to the photo world; slow motion and the dual camera record their own quality.
         for (control in listOf(Control.TIMER, Control.PHOTO_ASPECT)) {
-            assertEquals("$control", ControlMap.modes(CaptureWorld.PHOTO), modesWith(control))
+            assertEquals("$control", listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO), modesWith(control))
         }
-        assertEquals(ControlMap.modes(CaptureWorld.VIDEO), modesWith(Control.TORCH))
+        // The rail is the same in photo and video (#125): dual and the grid everywhere.
+        assertEquals(ScreenMode.entries.toList(), modesWith(Control.DUAL))
+        assertEquals(ScreenMode.entries.toList(), modesWith(Control.GRID))
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), modesWith(Control.VIDEO_QUALITY))
         // Handle and arrows sit on the selfie bubble, which only the dual camera has.
         for (control in listOf(Control.BUBBLE_SIZE, Control.BUBBLE_LOOK)) {
             assertEquals("$control", listOf(ScreenMode.DUAL_PHOTO, ScreenMode.DUAL_VIDEO), modesWith(control))
         }
-        // Every mode can open the sheet.
-        assertTrue(ControlMap.entries.all { Control.SETTINGS in it.controls })
+        // Every mode with a row can open the sheet; slow motion has none.
+        assertEquals(ScreenMode.entries - ScreenMode.SLOW_MOTION, modesWith(Control.SETTINGS))
     }
 
     @Test

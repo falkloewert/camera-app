@@ -6,7 +6,6 @@ import androidx.lifecycle.LifecycleOwner
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.BubbleStyle
-import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import kotlinx.coroutines.Dispatchers
@@ -48,42 +47,45 @@ class DualModeTest {
     }
 
     @Test
-    fun dualFollowsPhotoAndVideoOnlyWhereTheDeviceRunsBothCameras() {
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO), state.worldModes)
+    fun dualIsASwitchInTheRailNotAModeOfTheBar() {
+        assertEquals(listOf(ScreenMode.PHOTO), state.worldModes)
+        assertEquals(false, state.rail.dual)
         vm.selectWorld(CaptureWorld.VIDEO)
-        assertEquals(
-            listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE),
-            state.worldModes,
-        )
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), state.worldModes)
+        assertEquals(false, state.rail.dual)
         val single = FakeCameraEngine()
-        assertFalse(
-            buildScreenState(single.state.value, single.capabilities.value, LocalState()).modes.any { it.dual },
-        )
+        assertNull(buildScreenState(single.state.value, single.capabilities.value, LocalState()).rail.dual)
     }
 
     @Test
-    fun dualShowsTheBubbleAndKeepsItAcrossTheWorldSwitch() {
+    fun dualStaysOnAcrossTheWorldSwitchAndTheBarMarksPhotoOrVideo() {
         assertNull(state.bubbleCorner)
-        vm.selectMode(ScreenMode.DUAL_PHOTO)
+        vm.toggleDual()
         assertEquals(ScreenMode.DUAL_PHOTO, state.screenMode)
-        assertEquals(BubbleCorner.TOP_RIGHT, state.bubbleCorner)
+        assertEquals(true, state.rail.dual)
+        assertEquals(ScreenMode.PHOTO.modeBarId(), state.screenMode.modeBarId())
+        assertEquals(BubbleCorner.TOP_LEFT, state.bubbleCorner)
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(ScreenMode.DUAL_VIDEO, state.screenMode)
-        vm.selectMode(ScreenMode.VIDEO)
-        assertNull(state.bubbleCorner)
-        // Back in photo the plain photo mode, the dual camera came from the mode bar, not from the switch.
+        assertEquals(ScreenMode.VIDEO.modeBarId(), state.screenMode.modeBarId())
+        // A tap on the marked mode keeps dual; only the switch turns it off.
+        vm.selectBarMode(ScreenMode.VIDEO)
+        assertEquals(ScreenMode.DUAL_VIDEO, state.screenMode)
         vm.selectWorld(CaptureWorld.PHOTO)
+        assertEquals(ScreenMode.DUAL_PHOTO, state.screenMode)
+        vm.toggleDual()
         assertEquals(ScreenMode.PHOTO, state.screenMode)
+        assertNull(state.bubbleCorner)
     }
 
     @Test
-    fun dualFromSlowMotionAndBack() {
+    fun dualFromSlowMotionGoesToVideoAndSlowMotionTurnsItOff() {
         vm.selectMode(ScreenMode.SLOW_MOTION)
-        vm.selectMode(ScreenMode.DUAL_VIDEO)
-        assertEquals(CaptureMode.VIDEO, state.mode)
-        assertTrue(engine.state.value.dual)
-        vm.selectMode(ScreenMode.TIME_LAPSE)
+        vm.toggleDual()
+        assertEquals(ScreenMode.DUAL_VIDEO, state.screenMode)
+        vm.selectBarMode(ScreenMode.TIME_LAPSE)
         assertEquals(ScreenMode.TIME_LAPSE, state.screenMode)
+        assertEquals(false, state.rail.dual)
     }
 
     @Test
@@ -118,14 +120,16 @@ class DualModeTest {
         vm.onShutter()
         vm.selectMode(ScreenMode.PHOTO)
         assertEquals(ScreenMode.DUAL_VIDEO, state.screenMode)
+        // While recording the rail has no dual switch.
+        assertNull(state.rail.dual)
     }
 
     @Test
     fun dualOffersNoNightLightOrWarmth() {
         vm.selectMode(ScreenMode.DUAL_PHOTO)
-        val sheet = checkNotNull(state.settings)
-        assertNull(sheet.light)
-        assertTrue(sheet.timer != null && sheet.photoAspect != null)
+        assertNull(state.rail.light)
+        assertNull(state.rail.night)
+        assertTrue(state.rail.timer != null && state.settings?.photoAspect != null)
         assertNull(state.warmth)
     }
 }

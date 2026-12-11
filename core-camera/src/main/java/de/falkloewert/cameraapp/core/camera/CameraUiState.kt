@@ -116,8 +116,11 @@ data class CameraUiState(
      * [bubbleCorner] in [bubbleSize] and always shows its default zoom; zoom, focus and exposure act on [lens].
      */
     val dual: Boolean = false,
-    /** Where the dual bubble sits; kept when dual ends, so it comes back in the same corner. */
-    val bubbleCorner: BubbleCorner = BubbleCorner.TOP_RIGHT,
+    /**
+     * Where the dual bubble sits; kept when dual ends, so it comes back in the same corner. It starts top left, the
+     * app's switches sit top right (#125).
+     */
+    val bubbleCorner: BubbleCorner = BubbleCorner.TOP_LEFT,
     /**
      * A dual recording swapped frame and bubble without rebind: [lens] fills the frame, but the bound main camera
      * (the other one) sits in the bubble, so the frame zooms by a crop only (see [DualLayout.SWAPPED_ZOOM]) until
