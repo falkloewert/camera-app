@@ -47,6 +47,8 @@ class FilmchenControllerTest {
         val onDisk = mutableListOf<ScannedClip>()
         val trashed = mutableSetOf<String>()
         var failTrash = false
+        /** Trashes this many clips of a call, then throws (the media store going away midway). */
+        var trashOnlyFirst: Int? = null
         var failMove = false
         var failScan = false
         val movedOut = mutableListOf<String>()
@@ -68,6 +70,11 @@ class FilmchenControllerTest {
 
         override suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int {
             check(!failTrash) { "media store gone" }
+            trashOnlyFirst?.let { n ->
+                if (trashed) this.trashed += uris.take(n) else this.trashed -= uris.take(n).toSet()
+                trashOnlyFirst = null
+                error("media store gone midway")
+            }
             if (trashed) this.trashed += uris else this.trashed -= uris.toSet()
             return uris.size
         }
@@ -610,6 +617,24 @@ class FilmchenControllerTest {
         runCurrent()
         assertEquals(1, failed.count)
         assertEquals(setOf(clip), media.trashed)
+    }
+
+    @Test
+    fun aMediaStoreFailingMidwayWhileDeletingPutsTheFirstClipsBackOutOfTheTrash() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        record()
+        media.trashOnlyFirst = 1
+        val failed = Failed()
+
+        filmchen.delete("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertTrue(media.trashed.isEmpty())
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
     }
 
     @Test

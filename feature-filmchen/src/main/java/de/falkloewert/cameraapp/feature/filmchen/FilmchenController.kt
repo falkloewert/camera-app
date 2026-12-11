@@ -193,10 +193,13 @@ class FilmchenController(
         // back as a Filmchen once the manifest expires; show the count once that happens in practice.
         try {
             val clips = ownClipsHere(filmchen)
-            media.setTrashed(clips, trashed = true)
+            // The target first: if it cannot be saved nothing else changed; once the clips are in the trash, a target
+            // still pointing here would save the manifest as open again with the next clip.
+            val nextTarget = if (target.folder == folder) FilmchenTarget(target.enabled) else target
+            if (nextTarget != target) store.saveTarget(nextTarget)
             val deleted = filmchen.copy(deletedAt = now(), updatedAt = now())
-            saveOrUndoTrash(deleted, clips, trashed = true)
-            copy(all = merge(all, listOf(deleted)), target = if (target.folder == folder) FilmchenTarget(target.enabled) else target)
+            trashAndSave(deleted, clips, trashed = true)
+            copy(all = merge(all, listOf(deleted)), target = nextTarget)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -211,9 +214,8 @@ class FilmchenController(
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         try {
             val clips = ownClipsHere(filmchen)
-            media.setTrashed(clips, trashed = false)
             val restored = filmchen.copy(customName = filmchen.customName?.let { freeName(it, folder) }, deletedAt = null, updatedAt = now())
-            saveOrUndoTrash(restored, clips, trashed = false)
+            trashAndSave(restored, clips, trashed = false)
             copy(all = merge(all, listOf(restored)))
         } catch (e: CancellationException) {
             throw e
@@ -225,12 +227,13 @@ class FilmchenController(
     }
 
     /**
-     * Saves [next] after [clips] went into ([trashed]) or out of the system trash. If saving fails the manifest keeps its
-     * old state, so the clips go back to where the manifest says they are (else Android would empty the trash for a
-     * Filmchen that counts as open), and the failure goes on.
+     * Moves [clips] into ([trashed]) or out of the system trash, then saves [next]. If either fails, also midway through
+     * the clips, the manifest keeps its old state, so the clips go back to where the manifest says they are (else
+     * Android would empty the trash for a Filmchen that counts as open), and the failure goes on.
      */
-    private suspend fun saveOrUndoTrash(next: Filmchen, clips: List<String>, trashed: Boolean) {
+    private suspend fun trashAndSave(next: Filmchen, clips: List<String>, trashed: Boolean) {
         try {
+            media.setTrashed(clips, trashed)
             store.save(next)
         } catch (e: Exception) {
             withContext(NonCancellable) {
