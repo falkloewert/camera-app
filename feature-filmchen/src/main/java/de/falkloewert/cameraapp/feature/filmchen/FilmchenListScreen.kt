@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -258,10 +259,12 @@ internal fun RenameFilmchenDialog(
     dateText: (LocalDate) -> String,
     onRename: (String, String) -> Unit,
     onDismiss: () -> Unit,
+    immersive: Boolean = false,
 ) {
     val current = FilmchenLabels.name(filmchen, dateText)
     RenameDialog(
         current = current,
+        immersive = immersive,
         onDone = { name ->
             if (name.trim() != current) onRename(filmchen.folder, name)
             onDismiss()
@@ -272,13 +275,15 @@ internal fun RenameFilmchenDialog(
 
 /** Opens with the keyboard up and the name selected, so typing replaces it. */
 @Composable
-private fun RenameDialog(current: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+private fun RenameDialog(current: String, onDone: (String) -> Unit, onDismiss: () -> Unit, immersive: Boolean = false) {
     var text by remember { mutableStateOf(TextFieldValue(current, selection = TextRange(0, current.length))) }
     val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.filmchen_rename)) },
         text = {
+            // Opened over the camera screen: keep its status bar hidden (the list keeps its bar).
+            if (immersive) HideStatusBarInDialog()
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = limitName(text, it, MAX_NAME) },

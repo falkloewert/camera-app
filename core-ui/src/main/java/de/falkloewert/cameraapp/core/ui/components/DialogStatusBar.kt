@@ -3,7 +3,7 @@ package de.falkloewert.cameraapp.core.ui.components
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 
@@ -15,11 +15,10 @@ import androidx.compose.ui.window.DialogWindowProvider
 @Composable
 fun HideStatusBarInDialog() {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
-    DisposableEffect(window) {
+    LaunchedEffect(window) {
         window.insetsController?.apply {
             systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsets.Type.statusBars())
         }
-        onDispose { }
     }
 }

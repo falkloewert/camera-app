@@ -30,7 +30,7 @@
 | `cameraAccent` | `#FFFFFF` | Aktive Auswahl-Flächen auf Kamera-Chrome & Sheet-Knöpfen (aktive Zoom-Stufe, aktive Modus-Pille, gewählter Sheet-Button) |
 | `cameraOnAccent` | `#000000` | Text & Icons auf `cameraAccent` |
 | `primaryGlyph` | `#FFFFFF` | Foto-Auslöser-Kern, Primär-Icons, Titel, Kopf-Chip-Füllung, Wertzeilen |
-| `secondaryGlyph` | `#C4C7C5` | Inaktive Icons & Sekundärtext (z. B. inaktive Zoom-Stufen) |
+| `secondaryGlyph` | `#C4C7C5` | Inaktive Icons & Sekundärtext |
 | `modeBarInactive` | `#8E918F` | Inaktive Einträge im Modus-Karussell & Tempo-Chips *(bei hellem Sucher-Hintergrund auf Kontrast achten)* |
 | `videoAccent` | `#E53935` | Video-Auslöser-Kern, Aufnahme-Stopp-Quadrat, Aufnahme-Timer |
 | `levelerFocusSignal` | `#FEE75C` | Fokus-Ring, eingerastete Wasserwaage / Ziel-Fadenkreuz |
@@ -149,7 +149,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.3 Zoom-Pille & Feinjustier-Rad (`ZoomStepper` / `ZoomWheel`)
 - **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#A6141414`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
-  - **Umsetzung v2 (`ZoomPill`, seit #63):** eine gemeinsame Kapsel statt einzelner Kästchen, je Stufe eine **48 × 48 dp** Zelle (zugleich Touch-Fläche, Breite = 48 dp × Anzahl, bei den vier Stufen 192 dp; ein Pinch-Zwischenwert oder eine fehlende Stufe ändert die Breite um eine Zelle, `CameraUiMetrics.zoomPillWidth`). Aktive Stufe: weißer Kreis ⌀ 44 dp mit schwarzem Text und `×`, inaktive Stufen nur Text in `secondaryGlyph` `#C4C7C5`, kein Rand, keine Animation. Text `13 sp`, Gewicht 600 (`CameraTextStyles.zoomStop`). Die Stufen und welche aktiv ist liefert wie vorher `ZoomStops`. Die Kapsel liegt im Fluss über der Moduszeile (Abstand 8 dp), nicht fest bei 344 dp von unten.
+  - **Umsetzung v2 (`ZoomPill`, seit #63):** eine gemeinsame Kapsel statt einzelner Kästchen, je Stufe eine **48 × 48 dp** Zelle (zugleich Touch-Fläche, Breite = 48 dp × Anzahl, bei den vier Stufen 192 dp; ein Pinch-Zwischenwert oder eine fehlende Stufe ändert die Breite um eine Zelle, `CameraUiMetrics.zoomPillWidth`). Aktive Stufe: weißer Kreis ⌀ 44 dp mit schwarzem Text und `×`, inaktive Stufen nur Text in `primaryGlyph` Weiß wie bei Google (Grau kam über hellem Sucher nur auf etwa 3:1), kein Rand, keine Animation. Text `13 sp`, Gewicht 600 (`CameraTextStyles.zoomStop`). Die Stufen und welche aktiv ist liefert wie vorher `ZoomStops`. Die Kapsel liegt im Fluss über der Moduszeile (Abstand 8 dp), nicht fest bei 344 dp von unten.
 - **Stufen:**
   - Rückkamera: **`,5 · 1× · 2 · 5`** (immer genau diese 4 Stufen; Weitwinkel-Wert aus Capability-Discovery).
   - Frontkamera: **`,9 · 1 · 2 · 5`** (Stufe `1` entspricht `1,25×` als Startstufe; Rad bis Kameramaximum).

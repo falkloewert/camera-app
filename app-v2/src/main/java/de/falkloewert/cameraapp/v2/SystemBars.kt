@@ -4,7 +4,9 @@ import android.view.ViewTreeObserver
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
@@ -23,7 +25,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
  */
 internal val cameraTopInsets: WindowInsets
     @OptIn(ExperimentalLayoutApi::class)
-    @Composable get() = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+    @Composable get() = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
 
 /**
  * Hides the status bar while this is in the composition (the camera screen, Issue #63); a swipe from the top

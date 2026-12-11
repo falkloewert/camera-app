@@ -215,7 +215,7 @@ fun FilmchenSheet(
         }
     }
     // Over the sheet, which stays open: the new name shows right away.
-    renaming?.let { RenameFilmchenDialog(it, dateText, onRename, onDismiss = { renaming = null }) }
+    renaming?.let { RenameFilmchenDialog(it, dateText, onRename, onDismiss = { renaming = null }, immersive = true) }
 }
 
 @Composable

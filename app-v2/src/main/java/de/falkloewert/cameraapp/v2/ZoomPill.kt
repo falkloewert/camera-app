@@ -61,7 +61,8 @@ private fun ZoomCell(chip: ZoomChip, onClick: () -> Unit) {
         Text(
             text = label,
             style = CameraAppTheme.textStyles.zoomStop,
-            color = if (chip.active) colors.cameraOnAccent else colors.secondaryGlyph,
+            // Inactive stops white like Google Camera: grey dropped to about 3:1 over a bright viewfinder.
+            color = if (chip.active) colors.cameraOnAccent else colors.primaryGlyph,
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
