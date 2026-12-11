@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -15,6 +16,12 @@ import kotlinx.coroutines.withContext
 /** Android side: MediaStore access for Filmchen clips. */
 interface FilmchenMedia {
     suspend fun scan(): List<ScannedClip>
+
+    /**
+     * The clips lying in the folder of [folder] right now, also those in the system trash (which [scan] does not
+     * list), each with its URI only: the Filmchen's own recordings among them are the ones delete and restore may touch.
+     */
+    suspend fun clipsIn(folder: String): Set<String>
 
     /** Moves the clips into (true) or out of (false) the system trash; returns how many succeeded. */
     suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int
@@ -43,27 +50,35 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             scan(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix, photo = true)
     }
 
-    private fun scan(collection: Uri, prefix: String, photo: Boolean): List<ScannedClip> {
+    override suspend fun clipsIn(folder: String): Set<String> = withContext(Dispatchers.IO) {
+        val found = scan(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix, photo = false, folder = folder) +
+            scan(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix, photo = true, folder = folder)
+        found.filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
+    }
+
+    /** [folder] set: only that Filmchen's folder, trashed rows included, no durations (nobody needs them there). */
+    private fun scan(collection: Uri, prefix: String, photo: Boolean, folder: String? = null): List<ScannedClip> {
         // DURATION is a column of the video table only.
+        val lean = folder != null
         val projection = listOfNotNull(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.RELATIVE_PATH,
             MediaStore.MediaColumns.DATE_ADDED,
-            MediaStore.Video.Media.DURATION.takeUnless { photo },
+            MediaStore.Video.Media.DURATION.takeUnless { photo || lean },
         ).toTypedArray()
         val result = ArrayList<ScannedClip>()
-        val cursor = appContext.contentResolver.query(
-            collection,
-            projection,
-            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
-            arrayOf("$prefix%"),
-            null,
-        ) ?: return result
+        val query = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?")
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$prefix${folder ?: ""}%"))
+            // Trashed rows are hidden from queries unless asked for.
+            if (folder != null) putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+        }
+        val cursor = appContext.contentResolver.query(collection, projection, query, null) ?: return result
         cursor.use {
             val idCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val pathCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
             val addedCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
-            val durCol = if (photo) -1 else it.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+            val durCol = if (photo || lean) -1 else it.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (it.moveToNext()) {
                 // LIKE treats "_" and "%" in the album name as wildcards, so check the prefix again; only direct
                 // subfolders "<prefix><folder>/" count.
@@ -73,7 +88,7 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
                 if (folder.isEmpty() || '/' in folder) continue
                 val uri = ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
                 val duration = when {
-                    photo -> 0L
+                    photo || folder != null -> 0L
                     it.isNull(durCol) -> probeDuration(uri)
                     else -> it.getLong(durCol).takeIf { d -> d > 0 } ?: probeDuration(uri)
                 }

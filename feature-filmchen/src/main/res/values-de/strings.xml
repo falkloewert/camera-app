@@ -23,6 +23,8 @@
     <string name="filmchen_delete_title">„%1$s“ löschen?</string>
     <string name="filmchen_delete_text">Die Clips kommen in den Papierkorb und lassen sich 30 Tage lang wiederherstellen.</string>
     <string name="filmchen_restore">Wiederherstellen</string>
+    <string name="filmchen_delete_failed">Löschen ging nicht, bitte nochmal versuchen</string>
+    <string name="filmchen_restore_failed">Wiederherstellen ging nicht, bitte nochmal versuchen</string>
     <string name="filmchen_menu">Optionen für %1$s</string>
     <string name="filmchen_back">Zurück</string>
     <string name="filmchen_empty">Noch keine Filmchen. Tippe auf den Filmchen-Knopf und mach ein Foto oder nimm einen Clip auf.</string>
@@ -46,6 +48,7 @@
     <string name="filmchen_editor_to_gallery">In Galerie</string>
     <string name="filmchen_editor_to_gallery_done">In die Galerie verschoben, das Stück bleibt im Filmchen</string>
     <string name="filmchen_editor_to_gallery_failed">Konnte nicht in die Galerie verschoben werden</string>
+    <string name="filmchen_editor_to_gallery_not_saved">Verschoben, aber nicht gespeichert. Bitte nochmal tippen.</string>
     <string name="filmchen_editor_to_gallery_already">Dieses Stück liegt schon in der Galerie</string>
     <string name="filmchen_editor_removed">Entfernt (%1$d)</string>
     <string name="filmchen_editor_format_title">Format des Films</string>
