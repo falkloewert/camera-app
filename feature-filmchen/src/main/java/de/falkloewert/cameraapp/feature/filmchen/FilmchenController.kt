@@ -6,6 +6,7 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenBackup
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenReconciler
@@ -64,7 +65,9 @@ data class FilmchenState(
  * recordings under Movies) and is added to its manifest once saved. A new
  * Filmchen gets its manifest with its first clip. The target survives an app restart; at [start] the manifests
  * are reconciled with the folders on disk, which also picks up clips of a recording the app did not live to
- * add. Mutations run one at a time on [io]; engine calls stay on [scope]'s (main) dispatcher.
+ * add. Mutations run one at a time on [io]; engine calls stay on [scope]'s (main) dispatcher. While
+ * [adoptNewFolders] is false (a backup of an earlier install waits to be taken over), the start's reconcile makes no
+ * manifest for a folder it has none for: one made from the clips alone would win over the backup's, cuts and all.
  */
 class FilmchenController(
     private val engine: CameraEngine,
@@ -74,6 +77,7 @@ class FilmchenController(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    private val adoptNewFolders: () -> Boolean = { true },
 ) {
     private val _state = MutableStateFlow(FilmchenState())
     val state: StateFlow<FilmchenState> = _state.asStateFlow()
@@ -118,15 +122,53 @@ class FilmchenController(
             val alive = target.folder == null || all.any { it.folder == target.folder && it.deletedAt == null }
             Snapshot(all, if (alive) target else FilmchenTarget(enabled = target.enabled))
         }
-        mutate {
-            val reconciled = FilmchenReconciler.reconcile(all, scanOrEmpty(), now())
-            // A failed save (full disk) still opens the editor on the loaded state; the next start saves again.
-            runCatching { reconciled.forEach(store::save) }.onFailure { Log.w(TAG, "Filmchen reconcile not saved: ${it.javaClass.simpleName}") }
-            // The app died before it added the first clip of a new Filmchen: that Filmchen is the target.
-            val pending = _state.value.pendingFolder
-            val adopt = target.enabled && target.folder == null && reconciled.any { it.folder == pending && all.none { f -> f.folder == pending } }
-            copy(all = merge(all, reconciled), target = if (adopt) target.copy(folder = pending) else target, scanned = true)
+        mutate { reconciledWithDisk() }
+    }
+
+    /**
+     * The manifests in line with the folders on disk; a failed save (full disk) still opens the editor on the loaded
+     * state, the next start saves again. Also after a backup was taken over or turned down, and once the user allowed
+     * reading the clips of an earlier install.
+     */
+    private suspend fun Snapshot.reconciledWithDisk(adoptAll: Boolean = false): Snapshot {
+        val known = all.mapTo(HashSet()) { it.folder }
+        val adopt = adoptAll || adoptNewFolders()
+        val reconciled = FilmchenReconciler.reconcile(all, scanOrEmpty().filter { adopt || it.folder in known }, now())
+        runCatching { reconciled.forEach(store::save) }.onFailure { Log.w(TAG, "Filmchen reconcile not saved: ${it.javaClass.simpleName}") }
+        // The app died before it added the first clip of a new Filmchen: that Filmchen is the target.
+        val pending = _state.value.pendingFolder
+        val adoptPending = target.enabled && target.folder == null && reconciled.any { it.folder == pending && all.none { f -> f.folder == pending } }
+        return copy(all = merge(all, reconciled), target = if (adoptPending) target.copy(folder = pending) else target, scanned = true)
+    }
+
+    /** Looks at the folders again, e.g. once the clips of an earlier install may be read. */
+    fun rescan() = mutate { reconciledWithDisk() }
+
+    /**
+     * Takes over the Filmchen of [backup] (an earlier install), merged with what this one recorded into the same folders,
+     * and its target while this one has none ([FilmchenBackup.mergeInto]), then reconciles with the folders. [onDone]
+     * gets on [scope] whether it is saved; nothing is taken over halfway: a failed save puts back what this call overwrote.
+     */
+    fun importBackup(backup: FilmchenBackup, onDone: (Boolean) -> Unit) = mutate {
+        val taken = backup.mergeInto(all, target, now())
+        val written = ArrayList<String>()
+        try {
+            taken.filmchen.forEach {
+                store.save(it)
+                written += it.folder
+            }
+        } catch (e: Exception) {
+            // What this call wrote goes back to what was there: the app's own manifest, or none.
+            withContext(NonCancellable) {
+                written.forEach { folder ->
+                    runCatching { all.firstOrNull { it.folder == folder }?.let(store::save) ?: store.remove(folder) }
+                }
+            }
+            scope.launch { onDone(false) }
+            throw e
         }
+        scope.launch { onDone(true) }
+        copy(all = merge(all, taken.filmchen), target = taken.target ?: target).reconciledWithDisk(adoptAll = true)
     }
 
     /**
@@ -190,8 +232,6 @@ class FilmchenController(
      */
     fun delete(folder: String, onFailed: () -> Unit = {}) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
-        // ponytail: a clip the system refuses to trash (not ours after a reinstall) stays in the gallery and comes
-        // back as a Filmchen once the manifest expires; show the count once that happens in practice.
         try {
             val clips = ownClipsHere(filmchen)
             // The target first: if it cannot be saved nothing else changed; once the clips are in the trash, a target
@@ -238,18 +278,23 @@ class FilmchenController(
     /**
      * Moves [clips] into ([trashed]) or out of the system trash, then saves [next]. If either fails, also midway through
      * the clips, the manifest keeps its old state, so the clips go back to where the manifest says they are (else
-     * Android would empty the trash for a Filmchen that counts as open), and the failure goes on.
+     * Android would empty the trash for a Filmchen that counts as open), and the failure goes on. Only what moved goes
+     * back (one of an earlier install the user just said no to is not asked about again); after a failure midway,
+     * where that is unknown, the own clips.
      */
     private suspend fun trashAndSave(next: Filmchen, clips: List<String>, trashed: Boolean) {
+        var moved: List<String>? = null
         try {
-            val moved = media.setTrashed(clips, trashed)
-            // A clip the system keeps in the trash would be emptied in 30 days while the Filmchen counts as open.
-            check(trashed || moved == clips.size) { "clip stayed in the trash" }
+            moved = media.setTrashed(clips, trashed)
+            // A clip the system keeps in the trash would be emptied in 30 days while the Filmchen counts as open; one
+            // left out of it (the user said no to an earlier install's clips) would come back as a Filmchen of its own.
+            check(moved.size == clips.size) { "clip not moved" }
             store.save(next)
         } catch (e: Exception) {
             withContext(NonCancellable) {
                 try {
-                    media.setTrashed(clips, !trashed)
+                    val back = moved
+                    if (back == null) media.setTrashed(clips, !trashed, ask = false) else if (back.isNotEmpty()) media.setTrashed(back, !trashed)
                 } catch (undo: Exception) {
                     Log.w(TAG, "Filmchen trash not undone: ${undo.javaClass.simpleName}")
                 }

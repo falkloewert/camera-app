@@ -8,6 +8,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenBackup
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
@@ -69,7 +70,11 @@ class FilmchenControllerTest {
             return true
         }
 
-        override suspend fun setTrashed(uris: List<String>, trashed: Boolean): Int {
+        /** The clips of each call. */
+        val calls = mutableListOf<List<String>>()
+
+        override suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean): List<String> {
+            calls += uris
             check(!failTrash) { "media store gone" }
             trashOnlyFirst?.let { n ->
                 if (trashed) this.trashed += uris.take(n) else this.trashed -= uris.take(n).toSet()
@@ -78,7 +83,7 @@ class FilmchenControllerTest {
             }
             val done = uris - refused
             if (trashed) this.trashed += done else this.trashed -= done.toSet()
-            return done.size
+            return done
         }
     }
 
@@ -87,6 +92,9 @@ class FilmchenControllerTest {
         FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true),
         initialState = CameraUiState(binding = BindingStatus.BOUND, mode = CaptureMode.VIDEO),
     )
+
+    /** What [FilmchenController]'s adoptNewFolders answers: false while an old backup waits. */
+    private var adoptNewFolders = true
 
     /** Runs on backgroundScope, which runCurrent advances (advanceUntilIdle ignores background work). */
     private fun TestScope.controller(scope: CoroutineScope = backgroundScope) =
@@ -98,6 +106,7 @@ class FilmchenControllerTest {
             io = StandardTestDispatcher(testScheduler),
             now = { now },
             zone = ZoneOffset.UTC,
+            adoptNewFolders = { adoptNewFolders },
         ).also {
             it.start()
             runCurrent()
@@ -551,6 +560,91 @@ class FilmchenControllerTest {
 
         assertEquals(setOf(own), media.trashed)
         assertEquals(filmchen.state.value.trash.single().folder, "2026-12-07")
+    }
+
+    @Test
+    fun aClipTheUserDoesNotAllowToTrashFailsTheDeleteAndPutsTheOthersBack() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val own = record()
+        val earlier = record()
+        // A clip of an earlier install, the user said no to the system's question.
+        media.refused += earlier
+        val failed = Failed()
+
+        filmchen.delete("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertTrue(media.trashed.isEmpty())
+        assertEquals(listOf(own, earlier), filmchen.state.value.open.single().clips.map { it.uri })
+        // The undo puts back only what moved: no second question about the refused clip.
+        assertEquals(listOf(listOf(own, earlier), listOf(own)), media.calls)
+    }
+
+    @Test
+    fun aBackupOfAnEarlierInstallBringsBackCutsAndTargetAndKeepsWhatWasRecordedMeanwhile() = runTest {
+        // Before the reinstall: a Filmchen with a cut and the target on it.
+        val old = Filmchen(
+            folder = "2026-12-06",
+            createdAt = now - 86_400_000,
+            clips = listOf(FilmchenClip("content://media/1", now - 86_400_000, 4000, id = "p1", startMs = 500, endMs = 3000)),
+            updatedAt = now - 1000,
+        )
+        val clash = Filmchen(folder = "2026-12-07", createdAt = now, customName = "Alt", updatedAt = now - 1000)
+        val backup = FilmchenBackup(savedAt = now, filmchen = listOf(old, clash), target = FilmchenTarget(enabled = true, folder = "2026-12-06"))
+        media.onDisk += ScannedClip("content://media/1", "2026-12-06", now - 86_400_000, 4000)
+        // After it: the old folder is visible (permission given), the backup still waits.
+        adoptNewFolders = false
+        val filmchen = controller()
+        assertTrue(filmchen.state.value.all.isEmpty())
+        // Recorded since the reinstall into the folder of the backup's "2026-12-07".
+        filmchen.chooseNew()
+        runCurrent()
+        val meanwhile = record()
+        var saved: Boolean? = null
+
+        filmchen.importBackup(backup) { saved = it }
+        runCurrent()
+
+        assertEquals(true, saved)
+        val all = filmchen.state.value.all.associateBy { it.folder }
+        assertEquals(500L to 3000L, all.getValue("2026-12-06").clips.single().let { it.startMs to it.endMs })
+        assertEquals("Alt", all.getValue("2026-12-07").customName)
+        assertEquals(listOf(meanwhile), all.getValue("2026-12-07").clips.map { it.uri })
+        // The app's own target (it recorded meanwhile) stays.
+        assertEquals("2026-12-07", filmchen.state.value.target.folder)
+        // Saved to disk: a restart has it too.
+        assertEquals(setOf("2026-12-06", "2026-12-07"), FilmchenStore(dir.root).loadAll().map { it.folder }.toSet())
+    }
+
+    @Test
+    fun theTargetOfABackupComesBackWhenTheAppHasNoneOfItsOwn() = runTest {
+        val old = Filmchen(folder = "2026-12-06", createdAt = now, updatedAt = now)
+        val filmchen = controller()
+
+        filmchen.importBackup(FilmchenBackup(savedAt = now, filmchen = listOf(old), target = FilmchenTarget(enabled = true, folder = "2026-12-06"))) {}
+        runCurrent()
+
+        assertEquals(FilmchenTarget(enabled = true, folder = "2026-12-06"), filmchen.state.value.target)
+        assertEquals("Filmchen/2026-12-06", engine.state.value.captureFolder)
+    }
+
+    @Test
+    fun whileABackupWaitsTheStartMakesNoFilmchenFromAFolderAlone() = runTest {
+        media.onDisk += ScannedClip("content://media/1", "2026-12-06", now, 4000)
+        adoptNewFolders = false
+        val filmchen = controller()
+
+        assertTrue(filmchen.state.value.scanned)
+        assertTrue(filmchen.state.value.all.isEmpty())
+
+        // Turned down: the folder becomes a Filmchen as before.
+        adoptNewFolders = true
+        filmchen.rescan()
+        runCurrent()
+        assertEquals("2026-12-06", filmchen.state.value.all.single().folder)
     }
 
     /** What [FilmchenController.delete] or [FilmchenController.restore] reported as failed. */

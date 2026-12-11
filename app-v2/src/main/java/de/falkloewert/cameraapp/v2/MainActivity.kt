@@ -18,8 +18,10 @@ import de.falkloewert.cameraapp.core.camera.CameraXEngine
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
+import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenBackupFile
 import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenMedia
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
 import java.io.File
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
@@ -46,7 +48,7 @@ class MainActivity : ComponentActivity() {
 
 /**
  * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera` (Filmchen clips in `Movies/Falks
- * Kamera/Filmchen/<folder>`, their manifests in the app's files; exported films next to the videos, clips for
+ * Kamera/Filmchen/<folder>`, their manifests in the app's files with a backup in `Documents/Falks Kamera`; exported films next to the videos, clips for
  * editing apps in `Movies/Falks Kamera/Schnitt-Apps/<name>`), released with the ViewModel; the
  * settings sheet's choices come back from the last start. Without a light sensor there is no auto night.
  */
@@ -62,13 +64,19 @@ private val cameraViewModelFactory = viewModelFactory {
             MediaNaming.relativePath(Environment.DIRECTORY_PICTURES, media),
         )
         val filmchenStore = FilmchenStore(File(application.filesDir, "filmchen"))
+        val backupFile = MediaStoreFilmchenBackupFile(application, MediaNaming.relativePath(Environment.DIRECTORY_DOCUMENTS, media))
+        val backup = FilmchenBackupKeeper(backupFile, application.filesDir)
         val lightSensor = application.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT)
         CameraViewModel(
             engine,
             onRelease = engine::release,
             settingsStore = store,
             hasLightSensor = lightSensor != null,
-            filmchenFactory = { scope -> FilmchenController(engine, filmchenStore, filmchenMedia, scope) },
+            filmchenFactory = { scope ->
+                FilmchenController(engine, filmchenStore, filmchenMedia, scope, adoptNewFolders = backup::adoptNewFolders)
+            },
+            backup = backup,
+            backupPickerStart = backupFile.pickerStart,
             exporter = FilmchenExporter.get(application, filmchenMedia, MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media)),
         )
     }

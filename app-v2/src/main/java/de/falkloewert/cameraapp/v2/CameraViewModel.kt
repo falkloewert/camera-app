@@ -20,6 +20,8 @@ import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
+import android.net.Uri
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +53,9 @@ private const val COUNTDOWN_TICK_MS = 1000L
  * ViewModel the self-timer, and every change is saved. [hasLightSensor]: the device can measure the ambient
  * light, see [onAmbientLight]. [clock] is injectable for tests. [filmchenFactory] builds the Filmchen target on the
  * ViewModel's scope; without it the camera has no Filmchen. [exporter] outlives the ViewModel; its finished exports
- * go into the manifests here, also one that finished while no ViewModel was alive.
+ * go into the manifests here, also one that finished while no ViewModel was alive. [backup] keeps the
+ * Filmchen-Sicherung with the Filmchen and the settings and brings them back after a reinstall; its file picker opens
+ * in [backupPickerStart].
  */
 class CameraViewModel(
     private val engine: CameraEngine,
@@ -61,6 +65,8 @@ class CameraViewModel(
     hasLightSensor: Boolean = true,
     filmchenFactory: ((CoroutineScope) -> FilmchenController)? = null,
     val exporter: FilmchenExporter? = null,
+    val backup: FilmchenBackupKeeper? = null,
+    val backupPickerStart: Uri? = null,
 ) : ViewModel() {
 
     val filmchen: FilmchenController? = filmchenFactory?.invoke(viewModelScope)?.also { it.start() }
@@ -122,6 +128,24 @@ class CameraViewModel(
                 .drop(1)
                 .collect(settingsStore::save)
         }
+        if (filmchen != null && backup != null) {
+            val settings = combine(engine.state, local) { camera, ui -> encode(StoredSettings(camera.settings, ui.timerSeconds)) }
+            backup.start(viewModelScope, filmchen, settings.distinctUntilChanged()) { applySettings(decode(it::get)) }
+        }
+    }
+
+    /** The settings of a Filmchen-Sicherung taken over after a reinstall; saved like any change. */
+    private fun applySettings(settings: StoredSettings) {
+        val camera = settings.camera
+        engine.dispatch(CameraAction.SetPhotoAspect(camera.photoAspect))
+        engine.dispatch(CameraAction.SetLight(camera.light))
+        camera.videoQuality?.let { engine.dispatch(CameraAction.SetVideoQuality(it)) }
+        engine.dispatch(CameraAction.SetBubbleSize(camera.bubbleSize))
+        // The looks first: a style that is not among them would be stepped past.
+        engine.dispatch(CameraAction.SetBubbleLooks(camera.bubbleLooks))
+        engine.dispatch(CameraAction.SetBubbleStyle(camera.bubbleStyle))
+        engine.dispatch(CameraAction.SetBubbleBorderColor(camera.bubbleBorderColor))
+        setTimer(settings.timerSeconds)
     }
 
     /** Turns the ambient light into [CameraAction.SetSceneDark] while the light sensor runs. */

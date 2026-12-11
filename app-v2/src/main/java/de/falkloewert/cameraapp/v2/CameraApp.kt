@@ -17,6 +17,7 @@ import android.view.OrientationEventListener
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupCard
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
 import de.falkloewert.cameraapp.feature.filmchen.editor.FilmchenEditorScreen
@@ -78,6 +81,22 @@ fun CameraApp(viewModel: CameraViewModel) {
     fun askAgainThenSettings(permission: String) {
         askedFromSettings = permission
         requestPermissions()
+    }
+
+    // The system's "Allow?" for clips of an earlier install (delete and restore after a reinstall).
+    // The answer goes to the request that was shown, never to one that came up meanwhile (the first timed out).
+    val consent by MediaConsent.pending.collectAsStateWithLifecycle()
+    var shownConsent by remember { mutableStateOf<MediaConsent.Request?>(null) }
+    val consentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        shownConsent?.answer(it.resultCode == Activity.RESULT_OK)
+        shownConsent = null
+    }
+    LaunchedEffect(consent, shownConsent) {
+        val request = consent
+        if (request != null && shownConsent == null) {
+            shownConsent = request
+            consentLauncher.launch(IntentSenderRequest.Builder(request.sender).build())
+        }
     }
 
     // Also catches the return from the system settings.
@@ -158,6 +177,11 @@ fun CameraApp(viewModel: CameraViewModel) {
                 onDelete = controller::delete,
                 onRestore = controller::restore,
                 highlight = filmchenList?.highlight,
+                top = {
+                    val backup = viewModel.backup
+                    val pickerStart = viewModel.backupPickerStart
+                    if (backup != null && pickerStart != null) FilmchenBackupCard(backup, pickerStart)
+                },
             )
         } else {
             CameraScreen(

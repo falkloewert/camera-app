@@ -71,7 +71,7 @@ import java.time.ZoneId
  * All Filmchen in three sections: open, finished (exported and unchanged since), trash. Tapping an open or
  * finished one opens the editor; the menu exports it, continues filming into it (makes it the target, back to the
  * camera), saves its clips as copies into the gallery, renames, deletes (with confirmation) or restores. [highlight] is the one the camera's thumbnail pointed
- * at.
+ * at. [top] sits above the list, also above the empty note (the backup card after a reinstall).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +87,7 @@ fun FilmchenListScreen(
     onRestore: (folder: String, onFailed: () -> Unit) -> Unit,
     highlight: String? = null,
     now: () -> Long = System::currentTimeMillis,
+    top: @Composable () -> Unit = {},
 ) {
     val dateText = rememberDateText()
     var renaming by remember { mutableStateOf<Filmchen?>(null) }
@@ -116,69 +117,72 @@ fun FilmchenListScreen(
             )
         },
     ) { padding ->
-        if (state.loaded && state.all.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding).padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.filmchen_empty), style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.padding(padding)) {
+            top()
+            if (state.loaded && state.all.isEmpty()) {
+                Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.filmchen_empty), style = MaterialTheme.typography.bodyLarge)
+                }
+                return@Column
             }
-            return@Scaffold
-        }
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.padding(padding)) {
-            val sections = listOf(
-                R.string.filmchen_section_open to state.open,
-                R.string.filmchen_section_finished to state.finished,
-                R.string.filmchen_section_trash to state.trash,
-            )
-            for ((title, list) in sections) {
-                if (list.isEmpty()) continue
-                item(key = "header-$title") { SectionHeader(stringResource(title)) }
-                items(list, key = { it.folder }) { filmchen ->
-                    val inTrash = filmchen.deletedAt != null
-                    // Finished: the export it is finished by; else the last one, which it changed since.
-                    val exportedOn = (filmchen.currentExport ?: filmchen.lastExport)?.let { dateText(Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate()) }
-                    FilmchenRow(
-                        filmchen = filmchen,
-                        name = FilmchenLabels.name(filmchen, dateText),
-                        detail = buildString {
-                            append(pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount))
-                            append(" · ")
-                            append(FilmchenLabels.duration(filmchen.totalDurationMs))
-                            val deletedAt = filmchen.deletedAt
-                            if (deletedAt != null) {
-                                val days = FilmchenLabels.daysLeft(deletedAt, now())
+            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                val sections = listOf(
+                    R.string.filmchen_section_open to state.open,
+                    R.string.filmchen_section_finished to state.finished,
+                    R.string.filmchen_section_trash to state.trash,
+                )
+                for ((title, list) in sections) {
+                    if (list.isEmpty()) continue
+                    item(key = "header-$title") { SectionHeader(stringResource(title)) }
+                    items(list, key = { it.folder }) { filmchen ->
+                        val inTrash = filmchen.deletedAt != null
+                        // Finished: the export it is finished by; else the last one, which it changed since.
+                        val exportedOn = (filmchen.currentExport ?: filmchen.lastExport)?.let { dateText(Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate()) }
+                        FilmchenRow(
+                            filmchen = filmchen,
+                            name = FilmchenLabels.name(filmchen, dateText),
+                            detail = buildString {
+                                append(pluralStringResource(R.plurals.filmchen_clips, filmchen.clipCount, filmchen.clipCount))
                                 append(" · ")
-                                append(pluralStringResource(R.plurals.filmchen_days_left, days, days))
-                            } else if (filmchen.finished && exportedOn != null) {
-                                append(" · ")
-                                append(stringResource(R.string.filmchen_exported_on, exportedOn))
-                            } else if (filmchen.customName != null) {
-                                // A date name already says the day.
-                                append(" · ")
-                                append(dateText(FilmchenLabels.day(filmchen)))
-                            }
-                        },
-                        note = if (!inTrash && !filmchen.finished && exportedOn != null) {
-                            stringResource(R.string.filmchen_changed_since_export, exportedOn)
-                        } else {
-                            null
-                        },
-                        highlighted = filmchen.folder == highlight,
-                        // In the trash only the menu restores, a stray tap must not.
-                        onClick = if (inTrash) null else { { onOpen(filmchen.folder) } },
-                        menu = if (inTrash) {
-                            listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) { message(restoreFailed) } })
-                        } else {
-                            listOf(
-                                stringResource(R.string.filmchen_export) to { onExport(filmchen.folder) },
-                                stringResource(R.string.filmchen_continue) to { onContinue(filmchen.folder) },
-                                stringResource(R.string.filmchen_save_to_gallery) to {
-                                    message(saving, SnackbarDuration.Indefinite) // until the result replaces it, else a second tap copies twice
-                                    onSaveToGallery(filmchen.folder) { saved, of -> message(savedText(saved, of)) }
-                                },
-                                stringResource(R.string.filmchen_rename) to { renaming = filmchen },
-                                stringResource(R.string.filmchen_delete) to { deleting = filmchen },
-                            )
-                        },
-                    )
+                                append(FilmchenLabels.duration(filmchen.totalDurationMs))
+                                val deletedAt = filmchen.deletedAt
+                                if (deletedAt != null) {
+                                    val days = FilmchenLabels.daysLeft(deletedAt, now())
+                                    append(" · ")
+                                    append(pluralStringResource(R.plurals.filmchen_days_left, days, days))
+                                } else if (filmchen.finished && exportedOn != null) {
+                                    append(" · ")
+                                    append(stringResource(R.string.filmchen_exported_on, exportedOn))
+                                } else if (filmchen.customName != null) {
+                                    // A date name already says the day.
+                                    append(" · ")
+                                    append(dateText(FilmchenLabels.day(filmchen)))
+                                }
+                            },
+                            note = if (!inTrash && !filmchen.finished && exportedOn != null) {
+                                stringResource(R.string.filmchen_changed_since_export, exportedOn)
+                            } else {
+                                null
+                            },
+                            highlighted = filmchen.folder == highlight,
+                            // In the trash only the menu restores, a stray tap must not.
+                            onClick = if (inTrash) null else { { onOpen(filmchen.folder) } },
+                            menu = if (inTrash) {
+                                listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) { message(restoreFailed) } })
+                            } else {
+                                listOf(
+                                    stringResource(R.string.filmchen_export) to { onExport(filmchen.folder) },
+                                    stringResource(R.string.filmchen_continue) to { onContinue(filmchen.folder) },
+                                    stringResource(R.string.filmchen_save_to_gallery) to {
+                                        message(saving, SnackbarDuration.Indefinite) // until the result replaces it, else a second tap copies twice
+                                        onSaveToGallery(filmchen.folder) { saved, of -> message(savedText(saved, of)) }
+                                    },
+                                    stringResource(R.string.filmchen_rename) to { renaming = filmchen },
+                                    stringResource(R.string.filmchen_delete) to { deleting = filmchen },
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
