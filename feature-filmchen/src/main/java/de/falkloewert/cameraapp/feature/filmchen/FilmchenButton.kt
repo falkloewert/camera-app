@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -159,6 +160,7 @@ fun FilmchenSheet(
     val choose = { action: () -> Unit -> action(); onDismiss() }
     val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
     ModalBottomSheet(onDismissRequest = onDismiss) {
+        HideStatusBarInDialog()
         // The way to the list stays in reach however many Filmchen are open.
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),

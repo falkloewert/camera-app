@@ -28,8 +28,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
@@ -98,7 +98,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -120,6 +119,7 @@ import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
+import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
@@ -280,6 +280,7 @@ fun CameraScreen(
         viewModel.onMessageShown(message.id)
     }
 
+    ImmersiveStatusBar()
     val glyphAngle = rememberAnimatedGlyphRotation(state.glyphRotation)
     val chrome = CameraAppTheme.chromeColors
     val flashAlpha = rememberShutterFeedback(state.cue, viewModel::onCueHandled)
@@ -307,7 +308,7 @@ fun CameraScreen(
 
     // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/).
     Box(Modifier.fillMaxSize().background(chrome.cameraChromeBackground).semantics { testTagsAsResourceId = true }) {
-        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
             val aspect = state.viewfinderAspect
             val width = viewfinderWidth(maxWidth, maxHeight, aspect)
             Box(
@@ -386,7 +387,7 @@ fun CameraScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
+                .windowInsetsPadding(cameraTopInsets)
                 .padding(top = CameraSpacing.Sm),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -445,7 +446,7 @@ fun CameraScreen(
 
         // Over the controls: a bubble in a bottom corner shows its handle where the zoom chips are.
         state.bubbleCorner?.takeIf { bubbleSelection.selected && !bubbleMoving }?.let { corner ->
-            BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
                 val aspect = state.viewfinderAspect
                 val width = viewfinderWidth(maxWidth, maxHeight, aspect)
                 Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
@@ -528,7 +529,7 @@ private fun Controls(
             .padding(top = CameraSpacing.Xl, bottom = CameraSpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Tagged(Control.ZOOM) { ZoomChips(state.zoomChips, onZoom = viewModel::setZoom) }
+        Tagged(Control.ZOOM) { ZoomPill(state.zoomChips, onZoom = viewModel::setZoom) }
         Spacer(Modifier.height(CameraSpacing.Sm))
         ModeBar(
             modes = modeItems,
@@ -667,6 +668,7 @@ private fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewMod
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         scrimColor = Color.Transparent,
     ) {
+        HideStatusBarInDialog()
         // The sheet is a window of its own, the resource ids of the screen do not reach it.
         Column(
             Modifier
@@ -907,42 +909,6 @@ private fun WorldSwitch(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ZoomChips(chips: List<ZoomChip>, onZoom: (Float) -> Unit) {
-    if (chips.isEmpty()) return
-    val scheme = MaterialTheme.colorScheme
-    val colors = FilterChipDefaults.filterChipColors(
-        containerColor = overlayContainer(),
-        labelColor = scheme.onSurface,
-        // primary instead of the M3 default secondaryContainer: the active zoom has to stand out over any image.
-        selectedContainerColor = scheme.primary,
-        selectedLabelColor = scheme.onPrimary,
-    )
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        chips.forEach { chip ->
-            val label = ZoomFormatter.format(chip.ratio, isActive = chip.active)
-            val description = stringResource(R.string.zoom_to, ZoomFormatter.format(chip.ratio, isActive = true))
-            FilterChip(
-                selected = chip.active,
-                onClick = { onZoom(chip.ratio) },
-                label = {
-                    Text(
-                        text = label,
-                        modifier = Modifier.widthIn(min = 24.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        textAlign = TextAlign.Center,
-                    )
-                },
-                colors = colors,
-                modifier = Modifier.semantics { contentDescription = description },
-            )
         }
     }
 }
