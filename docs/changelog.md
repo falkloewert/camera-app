@@ -142,5 +142,8 @@
 - **2026-12-11 (In Galerie speichern ohne Unterordner, Refs #116):**
   Kopien landen direkt in `Movies|Pictures/Falks Kamera/` statt in einem Ordner je Filmchen-Name (Falk: sonst entsteht bei jedem Speichern und nach jedem Umbenennen ein neuer Ordner). `FilmchenMedia.copyToAlbum` ohne `subfolder`.
 
+- **2026-12-11 (Telegram-Anbindung entfernt):**
+  Falk hat Telegram für die App nie genutzt, APKs installiert der Agent per adb. Entfernt: `pr-notify.yml`, Telegram-Ping in `quality-milestone.yml`, Bot (`telegram-bot.py`, Test, Dockerfile, Compose-Dienst) und `notify-telegram.sh`. Gemeinsamer Debug-Keystore bleibt. Sammelbot (loewert-lab-ops) hat einen eigenen Bot und ist nicht betroffen.
+
 - **2026-12-11 (Schnell-Leiste oben rechts, Closes #125):**
   Neue Leiste oben rechts für Foto und Video (`Rail.kt`, `RailState`, `ControlMap`-Orte `RAIL`/`RAIL_MORE`): Licht (Blitz in Foto, Taschenlampe in den Video-Modi), Nacht (nur Foto, gefüllt, wenn Nacht läuft), Dual als Schalter, Filmchen (aus dem Dock rechts); hinter dem Pfeil Timer (Tippen schaltet durch) und neu Raster (gespeichert). Licht und Nacht bleiben ein Feld `CaptureSettings.light`. Modus-Zeile nur noch Aufnahme-Arten, Dual bleibt beim Foto/Video-Wechsel an; Nacht-Anzeige der Kopfzeile, `TORCH` und „Mehr Licht“ im Blatt entfallen, Zeitlupe hat kein Blatt mehr. Entscheid aus #63 („Nacht als Modus“) überholt.

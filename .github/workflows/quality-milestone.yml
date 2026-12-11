@@ -29,8 +29,6 @@ jobs:
           PR_THRESHOLD: "5"
           COOLDOWN_DAYS: "3"
           FORCE_RUN: ${{ github.event.inputs.force || 'false' }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python3 - <<'PY'
           import datetime, json, os, subprocess, sys
@@ -113,16 +111,4 @@ jobs:
           ], text=True).strip()
           print(f"Created milestone issue: {issue_url}")
 
-          # Optional Telegram ping
-          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
-          if token and chat_id:
-              msg = f"🛠️ camera-app: {len(recent)} PRs seit dem letzten Check gemergt — Qualitäts-Check-Issue angelegt:\n{issue_url}"
-              subprocess.run([
-                  "curl", "-fsS", "-X", "POST",
-                  f"https://api.telegram.org/bot{token}/sendMessage",
-                  "--data-urlencode", f"chat_id={chat_id}",
-                  "--data-urlencode", f"text={msg}",
-                  "--data-urlencode", "disable_web_page_preview=true"
-              ], check=False, stdout=subprocess.DEVNULL)
           PY
