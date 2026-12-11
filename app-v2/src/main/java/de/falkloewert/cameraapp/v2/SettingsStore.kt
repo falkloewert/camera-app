@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.content.Context
+import androidx.core.content.edit
 import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
 import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.BubbleStyle
@@ -38,7 +39,7 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
     override fun load() = decode { prefs.getString(it, null) }
 
     override fun save(settings: StoredSettings) =
-        prefs.edit().apply { encode(settings).forEach { (key, value) -> putString(key, value) } }.apply()
+        prefs.edit { encode(settings).forEach { (key, value) -> putString(key, value) } }
 }
 
 private const val KEY_TIMER = "timer_seconds"

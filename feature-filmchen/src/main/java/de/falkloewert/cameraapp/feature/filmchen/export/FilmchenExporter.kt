@@ -18,6 +18,7 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
@@ -132,7 +133,7 @@ class FilmchenExporter private constructor(
     /** The last choice between 1080p and "Beste" in the sheet, kept for the next export. */
     var preferBest: Boolean
         get() = prefs.getBoolean(PREF_BEST, false)
-        set(value) = prefs.edit().putBoolean(PREF_BEST, value).apply()
+        set(value) = prefs.edit { putBoolean(PREF_BEST, value) }
 
     /** The album the film goes to, e.g. "Falks Kamera". */
     val albumName: String get() = albumPath.substringAfterLast('/')

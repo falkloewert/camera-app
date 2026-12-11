@@ -100,6 +100,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.blue
@@ -876,7 +877,7 @@ private fun WorldSwitch(
         )
         Box(
             Modifier
-                .offset(x = knobX)
+                .offset { IntOffset(knobX.roundToPx(), 0) }
                 .size(WORLD_SWITCH_KNOB)
                 .clip(CircleShape)
                 .background(scheme.inverseSurface),
