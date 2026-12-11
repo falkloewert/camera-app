@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
@@ -97,6 +98,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.image.ImageOutput
+import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
@@ -222,7 +224,11 @@ fun FilmchenEditorScreen(
 
     // The preview player: the playable pieces as a clipped playlist.
     val player = remember {
-        ExoPlayer.Builder(context).build().apply { setSeekParameters(SeekParameters.EXACT) }
+        ExoPlayer.Builder(context).build().apply {
+            setSeekParameters(SeekParameters.EXACT)
+            // Debug builds log play, seek and dropped frames for the app log file (#140, #139).
+            if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) addAnalyticsListener(EventLogger())
+        }
     }
     var playing by remember { mutableStateOf(false) }
     var currentId by remember { mutableStateOf<String?>(null) }

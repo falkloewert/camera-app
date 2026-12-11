@@ -86,6 +86,7 @@ Neue Kern-Knöpfe oder umbenannte Beschriftungen: Labels in `scripts/emulator-sm
   adb shell am start -n de.falkloewert.cameraapp.v2/.MainActivity
   ```
 - Rechte-Ablauf prüfen: `adb shell pm revoke de.falkloewert.cameraapp.v2 android.permission.CAMERA`, App neu starten (Dialog, dann Erklärseite, nach zweitem „Nicht erlauben“ der Link in die Einstellungen).
+- App-Log (nur Debug-Build, #140): alles, was der Prozess loggt (eigene Tags, ExoPlayer-`EventLogger` im Editor mit abgelegten Bildern, Abstürze), steht auch in `files/logs/app.log` (plus `app.log.1`, je 5 MB) und übersteht Neustart und vollen logcat-Puffer: `adb shell run-as de.falkloewert.cameraapp.v2 cat files/logs/app.log`. Jeder Start beginnt mit `===== … app start, pid … =====`.
 - Aufnahmen landen in `Pictures/Falks Kamera` und `Movies/Falks Kamera` (`adb shell ls /sdcard/Pictures/"Falks Kamera"`). Absturzfrei? `adb logcat -d | grep -c "FATAL EXCEPTION"` muss `0` sein.
 - Prüfpfad: Foto, Video (Timer läuft, Pause links statt Vorschaubild: Timer steht, Punkt grau, Fortsetzen zählt weiter, Clip ohne Lücke; in der Pause Kamera wechseln, bleibt pausiert; Stopp in der Pause speichert den Clip; Stopp), Zeitlupe, Zeitraffer, Kamerawechsel, Pinch-Zoom und Zoom-Stufen, Vorschaubild tippen (Galerie öffnet), Gerät drehen (Glyphen drehen, Layout bleibt). Screenshot: `adb exec-out screencap -p > /tmp/v2.png`.
 - Gesten und Sucher (Issue #41):

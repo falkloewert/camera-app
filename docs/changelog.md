@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-12 (Debug-Logdatei, Refs #140):**
+  Nur im Debug-Build kopiert ein `ContentProvider` (`app-v2/src/debug`) alles, was der App-Prozess in logcat schreibt, nach `files/logs/app.log` (zwei Teile à 5 MB, übersteht Neustart und vollen Ringpuffer), Absturz-Stacktraces direkt. Der Editor-Player hängt im Debug-Build ExoPlayers `EventLogger` an (Abspielen, Springen, abgelegte Bilder für #139). Release enthält nichts davon.
+
 - **2026-11-21 (Architektur-Audit & Grundsatzbeschluss, PR #19, Refs #18):**
   Bestands-Scan des Open-Camera-Forks (`docs/ARCHITECTURE-AUDIT.md`) und Grundsatzbeschluss **Option C → B**: kurzer Hardware-Spike am Pixel 9 Pro, danach sauberer modularer Neubau als Hybrid-Stack (**Kotlin + Jetpack Compose + CameraX 1.6 + Media3** + **Rust-Stitching-Kern**). Neues strategisches Ziel **Public-Ready** (`minSdk = 31`, Capability-Discovery, 100 % eigener Code/Assets), Autonomie-Regel in `AGENTS.md` und Branding-Richtung (Salbei-Blenden-Icon, Arbeitsname „Falks Kamera“, Issue #16) verankert.
 
