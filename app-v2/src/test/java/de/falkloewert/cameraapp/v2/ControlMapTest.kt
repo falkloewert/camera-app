@@ -42,7 +42,7 @@ class ControlMapTest {
             )
         }
         fun modesWith(control: Control) = ControlMap.entries.filter { control in it.controls }.map { it.mode }
-        // Night is photo processing a dual snapshot does not have (night video is #126); the light is the flash of a photo
+        // Night is photo processing a dual snapshot does not have (night video was dropped, #126); the light is the flash of a photo
         // and the torch of a recording, a dual snapshot has neither. The strengths belong to their mode.
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
         assertEquals(ScreenMode.entries - ScreenMode.DUAL_PHOTO, modesWith(Control.LIGHT))
