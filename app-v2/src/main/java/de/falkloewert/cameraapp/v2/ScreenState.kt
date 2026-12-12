@@ -166,6 +166,8 @@ data class CameraScreenState(
     val holdStill: Boolean = false,
     /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
     val captureProgress: Float? = null,
+    /** The camera's estimate for that night photo in ms, null without one; the ring then follows [captureProgress]. */
+    val captureEstimateMs: Long? = null,
     /** The bound photo session runs night (night mode, or auto night in the dark): the shutter shows a moon. */
     val nightShutter: Boolean = false,
     val rail: RailState = RailState(),
@@ -311,6 +313,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         },
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
+        captureEstimateMs = engine.captureEstimateMs,
         rail = rail(engine, caps, local, screenMode),
         ringLight = CameraStateReducer.ringLightActive(engine),
         showGrid = allows(Control.GRID) && local.grid,

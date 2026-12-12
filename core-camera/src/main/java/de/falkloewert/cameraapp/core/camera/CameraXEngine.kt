@@ -36,6 +36,7 @@ import androidx.camera.core.ConcurrentCamera
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageCaptureLatencyEstimate
 import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
@@ -869,13 +870,26 @@ class CameraXEngine(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder),
         ).build()
+        val pressedAt = SystemClock.elapsedRealtime()
+        if (night) {
+            val estimate = capture.realtimeCaptureLatencyEstimate
+            Log.i(TAG, "Night shot: estimate capture ${estimate.captureLatencyMillis} ms + processing ${estimate.processingLatencyMillis} ms")
+            if (estimate != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY) {
+                emit(CameraEvent.CaptureEstimate(estimate.captureLatencyMillis + estimate.processingLatencyMillis))
+            }
+        }
         capture.takePicture(
             options,
             mainExecutor,
             object : ImageCapture.OnImageSavedCallback {
-                override fun onCaptureProcessProgressed(progress: Int) = emit(CameraEvent.CaptureProgress(progress))
+                override fun onCaptureProcessProgressed(progress: Int) {
+                    // ponytail: logged to calibrate the ring against the real pipeline (#142); drop once it matches.
+                    Log.i(TAG, "Night shot: progress $progress % after ${SystemClock.elapsedRealtime() - pressedAt} ms")
+                    emit(CameraEvent.CaptureProgress(progress))
+                }
 
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                    if (night) Log.i(TAG, "Night shot: saved after ${SystemClock.elapsedRealtime() - pressedAt} ms")
                     val uri = outputFileResults.savedUri
                     emit(
                         if (uri != null) {

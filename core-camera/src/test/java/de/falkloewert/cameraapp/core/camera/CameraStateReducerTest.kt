@@ -294,6 +294,17 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun theNightShotKeepsTheCameraEstimateUntilSaved() {
+        val shooting = reduce(bound().copy(boundNight = true), CameraAction.CapturePhoto).state
+        val estimated = CameraStateReducer.reduce(shooting, CameraEvent.CaptureEstimate(3_200))
+        assertEquals(3_200L, estimated.captureEstimateMs)
+        val saved = CameraStateReducer.reduce(estimated, CameraEvent.Finished(CameraResult.Saved("content://x", CaptureMode.PHOTO)))
+        assertNull(saved.captureEstimateMs)
+        // A normal photo has no ring, an estimate for it is dropped.
+        assertNull(CameraStateReducer.reduce(bound(), CameraEvent.CaptureEstimate(3_200)).captureEstimateMs)
+    }
+
+    @Test
     fun aModeChangeWaitsForTheNightShot() {
         val shooting = bound().copy(nightMode = true, boundNight = true, nightCaptureRunning = true, photosInProgress = 1)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(shooting, CameraAction.SelectMode(CaptureMode.PHOTO)).state))

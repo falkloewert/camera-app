@@ -39,6 +39,9 @@ sealed interface CameraEvent {
     /** Processing progress of a running photo capture in percent (extensions such as night report it). */
     data class CaptureProgress(val percent: Int) : CameraEvent
 
+    /** The camera's estimate for the night shot just taken, see [CameraUiState.captureEstimateMs]. */
+    data class CaptureEstimate(val millis: Long) : CameraEvent
+
     /** A capture or recording ended; also ends a running recording. */
     data class Finished(val result: CameraResult) : CameraEvent
 }
@@ -409,7 +412,12 @@ object CameraStateReducer {
                     reject(state, CameraErrorCode.NOT_READY, "photo needs bound photo mode")
                 // The bound session decides, not the wish: a lens may have fallen back to normal photos.
                 state.boundNight -> accept(
-                    state.copy(photosInProgress = state.photosInProgress + 1, nightCaptureRunning = true, captureProgress = null),
+                    state.copy(
+                        photosInProgress = state.photosInProgress + 1,
+                        nightCaptureRunning = true,
+                        captureProgress = null,
+                        captureEstimateMs = null,
+                    ),
                 )
                 else -> accept(triggered(state, ShutterTrigger.PHOTO).copy(photosInProgress = state.photosInProgress + 1))
             }
@@ -513,6 +521,8 @@ object CameraStateReducer {
             }
         is CameraEvent.CaptureProgress ->
             if (state.nightCaptureRunning) state.copy(captureProgress = event.percent.coerceIn(0, 100)) else state
+        is CameraEvent.CaptureEstimate ->
+            if (state.nightCaptureRunning && event.millis > 0) state.copy(captureEstimateMs = event.millis) else state
         is CameraEvent.Finished -> {
             // No photo is accepted while recording, so a result outside a recording that is no clip is a photo.
             val photo = !state.isRecording && !isClip(event.result)
@@ -538,7 +548,7 @@ object CameraStateReducer {
     }
 
     private fun CameraUiState.withoutPendingPhotos() =
-        copy(photosInProgress = 0, nightCaptureRunning = false, captureProgress = null)
+        copy(photosInProgress = 0, nightCaptureRunning = false, captureProgress = null, captureEstimateMs = null)
 
     /** Neutral exposure and warmth; without [keepOffer] also nothing to adjust until the next [CameraEvent.Bound]. */
     private fun CameraUiState.withoutAdjustments(keepOffer: Boolean = false) =

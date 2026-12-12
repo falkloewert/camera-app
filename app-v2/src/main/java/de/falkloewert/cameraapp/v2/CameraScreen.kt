@@ -3,8 +3,11 @@ package de.falkloewert.cameraapp.v2
 import android.util.Size
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -593,7 +596,7 @@ private fun Controls(
                     },
                 )
                 // Night shot: the ring runs round the shutter until the photo is saved; same while a clip is finished.
-                if (state.holdStill) NightCaptureRing(state.captureProgress)
+                if (state.holdStill) NightCaptureRing(state.captureProgress, state.captureEstimateMs)
                 if (state.isStopping) NightCaptureRing(null)
             }
             // A slow-motion or time-lapse recording cannot switch, so the button leaves instead of sitting there grey.
@@ -914,18 +917,33 @@ private fun TimeLapseFactors(chips: List<TimeLapseChip>, onFactor: (Int) -> Unit
     }
 }
 
-/** Ring on the shutter's outer edge; spins while the camera reports no progress. */
+/**
+ * Ring on the shutter's outer edge until the photo is saved. With the camera's [estimateMs] it runs on that time;
+ * the reported [progress] covers only the processing, not the saving after it, so it would fill too early (#142).
+ * Either way it stops short of full, the ring goes when the photo is saved. Spins without estimate and progress.
+ */
 @Composable
-private fun NightCaptureRing(progress: Float?) {
+private fun NightCaptureRing(progress: Float?, estimateMs: Long?) {
     val color = MaterialTheme.colorScheme.primary
     val modifier = Modifier.size(ShutterButtonDefaults.OuterRingDiameter)
-    if (progress == null) {
-        CircularProgressIndicator(modifier = modifier, color = color, strokeWidth = NIGHT_RING_STROKE)
-    } else {
-        val animated by animateFloatAsState(progress, label = "nightProgress")
-        CircularProgressIndicator(progress = { animated }, modifier = modifier, color = color, strokeWidth = NIGHT_RING_STROKE)
+    when {
+        estimateMs != null -> {
+            val timed = remember { Animatable(0f) }
+            LaunchedEffect(estimateMs) {
+                timed.animateTo(NIGHT_RING_BEFORE_SAVED, tween(estimateMs.toInt(), easing = LinearEasing))
+            }
+            CircularProgressIndicator(progress = { timed.value }, modifier = modifier, color = color, strokeWidth = NIGHT_RING_STROKE)
+        }
+        progress != null -> {
+            val animated by animateFloatAsState(progress * NIGHT_RING_BEFORE_SAVED, label = "nightProgress")
+            CircularProgressIndicator(progress = { animated }, modifier = modifier, color = color, strokeWidth = NIGHT_RING_STROKE)
+        }
+        else -> CircularProgressIndicator(modifier = modifier, color = color, strokeWidth = NIGHT_RING_STROKE)
     }
 }
+
+/** How full the night ring gets before the photo is saved: the last bit is the saving itself. */
+private const val NIGHT_RING_BEFORE_SAVED = 0.9f
 
 private val NIGHT_RING_STROKE = 4.dp
 private val NIGHT_SHUTTER_GLYPH = 28.dp
