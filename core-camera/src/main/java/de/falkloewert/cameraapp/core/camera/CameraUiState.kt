@@ -182,6 +182,12 @@ data class CameraUiState(
     val captureProgress: Int? = null,
     /** How long the steps of the pending night shot take; null where the camera gives no estimate (#142). */
     val nightTimes: NightTimes? = null,
+    /**
+     * The bound night session's estimate for a shot taken now, in ms (capture and processing, without saving); it
+     * follows the scene and drives the night pill's seconds. Null without night binding or where the camera gives
+     * no estimate (#142).
+     */
+    val nightEstimateMs: Long? = null,
     /** Exposure compensation the bound session offers; null where it offers none (or nothing is bound). */
     val exposureRange: ExposureRange? = null,
     /**

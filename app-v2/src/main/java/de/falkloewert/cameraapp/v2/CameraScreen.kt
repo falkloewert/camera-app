@@ -384,6 +384,9 @@ fun CameraScreen(
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 state.countdown?.let { Countdown(it, glyphAngle, Modifier.align(Alignment.Center)) }
+                // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
+                if (state.holdStill) HoldStillTarget(state.nightTimes, glyphAngle, Modifier.align(Alignment.Center))
+                HoldStillDoneHaptic(state.holdStill)
             }
         }
 
@@ -629,9 +632,11 @@ private fun Controls(
             }
         }
         Spacer(Modifier.height(CameraSpacing.Sm))
-        // Settings left of the switch, the same width free on the right keeps it centered.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsButton(visible = state.canOpenSettings, glyphAngle = glyphAngle, onClick = onOpenSettings)
+        // Settings left of the switch, the night pill right of it (#142); two equal slots keep the switch centered.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                SettingsButton(visible = state.canOpenSettings, glyphAngle = glyphAngle, onClick = onOpenSettings)
+            }
             Spacer(Modifier.size(CameraSpacing.Lg))
             WorldSwitch(
                 world = state.world,
@@ -640,7 +645,11 @@ private fun Controls(
                 glyphAngle = glyphAngle,
             )
             Spacer(Modifier.size(CameraSpacing.Lg))
-            Spacer(Modifier.size(CameraSpacing.MinTouchTarget))
+            Box(Modifier.weight(1f).heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.CenterStart) {
+                state.nightPill?.let { pill ->
+                    Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }
+                }
+            }
         }
     }
 }

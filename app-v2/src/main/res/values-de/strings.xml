@@ -39,6 +39,8 @@
     <string name="night_mode">Nacht</string>
     <string name="night_auto">Nacht automatisch</string>
     <string name="night_hold_still">Ruhig halten</string>
+    <string name="night_pill_seconds">%1$s, etwa %2$d s</string>
+    <string name="night_pill_seconds_short">%1$d s</string>
     <string name="focus_brightness">Helligkeit</string>
     <string name="focus_warmth">Warm oder kalt</string>
 
