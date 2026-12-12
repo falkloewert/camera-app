@@ -26,7 +26,8 @@ data class ExportPiece(
  * skipped, as in the editor's playback), the film's frame with [shortSide] (1080p, or "Beste"), where the files go
  * ([subfolder] below the album, [names] one per output file) and the [content] it is made from
  * ([Filmchen.exportKey]). [cuts] = the clips for editing apps, one file per piece and the picture as recorded; else
- * one film. [replaces] are the files of the last export of this kind.
+ * one film. [replaces] are the files of the last export of this kind. [deleteClips] ("Danach Clips löschen", off by
+ * default): once the export is recorded, the Filmchen's own clips go to the trash.
  */
 data class ExportPlan(
     val folder: String,
@@ -39,6 +40,7 @@ data class ExportPlan(
     val names: List<String>,
     val replaces: List<String>,
     val shortSide: Int = SHORT_SIDE,
+    val deleteClips: Boolean = false,
 ) {
     val totalMs: Long get() = pieces.sumOf { it.lengthMs }
 

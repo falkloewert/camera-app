@@ -78,7 +78,7 @@ class CameraViewModel(
                 val asked = mutableSetOf<Any>()
                 exporter.results.collect { outcomes ->
                     outcomes.filter(asked::add).forEach { outcome ->
-                        filmchen.recordExport(outcome.folder, outcome.cuts, outcome.record) {
+                        filmchen.recordExport(outcome.folder, outcome.cuts, outcome.record, outcome.deleteClips) {
                             viewModelScope.launch { exporter.recorded(outcome) }
                         }
                     }

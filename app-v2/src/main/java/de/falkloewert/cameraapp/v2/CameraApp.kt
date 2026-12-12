@@ -142,7 +142,7 @@ fun CameraApp(viewModel: CameraViewModel) {
         // Instead of the camera, which unbinds meanwhile.
         CameraAccess.GRANTED -> if (filmchenList?.editing != null && filmchen != null && controller != null) {
             val folder = filmchenList?.editing
-            val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null }
+            val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null && !it.clipsTrashed }
             BackHandler(onBack = viewModel::closeFilmchenEditor)
             when {
                 // Waits for the start's reconcile, so the editor never saves over a stale manifest.
@@ -177,6 +177,9 @@ fun CameraApp(viewModel: CameraViewModel) {
                 onRename = controller::rename,
                 onDelete = controller::delete,
                 onRestore = controller::restore,
+                onTrashClips = controller::trashClips,
+                onRestoreClips = controller::restoreClips,
+                sizes = controller::sizes,
                 highlight = filmchenList?.highlight,
                 top = {
                     val backup = viewModel.backup

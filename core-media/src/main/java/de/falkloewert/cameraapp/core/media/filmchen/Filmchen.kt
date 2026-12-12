@@ -43,7 +43,9 @@ data class ExportRecord(val at: Long, val content: String, val uris: List<String
 /**
  * [folder] is unique and doubles as id; [deletedAt] set = in the trash. [format] null = automatic (follows the
  * first piece), else a [FilmFormat.key]; unknown values read as automatic. [film] and [cuts] are the last exports
- * ("Film", "Für Schnitt-Apps"); they are not part of the content the editor saves.
+ * ("Film", "Für Schnitt-Apps"); they are not part of the content the editor saves. [clipsTrashedAt] set = the own
+ * recordings went to the system trash after the export (#118, "Clips gelöscht"): the Filmchen stays "Fertig" but is
+ * locked. It counts as content, so an open editor sees it as a conflict and reloads.
  */
 @Serializable
 data class Filmchen(
@@ -58,6 +60,7 @@ data class Filmchen(
     val format: String? = null,
     val film: ExportRecord? = null,
     val cuts: ExportRecord? = null,
+    val clipsTrashedAt: Long? = null,
 ) {
     val totalDurationMs: Long get() = clips.sumOf { it.lengthMs }
 
@@ -72,6 +75,16 @@ data class Filmchen(
      */
     val ownRecordings: List<String>
         get() = (clips + removed.map { it.piece }).filter { !it.imported }.map { it.uri }.distinct()
+
+    /** The own clips are in the system trash while the Filmchen itself is not ([deletedAt] is the other way round). */
+    val clipsTrashed: Boolean get() = clipsTrashedAt != null
+
+    /**
+     * What the Filmchen occupies: the sizes in [sizes] (by clip URI) of its own recordings, each clip once. Gallery
+     * media never count (not ours), nor does a Filmchen in the trash or with trashed clips (0).
+     */
+    fun ownBytes(sizes: Map<String, Long>): Long =
+        if (deletedAt != null || clipsTrashedAt != null) 0 else ownRecordings.sumOf { sizes[it] ?: 0 }
 
     /** Gives pieces without an id the next free "p<n>"; deterministic, so a reload yields the same ids. */
     fun withIds(): Filmchen {

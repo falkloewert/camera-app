@@ -134,6 +134,17 @@
     <string name="filmchen_export_channel">Export</string>
     <string name="filmchen_export_notification_open">Tap to view</string>
     <string name="filmchen_exported_on">✓ Exported %1$s</string>
+    <string name="filmchen_export_delete_clips">Delete clips afterwards (the film stays)</string>
+    <string name="filmchen_clips_deleted">Clips deleted</string>
+    <string name="filmchen_clips_trash">Delete clips, keep film</string>
+    <string name="filmchen_clips_trash_title">Delete the clips of “%1$s”?</string>
+    <string name="filmchen_clips_trash_text">The clips go to the trash and can be restored for 30 days. The film stays in the gallery, the Filmchen can no longer be edited. Photos and videos from the gallery always stay where they are.</string>
+    <string name="filmchen_clips_restore">Restore clips</string>
+    <string name="filmchen_clips_trash_failed">Could not delete the clips, please try again</string>
+    <string name="filmchen_clips_film_missing">The film is no longer in the gallery, the clips stay</string>
+    <string name="filmchen_clips_restore_failed">Could not restore the clips, please try again</string>
+    <string name="filmchen_clips_not_trashed">Clips not deleted yet, use ⋮ › “Delete clips, keep film”</string>
+    <string name="filmchen_storage_total">Used: %1$s</string>
     <string name="filmchen_changed_since_export">Exported %1$s, changed since</string>
     <string name="filmchen_backup_offer_title">Filmchen from before found</string>
     <string name="filmchen_backup_offer_text">The app was reinstalled or its data cleared. Documents/Falks Kamera holds a Filmchen backup with your Filmchen and cuts. To bring them back the app asks for access to photos and videos (please allow all), then you pick the file „Filmchen-Sicherung.json“.</string>
