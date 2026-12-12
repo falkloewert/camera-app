@@ -12,7 +12,7 @@ set -euo pipefail
 BRANCH="$1"; SAFE="$2"; shift 2
 export ANDROID_HOME="$HOME/Android/Sdk"
 WT="$HOME/camera-app-wt/$SAFE"
-git -C "$HOME/camera-app" fetch -q origin "$BRANCH"
+git -C "$HOME/camera-app" fetch -q https://github.com/falkloewert/camera-app.git "$BRANCH"
 if [[ -d "$WT" ]]; then
   git -C "$WT" checkout -q --detach FETCH_HEAD
 else
