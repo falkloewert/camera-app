@@ -71,7 +71,7 @@ class ScreenStateTest {
         val back = buildScreenState(bound(), caps, granted)
         val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
 
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), back.modes)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), back.modes)
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), front.modes)
     }
 

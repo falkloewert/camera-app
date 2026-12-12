@@ -37,15 +37,17 @@ class ControlMapTest {
         for (mode in ScreenMode.entries) {
             assertEquals(
                 "warmth in $mode",
-                !mode.dual && CameraStateReducer.warmthSupported(mode.capture, nightSession = false, camera = camera),
+                !mode.dual && CameraStateReducer.warmthSupported(mode.capture, nightSession = mode.night, camera = camera),
                 ControlMap.allows(mode, Control.WARMTH),
             )
         }
         fun modesWith(control: Control) = ControlMap.entries.filter { control in it.controls }.map { it.mode }
         // Night is photo processing a dual snapshot does not have (night video was dropped, #126). Light is everywhere: flash,
         // torch, or the screen as ring light (front lens and dual bubble, #123). The strengths belong to their mode.
+        // Night mode runs night anyway and never flashes (#142).
+        val nightAlways = ScreenMode.entries - ScreenMode.NIGHT
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
-        assertEquals(ScreenMode.entries.toList(), modesWith(Control.LIGHT))
+        assertEquals(nightAlways, modesWith(Control.LIGHT))
         assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
         // High-speed and time-lapse clips carry no sound.
@@ -56,10 +58,10 @@ class ControlMapTest {
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.PAUSE))
         // Timer and frame belong to the photo world; slow motion and the dual camera record their own quality.
         for (control in listOf(Control.TIMER, Control.PHOTO_ASPECT)) {
-            assertEquals("$control", listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO), modesWith(control))
+            assertEquals("$control", listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO, ScreenMode.NIGHT), modesWith(control))
         }
-        // The rail is the same in photo and video (#125): dual and the grid everywhere.
-        assertEquals(ScreenMode.entries.toList(), modesWith(Control.DUAL))
+        // The rail is the same in photo and video (#125): dual and the grid everywhere, but no dual in night mode.
+        assertEquals(nightAlways, modesWith(Control.DUAL))
         assertEquals(ScreenMode.entries.toList(), modesWith(Control.GRID))
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), modesWith(Control.VIDEO_QUALITY))
         // Handle and arrows sit on the selfie bubble, which only the dual camera has.
