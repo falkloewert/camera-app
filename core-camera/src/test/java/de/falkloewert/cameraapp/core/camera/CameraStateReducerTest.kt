@@ -912,4 +912,16 @@ class CameraStateReducerTest {
         assertNull(reduce(set.state, CameraAction.SetCaptureFolder(null)).state.captureFolder)
         assertEquals(0L, set.state.rejectionSeq)
     }
+
+    @Test
+    fun theNightEstimateFollowsTheBoundNightSession() {
+        val night = bound().copy(boundNight = true)
+        assertEquals(2_400L, CameraStateReducer.reduce(night, CameraEvent.NightEstimate(2_400)).nightEstimateMs)
+        // No estimate (or a zero one) shows no seconds; a normal session drops it.
+        assertNull(CameraStateReducer.reduce(night, CameraEvent.NightEstimate(0)).nightEstimateMs)
+        assertNull(CameraStateReducer.reduce(bound(), CameraEvent.NightEstimate(2_400)).nightEstimateMs)
+        // A new binding starts without, the engine asks again.
+        val estimated = night.copy(nightEstimateMs = 2_400)
+        assertNull(CameraStateReducer.reduce(estimated, CameraEvent.Bound(ZoomRange.FIXED, night = true)).nightEstimateMs)
+    }
 }

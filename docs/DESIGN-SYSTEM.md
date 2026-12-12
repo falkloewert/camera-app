@@ -150,6 +150,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 ### 6.3 Zoom-Pille & Feinjustier-Rad (`ZoomStepper` / `ZoomWheel`)
 - **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#A6141414`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
   - **Umsetzung v2 (`ZoomPill`, seit #63):** eine gemeinsame Kapsel statt einzelner Kästchen, je Stufe eine **48 × 48 dp** Zelle (zugleich Touch-Fläche, Breite = 48 dp × Anzahl, bei den vier Stufen 192 dp; ein Pinch-Zwischenwert oder eine fehlende Stufe ändert die Breite um eine Zelle, `CameraUiMetrics.zoomPillWidth`). Aktive Stufe: weißer Kreis ⌀ 44 dp mit schwarzem Text und `×`, inaktive Stufen nur Text in `primaryGlyph` Weiß wie bei Google (Grau kam über hellem Sucher nur auf etwa 3:1), kein Rand, keine Animation. Text `13 sp`, Gewicht 600 (`CameraTextStyles.zoomStop`). Die Stufen und welche aktiv ist liefert wie vorher `ZoomStops`. Die Kapsel liegt im Fluss über der Moduszeile (Abstand 8 dp), nicht fest bei 344 dp von unten.
+- **Nacht-Pille (`NightPill`, #142, wie Google Kamera):** rechts in der Zeile der Zoom-Pille (16 dp Rand, die Zoom-Pille bleibt mittig), Kapsel 36 dp hoch in 48 dp Touch-Fläche, gleiche Fläche `overlayContainer`, Mond 18 dp plus Sekunden („3 s“, `zoomStop`). Foto: nur, solange Auto-Nacht läuft (dunkel, Mond mit „A“), Tipp wechselt in den Modus Nacht. Modus Nacht: immer da, nur Mond, kein Tipp. Sekunden = Schätzung der Nacht-Extension (Aufnahme + Verarbeitung, jede Sekunde neu gelesen), ohne Schätzung nur der Mond. Während des Nachtfotos weg (wie die Moduszeile).
 - **Stufen:**
   - Rückkamera: **`,5 · 1× · 2 · 5`** (immer genau diese 4 Stufen; Weitwinkel-Wert aus Capability-Discovery).
   - Frontkamera: **`,9 · 1 · 2 · 5`** (Stufe `1` entspricht `1,25×` als Startstufe; Rad bis Kameramaximum).
@@ -196,6 +197,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | ✓ | – | – | ✓ |
 | Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Nacht-Pille `NIGHT_PILL` | über dem Auslöser | ✓ | – | ✓ | – | – | – | – |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Pause `PAUSE` | Auslöser-Zeile | – | – | – | ✓ | ✓ | – | – |
 | Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ |

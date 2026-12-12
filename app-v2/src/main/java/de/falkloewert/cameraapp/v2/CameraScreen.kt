@@ -544,7 +544,15 @@ private fun Controls(
             .padding(top = CameraSpacing.Xl, bottom = CameraSpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Tagged(Control.ZOOM) { ZoomPill(state.zoomChips, onZoom = viewModel::setZoom) }
+        // The night pill at the right end of the zoom row, the zoom stops stay centered.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Tagged(Control.ZOOM) { ZoomPill(state.zoomChips, onZoom = viewModel::setZoom) }
+            state.nightPill?.let { pill ->
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = CameraSpacing.Md)) {
+                    Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }
+                }
+            }
+        }
         Spacer(Modifier.height(CameraSpacing.Sm))
         ModeBar(
             modes = modeItems,

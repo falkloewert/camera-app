@@ -1,0 +1,73 @@
+package de.falkloewert.cameraapp.v2
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
+
+private val PILL_HEIGHT = 36.dp
+private val PILL_GLYPH = 18.dp
+
+/**
+ * Moon (with an A for auto night) and the seconds a night shot takes now, in the zoom pill's look (#142). With
+ * [NightPillState.toNightMode] a tap calls [onNightMode]; in night mode it only shows.
+ */
+@Composable
+internal fun NightPill(pill: NightPillState, onNightMode: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = CameraAppTheme.chromeColors
+    val night = stringResource(R.string.night_mode)
+    val description = pill.seconds?.let { stringResource(R.string.night_pill_seconds, night, it) } ?: night
+    Box(
+        modifier = modifier
+            .heightIn(min = CameraSpacing.MinTouchTarget)
+            .clip(CircleShape)
+            .then(if (pill.toNightMode) Modifier.clickable(role = Role.Button, onClick = onNightMode) else Modifier)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(PILL_HEIGHT)
+                .background(colors.overlayContainer, CircleShape)
+                .padding(horizontal = CameraSpacing.Sm + CameraSpacing.Xs),
+            horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(if (pill.toNightMode) R.drawable.ic_night_auto else R.drawable.ic_night),
+                contentDescription = null,
+                tint = colors.primaryGlyph,
+                modifier = Modifier.size(PILL_GLYPH),
+            )
+            pill.seconds?.let {
+                Text(
+                    text = stringResource(R.string.night_pill_seconds_short, it),
+                    style = CameraAppTheme.textStyles.zoomStop,
+                    color = colors.primaryGlyph,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}

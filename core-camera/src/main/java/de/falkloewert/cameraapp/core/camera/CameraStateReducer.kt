@@ -42,6 +42,9 @@ sealed interface CameraEvent {
     /** The camera's estimate for the night shot just taken, see [CameraUiState.captureEstimateMs]. */
     data class CaptureEstimate(val millis: Long) : CameraEvent
 
+    /** The bound night session's estimate before a shot, null where it gives none, see [CameraUiState.nightEstimateMs]. */
+    data class NightEstimate(val millis: Long?) : CameraEvent
+
     /** A capture or recording ended; also ends a running recording. */
     data class Finished(val result: CameraResult) : CameraEvent
 }
@@ -488,6 +491,7 @@ object CameraStateReducer {
                 warmthAvailable = event.warmthAvailable,
                 boundPhotoAspect = event.photoAspect,
                 boundNight = event.night,
+                nightEstimateMs = null,
                 nightRefused = if (event.nightRefused) state.nightRefused + state.lens else state.nightRefused,
                 // The lens fell back to the normal session: night mode would only pretend.
                 nightMode = state.nightMode && !event.nightRefused,
@@ -523,6 +527,8 @@ object CameraStateReducer {
             if (state.nightCaptureRunning) state.copy(captureProgress = event.percent.coerceIn(0, 100)) else state
         is CameraEvent.CaptureEstimate ->
             if (state.nightCaptureRunning && event.millis > 0) state.copy(captureEstimateMs = event.millis) else state
+        is CameraEvent.NightEstimate ->
+            if (state.boundNight) state.copy(nightEstimateMs = event.millis?.takeIf { it > 0 }) else state
         is CameraEvent.Finished -> {
             // No photo is accepted while recording, so a result outside a recording that is no clip is a photo.
             val photo = !state.isRecording && !isClip(event.result)

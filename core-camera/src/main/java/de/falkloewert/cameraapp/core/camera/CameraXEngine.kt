@@ -82,6 +82,7 @@ import de.falkloewert.cameraapp.core.camera.media.TimeLapseClip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -89,6 +90,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -199,6 +201,9 @@ class CameraXEngine(
      * camera's estimate leaves out; learned from each night shot. Start value measured on the Pixel 9 Pro (#142).
      */
     private var nightSaveMs = NIGHT_SAVE_START_MS
+
+    /** Asks the bound night session for its estimate while no shot runs, see [watchNightEstimate]. */
+    private var nightEstimateJob: Job? = null
 
     /** Frame dropping of the bound time-lapse session, closed on unbind. */
     private var timeLapseEffect: OverlayEffect? = null
@@ -566,6 +571,7 @@ class CameraXEngine(
             ),
         )
         bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
+        if (boundNight) imageCapture?.let(::watchNightEstimate)
         // A bind can succeed and still end with a dead preview (camera in use, disabled, ...).
         cameraStateSource = bound.cameraInfo.cameraState.also { it.observeForever(cameraStateObserver) }
     }
@@ -628,6 +634,25 @@ class CameraXEngine(
             ultraHdrFailed += lens
             cameraProvider.unbindAll()
             bindWith(false)
+        }
+    }
+
+    /**
+     * The night pill's seconds (#142): the extension's estimate follows the scene, so it is read once a second while
+     * [capture] is bound and no shot runs (a running shot keeps its own [CameraUiState.captureEstimateMs]).
+     */
+    private fun watchNightEstimate(capture: ImageCapture) {
+        nightEstimateJob?.cancel()
+        nightEstimateJob = scope.launch {
+            while (isActive) {
+                if (!_state.value.nightCaptureRunning) {
+                    val estimate = capture.realtimeCaptureLatencyEstimate
+                    val millis = estimate.takeIf { it != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY }
+                        ?.let { it.captureLatencyMillis + it.processingLatencyMillis }
+                    if (millis != _state.value.nightEstimateMs) emit(CameraEvent.NightEstimate(millis))
+                }
+                delay(NIGHT_ESTIMATE_INTERVAL_MS)
+            }
         }
     }
 
@@ -855,6 +880,8 @@ class CameraXEngine(
         cameraStateSource?.removeObserver(cameraStateObserver)
         cameraStateSource = null
         provider?.unbindAll()
+        nightEstimateJob?.cancel()
+        nightEstimateJob = null
         timeLapseEffect?.close()
         timeLapseEffect = null
         dualBinding = null
@@ -1136,7 +1163,7 @@ class CameraXEngine(
     private fun emit(event: CameraEvent) {
         val before = _state.value
         val wasBinding = before.binding == BindingStatus.BINDING
-        if (event !is CameraEvent.CaptureProgress) Log.i(TAG, "Event $event")
+        if (event !is CameraEvent.CaptureProgress && event !is CameraEvent.NightEstimate) Log.i(TAG, "Event $event")
         _state.value = CameraStateReducer.reduce(before, event)
         logTransition(before, _state.value)
         // The end of a live-swapped recording rebinds (see CameraUiState.liveSwapped).
@@ -1176,6 +1203,8 @@ private const val TAG = "CameraXEngine"
 
 /** Saving a night shot after its processing, measured on the Pixel 9 Pro: 1.8 s (#142). */
 private const val NIGHT_SAVE_START_MS = 1_800L
+
+private const val NIGHT_ESTIMATE_INTERVAL_MS = 1_000L
 
 private const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
 

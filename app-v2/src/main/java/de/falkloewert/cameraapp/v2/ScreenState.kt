@@ -170,6 +170,8 @@ data class CameraScreenState(
     val captureEstimateMs: Long? = null,
     /** The bound photo session runs night (night mode, or auto night in the dark): the shutter shows a moon. */
     val nightShutter: Boolean = false,
+    /** The pill right of the zoom stops, see [nightPill]; null where it does not show. */
+    val nightPill: NightPillState? = null,
     val rail: RailState = RailState(),
     /** The screen shines as ring light around the viewfinder, at full brightness (#123). */
     val ringLight: Boolean = false,
@@ -294,6 +296,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)) &&
             !(engine.dual && engine.binding == BindingStatus.BINDING),
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
+        nightPill = if (allows(Control.NIGHT_PILL)) nightPill(engine, screenMode) else null,
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
         shutterEnabled = local.access == CameraAccess.GRANTED && !engine.isStopping &&
@@ -505,5 +508,28 @@ fun formatElapsed(elapsedMs: Long): String {
         String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
     } else {
         String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+    }
+}
+
+/**
+ * Night pill (#142, like Google Camera): moon and the seconds a night shot takes now. [seconds] is null where the
+ * camera gives no estimate (then only the moon). [toNightMode]: auto night runs in the dark, a tap picks night mode.
+ */
+data class NightPillState(val seconds: Int?, val toNightMode: Boolean)
+
+/**
+ * Night mode shows the pill always, photo only while auto night runs (a dark scene). It leaves during a night shot:
+ * its tap would change the mode and fail the shot.
+ * ponytail: the seconds are the extension's estimate (capture and processing), not checked against a stopwatch on the
+ * Pixel yet; calibrate with the "Night shot" log once a dark evening allows (#142).
+ */
+internal fun nightPill(engine: CameraUiState, screenMode: ScreenMode): NightPillState? {
+    if (engine.nightCaptureRunning) return null
+    val running = engine.binding == BindingStatus.BOUND && engine.boundNight
+    val seconds = engine.nightEstimateMs?.takeIf { running }?.let { ((it + 500) / 1000).toInt().coerceAtLeast(1) }
+    return when {
+        screenMode.night -> NightPillState(seconds, toNightMode = false)
+        running -> NightPillState(seconds, toNightMode = true)
+        else -> null
     }
 }

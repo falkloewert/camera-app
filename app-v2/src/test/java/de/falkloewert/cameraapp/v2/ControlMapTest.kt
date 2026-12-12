@@ -47,6 +47,8 @@ class ControlMapTest {
         // Night mode runs night anyway and never flashes (#142).
         val nightAlways = ScreenMode.entries - ScreenMode.NIGHT
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
+        // The pill shows what night does: auto night in photo, night mode always (#142).
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT), modesWith(Control.NIGHT_PILL))
         assertEquals(nightAlways, modesWith(Control.LIGHT))
         assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
