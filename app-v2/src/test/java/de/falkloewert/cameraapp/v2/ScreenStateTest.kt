@@ -398,7 +398,7 @@ class ScreenStateTest {
         assertNull(pill(bound()))
         // Night mode shows it also before the night session is bound, then without seconds.
         assertEquals(NightPillState(seconds = 3, toNightMode = false), pill(autoNight.copy(nightMode = true)))
-        assertEquals(NightPillState(seconds = null, toNightMode = false), pill(bound().copy(nightMode = true, binding = BindingStatus.BINDING)))
+        assertEquals(NightPillState(seconds = null, toNightMode = false), pill(autoNight.copy(nightMode = true, binding = BindingStatus.BINDING)))
         // Without an estimate only the moon; at least 1 s.
         assertEquals(NightPillState(seconds = null, toNightMode = true), pill(autoNight.copy(nightEstimateMs = null)))
         assertEquals(1, pill(autoNight.copy(nightEstimateMs = 200))?.seconds)

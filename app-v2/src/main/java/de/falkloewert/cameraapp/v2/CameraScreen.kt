@@ -544,11 +544,13 @@ private fun Controls(
             .padding(top = CameraSpacing.Xl, bottom = CameraSpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // The night pill at the right end of the zoom row, the zoom stops stay centered.
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // The night pill at the right end of the zoom row: two equal slots keep the zoom stops centered, and the pill
+        // gets only the room beside them, so it never covers a stop (five stops after a pinch).
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
             Tagged(Control.ZOOM) { ZoomPill(state.zoomChips, onZoom = viewModel::setZoom) }
-            state.nightPill?.let { pill ->
-                Box(Modifier.align(Alignment.CenterEnd).padding(end = CameraSpacing.Md)) {
+            Box(Modifier.weight(1f).padding(end = CameraSpacing.Sm), contentAlignment = Alignment.CenterEnd) {
+                state.nightPill?.let { pill ->
                     Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }
                 }
             }

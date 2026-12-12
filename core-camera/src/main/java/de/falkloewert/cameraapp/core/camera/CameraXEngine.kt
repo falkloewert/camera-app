@@ -639,17 +639,22 @@ class CameraXEngine(
 
     /**
      * The night pill's seconds (#142): the extension's estimate follows the scene, so it is read once a second while
-     * [capture] is bound and no shot runs (a running shot keeps its own [CameraUiState.captureEstimateMs]).
+     * [capture] is bound and no shot runs (a running shot keeps its own [CameraUiState.captureEstimateMs]). Not in
+     * the background: the stopped app keeps its binding, but the extension session may be closed and throw.
      */
     private fun watchNightEstimate(capture: ImageCapture) {
         nightEstimateJob?.cancel()
         nightEstimateJob = scope.launch {
             while (isActive) {
-                if (!_state.value.nightCaptureRunning) {
-                    val estimate = capture.realtimeCaptureLatencyEstimate
-                    val millis = estimate.takeIf { it != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY }
+                val started = attachment?.lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
+                val current = _state.value
+                if (started && current.binding == BindingStatus.BOUND && !current.nightCaptureRunning) {
+                    val millis = runCatching { capture.realtimeCaptureLatencyEstimate }
+                        .onFailure { Log.w(TAG, "Night estimate failed", it) }
+                        .getOrNull()
+                        ?.takeIf { it != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY }
                         ?.let { it.captureLatencyMillis + it.processingLatencyMillis }
-                    if (millis != _state.value.nightEstimateMs) emit(CameraEvent.NightEstimate(millis))
+                    if (millis != current.nightEstimateMs) emit(CameraEvent.NightEstimate(millis))
                 }
                 delay(NIGHT_ESTIMATE_INTERVAL_MS)
             }
