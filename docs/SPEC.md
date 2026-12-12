@@ -100,7 +100,7 @@
 
 ### 4.5 Feature 7 – Zeitraffer & Zeitlupe (v1-Verhalten als v2-Vorgabe)
 - Video-Untermodi im Karussell: `Video · Zeitlupe · Zeitraffer` (nur anbieten, wenn Hardware High-Speed bzw. Modus unterstützt).
-- Stärken fest beim Start gewählt (kein „Autom.“): **Zeitraffer** `5× · 10× · 30× · 120×` (Vorgabe `5×`), **Zeitlupe** geräteabhängig aus High-Speed-HAL (Pixel 9 Pro: `1/8× · 1/4×`, Vorgabe `1/4×`).
+- Stärken fest beim Start gewählt (kein „Autom.“): **Zeitraffer** `5× · 10× · 30× · 120×` (Vorgabe `5×`), **Zeitlupe** geräteabhängig aus High-Speed-HAL (Pixel 9 Pro: `1/8× · 1/4×`, Vorgabe die stärkste Stufe `1/8×`, weil nur 240 fps am Pixel sicher mit Vorschau bindet).
 - Effekt steckt direkt als Aufnahmerate/Playback-Rate im gespeicherten Standard-MP4 (spielt in Galerie & Immich korrekt ab); Ton automatisch aus; gespeicherte Standard-Videoauflösung bleibt unberührt.
 - Zeitraffer in v2 (Issue #53): CameraX 1.7 bietet keinen. Ein `OverlayEffect` lässt nur jedes n-te Kamerabild zum Encoder (5× = 6 Bilder/s, 120× = alle 4 s), danach schreibt `TimeLapseClip` die Zeitstempel ohne Neukodierung auf 30 fps um. Timer zeigt Aufnahmezeit und Cliplänge (`02:30 → 00:30`), Dateipräfix `FK_TLP_`.
 - Bewusst nicht (Falk, 2026-11-30): kein Ton im Zeitraffer (beschleunigt unbrauchbar) und keine Automatik, die das Tempo nach der Aufnahmedauer wählt. Feste Stufen genügen.
