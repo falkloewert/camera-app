@@ -90,6 +90,22 @@ object FilmchenEdit {
     /** A photo's hold time, rounded to [HOLD_STEP_MS] within [MIN_HOLD_MS]..[MAX_HOLD_MS]; videos stay as they are. */
     fun setHold(f: Filmchen, id: String, holdMs: Long): Filmchen = update(f, id) { if (it.photo) it.held(holdMs) else it }
 
+    /** Tempo of a video piece: 1x, or 2x / 3x slower. */
+    val SPEEDS = listOf(1, 2, 3)
+
+    /**
+     * Sets the piece's [speed] (not one of [SPEEDS] = unchanged; photos stay). Only the step from 1x to slower
+     * turns the sound off (it would sound wrong); from there the Sound button decides and a later change of speed
+     * leaves it as it is, so nobody's own choice is overwritten.
+     */
+    fun setSpeed(f: Filmchen, id: String, speed: Int): Filmchen = update(f, id) { p ->
+        if (p.photo || speed !in SPEEDS || speed == p.tempo) {
+            p
+        } else {
+            p.copy(speed = speed, muted = p.muted || (p.tempo == 1 && speed > 1))
+        }
+    }
+
     /** "Leichter Zoom" of a photo. */
     fun setZoom(f: Filmchen, id: String, zoom: Boolean): Filmchen = update(f, id) { if (it.photo) it.copy(zoom = zoom) else it }
 

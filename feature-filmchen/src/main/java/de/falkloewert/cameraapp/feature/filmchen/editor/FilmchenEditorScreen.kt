@@ -93,6 +93,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -259,6 +260,9 @@ fun FilmchenEditorScreen(
     }
     val mutedIds = f.clips.filter { it.muted }.map { it.id }.toSet()
     val currentMuted by rememberUpdatedState(mutedIds)
+    // Tempo: the player runs at 1/speed in a slowed piece; its positions are clip time, film time is that times speed.
+    val speeds = f.clips.associate { it.id to it.tempo }
+    val currentSpeeds by rememberUpdatedState(speeds)
     val currentCommitted by rememberUpdatedState(committed)
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -283,6 +287,7 @@ fun FilmchenEditorScreen(
                 // ponytail: the volume switches on the app thread, a muted piece may let the first ~0.1 s through
                 // in the preview; the export (#90) mutes exactly. Per-piece audio processing if it bothers.
                 player.volume = if (mediaItem?.mediaId in currentMuted) 0f else 1f
+                player.setTempo(currentSpeeds[mediaItem?.mediaId] ?: 1)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -307,7 +312,7 @@ fun FilmchenEditorScreen(
         val (span, offset) = committed.playableAt(t) ?: return
         val index = committed.playable.indexOf(span)
         // Right after an edit the playlist may not be set yet; it starts at the time then anyway.
-        if (index < player.mediaItemCount) player.seekTo(index, offset)
+        if (index < player.mediaItemCount) player.seekTo(index, offset / span.piece.tempo)
     }
     val playlist = committed.playable.map { Triple(it.piece.id, it.piece.uri, it.piece.startMs to it.piece.endMs) }
     LaunchedEffect(playlist) {
@@ -331,15 +336,16 @@ fun FilmchenEditorScreen(
         }
         if (items.isEmpty()) still = null // no video frame will come to clear the last photo
         val at = committed.playableAt(timeMs)
-        player.setMediaItems(items, at?.let { committed.playable.indexOf(it.first) } ?: 0, at?.second ?: 0)
+        player.setMediaItems(items, at?.let { committed.playable.indexOf(it.first) } ?: 0, at?.let { it.second / it.first.piece.tempo } ?: 0)
         player.prepare()
     }
     LaunchedEffect(mutedIds, currentId) { player.volume = if (currentId in mutedIds) 0f else 1f }
+    LaunchedEffect(speeds, currentId) { player.setTempo(speeds[currentId] ?: 1) }
     LaunchedEffect(playing) {
         while (playing) {
             withFrameNanos { frameNanos = it }
             val span = currentCommitted.playable.getOrNull(player.currentMediaItemIndex) ?: continue
-            timeMs = span.startMs + player.currentPosition.coerceIn(0, span.piece.lengthMs)
+            timeMs = span.startMs + (player.currentPosition * span.piece.tempo).coerceIn(0, span.piece.filmMs)
         }
     }
     fun setTime(t: Long) {
@@ -440,7 +446,8 @@ fun FilmchenEditorScreen(
         override fun handleDrag(dx: Float) {
             val t = trim ?: return
             val accumPx = t.accumPx + dx
-            val deltaMs = (accumPx / pxPerMs).toLong()
+            // The way on screen is film time; the piece's range is clip time.
+            val deltaMs = (accumPx / pxPerMs / (f.clips.firstOrNull { it.id == t.id }?.tempo ?: 1)).toLong()
             // Each handle moves only its own end; the other stays put.
             val next = if (t.left) {
                 FilmchenEdit.trim(f, t.id, minOf(t.start0 + deltaMs, t.end0 - FilmchenEdit.MIN_PIECE_MS), t.end0)
@@ -449,7 +456,7 @@ fun FilmchenEditorScreen(
             }
             val p = next.clips.first { it.id == t.id }
             // The left handle moves the piece's start: keep its right end where it is on screen.
-            dragX = if (t.left) t.viewX0 - (p.startMs - t.start0) * pxPerMs else t.viewX0
+            dragX = if (t.left) t.viewX0 - (p.startMs - t.start0) * p.tempo * pxPerMs else t.viewX0
             draft = next
             trim = t.copy(accumPx = accumPx, peekMs = if (t.left) p.startMs else (p.outMs - FRAME_MS).coerceAtLeast(p.startMs))
         }
@@ -486,6 +493,7 @@ fun FilmchenEditorScreen(
     val outside = stringResource(R.string.filmchen_editor_split_outside)
     val photoNoSplit = stringResource(R.string.filmchen_editor_photo_no_split)
     val photoNoSound = stringResource(R.string.filmchen_editor_photo_no_sound)
+    val photoNoTempo = stringResource(R.string.filmchen_editor_photo_no_tempo)
     val alreadyInGallery = stringResource(R.string.filmchen_editor_to_gallery_already)
     val saving = stringResource(R.string.filmchen_saving_to_gallery)
     val savedText = rememberSavedText()
@@ -622,13 +630,14 @@ fun FilmchenEditorScreen(
                                 setTime(timeMs + step * FRAME_MS)
                             } else {
                                 val (span, offset) = at
-                                val source = span.piece.startMs + offset
-                                val target = frameStep(source, infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS, step) - source + offset
+                                val speed = span.piece.tempo
+                                val source = span.piece.startMs + offset / speed
+                                val target = (frameStep(source, infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS, step) - source + offset / speed) * speed
                                 // Out of the piece: to its edge, the next piece starts with its own first frame.
                                 setTime(
                                     when {
                                         target < 0 -> span.startMs - 1
-                                        target >= span.piece.lengthMs -> span.startMs + span.piece.lengthMs
+                                        target >= span.piece.filmMs -> span.startMs + span.piece.filmMs
                                         else -> span.startMs + target
                                     },
                                 )
@@ -650,6 +659,7 @@ fun FilmchenEditorScreen(
                 selected = selected != null,
                 photo = selected?.photo == true,
                 muted = selected?.muted == true,
+                speed = selected?.tempo ?: 1,
                 fit = selected?.fit == true,
                 removedCount = f.removed.size,
                 onSplit = {
@@ -663,12 +673,22 @@ fun FilmchenEditorScreen(
                     } else if (span == null) {
                         message(tooClose)
                     } else {
-                        val ok = editor.apply { FilmchenEdit.split(it, span.piece.id, span.piece.startMs + at.second) }
+                        val ok = editor.apply { FilmchenEdit.split(it, span.piece.id, span.piece.startMs + at.second / span.piece.tempo) }
                         if (ok) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             editor.selectedId = null
                         } else {
                             message(tooClose)
+                        }
+                    }
+                },
+                onTempo = {
+                    when {
+                        selected == null -> message(selectFirst)
+                        selected.photo -> message(photoNoTempo)
+                        else -> {
+                            val next = FilmchenEdit.SPEEDS[(FilmchenEdit.SPEEDS.indexOf(selected.tempo) + 1) % FilmchenEdit.SPEEDS.size]
+                            editor.apply { FilmchenEdit.setSpeed(it, selected.id, next) }
                         }
                     }
                 },
@@ -721,6 +741,17 @@ fun FilmchenEditorScreen(
         }
         null -> Unit
     }
+}
+
+/**
+ * Slow motion in the preview: speed and pitch both 1/[tempo], as the export does it (Media3's SpeedChangingAudioProcessor
+ * does not keep the pitch), so the sound of an unmuted slowed piece is the same in both.
+ * ponytail: the speed switches when the player reaches the next piece, the first frames of a piece may still run at the
+ * old rate; per-piece speed in the player (or a preview built by the Transformer) if that is visible.
+ */
+private fun ExoPlayer.setTempo(tempo: Int) {
+    val rate = 1f / tempo.coerceAtLeast(1)
+    playbackParameters = PlaybackParameters(rate, rate)
 }
 
 private enum class Sheet { FORMAT, ADD, REMOVED }
@@ -939,9 +970,11 @@ private fun Toolbar(
     selected: Boolean,
     photo: Boolean,
     muted: Boolean,
+    speed: Int,
     fit: Boolean,
     removedCount: Int,
     onSplit: () -> Unit,
+    onTempo: () -> Unit,
     onRemove: () -> Unit,
     onFit: () -> Unit,
     onMute: () -> Unit,
@@ -949,6 +982,7 @@ private fun Toolbar(
 ) {
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
         Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = !photo, on = false, onSplit)
+        Tool(R.drawable.ic_speed, stringResource(R.string.filmchen_editor_tempo, speed), selected && !photo, on = speed > 1, onTempo)
         Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected, on = false, onRemove)
         Tool(R.drawable.ic_fit, stringResource(R.string.filmchen_editor_fit), selected, on = fit, onFit)
         Tool(
@@ -1062,7 +1096,7 @@ private fun RemovedSheet(f: Filmchen, missing: Set<String>, media: EditorMedia, 
                 }
                 ListItem(
                     headlineContent = {
-                        Text(if (gone) stringResource(R.string.filmchen_editor_missing) else FilmchenLabels.duration(p.lengthMs))
+                        Text(if (gone) stringResource(R.string.filmchen_editor_missing) else FilmchenLabels.duration(p.filmMs))
                     },
                     supportingContent = {
                         if (!gone) {

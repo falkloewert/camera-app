@@ -78,6 +78,8 @@
     <string name="filmchen_editor_split_too_close">Too close to a cut</string>
     <string name="filmchen_editor_photo_no_split">A photo cannot be split</string>
     <string name="filmchen_editor_photo_no_sound">Photos have no sound</string>
+    <string name="filmchen_editor_photo_no_tempo">Photos have no speed, set their time instead</string>
+    <string name="filmchen_editor_tempo">Speed %1$dx</string>
     <string name="filmchen_editor_photo_piece">Photo · %1$s</string>
     <string name="filmchen_editor_hold">Duration</string>
     <string name="filmchen_editor_hold_less">Shorter</string>

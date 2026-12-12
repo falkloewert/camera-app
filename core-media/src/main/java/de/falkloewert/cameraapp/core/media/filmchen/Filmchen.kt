@@ -10,6 +10,8 @@ import java.security.MessageDigest
  * the end. [id] is unique within its Filmchen, empty only until [Filmchen.withIds] runs (old manifests, the
  * reconciler). A [photo] stands still for its hold time, kept as [endMs] (from 0, [durationMs] stays 0), so the
  * range, the length and [Filmchen.exportKey] work as for a video; [zoom] = "Leichter Zoom", it slowly zooms in.
+ * [speed] = "Tempo": a video piece runs that many times slower (1, 2 or 3, [FilmchenEdit.SPEEDS]); the range stays in
+ * clip time, so [filmMs] is what the piece takes in the film. Manifests from before have none and read as 1.
  */
 @Serializable
 data class FilmchenClip(
@@ -24,9 +26,19 @@ data class FilmchenClip(
     val imported: Boolean = false,
     val photo: Boolean = false,
     val zoom: Boolean = false,
+    val speed: Int = 1,
 ) {
     val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)
+
+    /**
+     * The one truth for the slow-down: [speed] within 1..3, a photo always 1 (a stored speed on a photo, or 0 from a
+     * hand-edited manifest, does nothing). Everything that divides or multiplies by the tempo uses this.
+     */
+    val tempo: Int get() = if (photo) 1 else speed.coerceIn(1, FilmchenEdit.SPEEDS.last())
+
+    /** Time in the film: [lengthMs] times [tempo]. */
+    val filmMs: Long get() = lengthMs * tempo
 }
 
 /** A piece taken out of the film; it goes back behind [afterId] if that piece is still there, else to the end. */
@@ -59,7 +71,7 @@ data class Filmchen(
     val film: ExportRecord? = null,
     val cuts: ExportRecord? = null,
 ) {
-    val totalDurationMs: Long get() = clips.sumOf { it.lengthMs }
+    val totalDurationMs: Long get() = clips.sumOf { it.filmMs }
 
     /** Distinct clips in the film (pieces of a split clip count once). */
     val clipCount: Int get() = clips.distinctBy { it.uri }.size
@@ -89,8 +101,8 @@ data class Filmchen(
 
     /**
      * What an export is made of: format and each piece's clip, range, sound, fit and zoom. Not the ids, lengths or
-     * names, so filling in a length or renaming keeps a Filmchen finished. The zoom only where on, so keys of
-     * Filmchen from before photos stay the same.
+     * names, so filling in a length or renaming keeps a Filmchen finished. The zoom and the speed only where set,
+     * so keys of Filmchen from before photos and Tempo stay the same.
      */
     fun exportKey(): String {
         val text = buildString {
@@ -98,6 +110,7 @@ data class Filmchen(
             clips.forEach {
                 append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit)
                 if (it.zoom) append(" zoom")
+                if (it.tempo > 1) append(" x").append(it.tempo)
                 append('\n')
             }
         }
