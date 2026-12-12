@@ -194,6 +194,12 @@ class CameraXEngine(
     /** The bound photo session runs the night extension. */
     private var boundNight = false
 
+    /**
+     * Time from the end of the night processing to the saved file (JPEG/Ultra HDR encode, MediaStore), which the
+     * camera's estimate leaves out; learned from each night shot. Start value measured on the Pixel 9 Pro (#142).
+     */
+    private var nightSaveMs = NIGHT_SAVE_START_MS
+
     /** Frame dropping of the bound time-lapse session, closed on unbind. */
     private var timeLapseEffect: OverlayEffect? = null
 
@@ -875,21 +881,28 @@ class CameraXEngine(
             val estimate = capture.realtimeCaptureLatencyEstimate
             Log.i(TAG, "Night shot: estimate capture ${estimate.captureLatencyMillis} ms + processing ${estimate.processingLatencyMillis} ms")
             if (estimate != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY) {
-                emit(CameraEvent.CaptureEstimate(estimate.captureLatencyMillis + estimate.processingLatencyMillis))
+                emit(CameraEvent.CaptureEstimate(estimate.captureLatencyMillis + estimate.processingLatencyMillis + nightSaveMs))
             }
         }
+        var processedAt: Long? = null
         capture.takePicture(
             options,
             mainExecutor,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onCaptureProcessProgressed(progress: Int) {
+                    if (progress >= 100) processedAt = SystemClock.elapsedRealtime()
                     // ponytail: logged to calibrate the ring against the real pipeline (#142); drop once it matches.
                     Log.i(TAG, "Night shot: progress $progress % after ${SystemClock.elapsedRealtime() - pressedAt} ms")
                     emit(CameraEvent.CaptureProgress(progress))
                 }
 
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                    if (night) Log.i(TAG, "Night shot: saved after ${SystemClock.elapsedRealtime() - pressedAt} ms")
+                    if (night) {
+                        val now = SystemClock.elapsedRealtime()
+                        // Half the old value, half the new one: one slow save (a full storage) does not swing it.
+                        processedAt?.let { nightSaveMs = (nightSaveMs + (now - it)) / 2 }
+                        Log.i(TAG, "Night shot: saved after ${now - pressedAt} ms, save part now $nightSaveMs ms")
+                    }
                     val uri = outputFileResults.savedUri
                     emit(
                         if (uri != null) {
@@ -1160,6 +1173,9 @@ class CameraXEngine(
 }
 
 private const val TAG = "CameraXEngine"
+
+/** Saving a night shot after its processing, measured on the Pixel 9 Pro: 1.8 s (#142). */
+private const val NIGHT_SAVE_START_MS = 1_800L
 
 private const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
 

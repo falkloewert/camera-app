@@ -943,7 +943,7 @@ private fun NightCaptureRing(progress: Float?, estimateMs: Long? = null) {
 }
 
 /** How full the night ring gets before the photo is saved: the last bit is the saving itself. */
-private const val NIGHT_RING_BEFORE_SAVED = 0.9f
+private const val NIGHT_RING_BEFORE_SAVED = 0.95f
 
 private val NIGHT_RING_STROKE = 4.dp
 private val NIGHT_SHUTTER_GLYPH = 28.dp

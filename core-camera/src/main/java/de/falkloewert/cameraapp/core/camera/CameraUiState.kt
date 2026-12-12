@@ -181,8 +181,9 @@ data class CameraUiState(
     /** Processing progress of the pending night shot in percent, null while the camera reports none. */
     val captureProgress: Int? = null,
     /**
-     * How long the pending night shot takes from the press until it is saved, in ms, as the camera estimates it
-     * before the shot; null where it gives no estimate. The ring around the shutter runs on this time (#142).
+     * How long the pending night shot takes from the press until it is saved, in ms: the camera's estimate before
+     * the shot plus the saving it leaves out; null where it gives no estimate. The ring around the shutter runs on
+     * this time (#142).
      */
     val captureEstimateMs: Long? = null,
     /** Exposure compensation the bound session offers; null where it offers none (or nothing is bound). */
