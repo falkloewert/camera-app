@@ -224,7 +224,7 @@ fun FilmchenEditorScreen(
 
     // The preview player: the playable pieces as a clipped playlist.
     val player = remember {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context, PreviewRenderersFactory(context)).build().apply {
             setSeekParameters(SeekParameters.EXACT)
             // Debug builds log play, seek and dropped frames for the app log file (#140, #139).
             if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) addAnalyticsListener(EventLogger())
