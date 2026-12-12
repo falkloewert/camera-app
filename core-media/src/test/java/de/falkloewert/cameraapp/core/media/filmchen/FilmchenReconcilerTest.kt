@@ -171,6 +171,17 @@ class FilmchenReconcilerTest {
         assertEquals(listOf(removed), f.removed)
     }
 
+    @Test fun aNewClipLiftsTheLockOfAFilmchenWithTrashedClipsAndNothingElseDoes() {
+        val locked = film(clips = listOf(FilmchenClip("u1", 10, 1000, id = "p1"))).copy(clipsTrashedAt = 7)
+        // The trashed clip is hidden from the scan: nothing new, the lock stays.
+        assertTrue(FilmchenReconciler.reconcile(listOf(locked), emptyList(), now).isEmpty())
+        assertTrue(FilmchenReconciler.reconcile(listOf(locked), listOf(scanned("u1", "2026-12-07", 10)), now).isEmpty())
+
+        val joined = FilmchenReconciler.reconcile(listOf(locked), listOf(scanned("u2", "2026-12-07", 20)), now).single()
+        assertNull(joined.clipsTrashedAt)
+        assertEquals(listOf("u1", "u2"), joined.clips.map { it.uri })
+    }
+
     @Test fun aFolderScanWithNothingLeftDoesNotTouchAMovedOnlyFilmchen() {
         val existing = film(clips = listOf(FilmchenClip("u1", 10, 1000, id = "p1", imported = true)))
         assertTrue(FilmchenReconciler.reconcile(listOf(existing), emptyList(), now).isEmpty())

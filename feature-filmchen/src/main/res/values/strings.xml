@@ -143,6 +143,7 @@
     <string name="filmchen_clips_trash_failed">Could not delete the clips, please try again</string>
     <string name="filmchen_clips_film_missing">The film is no longer in the gallery, the clips stay</string>
     <string name="filmchen_clips_restore_failed">Could not restore the clips, please try again</string>
+    <string name="filmchen_clips_not_trashed">Clips not deleted yet, use ⋮ › “Delete clips, keep film”</string>
     <string name="filmchen_storage_total">Used: %1$s</string>
     <string name="filmchen_changed_since_export">Exported %1$s, changed since</string>
     <string name="filmchen_backup_offer_title">Filmchen from before found</string>

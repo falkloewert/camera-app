@@ -188,6 +188,9 @@ fun FilmchenListScreen(
                             },
                             note = if (!inTrash && !filmchen.finished && exportedOn != null) {
                                 stringResource(R.string.filmchen_changed_since_export, exportedOn)
+                            } else if (!inTrash && !filmchen.clipsTrashed && filmchen.folder in state.clipsNotTrashed) {
+                                // The tick at the export was not met (media store, clips of an earlier install): the menu can do it.
+                                stringResource(R.string.filmchen_clips_not_trashed)
                             } else {
                                 null
                             },

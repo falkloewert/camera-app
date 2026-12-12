@@ -35,6 +35,8 @@ import java.util.concurrent.TimeUnit
  * What the screen shows of the Filmchen: every manifest, the recording target and, while the target is a new
  * Filmchen, the folder it will get. [recordingInto] is the Filmchen folder of the running recording. [scanned]:
  * the start's reconcile with the folders is done (the editor waits for it, so it never edits a stale manifest).
+ * [clipsNotTrashed]: folders whose export had "Danach Clips löschen" ticked, but the clips are still there (#118);
+ * the list says so and points to the menu. Only kept while the app runs.
  */
 data class FilmchenState(
     val loaded: Boolean = false,
@@ -43,6 +45,7 @@ data class FilmchenState(
     val target: FilmchenTarget = FilmchenTarget(),
     val pendingFolder: String? = null,
     val recordingInto: String? = null,
+    val clipsNotTrashed: Set<String> = emptySet(),
 ) {
     /** Not deleted and not [Filmchen.finished], most recently changed first. */
     val open: List<Filmchen> get() = all.filter { it.deletedAt == null && !it.finished }
@@ -209,15 +212,20 @@ class FilmchenController(
         store.save(exported)
         onSaved()
         val recorded = copy(all = merge(all, listOf(exported)))
-        if (!deleteClips || exported.exportKey() != record.content) return@mutate recorded
-        try {
-            recorded.withClipsTrashed(exported)
+        if (!deleteClips) return@mutate recorded
+        // The tick was not met unless the clips are in the trash afterwards: the list says so (clipsNotTrashed).
+        val trashed = try {
+            // No system question from the background (it would block the queue up to five minutes): clips of an
+            // earlier install stay for the menu, which asks.
+            if (exported.exportKey() == record.content) recorded.withClipsTrashed(exported, ask = false) else recorded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Clips after export not deleted: ${e.javaClass.simpleName}")
             recorded
         }
+        markClipsNotTrashed(folder, trashed.all.none { it.folder == folder && it.clipsTrashed })
+        trashed
     }
 
     /**
@@ -233,7 +241,7 @@ class FilmchenController(
                 scope.launch { onFailed(true) }
                 return@mutate this
             }
-            withClipsTrashed(filmchen)
+            withClipsTrashed(filmchen).also { markClipsNotTrashed(folder, false) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -241,6 +249,11 @@ class FilmchenController(
             scope.launch { onFailed(false) }
             this
         }
+    }
+
+    /** [folder] is in [FilmchenState.clipsNotTrashed] while [missed]: the tick "Danach Clips löschen" was not met. */
+    private fun markClipsNotTrashed(folder: String, missed: Boolean) {
+        _state.update { it.copy(clipsNotTrashed = if (missed) it.clipsNotTrashed + folder else it.clipsNotTrashed - folder) }
     }
 
     /** Takes the clips of [folder] out of the trash again, within the 30 days; the Filmchen is editable again. [onFailed] as for [delete]. */
@@ -253,6 +266,7 @@ class FilmchenController(
             check(clips.isNotEmpty()) { "clips gone" }
             val restored = filmchen.copy(clipsTrashedAt = null, updatedAt = now())
             trashAndSave(restored, clips, trashed = false)
+            markClipsNotTrashed(folder, false)
             copy(all = merge(all, listOf(restored)))
         } catch (e: CancellationException) {
             throw e
@@ -266,14 +280,15 @@ class FilmchenController(
     /**
      * The one place that trashes the clips of a finished Filmchen: own recordings in its folder only (never gallery
      * media, see [ownClipsHere]), not for one in the trash or whose clips are trashed already. A Filmchen without such
-     * clips stays as it is. It is no target any more (it is locked). Throws like [trashAndSave].
+     * clips stays as it is. It is no target any more (it is locked). Throws like [trashAndSave]; the manifest is saved
+     * before the clips move. [ask] false: clips of an earlier install are not moved, which counts as a failure.
      */
-    private suspend fun Snapshot.withClipsTrashed(filmchen: Filmchen): Snapshot {
+    private suspend fun Snapshot.withClipsTrashed(filmchen: Filmchen, ask: Boolean = true): Snapshot {
         if (!filmchen.finished || filmchen.clipsTrashed) return this
         val clips = ownClipsHere(filmchen)
         if (clips.isEmpty()) return this
         val locked = filmchen.copy(clipsTrashedAt = now(), updatedAt = now())
-        trashAndSave(locked, clips, trashed = true)
+        trashAndSave(locked, clips, trashed = true, previous = filmchen, ask = ask)
         val nextTarget = if (target.folder == filmchen.folder) FilmchenTarget(target.enabled) else target
         return copy(all = merge(all, listOf(locked)), target = nextTarget)
     }
@@ -370,22 +385,31 @@ class FilmchenController(
      * back (one of an earlier install the user just said no to is not asked about again); after a failure midway,
      * where that is unknown, the own clips.
      */
-    private suspend fun trashAndSave(next: Filmchen, clips: List<String>, trashed: Boolean) {
+    private suspend fun trashAndSave(next: Filmchen, clips: List<String>, trashed: Boolean, previous: Filmchen? = null, ask: Boolean = true) {
         var moved: List<String>? = null
+        var savedFirst = false
         try {
-            moved = media.setTrashed(clips, trashed)
+            // [previous] given (#118, clips trashed after an export): the manifest first. If the process dies in between,
+            // the manifest says "Clips gelöscht" and "Clips wiederherstellen" works; the other way round the clips would
+            // sit in the trash of a Filmchen that counts as open, and Android empties it in 30 days.
+            if (previous != null) {
+                store.save(next)
+                savedFirst = true
+            }
+            moved = media.setTrashed(clips, trashed, ask)
             // A clip the system keeps in the trash would be emptied in 30 days while the Filmchen counts as open; one
             // left out of it (the user said no to an earlier install's clips) would come back as a Filmchen of its own.
             check(moved.size == clips.size) { "clip not moved" }
-            store.save(next)
+            if (previous == null) store.save(next)
         } catch (e: Exception) {
             withContext(NonCancellable) {
                 try {
                     val back = moved
-                    if (back == null) media.setTrashed(clips, !trashed, ask = false) else if (back.isNotEmpty()) media.setTrashed(back, !trashed)
+                    if (back == null) media.setTrashed(clips, !trashed, ask = false) else if (back.isNotEmpty()) media.setTrashed(back, !trashed, ask)
                 } catch (undo: Exception) {
                     Log.w(TAG, "Filmchen trash not undone: ${undo.javaClass.simpleName}")
                 }
+                if (savedFirst && previous != null) runCatching { store.save(previous) }.onFailure { Log.w(TAG, "Filmchen manifest not undone: ${it.javaClass.simpleName}") }
             }
             throw e
         }
