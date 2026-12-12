@@ -50,7 +50,7 @@ enum class Control(val label: String, val place: Place) {
     SETTINGS("Einstellungen", Place.DOCK),
 
     /**
-     * Flash for a photo, the torch for a recording, the screen in front (flash or ring light, #123); one button, what
+     * Flash for a photo, the torch for a recording, the screen in front as ring light (#123); one button, what
      * it lights depends on mode and lens.
      */
     LIGHT("Licht", Place.RAIL),
