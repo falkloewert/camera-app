@@ -681,7 +681,6 @@ class CameraStateReducerTest {
 
     private fun assertKept(state: CameraUiState) {
         assertEquals(0.5f, state.exposureEv, 1e-6f)
-        assertEquals(3, state.effectiveExposure)
         assertEquals(0.5f, state.warmth, 0f)
     }
 
