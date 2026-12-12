@@ -14,11 +14,12 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 export JAVA_TOOL_OPTIONS="-Duser.language=en -Duser.country=US"  # wie CI/Docker, sonst scheitern Locale-Tests
 WT="$HOME/camera-app-wt/$SAFE"
 git -C "$HOME/camera-app" fetch -q https://github.com/falkloewert/camera-app.git "$BRANCH"
+SHA=$(git -C "$HOME/camera-app" rev-parse FETCH_HEAD)
 if [[ -d "$WT" ]]; then
-  git -C "$WT" checkout -q --detach FETCH_HEAD
+  git -C "$WT" checkout -q --detach "$SHA"
 else
   mkdir -p "$HOME/camera-app-wt"
-  git -C "$HOME/camera-app" worktree add -q --detach "$WT" FETCH_HEAD
+  git -C "$HOME/camera-app" worktree add -q --detach "$WT" "$SHA"
   cp "$HOME/camera-app/local.properties" "$WT/" 2>/dev/null || true
 fi
 cd "$WT"
