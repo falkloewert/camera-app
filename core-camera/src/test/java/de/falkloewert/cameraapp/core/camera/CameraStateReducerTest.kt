@@ -280,7 +280,8 @@ class CameraStateReducerTest {
         assertFalse(photo.state.nightMode)
         assertEquals(BindingStatus.BINDING, photo.state.binding)
         assertFalse(reduce(bound, CameraAction.SelectMode(CaptureMode.VIDEO)).state.nightMode)
-        assertFalse(reduce(bound, CameraAction.SetDual(true)).state.nightMode)
+        val dualCaps = caps.copy(supportsDual = true)
+        assertFalse(CameraStateReducer.reduce(bound, CameraAction.SetDual(true), dualCaps).state.nightMode)
     }
 
     @Test
