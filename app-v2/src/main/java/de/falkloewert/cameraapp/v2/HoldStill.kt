@@ -6,6 +6,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.hypot
 
 /**
@@ -44,10 +46,10 @@ internal fun holdStillSecondsLeft(times: NightTimes?, elapsedMs: Long): Int? {
 
 /**
  * Where the dot sits for the turn since the press, in units of the target circle's radius (1 = on its edge):
- * [pitch] and [yaw] in radians around the phone's x and y axes. The dot goes where the camera points, so it moves
- * up when the phone tilts up and right when it turns right.
+ * [pitch] and [yaw] in radians around the phone's x and y axes. The dot stays where the camera pointed at the press,
+ * so it moves against the turn (left when the phone turns right) and the phone follows it back into the circle.
  */
-internal fun holdStillDot(pitch: Float, yaw: Float): Offset = Offset(-yaw, pitch) / HOLD_STILL_RADIUS_RAD
+internal fun holdStillDot(pitch: Float, yaw: Float): Offset = Offset(yaw, -pitch) / HOLD_STILL_RADIUS_RAD
 
 /**
  * Target circle in the middle of the viewfinder, a dot that follows the gyroscope (white inside, the signal yellow
@@ -62,12 +64,15 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
         val sensors = context.getSystemService(SensorManager::class.java)
         val gyro = sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
         var lastNs = 0L
-        // Turn since the press, summed from the rates; seconds are too short for the drift to matter.
+        var summed = Offset.Zero
+        // Turn since the press, summed from the rates. It slowly leaks back to the middle (a steady drift does not
+        // pile up), and the shown value follows smoothed, so hand tremor does not shake the dot.
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 if (lastNs != 0L) {
                     val dt = (event.timestamp - lastNs) / 1e9f
-                    turn = Offset(turn.x + event.values[0] * dt, turn.y + event.values[1] * dt)
+                    summed = Offset(summed.x + event.values[0] * dt, summed.y + event.values[1] * dt) * exp(-dt / HOLD_STILL_LEAK_S)
+                    turn += (summed - turn) * (1f - exp(-dt / HOLD_STILL_SMOOTH_S))
                 }
                 lastNs = event.timestamp
             }
@@ -85,21 +90,27 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
     val colors = CameraAppTheme.chromeColors
     Box(modifier.size(HOLD_STILL_SIZE), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(HOLD_STILL_SIZE)) {
-            val radius = size.minDimension * HOLD_STILL_CIRCLE_PART / 2
+            val radius = HOLD_STILL_CIRCLE.toPx() / 2
             val raw = holdStillDot(pitch = turn.x, yaw = turn.y)
             val inside = hypot(raw.x, raw.y) <= 1f
-            // Drawn up to the edge of the box, so a big shake does not fly the dot off.
-            val limit = size.minDimension / 2 / radius
-            val dot = Offset(raw.x.coerceIn(-limit, limit), raw.y.coerceIn(-limit, limit)) * radius
+            // At most a few radii out, so a big shake does not fly the dot off.
+            val dot = raw * radius
+            val far = dot.getDistance()
+            val maxFar = radius * HOLD_STILL_MAX_RADII
             drawCircle(colors.primaryGlyph, radius, style = Stroke(HOLD_STILL_STROKE.toPx()))
-            drawCircle(if (inside) colors.primaryGlyph else colors.levelerFocusSignal, HOLD_STILL_DOT.toPx() / 2, center + dot)
+            drawCircle(
+                if (inside) colors.primaryGlyph else colors.levelerFocusSignal,
+                HOLD_STILL_DOT.toPx() / 2,
+                center + if (far > maxFar) dot * (maxFar / far) else dot,
+            )
         }
+        // Below the circle, the circle itself stays small like Google Camera's.
         holdStillSecondsLeft(times, elapsedMs)?.let {
             Text(
                 text = "$it",
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.titleLarge,
                 color = colors.primaryGlyph,
-                modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+                modifier = Modifier.offset(y = HOLD_STILL_SECONDS_BELOW).graphicsLayer { rotationZ = glyphAngle.value },
             )
         }
     }
@@ -116,9 +127,15 @@ internal fun HoldStillDoneHaptic(holdStill: Boolean) {
     }
 }
 
-/** The turn that puts the dot on the circle's edge: about 1 degree, a handheld night shot blurs beyond that. */
-private const val HOLD_STILL_RADIUS_RAD = 0.0175f
-private const val HOLD_STILL_CIRCLE_PART = 0.4f
-private val HOLD_STILL_SIZE = 200.dp
-private val HOLD_STILL_STROKE = 2.dp
+/** The turn that puts the dot on the circle's edge: 1.5 degrees (1 was too nervous on the Pixel, #142). */
+private const val HOLD_STILL_RADIUS_RAD = 0.026f
+/** How fast the shown dot follows the gyro, and how fast a held turn leaks back to the middle. */
+private const val HOLD_STILL_SMOOTH_S = 0.15f
+private const val HOLD_STILL_LEAK_S = 4f
+private const val HOLD_STILL_MAX_RADII = 3f
+private val HOLD_STILL_SIZE = 120.dp
+/** Circle and dot measured from Google Camera's night shot on the Pixel 9 Pro: about 24 and 14 dp. */
+private val HOLD_STILL_CIRCLE = 24.dp
+private val HOLD_STILL_STROKE = 1.5.dp
 private val HOLD_STILL_DOT = 14.dp
+private val HOLD_STILL_SECONDS_BELOW = 36.dp

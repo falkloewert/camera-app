@@ -24,14 +24,14 @@ class HoldStillTest {
     }
 
     @Test
-    fun theDotGoesWhereTheCameraPoints() {
+    fun theDotMovesAgainstTheTurnSoThePhoneFollowsIt() {
         // Tilting the top away (camera up) turns negative around x, turning right negative around y.
-        val up = holdStillDot(pitch = -0.0175f, yaw = 0f)
-        assertEquals(-1f, up.y, 0.01f)
+        val up = holdStillDot(pitch = -0.026f, yaw = 0f)
+        assertEquals(1f, up.y, 0.01f)
         assertEquals(0f, up.x, 0.01f)
-        val right = holdStillDot(pitch = 0f, yaw = -0.0175f)
-        assertEquals(1f, right.x, 0.01f)
-        // Half a degree stays well inside the circle.
-        assertTrue(holdStillDot(0.0087f, 0f).getDistance() < 0.6f)
+        val right = holdStillDot(pitch = 0f, yaw = -0.026f)
+        assertEquals(-1f, right.x, 0.01f)
+        // One degree of tremor stays inside the circle.
+        assertTrue(holdStillDot(0.0175f, 0f).getDistance() < 0.7f)
     }
 }
