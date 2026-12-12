@@ -881,7 +881,7 @@ class CameraXEngine(
             val estimate = capture.realtimeCaptureLatencyEstimate
             Log.i(TAG, "Night shot: estimate capture ${estimate.captureLatencyMillis} ms + processing ${estimate.processingLatencyMillis} ms")
             if (estimate != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY) {
-                emit(CameraEvent.CaptureEstimate(estimate.captureLatencyMillis + estimate.processingLatencyMillis + nightSaveMs))
+                emit(CameraEvent.CaptureEstimate(NightTimes(estimate.captureLatencyMillis, estimate.processingLatencyMillis, nightSaveMs)))
             }
         }
         var processedAt: Long? = null
