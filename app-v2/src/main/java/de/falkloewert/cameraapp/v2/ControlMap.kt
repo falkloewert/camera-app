@@ -8,11 +8,13 @@ enum class CaptureWorld { PHOTO, VIDEO }
 /**
  * One mode the screen can be in: the engine's [capture] mode, with [dual] the dual camera (selfie bubble) on top. The
  * mode bar shows only the capture modes; dual is a switch in the rail (#125), so DUAL_PHOTO and DUAL_VIDEO are the
- * combinations, kept here because they offer other controls.
+ * combinations, kept here because they offer other controls. [night] is the engine's night mode (#142), a photo that
+ * always runs night; unlike dual it has its own place in the mode bar.
  */
-enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false) {
+enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val night: Boolean = false) {
     PHOTO(CaptureMode.PHOTO),
     DUAL_PHOTO(CaptureMode.PHOTO, dual = true),
+    NIGHT(CaptureMode.PHOTO, night = true),
     VIDEO(CaptureMode.VIDEO),
     DUAL_VIDEO(CaptureMode.VIDEO, dual = true),
     SLOW_MOTION(CaptureMode.SLOW_MOTION),
@@ -20,7 +22,8 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false) {
     ;
 
     companion object {
-        fun of(capture: CaptureMode, dual: Boolean): ScreenMode = entries.first { it.capture == capture && it.dual == dual }
+        fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false): ScreenMode =
+            entries.first { it.capture == capture && it.dual == dual && it.night == (night && !dual && capture == CaptureMode.PHOTO) }
     }
 }
 
@@ -55,7 +58,7 @@ enum class Control(val label: String, val place: Place) {
      */
     LIGHT("Licht", Place.RAIL),
 
-    /** Auto night; shares [de.falkloewert.cameraapp.core.camera.CaptureSettings.light] with the flash, so one turns the other off. */
+    /** Auto night (moon with an A): night only in the dark; shares [de.falkloewert.cameraapp.core.camera.CaptureSettings.light] with the flash, so one turns the other off. */
     NIGHT("Nacht", Place.RAIL),
     DUAL("Dual", Place.RAIL),
     FILMCHEN("Filmchen", Place.RAIL),
@@ -97,6 +100,15 @@ object ControlMap {
                 Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN,
                 Control.TIMER, Control.GRID, Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
+            ),
+        ),
+        // Night always (#142): no flash (light) and no auto night, the session runs night anyway; no dual (a snapshot
+        // of the preview) and no warmth (the night extension takes no manual white balance).
+        ModeEntry(
+            ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
+            setOf(
+                Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER,
+                Control.GRID, Control.PHOTO_ASPECT,
             ),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).

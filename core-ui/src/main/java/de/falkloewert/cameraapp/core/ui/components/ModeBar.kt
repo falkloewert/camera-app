@@ -42,6 +42,7 @@ object ModeBarDefaults {
     const val INACTIVE_CONTAINER_ALPHA: Float = 0.72f
 
     const val MODE_PHOTO = "photo"
+    const val MODE_NIGHT = "night"
     const val MODE_PANORAMA = "panorama"
     const val MODE_PORTRAIT = "portrait"
     const val MODE_VIDEO = "video"

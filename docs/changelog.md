@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-12 (Modus Nacht und Mond im Auslöser, Refs #142):**
+  Neuer Modus „Nacht“ in der Foto-Welt: Nacht-Extension immer, nicht nur im Dunkeln (`CameraUiState.nightMode`, `ScreenMode.NIGHT`, kein neuer `CaptureMode`, wie Dual), ohne Blitz, Dual und Warm/Kalt; endet mit jedem anderen Modus und auf einer Linse ohne Nacht. Der Leisten-Knopf heißt „Nacht automatisch“ (Mond mit „A“), ob Nacht läuft zeigt jetzt der Mond im Auslöser statt des gefüllten Knopfs. Der Ring um den Auslöser hat drei Teile wie die Pipeline (Belichten nach Uhr, Verrechnen nach den Prozenten der Kamera, Speichern nach gelernter Zeit, `NightRingClock`), wird bei Verzug langsamer statt in den nächsten Teil zu laufen und gleitet zwischen den Werten.
+
 - **2026-12-12 (Debug-Logdatei, Refs #140):**
   Nur im Debug-Build kopiert ein `ContentProvider` (`app-v2/src/debug`) alles, was der App-Prozess in logcat schreibt, nach `files/logs/app.log` (zwei Teile à 5 MB, übersteht Neustart und vollen Ringpuffer), Absturz-Stacktraces direkt. Der Editor-Player hängt im Debug-Build ExoPlayers `EventLogger` an (Abspielen, Springen, abgelegte Bilder für #139). Release enthält nichts davon.
 

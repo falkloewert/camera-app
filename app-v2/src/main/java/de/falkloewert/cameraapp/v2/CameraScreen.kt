@@ -68,6 +68,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,6 +115,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
 import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -520,10 +522,12 @@ private fun Controls(
     val video = stringResource(R.string.mode_video)
     val slowMotion = stringResource(R.string.mode_slow_motion)
     val timeLapse = stringResource(R.string.mode_time_lapse)
-    val modeItems = remember(state.worldModes, photo, video, slowMotion, timeLapse) {
+    val night = stringResource(R.string.night_mode)
+    val modeItems = remember(state.worldModes, photo, night, video, slowMotion, timeLapse) {
         modeBarItems(state.worldModes) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
+                ScreenMode.NIGHT -> night
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse
@@ -549,7 +553,8 @@ private fun Controls(
             },
             modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
             // Space kept also for a single mode, so the shutter does not jump when the world changes.
-            visible = !state.isRecording && state.worldModes.size > 1,
+            // Not during a night shot either: a mode change would rebind and fail it.
+            visible = !state.isRecording && !state.holdStill && state.worldModes.size > 1,
         )
         Spacer(Modifier.height(CameraSpacing.Md))
         Row(
@@ -582,10 +587,16 @@ private fun Controls(
                     onClick = viewModel::onShutter,
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
+                    // The moon: this photo runs night and takes seconds (like Google Camera, #142).
+                    centerOverlay = if (state.nightShutter) {
+                        { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(NIGHT_SHUTTER_GLYPH)) }
+                    } else {
+                        null
+                    },
                 )
                 // Night shot: the ring runs round the shutter until the photo is saved; same while a clip is finished.
-                if (state.holdStill) NightCaptureRing(state.captureProgress)
-                if (state.isStopping) NightCaptureRing(null)
+                if (state.holdStill) NightCaptureRing(state.captureProgress, state.nightTimes)
+                if (state.isStopping) StoppingRing()
             }
             // A slow-motion or time-lapse recording cannot switch, so the button leaves instead of sitting there grey.
             if (state.isRecording && !state.canSwitchLens) {
@@ -905,20 +916,38 @@ private fun TimeLapseFactors(chips: List<TimeLapseChip>, onFactor: (Int) -> Unit
     }
 }
 
-/** Ring on the shutter's outer edge; spins while the camera reports no progress. */
+/**
+ * Ring on the shutter's outer edge until the night photo is saved: one part per step (exposing, processing, saving),
+ * see [NightRingClock]. It stops short of full, the ring goes when the photo is saved.
+ */
 @Composable
-private fun NightCaptureRing(progress: Float?) {
-    val color = MaterialTheme.colorScheme.primary
-    val modifier = Modifier.size(ShutterButtonDefaults.OuterRingDiameter)
-    if (progress == null) {
-        CircularProgressIndicator(modifier = modifier, color = color, strokeWidth = NIGHT_RING_STROKE)
-    } else {
-        val animated by animateFloatAsState(progress, label = "nightProgress")
-        CircularProgressIndicator(progress = { animated }, modifier = modifier, color = color, strokeWidth = NIGHT_RING_STROKE)
+private fun NightCaptureRing(progress: Float?, times: NightTimes?) {
+    val latestProgress by rememberUpdatedState(progress)
+    val latestTimes by rememberUpdatedState(times)
+    val shown by produceState(0f) {
+        val clock = NightRingClock(startMs = withFrameMillis { it })
+        while (true) value = withFrameMillis { clock.step(latestTimes, latestProgress, it) }
     }
+    CircularProgressIndicator(
+        progress = { shown },
+        modifier = Modifier.size(ShutterButtonDefaults.OuterRingDiameter),
+        color = MaterialTheme.colorScheme.primary,
+        strokeWidth = NIGHT_RING_STROKE,
+    )
+}
+
+/** Spins round the shutter while a clip is finished. */
+@Composable
+private fun StoppingRing() {
+    CircularProgressIndicator(
+        modifier = Modifier.size(ShutterButtonDefaults.OuterRingDiameter),
+        color = MaterialTheme.colorScheme.primary,
+        strokeWidth = NIGHT_RING_STROKE,
+    )
 }
 
 private val NIGHT_RING_STROKE = 4.dp
+private val NIGHT_SHUTTER_GLYPH = 28.dp
 
 /** While a night photo is taken; a live region, so TalkBack says it too. */
 @Composable
