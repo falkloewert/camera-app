@@ -180,12 +180,8 @@ data class CameraUiState(
     val nightCaptureRunning: Boolean = false,
     /** Processing progress of the pending night shot in percent, null while the camera reports none. */
     val captureProgress: Int? = null,
-    /**
-     * How long the pending night shot takes from the press until it is saved, in ms: the camera's estimate before
-     * the shot plus the saving it leaves out; null where it gives no estimate. The ring around the shutter runs on
-     * this time (#142).
-     */
-    val captureEstimateMs: Long? = null,
+    /** How long the steps of the pending night shot take; null where the camera gives no estimate (#142). */
+    val nightTimes: NightTimes? = null,
     /**
      * The bound night session's estimate for a shot taken now, in ms (capture and processing, without saving); it
      * follows the scene and drives the night pill's seconds. Null without night binding or where the camera gives
@@ -224,3 +220,9 @@ data class CameraUiState(
     /** Look of the dual bubble, kept like [bubbleSize]. */
     val bubbleStyle: BubbleStyle get() = settings.bubbleStyle
 }
+
+/**
+ * The camera's estimate before a night shot in ms (#142): [captureMs] exposing the frames, [processingMs] merging
+ * them. Saving the photo after that is not in it.
+ */
+data class NightTimes(val captureMs: Long, val processingMs: Long)
