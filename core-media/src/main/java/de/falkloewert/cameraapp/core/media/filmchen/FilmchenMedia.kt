@@ -40,6 +40,12 @@ interface FilmchenMedia {
      */
     suspend fun copyToAlbum(uri: String, photo: Boolean): Boolean
 
+    /** The size in bytes of each of [uris] the media store lists (a trashed or missing clip is left out). */
+    suspend fun sizes(uris: List<String>): Map<String, Long> = emptyMap()
+
+    /** Which of [uris] are still there, not deleted or trashed (e.g. an export's files). The default trusts them. */
+    suspend fun existing(uris: List<String>): List<String> = uris
+
     /** Gives back the persisted read grants of imported gallery videos and photos. */
     suspend fun releaseAccess(uris: List<String>) = Unit
 }
@@ -138,6 +144,29 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
         // Once allowed, the system moves them itself.
         val allowed = ask && foreign.isNotEmpty() && consent { MediaStore.createTrashRequest(resolver, foreign.map { it.toUri() }, trashed) }
         if (allowed) done + foreign else done
+    }
+
+    override suspend fun sizes(uris: List<String>): Map<String, Long> = withContext(Dispatchers.IO) {
+        // ponytail: one query per clip, fine for a few dozen; batch per collection if a list ever has hundreds.
+        val found = HashMap<String, Long>()
+        uris.forEach { uri ->
+            try {
+                appContext.contentResolver.query(uri.toUri(), arrayOf(MediaStore.MediaColumns.SIZE), null, null)?.use {
+                    if (it.moveToFirst() && !it.isNull(0)) found[uri] = it.getLong(0)
+                }
+            } catch (_: Exception) {
+                // not ours any more or not a media store item: counts as nothing
+            }
+        }
+        found
+    }
+
+    override suspend fun existing(uris: List<String>): List<String> = withContext(Dispatchers.IO) {
+        uris.filter { uri ->
+            runCatching {
+                appContext.contentResolver.query(uri.toUri(), arrayOf(MediaStore.MediaColumns._ID), null, null)?.use { it.moveToFirst() } == true
+            }.getOrDefault(false)
+        }
     }
 
     override suspend fun copyToAlbum(uri: String, photo: Boolean): Boolean = withContext(Dispatchers.IO) {

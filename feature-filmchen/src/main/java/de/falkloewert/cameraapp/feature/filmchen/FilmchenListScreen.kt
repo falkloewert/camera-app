@@ -70,7 +70,9 @@ import java.time.ZoneId
 /**
  * All Filmchen in three sections: open, finished (exported and unchanged since), trash. Tapping an open or
  * finished one opens the editor; the menu exports it, continues filming into it (makes it the target, back to the
- * camera), saves its clips as copies into the gallery, renames, deletes (with confirmation) or restores. [highlight] is the one the camera's thumbnail pointed
+ * camera), saves its clips as copies into the gallery, renames, deletes (with confirmation) or restores. Each row
+ * shows what its own clips occupy ([sizes], the total on top); a finished one can drop its clips and keep the film
+ * (#118): it then stays in the list, locked, and can get them back for 30 days. [highlight] is the one the camera's thumbnail pointed
  * at. [top] sits above the list, also above the empty note (the backup card after a reinstall).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,6 +87,9 @@ fun FilmchenListScreen(
     onRename: (String, String) -> Unit,
     onDelete: (folder: String, onFailed: () -> Unit) -> Unit,
     onRestore: (folder: String, onFailed: () -> Unit) -> Unit,
+    onTrashClips: (folder: String, onFailed: (filmMissing: Boolean) -> Unit) -> Unit,
+    onRestoreClips: (folder: String, onFailed: () -> Unit) -> Unit,
+    sizes: suspend () -> Map<String, Long>,
     highlight: String? = null,
     now: () -> Long = System::currentTimeMillis,
     top: @Composable () -> Unit = {},
@@ -92,6 +97,12 @@ fun FilmchenListScreen(
     val dateText = rememberDateText()
     var renaming by remember { mutableStateOf<Filmchen?>(null) }
     var deleting by remember { mutableStateOf<Filmchen?>(null) }
+    var trashingClips by remember { mutableStateOf<Filmchen?>(null) }
+    // Per folder, null until known; asked again whenever a Filmchen changes (clips added, deleted, restored).
+    val bytes by produceState<Map<String, Long>?>(null, state.all) { value = sizes() }
+    val clipsTrashFailed = stringResource(R.string.filmchen_clips_trash_failed)
+    val filmMissing = stringResource(R.string.filmchen_clips_film_missing)
+    val clipsRestoreFailed = stringResource(R.string.filmchen_clips_restore_failed)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val deleteFailed = stringResource(R.string.filmchen_delete_failed)
@@ -126,6 +137,16 @@ fun FilmchenListScreen(
                 return@Column
             }
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                bytes?.let { sizes ->
+                    item(key = "storage") {
+                        Text(
+                            stringResource(R.string.filmchen_storage_total, FilmchenLabels.size(sizes.values.sum())),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 val sections = listOf(
                     R.string.filmchen_section_open to state.open,
                     R.string.filmchen_section_finished to state.finished,
@@ -158,6 +179,12 @@ fun FilmchenListScreen(
                                     append(" · ")
                                     append(dateText(FilmchenLabels.day(filmchen)))
                                 }
+                                if (filmchen.clipsTrashed && !inTrash) {
+                                    append(" · ")
+                                    append(stringResource(R.string.filmchen_clips_deleted))
+                                }
+                                // Own clips only, gallery media do not count; not for the trash.
+                                if (!inTrash) bytes?.get(filmchen.folder)?.let { append(" · " + FilmchenLabels.size(it)) }
                             },
                             note = if (!inTrash && !filmchen.finished && exportedOn != null) {
                                 stringResource(R.string.filmchen_changed_since_export, exportedOn)
@@ -165,17 +192,34 @@ fun FilmchenListScreen(
                                 null
                             },
                             highlighted = filmchen.folder == highlight,
-                            // In the trash only the menu restores, a stray tap must not.
-                            onClick = if (inTrash) null else { { onOpen(filmchen.folder) } },
+                            // In the trash only the menu restores, a stray tap must not; with trashed clips there is nothing to edit.
+                            onClick = if (inTrash || filmchen.clipsTrashed) null else { { onOpen(filmchen.folder) } },
                             menu = if (inTrash) {
                                 listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) { message(restoreFailed) } })
+                            } else if (filmchen.clipsTrashed) {
+                                // Locked: no export, no filming, no copy to the gallery (the clips are in the trash).
+                                listOfNotNull(
+                                    if (FilmchenLabels.daysLeft(filmchen.clipsTrashedAt ?: 0, now()) > 0) {
+                                        stringResource(R.string.filmchen_clips_restore) to { onRestoreClips(filmchen.folder) { message(clipsRestoreFailed) } }
+                                    } else {
+                                        null
+                                    },
+                                    stringResource(R.string.filmchen_rename) to { renaming = filmchen },
+                                    stringResource(R.string.filmchen_delete) to { deleting = filmchen },
+                                )
                             } else {
-                                listOf(
+                                listOfNotNull(
                                     stringResource(R.string.filmchen_export) to { onExport(filmchen.folder) },
                                     stringResource(R.string.filmchen_continue) to { onContinue(filmchen.folder) },
                                     stringResource(R.string.filmchen_save_to_gallery) to {
                                         message(saving, SnackbarDuration.Indefinite) // until the result replaces it, else a second tap copies twice
                                         onSaveToGallery(filmchen.folder) { saved, of -> message(savedText(saved, of)) }
+                                    },
+                                    // Only a finished one (the film exists), and only if there are own clips to free.
+                                    if (filmchen.finished && filmchen.ownRecordings.isNotEmpty()) {
+                                        stringResource(R.string.filmchen_clips_trash) to { trashingClips = filmchen }
+                                    } else {
+                                        null
                                     },
                                     stringResource(R.string.filmchen_rename) to { renaming = filmchen },
                                     stringResource(R.string.filmchen_delete) to { deleting = filmchen },
@@ -190,6 +234,20 @@ fun FilmchenListScreen(
 
     renaming?.let { filmchen ->
         RenameFilmchenDialog(filmchen, dateText, onRename, onDismiss = { renaming = null })
+    }
+    trashingClips?.let { filmchen ->
+        AlertDialog(
+            onDismissRequest = { trashingClips = null },
+            title = { Text(stringResource(R.string.filmchen_clips_trash_title, FilmchenLabels.name(filmchen, dateText))) },
+            text = { Text(stringResource(R.string.filmchen_clips_trash_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onTrashClips(filmchen.folder) { missing -> message(if (missing) filmMissing else clipsTrashFailed) }
+                    trashingClips = null
+                }) { Text(stringResource(R.string.filmchen_clips_trash)) }
+            },
+            dismissButton = { TextButton(onClick = { trashingClips = null }) { Text(stringResource(R.string.filmchen_cancel)) } },
+        )
     }
     deleting?.let { filmchen ->
         AlertDialog(

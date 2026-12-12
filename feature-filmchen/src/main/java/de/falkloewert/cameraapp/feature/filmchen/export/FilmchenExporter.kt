@@ -80,7 +80,7 @@ sealed interface ExportJob {
 }
 
 /** A written export the Filmchen's manifest does not know yet, see [FilmchenExporter.results]. */
-data class ExportOutcome(val folder: String, val cuts: Boolean, val record: ExportRecord)
+data class ExportOutcome(val folder: String, val cuts: Boolean, val record: ExportRecord, val deleteClips: Boolean = false)
 
 /**
  * Writes films and clips for editing apps with the Media3 Transformer, while [ExportService] keeps the process in
@@ -168,7 +168,7 @@ class FilmchenExporter private constructor(
                 // Half a publish would leave a pending file or trash the old film without a new one.
                 val published = withContext(NonCancellable) {
                     publish(plan, files).also { (uris, _) ->
-                        val outcome = ExportOutcome(plan.folder, plan.cuts, ExportRecord(now(), plan.content, uris))
+                        val outcome = ExportOutcome(plan.folder, plan.cuts, ExportRecord(now(), plan.content, uris), plan.deleteClips)
                         withContext(Dispatchers.IO) { writePending(_results.updateAndGet { it + outcome }) }
                     }
                 }
@@ -406,7 +406,7 @@ class FilmchenExporter private constructor(
         (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             val uris = o.getJSONArray("uris").let { u -> (0 until u.length()).map(u::getString) }
-            ExportOutcome(o.getString("folder"), o.getBoolean("cuts"), ExportRecord(o.getLong("at"), o.getString("content"), uris))
+            ExportOutcome(o.getString("folder"), o.getBoolean("cuts"), ExportRecord(o.getLong("at"), o.getString("content"), uris), o.optBoolean("deleteClips", false))
         }
     }.getOrElse {
         Log.w(TAG, "Pending exports unreadable: ${it.javaClass.simpleName}")
@@ -424,6 +424,7 @@ class FilmchenExporter private constructor(
                 JSONObject()
                     .put("folder", o.folder)
                     .put("cuts", o.cuts)
+                    .put("deleteClips", o.deleteClips)
                     .put("at", o.record.at)
                     .put("content", o.record.content)
                     .put("uris", JSONArray(o.record.uris)),

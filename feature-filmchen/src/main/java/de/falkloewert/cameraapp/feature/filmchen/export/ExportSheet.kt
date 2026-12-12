@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -137,7 +138,10 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
             mapOf(false to ExportPlan.of(filmchen, false, i, all, side), true to ExportPlan.of(filmchen, true, i, all))
         }
     }
-    val plan = plans?.get(cuts)
+    // "Danach Clips löschen": off by default, only for a Filmchen that has own clips to trash.
+    val canDeleteClips = filmchen.ownRecordings.isNotEmpty() && !filmchen.clipsTrashed
+    var deleteClips by rememberSaveable(filmchen.folder) { mutableStateOf(false) }
+    val plan = plans?.get(cuts)?.copy(deleteClips = deleteClips && canDeleteClips)
     val last = if (cuts) filmchen.cuts else filmchen.film
     val replaced by produceState(emptyList<String>(), last) { value = last?.uris?.let { exporter.existing(it) }.orEmpty() }
 
@@ -211,6 +215,15 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     if (last != null && replaced.isNotEmpty()) {
         val day = dateText(Instant.ofEpochMilli(last.at).atZone(ZoneId.systemDefault()).toLocalDate())
         Note(stringResource(if (cuts) R.string.filmchen_export_replaces_cuts else R.string.filmchen_export_replaces_film, day), warning = false)
+    }
+    if (canDeleteClips) {
+        Row(
+            Modifier.fillMaxWidth().clickable { deleteClips = !deleteClips }.padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = deleteClips, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+            Text(stringResource(R.string.filmchen_export_delete_clips), style = MaterialTheme.typography.bodyLarge)
+        }
     }
     Buttons {
         TextButton(onClick = exporter::dismiss) { Text(stringResource(R.string.filmchen_cancel)) }

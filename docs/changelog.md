@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-12 (Filmchen: Speicher anzeigen, Clips nach dem Export aufräumen, Refs #118):**
+  Die Filmchen-Liste zeigt je Filmchen, was seine eigenen Clips belegen („1,2 GB“, MediaStore `SIZE`, Galerie-Medien zählen nicht), oben die Summe. Export-Blatt: Haken „Danach Clips löschen (der Film bleibt)“, Standard aus; erst nach gespeichertem Export und nur, wenn der Inhalt noch der des Exports ist, gehen die eigenen Clips in den System-Papierkorb. Dasselbe im ⋮-Menü fertiger Filmchen: „Clips löschen, Film behalten“ (nur wenn der Film noch in der Galerie liegt). Neues Manifest-Feld `clipsTrashedAt` (analog `deletedAt`): Filmchen bleibt „Fertig · Clips gelöscht · 0 GB“, Editor, Export und Weiterfilmen gesperrt, „Clips wiederherstellen“ 30 Tage lang. Galerie-Medien werden nie angefasst.
+
 - **2026-12-12 (Debug-Logdatei, Refs #140):**
   Nur im Debug-Build kopiert ein `ContentProvider` (`app-v2/src/debug`) alles, was der App-Prozess in logcat schreibt, nach `files/logs/app.log` (zwei Teile à 5 MB, übersteht Neustart und vollen Ringpuffer), Absturz-Stacktraces direkt. Der Editor-Player hängt im Debug-Build ExoPlayers `EventLogger` an (Abspielen, Springen, abgelegte Bilder für #139). Release enthält nichts davon.
 

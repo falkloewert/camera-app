@@ -134,6 +134,16 @@
     <string name="filmchen_export_channel">Export</string>
     <string name="filmchen_export_notification_open">Tippen zum Ansehen</string>
     <string name="filmchen_exported_on">✓ Exportiert %1$s</string>
+    <string name="filmchen_export_delete_clips">Danach Clips löschen (der Film bleibt)</string>
+    <string name="filmchen_clips_deleted">Clips gelöscht</string>
+    <string name="filmchen_clips_trash">Clips löschen, Film behalten</string>
+    <string name="filmchen_clips_trash_title">Clips von „%1$s“ löschen?</string>
+    <string name="filmchen_clips_trash_text">Die Clips kommen in den Papierkorb und lassen sich 30 Tage lang wiederherstellen. Der Film bleibt in der Galerie, das Filmchen lässt sich danach nicht mehr bearbeiten. Fotos und Videos aus der Galerie bleiben immer, wo sie sind.</string>
+    <string name="filmchen_clips_restore">Clips wiederherstellen</string>
+    <string name="filmchen_clips_trash_failed">Clips löschen ging nicht, bitte nochmal versuchen</string>
+    <string name="filmchen_clips_film_missing">Der Film ist nicht mehr in der Galerie, die Clips bleiben</string>
+    <string name="filmchen_clips_restore_failed">Clips wiederherstellen ging nicht, bitte nochmal versuchen</string>
+    <string name="filmchen_storage_total">Belegt: %1$s</string>
     <string name="filmchen_changed_since_export">Exportiert %1$s, seitdem geändert</string>
     <string name="filmchen_backup_offer_title">Filmchen von früher gefunden</string>
     <string name="filmchen_backup_offer_text">Die App wurde neu installiert oder ihre Daten gelöscht. In Dokumente/Falks Kamera liegt eine Filmchen-Sicherung mit deinen Filmchen und Schnitten. Zum Holen fragt die App nach Zugriff auf Fotos und Videos (bitte „Alle erlauben“), dann wählst du die Datei „Filmchen-Sicherung.json“.</string>
