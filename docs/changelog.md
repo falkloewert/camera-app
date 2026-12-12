@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-12 (Helligkeit und Warm/Kalt bleiben, Refs #112):**
+  Die Werte der Fokus-Regler sind ein globaler Wunsch (`CameraUiState.exposureEv` in EV, höchstens ±2, und `warmth`): sie bleiben über Tippen, Modus- und Kamerawechsel und den App-Neustart (`StoredSettings`). Die Kamera bekommt nur, was ihre Sitzung nimmt (Zeitlupe, Nacht: kein Warm/Kalt). Neu: Verstellt-Hinweis `ADJUSTMENTS` oben links (Tippen setzt zurück, `CameraAction.ResetAdjustments`), magnetische Null im Regler (`MagneticZero.kt`), Regler links unten am Sucher-Rand und 5 s statt Dimmen. Warm/Kalt braucht einen ausgekonvergierten Weißabgleich und misst ihn beim Fokus-Tippen neu. Landkarte, DESIGN-SYSTEM §6.2, Datenmodell, SPEC und Test-Skill nachgezogen.
+
 - **2026-12-12 (Debug-Logdatei, Refs #140):**
   Nur im Debug-Build kopiert ein `ContentProvider` (`app-v2/src/debug`) alles, was der App-Prozess in logcat schreibt, nach `files/logs/app.log` (zwei Teile à 5 MB, übersteht Neustart und vollen Ringpuffer), Absturz-Stacktraces direkt. Der Editor-Player hängt im Debug-Build ExoPlayers `EventLogger` an (Abspielen, Springen, abgelegte Bilder für #139). Release enthält nichts davon.
 

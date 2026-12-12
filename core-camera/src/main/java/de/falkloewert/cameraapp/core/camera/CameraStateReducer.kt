@@ -162,13 +162,13 @@ object CameraStateReducer {
     fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
-                accept(state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutAdjustments())
+                accept(state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutOffer())
 
             // Pending captures fail with the closed camera; resetting keeps a lost callback from sticking.
             CameraAction.UnbindPreview -> accept(
                 state.copy(binding = BindingStatus.UNBOUND, cameraError = null, liveSwapped = false)
                     .withoutPendingPhotos()
-                    .withoutAdjustments(),
+                    .withoutOffer(),
             )
 
             is CameraAction.SelectLens -> when {
@@ -381,14 +381,13 @@ object CameraStateReducer {
             }
 
             // A tap on a dead or not yet bound viewfinder is no error, there is just nothing to focus.
-            // Exposure and warmth belong to one tap (Falk's decision 2026-11-30): the next tap starts neutral.
+            // Exposure and warmth last across taps (#112, before 2026-12-11 a tap reset them).
             // After a live swap the control reaches the camera in the bubble, not the one tapped.
             is CameraAction.FocusAt ->
-                if (state.binding == BindingStatus.BOUND && !state.liveSwapped) {
-                    accept(state.copy(exposureIndex = 0, warmth = 0f))
-                } else {
-                    ignore(state)
-                }
+                if (state.binding == BindingStatus.BOUND && !state.liveSwapped) accept(state) else ignore(state)
+
+            CameraAction.ResetAdjustments ->
+                if (state.exposureEv == 0f && state.warmth == 0f) ignore(state) else accept(state.copy(exposureEv = 0f, warmth = 0f))
 
             // Like a tap, a late slider move on a dead or rebinding viewfinder is no error.
             is CameraAction.SetExposure -> {
@@ -397,7 +396,8 @@ object CameraStateReducer {
                     state.binding != BindingStatus.BOUND || state.liveSwapped -> ignore(state)
                     range == null -> reject(state, CameraErrorCode.UNSUPPORTED, "no exposure compensation")
                     else -> range.clamp(action.index).let {
-                        if (it == state.exposureIndex) ignore(state) else accept(state.copy(exposureIndex = it))
+                        val ev = (it * range.stepEv).coerceIn(-MAX_EXPOSURE_EV, MAX_EXPOSURE_EV)
+                        if (it == state.effectiveExposure) ignore(state) else accept(state.copy(exposureEv = ev))
                     }
                 }
             }
@@ -434,7 +434,7 @@ object CameraStateReducer {
         }
 
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
-        // A fresh session starts with the camera's own exposure and white balance.
+        // The wish for exposure and white balance stays (#112); what the new session takes is CameraUiState.effectiveExposure.
         is CameraEvent.Bound -> {
             val range = limits(state.mode, event.zoomRange)
             state.copy(
@@ -447,11 +447,11 @@ object CameraStateReducer {
                 boundPhotoAspect = event.photoAspect,
                 boundNight = event.night,
                 nightRefused = if (event.nightRefused) state.nightRefused + state.lens else state.nightRefused,
-            ).withoutAdjustments(keepOffer = true)
+            )
         }
         // A running recording stays until its Finished: the engine stops it, the clip is still saved. A failed dual
         // camera (the other camera busy) ends, so the retry brings back the single camera.
-        is CameraEvent.BindFailed -> state.withoutAdjustments().copy(
+        is CameraEvent.BindFailed -> state.withoutOffer().copy(
             binding = BindingStatus.FAILED,
             dual = false,
             liveSwapped = false,
@@ -467,11 +467,10 @@ object CameraStateReducer {
                 state
             }
         // The camera closes, and with it the torch; it stays off when the app comes back.
-        CameraEvent.Stopped -> state.copy(exposureIndex = 0, warmth = 0f, torch = false)
-        // Like after a stop: whatever closed the camera, the reopened one starts neutral.
+        CameraEvent.Stopped -> state.copy(torch = false)
         CameraEvent.CameraRecovered ->
             if (state.binding == BindingStatus.UNAVAILABLE) {
-                state.copy(binding = BindingStatus.BOUND, cameraError = null, exposureIndex = 0, warmth = 0f)
+                state.copy(binding = BindingStatus.BOUND, cameraError = null)
             } else {
                 state
             }
@@ -504,26 +503,21 @@ object CameraStateReducer {
     private fun CameraUiState.withoutPendingPhotos() =
         copy(photosInProgress = 0, nightCaptureRunning = false, captureProgress = null)
 
-    /** Neutral exposure and warmth; without [keepOffer] also nothing to adjust until the next [CameraEvent.Bound]. */
-    private fun CameraUiState.withoutAdjustments(keepOffer: Boolean = false) =
-        if (keepOffer) {
-            copy(exposureIndex = 0, warmth = 0f)
-        } else {
-            copy(exposureIndex = 0, warmth = 0f, exposureRange = null, warmthAvailable = false)
-        }
+    /** Nothing to adjust until the next [CameraEvent.Bound]; the wish ([CameraUiState.exposureEv], warmth) stays. */
+    private fun CameraUiState.withoutOffer() = copy(exposureRange = null, warmthAvailable = false)
 
     private fun isClip(result: CameraResult) = result is CameraResult.Saved && result.mode != CaptureMode.PHOTO
 
     private fun triggered(state: CameraUiState, trigger: ShutterTrigger) =
         state.copy(lastTrigger = trigger, triggerSeq = state.triggerSeq + 1)
 
-    /** Only an attached preview has a binding to redo; the new session starts neutral, see [CameraEvent.Bound]. */
+    /** Only an attached preview has a binding to redo; the new session takes the wish again, see [CameraEvent.Bound]. */
     /** Every new binding binds [CameraUiState.lens] as main camera, so a live swap ends with it. */
     private fun rebinding(state: CameraUiState): CameraUiState =
         if (state.binding == BindingStatus.UNBOUND) {
             state.copy(liveSwapped = false)
         } else {
-            state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutAdjustments()
+            state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutOffer()
         }
 
     private inline fun CameraUiState.withSettings(change: CaptureSettings.() -> CaptureSettings) = copy(settings = settings.change())

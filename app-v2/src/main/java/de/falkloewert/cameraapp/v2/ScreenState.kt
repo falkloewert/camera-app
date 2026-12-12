@@ -14,6 +14,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.MAX_EXPOSURE_EV
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
@@ -78,6 +79,12 @@ data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean
 
 /** Brightness slider at the focus ring: exposure compensation [index] in [min]..[max]; 0 is neutral. */
 data class ExposureSlider(val index: Int, val min: Int, val max: Int)
+
+/**
+ * What is shifted away from neutral right now (#112), for the badge that also resets: [exposureEv] in EV and [warmth]
+ * from -1 to 1, each null while it is neutral or the bound session does not take it.
+ */
+data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 
 /** One time-lapse speed button: the clip plays [factor] times faster than real time. */
 data class TimeLapseChip(val factor: Int, val active: Boolean)
@@ -187,6 +194,8 @@ data class CameraScreenState(
     val exposure: ExposureSlider? = null,
     /** Warm/cold slider value, -1 to 1; null where the bound session cannot shift the white balance. */
     val warmth: Float? = null,
+    /** The badge for a brightness or warm/cold shift that is in effect; null while both are neutral. */
+    val adjustmentBadge: AdjustmentBadge? = null,
     /** Pending feedback, cleared by the UI after playing it, see [CameraViewModel.onCueHandled]. */
     val cue: ShutterCue? = null,
     val notice: ViewfinderNotice? = null,
@@ -252,7 +261,7 @@ const val VIDEO_VIEWFINDER_ASPECT = 9f / 16f
 const val SLOW_MOTION_PLAYBACK_FPS = 30
 
 /** Largest brightness change the focus slider offers, in EV. */
-const val EXPOSURE_SLIDER_EV = 2f
+const val EXPOSURE_SLIDER_EV = MAX_EXPOSURE_EV
 
 /** Monotonic clock in milliseconds, the time base of [CameraScreenState.recordingStartedAt]. */
 fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
@@ -323,8 +332,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
         // After a live swap focus and brightness would reach the bubble camera.
         canFocus = engine.binding == BindingStatus.BOUND && !engine.liveSwapped,
-        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) && !engine.liveSwapped }?.let { exposureSlider(engine.exposureIndex, it) },
+        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) && !engine.liveSwapped }?.let { exposureSlider(engine.effectiveExposure, it) },
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
+        adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) },
         cue = local.cue,
         notice = noticeFor(engine),
         showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED,
@@ -426,6 +436,14 @@ internal fun timeLapseChips(engine: CameraUiState): List<TimeLapseChip> {
 internal fun exposureSlider(index: Int, range: ExposureRange): ExposureSlider {
     val limit = (EXPOSURE_SLIDER_EV / range.stepEv).toInt()
     return ExposureSlider(index, range.min.coerceAtLeast(-limit), range.max.coerceAtMost(limit))
+}
+
+/** What the camera gets, not the wish: a lens or mode that takes no warm/cold shows no warm/cold badge. */
+internal fun adjustmentBadge(engine: CameraUiState): AdjustmentBadge? {
+    val steps = engine.effectiveExposure
+    val exposureEv = if (steps != 0) steps * (engine.exposureRange?.stepEv ?: 0f) else null
+    val warmth = engine.effectiveWarmth.takeIf { it != 0f }
+    return if (exposureEv == null && warmth == null) null else AdjustmentBadge(exposureEv, warmth)
 }
 
 /** Portrait width to height: photo in the frame of [photoAspect] turned upright, the video modes 9:16. */

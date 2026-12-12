@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.util.Size
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.animateDpAsState
@@ -133,6 +134,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.FileNotFoundException
+import java.util.Locale
 
 private const val THUMBNAIL_REQUEST_PX = 256
 private const val TIMER_TICK_MS = 250L
@@ -283,7 +285,7 @@ fun CameraScreen(
     val currentState by rememberUpdatedState(state)
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
     var focusTap by remember { mutableStateOf<FocusTap?>(null) }
-    // A rebind (mode or lens change) cancels the focus and resets brightness and warmth, so the ring goes too.
+    // A rebind (mode or lens change) cancels the focus, so the ring goes too; brightness and warmth stay (#112).
     LaunchedEffect(state.mode) { focusTap = null }
     LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
     // The camera stays bound in the background, so the self-timer would shoot on return.
@@ -368,9 +370,18 @@ fun CameraScreen(
                         onMoving = { bubbleMoving = it },
                     )
                 }
+                // Top left, below a bubble that sits there (it would cover the badge).
+                state.adjustmentBadge?.let { badge ->
+                    val top = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
+                    Tagged(
+                        Control.ADJUSTMENTS,
+                        Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = top.dp).graphicsLayer { alpha = controlsAlpha },
+                    ) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
+                }
                 focusTap?.let { tap ->
                     key(tap) {
                         FocusControls(
+                            side = sliderSide(state.bubbleCorner),
                             center = tap.offset,
                             exposure = state.exposure,
                             warmth = state.warmth,
@@ -780,8 +791,8 @@ private val SIDE_CONTROL_SIZE = 56.dp
 
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
 @Composable
-private fun Tagged(control: Control, content: @Composable () -> Unit) =
-    Box(Modifier.testTag(control.name)) { content() }
+private fun Tagged(control: Control, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    Box(modifier.testTag(control.name)) { content() }
 
 // Foto/Video switch per docs/DESIGN-SYSTEM.md §6.5: 96 x 40 dp pill (two 48 dp touch targets), 48 dp knob.
 private val WORLD_SWITCH_WIDTH = 96.dp
@@ -1085,6 +1096,40 @@ private fun MicHint(onClick: () -> Unit) {
         ),
         modifier = Modifier.semantics { contentDescription = description },
     )
+}
+
+/**
+ * Brightness or warm/cold is off neutral (#112): the chip shows by how much, so nobody shoots underexposed without
+ * knowing, and a tap sets both back to neutral.
+ */
+@Composable
+private fun AdjustmentBadgeChip(badge: AdjustmentBadge, onReset: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val exposure = badge.exposureEv?.let { String.format(Locale.getDefault(), "%+.1f", it) }
+    val warmth = badge.warmth?.let { String.format(Locale.getDefault(), "%+.1f", it) }
+    val description = listOfNotNull(
+        exposure?.let { stringResource(R.string.adjustment_brightness, it) },
+        warmth?.let { stringResource(R.string.adjustment_warmth, it) },
+    ).joinToString(", ") + ". " + stringResource(R.string.adjustment_reset)
+    AssistChip(
+        onClick = onReset,
+        label = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
+                exposure?.let { AdjustmentValue(R.drawable.ic_brightness, it) }
+                warmth?.let { AdjustmentValue(R.drawable.ic_warmth, it) }
+            }
+        },
+        colors = AssistChipDefaults.assistChipColors(containerColor = overlayContainer(), labelColor = scheme.onSurface),
+        modifier = Modifier.semantics { contentDescription = description },
+    )
+}
+
+@Composable
+private fun AdjustmentValue(@DrawableRes icon: Int, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+        Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = CameraSpacing.Xs))
+    }
 }
 
 /** M3 dialog-style card in the middle of the dead viewfinder; only a failed start offers a retry. */
