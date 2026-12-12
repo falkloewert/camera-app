@@ -50,18 +50,21 @@ private fun share(stepMs: Long, t: NightTimes): Float =
     max(stepMs.toFloat() / max(t.captureMs + t.processingMs + t.saveMs, 1L), RING_MIN_PART)
 
 /**
- * How far a step is after [elapsedMs] of an expected [expectedMs], 0..1: on time up to [RING_KNEE], then ever slower
- * towards 1, so a step that runs over never reaches the next part on its own.
+ * How far a step is after [elapsedMs] of an expected [expectedMs]: on time up to [RING_KNEE], then ever slower
+ * towards [RING_STEP_CAP], so a step that runs over never reaches the next part on its own (a curve towards 1
+ * would round to 1 in a float after a few times the estimate).
  */
 private fun slowing(elapsedMs: Long, expectedMs: Long): Float {
     val x = elapsedMs.coerceAtLeast(0).toFloat() / max(expectedMs, 1L)
-    return if (x <= RING_KNEE) x else RING_KNEE + (1f - RING_KNEE) * (1f - exp(-(x - RING_KNEE) / (1f - RING_KNEE)))
+    val rest = RING_STEP_CAP - RING_KNEE
+    return if (x <= RING_KNEE) x else RING_KNEE + rest * (1f - exp(-(x - RING_KNEE) / rest))
 }
 
 /** How full the ring gets before the photo is saved; it goes once the photo is saved. */
 internal const val RING_BEFORE_SAVED = 0.97f
 private const val RING_MIN_PART = 0.1f
 private const val RING_KNEE = 0.8f
+private const val RING_STEP_CAP = 0.98f
 private const val RING_GLIDE_MS = 150f
 
 /** Where the camera gives no estimate: what the Pixel 9 Pro takes in daylight (#142). */
