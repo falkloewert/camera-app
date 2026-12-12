@@ -216,7 +216,7 @@ data class CameraUiState(
 }
 
 /**
- * The steps of a night shot in ms (#142): [captureMs] exposing the frames and [processingMs] merging them, both the
- * camera's estimate before the shot, then [saveMs] writing the photo, which the camera leaves out (learnt per phone).
+ * The camera's estimate before a night shot in ms (#142): [captureMs] exposing the frames, [processingMs] merging
+ * them. Saving the photo after that is not in it.
  */
-data class NightTimes(val captureMs: Long, val processingMs: Long, val saveMs: Long)
+data class NightTimes(val captureMs: Long, val processingMs: Long)

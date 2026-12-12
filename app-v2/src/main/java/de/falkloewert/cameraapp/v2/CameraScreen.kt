@@ -595,7 +595,20 @@ private fun Controls(
                     },
                 )
                 // Night shot: the ring runs round the shutter until the photo is saved; same while a clip is finished.
-                if (state.holdStill) NightCaptureRing(state.captureProgress, state.nightTimes)
+                // Each night shot gets a fresh ring; it stays until it has filled up after the photo is saved.
+                var nightRing by remember { mutableIntStateOf(0) }
+                var nightRingFilling by remember { mutableStateOf(false) }
+                LaunchedEffect(state.holdStill) {
+                    if (state.holdStill) {
+                        nightRing++
+                        nightRingFilling = true
+                    }
+                }
+                if (nightRingFilling) {
+                    key(nightRing) {
+                        NightCaptureRing(state.captureProgress, state.nightTimes, saved = !state.holdStill) { nightRingFilling = false }
+                    }
+                }
                 if (state.isStopping) StoppingRing()
             }
             // A slow-motion or time-lapse recording cannot switch, so the button leaves instead of sitting there grey.
@@ -917,16 +930,19 @@ private fun TimeLapseFactors(chips: List<TimeLapseChip>, onFactor: (Int) -> Unit
 }
 
 /**
- * Ring on the shutter's outer edge until the night photo is saved: one part per step (exposing, processing, saving),
- * see [NightRingClock]. It stops short of full, the ring goes when the photo is saved.
+ * Ring on the shutter's outer edge during a night shot: one part per step (exposing, processing, saving), see
+ * [NightRingClock]. Once [saved] it fills up quickly, then [onFull].
  */
 @Composable
-private fun NightCaptureRing(progress: Float?, times: NightTimes?) {
+private fun NightCaptureRing(progress: Float?, times: NightTimes?, saved: Boolean, onFull: () -> Unit) {
     val latestProgress by rememberUpdatedState(progress)
     val latestTimes by rememberUpdatedState(times)
+    val latestSaved by rememberUpdatedState(saved)
+    val latestOnFull by rememberUpdatedState(onFull)
     val shown by produceState(0f) {
         val clock = NightRingClock(startMs = withFrameMillis { it })
-        while (true) value = withFrameMillis { clock.step(latestTimes, latestProgress, it) }
+        while (value < 1f) value = withFrameMillis { clock.step(latestTimes, latestProgress, latestSaved, it) }
+        latestOnFull()
     }
     CircularProgressIndicator(
         progress = { shown },

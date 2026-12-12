@@ -296,7 +296,7 @@ class CameraStateReducerTest {
     @Test
     fun theNightShotKeepsTheCameraEstimateUntilSaved() {
         val shooting = reduce(bound().copy(boundNight = true), CameraAction.CapturePhoto).state
-        val times = NightTimes(captureMs = 400, processingMs = 1_500, saveMs = 1_800)
+        val times = NightTimes(captureMs = 400, processingMs = 1_500)
         val estimated = CameraStateReducer.reduce(shooting, CameraEvent.CaptureEstimate(times))
         assertEquals(times, estimated.nightTimes)
         val saved = CameraStateReducer.reduce(estimated, CameraEvent.Finished(CameraResult.Saved("content://x", CaptureMode.PHOTO)))
