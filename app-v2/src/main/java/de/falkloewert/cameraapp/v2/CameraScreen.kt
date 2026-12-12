@@ -384,6 +384,10 @@ fun CameraScreen(
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 state.countdown?.let { Countdown(it, glyphAngle, Modifier.align(Alignment.Center)) }
+                // Night shot: target circle, gyro dot and seconds while the camera exposes; a buzz when that is over.
+                val holding = holdingStill(state.holdStill, state.captureProgress)
+                if (holding) HoldStillTarget(state.nightTimes, glyphAngle, Modifier.align(Alignment.Center))
+                HoldStillDoneHaptic(holding, state.holdStill)
             }
         }
 
@@ -412,7 +416,7 @@ fun CameraScreen(
                     state.timeLapseFactors.isNotEmpty() -> Tagged(Control.TIME_LAPSE_FACTOR) {
                         TimeLapseFactors(state.timeLapseFactors, onFactor = viewModel::setTimeLapseFactor)
                     }
-                    state.holdStill -> HoldStillHint()
+                    state.holdStill -> HoldStillHint(processing = !holdingStill(state.holdStill, state.captureProgress))
                 }
             }
             SnackbarHost(snackbarHostState)
@@ -975,9 +979,9 @@ private fun StoppingRing() {
 private val NIGHT_RING_STROKE = 4.dp
 private val NIGHT_SHUTTER_GLYPH = 28.dp
 
-/** While a night photo is taken; a live region, so TalkBack says it too. */
+/** While a night photo is taken, then [processing] once the phone may move; a live region, so TalkBack says it too. */
 @Composable
-private fun HoldStillHint() {
+private fun HoldStillHint(processing: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = MaterialTheme.shapes.small,
@@ -995,7 +999,7 @@ private fun HoldStillHint() {
                 contentDescription = null,
                 modifier = Modifier.size(FilterChipDefaults.IconSize),
             )
-            Text(stringResource(R.string.night_hold_still), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(if (processing) R.string.night_processing else R.string.night_hold_still), style = MaterialTheme.typography.labelLarge)
         }
     }
 }
