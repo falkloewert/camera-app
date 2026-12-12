@@ -16,8 +16,15 @@ val TIMER_SECONDS = listOf(0, 3, 5, 10)
 /**
  * The settings that outlive the app: the camera's [CaptureSettings] plus the self-timer and the [grid] over the
  * viewfinder, which only the screen uses. The torch is left out on purpose, it would light up on the next start.
+ * [exposureIndex] and [warmth] are the lasting brightness and warm/cold wish (#112), the badge says when they are on.
  */
-data class StoredSettings(val camera: CaptureSettings = CaptureSettings(), val timerSeconds: Int = 0, val grid: Boolean = false)
+data class StoredSettings(
+    val camera: CaptureSettings = CaptureSettings(),
+    val timerSeconds: Int = 0,
+    val grid: Boolean = false,
+    val exposureIndex: Int = 0,
+    val warmth: Float = 0f,
+)
 
 interface SettingsStore {
     fun load(): StoredSettings
@@ -44,6 +51,8 @@ class PreferencesSettingsStore(context: Context) : SettingsStore {
 
 private const val KEY_TIMER = "timer_seconds"
 private const val KEY_GRID = "grid"
+private const val KEY_EXPOSURE = "exposure_index"
+private const val KEY_WARMTH = "warmth"
 private const val KEY_ASPECT = "photo_aspect"
 private const val KEY_LIGHT = "light"
 private const val KEY_VIDEO_QUALITY = "video_quality"
@@ -56,6 +65,8 @@ private const val KEY_BUBBLE_BORDER = "bubble_border"
 internal fun encode(settings: StoredSettings): Map<String, String> = mapOf(
     KEY_TIMER to settings.timerSeconds.toString(),
     KEY_GRID to settings.grid.toString(),
+    KEY_EXPOSURE to settings.exposureIndex.toString(),
+    KEY_WARMTH to settings.warmth.toString(),
     KEY_ASPECT to settings.camera.photoAspect.name,
     KEY_LIGHT to settings.camera.light.name,
     KEY_VIDEO_QUALITY to settings.camera.videoQuality?.name.orEmpty(),
@@ -86,6 +97,8 @@ internal fun decode(read: (String) -> String?): StoredSettings {
         ),
         timerSeconds = read(KEY_TIMER)?.toIntOrNull()?.takeIf { it in TIMER_SECONDS } ?: defaults.timerSeconds,
         grid = read(KEY_GRID)?.toBooleanStrictOrNull() ?: defaults.grid,
+        exposureIndex = read(KEY_EXPOSURE)?.toIntOrNull() ?: defaults.exposureIndex,
+        warmth = read(KEY_WARMTH)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: defaults.warmth,
     )
 }
 

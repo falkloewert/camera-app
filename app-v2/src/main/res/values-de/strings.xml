@@ -38,6 +38,9 @@
     <string name="time_lapse_factor">%1$d-fach schneller</string>
     <string name="night_mode">Nacht</string>
     <string name="night_hold_still">Ruhig halten</string>
+    <string name="adjustment_brightness">Helligkeit %1$s</string>
+    <string name="adjustment_warmth">Warm oder kalt %1$s</string>
+    <string name="adjustment_reset">Tippen zum Zurücksetzen</string>
     <string name="focus_brightness">Helligkeit</string>
     <string name="focus_warmth">Warm oder kalt</string>
 

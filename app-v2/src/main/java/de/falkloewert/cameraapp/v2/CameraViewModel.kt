@@ -124,12 +124,15 @@ class CameraViewModel(
             }
         }
         viewModelScope.launch {
-            combine(engine.state, local) { camera, ui -> StoredSettings(camera.settings, ui.timerSeconds, ui.grid) }
+            combine(engine.state, local) { camera, ui ->
+                StoredSettings(camera.settings, ui.timerSeconds, ui.grid, camera.exposureIndex, camera.warmth)
+            }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect(settingsStore::save)
         }
         if (filmchen != null && backup != null) {
+            // Without brightness and warm/cold: they change with every slider move, a Filmchen-Sicherung is no place for that.
             val settings = combine(engine.state, local) { camera, ui -> encode(StoredSettings(camera.settings, ui.timerSeconds, ui.grid)) }
             backup.start(viewModelScope, filmchen, settings.distinctUntilChanged()) { applySettings(decode(it::get)) }
         }
@@ -427,6 +430,9 @@ class CameraViewModel(
 
     /** Brightness slider: exposure compensation index, the engine clamps to the range. */
     fun setExposure(index: Int) = engine.dispatch(CameraAction.SetExposure(index))
+
+    /** The badge's reset: brightness and warm/cold back to neutral (#112). */
+    fun resetAdjustments() = engine.dispatch(CameraAction.ResetAdjustments)
 
     /** Warm/cold slider, -1 to 1, rounded to [WARMTH_STEPS] steps per side: fewer camera requests while dragging. */
     fun setWarmth(warmth: Float) =

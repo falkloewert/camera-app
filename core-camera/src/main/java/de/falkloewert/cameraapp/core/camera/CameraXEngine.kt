@@ -126,6 +126,8 @@ class CameraXEngine(
     context: Context,
     private val mediaConfig: MediaConfig,
     initialSettings: CaptureSettings = CaptureSettings(),
+    initialExposure: Int = 0,
+    initialWarmth: Float = 0f,
 ) : CameraEngine {
 
     private val context = context.applicationContext
@@ -136,7 +138,7 @@ class CameraXEngine(
     private val fileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _capabilities = MutableStateFlow(CameraCapabilities.NOT_SCANNED)
-    private val _state = MutableStateFlow(CameraUiState(settings = initialSettings))
+    private val _state = MutableStateFlow(CameraUiState(settings = initialSettings, exposureIndex = initialExposure, warmth = initialWarmth.coerceIn(-1f, 1f)))
     override val capabilities: StateFlow<CameraCapabilities> = _capabilities
     override val state: StateFlow<CameraUiState> = _state
 
@@ -270,7 +272,10 @@ class CameraXEngine(
             if (result.get(CaptureResult.CONTROL_AWB_STATE) == CaptureResult.CONTROL_AWB_STATE_SEARCHING) return
             val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS) ?: return
             val transform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM) ?: return
+            val first = autoWhiteBalance == null
             autoWhiteBalance = AutoWhiteBalance(gains, transform)
+            // A warmth wish that came with the session (#112) waited for these gains: send it now.
+            if (first && _state.value.effectiveWarmth != 0f) mainExecutor.execute { if (owner == this@CameraXEngine.session) syncAdjustments() }
         }
     }
 
@@ -368,7 +373,7 @@ class CameraXEngine(
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
             is CameraAction.FocusAt -> focusAt(action.point)
-            is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch -> Unit
+            is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch, CameraAction.ResetAdjustments -> Unit
             // Read when the next recording starts.
             is CameraAction.SetCaptureFolder -> Unit
             CameraAction.StartRecording -> startRecording()
@@ -536,7 +541,7 @@ class CameraXEngine(
                 null
             }
         }
-        // The Bound state starts neutral; a camera that kept values from an earlier session drops them.
+        // Neutral until the Bound event below hands the wish (#112) to syncAdjustments; a camera that kept values drops them.
         if (bound.cameraInfo.exposureState.exposureCompensationIndex != 0) bound.cameraControl.setExposureCompensationIndex(0)
         appliedExposure = 0
         appliedWarmth = 0f
@@ -965,12 +970,12 @@ class CameraXEngine(
             bound.cameraControl.enableTorch(torch)
             appliedTorch = torch
         }
-        if (state.exposureIndex != appliedExposure) {
-            bound.cameraControl.setExposureCompensationIndex(state.exposureIndex)
-            appliedExposure = state.exposureIndex
+        if (state.effectiveExposure != appliedExposure) {
+            bound.cameraControl.setExposureCompensationIndex(state.effectiveExposure)
+            appliedExposure = state.effectiveExposure
         }
-        if (state.warmth != appliedWarmth) {
-            if (applyWarmth(bound, state.warmth)) appliedWarmth = state.warmth
+        if (state.effectiveWarmth != appliedWarmth) {
+            if (applyWarmth(bound, state.effectiveWarmth)) appliedWarmth = state.effectiveWarmth
         }
     }
 
@@ -1114,7 +1119,7 @@ class CameraXEngine(
         logTransition(before, _state.value)
         // The end of a live-swapped recording rebinds (see CameraUiState.liveSwapped).
         if (!wasBinding && _state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
-        // Stopped and recovered cameras start neutral again.
+        // A new session takes the exposure and warmth wish again, a closed one lets go of it.
         syncAdjustments()
     }
 

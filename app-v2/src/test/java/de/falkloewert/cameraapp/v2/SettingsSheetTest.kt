@@ -310,6 +310,15 @@ class SettingsSheetTest {
     }
 
     @Test
+    fun brightnessAndWarmthRoundTripAndBadValuesFallBack() {
+        val settings = StoredSettings(exposureIndex = -4, warmth = 0.35f)
+        val encoded = encode(settings)
+        assertEquals(settings, decode { encoded[it] })
+        assertEquals(StoredSettings(warmth = 1f), decode { mapOf("warmth" to "7.5")[it] })
+        assertEquals(StoredSettings(), decode { mapOf("warmth" to "NaN", "exposure_index" to "x")[it] })
+    }
+
+    @Test
     fun bubbleSettingsRoundTripAndUnknownBubbleValuesFallBackOneByOne() {
         val bubble = CaptureSettings(
             bubbleSize = BubbleSize.SMALL,

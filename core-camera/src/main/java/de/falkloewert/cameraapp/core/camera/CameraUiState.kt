@@ -178,13 +178,14 @@ data class CameraUiState(
     /** Exposure compensation the bound session offers; null where it offers none (or nothing is bound). */
     val exposureRange: ExposureRange? = null,
     /**
-     * Chosen exposure compensation index within [exposureRange], 0 = neutral. Like [warmth] it lasts until the
-     * next viewfinder tap, mode or lens change (or any other rebind), then it is neutral again.
+     * Chosen exposure compensation index, 0 = neutral. Like [warmth] it is one global wish (#112): it stays across
+     * taps, mode and lens changes and app starts until [CameraAction.ResetAdjustments]. What the camera gets is
+     * [effectiveExposure]; a new session clamps it to its [exposureRange].
      */
     val exposureIndex: Int = 0,
     /** The bound session can shift the white balance (not in slow motion or a night session). */
     val warmthAvailable: Boolean = false,
-    /** White balance shift, -1 (cold) to 1 (warm); 0 is the camera's auto white balance. */
+    /** White balance shift, -1 (cold) to 1 (warm); 0 is the camera's auto white balance. A lasting wish, see [exposureIndex]. */
     val warmth: Float = 0f,
     /** Rotation applied to captures, `Surface.ROTATION_*`. */
     val targetRotation: Int = Surface.ROTATION_0,
@@ -201,6 +202,12 @@ data class CameraUiState(
     /** Counts [lastRejection] updates, same purpose as [resultSeq]. */
     val rejectionSeq: Long = 0,
 ) {
+    /** The exposure index the bound session takes: the wish within its range, 0 where it offers none. */
+    val effectiveExposure: Int get() = exposureRange?.clamp(exposureIndex) ?: 0
+
+    /** The warmth the bound session takes: the wish where it can shift the white balance, else neutral. */
+    val effectiveWarmth: Float get() = if (warmthAvailable) warmth else 0f
+
     /** Size of the dual bubble; lives in [settings], so it is kept when dual ends and across app starts. */
     val bubbleSize: BubbleSize get() = settings.bubbleSize
 

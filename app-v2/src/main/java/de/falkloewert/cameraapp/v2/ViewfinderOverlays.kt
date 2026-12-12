@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -81,10 +80,11 @@ private const val FOCUS_RING_PULSE_MS = 250
 private const val FOCUS_RING_HOLD_MS = 2_600L
 private const val FOCUS_RING_FADE_MS = 400
 
-// Feature 10 sliders next to the ring (Google Camera style): compact, signal yellow like the ring.
-// Each slider is a 48 dp wide touch target.
+// Feature 10 sliders at the right edge of the viewfinder (Google Camera style, #112): compact, signal yellow like the
+// ring. Each slider is a 48 dp wide touch target. They stay longer than the ring and go without a trace: the badge
+// in the top bar tells that a value is off neutral.
+private const val FOCUS_SLIDERS_HOLD_MS = 5_000L
 private val FOCUS_SLIDER_LENGTH = 128.dp
-private val FOCUS_SLIDER_GAP = 8.dp
 private val FOCUS_SLIDER_ICON = 20.dp
 private val FOCUS_SLIDER_THUMB_RADIUS = 7.dp
 private val FOCUS_SLIDER_TRACK = 2.dp
@@ -96,7 +96,6 @@ private const val FOCUS_HALO_ALPHA = 0.45f
 private val FOCUS_SLIDER_HALO = Color.Black.copy(alpha = FOCUS_HALO_ALPHA)
 private val FOCUS_SLIDER_HALO_WIDTH = 1.5.dp
 private val FOCUS_SLIDER_ICON_PAD = 4.dp
-private const val FOCUS_CONTROLS_DIM_ALPHA = 0.5f
 
 /** System shutter and recording sounds (they obey the system's camera sound policy). */
 internal class ShutterSounds {
@@ -150,11 +149,11 @@ internal fun rememberShutterFeedback(cue: ShutterCue?, onHandled: (Long) -> Unit
 }
 
 /**
- * Focus ring centered on [center] (pixels in the viewfinder) with the brightness and warm/cold sliders next
- * to it (Feature 10), each only where the camera offers it ([exposure] or [warmth] null hides it). Pulses
- * in, holds, fades out and then calls [onGone]; any slider move starts the hold again. While a value is not
- * neutral it stays, dimmed, so the change in effect remains visible until the next tap. Compose it once per
- * tap, e.g. inside `key(tap)`.
+ * Focus ring centered on [center] (pixels in the viewfinder) and, at the right edge of the viewfinder, the brightness
+ * and warm/cold sliders (Feature 10), each only where the camera offers it ([exposure] or [warmth] null hides it).
+ * The ring pulses in and fades out; the sliders hold longer, any move starts their hold again, then [onGone]. The
+ * values last (#112), they start where they were left and stay when the sliders are gone. Compose it once per tap,
+ * e.g. inside `key(tap)`.
  */
 @Composable
 internal fun FocusControls(
@@ -168,7 +167,7 @@ internal fun FocusControls(
 ) {
     val pulse = remember { Animatable(FOCUS_RING_PULSE_FROM) }
     val alpha = remember { Animatable(1f) }
-    val adjusted = (exposure?.index ?: 0) != 0 || (warmth ?: 0f) != 0f
+    val sliderAlpha = remember { Animatable(1f) }
     var moves by remember { mutableIntStateOf(0) }
     val exposureDrag = remember { MutableInteractionSource() }
     val warmthDrag = remember { MutableInteractionSource() }
@@ -187,16 +186,21 @@ internal fun FocusControls(
         if (warmth == 0f && abs(warmthPosition) * WARMTH_STEPS >= 0.5f) warmthPosition = 0f
     }
     LaunchedEffect(Unit) { pulse.animateTo(1f, tween(FOCUS_RING_PULSE_MS, easing = EmphasizedDecelerate)) }
-    LaunchedEffect(moves, adjusted, dragging) {
-        alpha.snapTo(1f)
-        if (dragging) return@LaunchedEffect
+    LaunchedEffect(Unit) {
         delay(FOCUS_RING_HOLD_MS)
-        alpha.animateTo(if (adjusted) FOCUS_CONTROLS_DIM_ALPHA else 0f, tween(FOCUS_RING_FADE_MS, easing = EmphasizedAccelerate))
-        if (!adjusted) onGone()
+        alpha.animateTo(0f, tween(FOCUS_RING_FADE_MS, easing = EmphasizedAccelerate))
     }
-    Box(modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }) {
+    LaunchedEffect(moves, dragging) {
+        sliderAlpha.snapTo(1f)
+        if (dragging) return@LaunchedEffect
+        delay(FOCUS_SLIDERS_HOLD_MS)
+        sliderAlpha.animateTo(0f, tween(FOCUS_RING_FADE_MS, easing = EmphasizedAccelerate))
+        onGone()
+    }
+    Box(modifier.fillMaxSize()) {
         Box(
             Modifier
+                .graphicsLayer { this.alpha = alpha.value }
                 .offset {
                     val half = FOCUS_RING_DIAMETER.toPx() / 2
                     IntOffset((center.x - half).roundToInt(), (center.y - half).roundToInt())
@@ -211,7 +215,12 @@ internal fun FocusControls(
                 .border(FOCUS_RING_STROKE, CameraAppTheme.chromeColors.levelerFocusSignal, CircleShape),
         )
         if (exposure == null && warmth == null) return@Box
-        Row(Modifier.besideRing(center)) {
+        Row(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = CameraSpacing.Md)
+                .graphicsLayer { this.alpha = sliderAlpha.value },
+        ) {
             if (exposure != null) {
                 FocusSlider(
                     position = exposurePosition,
@@ -282,14 +291,24 @@ private fun FocusSlider(
         onMove(clamped)
     }
 
-    val drag = rememberDraggableState { delta -> moveTo(latest[0] - delta / trackPx * span) }
+    // The finger's own position, apart from the shown value: near neutral the value sticks to 0 (#112).
+    val finger = remember { floatArrayOf(position) }
+    val drag = rememberDraggableState { delta ->
+        finger[0] = (finger[0] - delta / trackPx * span).coerceIn(range)
+        moveTo(magneticZero(finger[0], range))
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(
             Modifier
                 .size(CameraSpacing.MinTouchTarget, FOCUS_SLIDER_LENGTH)
                 .testTag(tag.name)
                 .onSizeChanged { trackPx = (it.height - 2 * radiusPx).coerceAtLeast(1f) }
-                .draggable(drag, Orientation.Vertical, interactionSource = interactionSource)
+                .draggable(
+                    drag,
+                    Orientation.Vertical,
+                    interactionSource = interactionSource,
+                    onDragStarted = { finger[0] = magneticZeroInverse(latest[0], range) },
+                )
                 .semantics {
                     contentDescription = description
                     progressBarRangeInfo = ProgressBarRangeInfo(position, range)
@@ -334,17 +353,4 @@ private fun FocusSlider(
                 .size(FOCUS_SLIDER_ICON),
         )
     }
-}
-
-/**
- * Places the content right of the ring at [center], or left of it where the right side is too narrow,
- * vertically centered on the ring and kept inside the viewfinder.
- */
-private fun Modifier.besideRing(center: Offset) = layout { measurable, constraints ->
-    val panel = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-    val gap = (FOCUS_RING_DIAMETER / 2 + FOCUS_SLIDER_GAP).roundToPx()
-    val right = center.x.roundToInt() + gap
-    val x = if (right + panel.width <= constraints.maxWidth) right else center.x.roundToInt() - gap - panel.width
-    val y = (center.y.roundToInt() - panel.height / 2).coerceIn(0, (constraints.maxHeight - panel.height).coerceAtLeast(0))
-    layout(constraints.maxWidth, constraints.maxHeight) { panel.place(x.coerceAtLeast(0), y) }
 }

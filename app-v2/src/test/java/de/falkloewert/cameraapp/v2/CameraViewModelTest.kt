@@ -686,7 +686,7 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun sliderValuesLastUntilTheNextTap() {
+    fun sliderValuesLastAcrossTapsAndModesUntilReset() {
         startSession()
         vm.setExposure(4)
         vm.setWarmth(0.33f)
@@ -694,9 +694,63 @@ class CameraViewModelTest {
         assertEquals(0.35f, state.warmth!!, 1e-6f)
 
         vm.focusAt(SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f))
+        assertEquals(4, state.exposure?.index)
+        assertEquals(0.35f, state.warmth!!, 1e-6f)
+        assertNull(state.message)
+
+        vm.selectMode(ScreenMode.VIDEO)
+        assertEquals(4, state.exposure?.index)
+        assertEquals(0.35f, state.warmth!!, 1e-6f)
+
+        vm.resetAdjustments()
         assertEquals(0, state.exposure?.index)
         assertEquals(0f, state.warmth)
-        assertNull(state.message)
+        assertNull(state.adjustmentBadge)
+    }
+
+    @Test
+    fun badgeShowsOnlyWhatTheSessionTakes() {
+        startSession()
+        assertNull(state.adjustmentBadge)
+
+        vm.setExposure(6)
+        vm.setWarmth(0.5f)
+        val badge = state.adjustmentBadge!!
+        assertEquals(1f, badge.exposureEv!!, 1e-6f)
+        assertEquals(0.5f, badge.warmth!!, 0f)
+
+        // Slow motion takes no warm/cold: the wish stays, the badge shows brightness only.
+        vm.selectMode(ScreenMode.SLOW_MOTION)
+        assertEquals(1f, state.adjustmentBadge!!.exposureEv!!, 1e-6f)
+        assertNull(state.adjustmentBadge!!.warmth)
+        vm.selectMode(ScreenMode.PHOTO)
+        assertEquals(0.5f, state.adjustmentBadge!!.warmth!!, 0f)
+    }
+
+    @Test
+    fun brightnessAndWarmthComeBackAfterAnAppStart() {
+        val restarted = FakeCameraEngine(initialState = CameraUiState(exposureIndex = 3, warmth = 0.25f))
+        val model = CameraViewModel(restarted, clock = { now }, onRelease = { releases++ })
+        model.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        model.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        assertEquals(3, model.uiState.value.exposure?.index)
+        assertEquals(0.25f, model.uiState.value.warmth!!, 0f)
+        assertEquals(0.5f, model.uiState.value.adjustmentBadge!!.exposureEv!!, 1e-6f)
+    }
+
+    @Test
+    fun brightnessAndWarmthAreSavedWithTheSettings() {
+        val store = SettingsStore.InMemory()
+        val model = CameraViewModel(engine, settingsStore = store, clock = { now }, onRelease = { releases++ })
+        model.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        model.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        model.setExposure(4)
+        model.setWarmth(-0.5f)
+        assertEquals(4, store.load().exposureIndex)
+        assertEquals(-0.5f, store.load().warmth, 0f)
+        model.resetAdjustments()
+        assertEquals(0, store.load().exposureIndex)
+        assertEquals(0f, store.load().warmth, 0f)
     }
 
     @Test

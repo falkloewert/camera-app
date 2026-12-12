@@ -81,20 +81,26 @@ def walk(dev: Device, out: Path, serial: str) -> list[dict]:
                 shot = out / f"ui-{safe}-{lens}-{mode}.png"
                 dev.screenshot(shot)
                 # Focus tap in the upper middle of the viewfinder, away from all controls. uiautomator waits
-                # for an idle screen, by then untouched sliders have faded: nudge the brightness slider (it
-                # sits 64 dp right of the tap) so the adjusted sliders stay.
+                # for an idle screen, by then untouched sliders have faded: nudge the brightness slider (it sits
+                # at the right edge since #112) so the adjusted sliders stay.
                 cx, cy = width // 2, height // 3
-                sx = str(cx + int(64 * dp))
                 for _ in range(3):  # slow emulators miss the first tap now and then
                     dev.sh("input", "tap", str(cx), str(cy))
                     time.sleep(1.0)
-                    dev.sh("input", "swipe", sx, str(cy), sx, str(cy - int(30 * dp)), "300")
-                    time.sleep(0.8)
+                    slider = dev.nodes().get("BRIGHTNESS")
+                    if slider:
+                        sx, sy = (slider[0] + slider[2]) // 2, (slider[1] + slider[3]) // 2
+                        dev.sh("input", "swipe", str(sx), str(sy), str(sx), str(sy - int(30 * dp)), "300")
+                        time.sleep(0.8)
                     focus = sorted(k for k in dev.nodes() if k in CONTROLS)
                     if "BRIGHTNESS" in focus:
                         break
                 focus_shot = out / f"ui-{safe}-{lens}-{mode}-focus.png"
                 dev.screenshot(focus_shot)
+                # The nudge lasts (#112) and would tint every later state: the badge sets it back to neutral.
+                badge = dev.nodes().get("ADJUSTMENTS")
+                if badge:
+                    dev.tap(badge)
                 shots = [shot.name, focus_shot.name]
                 sheet = []
                 nodes = dev.nodes()

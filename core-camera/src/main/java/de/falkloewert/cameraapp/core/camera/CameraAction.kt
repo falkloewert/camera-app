@@ -111,8 +111,8 @@ sealed interface CameraAction {
 
     /**
      * Focus and meter (AF + AE) on [point], e.g. from `PreviewView.meteringPointFactory`, which already
-     * accounts for crop, rotation and front mirroring. Ignored while no camera is bound. Resets exposure
-     * and warmth to neutral: they belong to one tap.
+     * accounts for crop, rotation and front mirroring. Ignored while no camera is bound. Leaves exposure and
+     * warmth as they are (#112): they last until [ResetAdjustments].
      */
     data class FocusAt(val point: MeteringPoint) : CameraAction
 
@@ -121,6 +121,9 @@ sealed interface CameraAction {
 
     /** White balance shift -1 (cold) to 1 (warm), clamped; needs [CameraUiState.warmthAvailable]. */
     data class SetWarmth(val warmth: Float) : CameraAction
+
+    /** Exposure and warmth back to neutral (#112), the one way besides the sliders themselves. */
+    data object ResetAdjustments : CameraAction
     data object StartRecording : CameraAction
     data object StopRecording : CameraAction
 
