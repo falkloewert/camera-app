@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -29,9 +30,8 @@ internal const val SCENE_HOLD_MS = 5_000L
  * Ambient light readings in lux to dark (true) or bright: with hysteresis, a change has to settle for
  * [SCENE_SETTLE_MS] and then holds for [SCENE_HOLD_MS]. The first reading counts at once, so a start in the dark
  * binds night without a detour; a first reading between the thresholds counts as bright.
- * ponytail: the sensor sits at the front, not where the back camera looks (the Pixel has a vendor rear light
- * sensor, `com.google.sensor.rear_light`); revisit when auto night misses a dark motif seen from a lit room, and
- * calibrate the thresholds with the lux the app logs (tag `SceneLight`).
+ * The readings come from the side the lens looks to, see [lightSensorFor]. Calibrate the thresholds with the
+ * values the app logs (tag `SceneLight`).
  */
 @OptIn(FlowPreview::class)
 internal fun Flow<Float>.sceneDark(): Flow<Boolean> =
@@ -55,3 +55,16 @@ internal fun Flow<Float>.sceneDark(): Flow<Boolean> =
             emit(it)
             delay(SCENE_HOLD_MS)
         }
+
+/** The Pixel's vendor light sensor on the back, next to the cameras (`VD6282 Rear Light Sensor`, no permission). */
+internal const val REAR_LIGHT_SENSOR = "com.google.sensor.rear_light"
+
+/**
+ * The light sensor for auto night with [lens]: measured where the photo is taken (#142, like Google Camera). The back
+ * camera takes the rear sensor from [sensors] ([type] gives a sensor's string type); null means the standard light
+ * sensor, which sits at the front, so it fits the front camera and is the fallback for the back one.
+ * ponytail: phones without a rear sensor still judge the back camera by the front; the general way is the back
+ * camera's own exposure (only outside the night session), build it when the app runs on another phone.
+ */
+internal fun <S> lightSensorFor(lens: LensFacing, sensors: List<S>, type: (S) -> String?): S? =
+    if (lens == LensFacing.BACK) sensors.firstOrNull { type(it) == REAR_LIGHT_SENSOR } else null

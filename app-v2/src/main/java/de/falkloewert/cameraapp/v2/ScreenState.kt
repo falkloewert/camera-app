@@ -171,7 +171,9 @@ data class CameraScreenState(
     val nightTimes: NightTimes? = null,
     /** The bound photo session runs night (night mode, or auto night in the dark): the shutter shows a moon. */
     val nightShutter: Boolean = false,
-    /** The pill right of the zoom stops, see [nightPill]; null where it does not show. */
+    /** The lens in use (in dual the one in the frame); auto night measures the light on its side. */
+    val lens: LensFacing = LensFacing.BACK,
+    /** The pill right of the Foto/Video switch, see [nightPill]; null where it does not show. */
     val nightPill: NightPillState? = null,
     val rail: RailState = RailState(),
     /** The screen shines as ring light around the viewfinder, at full brightness (#123). */
@@ -297,6 +299,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)) &&
             !(engine.dual && engine.binding == BindingStatus.BINDING),
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
+        lens = engine.lens,
         nightPill = if (allows(Control.NIGHT_PILL)) nightPill(engine, screenMode) else null,
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
