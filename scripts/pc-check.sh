@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Baut einen gepushten Branch auf dem Zorin-PC (nie Gradle auf docker01).
+# Aufruf von docker01: scripts/pc-check.sh <branch> [gradle-tasks...]
+# Läufe mehrerer Agenten werden per flock nacheinander ausgeführt (RAM).
+set -euo pipefail
+
+BRANCH="${1:?Branch angeben}"; shift
+SAFE="${BRANCH//\//-}"
+
+ssh pc bash -s -- "$BRANCH" "$SAFE" "$@" <<'EOF'
+set -euo pipefail
+BRANCH="$1"; SAFE="$2"; shift 2
+export ANDROID_HOME="$HOME/Android/Sdk"
+WT="$HOME/camera-app-wt/$SAFE"
+git -C "$HOME/camera-app" fetch -q origin "$BRANCH"
+if [[ -d "$WT" ]]; then
+  git -C "$WT" checkout -q --detach FETCH_HEAD
+else
+  mkdir -p "$HOME/camera-app-wt"
+  git -C "$HOME/camera-app" worktree add -q --detach "$WT" FETCH_HEAD
+  cp "$HOME/camera-app/local.properties" "$WT/" 2>/dev/null || true
+fi
+cd "$WT"
+echo "== $BRANCH @ $(git rev-parse --short HEAD), warte auf Build-Lock ..."
+exec flock /tmp/camera-app-gradle.lock nice -n 10 ./scripts/check.sh --local "$@"
+EOF
