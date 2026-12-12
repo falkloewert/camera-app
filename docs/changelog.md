@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-12 (Weicher Sucher-Wechsel, Refs #142):**
+  Das stehende letzte Bild beim Neuaufbau (Modus, Linse, Dual, Foto ↔ Nacht) ist jetzt 8 dp unscharf und blendet in 250 ms ins erste Bild der neuen Sitzung über, statt hart zu schneiden. Die 300-ms-Pause nach Nacht und Dual (#74-Sperre) bleibt.
+
 - **2026-12-12 (Auto-Nacht misst hinten, neue Schwellen, Refs #142):**
   Für die Rückkamera misst Auto-Nacht mit dem Lichtsensor hinten am Pixel (`com.google.sensor.rear_light`), sonst wie bisher vorn. Messrunde am Pixel: abgedeckt 0,2 lx, Halbdunkel 1, Zimmerlicht 40, nah an der Lampe 400–1700. Mit 10/40 lag Zimmerlicht im Band, darum blieb es nach Halbdunkel oft Nacht. Jetzt dunkel unter 3 lx, hell über 15 lx, Haltezeit 2 s statt 5 s.
 
