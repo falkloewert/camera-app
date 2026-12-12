@@ -258,6 +258,47 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun nightModeRunsNightAlsoInABrightSceneWithoutFlash() {
+        val r = reduce(bound(), CameraAction.SetNightMode(true))
+        assertTrue(r.state.nightMode)
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+        assertTrue(CameraStateReducer.nightActive(r.state, caps))
+        // Auto night off or the flash wished: night mode still runs night and never flashes.
+        val flash = r.state.copy(settings = CaptureSettings(light = LightMode.FLASH))
+        assertTrue(CameraStateReducer.nightActive(flash, caps))
+        assertFalse(CameraStateReducer.flashActive(flash, caps, nightSession = false))
+    }
+
+    @Test
+    fun nightModeTurnsDualOffAndEndsWithAnyOtherModeOrDual() {
+        val night = reduce(bound(CaptureMode.VIDEO).copy(dual = true), CameraAction.SetNightMode(true)).state
+        assertEquals(CaptureMode.PHOTO, night.mode)
+        assertFalse(night.dual)
+        val bound = night.copy(binding = BindingStatus.BOUND)
+        // Back to photo: the same capture mode, but night mode ends and the session rebinds.
+        val photo = reduce(bound, CameraAction.SelectMode(CaptureMode.PHOTO))
+        assertFalse(photo.state.nightMode)
+        assertEquals(BindingStatus.BINDING, photo.state.binding)
+        assertFalse(reduce(bound, CameraAction.SelectMode(CaptureMode.VIDEO)).state.nightMode)
+        assertFalse(reduce(bound, CameraAction.SetDual(true)).state.nightMode)
+    }
+
+    @Test
+    fun nightModeFallsBackToPhotoOnALensWithoutNight() {
+        val night = reduce(bound(), CameraAction.SetNightMode(true)).state.copy(binding = BindingStatus.BOUND)
+        val front = reduce(night, CameraAction.SelectLens(LensFacing.FRONT)).state
+        assertEquals(CaptureMode.PHOTO, front.mode)
+        assertFalse(front.nightMode)
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(bound(lens = LensFacing.FRONT), CameraAction.SetNightMode(true)).state))
+    }
+
+    @Test
+    fun nightModeWaitsForAPhotoAndARecording() {
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(bound().copy(photosInProgress = 1), CameraAction.SetNightMode(true)).state))
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(bound(CaptureMode.VIDEO, recording = true), CameraAction.SetNightMode(true)).state))
+    }
+
+    @Test
     fun darkSceneRebindsOnlyWhereNightStartsOrEnds() {
         val r = reduce(bound(), CameraAction.SetSceneDark(true))
         assertTrue(r.accepted)

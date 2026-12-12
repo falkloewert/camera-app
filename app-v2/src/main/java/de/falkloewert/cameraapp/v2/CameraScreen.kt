@@ -520,10 +520,12 @@ private fun Controls(
     val video = stringResource(R.string.mode_video)
     val slowMotion = stringResource(R.string.mode_slow_motion)
     val timeLapse = stringResource(R.string.mode_time_lapse)
-    val modeItems = remember(state.worldModes, photo, video, slowMotion, timeLapse) {
+    val night = stringResource(R.string.night_mode)
+    val modeItems = remember(state.worldModes, photo, night, video, slowMotion, timeLapse) {
         modeBarItems(state.worldModes) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
+                ScreenMode.NIGHT -> night
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse
@@ -582,6 +584,12 @@ private fun Controls(
                     onClick = viewModel::onShutter,
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
+                    // The moon: this photo runs night and takes seconds (like Google Camera, #142).
+                    centerOverlay = if (state.nightShutter) {
+                        { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(NIGHT_SHUTTER_GLYPH)) }
+                    } else {
+                        null
+                    },
                 )
                 // Night shot: the ring runs round the shutter until the photo is saved; same while a clip is finished.
                 if (state.holdStill) NightCaptureRing(state.captureProgress)
@@ -919,6 +927,7 @@ private fun NightCaptureRing(progress: Float?) {
 }
 
 private val NIGHT_RING_STROKE = 4.dp
+private val NIGHT_SHUTTER_GLYPH = 28.dp
 
 /** While a night photo is taken; a live region, so TalkBack says it too. */
 @Composable

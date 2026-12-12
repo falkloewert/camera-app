@@ -117,6 +117,11 @@ data class CameraUiState(
      */
     val dual: Boolean = false,
     /**
+     * Night mode of the mode bar (photo only, never with [dual], #142): the photo session runs night always, not only
+     * in a dark scene; no flash. Ends with any other mode, with dual or on a lens without night. Not kept across starts.
+     */
+    val nightMode: Boolean = false,
+    /**
      * Where the dual bubble sits; kept when dual ends, so it comes back in the same corner. It starts top left, the
      * app's switches sit top right (#125).
      */

@@ -99,20 +99,21 @@ object CameraStateReducer {
     }
 
     /**
-     * Whether the photo binding of [state] runs the night extension: auto night in a dark scene, on a lens
-     * that offers night and has not refused it.
+     * Whether the photo binding of [state] runs the night extension: night mode, or auto night in a dark scene; on a
+     * lens that offers night and has not refused it.
      */
     fun nightActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
-        state.settings.light == LightMode.AUTO_NIGHT && state.sceneDark && state.mode == CaptureMode.PHOTO && !state.dual &&
+        (state.nightMode || state.settings.light == LightMode.AUTO_NIGHT && state.sceneDark) &&
+            state.mode == CaptureMode.PHOTO && !state.dual &&
             caps.forFacing(state.lens)?.supportsNight == true && state.lens !in state.nightRefused
 
     /**
      * Whether the photo capture of [state] fires the flash: chosen, photo mode, a lens with a flash unit. Never
      * in a night session (the engine asks its bound session, which may not match the wish while it rebinds) nor
-     * in a dual photo, which is a snapshot of the preview.
+     * in a dual photo, which is a snapshot of the preview, nor in night mode.
      */
     fun flashActive(state: CameraUiState, caps: CameraCapabilities, nightSession: Boolean): Boolean =
-        state.settings.light == LightMode.FLASH && state.mode == CaptureMode.PHOTO && !state.dual &&
+        state.settings.light == LightMode.FLASH && state.mode == CaptureMode.PHOTO && !state.dual && !state.nightMode &&
             caps.forFacing(state.lens)?.hasFlashUnit == true && !nightSession
 
     /**
@@ -193,13 +194,15 @@ object CameraStateReducer {
                             zoomRatio = state.zoomRange.clamp(1f),
                             // Slow motion and time lapse are not offered by every lens, fall back to normal video.
                             mode = if (supports(state.mode, action.facing, caps)) state.mode else CaptureMode.VIDEO,
+                            // Night mode likewise falls back to the normal photo.
+                            nightMode = state.nightMode && caps.forFacing(action.facing)?.supportsNight == true,
                         ),
                     ),
                 )
             }
 
             is CameraAction.SelectMode -> when {
-                action.mode == state.mode -> ignore(state)
+                action.mode == state.mode && !state.nightMode -> ignore(state)
                 // Like a swap, a dual rebind waits for the one before.
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
@@ -215,6 +218,7 @@ object CameraStateReducer {
                             state.copy(
                                 mode = action.mode,
                                 dual = state.dual && action.mode in DUAL_MODES,
+                                nightMode = false,
                                 zoomRange = range,
                                 zoomRatio = range.clamp(state.zoomRatio),
                             ),
@@ -237,9 +241,33 @@ object CameraStateReducer {
                         state.copy(
                             dual = action.enabled,
                             mode = if (action.enabled && state.mode !in DUAL_MODES) CaptureMode.VIDEO else state.mode,
+                            nightMode = state.nightMode && !action.enabled,
                         ),
                     ),
                 )
+            }
+
+            is CameraAction.SetNightMode -> when {
+                action.enabled == state.nightMode -> ignore(state)
+                state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
+                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                // A rebind would fail the pending capture (a night shot takes seconds).
+                state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && caps.forFacing(state.lens)?.supportsNight != true ->
+                    reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
+                else -> {
+                    val range = usefulZoom(limits(CaptureMode.PHOTO, state.zoomRange), CaptureMode.PHOTO, caps.forFacing(state.lens))
+                    val next = state.copy(
+                        nightMode = action.enabled,
+                        mode = CaptureMode.PHOTO,
+                        dual = false,
+                        zoomRange = range,
+                        zoomRatio = range.clamp(state.zoomRatio),
+                    )
+                    val changes = nightActive(next, caps) != nightActive(state, caps) || next.mode != state.mode || next.dual != state.dual
+                    accept(if (changes) rebinding(next) else next)
+                }
             }
 
             // Only the composition changes, nothing in the state.

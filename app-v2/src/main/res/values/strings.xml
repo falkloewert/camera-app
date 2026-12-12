@@ -37,6 +37,7 @@
     <string name="slow_motion_rate">%1$dx slower</string>
     <string name="time_lapse_factor">%1$dx faster</string>
     <string name="night_mode">Night</string>
+    <string name="night_auto">Auto night</string>
     <string name="night_hold_still">Hold still</string>
     <string name="focus_brightness">Brightness</string>
     <string name="focus_warmth">Warm or cold</string>
