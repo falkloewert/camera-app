@@ -11,6 +11,7 @@ ssh pc bash -s -- "$BRANCH" "$SAFE" "$@" <<'EOF'
 set -euo pipefail
 BRANCH="$1"; SAFE="$2"; shift 2
 export ANDROID_HOME="$HOME/Android/Sdk"
+export JAVA_TOOL_OPTIONS="-Duser.language=en -Duser.country=US"  # wie CI/Docker, sonst scheitern Locale-Tests
 WT="$HOME/camera-app-wt/$SAFE"
 git -C "$HOME/camera-app" fetch -q https://github.com/falkloewert/camera-app.git "$BRANCH"
 if [[ -d "$WT" ]]; then
