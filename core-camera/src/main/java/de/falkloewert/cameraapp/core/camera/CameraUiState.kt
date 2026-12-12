@@ -140,7 +140,7 @@ data class CameraUiState(
     val nightRefused: Set<LensFacing> = emptySet(),
     val settings: CaptureSettings = CaptureSettings(),
     /**
-     * Video torch requested; it shines only in the video modes on a lens with a flash unit (see
+     * Torch or ring light requested; it shines where the session has one (see
      * [CameraStateReducer.torchActive]). Not a lasting setting: leaving the app switches it off.
      */
     val torch: Boolean = false,
