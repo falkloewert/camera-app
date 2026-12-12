@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-12 (Editor: Fotos fürs Abspielen kleiner dekodiert, Refs #139):**
+  Das Debug-Log vom Pixel zeigt: nach Play, Springen und bei jedem Foto wartet der Player 0,2 bis 0,9 s in BUFFERING, bis sein Bild-Renderer das Foto dekodiert hat (kein Bildverlust, keine Playlist-Neuaufbauten im Log). media3 dekodiert bis 2 x lange Display-Seite, ein 12-MP-Foto also ganz. Neu: `PreviewRenderersFactory` begrenzt auf 2 x kurze Display-Seite - 1 (`photoDecodeLimitPx`), das Foto deckt die Vorschau weiterhin. Test: `PreviewPlayerTest`. Ob es am Pixel reicht, zeigt erst ein Durchlauf (Abnahme in #139).
+
 - **2026-12-12 (Debug-Logdatei, Refs #140):**
   Nur im Debug-Build kopiert ein `ContentProvider` (`app-v2/src/debug`) alles, was der App-Prozess in logcat schreibt, nach `files/logs/app.log` (zwei Teile à 5 MB, übersteht Neustart und vollen Ringpuffer), Absturz-Stacktraces direkt. Der Editor-Player hängt im Debug-Build ExoPlayers `EventLogger` an (Abspielen, Springen, abgelegte Bilder für #139). Release enthält nichts davon.
 
