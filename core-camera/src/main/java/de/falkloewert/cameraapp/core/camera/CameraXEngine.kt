@@ -345,7 +345,7 @@ class CameraXEngine(
                 }
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
-            is CameraAction.SetVideoQuality, is CameraAction.SetDual,
+            is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
