@@ -551,7 +551,8 @@ private fun Controls(
             },
             modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
             // Space kept also for a single mode, so the shutter does not jump when the world changes.
-            visible = !state.isRecording && state.worldModes.size > 1,
+            // Not during a night shot either: a mode change would rebind and fail it.
+            visible = !state.isRecording && !state.holdStill && state.worldModes.size > 1,
         )
         Spacer(Modifier.height(CameraSpacing.Md))
         Row(

@@ -293,6 +293,28 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun aModeChangeWaitsForTheNightShot() {
+        val shooting = bound().copy(nightMode = true, boundNight = true, nightCaptureRunning = true, photosInProgress = 1)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(shooting, CameraAction.SelectMode(CaptureMode.PHOTO)).state))
+    }
+
+    @Test
+    fun nightModeBackToPhotoInTheDarkKeepsTheSession() {
+        val r = reduce(dark.copy(nightMode = true), CameraAction.SelectMode(CaptureMode.PHOTO))
+        assertFalse(r.state.nightMode)
+        assertEquals(BindingStatus.BOUND, r.state.binding)
+    }
+
+    @Test
+    fun aLensThatRefusedNightEndsNightModeAndRefusesIt() {
+        val refused = bound().copy(nightRefused = setOf(LensFacing.BACK))
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(refused, CameraAction.SetNightMode(true)).state))
+        val binding = bound().copy(nightMode = true, binding = BindingStatus.BINDING)
+        val fellBack = CameraStateReducer.reduce(binding, CameraEvent.Bound(back, night = false, nightRefused = true))
+        assertFalse(fellBack.nightMode)
+    }
+
+    @Test
     fun nightModeWaitsForAPhotoAndARecording() {
         assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(bound().copy(photosInProgress = 1), CameraAction.SetNightMode(true)).state))
         assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(bound(CaptureMode.VIDEO, recording = true), CameraAction.SetNightMode(true)).state))

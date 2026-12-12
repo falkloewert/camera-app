@@ -263,13 +263,14 @@ class CameraViewModel(
     /**
      * Dual camera on or off first: it may change the capture mode (from slow motion to video). Where that is
      * rejected (recording, photo in progress) the mode stays too, so the screen never lands in a mix of both.
-     * Night mode is a photo of its own; any other mode ends it (CameraStateReducer: SelectMode).
+     * Night mode is a photo of its own: it turns dual off itself, so a rejection leaves dual on; any other mode ends
+     * it (CameraStateReducer: SelectMode).
      */
     fun selectMode(mode: ScreenMode) {
+        if (mode.night) return engine.dispatch(CameraAction.SetNightMode(true))
         val rejections = engine.state.value.rejectionSeq
         engine.dispatch(CameraAction.SetDual(mode.dual))
-        if (engine.state.value.rejectionSeq != rejections) return
-        engine.dispatch(if (mode.night) CameraAction.SetNightMode(true) else CameraAction.SelectMode(mode.capture))
+        if (engine.state.value.rejectionSeq == rejections) engine.dispatch(CameraAction.SelectMode(mode.capture))
     }
 
     /**

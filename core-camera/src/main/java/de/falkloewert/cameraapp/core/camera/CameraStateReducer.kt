@@ -206,6 +206,12 @@ object CameraStateReducer {
                 // Like a swap, a dual rebind waits for the one before.
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                // A rebind would fail the night shot (it takes seconds); the mode bar shows photo and night.
+                state.nightCaptureRunning -> reject(state, CameraErrorCode.NOT_READY, "night photo in progress")
+                // Night mode back to photo: the same session where auto night runs anyway (a dark scene).
+                action.mode == state.mode -> state.copy(nightMode = false).let {
+                    accept(if (nightActive(it, caps) != nightActive(state, caps)) rebinding(it) else it)
+                }
                 !supports(action.mode, state.lens, caps) && !caps.isScanned ->
                     reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 !supports(action.mode, state.lens, caps) ->
@@ -254,7 +260,7 @@ object CameraStateReducer {
                 // A rebind would fail the pending capture (a night shot takes seconds).
                 state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
-                action.enabled && caps.forFacing(state.lens)?.supportsNight != true ->
+                action.enabled && (caps.forFacing(state.lens)?.supportsNight != true || state.lens in state.nightRefused) ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
                 else -> {
                     val range = usefulZoom(limits(CaptureMode.PHOTO, state.zoomRange), CaptureMode.PHOTO, caps.forFacing(state.lens))
@@ -475,6 +481,8 @@ object CameraStateReducer {
                 boundPhotoAspect = event.photoAspect,
                 boundNight = event.night,
                 nightRefused = if (event.nightRefused) state.nightRefused + state.lens else state.nightRefused,
+                // The lens fell back to the normal session: night mode would only pretend.
+                nightMode = state.nightMode && !event.nightRefused,
             ).withoutAdjustments(keepOffer = true)
         }
         // A running recording stays until its Finished: the engine stops it, the clip is still saved. A failed dual

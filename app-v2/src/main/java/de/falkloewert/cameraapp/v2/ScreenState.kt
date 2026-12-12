@@ -264,7 +264,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     val bothLenses = caps.forFacing(LensFacing.BACK) != null && caps.forFacing(LensFacing.FRONT) != null
     val modes = buildList {
         add(ScreenMode.PHOTO)
-        if (caps.forFacing(engine.lens)?.supportsNight == true) add(ScreenMode.NIGHT)
+        if (caps.forFacing(engine.lens)?.supportsNight == true && engine.lens !in engine.nightRefused) add(ScreenMode.NIGHT)
         add(ScreenMode.VIDEO)
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
