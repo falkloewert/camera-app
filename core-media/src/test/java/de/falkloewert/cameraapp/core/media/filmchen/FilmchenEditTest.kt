@@ -149,14 +149,40 @@ class FilmchenEditTest {
         assertEquals(30_000L, FilmchenEdit.setSpeed(abc, "p2", 3).clips[1].filmMs)
     }
 
-    @Test fun backToOneTimesBringsTheSoundBackAndUnknownSpeedsAreRefused() {
+    @Test fun onlyTheStepFromOneTimesTurnsTheSoundOffAndUnknownSpeedsAreRefused() {
         val slow = FilmchenEdit.setSpeed(abc, "p2", 3)
-        assertEquals(abc, FilmchenEdit.setSpeed(slow, "p2", 1))
+        // The user's own choice stays: sound turned on again at 3x is not turned off by 3x -> 2x, nor on or off by 1x.
+        val unmuted = FilmchenEdit.setMuted(slow, "p2", false)
+        assertEquals(false, FilmchenEdit.setSpeed(unmuted, "p2", 2).clips[1].muted)
+        assertEquals(false, FilmchenEdit.setSpeed(unmuted, "p2", 1).clips[1].muted)
+        assertEquals(true, FilmchenEdit.setSpeed(slow, "p2", 1).clips[1].muted)
+        val mutedBefore = FilmchenEdit.setMuted(abc, "p2", true)
+        assertEquals(true, FilmchenEdit.setSpeed(FilmchenEdit.setSpeed(mutedBefore, "p2", 2), "p2", 1).clips[1].muted)
         assertEquals(abc, FilmchenEdit.setSpeed(abc, "p2", 1))
         assertEquals(abc, FilmchenEdit.setSpeed(abc, "p2", 4))
+        assertEquals(abc, FilmchenEdit.setSpeed(abc, "p2", 1))
         assertEquals(abc, FilmchenEdit.setSpeed(abc, "p2", 0))
         // The Sound button can turn the sound on again at 3x.
         assertEquals(false, FilmchenEdit.setMuted(slow, "p2", false).clips[1].muted)
+    }
+
+    @Test fun tempoIsOneTruthEvenForOddManifests() {
+        assertEquals(1, piece("p1").copy(speed = 0).tempo)
+        assertEquals(10_000L, piece("p1").copy(speed = 0).filmMs)
+        assertEquals(3, piece("p1").copy(speed = 7).tempo)
+        val photo = FilmchenEdit.photoPiece("content://media/external/images/media/9", 2).copy(speed = 2)
+        assertEquals(1, photo.tempo)
+        assertEquals(photo.lengthMs, photo.filmMs)
+    }
+
+    @Test fun aSplitInASlowedPieceCutsWhereTheLineIsInTheClip() {
+        // The film line 6 s into a 2x piece is 3 s into the clip.
+        val slow = FilmchenEdit.setSpeed(abc, "p1", 2)
+        val at = slow.clips[0].startMs + 6_000L / slow.clips[0].tempo
+        val halves = FilmchenEdit.split(slow, "p1", at)!!
+        assertEquals(3_000L, halves.clips[0].filmMs / 2)
+        assertEquals(6_000L, halves.clips[0].filmMs)
+        assertEquals(14_000L, halves.clips[1].filmMs)
     }
 
     @Test fun aPhotoHasNoTempoAndASplitKeepsIt() {

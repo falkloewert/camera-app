@@ -31,8 +31,14 @@ data class FilmchenClip(
     val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)
 
-    /** Time in the film: [lengthMs] times [speed] (a photo has speed 1). */
-    val filmMs: Long get() = lengthMs * speed.coerceAtLeast(1)
+    /**
+     * The one truth for the slow-down: [speed] within 1..3, a photo always 1 (a stored speed on a photo, or 0 from a
+     * hand-edited manifest, does nothing). Everything that divides or multiplies by the tempo uses this.
+     */
+    val tempo: Int get() = if (photo) 1 else speed.coerceIn(1, FilmchenEdit.SPEEDS.last())
+
+    /** Time in the film: [lengthMs] times [tempo]. */
+    val filmMs: Long get() = lengthMs * tempo
 }
 
 /** A piece taken out of the film; it goes back behind [afterId] if that piece is still there, else to the end. */
@@ -104,7 +110,7 @@ data class Filmchen(
             clips.forEach {
                 append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit)
                 if (it.zoom) append(" zoom")
-                if (it.speed > 1) append(" x").append(it.speed)
+                if (it.tempo > 1) append(" x").append(it.tempo)
                 append('\n')
             }
         }

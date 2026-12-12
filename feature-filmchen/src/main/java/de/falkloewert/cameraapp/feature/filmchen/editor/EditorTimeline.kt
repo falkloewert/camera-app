@@ -307,7 +307,7 @@ private fun Frames(span: TimelineLayout.Span, from: Float, to: Float, pxPerMs: F
     val first = floor((from - span.x) / cell).toInt()
     val last = ceil((to - span.x) / cell).toInt()
     for (k in first until last) {
-        val t = span.piece.startMs + (((k + 0.5f) * cell) / pxPerMs / span.piece.speed).toLong()
+        val t = span.piece.startMs + (((k + 0.5f) * cell) / pxPerMs / span.piece.tempo).toLong()
         val rounded = (t / FRAME_STEP_MS * FRAME_STEP_MS).coerceAtMost(span.piece.outMs)
         Frame(span.piece, rounded, sizePx, media, Modifier.offset { IntOffset((span.x + k * cell - from).roundToInt(), 0) }.size(CELL_WIDTH, PIECE_HEIGHT))
     }

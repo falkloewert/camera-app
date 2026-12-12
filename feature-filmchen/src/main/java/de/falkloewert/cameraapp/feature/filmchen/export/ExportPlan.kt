@@ -98,7 +98,7 @@ data class ExportPlan(
                 val duration = if (p.durationMs > 0) p.durationMs else info.durationMs
                 val length = (p.endMs ?: duration) - p.startMs
                 // The clips for editing apps keep the clip's own speed; the editing app slows it down itself.
-                val speed = if (cuts) 1 else p.speed.coerceAtLeast(1)
+                val speed = if (cuts) 1 else p.tempo
                 if (length <= 0) null else ExportPiece(p.uri, p.startMs, p.endMs, length * speed, p.muted, p.fit, speed = speed)
             }
             val format = FilmFormat.of(f.format) ?: FilmFormat.auto(pieces.firstOrNull()?.let { infos[it.uri]?.portrait })

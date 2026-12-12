@@ -94,14 +94,15 @@ object FilmchenEdit {
     val SPEEDS = listOf(1, 2, 3)
 
     /**
-     * Sets the piece's [speed] (not one of [SPEEDS] = unchanged; photos stay). Slowed down the sound goes off, as it
-     * would sound wrong; back at 1x it comes back on. The Sound button can switch it on again at 2x / 3x.
+     * Sets the piece's [speed] (not one of [SPEEDS] = unchanged; photos stay). Only the step from 1x to slower
+     * turns the sound off (it would sound wrong); from there the Sound button decides and a later change of speed
+     * leaves it as it is, so nobody's own choice is overwritten.
      */
     fun setSpeed(f: Filmchen, id: String, speed: Int): Filmchen = update(f, id) { p ->
-        if (p.photo || speed !in SPEEDS || speed == p.speed) {
+        if (p.photo || speed !in SPEEDS || speed == p.tempo) {
             p
         } else {
-            p.copy(speed = speed, muted = if (speed > 1) true else if (p.speed > 1) false else p.muted)
+            p.copy(speed = speed, muted = p.muted || (p.tempo == 1 && speed > 1))
         }
     }
 
