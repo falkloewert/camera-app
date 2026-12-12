@@ -59,7 +59,7 @@ private val cameraViewModelFactory = viewModelFactory {
         val media = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
         val stored = store.load()
         val engine = CameraXEngine(
-            application, media, initialSettings = stored.camera, initialExposure = stored.exposureIndex, initialWarmth = stored.warmth,
+            application, media, initialSettings = stored.camera, initialExposureEv = stored.exposureEv, initialWarmth = stored.warmth,
         )
         val filmchenMedia = MediaStoreFilmchenMedia(
             application,

@@ -14,6 +14,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.MAX_EXPOSURE_EV
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
@@ -260,7 +261,7 @@ const val VIDEO_VIEWFINDER_ASPECT = 9f / 16f
 const val SLOW_MOTION_PLAYBACK_FPS = 30
 
 /** Largest brightness change the focus slider offers, in EV. */
-const val EXPOSURE_SLIDER_EV = 2f
+const val EXPOSURE_SLIDER_EV = MAX_EXPOSURE_EV
 
 /** Monotonic clock in milliseconds, the time base of [CameraScreenState.recordingStartedAt]. */
 fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
@@ -331,7 +332,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
         // After a live swap focus and brightness would reach the bubble camera.
         canFocus = engine.binding == BindingStatus.BOUND && !engine.liveSwapped,
-        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) && !engine.liveSwapped }?.let { exposureSlider(engine.exposureIndex, it) },
+        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) && !engine.liveSwapped }?.let { exposureSlider(engine.effectiveExposure, it) },
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
         adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) },
         cue = local.cue,

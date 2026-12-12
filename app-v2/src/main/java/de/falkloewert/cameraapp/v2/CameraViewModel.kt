@@ -125,7 +125,7 @@ class CameraViewModel(
         }
         viewModelScope.launch {
             combine(engine.state, local) { camera, ui ->
-                StoredSettings(camera.settings, ui.timerSeconds, ui.grid, camera.exposureIndex, camera.warmth)
+                StoredSettings(camera.settings, ui.timerSeconds, ui.grid, camera.exposureEv, camera.warmth)
             }
                 .distinctUntilChanged()
                 .drop(1)

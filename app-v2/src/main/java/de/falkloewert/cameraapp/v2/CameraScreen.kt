@@ -370,9 +370,18 @@ fun CameraScreen(
                         onMoving = { bubbleMoving = it },
                     )
                 }
+                // Top left, below a bubble that sits there (it would cover the badge).
+                state.adjustmentBadge?.let { badge ->
+                    val top = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
+                    Tagged(
+                        Control.ADJUSTMENTS,
+                        Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = top.dp).graphicsLayer { alpha = controlsAlpha },
+                    ) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
+                }
                 focusTap?.let { tap ->
                     key(tap) {
                         FocusControls(
+                            side = sliderSide(state.bubbleCorner),
                             center = tap.offset,
                             exposure = state.exposure,
                             warmth = state.warmth,
@@ -416,15 +425,6 @@ fun CameraScreen(
                 }
             }
             SnackbarHost(snackbarHostState)
-        }
-
-        state.adjustmentBadge?.let { badge ->
-            val place = Modifier
-                .align(Alignment.TopStart)
-                .windowInsetsPadding(cameraTopInsets)
-                .padding(top = CameraSpacing.Sm, start = CameraSpacing.Sm)
-                .graphicsLayer { alpha = controlsAlpha }
-            Tagged(Control.ADJUSTMENTS, place) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
         }
 
         Rail(

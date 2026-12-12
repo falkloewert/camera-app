@@ -41,7 +41,7 @@
 | 7 | **Zeitraffer & Zeitlupe (120/240 fps)** | **Erledigt (`:app-v2`)**: Zeitlupe 4×/8× (`HighSpeedVideoSessionConfig`), Zeitraffer 5×–120× (Issue #53) | `:app-v2` | §4.5 |
 | 8 | **Doppeltippen auf Sucher wechselt Kamera (Selfie ↔ hinten)** | **Erledigt (2026-11-23, `:app-v2`)** | `:app-v2` | Issue #11, PR #43 |
 | 9 | **Serienbilder als Galerie-/Immich-Stapel** | **Offen** (Format-Recherche nötig) | `:feature-camera`, `:core-media` | §4.6 |
-| 10 | **Fokus-Tippen: Helligkeit + Warm/Kalt direkt am Fokus-Ring** (PM-19) | **Erledigt (2026-11-30, `:app-v2`)** | `:app-v2`, `:core-camera` | Issue #55, PR #56 |
+| 10 | **Fokus-Tippen: Helligkeit + Warm/Kalt, Regler am Sucher-Rand** (PM-19, Lage seit #112) | **Erledigt (2026-11-30, `:app-v2`)** | `:app-v2`, `:core-camera` | Issue #55, PR #56 |
 
 ---
 
@@ -108,7 +108,7 @@
 ### 4.6 Features 8, 9, 10 (Alltags-Wünsche für v2)
 - **Feature 8 (Issue #11) – Doppeltippen wechselt Kamera:** Doppeltippen auf den Sucher wechselt direkt zwischen Front- und Rückkamera (ersetzt das alte Open-Camera-Fotoauslösen auf Doppeltipp).
 - **Feature 9 – Serienbilder als Stapel:** Serienbilder sollen in Android-Galerie & Immich als zusammengehöriger Stapel erscheinen (z. B. über Google-Burst-Dateinamen/XMP-Konvention — vor Umsetzung kurz gegen Immich/Galerie verifizieren).
-- **Feature 10 (PM-19) – Fokus-Tippen mit Helligkeit & Warm/Kalt:** Nach Tippen auf eine Sucher-Stelle erscheinen direkt am Fokus-Ring zwei kompakte Regler für **Helligkeit (Belichtungskompensation)** und **Warm/Kalt (Weißabgleich)**. Geltungsdauer (Falks Wunsch 2026-12-11, #112, löst die Entscheidung vom 2026-11-30 ab): die Werte bleiben über Tippen, Modus-, Kamerawechsel und App-Neustart, global für alle Kameras und Modi; ein Abzeichen oben links zeigt, solange etwas verstellt wirkt, Tippen darauf setzt beide auf neutral; nahe 0 rastet der Regler mit Haptik auf 0 ein; die Regler sitzen am rechten Sucher-Rand. Foto und Video gleich. Zeitlupe und Nacht-Foto nur Helligkeit (die Session nimmt keinen manuellen Weißabgleich). Jeder Regler nur, wenn die Kamera ihn meldet. Das Pro-Panel gibt es in v2 noch nicht.
+- **Feature 10 (PM-19) – Fokus-Tippen mit Helligkeit & Warm/Kalt:** Nach Tippen auf eine Sucher-Stelle erscheinen am Sucher-Rand (links unten, bei einer Blase dort rechts unten) zwei kompakte Regler für **Helligkeit (Belichtungskompensation)** und **Warm/Kalt (Weißabgleich)**. Geltungsdauer (Falks Wunsch 2026-12-11, #112, löst die Entscheidung vom 2026-11-30 ab): die Werte bleiben über Tippen, Modus-, Kamerawechsel und App-Neustart, global für alle Kameras und Modi; ein Abzeichen oben links zeigt, solange etwas verstellt wirkt, Tippen darauf setzt beide auf neutral; nahe 0 rastet der Regler mit Haptik auf 0 ein; Helligkeit wird in EV gespeichert, höchstens ±2 EV. Foto und Video gleich. Zeitlupe und Nacht-Foto nur Helligkeit (die Session nimmt keinen manuellen Weißabgleich). Jeder Regler nur, wenn die Kamera ihn meldet. Das Pro-Panel gibt es in v2 noch nicht.
 
 ### 4.7 Abgeblasene & gemerkte Punkte (für v2 im Hinterkopf)
 

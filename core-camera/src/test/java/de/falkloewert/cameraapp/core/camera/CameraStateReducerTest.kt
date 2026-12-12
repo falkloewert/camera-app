@@ -628,19 +628,23 @@ class CameraStateReducerTest {
 
     /** Bound with exposure and warmth on offer, set to [index] and [warmth]. */
     private fun adjusted(mode: CaptureMode = CaptureMode.PHOTO, index: Int = 3, warmth: Float = 0.5f) =
-        bound(mode = mode).copy(exposureRange = exposure, exposureIndex = index, warmthAvailable = true, warmth = warmth)
+        bound(mode = mode).copy(exposureRange = exposure, exposureEv = index / 6f, warmthAvailable = true, warmth = warmth)
 
     private fun assertNeutral(state: CameraUiState) {
-        assertEquals(0, state.exposureIndex)
+        assertEquals(0f, state.exposureEv, 0f)
         assertEquals(0f, state.warmth, 0f)
     }
 
     @Test
     fun exposureIsClampedToTheRangeOfTheBoundSession() {
         val start = adjusted(index = 0)
-        assertEquals(5, reduce(start, CameraAction.SetExposure(5)).state.exposureIndex)
-        assertEquals(12, reduce(start, CameraAction.SetExposure(40)).state.exposureIndex)
-        assertEquals(-12, reduce(start, CameraAction.SetExposure(-40)).state.exposureIndex)
+        assertEquals(5, reduce(start, CameraAction.SetExposure(5)).state.effectiveExposure)
+        assertEquals(12, reduce(start, CameraAction.SetExposure(40)).state.effectiveExposure)
+        assertEquals(-12, reduce(start, CameraAction.SetExposure(-40)).state.effectiveExposure)
+        // The wish is stored in EV, never beyond the slider's two stops.
+        assertEquals(2f, reduce(start, CameraAction.SetExposure(12)).state.exposureEv, 1e-6f)
+        val wide = start.copy(exposureRange = ExposureRange(-24, 24, 1f / 6))
+        assertEquals(2f, reduce(wide, CameraAction.SetExposure(24)).state.exposureEv, 1e-6f)
         assertFalse(reduce(adjusted(index = 12), CameraAction.SetExposure(13)).accepted)
     }
 
@@ -676,7 +680,8 @@ class CameraStateReducerTest {
     // #112: the values last, only the reset action (and the sliders) change them
 
     private fun assertKept(state: CameraUiState) {
-        assertEquals(3, state.exposureIndex)
+        assertEquals(0.5f, state.exposureEv, 1e-6f)
+        assertEquals(3, state.effectiveExposure)
         assertEquals(0.5f, state.warmth, 0f)
     }
 
@@ -706,7 +711,7 @@ class CameraStateReducerTest {
         assertNeutral(r.state)
         assertEquals(exposure, r.state.exposureRange)
         // Also where the session offers nothing: the wish is reset, not only what is shown.
-        assertNeutral(reduce(bound().copy(exposureIndex = 4, warmth = -0.5f), CameraAction.ResetAdjustments).state)
+        assertNeutral(reduce(bound().copy(exposureEv = 0.7f, warmth = -0.5f), CameraAction.ResetAdjustments).state)
         val neutral = adjusted(index = 0, warmth = 0f)
         assertFalse(reduce(neutral, CameraAction.ResetAdjustments).accepted)
     }
@@ -742,14 +747,20 @@ class CameraStateReducerTest {
     }
 
     @Test
-    fun aSessionWithASmallerRangeLimitsTheWish() {
+    fun aSessionWithASmallerRangeTakesLessButDoesNotForgetTheWish() {
         val small = ExposureRange(-2, 2, 1f / 2)
-        val bound = CameraStateReducer.reduce(adjusted(index = 9), CameraEvent.Bound(back, small, warmthAvailable = true))
-        assertEquals(2, bound.exposureIndex)
+        val wish = adjusted(index = 9)
+        val bound = CameraStateReducer.reduce(wish, CameraEvent.Bound(back, small, warmthAvailable = true))
         assertEquals(2, bound.effectiveExposure)
+        assertEquals(wish.exposureEv, bound.exposureEv, 0f)
+        // A session with other steps converts the same EV: 1.5 EV is 3 steps of 1/2.
+        val halves = CameraStateReducer.reduce(wish, CameraEvent.Bound(back, ExposureRange(-8, 8, 1f / 2), warmthAvailable = true))
+        assertEquals(3, halves.effectiveExposure)
+        // Back on the wide camera the wish applies in full again.
+        assertEquals(9, CameraStateReducer.reduce(bound, CameraEvent.Bound(back, exposure, warmthAvailable = true)).effectiveExposure)
         // No exposure on offer at all: the wish stays for the next camera, nothing is applied.
-        val none = CameraStateReducer.reduce(adjusted(index = 9), CameraEvent.Bound(back, exposureRange = null, warmthAvailable = true))
-        assertEquals(9, none.exposureIndex)
+        val none = CameraStateReducer.reduce(wish, CameraEvent.Bound(back, exposureRange = null, warmthAvailable = true))
+        assertEquals(wish.exposureEv, none.exposureEv, 0f)
         assertEquals(0, none.effectiveExposure)
     }
 

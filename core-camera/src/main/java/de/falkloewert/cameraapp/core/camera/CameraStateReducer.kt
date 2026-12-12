@@ -387,7 +387,7 @@ object CameraStateReducer {
                 if (state.binding == BindingStatus.BOUND && !state.liveSwapped) accept(state) else ignore(state)
 
             CameraAction.ResetAdjustments ->
-                if (state.exposureIndex == 0 && state.warmth == 0f) ignore(state) else accept(state.copy(exposureIndex = 0, warmth = 0f))
+                if (state.exposureEv == 0f && state.warmth == 0f) ignore(state) else accept(state.copy(exposureEv = 0f, warmth = 0f))
 
             // Like a tap, a late slider move on a dead or rebinding viewfinder is no error.
             is CameraAction.SetExposure -> {
@@ -396,7 +396,8 @@ object CameraStateReducer {
                     state.binding != BindingStatus.BOUND || state.liveSwapped -> ignore(state)
                     range == null -> reject(state, CameraErrorCode.UNSUPPORTED, "no exposure compensation")
                     else -> range.clamp(action.index).let {
-                        if (it == state.exposureIndex) ignore(state) else accept(state.copy(exposureIndex = it))
+                        val ev = (it * range.stepEv).coerceIn(-MAX_EXPOSURE_EV, MAX_EXPOSURE_EV)
+                        if (it == state.effectiveExposure) ignore(state) else accept(state.copy(exposureEv = ev))
                     }
                 }
             }
@@ -433,7 +434,7 @@ object CameraStateReducer {
         }
 
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
-        // The wish for exposure and white balance stays (#112); the new session only limits it to what it offers.
+        // The wish for exposure and white balance stays (#112); what the new session takes is CameraUiState.effectiveExposure.
         is CameraEvent.Bound -> {
             val range = limits(state.mode, event.zoomRange)
             state.copy(
@@ -442,7 +443,6 @@ object CameraStateReducer {
                 zoomRange = range,
                 zoomRatio = range.clamp(state.zoomRatio),
                 exposureRange = event.exposureRange,
-                exposureIndex = event.exposureRange?.clamp(state.exposureIndex) ?: state.exposureIndex,
                 warmthAvailable = event.warmthAvailable,
                 boundPhotoAspect = event.photoAspect,
                 boundNight = event.night,
@@ -503,7 +503,7 @@ object CameraStateReducer {
     private fun CameraUiState.withoutPendingPhotos() =
         copy(photosInProgress = 0, nightCaptureRunning = false, captureProgress = null)
 
-    /** Nothing to adjust until the next [CameraEvent.Bound]; the wish ([CameraUiState.exposureIndex], warmth) stays. */
+    /** Nothing to adjust until the next [CameraEvent.Bound]; the wish ([CameraUiState.exposureEv], warmth) stays. */
     private fun CameraUiState.withoutOffer() = copy(exposureRange = null, warmthAvailable = false)
 
     private fun isClip(result: CameraResult) = result is CameraResult.Saved && result.mode != CaptureMode.PHOTO

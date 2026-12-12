@@ -386,13 +386,13 @@ class ScreenStateTest {
         val range = ExposureRange(-12, 12, 1f / 3)
         val neutral = bound().copy(exposureRange = range, warmthAvailable = true)
         assertNull(adjustmentBadge(neutral))
-        assertEquals(AdjustmentBadge(1f, null), adjustmentBadge(neutral.copy(exposureIndex = 3)))
+        assertEquals(AdjustmentBadge(1f, null), adjustmentBadge(neutral.copy(exposureEv = 1f)))
         assertEquals(AdjustmentBadge(null, 0.5f), adjustmentBadge(neutral.copy(warmth = 0.5f)))
-        assertEquals(AdjustmentBadge(-1f, 0.5f), adjustmentBadge(neutral.copy(exposureIndex = -3, warmth = 0.5f)))
+        assertEquals(AdjustmentBadge(-1f, 0.5f), adjustmentBadge(neutral.copy(exposureEv = -1f, warmth = 0.5f)))
         // A session without warm/cold (slow motion, night) takes no shift, so the badge does not claim one.
         assertNull(adjustmentBadge(neutral.copy(warmthAvailable = false, warmth = 0.5f)))
         // Nothing bound yet: nothing in effect.
-        assertNull(adjustmentBadge(CameraUiState(exposureIndex = 3, warmth = 0.5f)))
+        assertNull(adjustmentBadge(CameraUiState(exposureEv = 1f, warmth = 0.5f)))
     }
 
     @Test

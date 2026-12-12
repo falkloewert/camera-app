@@ -311,11 +311,17 @@ class SettingsSheetTest {
 
     @Test
     fun brightnessAndWarmthRoundTripAndBadValuesFallBack() {
-        val settings = StoredSettings(exposureIndex = -4, warmth = 0.35f)
+        val settings = StoredSettings(exposureEv = -0.667f, warmth = 0.35f)
         val encoded = encode(settings)
         assertEquals(settings, decode { encoded[it] })
         assertEquals(StoredSettings(warmth = 1f), decode { mapOf("warmth" to "7.5")[it] })
-        assertEquals(StoredSettings(), decode { mapOf("warmth" to "NaN", "exposure_index" to "x")[it] })
+        // Brightness never beyond two stops, and no junk.
+        assertEquals(2f, decode { mapOf("exposure_ev" to "40")[it] }.exposureEv, 0f)
+        assertEquals(0f, decode { mapOf("exposure_ev" to "-Infinity")[it] }.exposureEv, 0f)
+        assertEquals(StoredSettings(), decode { mapOf("warmth" to "NaN", "exposure_ev" to "x")[it] })
+        assertEquals(StoredSettings(), decode { mapOf("exposure_ev" to "NaN")[it] })
+        // An index saved by an earlier build means nothing without a camera's step: dropped, not read as EV.
+        assertEquals(StoredSettings(), decode { mapOf("exposure_index" to "4")[it] })
     }
 
     @Test

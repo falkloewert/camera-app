@@ -5,6 +5,10 @@ import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import kotlin.math.roundToInt
+
+/** Largest brightness change the focus slider offers and the wish may hold, in EV (like Google Camera). */
+const val MAX_EXPOSURE_EV = 2f
 
 enum class CaptureMode { PHOTO, VIDEO, SLOW_MOTION, TIME_LAPSE }
 
@@ -178,14 +182,14 @@ data class CameraUiState(
     /** Exposure compensation the bound session offers; null where it offers none (or nothing is bound). */
     val exposureRange: ExposureRange? = null,
     /**
-     * Chosen exposure compensation index, 0 = neutral. Like [warmth] it is one global wish (#112): it stays across
-     * taps, mode and lens changes and app starts until [CameraAction.ResetAdjustments]. What the camera gets is
-     * [effectiveExposure]; a new session clamps it to its [exposureRange].
+     * Chosen brightness in EV (at most [MAX_EXPOSURE_EV] either way), 0 = neutral. Like [warmth] it is one global
+     * wish (#112): it stays across taps, mode and lens changes and app starts until [CameraAction.ResetAdjustments].
+     * In EV, not as index, because cameras differ in step size. What the camera gets is [effectiveExposure].
      */
-    val exposureIndex: Int = 0,
+    val exposureEv: Float = 0f,
     /** The bound session can shift the white balance (not in slow motion or a night session). */
     val warmthAvailable: Boolean = false,
-    /** White balance shift, -1 (cold) to 1 (warm); 0 is the camera's auto white balance. A lasting wish, see [exposureIndex]. */
+    /** White balance shift, -1 (cold) to 1 (warm); 0 is the camera's auto white balance. A lasting wish, see [exposureEv]. */
     val warmth: Float = 0f,
     /** Rotation applied to captures, `Surface.ROTATION_*`. */
     val targetRotation: Int = Surface.ROTATION_0,
@@ -202,8 +206,8 @@ data class CameraUiState(
     /** Counts [lastRejection] updates, same purpose as [resultSeq]. */
     val rejectionSeq: Long = 0,
 ) {
-    /** The exposure index the bound session takes: the wish within its range, 0 where it offers none. */
-    val effectiveExposure: Int get() = exposureRange?.clamp(exposureIndex) ?: 0
+    /** The exposure index the bound session takes: the wish in its steps and range, 0 where it offers none. */
+    val effectiveExposure: Int get() = exposureRange?.let { it.clamp((exposureEv / it.stepEv).roundToInt()) } ?: 0
 
     /** The warmth the bound session takes: the wish where it can shift the white balance, else neutral. */
     val effectiveWarmth: Float get() = if (warmthAvailable) warmth else 0f

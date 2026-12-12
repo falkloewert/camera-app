@@ -126,7 +126,7 @@ class CameraXEngine(
     context: Context,
     private val mediaConfig: MediaConfig,
     initialSettings: CaptureSettings = CaptureSettings(),
-    initialExposure: Int = 0,
+    initialExposureEv: Float = 0f,
     initialWarmth: Float = 0f,
 ) : CameraEngine {
 
@@ -138,7 +138,7 @@ class CameraXEngine(
     private val fileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _capabilities = MutableStateFlow(CameraCapabilities.NOT_SCANNED)
-    private val _state = MutableStateFlow(CameraUiState(settings = initialSettings, exposureIndex = initialExposure, warmth = initialWarmth.coerceIn(-1f, 1f)))
+    private val _state = MutableStateFlow(CameraUiState(settings = initialSettings, exposureEv = initialExposureEv.takeIf { it.isFinite() }?.coerceIn(-MAX_EXPOSURE_EV, MAX_EXPOSURE_EV) ?: 0f, warmth = initialWarmth.coerceIn(-1f, 1f)))
     override val capabilities: StateFlow<CameraCapabilities> = _capabilities
     override val state: StateFlow<CameraUiState> = _state
 
@@ -269,7 +269,9 @@ class CameraXEngine(
             )
             if (!whiteBalance) return
             if (result.get(CaptureResult.CONTROL_AWB_MODE) != CaptureResult.CONTROL_AWB_MODE_AUTO) return
-            if (result.get(CaptureResult.CONTROL_AWB_STATE) == CaptureResult.CONTROL_AWB_STATE_SEARCHING) return
+            // Only a settled white balance is a base for the shift: not searching, not inactive, not missing.
+            val awbState = result.get(CaptureResult.CONTROL_AWB_STATE)
+            if (awbState != CaptureResult.CONTROL_AWB_STATE_CONVERGED && awbState != CaptureResult.CONTROL_AWB_STATE_LOCKED) return
             val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS) ?: return
             val transform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM) ?: return
             val first = autoWhiteBalance == null
@@ -372,7 +374,10 @@ class CameraXEngine(
             }
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
-            is CameraAction.FocusAt -> focusAt(action.point)
+            is CameraAction.FocusAt -> {
+                releaseWhiteBalance()
+                focusAt(action.point)
+            }
             is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch, CameraAction.ResetAdjustments -> Unit
             // Read when the next recording starts.
             is CameraAction.SetCaptureFolder -> Unit
@@ -934,6 +939,20 @@ class CameraXEngine(
             }
             withContext(Dispatchers.Main) { emit(CameraEvent.Finished(result)) }
         }
+    }
+
+    /**
+     * A new tap means a new look at the scene: a held warmth shift gives the white balance back to the camera, so the
+     * next settled auto frame (sessionWatcher) becomes the base again and [syncAdjustments] puts the shift on it.
+     * The picture is auto for a moment. ponytail: measured on the Pixel only, see docs/datenmodell.md.
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun releaseWhiteBalance() {
+        val bound = camera ?: return
+        if (appliedWarmth == 0f) return
+        Camera2CameraControl.from(bound.cameraControl).clearCaptureRequestOptions()
+        appliedWarmth = 0f
+        autoWhiteBalance = null
     }
 
     private fun focusAt(point: MeteringPoint) {

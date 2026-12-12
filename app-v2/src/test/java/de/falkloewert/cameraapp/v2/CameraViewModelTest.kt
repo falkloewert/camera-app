@@ -729,7 +729,7 @@ class CameraViewModelTest {
 
     @Test
     fun brightnessAndWarmthComeBackAfterAnAppStart() {
-        val restarted = FakeCameraEngine(initialState = CameraUiState(exposureIndex = 3, warmth = 0.25f))
+        val restarted = FakeCameraEngine(initialState = CameraUiState(exposureEv = 0.5f, warmth = 0.25f))
         val model = CameraViewModel(restarted, clock = { now }, onRelease = { releases++ })
         model.onPermissionsChecked(allowed, allowed, afterRequest = false)
         model.bind(Preview.SurfaceProvider { }, NoLifecycle)
@@ -746,10 +746,10 @@ class CameraViewModelTest {
         model.bind(Preview.SurfaceProvider { }, NoLifecycle)
         model.setExposure(4)
         model.setWarmth(-0.5f)
-        assertEquals(4, store.load().exposureIndex)
+        assertEquals(4f / 6, store.load().exposureEv, 1e-6f)
         assertEquals(-0.5f, store.load().warmth, 0f)
         model.resetAdjustments()
-        assertEquals(0, store.load().exposureIndex)
+        assertEquals(0f, store.load().exposureEv, 0f)
         assertEquals(0f, store.load().warmth, 0f)
     }
 

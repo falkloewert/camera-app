@@ -80,7 +80,7 @@ private const val FOCUS_RING_PULSE_MS = 250
 private const val FOCUS_RING_HOLD_MS = 2_600L
 private const val FOCUS_RING_FADE_MS = 400
 
-// Feature 10 sliders at the right edge of the viewfinder (Google Camera style, #112): compact, signal yellow like the
+// Feature 10 sliders at the edge of the viewfinder (Google Camera style, #112, placement see sliderSide): compact, signal yellow like the
 // ring. Each slider is a 48 dp wide touch target. They stay longer than the ring and go without a trace: the badge
 // in the top bar tells that a value is off neutral.
 private const val FOCUS_SLIDERS_HOLD_MS = 5_000L
@@ -149,7 +149,7 @@ internal fun rememberShutterFeedback(cue: ShutterCue?, onHandled: (Long) -> Unit
 }
 
 /**
- * Focus ring centered on [center] (pixels in the viewfinder) and, at the right edge of the viewfinder, the brightness
+ * Focus ring centered on [center] (pixels in the viewfinder) and, in the lower half of an edge of the viewfinder ([side]), the brightness
  * and warm/cold sliders (Feature 10), each only where the camera offers it ([exposure] or [warmth] null hides it).
  * The ring pulses in and fades out; the sliders hold longer, any move starts their hold again, then [onGone]. The
  * values last (#112), they start where they were left and stay when the sliders are gone. Compose it once per tap,
@@ -164,6 +164,7 @@ internal fun FocusControls(
     onWarmth: (Float) -> Unit,
     onGone: () -> Unit,
     modifier: Modifier = Modifier,
+    side: SliderSide = SliderSide.START,
 ) {
     val pulse = remember { Animatable(FOCUS_RING_PULSE_FROM) }
     val alpha = remember { Animatable(1f) }
@@ -217,8 +218,12 @@ internal fun FocusControls(
         if (exposure == null && warmth == null) return@Box
         Row(
             Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = CameraSpacing.Md)
+                .align(if (side == SliderSide.START) Alignment.BottomStart else Alignment.BottomEnd)
+                .padding(
+                    start = if (side == SliderSide.START) CameraSpacing.Sm else 0.dp,
+                    end = if (side == SliderSide.END) CameraSpacing.Sm else 0.dp,
+                    bottom = CameraSpacing.Sm,
+                )
                 .graphicsLayer { this.alpha = sliderAlpha.value },
         ) {
             if (exposure != null) {

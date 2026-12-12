@@ -81,8 +81,9 @@ def walk(dev: Device, out: Path, serial: str) -> list[dict]:
                 shot = out / f"ui-{safe}-{lens}-{mode}.png"
                 dev.screenshot(shot)
                 # Focus tap in the upper middle of the viewfinder, away from all controls. uiautomator waits
-                # for an idle screen, by then untouched sliders have faded: nudge the brightness slider (it sits
-                # at the right edge since #112) so the adjusted sliders stay.
+                # for an idle screen; the sliders stay 5 s (#112) but a dump can take that long on a slow emulator,
+                # so the brightness slider (left edge, lower half) is found by its tag and nudged: every move
+                # starts the hold again.
                 cx, cy = width // 2, height // 3
                 for _ in range(3):  # slow emulators miss the first tap now and then
                     dev.sh("input", "tap", str(cx), str(cy))
