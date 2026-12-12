@@ -923,7 +923,7 @@ private fun TimeLapseFactors(chips: List<TimeLapseChip>, onFactor: (Int) -> Unit
  * Either way it stops short of full, the ring goes when the photo is saved. Spins without estimate and progress.
  */
 @Composable
-private fun NightCaptureRing(progress: Float?, estimateMs: Long?) {
+private fun NightCaptureRing(progress: Float?, estimateMs: Long? = null) {
     val color = MaterialTheme.colorScheme.primary
     val modifier = Modifier.size(ShutterButtonDefaults.OuterRingDiameter)
     when {
