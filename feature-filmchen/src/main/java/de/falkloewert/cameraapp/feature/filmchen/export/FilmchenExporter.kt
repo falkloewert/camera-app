@@ -20,11 +20,13 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MatrixTransformation
@@ -206,6 +208,7 @@ class FilmchenExporter private constructor(
                 EditedMediaItem.Builder(p.mediaItem(end))
                     .setRemoveAudio(p.muted)
                     .setEffects(Effects(listOf(stereo()), video))
+                    .withSpeed(p.speed)
                     .build()
             }
         }
@@ -301,6 +304,16 @@ class FilmchenExporter private constructor(
             if (firstUs < 0 || us < firstUs) firstUs = us
             Matrix().apply { FilmchenEdit.zoomAt((us - firstUs).toFloat() / totalUs).let { setScale(it, it) } }
         }
+    }
+
+    /** Slow motion: picture and sound of the piece run at 1/[speed] (the preview plays it at the same rate). */
+    private fun EditedMediaItem.Builder.withSpeed(speed: Int): EditedMediaItem.Builder =
+        if (speed <= 1) this else setSpeed(ConstantSpeed(1f / speed))
+
+    private class ConstantSpeed(private val speed: Float) : SpeedProvider {
+        override fun getSpeed(timeUs: Long) = speed
+
+        override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
     }
 
     private fun ExportPiece.mediaItem(end: Long? = endMs): MediaItem {

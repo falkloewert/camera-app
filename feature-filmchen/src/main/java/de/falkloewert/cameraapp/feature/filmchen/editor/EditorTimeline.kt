@@ -268,7 +268,7 @@ private fun PieceView(
             if (minOf(x0 + width, viewWidth) - maxOf(x0, 0f) >= with(density) { MIN_LABEL_PIECE.toPx() }) {
                 val handle = if (selected && startsHere && !span.piece.photo) HANDLE_WIDTH else 0.dp
                 Text(
-                    FilmchenLabels.seconds(span.piece.lengthMs),
+                    FilmchenLabels.seconds(span.piece.filmMs),
                     fontSize = 10.sp,
                     color = Color.White,
                     maxLines = 1,
@@ -307,7 +307,7 @@ private fun Frames(span: TimelineLayout.Span, from: Float, to: Float, pxPerMs: F
     val first = floor((from - span.x) / cell).toInt()
     val last = ceil((to - span.x) / cell).toInt()
     for (k in first until last) {
-        val t = span.piece.startMs + (((k + 0.5f) * cell) / pxPerMs).toLong()
+        val t = span.piece.startMs + (((k + 0.5f) * cell) / pxPerMs / span.piece.speed).toLong()
         val rounded = (t / FRAME_STEP_MS * FRAME_STEP_MS).coerceAtMost(span.piece.outMs)
         Frame(span.piece, rounded, sizePx, media, Modifier.offset { IntOffset((span.x + k * cell - from).roundToInt(), 0) }.size(CELL_WIDTH, PIECE_HEIGHT))
     }
@@ -387,7 +387,7 @@ private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifi
         } else {
             Frame(span.piece, span.piece.startMs, with(density) { TILE_HEIGHT.roundToPx() }, media, Modifier.fillMaxHeight().fillMaxWidth())
             Text(
-                FilmchenLabels.duration(span.piece.lengthMs),
+                FilmchenLabels.duration(span.piece.filmMs),
                 fontSize = 10.sp,
                 color = Color.White,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp),

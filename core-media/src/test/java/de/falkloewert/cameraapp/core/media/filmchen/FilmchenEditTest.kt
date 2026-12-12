@@ -139,4 +139,34 @@ class FilmchenEditTest {
         assertEquals(FilmchenEdit.ZOOM_END_SCALE, FilmchenEdit.zoomAt(2f), 0f)
     }
 
+    @Test fun slowMotionLengthensOnlyThatPieceAndTurnsItsSoundOff() {
+        val f = FilmchenEdit.setSpeed(abc, "p2", 2)
+        assertEquals(listOf(1, 2, 1), f.clips.map { it.speed })
+        assertEquals(10_000L, f.clips[1].lengthMs) // the range stays in clip time
+        assertEquals(20_000L, f.clips[1].filmMs)
+        assertEquals(40_000L, f.totalDurationMs)
+        assertEquals(listOf(false, true, false), f.clips.map { it.muted })
+        assertEquals(30_000L, FilmchenEdit.setSpeed(abc, "p2", 3).clips[1].filmMs)
+    }
+
+    @Test fun backToOneTimesBringsTheSoundBackAndUnknownSpeedsAreRefused() {
+        val slow = FilmchenEdit.setSpeed(abc, "p2", 3)
+        assertEquals(abc, FilmchenEdit.setSpeed(slow, "p2", 1))
+        assertSame(abc, FilmchenEdit.setSpeed(abc, "p2", 1))
+        assertEquals(abc, FilmchenEdit.setSpeed(abc, "p2", 4))
+        assertEquals(abc, FilmchenEdit.setSpeed(abc, "p2", 0))
+        // The Sound button can turn the sound on again at 3x.
+        assertEquals(false, FilmchenEdit.setMuted(slow, "p2", false).clips[1].muted)
+    }
+
+    @Test fun aPhotoHasNoTempoAndASplitKeepsIt() {
+        val withPhoto = FilmchenEdit.add(abc, listOf(FilmchenEdit.photoPiece("content://media/external/images/media/9", 2)))
+        assertEquals(withPhoto, FilmchenEdit.setSpeed(withPhoto, "p4", 2))
+        val halves = FilmchenEdit.split(FilmchenEdit.setSpeed(abc, "p1", 2), "p1", 4_000)!!
+        assertEquals(listOf(2, 2), halves.clips.take(2).map { it.speed })
+        assertEquals(20_000L, halves.clips[0].filmMs + halves.clips[1].filmMs)
+        // Trimming works in clip time.
+        assertEquals(12_000L, FilmchenEdit.trim(FilmchenEdit.setSpeed(abc, "p1", 2), "p1", 4_000, 10_000).clips[0].filmMs)
+    }
+
 }

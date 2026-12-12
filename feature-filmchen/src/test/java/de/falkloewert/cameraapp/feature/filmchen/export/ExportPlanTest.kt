@@ -21,6 +21,18 @@ class ExportPlanTest {
     private fun film(vararg pieces: FilmchenClip, name: String? = null, folder: String = "2026-12-07") =
         Filmchen(folder = folder, createdAt = 1, customName = name, clips = pieces.toList(), updatedAt = 5)
 
+    @Test fun tempoLengthensTheFilmPieceButNotTheCutsForEditingApps() {
+        val f = film(piece("p1", end = 4_000).copy(speed = 2), piece("p2"))
+        val infos = mapOf("content://media/p1" to landscape, "content://media/p2" to landscape)
+        val filmPlan = ExportPlan.of(f, cuts = false, infos, listOf(f))
+        assertEquals(listOf(8_000L, 10_000L), filmPlan.pieces.map { it.lengthMs })
+        assertEquals(listOf(2, 1), filmPlan.pieces.map { it.speed })
+        assertEquals(f.totalDurationMs, filmPlan.totalMs)
+        val cutsPlan = ExportPlan.of(f, cuts = true, infos, listOf(f))
+        assertEquals(listOf(4_000L, 10_000L), cutsPlan.pieces.map { it.lengthMs })
+        assertEquals(listOf(1, 1), cutsPlan.pieces.map { it.speed })
+    }
+
     @Test fun theFilmFollowsThePiecesAndSkipsMissingClips() {
         val f = film(
             piece("p1", start = 2_000, end = 9_000),

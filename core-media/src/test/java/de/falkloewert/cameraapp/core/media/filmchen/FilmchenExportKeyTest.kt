@@ -52,6 +52,13 @@ class FilmchenExportKeyTest {
         assertNotEquals(film.exportKey(), FilmchenEdit.setMuted(film, "p1", true).exportKey())
     }
 
+    @Test fun tempoCountsForTheKeyAndOneTimesLeavesItAsItWas() {
+        val done = film.exported()
+        assertFalse(FilmchenEdit.setSpeed(done, "p1", 2).finished)
+        assertNotEquals(FilmchenEdit.setSpeed(done, "p1", 2).exportKey(), FilmchenEdit.setSpeed(done, "p1", 3).exportKey())
+        assertTrue(FilmchenEdit.setSpeed(FilmchenEdit.setSpeed(done, "p1", 2), "p1", 1).finished)
+    }
+
     @Test fun aPhotosHoldAndZoomCountKeysWithoutZoomStayAsTheyWere() {
         val photo = FilmchenEdit.photoPiece("content://media/i1", 1).copy(id = "p3")
         val done = film.copy(clips = film.clips + photo).exported()
