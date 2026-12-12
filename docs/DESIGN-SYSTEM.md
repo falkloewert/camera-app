@@ -141,7 +141,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.2 Sucher & Sucher-Overlays
 - **Sucher-Lage:** 4:3 endet **178 dp** über der Bildschirmunterkante (Bedienelemente liegen darüber); **kein** 28-dp-Eckradius-Clipping.
-- **3×3-Drittelraster:** Standard **an**, 1 dp Strichstärke, `rgba(255,255,255,0.25)`.
+- **3×3-Drittelraster:** Standard **aus**, 1 dp Strichstärke, weiß 50 % (`Rail.kt`).
 - **Fokus-Ring:** ⌀ **64 dp**, Kontur **1,5 dp** Signalgelb `#FEE75C`, Puls `1,15 → 1,0` (250 ms), verschwindet nach 4 s ohne Eingriff. **v2 Feature 10 / PM-19:** rechts neben dem Ring (8 dp Abstand, bei Platzmangel links) zwei vertikale Regler, je 48 × 128 dp Touch-Fläche: Spur 2 dp Weiß 35 %, Neutral-Strich 10 dp Weiß in der Mitte, aktiver Teil Neutral → Daumen 4 dp `#FEE75C`, Daumen ⌀ 14 dp `#FEE75C`, darunter Glyph 20 dp auf runder Unterlage (Sonne = Helligkeit, Thermometer = Warm/Kalt). Ring und alle Regler-Teile tragen einen 1,5-dp-Rand Schwarz 45 % als eine Ebene (Glyph: Kreis 28 dp), damit sie auf Himmel oder Schnee sichtbar bleiben (Abnahme 2026-12-01: ohne Rand 1:1). Helligkeit höchstens ±2 EV (wie Google-Kamera), Warm/Kalt höchstens ±0,15 Blenden auf Rot/Blau. Oben = heller bzw. wärmer, Haptik `SegmentTick` beim Durchqueren von neutral. Jede Bewegung startet die Haltezeit neu; mit verstellten Werten bleibt alles auf 50 % gedimmt stehen bis zum nächsten Tippen.
 - **Dual-Mode-Wasserwaage (Standard an):**
   - *Modus A (aufrecht):* Zweigeteilte horizontale Linie + Mittelmarke + Gradzahl; erscheint ab `0,6°`, verschwindet über `45°`; rastet bei `≤ 1°` (Hysterese `2,5°`) ein → verschmilzt, `#FEE75C` + Haptik `CONFIRM`.
@@ -169,7 +169,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.5 Modus-Karussell & Unterstes Dock
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
-  - Foto-Welt: `Foto · Panorama · Porträt` *(später + `360°`)*
+  - Foto-Welt: `Foto` (gebaut) *(Ziel: + `Panorama`, `360°`)*
   - Video-Welt: `Video · Zeitlupe · Zeitraffer`. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
   - Umschalten erst beim Einrasten; während Aufnahme unsichtbar (`INVISIBLE`, Platz bleibt).
 - **Unterstes Dock:** Mitte **85 dp** von unten:
@@ -241,8 +241,8 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 
 | Bereich | Verbindliche Regel |
 |---|---|
-| **Gesten** | **Pinch** → öffnet Zoom-Rad · **Swipe-Down** (Sucher, Fenster-+y) → öffnet Settings-Blatt · **Wisch nach unten** am Pro-Panel-Griff → schließt Pro-Panel · **Doppeltipp Sucher** → Kamera wechseln (Feature 8 / Issue #11) · **Tippen Sucher** → Fokus-Ring (+ Feature 10 Regler). |
-| **Erlaubte Animationen** | 1. Auslöser-Tap-Feder (`scale 0.92`, Stiffness 300, Dämpfung 0,58) + Foto/Video-Aufnahme-Morph · 2. Glyphen-Drehung (300 ms, `cubic-bezier(0.2, 0, 0, 1)`) · 3. Zoom-Pille ↔ Rad (120 ms + 100 ms Button-Fade) · 4. Einstellungs-Blatt Gleiten (250 ms auf / 200 ms zu) · 5. Modus-Karussell-Snap (300 ms) & Umschalter-Knopf-Feder. **Keine** Galerie-Flug-Animation, **keine** Kamera-Flip-180°-Rotation. |
+| **Gesten** | **Pinch** → zoomt direkt (Zoom-Rad, Swipe-Down aufs Blatt und Pro-Panel-Griff sind Ziel, nicht gebaut; das Blatt öffnet nur per Knopf, §6.6) · **Doppeltipp Sucher** → Kamera wechseln (Feature 8 / Issue #11) · **Tippen Sucher** → Fokus-Ring (+ Feature 10 Regler). |
+| **Erlaubte Animationen** | 1. Auslöser-Tap-Feder (`scale 0.92`, Stiffness 300, Dämpfung 0,58) + Foto/Video-Aufnahme-Morph · 2. Glyphen-Drehung (300 ms, `cubic-bezier(0.2, 0, 0, 1)`) · 3. Zoom-Pille ↔ Rad (120 ms + 100 ms Button-Fade) · 4. Einstellungs-Blatt Gleiten (250 ms auf / 200 ms zu) · 5. Modus-Karussell-Snap (300 ms) & Umschalter-Knopf-Feder. 6. Aufnahme-Flug des Vorschaubilds in den Filmchen-Knopf bzw. die Galerie-Vorschau (`CaptureFlight.kt`, SPEC §4.2). **Keine** Kamera-Flip-180°-Rotation. |
 | **Haptik** | **`CONFIRM`** bei jedem Auslösen (Foto/Video/Panorama) sowie beim Einrasten von Horizont/Fadenkreuz · **`CLOCK_TICK`** bei Zoom-Stufen, Ruler-Strichen und Karussell-Snap. **Während aktiver Videoaufnahme keine Zoom-Haptik** (Mikrofon-Schutz). |
 
 ---

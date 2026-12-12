@@ -328,7 +328,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         cue = local.cue,
         notice = noticeFor(engine),
         showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED,
-        showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording,
+        showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording && local.countdown == null && !engine.nightCaptureRunning,
         lastSaved = local.lastSaved,
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),

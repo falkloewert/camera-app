@@ -10,7 +10,7 @@
 
 | Phase | Module im Repo | Rolle |
 |---|---|---|
-| **Übergang (heute)** | `:app` (Java, Open-Camera-Fork, GPLv3) · `:app-v2` (Kotlin/Compose, Issue #39) · `:spike` (Kotlin/Compose/CameraX 1.6, PR #21) · `:core-camera` · `:core-ui` | `:app` bleibt als tägliche Referenz bis Meilenstein 1; `:app-v2` (`de.falkloewert.cameraapp.v2`, „Falks Kamera“, Material 3) ist die erste eigene Kamera-App auf `:core-camera`/`:core-ui` und wird zu Meilenstein 1 zum neuen `:app`; `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
+| **Übergang (heute)** | `:app` (Java, Open-Camera-Fork, GPLv3) · `:app-v2` (Kotlin/Compose, Issue #39) · `:spike` (Kotlin/Compose/CameraX, PR #21) · `:core-camera` (CameraX 1.7.0, speichert Fotos/Videos/Zeitraffer selbst per MediaStore) · `:core-ui` · `:core-media` (nur Filmchen-Datenmodell, Manifest, Papierkorb, Sicherung `FilmchenBackupFile`) · `:feature-filmchen` (Filmchen-Liste, Editor, Export) | `:app` bleibt als tägliche Referenz bis Meilenstein 1; `:app-v2` (`de.falkloewert.cameraapp.v2`, „Falks Kamera“, Material 3) ist die erste eigene Kamera-App auf `:core-camera`/`:core-ui` und wird zu Meilenstein 1 zum neuen `:app`; `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
 | **Vorarbeit (parallel)** | `rust/panorama-stitcher/` (Issue #23) | Eigenständiger, offline getesteter Rust-Stitching-Kern für Vollauflösungs-Panorama & 360°-Photo-Sphere. |
 | **v2-Neubau (Ziel)** | `:app`, `:feature-*`, `:core-*` + `rust/panorama-stitcher/` | Vor Ablösung von `:app` wird der Open-Camera-Stand als Git-Tag `v1-opencamera-archive` eingefroren. Ab v2 **100 % eigener Code**, `minSdk = 31`, Public-Ready. |
 
@@ -28,7 +28,7 @@ Abhängigkeiten zeigen streng **von oben nach unten**. Feature-Module hängen **
  ┌──────────▼────────┐ ┌───────▼─────────┐ ┌───────▼──────────┐ ┌────────────┐
  │ :feature-camera   │ │ :feature-       │ │ :feature-dualcam │ │ :feature-  │
  │ Foto, Video,      │ │  filmchen       │ │ Selfie-Bubble +  │ │ panorama360│
- │ Zeitlupe/Raffer,  │ │ Projekte, Trash,│ │ unabhängiger Zoom│ │ Voll-Pano  │
+ │ Zeitlupe/Raffer,  │ │ Projekte, Trash,│ │ Zoom großes Bild │ │ Voll-Pano  │
  │ Pro-Panel, Fokus, │ │ Mini-Editor,    │ │ (ConcurrentCam)  │ │ + 360° +   │
  │ Doppeltippen (#11)│ │ Media3 / CapCut │ │                  │ │ Viewer     │
  └──────────┬────────┘ └───────┬─────────┘ └───────┬──────────┘ └──────┬─────┘
@@ -45,7 +45,7 @@ Abhängigkeiten zeigen streng **von oben nach unten**. Feature-Module hängen **
             ▼                                       ▼                  ▼
 ┌──────────────────────────────┐  ┌────────────────────────────┐  ┌──────────┐
 │ :core-camera                 │  │ :core-media                │  │ rust/    │
-│ CameraX 1.6 + Camera2Interop │  │ MediaStore, EXIF,          │  │ panorama-│
+│ CameraX 1.7 + Camera2Interop │  │ MediaStore, EXIF,          │  │ panorama-│
 │ Extensions, Ultra HDR,       │  │ GPano-XMP, Media3          │  │ stitcher/│
 │ HighSpeedVideoSessionConfig, │  │ Transformer/ExoPlayer,     │  │ (NDK .so)│
 │ ConcurrentCamera, Sensors,   │  │ Filmchen-JSON-Persistenz   │  │ Disk-    │
@@ -58,12 +58,12 @@ Abhängigkeiten zeigen streng **von oben nach unten**. Feature-Module hängen **
 | Modul | Sprache / Stack | Verantwortung | Darf NICHT enthalten |
 |---|---|---|---|
 | `:app` | Kotlin, Compose | `MainActivity`, Top-Level-Navigation, DI-Verdrahtung, Laufzeitrechte, Adaptive Icon & Branding (#16) | Kamera-Logik, Stitching, direkte Camera2-Aufrufe |
-| `:core-camera` | Kotlin, CameraX 1.7.0-alpha03, Camera2Interop | Kamera-Lifecycle, dynamische `CameraCapabilities`, Extensions (`AUTO`/`HDR`/`NIGHT`/`BOKEH`), Ultra HDR, `HighSpeedVideoSessionConfig` (Vorschau + 240 fps erst ab CameraX 1.7.0-alpha03, 1.6.2 verwirft die Kombination am Pixel 9 Pro), `ConcurrentCamera`, manuelle Pro-Werte, Gyro/Orientierung/Wasserwaage | Compose/Android-Views, Farben, UI-Strings |
+| `:core-camera` | Kotlin, CameraX 1.7.0, Camera2Interop | Kamera-Lifecycle, dynamische `CameraCapabilities`, Extensions (`AUTO`/`HDR`/`NIGHT`/`BOKEH`), Ultra HDR, `HighSpeedVideoSessionConfig` (Vorschau + 240 fps erst ab CameraX 1.7.0-alpha03, 1.6.2 verwirft die Kombination am Pixel 9 Pro), `ConcurrentCamera`, manuelle Pro-Werte, Gyro/Orientierung/Wasserwaage | Compose/Android-Views, Farben, UI-Strings |
 | `:core-media` | Kotlin, Media3 | `MediaStore`-Speicherung, EXIF-Orientierung, GPano-XMP-Injektion, Video-Trimming/Muxing (Media3 Transformer), Clip-Manifest-Speicher & 30-Tage-Papierkorb | Kamera-Sessions, Compose-UI |
 | `:core-ui` | Kotlin, Jetpack Compose (M3) | Design-System-Tokens, `ShutterButton`, `ZoomWheel`, `ModeBar`, `SettingsSheet`, `ProPanel`, `RulerSlider`, Sucher-Overlays, Pixel-Drehmodell | `CameraX`-/HAL-Aufrufe, Disk-I/O, Business-Logik |
 | `:feature-camera` | Kotlin, Compose | Foto, Video, Zeitlupe, Zeitraffer, Pro-Steuerung, Fokus-Tippen-Regler (#10), Doppeltippen-Flip (#11) | Direkte Camera2-Hacks (läuft über `:core-camera`) |
 | `:feature-filmchen` | Kotlin, Compose, Media3 | Multi-Projekt-Liste, Clip-Aufnahme, Mini-Editor (Sortieren/Trimmen), 30-Tage-Papierkorb, Final-MP4- & CapCut-Ordner-Export | Eingriffe in normale Foto-/Video-Modi |
-| `:feature-dualcam` | Kotlin, Compose | Front+Back-Vorschau/Aufnahme, Selfie-Bubble, unabhängige Zoom-Steuerung pro Kamera | Hardcodierte Pixel-Auflösungen (nutzt `CameraCapabilities`) |
+| `:feature-dualcam` | Kotlin, Compose | Front+Back-Vorschau/Aufnahme, Selfie-Bubble, Zoom auf das große Bild (Blase bleibt weit, SPEC §4.3) | Hardcodierte Pixel-Auflösungen (nutzt `CameraCapabilities`) |
 | `:feature-panorama360` | Kotlin, Compose, JNI | Schwenk-/Kugel-Führung (Rotation-Vector), Frame-Capture direkt auf Disk, JNI-Aufruf an Rust-Kern, interaktiver 360°-Viewer | Java-Heap-Stitching von Vollauflösungs-Bitmaps |
 | `rust/panorama-stitcher/` | Rust (2021+, `cargo-ndk`) | Disk-gestützte Vollauflösungs-Stitching-Engine: Proxy-Alignment, horizontale (360° + Drift-Ausgleich), vertikale (180° hochkant) & sphärische (360°) Projektion, Kachel-Blending, GPano-XMP-APP1-Writer, C-ABI/JNI-Fassade | Android-UI-Abhängigkeiten, unbegrenztes RAM-Buffering |
 
@@ -79,7 +79,7 @@ Alle Features konsumieren ausschließlich unveränderliche Zustände und senden 
 interface CameraEngine {
     val capabilities: StateFlow<CameraCapabilities>
     val state: StateFlow<CameraUiState>
-    val sensorTelemetry: StateFlow<LevelerState>
+    val sensorTelemetry: StateFlow<LevelerState>   // Ziel, noch nicht gebaut (CameraEngine.kt TODO)
     fun dispatch(action: CameraAction)
 }
 ```
@@ -98,7 +98,7 @@ interface CameraEngine {
 
 ### 3.3 Medien- & Filmchen-Vertrag (`:core-media`)
 
-- **`MediaRepository`:** Einheitliches Speichern in `MediaStore` (Fotos, Videos, Zeitlupe/Zeitraffer, Panoramen, 360°), Thumbnail-Quelle für die Galerie-Vorschau, EXIF-/GPano-Writer.
+- **`MediaRepository`** (Ziel, nicht gebaut; heute speichert `:core-camera` selbst, `MediaNaming.kt`, `TimeLapseClip.kt`): Einheitliches Speichern in `MediaStore` (Fotos, Videos, Zeitlupe/Zeitraffer, Panoramen, 360°), Thumbnail-Quelle für die Galerie-Vorschau, EXIF-/GPano-Writer.
 - **Filmchen (`core.media.filmchen`, seit #88):** `FilmchenStore` schreibt Manifeste atomar (JSON, Temp-Datei + Rename) und das Aufnahme-Ziel; `FilmchenReconciler` gleicht Manifeste mit den MediaStore-Ordnern ab und räumt den 30-Tage-Papierkorb; `FilmchenMedia` (MediaStore) scannt `Movies/<Album>/Filmchen/` und (seit #96, Fotos) `Pictures/<Album>/Filmchen/` und setzt `IS_TRASHED`. Die Steuerung (`FilmchenController`) und die Oberfläche liegen in `:feature-filmchen`; `:core-camera` kennt nur `CameraAction.SetCaptureFolder`. Seit #89 tragen die Manifeste die Schnitte (Stücke mit Bereich, Ton, „Ganz zeigen“; Ablage `removed`; Format), die Bearbeitungen sind reine Funktionen in `FilmchenEdit`. Der Editor (`feature.filmchen.editor`) speichert jeden Schritt über `FilmchenController.replace` (Vergleich mit dem erwarteten Stand), hält Rückgängig/Wiederholen nur im Speicher, spielt die Vorschau mit Media3 ExoPlayer (Playlist aus geschnittenen `MediaItem`s, `PlayerView` mit TextureView für Zuschneiden/Balken) und liest Vorschaubilder per `MediaMetadataRetriever`. Seit #90 exportiert `feature.filmchen.export`: `ExportPlan` (rein, getestet) legt aus den Stücken fest, was geschrieben wird; `FilmchenExporter` (Prozess-Singleton) baut daraus eine Media3-`Composition` (Film: `EditedMediaItemSequence.withAudioAndVideoFrom`, `Presentation` je Stück) oder je Stück einen Transformer-Lauf (Clips für Schnitt-Apps, Trim-Optimierung), schreibt erst in den Cache, dann per MediaStore (pending, alte Dateien in den Papierkorb, dann Name), `ExportService` hält den Prozess dabei im Vordergrund. Das Ergebnis landet als `ExportRecord` im Manifest. Seit #96 Fotos: die Engine meldet den Ordner jeder Aufnahme in `CameraResult.Saved.subfolder`; Vorschau und Export nehmen ein Foto als Bild-`MediaItem` mit `setImageDurationMs` (MIME-Typ vom Provider), der Export mit 30 fps, Stille über die Sequenz, „Leichter Zoom“ als zeitabhängige `MatrixTransformation` nach der `Presentation`; `EditorMedia` liest Fotos per `BitmapFactory`/EXIF und `loadThumbnail` statt Retriever. Später: PC-Timeline.
 
 ---
