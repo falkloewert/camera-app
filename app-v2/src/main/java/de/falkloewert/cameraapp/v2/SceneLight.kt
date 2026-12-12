@@ -15,16 +15,17 @@ import kotlinx.coroutines.flow.withIndex
 
 /**
  * Dark below this ambient light in lux, bright above [BRIGHT_ABOVE_LUX]; in between the scene keeps what it was,
- * so a lamp at the edge does not switch night on and off. Start values, see the ponytail at [sceneDark].
+ * so a lamp at the edge does not switch night on and off. Measured on the Pixel's rear sensor (2026-12-12): covered
+ * 0.2, dim room 1, lit room 40, close to a lamp 400 to 1700; the old 10/40 kept a lit room in the band, so night stayed.
  */
-internal const val DARK_BELOW_LUX = 10f
-internal const val BRIGHT_ABOVE_LUX = 40f
+internal const val DARK_BELOW_LUX = 3f
+internal const val BRIGHT_ABOVE_LUX = 15f
 
 /** A change from dark to bright or back counts once it lasted this long. */
 internal const val SCENE_SETTLE_MS = 1_500L
 
 /** After a change the scene holds this long, so a brighter night preview cannot switch straight back. */
-internal const val SCENE_HOLD_MS = 5_000L
+internal const val SCENE_HOLD_MS = 2_000L
 
 /**
  * Ambient light readings in lux to dark (true) or bright: with hysteresis, a change has to settle for
