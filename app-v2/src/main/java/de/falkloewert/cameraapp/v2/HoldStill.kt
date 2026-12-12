@@ -34,14 +34,11 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 
 /**
- * The phase of a night shot in which the phone has to stay still (#142, like Google Camera): the camera exposes
- * until it starts processing, which it reports with its first progress. Saving and processing may shake.
+ * Whole seconds left until the night shot is saved after [elapsedMs] (exposing, processing, saving, as the ring
+ * expects them), counting down to 1; null without an estimate or once over (the circle stays until saved).
  */
-internal fun holdingStill(holdStill: Boolean, captureProgress: Float?): Boolean = holdStill && captureProgress == null
-
-/** Whole seconds of exposure left after [elapsedMs], counting down to 1; null without an estimate or once over. */
 internal fun holdStillSecondsLeft(times: NightTimes?, elapsedMs: Long): Int? {
-    val left = (times ?: return null).captureMs - elapsedMs
+    val left = nightTotalMs(times ?: return null) - elapsedMs
     return if (left > 0) ceil(left / 1000.0).toInt() else null
 }
 
@@ -54,7 +51,8 @@ internal fun holdStillDot(pitch: Float, yaw: Float): Offset = Offset(-yaw, pitch
 
 /**
  * Target circle in the middle of the viewfinder, a dot that follows the gyroscope (white inside, the signal yellow
- * outside), and the seconds of exposure left. Shown while [holdingStill].
+ * outside), and the seconds until saved. Shown for the whole night shot: only exposing needs the phone still (0.3 to
+ * 1.2 s in a lit room on the Pixel), but the shutter waits until saved, and a circle gone after a blink looked broken.
  */
 @Composable
 internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
@@ -107,14 +105,14 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
     }
 }
 
-/** A short buzz when the phone may move again: the hold-still phase of a still running night shot ended. */
+/** A short buzz when the night shot is over and the phone may move. */
 @Composable
-internal fun HoldStillDoneHaptic(holding: Boolean, holdStill: Boolean) {
+internal fun HoldStillDoneHaptic(holdStill: Boolean) {
     val haptics = LocalHapticFeedback.current
     var wasHolding by remember { mutableStateOf(false) }
-    LaunchedEffect(holding) {
-        if (wasHolding && !holding && holdStill) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        wasHolding = holding
+    LaunchedEffect(holdStill) {
+        if (wasHolding && !holdStill) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        wasHolding = holdStill
     }
 }
 

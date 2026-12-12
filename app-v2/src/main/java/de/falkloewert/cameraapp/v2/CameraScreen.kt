@@ -384,10 +384,9 @@ fun CameraScreen(
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 state.countdown?.let { Countdown(it, glyphAngle, Modifier.align(Alignment.Center)) }
-                // Night shot: target circle, gyro dot and seconds while the camera exposes; a buzz when that is over.
-                val holding = holdingStill(state.holdStill, state.captureProgress)
-                if (holding) HoldStillTarget(state.nightTimes, glyphAngle, Modifier.align(Alignment.Center))
-                HoldStillDoneHaptic(holding, state.holdStill)
+                // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
+                if (state.holdStill) HoldStillTarget(state.nightTimes, glyphAngle, Modifier.align(Alignment.Center))
+                HoldStillDoneHaptic(state.holdStill)
             }
         }
 
@@ -416,7 +415,7 @@ fun CameraScreen(
                     state.timeLapseFactors.isNotEmpty() -> Tagged(Control.TIME_LAPSE_FACTOR) {
                         TimeLapseFactors(state.timeLapseFactors, onFactor = viewModel::setTimeLapseFactor)
                     }
-                    state.holdStill -> HoldStillHint(processing = !holdingStill(state.holdStill, state.captureProgress))
+                    state.holdStill -> HoldStillHint()
                 }
             }
             SnackbarHost(snackbarHostState)
@@ -547,17 +546,7 @@ private fun Controls(
             .padding(top = CameraSpacing.Xl, bottom = CameraSpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // The night pill at the right end of the zoom row: two equal slots keep the zoom stops centered, and the pill
-        // gets only the room beside them, so it never covers a stop (five stops after a pinch).
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
-            Tagged(Control.ZOOM) { ZoomPill(state.zoomChips, onZoom = viewModel::setZoom) }
-            Box(Modifier.weight(1f).padding(end = CameraSpacing.Sm), contentAlignment = Alignment.CenterEnd) {
-                state.nightPill?.let { pill ->
-                    Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }
-                }
-            }
-        }
+        Tagged(Control.ZOOM) { ZoomPill(state.zoomChips, onZoom = viewModel::setZoom) }
         Spacer(Modifier.height(CameraSpacing.Sm))
         ModeBar(
             modes = modeItems,
@@ -643,9 +632,11 @@ private fun Controls(
             }
         }
         Spacer(Modifier.height(CameraSpacing.Sm))
-        // Settings left of the switch, the same width free on the right keeps it centered.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsButton(visible = state.canOpenSettings, glyphAngle = glyphAngle, onClick = onOpenSettings)
+        // Settings left of the switch, the night pill right of it (#142); two equal slots keep the switch centered.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                SettingsButton(visible = state.canOpenSettings, glyphAngle = glyphAngle, onClick = onOpenSettings)
+            }
             Spacer(Modifier.size(CameraSpacing.Lg))
             WorldSwitch(
                 world = state.world,
@@ -654,7 +645,11 @@ private fun Controls(
                 glyphAngle = glyphAngle,
             )
             Spacer(Modifier.size(CameraSpacing.Lg))
-            Spacer(Modifier.size(CameraSpacing.MinTouchTarget))
+            Box(Modifier.weight(1f).heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.CenterStart) {
+                state.nightPill?.let { pill ->
+                    Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }
+                }
+            }
         }
     }
 }
@@ -979,9 +974,9 @@ private fun StoppingRing() {
 private val NIGHT_RING_STROKE = 4.dp
 private val NIGHT_SHUTTER_GLYPH = 28.dp
 
-/** While a night photo is taken, then [processing] once the phone may move; a live region, so TalkBack says it too. */
+/** While a night photo is taken; a live region, so TalkBack says it too. */
 @Composable
-private fun HoldStillHint(processing: Boolean) {
+private fun HoldStillHint() {
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = MaterialTheme.shapes.small,
@@ -999,7 +994,7 @@ private fun HoldStillHint(processing: Boolean) {
                 contentDescription = null,
                 modifier = Modifier.size(FilterChipDefaults.IconSize),
             )
-            Text(stringResource(if (processing) R.string.night_processing else R.string.night_hold_still), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.night_hold_still), style = MaterialTheme.typography.labelLarge)
         }
     }
 }

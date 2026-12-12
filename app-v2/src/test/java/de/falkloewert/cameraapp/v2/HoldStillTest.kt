@@ -2,7 +2,6 @@ package de.falkloewert.cameraapp.v2
 
 import de.falkloewert.cameraapp.core.camera.NightTimes
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,21 +9,17 @@ import org.junit.Test
 class HoldStillTest {
 
     @Test
-    fun holdingStillLastsUntilTheCameraReportsProcessing() {
-        assertTrue(holdingStill(holdStill = true, captureProgress = null))
-        assertFalse(holdingStill(holdStill = true, captureProgress = 0f))
-        assertFalse(holdingStill(holdStill = false, captureProgress = null))
-    }
-
-    @Test
-    fun theSecondsCountTheExposureDownToOne() {
-        val times = NightTimes(captureMs = 3_000, processingMs = 2_000)
-        assertEquals(3, holdStillSecondsLeft(times, 0))
-        assertEquals(3, holdStillSecondsLeft(times, 1))
-        assertEquals(2, holdStillSecondsLeft(times, 1_000))
-        assertEquals(1, holdStillSecondsLeft(times, 2_999))
-        // Over time or without an estimate: no number, the circle stays.
-        assertNull(holdStillSecondsLeft(times, 3_000))
+    fun theSecondsCountDownToTheSavedPhoto() {
+        // 1 s exposing + 2 s processing + the ring's saving time.
+        val times = NightTimes(captureMs = 1_000, processingMs = 2_000)
+        val total = 3_000 + NIGHT_SAVE_MS
+        assertEquals(total, nightTotalMs(times))
+        assertEquals(5, holdStillSecondsLeft(times, 0))
+        assertEquals(5, holdStillSecondsLeft(times, 1))
+        assertEquals(4, holdStillSecondsLeft(times, 1_000))
+        assertEquals(1, holdStillSecondsLeft(times, total - 1))
+        // Over time or without an estimate: no number, the circle stays until saved.
+        assertNull(holdStillSecondsLeft(times, total))
         assertNull(holdStillSecondsLeft(null, 0))
     }
 

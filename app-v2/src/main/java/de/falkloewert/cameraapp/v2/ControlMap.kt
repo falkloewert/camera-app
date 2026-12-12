@@ -34,6 +34,7 @@ enum class Place(val label: String) {
     ABOVE_SHUTTER("über dem Auslöser"),
     SHUTTER_ROW("Auslöser-Zeile"),
     DOCK("Dock links"),
+    DOCK_RIGHT("Dock rechts"),
     RAIL("Leiste oben rechts"),
     RAIL_MORE("Leiste, aufgeklappt"),
     SETTINGS_SHEET("Einstellungs-Blatt"),
@@ -49,8 +50,8 @@ enum class Control(val label: String, val place: Place) {
     WARMTH("Warm/Kalt", Place.FOCUS_RING),
     ZOOM("Zoom-Stufen", Place.ABOVE_SHUTTER),
 
-    /** Moon and the estimated seconds right of the zoom stops (#142): in photo only while night runs, a tap picks night mode. */
-    NIGHT_PILL("Nacht-Pille", Place.ABOVE_SHUTTER),
+    /** Moon and the estimated seconds right of the Foto/Video switch (#142): in photo only while night runs, a tap picks night mode. */
+    NIGHT_PILL("Nacht-Pille", Place.DOCK_RIGHT),
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
     PAUSE("Pause", Place.SHUTTER_ROW),
     SETTINGS("Einstellungen", Place.DOCK),

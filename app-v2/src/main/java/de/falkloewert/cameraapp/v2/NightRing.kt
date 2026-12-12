@@ -80,5 +80,8 @@ private const val RING_FINISH_GLIDE_MS = 50f
  */
 internal const val NIGHT_SAVE_MS = 2_000L
 
+/** How long a night shot takes from the press until saved, as the ring expects it. */
+internal fun nightTotalMs(times: NightTimes?): Long = (times ?: NIGHT_TIMES_UNKNOWN).let { it.captureMs + it.processingMs + NIGHT_SAVE_MS }
+
 /** Where the camera gives no estimate: what the Pixel 9 Pro takes in daylight (#142). */
 private val NIGHT_TIMES_UNKNOWN = NightTimes(captureMs = 800, processingMs = 1_600)
