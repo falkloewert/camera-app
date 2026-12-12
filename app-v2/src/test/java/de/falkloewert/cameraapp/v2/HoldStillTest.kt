@@ -25,9 +25,9 @@ class HoldStillTest {
 
     @Test
     fun theDotMovesAgainstTheTurnSoThePhoneFollowsIt() {
-        // Tilting the top away (camera up) turns negative around x, turning right negative around y.
+        // Turning right is negative around y; the vertical sign is the one that felt right on the Pixel (#142).
         val up = holdStillDot(pitch = -0.026f, yaw = 0f)
-        assertEquals(1f, up.y, 0.01f)
+        assertEquals(-1f, up.y, 0.01f)
         assertEquals(0f, up.x, 0.01f)
         val right = holdStillDot(pitch = 0f, yaw = -0.026f)
         assertEquals(-1f, right.x, 0.01f)

@@ -46,10 +46,10 @@ internal fun holdStillSecondsLeft(times: NightTimes?, elapsedMs: Long): Int? {
 
 /**
  * Where the dot sits for the turn since the press, in units of the target circle's radius (1 = on its edge):
- * [pitch] and [yaw] in radians around the phone's x and y axes. The dot stays where the camera pointed at the press,
- * so it moves against the turn (left when the phone turns right) and the phone follows it back into the circle.
+ * [pitch] and [yaw] in radians around the phone's x and y axes. The phone follows it back into the circle: left when
+ * the phone turns right; the vertical sign was flipped once by feel on the Pixel (#142).
  */
-internal fun holdStillDot(pitch: Float, yaw: Float): Offset = Offset(yaw, -pitch) / HOLD_STILL_RADIUS_RAD
+internal fun holdStillDot(pitch: Float, yaw: Float): Offset = Offset(yaw, pitch) / HOLD_STILL_RADIUS_RAD
 
 /**
  * Target circle in the middle of the viewfinder, a dot that follows the gyroscope (white inside, the signal yellow
