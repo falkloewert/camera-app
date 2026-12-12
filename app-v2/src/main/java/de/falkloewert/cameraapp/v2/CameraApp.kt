@@ -116,14 +116,14 @@ fun CameraApp(viewModel: CameraViewModel) {
         onStopOrDispose { listener.disable() }
     }
 
-    // Ambient light for auto night, only while visible. To calibrate the thresholds:
-    // `adb shell setprop log.tag.SceneLight DEBUG` logs every reading.
-    LifecycleStartEffect(activity) {
+    // Ambient light for auto night, only while visible, measured on the side the lens looks to. To calibrate the
+    // thresholds: `adb shell setprop log.tag.SceneLight DEBUG` logs every reading.
+    LifecycleStartEffect(activity, state.lens) {
         val sensors = activity.getSystemService(SensorManager::class.java)
-        val light = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT)
+        val light = sensors?.let { lightSensorFor(state.lens, it.getSensorList(Sensor.TYPE_ALL)) { s -> s.stringType } ?: it.getDefaultSensor(Sensor.TYPE_LIGHT) }
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                if (Log.isLoggable(SCENE_LIGHT_TAG, Log.DEBUG)) Log.d(SCENE_LIGHT_TAG, "lux ${event.values[0]}")
+                if (Log.isLoggable(SCENE_LIGHT_TAG, Log.DEBUG)) Log.d(SCENE_LIGHT_TAG, "${event.sensor.stringType} ${event.values.joinToString()}")
                 viewModel.onAmbientLight(event.values[0])
             }
 

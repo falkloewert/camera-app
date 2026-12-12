@@ -3,8 +3,10 @@ package de.falkloewert.cameraapp.v2
 import android.util.Size
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -72,6 +74,8 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -141,6 +145,10 @@ private const val TIMER_TICK_MS = 250L
 
 /** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
 private const val FROZEN_FRAME_MAX_MS = 4_000L
+
+/** The frozen frame is slightly blurred and fades into the new session's first frames (#142, like Google Camera). */
+private val FROZEN_FRAME_BLUR = 8.dp
+private const val FROZEN_FRAME_FADE_MS = 250
 
 /** After a new dual session streams, the frozen frame waits at most this long for the frame camera's picture. */
 private const val BLACK_FRAME_MAX_MS = 600L
@@ -242,6 +250,7 @@ fun CameraScreen(
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
     val frozen = remember(previewView) { FrozenFrame(previewView) }
+    val frozenAlpha = remember { Animatable(1f) }
     val bind = {
         viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming, frozen::freeze)
     }
@@ -255,6 +264,8 @@ fun CameraScreen(
     }
     LaunchedEffect(frozen.rebinds, frozen.streamed) {
         if (frozen.image == null) return@LaunchedEffect
+        // A rebind during the fade shows the frame whole again.
+        frozenAlpha.snapTo(1f)
         if (frozen.streamed == frozen.rebinds) {
             // A dual session streams with the bubble camera's frames, the frame camera's part stays black a while
             // longer (measured up to 300 ms on the Pixel 9 Pro after a swap).
@@ -264,6 +275,7 @@ fun CameraScreen(
             }
             // STREAMING comes with the first capture result, the first frame shows a little later.
             repeat(2) { withFrameNanos { } }
+            frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
         } else {
             delay(FROZEN_FRAME_MAX_MS)
         }
@@ -318,7 +330,17 @@ fun CameraScreen(
                     .size(width, width / aspect),
             ) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-                frozen.image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                frozen.image?.let {
+                    Image(
+                        it,
+                        contentDescription = null,
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = frozenAlpha.value }
+                            .blur(FROZEN_FRAME_BLUR, BlurredEdgeTreatment.Rectangle),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
                 if (state.showGrid) ThirdsGrid()
                 Box(
                     Modifier

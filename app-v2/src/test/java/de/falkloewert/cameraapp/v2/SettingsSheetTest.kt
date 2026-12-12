@@ -409,7 +409,7 @@ class SettingsSheetTest {
     @Test
     fun theFirstReadingCountsAtOnce() {
         val vm = session()
-        vm.onAmbientLight(3f)
+        vm.onAmbientLight(1f)
         assertTrue(darkScene)
         // Auto night is the default: the photo session runs night, and the shutter says so.
         assertTrue(engine.state.value.boundNight)
@@ -421,13 +421,24 @@ class SettingsSheetTest {
         val vm = session()
         vm.onAmbientLight(200f)
         scheduler.advanceTimeBy(SCENE_HOLD_MS)
-        vm.onAmbientLight(5f)
+        vm.onAmbientLight(1f)
         scheduler.advanceTimeBy(SCENE_SETTLE_MS - 500)
-        vm.onAmbientLight(8f)
-        vm.onAmbientLight(25f) // between the thresholds: still dark
+        vm.onAmbientLight(2f)
+        vm.onAmbientLight(10f) // between the thresholds: still dark
         assertFalse(darkScene)
         scheduler.advanceTimeBy(501)
         assertTrue(darkScene)
+    }
+
+    @Test
+    fun aLitRoomEndsNight() {
+        val vm = session()
+        vm.onAmbientLight(1f)
+        assertTrue(darkScene)
+        // Room light on the rear sensor dips just under 40 lux; that used to stay inside the band.
+        vm.onAmbientLight(39f)
+        scheduler.advanceTimeBy(SCENE_HOLD_MS + SCENE_SETTLE_MS + 1)
+        assertFalse(darkScene)
     }
 
     @Test
