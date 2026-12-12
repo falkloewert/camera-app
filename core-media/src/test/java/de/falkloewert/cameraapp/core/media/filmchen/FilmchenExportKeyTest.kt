@@ -56,7 +56,9 @@ class FilmchenExportKeyTest {
         val done = film.exported()
         assertFalse(FilmchenEdit.setSpeed(done, "p1", 2).finished)
         assertNotEquals(FilmchenEdit.setSpeed(done, "p1", 2).exportKey(), FilmchenEdit.setSpeed(done, "p1", 3).exportKey())
-        assertTrue(FilmchenEdit.setSpeed(FilmchenEdit.setSpeed(done, "p1", 2), "p1", 1).finished)
+        // The automatic mute stays after going back to 1x (the user decides), so the key is the old one once sound is on again.
+        val back = FilmchenEdit.setSpeed(FilmchenEdit.setSpeed(done, "p1", 2), "p1", 1)
+        assertTrue(FilmchenEdit.setMuted(back, "p1", false).finished)
     }
 
     @Test fun aPhotosHoldAndZoomCountKeysWithoutZoomStayAsTheyWere() {
