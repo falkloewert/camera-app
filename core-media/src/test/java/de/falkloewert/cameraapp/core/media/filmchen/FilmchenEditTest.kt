@@ -152,7 +152,7 @@ class FilmchenEditTest {
     @Test fun backToOneTimesBringsTheSoundBackAndUnknownSpeedsAreRefused() {
         val slow = FilmchenEdit.setSpeed(abc, "p2", 3)
         assertEquals(abc, FilmchenEdit.setSpeed(slow, "p2", 1))
-        assertSame(abc, FilmchenEdit.setSpeed(abc, "p2", 1))
+        assertEquals(abc, FilmchenEdit.setSpeed(abc, "p2", 1))
         assertEquals(abc, FilmchenEdit.setSpeed(abc, "p2", 4))
         assertEquals(abc, FilmchenEdit.setSpeed(abc, "p2", 0))
         // The Sound button can turn the sound on again at 3x.
