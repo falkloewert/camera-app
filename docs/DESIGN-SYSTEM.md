@@ -192,6 +192,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 <!-- control-map:start -->
 | Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Nacht (Foto) `NIGHT` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
 |---|---|---|---|---|---|---|---|---|
+| Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | ✓ | – |
 | Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | ✓ |
 | Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | ✓ | ✓ | – | – |

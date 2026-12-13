@@ -213,6 +213,15 @@ data class CameraScreenState(
     val timerSeconds: Int = 0,
     /** Seconds left until the self-timer takes the photo; null while no countdown runs. */
     val countdown: Int? = null,
+    /**
+     * The mode bar can be tapped; its space stays also with a single mode. Not while recording or during a night shot
+     * (a mode change would rebind and fail it). The agent control (#151) asks the same.
+     */
+    val modeBarVisible: Boolean = false,
+    /** The Foto/Video switch can be tapped: not while recording. */
+    val worldSwitchVisible: Boolean = true,
+    /** The „?“ for Info & Hilfe (#138): gone like the rail while recording, counting down or taking a night shot. */
+    val showHelp: Boolean = false,
 )
 
 /** State that lives next to the engine state: permissions, sensor angle, feedback bookkeeping. */
@@ -280,6 +289,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     val world = ControlMap.world(screenMode)
     fun allows(control: Control) = ControlMap.allows(screenMode, control)
     val settings = settingsSheet(engine, caps)
+    val worldModes = ControlMap.modes(world).filter { it in modes }
     return CameraScreenState(
         access = local.access,
         micAccess = local.micAccess,
@@ -287,7 +297,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         screenMode = screenMode,
         modes = modes,
         world = world,
-        worldModes = ControlMap.modes(world).filter { it in modes },
+        worldModes = worldModes,
         bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
         bubbleSize = engine.bubbleSize,
         bubbleStyle = engine.bubbleStyle,
@@ -348,8 +358,14 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning,
         timerSeconds = local.timerSeconds,
         countdown = local.countdown,
+        modeBarVisible = !engine.isRecording && !engine.nightCaptureRunning && worldModes.size > 1,
+        worldSwitchVisible = !engine.isRecording,
+        showHelp = allows(Control.HELP) && !busy(engine, local),
     )
 }
+
+/** Recording, counting down or taking a night shot: the rail keeps only the torch, the „?“ leaves. */
+private fun busy(engine: CameraUiState, local: LocalState) = engine.isRecording || local.countdown != null || engine.nightCaptureRunning
 
 /** Rows that still change while recording: the bubble, which is composed live. */
 private val LIVE_WHILE_RECORDING = setOf(Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER)
@@ -383,7 +399,7 @@ internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities): Set
  */
 internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalState, mode: ScreenMode): RailState {
     val camera = caps.forFacing(engine.lens)
-    val busy = engine.isRecording || local.countdown != null || engine.nightCaptureRunning
+    val busy = busy(engine, local)
     fun allows(control: Control) = ControlMap.allows(mode, control) && !busy
     val flashUnit = camera?.hasFlashUnit == true && !engine.liveSwapped
     val front = camera?.facing == LensFacing.FRONT

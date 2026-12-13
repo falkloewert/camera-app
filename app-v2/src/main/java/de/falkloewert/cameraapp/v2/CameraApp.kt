@@ -49,14 +49,15 @@ import de.falkloewert.cameraapp.feature.filmchen.export.ExportSheet
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 
 /**
- * Root composable: permission flow, orientation sensor and the choice between the permission screen
- * and the viewfinder. Camera is required, the microphone only adds sound to videos.
+ * Root composable: permission flow, orientation sensor and the choice between the permission screen,
+ * the viewfinder and the pages instead of it (Filmchen, Info & Hilfe). Camera is required, the microphone only adds sound to videos.
  */
 @Composable
-fun CameraApp(viewModel: CameraViewModel) {
+fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore) {
     val activity = LocalActivity.current ?: return
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filmchenList by viewModel.filmchenList.collectAsStateWithLifecycle()
+    val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
     val controller = viewModel.filmchen
     val filmchen = controller?.state?.collectAsStateWithLifecycle()?.value
 
@@ -184,6 +185,9 @@ fun CameraApp(viewModel: CameraViewModel) {
                     if (backup != null && pickerStart != null) FilmchenBackupCard(backup, pickerStart)
                 },
             )
+        } else if (helpOpen) {
+            BackHandler(onBack = viewModel::closeHelp)
+            HelpScreen(developerStore = developerStore, onBack = viewModel::closeHelp)
         } else {
             CameraScreen(
                 viewModel = viewModel,

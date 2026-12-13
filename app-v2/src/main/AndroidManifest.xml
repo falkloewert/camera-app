@@ -34,5 +34,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Agent control (#151, docs/agent-steuerung.md): only the adb shell holds DUMP; no intent filter, called with -n. -->
+        <receiver
+            android:name=".agent.AgentSteuerung"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

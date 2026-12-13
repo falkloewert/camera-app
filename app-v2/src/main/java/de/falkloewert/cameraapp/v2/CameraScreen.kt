@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
@@ -461,6 +463,31 @@ fun CameraScreen(
                 .graphicsLayer { alpha = controlsAlpha },
         )
 
+        // The „?“ in the black band over the viewfinder, like Google Camera (#138), in the column of the rail's buttons.
+        // Taller than the band where the status bar is low, it reaches a little into the viewfinder, never to the rail.
+        if (state.showHelp) {
+            Box(
+                Modifier.align(Alignment.TopEnd).fillMaxWidth().windowInsetsTopHeight(cameraTopInsets),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                IconButton(
+                    onClick = viewModel::openHelp,
+                    modifier = Modifier
+                        .wrapContentHeight(unbounded = true)
+                        .padding(end = HELP_BUTTON_END)
+                        .testTag(Control.HELP.name)
+                        .graphicsLayer { alpha = controlsAlpha },
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_help),
+                        contentDescription = stringResource(R.string.help),
+                        tint = if (state.ringLight) Color.Black else Color.White,
+                        modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+                    )
+                }
+            }
+        }
+
         state.notice?.let { notice ->
             NoticeCard(
                 notice = notice,
@@ -578,8 +605,7 @@ private fun Controls(
             },
             modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
             // Space kept also for a single mode, so the shutter does not jump when the world changes.
-            // Not during a night shot either: a mode change would rebind and fail it.
-            visible = !state.isRecording && !state.holdStill && state.worldModes.size > 1,
+            visible = state.modeBarVisible,
         )
         Spacer(Modifier.height(CameraSpacing.Md))
         Row(
@@ -663,7 +689,7 @@ private fun Controls(
             WorldSwitch(
                 world = state.world,
                 onSelect = viewModel::selectWorld,
-                visible = !state.isRecording,
+                visible = state.worldSwitchVisible,
                 glyphAngle = glyphAngle,
             )
             Spacer(Modifier.size(CameraSpacing.Lg))
@@ -677,6 +703,9 @@ private fun Controls(
 }
 
 /** Opens the settings sheet; invisible with its space kept (like the mode bar) where nothing can be set. */
+/** 48 dp button 4 dp from the edge: its center on the one of the rail's 40 dp buttons, 8 dp from the edge. */
+private val HELP_BUTTON_END = 4.dp
+
 @Composable
 private fun SettingsButton(visible: Boolean, glyphAngle: State<Float>, onClick: () -> Unit) {
     Box(

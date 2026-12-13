@@ -65,6 +65,8 @@ class ControlMapTest {
         // The rail is the same in photo and video (#125): dual and the grid everywhere, but no dual in night mode.
         assertEquals(nightAlways, modesWith(Control.DUAL))
         assertEquals(ScreenMode.entries.toList(), modesWith(Control.GRID))
+        // The „?“ holds general things (#138), the same in every mode.
+        assertEquals(ScreenMode.entries.toList(), modesWith(Control.HELP))
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), modesWith(Control.VIDEO_QUALITY))
         // Handle and arrows sit on the selfie bubble, which only the dual camera has.
         for (control in listOf(Control.BUBBLE_SIZE, Control.BUBBLE_LOOK)) {

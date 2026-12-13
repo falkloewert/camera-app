@@ -93,4 +93,23 @@
     <string name="rail_more">More switches</string>
     <string name="rail_less">Fewer switches</string>
     <string name="rail_ring_light">Ring light</string>
+
+    <string name="help">Info &amp; help</string>
+    <string name="help_back">Back</string>
+    <string name="help_section_about">About</string>
+    <string name="help_version">Version</string>
+    <string name="help_version_value">%1$s (%2$d)</string>
+    <string name="help_source">Source code on GitHub</string>
+    <string name="help_no_browser">No browser found</string>
+    <plurals name="help_unlock_left">
+        <item quantity="one">%d more tap to turn on the developer area</item>
+        <item quantity="other">%d more taps to turn on the developer area</item>
+    </plurals>
+    <string name="help_unlock_done">The developer area is on</string>
+    <string name="help_unlock_already">The developer area is already on</string>
+    <string name="help_section_developer">Developer</string>
+    <string name="help_agent_control">Agent control</string>
+    <string name="help_agent_control_summary">Coding agents may operate the app via adb (docs/agent-steuerung.md)</string>
+    <string name="help_developer_hide">Hide developer area</string>
+    <string name="help_developer_hide_summary">Also turns the agent control off</string>
 </resources>
