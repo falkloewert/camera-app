@@ -167,6 +167,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Auslöser:** Touch-Fläche 100 dp, Außenring **6 dp** (außen ⌀ **86 dp**) `#99000000`.
   - Foto: Kern ⌀ **74 dp** `#FFFFFF`.
   - Video / Zeitlupe / Zeitraffer: Kern ⌀ **62 dp** `#E53935` (in Zeitlupe/Zeitraffer mit weißem 30-dp-Modus-Symbol darin). Während Aufnahme Morph auf **32 × 32 dp** (Radius 8 dp).
+  - Zeichen im Kern (28 dp, dreht mit): Mond, solange das Foto als Nachtfoto läuft (#142); sonst das Filmchen-Logo, solange Filmchen an ist (#152, Falk 2026-12-13), schwarz auf Weiß bzw. weiß auf Rot. Der Mond hat Vorrang; beim Filmen bleibt das Stopp-Quadrat frei.
 - **Galerie (links) & Kamera-Wechsel (rechts):** Je **56 × 56 dp** Squircle (Eckradius **12 dp**), Hintergrund `#99000000`, Zentren **±124 dp** vom Auslöser-Zentrum. Galerie mit 2-dp-Rahmen & `centerCrop`; während Videoaufnahme durch Pause-/Schnappschuss-Knöpfe ersetzt.
 
 ### 6.5 Modus-Karussell & Unterstes Dock
