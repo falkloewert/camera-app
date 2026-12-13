@@ -56,12 +56,15 @@ class FilmchenControllerTest {
         /** What "In Galerie speichern" copied: clip, photo. */
         val copies = mutableListOf<Pair<String, Boolean>>()
         val uncopyable = mutableSetOf<String>()
+        /** Without the read permission the media store hides the clips of an earlier install. */
+        var canReadAll = true
+        val hidden = mutableSetOf<String>()
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
 
         /** Like the media store's: trashed clips stay in their folder, only the normal scan hides them. */
         override suspend fun clipsIn(folder: String): Set<String> {
             check(!failScan) { "media store gone" }
-            return onDisk.filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
+            return onDisk.filter { it.folder == folder && it.uri !in hidden }.mapTo(HashSet()) { it.uri }
         }
 
         override suspend fun copyToAlbum(uri: String, photo: Boolean): Boolean {
@@ -642,6 +645,78 @@ class FilmchenControllerTest {
         assertEquals("2026-12-07", filmchen.state.value.target.folder)
         // Saved to disk: a restart has it too.
         assertEquals(setOf("2026-12-06", "2026-12-07"), FilmchenStore(dir.root).loadAll().map { it.folder }.toSet())
+    }
+
+    @Test
+    fun anEditSaveThatFailsMakesTheEditorReloadTheStateOnDisk() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        record()
+        val shown = filmchen.state.value.all.single()
+        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        var reloaded: Filmchen? = null
+        var conflicts = 0
+
+        filmchen.replace(shown, FilmchenEdit.remove(shown, "p1")) { conflicts++; reloaded = it }
+        runCurrent()
+
+        // Else the editor keeps showing a cut that is not on disk.
+        assertEquals(1, conflicts)
+        assertTrue(reloaded!!.sameContent(shown))
+        assertTrue(filmchen.state.value.all.single().sameContent(shown))
+        blocker.delete()
+    }
+
+    @Test
+    fun restoringWithoutTheReadPermissionFailsWhenClipsAreHiddenAndLeavesThemInTheTrash() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clip = record()
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        // After a reinstall without the permission the media store shows nothing of the old clips.
+        media.canReadAll = false
+        media.hidden += clip
+        val failed = Failed()
+
+        filmchen.restore("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.trash.map { it.folder })
+        assertEquals(setOf(clip), media.trashed)
+    }
+
+    @Test
+    fun aBackupWhoseTargetCannotBeSavedIsNotTakenOverAndSaysSo() = runTest {
+        val old = Filmchen(folder = "2026-12-06", createdAt = now, updatedAt = now)
+        val filmchen = controller()
+        val blocker = File(dir.root, "target.json.tmp").also { it.mkdir() }
+        var saved: Boolean? = null
+
+        filmchen.importBackup(FilmchenBackup(savedAt = now, filmchen = listOf(old), target = FilmchenTarget(enabled = true, folder = "2026-12-06"))) { saved = it }
+        runCurrent()
+
+        // The caller deletes the old backup on true: only a taken-over backup may say that.
+        assertEquals(false, saved)
+        assertTrue(filmchen.state.value.all.isEmpty())
+        assertTrue(FilmchenStore(dir.root).loadAll().isEmpty())
+        blocker.delete()
+    }
+
+    @Test
+    fun aBackupIsReportedTakenOnlyWhenItsFilmchenAreInTheState() = runTest {
+        val old = Filmchen(folder = "2026-12-06", createdAt = now, updatedAt = now)
+        val filmchen = controller()
+        var seen: List<String>? = null
+
+        filmchen.importBackup(FilmchenBackup(savedAt = now, filmchen = listOf(old))) { seen = filmchen.state.value.all.map { it.folder } }
+        runCurrent()
+
+        assertEquals(listOf("2026-12-06"), seen)
     }
 
     @Test
