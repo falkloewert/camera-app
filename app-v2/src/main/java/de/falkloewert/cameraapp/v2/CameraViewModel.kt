@@ -508,6 +508,9 @@ class CameraViewModel(
      */
     fun currentScreenState(): CameraScreenState = buildScreenState(engine.state.value, engine.capabilities.value, local.value)
 
+    /** How many actions the camera refused so far; the agent control (#151) reports a refused command. */
+    fun refusals(): Long = engine.state.value.rejectionSeq
+
     override fun onCleared() = onRelease()
 }
 

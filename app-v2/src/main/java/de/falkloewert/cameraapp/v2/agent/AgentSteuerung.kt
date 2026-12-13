@@ -18,7 +18,9 @@ class AgentSteuerung : BroadcastReceiver() {
         val value = intent.getStringExtra("wert")
         val answer = when {
             !PreferencesDeveloperStore(context).load().agentControlOn -> AgentAnswer.developerOff
-            else -> AgentBridge.target?.handle(cmd, value) ?: AgentAnswer.notOpen
+            // On the main thread: an exception would end the app, maybe in the middle of a recording.
+            else -> runCatching { AgentBridge.target?.handle(cmd, value) ?: AgentAnswer.notOpen }
+                .getOrElse { AgentAnswer.error("intern", "grund" to it.toString()) }
         }
         Log.i(TAG, "$cmd ${value.orEmpty()} -> ${answer.json}")
         // RESULT_OK (-1), not 0: `am broadcast` prints result=0 also when no receiver answered at all.

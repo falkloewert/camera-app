@@ -64,6 +64,17 @@ class AgentControlTest {
     }
 
     @Test
+    fun aModeTheLensCannotDoLeavesTheWorldAlone() {
+        run("kamera", "vorne")
+        run("modus", "video")
+
+        val answer = run("modus", "nacht")
+
+        assertFalse(answer.ok)
+        assertEquals(CaptureMode.VIDEO, engine.state.value.mode)
+    }
+
+    @Test
     fun theSameModeTwiceChangesNothing() {
         run("modus", "zeitraffer")
         val actions = engine.actions.size

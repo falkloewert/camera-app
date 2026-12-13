@@ -90,6 +90,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
     private fun mode(target: ScreenMode): AgentAnswer {
         val world = ControlMap.world(target)
         var state = viewModel.currentScreenState()
+        if (target !in state.modes) return unavailable("Diese Kamera kann den Modus nicht.")
         if (state.world != world) {
             if (!state.worldSwitchVisible) return unavailable("Der Foto/Video-Umschalter ist während der Aufnahme weg.")
             viewModel.selectWorld(world)
@@ -109,7 +110,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     /** As [de.falkloewert.cameraapp.v2.CameraApp] chooses what to show. */
     fun page(): AgentPage {
-        val list = viewModel.filmchenList.value
+        // The list needs the Filmchen controller, else the camera stays.
+        val list = viewModel.filmchenList.value?.takeIf { viewModel.filmchen != null }
         return when {
             viewModel.currentScreenState().access != CameraAccess.GRANTED -> AgentPage.PERMISSION
             list?.editing != null -> AgentPage.FILMCHEN_EDITOR
@@ -138,8 +140,11 @@ class AgentControl(private val viewModel: CameraViewModel) {
         )
     }
 
+    /** `ok` only when the camera took it: a refusal (e.g. while a photo is saved) answers „abgelehnt“. */
     private fun done(action: () -> Unit): AgentAnswer {
+        val refusals = viewModel.refusals()
         action()
+        if (viewModel.refusals() != refusals) return AgentAnswer.error("abgelehnt", "grund" to "Die Kamera hat abgelehnt, z. B. weil gerade gespeichert wird.")
         return AgentAnswer(true, json("ok" to true))
     }
 

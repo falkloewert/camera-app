@@ -32,8 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
@@ -295,6 +294,9 @@ fun CameraScreen(
     ImmersiveStatusBar()
     val glyphAngle = rememberAnimatedGlyphRotation(state.glyphRotation)
     val chrome = CameraAppTheme.chromeColors
+    // Height of the black band over the viewfinder, the status bar's space (see cameraTopInsets).
+    val density = LocalDensity.current
+    val band = with(density) { cameraTopInsets.getTop(density).toDp() }
     val flashAlpha = rememberShutterFeedback(state.cue, viewModel::onCueHandled)
     val currentState by rememberUpdatedState(state)
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
@@ -458,33 +460,27 @@ fun CameraScreen(
             onGrid = viewModel::setGrid,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .windowInsetsPadding(cameraTopInsets)
-                .padding(top = CameraSpacing.Sm, end = CameraSpacing.Sm)
+                .padding(top = railTop(band), end = CameraSpacing.Sm)
                 .graphicsLayer { alpha = controlsAlpha },
         )
 
         // The „?“ in the black band over the viewfinder, like Google Camera (#138), in the column of the rail's buttons.
-        // Taller than the band where the status bar is low, it reaches a little into the viewfinder, never to the rail.
         if (state.showHelp) {
-            Box(
-                Modifier.align(Alignment.TopEnd).fillMaxWidth().windowInsetsTopHeight(cameraTopInsets),
-                contentAlignment = Alignment.CenterEnd,
+            IconButton(
+                onClick = viewModel::openHelp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(y = helpButtonTop(band))
+                    .padding(end = HELP_BUTTON_END)
+                    .testTag(Control.HELP.name)
+                    .graphicsLayer { alpha = controlsAlpha },
             ) {
-                IconButton(
-                    onClick = viewModel::openHelp,
-                    modifier = Modifier
-                        .wrapContentHeight(unbounded = true)
-                        .padding(end = HELP_BUTTON_END)
-                        .testTag(Control.HELP.name)
-                        .graphicsLayer { alpha = controlsAlpha },
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_help),
-                        contentDescription = stringResource(R.string.help),
-                        tint = if (state.ringLight) Color.Black else Color.White,
-                        modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
-                    )
-                }
+                Icon(
+                    painterResource(R.drawable.ic_help),
+                    contentDescription = stringResource(R.string.help),
+                    tint = if (state.ringLight) Color.Black else Color.White,
+                    modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+                )
             }
         }
 
@@ -702,10 +698,20 @@ private fun Controls(
     }
 }
 
-/** Opens the settings sheet; invisible with its space kept (like the mode bar) where nothing can be set. */
 /** 48 dp button 4 dp from the edge: its center on the one of the rail's 40 dp buttons, 8 dp from the edge. */
 private val HELP_BUTTON_END = 4.dp
 
+/**
+ * Top of the „?“ (48 dp) over a black band [band] high: centered on it, so where the band is lower than the button it
+ * reaches above the screen edge (that part takes no taps) and a little into the viewfinder; at most a quarter above.
+ */
+internal fun helpButtonTop(band: Dp): Dp = maxOf((band - CameraSpacing.MinTouchTarget) / 2, -CameraSpacing.MinTouchTarget / 4)
+
+/** Top of the rail: 8 dp under the band, lower only where the „?“ would reach it (a band under 40 dp, not the Pixel 9 Pro). */
+internal fun railTop(band: Dp): Dp =
+    maxOf(band + CameraSpacing.Sm, helpButtonTop(band) + CameraSpacing.MinTouchTarget + CameraSpacing.Xs)
+
+/** Opens the settings sheet; invisible with its space kept (like the mode bar) where nothing can be set. */
 @Composable
 private fun SettingsButton(visible: Boolean, glyphAngle: State<Float>, onClick: () -> Unit) {
     Box(

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** The public repository; the app is open source (#138). */
@@ -60,8 +61,11 @@ fun HelpScreen(developerStore: DeveloperStore, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    // Only the newest: fast taps on „Version“ must not queue up „7 more“, „6 more“, ...
+    var shown by remember { mutableStateOf<Job?>(null) }
     fun message(text: String) {
-        scope.launch {
+        shown?.cancel()
+        shown = scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(text)
         }

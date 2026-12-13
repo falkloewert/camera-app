@@ -66,7 +66,9 @@ Alle Befehle außer `status` und `seite` gehen nur auf der Kamera-Seite. Gleiche
 |---|---|
 | `entwickler-aus` | Schalter aus oder Bereich nicht freigeschaltet. Nutzer bitten, freizuschalten (oben). |
 | `app-nicht-offen` | Keine Activity im Vordergrund. `am start -n de.falkloewert.cameraapp.v2/.MainActivity`. |
-| `nicht-verfuegbar` | Der Knopf ist gerade nicht da, `grund` sagt welcher. |
+| `nicht-verfuegbar` | Der Knopf ist gerade nicht da, `grund` sagt welcher. Nichts wurde geändert. |
+| `abgelehnt` | Die Kamera hat die Aktion abgelehnt (z. B. während ein Foto gespeichert wird). Bei `modus` kann der Foto/Video-Umschalter schon gewechselt haben: `status` lesen. |
+| `intern` | Fehler in der App, `grund` nennt die Exception. Bitte als Issue melden. |
 | `unbekannt` | Befehl oder Wert unbekannt; `befehle` bzw. `werte` listen die gültigen. |
 
 Jeder Befehl steht im logcat unter dem Tag `AgentSteuerung` (im Debug-Build auch in `files/logs/app.log`, #140).
