@@ -45,7 +45,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     fun handle(cmd: String?, value: String?): AgentAnswer = when (cmd) {
         "status" -> AgentAnswer(true, status())
-        "modus" -> MODES[value]?.let { onCamera { mode(it) } } ?: unknownValue(cmd, value, MODES.keys)
+        "modus" -> MODES[value]?.let { target -> onCamera { mode(target) } } ?: unknownValue(cmd, value, MODES.keys)
         "dual" -> ON_OFF[value]?.let { on ->
             onCamera { state ->
                 if (state.rail.dual == null) unavailable("Der Dual-Schalter ist gerade nicht da.") else done { viewModel.setDual(on) }

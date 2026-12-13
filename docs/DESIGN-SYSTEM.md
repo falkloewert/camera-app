@@ -136,7 +136,8 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 ### 6.1 Kopfband (Top Bar)
 - Höhe **70,7 dp**, blickdicht `#000000`; während laufender Aufnahme komplett ausgeblendet.
 - **Einheitliches Chip-Maß (verbindlich für alle Chips):** weißer Kasten `#FFFFFF`, Inhalt `#000000`, Eckenradius **2 dp**, 3 dp Innenabstand, **18 × 18 dp** (`FHD` `21,3 × 16,0 dp`), vertikale Mittelachse **42,9 dp** von oben.
-- **Links (Achse x 38,0 dp, 4 dp Lücke):** Modus-Chip (nur wenn aktiv, z. B. HDR/DRO, nie im Video) · Auflösungs-Chip (`12 MP`, `9 MP`, `4K`, `FHD`) · Video-Aufnahmerate (`30`, `60`, `120`, `240`, nur im Video). Kein `?`-Hilfe-Icon, kein Makro-Chip.
+- **Links (Achse x 38,0 dp, 4 dp Lücke):** Modus-Chip (nur wenn aktiv, z. B. HDR/DRO, nie im Video) · Auflösungs-Chip (`12 MP`, `9 MP`, `4K`, `FHD`) · Video-Aufnahmerate (`30`, `60`, `120`, `240`, nur im Video). Kein Makro-Chip. Das `?` (Info & Hilfe, #138) sitzt rechts, siehe unten.
+- **„?“ ganz rechts (#138, wie Google Kamera):** `IconButton` 48 dp, Glyphe 24 dp weiß (bei Ringlicht schwarz), vertikal mittig im Schwarzband (Höhe `cameraTopInsets`), horizontal mittig über der Spalte der Leisten-Knöpfe (4 dp Rand). Ist das Band niedriger als 48 dp, ragt die Touch-Fläche etwas in den Sucher, nie bis zur Leiste (die 8 dp unter dem Band beginnt). Weg wie die Leiste während Aufnahme, Countdown und Nachtfoto. Öffnet die Seite **Info & Hilfe** (M3-Listengruppen auf `surfaceContainer`, Eckenradius `shapes.large`, neutral Schwarz-Weiß, Roboto Flex; Gruppen „Über die App“, freigeschaltet „Entwickler“). Die Kamera-Einstellungen bleiben beim Zahnrad unten.
 - **Rechts (16 dp Rand, auf derselben Achse):** Zustands-Chips nur wenn aktiv/relevant — RAW (nur wenn an), GPS, Ausrichtungssperre, Textstempel, Gesichtserkennung, Auto-Ausrichten, Ton aus. Timer, Blitz, Nacht und Taschenlampe sitzen seit #125 in der Leiste (§6.5b).
 
 ### 6.2 Sucher & Sucher-Overlays

@@ -19,6 +19,10 @@ Android-Kamera-App im klaren Material-3-Look (dunkel, neutral Schwarz-Weiß) —
 
 Visuelle Pixel-Referenzbilder liegen in [`docs/design-reference/`](docs/design-reference/), historische Protokolle und alte Kickoffs in [`docs/archive/`](docs/archive/). Arbeitsregeln für KI-Agenten stehen in [`AGENTS.md`](AGENTS.md).
 
+## Entwickler-Bereich & Agenten-Steuerung (`:app-v2`)
+
+In der App oben rechts auf **?** tippen, dann **7-mal auf „Version“**: der Bereich **Entwickler** erscheint. Dort schaltet **Agenten-Steuerung** die adb-Fernbedienung für Coding-Agenten ein (Befehle, Status als JSON, Sicherheit: [`docs/agent-steuerung.md`](docs/agent-steuerung.md)).
+
 ## Bauen & Prüfen
 
 ```bash

@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-13 (Info & Hilfe, Agenten-Steuerung, Refs #151, #138):**
+  „?“ oben rechts im Schwarzband über dem Sucher (`Control.HELP`, Ort `STATUS_BAND`, alle Modi, weg bei Aufnahme/Countdown/Nachtfoto) öffnet die Seite „Info & Hilfe“: Version, Quellcode auf GitHub. 7× auf „Version“ schaltet den Entwickler-Bereich frei, darin der Schalter „Agenten-Steuerung“ (eigene Prefs `developer`, nicht in der Filmchen-Sicherung). Neuer Empfänger `.agent.AgentSteuerung` (exportiert, nur mit DUMP, also nur die adb-Shell): `status` als JSON, `modus`, `dual`, `timer`, `kamera`, `ausloesen`, `seite`, je nur wenn der Knopf da ist. Sichtbarkeit von Moduswahl und Umschalter steht jetzt in `CameraScreenState`. Befehlskarte: `docs/agent-steuerung.md`.
+
 - **2026-12-12 (Weicher Sucher-Wechsel, Refs #142):**
   Das stehende letzte Bild beim Neuaufbau (Modus, Linse, Dual, Foto ↔ Nacht) ist jetzt 8 dp unscharf und blendet in 250 ms ins erste Bild der neuen Sitzung über, statt hart zu schneiden. Die 300-ms-Pause nach Nacht und Dual (#74-Sperre) bleibt.
 
