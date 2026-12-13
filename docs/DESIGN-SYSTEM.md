@@ -150,6 +150,8 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 ### 6.3 Zoom-Pille & Feinjustier-Rad (`ZoomStepper` / `ZoomWheel`)
 - **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#A6141414`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
   - **Umsetzung v2 (`ZoomPill`, seit #63):** eine gemeinsame Kapsel statt einzelner Kästchen, je Stufe eine **48 × 48 dp** Zelle (zugleich Touch-Fläche, Breite = 48 dp × Anzahl, bei den vier Stufen 192 dp; ein Pinch-Zwischenwert oder eine fehlende Stufe ändert die Breite um eine Zelle, `CameraUiMetrics.zoomPillWidth`). Aktive Stufe: weißer Kreis ⌀ 44 dp mit schwarzem Text und `×`, inaktive Stufen nur Text in `primaryGlyph` Weiß wie bei Google (Grau kam über hellem Sucher nur auf etwa 3:1), kein Rand, keine Animation. Text `13 sp`, Gewicht 600 (`CameraTextStyles.zoomStop`). Die Stufen und welche aktiv ist liefert wie vorher `ZoomStops`. Die Kapsel liegt im Fluss über der Moduszeile (Abstand 8 dp), nicht fest bei 344 dp von unten.
+- **Neuaufbau des Suchers (`FrozenFrame`, #142, wie Google Kamera):** Bei Modus-, Linsen-, Dual- und Nacht-Wechsel bleibt das letzte Bild stehen, 8 dp unscharf, bis die neue Sitzung Bilder liefert (höchstens 4 s), dann blendet es in 250 ms aus.
+- **Stillhalte-Zeichen (`HoldStillTarget`, #142, wie Google Kamera):** das ganze Nachtfoto lang mitten im Sucher (nur das Belichten braucht Ruhe, im Hellen 0,3–1,2 s, aber der Auslöser wartet bis zum Speichern): Kreis ⌀ 24 dp (1,5 dp Linie, `primaryGlyph`), Punkt ⌀ 14 dp, Maße von Google Kamera. Den Punkt bewegt das Gyroskop: Drehung seit dem Auslösen, Kreisrand bei 1,5°, höchstens 3 Radien weit. Man schwenkt ihm nach (Handy nach rechts, Punkt nach links; hoch/runter am Pixel nach Gefühl eingestellt). Geglättet (0,15 s), eine gehaltene Drehung läuft langsam zur Mitte zurück (4 s). Im Kreis weiß, draußen Signal-Gelb `levelerFocusSignal`. 36 dp unter der Mitte die Sekunden bis gespeichert (Schätzung wie der Ring, `titleLarge`, dreht mit), danach ohne Zahl. Gespeichert: kurzes Vibrieren.
 - **Stufen:**
   - Rückkamera: **`,5 · 1× · 2 · 5`** (immer genau diese 4 Stufen; Weitwinkel-Wert aus Capability-Discovery).
   - Frontkamera: **`,9 · 1 · 2 · 5`** (Stufe `1` entspricht `1,25×` als Startstufe; Rad bis Kameramaximum).
@@ -165,6 +167,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Auslöser:** Touch-Fläche 100 dp, Außenring **6 dp** (außen ⌀ **86 dp**) `#99000000`.
   - Foto: Kern ⌀ **74 dp** `#FFFFFF`.
   - Video / Zeitlupe / Zeitraffer: Kern ⌀ **62 dp** `#E53935` (in Zeitlupe/Zeitraffer mit weißem 30-dp-Modus-Symbol darin). Während Aufnahme Morph auf **32 × 32 dp** (Radius 8 dp).
+  - Zeichen im Kern (28 dp, dreht mit): Mond, solange das Foto als Nachtfoto läuft (#142); sonst das Filmchen-Logo, solange Filmchen an ist (#152, Falk 2026-12-13), schwarz auf Weiß bzw. weiß auf Rot. Der Mond hat Vorrang; beim Filmen bleibt das Stopp-Quadrat frei.
 - **Galerie (links) & Kamera-Wechsel (rechts):** Je **56 × 56 dp** Squircle (Eckradius **12 dp**), Hintergrund `#99000000`, Zentren **±124 dp** vom Auslöser-Zentrum. Galerie mit 2-dp-Rahmen & `centerCrop`; während Videoaufnahme durch Pause-/Schnappschuss-Knöpfe ersetzt.
 
 ### 6.5 Modus-Karussell & Unterstes Dock
@@ -175,11 +178,11 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Unterstes Dock:** Mitte **85 dp** von unten:
   - **Links:** Settings-Button ⌀ **48 dp** `#333333` (`settings_photo_camera`) → öffnet Einstellungs-Blatt.
   - **Mitte:** Foto/Video-Umschalter — Pille **96 × 40 dp** (zwei 48-dp-Touchziele) `#333333`, weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
-  - **Rechts:** frei (gleiche Breite, hält den Umschalter mittig). Der Filmchen-Knopf sitzt seit #125 in der Leiste (§6.5b). Der früher vorgesehene Pro-Panel-Button (`ms_tune`) braucht einen neuen Platz, sobald die Pro-Steuerung kommt. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
+  - **Rechts:** **Nacht-Pille** (`NightPill`, #142, wie Google Kamera), links bündig im Platz rechts vom Umschalter (Einstellungen und Pille sitzen in zwei gleich breiten Feldern, der Umschalter bleibt mittig): Kapsel 36 dp hoch in 48 dp Touch-Fläche, `overlayContainer`, Mond 18 dp plus Sekunden („3 s“, `zoomStop`). Foto: nur, solange Auto-Nacht läuft (dunkel, Mond mit „A“), Tipp wechselt in den Modus Nacht. Modus Nacht: immer da, Mond ohne „A“, kein Tipp. Sekunden = Schätzung der Nacht-Extension (Aufnahme + Verarbeitung ohne Speichern, jede Sekunde neu gelesen, nur im Vordergrund), ohne Schätzung nur der Mond. Während des Nachtfotos weg. Sonst frei. Der Filmchen-Knopf sitzt seit #125 in der Leiste (§6.5b). Der früher vorgesehene Pro-Panel-Button (`ms_tune`) braucht einen neuen Platz, sobald die Pro-Steuerung kommt. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
 
 ### 6.5b Leiste oben rechts (`Rail`, seit #125)
 Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11). Senkrecht oben rechts im Sucher (8 dp Rand unter der Statusleiste), Knöpfe ⌀ **48 dp**, 4 dp Abstand, Fläche `surfaceContainer` 72 %; an = weiß gefüllt mit dunkler Glyphe. Zugeklappt nur Symbole, der Pfeil unten klappt auf, dann steht links neben jedem Knopf sein Name als Pille.
-- **Immer sichtbar:** **Licht** (Foto hinten: Blitz, Video-Modi: Taschenlampe; vorne (Foto und Video) und Dual: Ringlicht, #123, Symbol Taschenlampe, Dauerlicht statt Blitz, die Flächen um den Sucher leuchten weiß, das Bild selbst bleibt ganz, Helligkeit voll, bei Dual dazu die Taschenlampe, wenn die hintere Kamera das große Bild ist; in der Blase geht keine Taschenlampe, CameraX steuert nur die Kamera des großen Bilds) · **Nacht** (nur Foto; ist es dunkel und Nacht läuft, ist der Knopf in `primary` gefüllt) · **Dual** · **Filmchen** (Inhalt `FilmchenButton`, Clip-Zahl als Badge; nach dem Auslösen fliegt das Vorschaubild hierher, wenn die Aufnahme ins Filmchen ging).
+- **Immer sichtbar:** **Licht** (Foto hinten: Blitz, Video-Modi: Taschenlampe; vorne (Foto und Video) und Dual: Ringlicht, #123, Symbol Taschenlampe, Dauerlicht statt Blitz, die Flächen um den Sucher leuchten weiß, das Bild selbst bleibt ganz, Helligkeit voll, bei Dual dazu die Taschenlampe, wenn die hintere Kamera das große Bild ist; in der Blase geht keine Taschenlampe, CameraX steuert nur die Kamera des großen Bilds) · **Nacht automatisch** (nur Foto, Symbol Mond mit „A“, #142: Nacht nur, wenn es dunkel ist; ob Nacht gerade läuft, zeigt der Mond im Auslöser) · **Dual** · **Filmchen** (Inhalt `FilmchenButton`, Clip-Zahl als Badge; nach dem Auslösen fliegt das Vorschaubild hierher, wenn die Aufnahme ins Filmchen ging).
 - **Hinter dem Pfeil:** **Timer** (Tippen schaltet aus → 3 → 5 → 10 s → aus, Sekunden als Badge; ein gesetzter Timer steht zugeklappt als Badge am Pfeil) · **Raster** (Drittel-Linien, weiß 50 %, gespeichert).
 - Licht und Nacht sind **ein** Wunsch (`CaptureSettings.light`): Blitz an schaltet Nacht aus und umgekehrt, sichtbar an beiden Knöpfen. Die Taschenlampe bleibt flüchtig.
 - Während Aufnahme, Countdown und Nacht-Foto bleibt nur die Taschenlampe, alles andere verschwindet.
@@ -188,30 +191,31 @@ Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
 
 <!-- control-map:start -->
-| Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
-|---|---|---|---|---|---|---|---|
-| Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | ✓ | – |
-| Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | ✓ |
-| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | ✓ | ✓ | – | – |
-| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | ✓ | – | – | ✓ |
-| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Pause `PAUSE` | Auslöser-Zeile | – | – | ✓ | ✓ | – | – |
-| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Nacht `NIGHT` | Leiste oben rechts | ✓ | – | – | – | – | – |
-| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | – | – | – | – |
-| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | – | – | – | – |
-| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | ✓ | – | – | ✓ |
-| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | ✓ | – | – |
-| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | ✓ | – | – |
-| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | ✓ | – | – |
-| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | ✓ | – | – |
+| Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Nacht (Foto) `NIGHT` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
+|---|---|---|---|---|---|---|---|---|
+| Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | ✓ | – |
+| Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | ✓ |
+| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | ✓ | ✓ | – | – |
+| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | ✓ | – | – | ✓ |
+| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | – | – | – | – |
+| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Pause `PAUSE` | Auslöser-Zeile | – | – | – | ✓ | ✓ | – | – |
+| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ |
+| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
+| Nacht `NIGHT` | Leiste oben rechts | ✓ | – | – | – | – | – | – |
+| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
+| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | – | – | – |
+| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | – | – | – | – |
+| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | ✓ | – | – | ✓ |
+| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | – | ✓ | – | – |
+| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | – | ✓ | – | – |
+| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | – | ✓ | – | – |
+| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | – | ✓ | – | – |
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)

@@ -126,12 +126,29 @@ class SettingsSheetTest {
     }
 
     @Test
-    fun theNightButtonShowsTheWishAndWhetherNightRuns() {
-        assertFalse(rail(bound()).nightRunning)
-        val running = rail(bound().copy(boundNight = true))
-        assertEquals(true, running.night)
-        assertTrue(running.nightRunning)
-        assertFalse(rail(bound().copy(boundNight = true, binding = BindingStatus.BINDING)).nightRunning)
+    fun theNightButtonShowsTheWishAndTheShutterWhetherNightRuns() {
+        assertFalse(buildScreenState(bound(), caps, granted).nightShutter)
+        val running = buildScreenState(bound().copy(boundNight = true), caps, granted)
+        assertEquals(true, running.rail.night)
+        assertTrue(running.nightShutter)
+        assertFalse(buildScreenState(bound().copy(boundNight = true, binding = BindingStatus.BINDING), caps, granted).nightShutter)
+    }
+
+    @Test
+    fun theModeBarOffersNightNextToPhotoWhereTheLensDoesNight() {
+        val vm = session()
+        vm.selectWorld(CaptureWorld.PHOTO)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT), vm.uiState.value.worldModes)
+        vm.selectBarMode(ScreenMode.NIGHT)
+        assertTrue(engine.state.value.nightMode)
+        assertEquals(ScreenMode.NIGHT, vm.uiState.value.screenMode)
+        // Night always: no flash and no auto night button, the shutter shows the moon.
+        assertNull(vm.uiState.value.rail.light)
+        assertNull(vm.uiState.value.rail.night)
+        assertTrue(vm.uiState.value.nightShutter)
+        vm.selectBarMode(ScreenMode.PHOTO)
+        assertFalse(engine.state.value.nightMode)
+        assertEquals(ScreenMode.PHOTO, vm.uiState.value.screenMode)
     }
 
     @Test
@@ -407,11 +424,11 @@ class SettingsSheetTest {
     @Test
     fun theFirstReadingCountsAtOnce() {
         val vm = session()
-        vm.onAmbientLight(3f)
+        vm.onAmbientLight(1f)
         assertTrue(darkScene)
-        // Auto night is the default: the photo session runs night, and the night button says so.
+        // Auto night is the default: the photo session runs night, and the shutter says so.
         assertTrue(engine.state.value.boundNight)
-        assertTrue(vm.uiState.value.rail.nightRunning)
+        assertTrue(vm.uiState.value.nightShutter)
     }
 
     @Test
@@ -419,13 +436,24 @@ class SettingsSheetTest {
         val vm = session()
         vm.onAmbientLight(200f)
         scheduler.advanceTimeBy(SCENE_HOLD_MS)
-        vm.onAmbientLight(5f)
+        vm.onAmbientLight(1f)
         scheduler.advanceTimeBy(SCENE_SETTLE_MS - 500)
-        vm.onAmbientLight(8f)
-        vm.onAmbientLight(25f) // between the thresholds: still dark
+        vm.onAmbientLight(2f)
+        vm.onAmbientLight(10f) // between the thresholds: still dark
         assertFalse(darkScene)
         scheduler.advanceTimeBy(501)
         assertTrue(darkScene)
+    }
+
+    @Test
+    fun aLitRoomEndsNight() {
+        val vm = session()
+        vm.onAmbientLight(1f)
+        assertTrue(darkScene)
+        // Room light on the rear sensor dips just under 40 lux; that used to stay inside the band.
+        vm.onAmbientLight(39f)
+        scheduler.advanceTimeBy(SCENE_HOLD_MS + SCENE_SETTLE_MS + 1)
+        assertFalse(darkScene)
     }
 
     @Test

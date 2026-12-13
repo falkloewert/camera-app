@@ -8,11 +8,13 @@ enum class CaptureWorld { PHOTO, VIDEO }
 /**
  * One mode the screen can be in: the engine's [capture] mode, with [dual] the dual camera (selfie bubble) on top. The
  * mode bar shows only the capture modes; dual is a switch in the rail (#125), so DUAL_PHOTO and DUAL_VIDEO are the
- * combinations, kept here because they offer other controls.
+ * combinations, kept here because they offer other controls. [night] is the engine's night mode (#142), a photo that
+ * always runs night; unlike dual it has its own place in the mode bar.
  */
-enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false) {
+enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val night: Boolean = false) {
     PHOTO(CaptureMode.PHOTO),
     DUAL_PHOTO(CaptureMode.PHOTO, dual = true),
+    NIGHT(CaptureMode.PHOTO, night = true),
     VIDEO(CaptureMode.VIDEO),
     DUAL_VIDEO(CaptureMode.VIDEO, dual = true),
     SLOW_MOTION(CaptureMode.SLOW_MOTION),
@@ -20,7 +22,8 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false) {
     ;
 
     companion object {
-        fun of(capture: CaptureMode, dual: Boolean): ScreenMode = entries.first { it.capture == capture && it.dual == dual }
+        fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false): ScreenMode =
+            entries.first { it.capture == capture && it.dual == dual && it.night == (night && !dual && capture == CaptureMode.PHOTO) }
     }
 }
 
@@ -31,6 +34,7 @@ enum class Place(val label: String) {
     ABOVE_SHUTTER("über dem Auslöser"),
     SHUTTER_ROW("Auslöser-Zeile"),
     DOCK("Dock links"),
+    DOCK_RIGHT("Dock rechts"),
     RAIL("Leiste oben rechts"),
     RAIL_MORE("Leiste, aufgeklappt"),
     SETTINGS_SHEET("Einstellungs-Blatt"),
@@ -48,6 +52,9 @@ enum class Control(val label: String, val place: Place) {
     /** Badge while brightness or warm/cold is off neutral (#112); a tap resets both. Shows only what the session takes. */
     ADJUSTMENTS("Verstellt-Hinweis", Place.TOP_BAR),
     ZOOM("Zoom-Stufen", Place.ABOVE_SHUTTER),
+
+    /** Moon and the estimated seconds right of the Foto/Video switch (#142): in photo only while night runs, a tap picks night mode. */
+    NIGHT_PILL("Nacht-Pille", Place.DOCK_RIGHT),
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
     PAUSE("Pause", Place.SHUTTER_ROW),
     SETTINGS("Einstellungen", Place.DOCK),
@@ -58,7 +65,7 @@ enum class Control(val label: String, val place: Place) {
      */
     LIGHT("Licht", Place.RAIL),
 
-    /** Auto night; shares [de.falkloewert.cameraapp.core.camera.CaptureSettings.light] with the flash, so one turns the other off. */
+    /** Auto night (moon with an A): night only in the dark; shares [de.falkloewert.cameraapp.core.camera.CaptureSettings.light] with the flash, so one turns the other off. */
     NIGHT("Nacht", Place.RAIL),
     DUAL("Dual", Place.RAIL),
     FILMCHEN("Filmchen", Place.RAIL),
@@ -87,7 +94,8 @@ object ControlMap {
         ModeEntry(
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
-                Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS,
+                Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH,
+                Control.SETTINGS,
                 Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
         ),
@@ -101,6 +109,15 @@ object ControlMap {
                 Control.DUAL, Control.FILMCHEN,
                 Control.TIMER, Control.GRID, Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
+            ),
+        ),
+        // Night always (#142): no flash (light) and no auto night, the session runs night anyway; no dual (a snapshot
+        // of the preview) and no warmth (the night extension takes no manual white balance).
+        ModeEntry(
+            ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
+            setOf(
+                Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH, Control.SETTINGS,
+                Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).
