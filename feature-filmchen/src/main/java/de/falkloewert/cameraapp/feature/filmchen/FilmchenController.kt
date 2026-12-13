@@ -146,9 +146,9 @@ class FilmchenController(
     /**
      * Takes over the Filmchen of [backup] (an earlier install), merged with what this one recorded into the same folders,
      * and its target while this one has none ([FilmchenBackup.mergeInto]), then reconciles with the folders. [onDone]
-     * gets on [scope] whether it is saved; nothing is taken over halfway: a failed save puts back what this call overwrote.
+     * gets on [scope] whether it is saved and in the state (after the reconcile, so the backup file is written from it); nothing is taken over halfway: a failed save puts back what this call overwrote.
      */
-    fun importBackup(backup: FilmchenBackup, onDone: (Boolean) -> Unit) = mutate {
+    fun importBackup(backup: FilmchenBackup, onDone: (Boolean) -> Unit) = mutate(onDone) {
         val taken = backup.mergeInto(all, target, now())
         val written = ArrayList<String>()
         try {
@@ -156,6 +156,8 @@ class FilmchenController(
                 store.save(it)
                 written += it.folder
             }
+            // Here, not after the change: a target that cannot be saved must not leave the manifests half taken over.
+            taken.target?.takeIf { it != target }?.let(store::saveTarget)
         } catch (e: Exception) {
             // What this call wrote goes back to what was there: the app's own manifest, or none.
             withContext(NonCancellable) {
@@ -163,10 +165,8 @@ class FilmchenController(
                     runCatching { all.firstOrNull { it.folder == folder }?.let(store::save) ?: store.remove(folder) }
                 }
             }
-            scope.launch { onDone(false) }
             throw e
         }
-        scope.launch { onDone(true) }
         copy(all = merge(all, taken.filmchen), target = taken.target ?: target).reconciledWithDisk(adoptAll = true)
     }
 
@@ -186,7 +186,15 @@ class FilmchenController(
         }
         if (current.sameContent(next.copy(customName = name))) return@mutate this
         val saved = next.copy(updatedAt = now(), film = current.film, cuts = current.cuts, customName = name)
-        store.save(saved)
+        try {
+            store.save(saved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The editor shows the cut already: let it reload what is on disk instead of keeping an unsaved state.
+            scope.launch { onConflict(current) }
+            throw e
+        }
         copy(all = merge(all, listOf(saved)))
     }
 
@@ -264,6 +272,9 @@ class FilmchenController(
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         try {
             val clips = ownClipsHere(filmchen)
+            // Without the permission the clips of an earlier install are invisible, not gone: restoring now would
+            // call the Filmchen open while its clips stay in the trash and are emptied in 30 days.
+            check(media.canSeeEarlierInstalls() || clips.size == filmchen.ownRecordings.size) { "clips not visible" }
             val restored = filmchen.copy(customName = filmchen.customName?.let { freeName(it, folder) }, deletedAt = null, updatedAt = now())
             trashAndSave(restored, clips, trashed = false)
             copy(all = merge(all, listOf(restored)))
@@ -375,7 +386,7 @@ class FilmchenController(
      * engine at the target's folder. A failing change (e.g. a full disk) is logged and leaves the state as it was;
      * what it already wrote comes back with the next start's reconcile.
      */
-    private fun mutate(change: suspend Snapshot.() -> Snapshot) {
+    private fun mutate(done: ((Boolean) -> Unit)? = null, change: suspend Snapshot.() -> Snapshot) {
         scope.launch {
             val folder = mutex.withLock {
                 val next = try {
@@ -399,6 +410,8 @@ class FilmchenController(
                         it.copy(loaded = true, scanned = next.scanned, all = all, target = next.target, pendingFolder = pending)
                     }
                 }
+                // After the state is published: whoever waits for the result sees it (and the backup keeper writes from it).
+                done?.let { callback -> scope.launch { callback(next != null) } }
                 _state.value.captureFolder
             }
             engine.dispatch(CameraAction.SetCaptureFolder(folder))

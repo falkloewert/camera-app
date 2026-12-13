@@ -122,12 +122,13 @@ class FilmchenBackupKeeper(
         controller.importBackup(backup) { saved.complete(it) }
         if (!saved.await()) return TakeOver.FAILED
         if (backup.settings.isNotEmpty()) applySettings(backup.settings)
-        if (!file.delete(uri)) Log.w(TAG, "Old Filmchen backup not deleted")
+        // Marks first: a death before the delete leaves a stray old file, the other way round no backup would be written ever again.
         runCatching {
             takenMark.createNewFile()
             offerMark.delete()
         }
         _card.value = BackupCard.TAKEN
+        if (!file.delete(uri)) Log.w(TAG, "Old Filmchen backup not deleted")
         return TakeOver.DONE
     }
 
