@@ -3,8 +3,10 @@ package de.falkloewert.cameraapp.v2
 import android.util.Size
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,9 +70,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -114,6 +119,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
 import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -121,6 +127,7 @@ import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
+import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
@@ -139,6 +146,10 @@ private const val TIMER_TICK_MS = 250L
 
 /** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
 private const val FROZEN_FRAME_MAX_MS = 4_000L
+
+/** The frozen frame is slightly blurred and fades into the new session's first frames (#142, like Google Camera). */
+private val FROZEN_FRAME_BLUR = 8.dp
+private const val FROZEN_FRAME_FADE_MS = 250
 
 /** After a new dual session streams, the frozen frame waits at most this long for the frame camera's picture. */
 private const val BLACK_FRAME_MAX_MS = 600L
@@ -240,6 +251,7 @@ fun CameraScreen(
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
     val frozen = remember(previewView) { FrozenFrame(previewView) }
+    val frozenAlpha = remember { Animatable(1f) }
     val bind = {
         viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming, frozen::freeze)
     }
@@ -253,6 +265,8 @@ fun CameraScreen(
     }
     LaunchedEffect(frozen.rebinds, frozen.streamed) {
         if (frozen.image == null) return@LaunchedEffect
+        // A rebind during the fade shows the frame whole again.
+        frozenAlpha.snapTo(1f)
         if (frozen.streamed == frozen.rebinds) {
             // A dual session streams with the bubble camera's frames, the frame camera's part stays black a while
             // longer (measured up to 300 ms on the Pixel 9 Pro after a swap).
@@ -262,6 +276,7 @@ fun CameraScreen(
             }
             // STREAMING comes with the first capture result, the first frame shows a little later.
             repeat(2) { withFrameNanos { } }
+            frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
         } else {
             delay(FROZEN_FRAME_MAX_MS)
         }
@@ -316,7 +331,17 @@ fun CameraScreen(
                     .size(width, width / aspect),
             ) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-                frozen.image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                frozen.image?.let {
+                    Image(
+                        it,
+                        contentDescription = null,
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = frozenAlpha.value }
+                            .blur(FROZEN_FRAME_BLUR, BlurredEdgeTreatment.Rectangle),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
                 if (state.showGrid) ThirdsGrid()
                 Box(
                     Modifier
@@ -382,6 +407,9 @@ fun CameraScreen(
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 state.countdown?.let { Countdown(it, glyphAngle, Modifier.align(Alignment.Center)) }
+                // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
+                if (state.holdStill) HoldStillTarget(state.nightTimes, glyphAngle, Modifier.align(Alignment.Center))
+                HoldStillDoneHaptic(state.holdStill)
             }
         }
 
@@ -448,6 +476,7 @@ fun CameraScreen(
             glyphAngle = glyphAngle,
             onOpenSettings = { settingsOpen = true },
             onThumbnailBounds = { thumbnailBounds = it },
+            filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
         )
         CaptureFlight(
@@ -512,6 +541,7 @@ private fun Controls(
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
     onThumbnailBounds: (Rect) -> Unit,
+    filmchenOn: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -520,10 +550,12 @@ private fun Controls(
     val video = stringResource(R.string.mode_video)
     val slowMotion = stringResource(R.string.mode_slow_motion)
     val timeLapse = stringResource(R.string.mode_time_lapse)
-    val modeItems = remember(state.worldModes, photo, video, slowMotion, timeLapse) {
+    val night = stringResource(R.string.night_mode)
+    val modeItems = remember(state.worldModes, photo, night, video, slowMotion, timeLapse) {
         modeBarItems(state.worldModes) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
+                ScreenMode.NIGHT -> night
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse
@@ -549,7 +581,8 @@ private fun Controls(
             },
             modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
             // Space kept also for a single mode, so the shutter does not jump when the world changes.
-            visible = !state.isRecording && state.worldModes.size > 1,
+            // Not during a night shot either: a mode change would rebind and fail it.
+            visible = !state.isRecording && !state.holdStill && state.worldModes.size > 1,
         )
         Spacer(Modifier.height(CameraSpacing.Md))
         Row(
@@ -582,10 +615,35 @@ private fun Controls(
                     onClick = viewModel::onShutter,
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
+                    // The moon: this photo runs night and takes seconds (like Google Camera, #142). Otherwise the film
+                    // mark while the capture goes into a Filmchen (#152); the moon wins, it warns of the wait.
+                    centerOverlay = when {
+                        state.nightShutter -> {
+                            { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
+                        filmchenOn && state.shutter != ShutterButtonState.VideoRecording -> {
+                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
+                            { Icon(painterResource(R.drawable.ic_filmchen), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
+                        else -> null
+                    },
                 )
                 // Night shot: the ring runs round the shutter until the photo is saved; same while a clip is finished.
-                if (state.holdStill) NightCaptureRing(state.captureProgress)
-                if (state.isStopping) NightCaptureRing(null)
+                // Each night shot gets a fresh ring; it stays until it has filled up after the photo is saved.
+                var nightRing by remember { mutableIntStateOf(0) }
+                var nightRingFilling by remember { mutableStateOf(false) }
+                LaunchedEffect(state.holdStill) {
+                    if (state.holdStill) {
+                        nightRing++
+                        nightRingFilling = true
+                    }
+                }
+                if (nightRingFilling) {
+                    key(nightRing) {
+                        NightCaptureRing(state.captureProgress, state.nightTimes, saved = !state.holdStill) { nightRingFilling = false }
+                    }
+                }
+                if (state.isStopping) StoppingRing()
             }
             // A slow-motion or time-lapse recording cannot switch, so the button leaves instead of sitting there grey.
             if (state.isRecording && !state.canSwitchLens) {
@@ -605,9 +663,11 @@ private fun Controls(
             }
         }
         Spacer(Modifier.height(CameraSpacing.Sm))
-        // Settings left of the switch, the same width free on the right keeps it centered.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingsButton(visible = state.canOpenSettings, glyphAngle = glyphAngle, onClick = onOpenSettings)
+        // Settings left of the switch, the night pill right of it (#142); two equal slots keep the switch centered.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                SettingsButton(visible = state.canOpenSettings, glyphAngle = glyphAngle, onClick = onOpenSettings)
+            }
             Spacer(Modifier.size(CameraSpacing.Lg))
             WorldSwitch(
                 world = state.world,
@@ -616,7 +676,11 @@ private fun Controls(
                 glyphAngle = glyphAngle,
             )
             Spacer(Modifier.size(CameraSpacing.Lg))
-            Spacer(Modifier.size(CameraSpacing.MinTouchTarget))
+            Box(Modifier.weight(1f).heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.CenterStart) {
+                state.nightPill?.let { pill ->
+                    Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }
+                }
+            }
         }
     }
 }
@@ -905,20 +969,41 @@ private fun TimeLapseFactors(chips: List<TimeLapseChip>, onFactor: (Int) -> Unit
     }
 }
 
-/** Ring on the shutter's outer edge; spins while the camera reports no progress. */
+/**
+ * Ring on the shutter's outer edge during a night shot: one part per step (exposing, processing, saving), see
+ * [NightRingClock]. Once [saved] it fills up quickly, then [onFull].
+ */
 @Composable
-private fun NightCaptureRing(progress: Float?) {
-    val color = MaterialTheme.colorScheme.primary
-    val modifier = Modifier.size(ShutterButtonDefaults.OuterRingDiameter)
-    if (progress == null) {
-        CircularProgressIndicator(modifier = modifier, color = color, strokeWidth = NIGHT_RING_STROKE)
-    } else {
-        val animated by animateFloatAsState(progress, label = "nightProgress")
-        CircularProgressIndicator(progress = { animated }, modifier = modifier, color = color, strokeWidth = NIGHT_RING_STROKE)
+private fun NightCaptureRing(progress: Float?, times: NightTimes?, saved: Boolean, onFull: () -> Unit) {
+    val latestProgress by rememberUpdatedState(progress)
+    val latestTimes by rememberUpdatedState(times)
+    val latestSaved by rememberUpdatedState(saved)
+    val latestOnFull by rememberUpdatedState(onFull)
+    val shown by produceState(0f) {
+        val clock = NightRingClock(startMs = withFrameMillis { it })
+        while (value < 1f) value = withFrameMillis { clock.step(latestTimes, latestProgress, latestSaved, it) }
+        latestOnFull()
     }
+    CircularProgressIndicator(
+        progress = { shown },
+        modifier = Modifier.size(ShutterButtonDefaults.OuterRingDiameter),
+        color = MaterialTheme.colorScheme.primary,
+        strokeWidth = NIGHT_RING_STROKE,
+    )
+}
+
+/** Spins round the shutter while a clip is finished. */
+@Composable
+private fun StoppingRing() {
+    CircularProgressIndicator(
+        modifier = Modifier.size(ShutterButtonDefaults.OuterRingDiameter),
+        color = MaterialTheme.colorScheme.primary,
+        strokeWidth = NIGHT_RING_STROKE,
+    )
 }
 
 private val NIGHT_RING_STROKE = 4.dp
+private val SHUTTER_GLYPH = 28.dp
 
 /** While a night photo is taken; a live region, so TalkBack says it too. */
 @Composable

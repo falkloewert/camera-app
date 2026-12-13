@@ -117,6 +117,11 @@ data class CameraUiState(
      */
     val dual: Boolean = false,
     /**
+     * Night mode of the mode bar (photo only, never with [dual], #142): the photo session runs night always, not only
+     * in a dark scene; no flash. Ends with any other mode, with dual or on a lens without night. Not kept across starts.
+     */
+    val nightMode: Boolean = false,
+    /**
      * Where the dual bubble sits; kept when dual ends, so it comes back in the same corner. It starts top left, the
      * app's switches sit top right (#125).
      */
@@ -175,6 +180,14 @@ data class CameraUiState(
     val nightCaptureRunning: Boolean = false,
     /** Processing progress of the pending night shot in percent, null while the camera reports none. */
     val captureProgress: Int? = null,
+    /** How long the steps of the pending night shot take; null where the camera gives no estimate (#142). */
+    val nightTimes: NightTimes? = null,
+    /**
+     * The bound night session's estimate for a shot taken now, in ms (capture and processing, without saving); it
+     * follows the scene and drives the night pill's seconds. Null without night binding or where the camera gives
+     * no estimate (#142).
+     */
+    val nightEstimateMs: Long? = null,
     /** Exposure compensation the bound session offers; null where it offers none (or nothing is bound). */
     val exposureRange: ExposureRange? = null,
     /**
@@ -207,3 +220,9 @@ data class CameraUiState(
     /** Look of the dual bubble, kept like [bubbleSize]. */
     val bubbleStyle: BubbleStyle get() = settings.bubbleStyle
 }
+
+/**
+ * The camera's estimate before a night shot in ms (#142): [captureMs] exposing the frames, [processingMs] merging
+ * them. Saving the photo after that is not in it.
+ */
+data class NightTimes(val captureMs: Long, val processingMs: Long)

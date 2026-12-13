@@ -14,6 +14,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
@@ -113,8 +114,6 @@ data class RailState(
     val lightOn: Boolean = false,
     /** Auto night wished; offered only with a light sensor and a lens that does night. Shares the wish with the flash. */
     val night: Boolean? = null,
-    /** The bound photo session runs night (auto night in the dark). */
-    val nightRunning: Boolean = false,
     val dual: Boolean? = null,
     /** Self-timer of the next photo in seconds, behind the arrow. */
     val timer: Int? = null,
@@ -168,6 +167,14 @@ data class CameraScreenState(
     val holdStill: Boolean = false,
     /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
     val captureProgress: Float? = null,
+    /** How long the steps of that night photo take, null where the camera gives no estimate. */
+    val nightTimes: NightTimes? = null,
+    /** The bound photo session runs night (night mode, or auto night in the dark): the shutter shows a moon. */
+    val nightShutter: Boolean = false,
+    /** The lens in use (in dual the one in the frame); auto night measures the light on its side. */
+    val lens: LensFacing = LensFacing.BACK,
+    /** The pill right of the Foto/Video switch, see [nightPill]; null where it does not show. */
+    val nightPill: NightPillState? = null,
     val rail: RailState = RailState(),
     /** The screen shines as ring light around the viewfinder, at full brightness (#123). */
     val ringLight: Boolean = false,
@@ -264,11 +271,12 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     val bothLenses = caps.forFacing(LensFacing.BACK) != null && caps.forFacing(LensFacing.FRONT) != null
     val modes = buildList {
         add(ScreenMode.PHOTO)
+        if (caps.forFacing(engine.lens)?.supportsNight == true && engine.lens !in engine.nightRefused) add(ScreenMode.NIGHT)
         add(ScreenMode.VIDEO)
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
     }
-    val screenMode = ScreenMode.of(engine.mode, engine.dual)
+    val screenMode = ScreenMode.of(engine.mode, engine.dual, engine.nightMode)
     val world = ControlMap.world(screenMode)
     fun allows(control: Control) = ControlMap.allows(screenMode, control)
     val settings = settingsSheet(engine, caps)
@@ -290,6 +298,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
             !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)) &&
             !(engine.dual && engine.binding == BindingStatus.BINDING),
+        nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
+        lens = engine.lens,
+        nightPill = if (allows(Control.NIGHT_PILL)) nightPill(engine, screenMode) else null,
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
         shutterEnabled = local.access == CameraAccess.GRANTED && !engine.isStopping &&
@@ -309,6 +320,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         },
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
+        nightTimes = engine.nightTimes,
         rail = rail(engine, caps, local, screenMode),
         ringLight = CameraStateReducer.ringLightActive(engine),
         showGrid = allows(Control.GRID) && local.grid,
@@ -349,7 +361,7 @@ private val LIVE_WHILE_RECORDING = setOf(Control.BUBBLE_LOOKS, Control.BUBBLE_BO
 internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities): SettingsSheetState? {
     val camera = caps.forFacing(engine.lens)
     fun allows(control: Control) =
-        ControlMap.allows(ScreenMode.of(engine.mode, engine.dual), control) && (!engine.isRecording || control in LIVE_WHILE_RECORDING)
+        ControlMap.allows(ScreenMode.of(engine.mode, engine.dual, engine.nightMode), control) && (!engine.isRecording || control in LIVE_WHILE_RECORDING)
     val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }
     val sheet = SettingsSheetState(
         photoAspect = SettingRow(PhotoAspect.entries, engine.settings.photoAspect).takeIf { allows(Control.PHOTO_ASPECT) },
@@ -395,7 +407,6 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
             null -> false
         },
         night = (engine.settings.light == LightMode.AUTO_NIGHT).takeIf { allows(Control.NIGHT) && autoNight },
-        nightRunning = ControlMap.allows(mode, Control.NIGHT) && engine.binding == BindingStatus.BOUND && engine.boundNight,
         dual = engine.dual.takeIf { allows(Control.DUAL) && caps.isScanned && caps.supportsDual },
         timer = local.timerSeconds.takeIf { allows(Control.TIMER) },
         grid = local.grid.takeIf { allows(Control.GRID) },
@@ -477,6 +488,7 @@ internal fun messageFor(rejection: CameraError): MessageKind = when (rejection.c
 /** Mode bar id of a mode ([ModeBarDefaults] ids, shared with `:core-ui`); with the dual camera on, photo or video stays marked. */
 fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> ModeBarDefaults.MODE_PHOTO
+    ScreenMode.NIGHT -> ModeBarDefaults.MODE_NIGHT
     ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> ModeBarDefaults.MODE_VIDEO
     ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
@@ -500,5 +512,28 @@ fun formatElapsed(elapsedMs: Long): String {
         String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
     } else {
         String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+    }
+}
+
+/**
+ * Night pill (#142, like Google Camera): moon and the seconds a night shot takes now. [seconds] is null where the
+ * camera gives no estimate (then only the moon). [toNightMode]: auto night runs in the dark, a tap picks night mode.
+ */
+data class NightPillState(val seconds: Int?, val toNightMode: Boolean)
+
+/**
+ * Night mode shows the pill always, photo only while auto night runs (a dark scene). It leaves during a night shot:
+ * its tap would change the mode and fail the shot.
+ * ponytail: the seconds are the extension's estimate (capture and processing), not checked against a stopwatch on the
+ * Pixel yet; calibrate with the "Night shot" log once a dark evening allows (#142).
+ */
+internal fun nightPill(engine: CameraUiState, screenMode: ScreenMode): NightPillState? {
+    if (engine.nightCaptureRunning) return null
+    val running = engine.binding == BindingStatus.BOUND && engine.boundNight
+    val seconds = engine.nightEstimateMs?.takeIf { running }?.let { ((it + 500) / 1000).toInt().coerceAtLeast(1) }
+    return when {
+        screenMode.night -> NightPillState(seconds, toNightMode = false)
+        running -> NightPillState(seconds, toNightMode = true)
+        else -> null
     }
 }
