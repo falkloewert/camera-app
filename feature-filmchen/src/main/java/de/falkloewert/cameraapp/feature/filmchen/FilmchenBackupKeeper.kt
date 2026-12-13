@@ -122,13 +122,16 @@ class FilmchenBackupKeeper(
         controller.importBackup(backup) { saved.complete(it) }
         if (!saved.await()) return TakeOver.FAILED
         if (backup.settings.isNotEmpty()) applySettings(backup.settings)
-        // Marks first: a death before the delete leaves a stray old file, the other way round no backup would be written ever again.
-        runCatching {
+        // Marks first: a death before the delete leaves a stray old file, the other way round no backup would be written
+        // ever again. Without the marks the old file stays too, it is then the only backup. The card switches last, as it
+        // lets the new backup be written, which must not race the delete.
+        val marked = runCatching {
             takenMark.createNewFile()
             offerMark.delete()
-        }
+        }.isSuccess && !offerMark.exists()
+        if (!marked) Log.w(TAG, "Takeover marks not written, old Filmchen backup kept")
+        else if (!file.delete(uri)) Log.w(TAG, "Old Filmchen backup not deleted")
         _card.value = BackupCard.TAKEN
-        if (!file.delete(uri)) Log.w(TAG, "Old Filmchen backup not deleted")
         return TakeOver.DONE
     }
 

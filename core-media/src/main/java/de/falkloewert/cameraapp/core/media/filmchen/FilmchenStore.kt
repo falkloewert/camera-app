@@ -84,11 +84,11 @@ class FilmchenStore(private val dir: File) {
  */
 fun writeAtomically(file: File, text: String) {
     val tmp = File(file.parentFile, file.name + ".tmp")
-    FileOutputStream(tmp).use { out ->
-        out.write(text.toByteArray())
-        out.fd.sync()
-    }
     try {
+        FileOutputStream(tmp).use { out ->
+            out.write(text.toByteArray())
+            out.fd.sync()
+        }
         Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     } catch (e: Exception) {
         tmp.delete()
