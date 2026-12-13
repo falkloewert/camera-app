@@ -59,6 +59,7 @@ class FilmchenControllerTest {
         /** Without the read permission the media store hides the clips of an earlier install. */
         var canReadAll = true
         val hidden = mutableSetOf<String>()
+        override fun canSeeEarlierInstalls() = canReadAll
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
 
         /** Like the media store's: trashed clips stay in their folder, only the normal scan hides them. */
