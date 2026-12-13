@@ -211,6 +211,16 @@ class CameraXEngine(
     private var cameraStateSource: LiveData<CameraState>? = null
     private val cameraStateObserver = Observer<CameraState> { cameraState ->
         cameraState.error?.let { Log.w(TAG, "Camera ${cameraState.type} error ${it.code}", it.cause) }
+        // A closed camera (background, taken by another app) drops the exposure compensation and the torch, while the
+        // wish stays (#112): the reopened one gets both again.
+        when (cameraState.type) {
+            CameraState.Type.CLOSING, CameraState.Type.CLOSED -> {
+                appliedExposure = 0
+                appliedTorch = false
+            }
+            CameraState.Type.OPEN -> syncAdjustments()
+            else -> Unit
+        }
         CameraHealth.evaluate(cameraState.type == CameraState.Type.OPEN, cameraState.error?.code)?.let {
             // A persistent recording would run on without frames; the closed camera dropped the torch.
             if (it is CameraEvent.CameraUnavailable) {

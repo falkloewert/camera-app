@@ -431,8 +431,9 @@ object CameraStateReducer {
             is CameraAction.FocusAt ->
                 if (state.binding == BindingStatus.BOUND && !state.liveSwapped) accept(state) else ignore(state)
 
+            // Like the sliders: after a live swap it would reach the bubble camera mid-clip.
             CameraAction.ResetAdjustments ->
-                if (state.exposureEv == 0f && state.warmth == 0f) ignore(state) else accept(state.copy(exposureEv = 0f, warmth = 0f))
+                if (state.liveSwapped || (state.exposureEv == 0f && state.warmth == 0f)) ignore(state) else accept(state.copy(exposureEv = 0f, warmth = 0f))
 
             // Like a tap, a late slider move on a dead or rebinding viewfinder is no error.
             is CameraAction.SetExposure -> {
@@ -442,7 +443,7 @@ object CameraStateReducer {
                     range == null -> reject(state, CameraErrorCode.UNSUPPORTED, "no exposure compensation")
                     else -> range.clamp(action.index).let {
                         val ev = (it * range.stepEv).coerceIn(-MAX_EXPOSURE_EV, MAX_EXPOSURE_EV)
-                        if (it == state.effectiveExposure) ignore(state) else accept(state.copy(exposureEv = ev))
+                        if (ev == state.exposureEv) ignore(state) else accept(state.copy(exposureEv = ev))
                     }
                 }
             }

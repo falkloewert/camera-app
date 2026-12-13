@@ -791,6 +791,7 @@ class CameraStateReducerTest {
         assertNeutral(reduce(bound().copy(exposureEv = 0.7f, warmth = -0.5f), CameraAction.ResetAdjustments).state)
         val neutral = adjusted(index = 0, warmth = 0f)
         assertFalse(reduce(neutral, CameraAction.ResetAdjustments).accepted)
+        assertFalse(reduce(adjusted().copy(liveSwapped = true), CameraAction.ResetAdjustments).accepted)
     }
 
     @Test
