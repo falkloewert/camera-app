@@ -127,6 +127,7 @@ import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
+import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
@@ -475,6 +476,7 @@ fun CameraScreen(
             glyphAngle = glyphAngle,
             onOpenSettings = { settingsOpen = true },
             onThumbnailBounds = { thumbnailBounds = it },
+            filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
         )
         CaptureFlight(
@@ -539,6 +541,7 @@ private fun Controls(
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
     onThumbnailBounds: (Rect) -> Unit,
+    filmchenOn: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -612,11 +615,17 @@ private fun Controls(
                     onClick = viewModel::onShutter,
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
-                    // The moon: this photo runs night and takes seconds (like Google Camera, #142).
-                    centerOverlay = if (state.nightShutter) {
-                        { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(NIGHT_SHUTTER_GLYPH)) }
-                    } else {
-                        null
+                    // The moon: this photo runs night and takes seconds (like Google Camera, #142). Otherwise the film
+                    // mark while the capture goes into a Filmchen (#152); the moon wins, it warns of the wait.
+                    centerOverlay = when {
+                        state.nightShutter -> {
+                            { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
+                        filmchenOn && state.shutter != ShutterButtonState.VideoRecording -> {
+                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
+                            { Icon(painterResource(R.drawable.ic_filmchen), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
+                        else -> null
                     },
                 )
                 // Night shot: the ring runs round the shutter until the photo is saved; same while a clip is finished.
@@ -994,7 +1003,7 @@ private fun StoppingRing() {
 }
 
 private val NIGHT_RING_STROKE = 4.dp
-private val NIGHT_SHUTTER_GLYPH = 28.dp
+private val SHUTTER_GLYPH = 28.dp
 
 /** While a night photo is taken; a live region, so TalkBack says it too. */
 @Composable
