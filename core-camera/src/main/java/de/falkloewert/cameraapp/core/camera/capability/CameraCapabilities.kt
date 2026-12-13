@@ -69,7 +69,8 @@ data class CameraCapability(
     /** Qualities the lens records as normal SDR video, ascending. */
     val videoQualities: List<VideoQuality> = emptyList(),
 ) {
-    val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
+    /** Only with a frame rate to record at: a profile whose ranges could not be read binds no session. */
+    val supportsSlowMotion: Boolean get() = slowMotionRates.isNotEmpty()
 
     /** Slow-motion capture rates in fps, ascending, see [HighSpeedPlanner.rates]. */
     val slowMotionRates: List<Int> get() = HighSpeedPlanner.rates(highSpeed)
