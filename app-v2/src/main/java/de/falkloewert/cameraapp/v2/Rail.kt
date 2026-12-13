@@ -72,9 +72,9 @@ internal fun Rail(
             }
             RailToggle(Control.LIGHT, icon, stringResource(label), rail.lightOn, open, glyphAngle, onLight)
         }
-        // Running night (it is dark) fills the button in the accent color: the photo will take seconds.
+        // Moon with an A: auto night; whether night runs right now shows the moon in the shutter (#142).
         rail.night?.let { on ->
-            RailToggle(Control.NIGHT, R.drawable.ic_night, stringResource(R.string.night_mode), on, open, glyphAngle, onNight, accent = rail.nightRunning)
+            RailToggle(Control.NIGHT, R.drawable.ic_night_auto, stringResource(R.string.night_auto), on, open, glyphAngle, onNight)
         }
         rail.dual?.let { on -> RailToggle(Control.DUAL, R.drawable.ic_dual, stringResource(R.string.mode_dual), on, open, glyphAngle, { onDual() }) }
         filmchen?.let {
@@ -119,7 +119,7 @@ internal fun Rail(
     }
 }
 
-/** One switch of the rail: filled white while on, [accent] fills it in the accent color instead. */
+/** One switch of the rail: filled white while on. */
 @Composable
 private fun RailToggle(
     control: Control,
@@ -129,7 +129,6 @@ private fun RailToggle(
     open: Boolean,
     glyphAngle: State<Float>,
     onClick: () -> Unit,
-    accent: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     RailRow(label, open) {
@@ -139,8 +138,8 @@ private fun RailToggle(
             colors = IconButtonDefaults.iconToggleButtonColors(
                 containerColor = overlayContainer(),
                 contentColor = scheme.onSurface,
-                checkedContainerColor = if (accent) scheme.primary else scheme.onSurface,
-                checkedContentColor = if (accent) scheme.onPrimary else scheme.surface,
+                checkedContainerColor = scheme.onSurface,
+                checkedContentColor = scheme.surface,
             ),
             modifier = Modifier.testTag(control.name),
         ) { RailIcon(icon, label, glyphAngle) }
