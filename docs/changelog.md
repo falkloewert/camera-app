@@ -8,6 +8,9 @@
 - **2026-12-12 (Filmchen: Speicher anzeigen, Clips nach dem Export aufräumen, Refs #118):**
   Die Filmchen-Liste zeigt je Filmchen, was seine eigenen Clips belegen („1,2 GB“, MediaStore `SIZE`, Galerie-Medien zählen nicht), oben die Summe. Export-Blatt: Haken „Danach Clips löschen (der Film bleibt)“, Standard aus; erst nach gespeichertem Export und nur, wenn der Inhalt noch der des Exports ist, gehen die eigenen Clips in den System-Papierkorb. Dasselbe im ⋮-Menü fertiger Filmchen: „Clips löschen, Film behalten“ (nur wenn der Film noch in der Galerie liegt). Neues Manifest-Feld `clipsTrashedAt` (analog `deletedAt`): Filmchen bleibt „Fertig · Clips gelöscht · 0 GB“, Editor, Export und Weiterfilmen gesperrt, „Clips wiederherstellen“ 30 Tage lang. Galerie-Medien werden nie angefasst.
 
+- **2026-12-13 (Filmchen: Datenverlust-Befunde geschlossen, Refs #110):**
+  Die Sicherung wird nur noch bei genug Platz überschrieben und bei Schreibfehler auf den alten Stand zurückgeschrieben (`overwriteKeepingOld`). Übernehmen meldet „fertig“ erst nach Speichern von Manifesten und Ziel (bei Fehler zurückgerollt) und nach dem Abgleich; die alte Sicherungsdatei wird erst nach den Marken gelöscht. Wiederherstellen scheitert, wenn ohne Leserecht Clips unsichtbar sind (sie blieben im System-Papierkorb). Ein fehlgeschlagener Editor-Speicherschritt lässt den Editor den Stand der Platte laden. `filmchen-exports-pending.json` wird gesperrt und atomar geschrieben (`writeAtomically`, auch vom `FilmchenStore` genutzt). Ein gelöschtes Filmchen wird nie Aufnahme-Ziel aus einer Sicherung.
+
 - **2026-12-12 (Weicher Sucher-Wechsel, Refs #142):**
   Das stehende letzte Bild beim Neuaufbau (Modus, Linse, Dual, Foto ↔ Nacht) ist jetzt 8 dp unscharf und blendet in 250 ms ins erste Bild der neuen Sitzung über, statt hart zu schneiden. Die 300-ms-Pause nach Nacht und Dual (#74-Sperre) bleibt.
 

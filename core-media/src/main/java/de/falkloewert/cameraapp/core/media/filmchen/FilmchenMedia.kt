@@ -1,15 +1,19 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
+import android.Manifest
 import android.app.PendingIntent
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +50,12 @@ interface FilmchenMedia {
     /** Which of [uris] are still there, not deleted or trashed (e.g. an export's files). The default trusts them. */
     suspend fun existing(uris: List<String>): List<String> = uris
 
+    /**
+     * False while the media store hides the clips of an earlier install (no read permission): [clipsIn] then cannot
+     * tell a clip that left the folder from one that is only invisible.
+     */
+    fun canSeeEarlierInstalls(): Boolean = true
+
     /** Gives back the persisted read grants of imported gallery videos and photos. */
     suspend fun releaseAccess(uris: List<String>) = Unit
 }
@@ -58,10 +68,22 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     private val videoPrefix = prefixOf(videoAlbum)
     private val photoPrefix = prefixOf(photoAlbum)
 
+    /** As the Filmchen list asks for them (BackupCard.kt): all of them, not "selected photos". */
+    private val readPermissions: List<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            listOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_IMAGES)
+        } else {
+            listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+
     /** Videos and photos of the same folder name belong to the same Filmchen. */
     override suspend fun scan(): List<ScannedClip> = withContext(Dispatchers.IO) {
         scan(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix, photo = false) +
             scan(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix, photo = true)
+    }
+
+    override fun canSeeEarlierInstalls(): Boolean = readPermissions.all {
+        ContextCompat.checkSelfPermission(appContext, it) == PackageManager.PERMISSION_GRANTED
     }
 
     override suspend fun clipsIn(folder: String): Set<String> = withContext(Dispatchers.IO) {
