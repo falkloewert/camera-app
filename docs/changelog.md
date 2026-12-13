@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-13 (Eine Overlay-Farbe, Refs #110):**
+  Zoom-Pille und Nacht-Pille hatten `#A6141414` (65 %), alle anderen Flächen über dem Sucher `surfaceContainer` mit 72 % (`#B81F1F1F`). Falk 2026-12-13: ein Wert. `CameraChromeColors.overlayContainer` ist jetzt `#B81F1F1F` und die einzige Quelle, `overlayContainer()` in `CameraScreen` liest sie. Zoom- und Nacht-Pille werden dadurch minimal dunkler und deckender.
+
 - **2026-12-13 (Einfachheits-Aufräumen ohne sichtbare Änderung, Refs #110):**
   Gelöscht, was nichts las: 16 Farbfelder in `CameraChromeColors`, 18 Maße in `CameraUiMetrics`, 2 Stile in `CameraTextStyles`, `CameraScreenState.timerSeconds`, `ZoomFormatter.formatBadge`, `RotationPolicy.CARDINAL_ANGLES`, die Preview-Modi Panorama/Porträt; mit ihren Tests. `DESIGN-SYSTEM.md` §2.1 führt die entfernten Farben als Zielwerte ohne Code-Namen. Das Option-Composable steht nur noch in `ExportSheet.kt`: das Format-Blatt im Filmchen-Editor hat jetzt wie das Export-Blatt transparente Zeilen (der dunkle Kasten hinter den Zeilen fällt weg, einzige sichtbare Änderung). Der Snackbar-Helfer `message` ist einmal in `FilmchenListScreen.kt`.
 

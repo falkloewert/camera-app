@@ -20,7 +20,7 @@ class CameraUiTokensTest {
         val chrome = DefaultCameraChromeColors
 
         assertEquals(0xFF000000.toInt(), chrome.cameraChromeBackground.toArgb())
-        assertEquals(0xA6141414.toInt(), chrome.overlayContainer.toArgb())
+        assertEquals(0xB81F1F1F.toInt(), chrome.overlayContainer.toArgb())
         assertEquals(0x99000000.toInt(), chrome.shutterRowScrim.toArgb())
         assertEquals(0xFFFFFFFF.toInt(), chrome.cameraAccent.toArgb())
         assertEquals(0xFF000000.toInt(), chrome.cameraOnAccent.toArgb())

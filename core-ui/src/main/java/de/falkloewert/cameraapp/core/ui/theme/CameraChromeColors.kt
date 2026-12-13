@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Color
 @Immutable
 data class CameraChromeColors(
     val cameraChromeBackground: Color = Color(0xFF000000),
-    val overlayContainer: Color = Color(0xA6141414),
+    val overlayContainer: Color = Color(0xB81F1F1F),
     val shutterRowScrim: Color = Color(0x99000000),
     val shutterContrastStroke: Color = Color(0x33FFFFFF),
     val cameraAccent: Color = Color(0xFFFFFFFF),

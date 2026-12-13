@@ -224,7 +224,7 @@ private fun viewfinderWidth(maxWidth: Dp, maxHeight: Dp, aspect: Float): Dp = mi
 
 /** Container color of controls floating over the live viewfinder. */
 @Composable
-internal fun overlayContainer(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
+internal fun overlayContainer(): Color = CameraAppTheme.chromeColors.overlayContainer
 
 /**
  * The camera screen: viewfinder in the shape of the saved frame, top-aligned like Google Camera (3:4 photo,
