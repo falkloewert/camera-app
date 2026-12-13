@@ -698,8 +698,8 @@ private fun Controls(
     }
 }
 
-/** 48 dp button 4 dp from the edge: its center on the one of the rail's 40 dp buttons, 8 dp from the edge. */
-private val HELP_BUTTON_END = 4.dp
+/** 48 dp button 8 dp from the edge, like the rail's buttons (48 dp touch): one column, measured on the Pixel 9 Pro. */
+private val HELP_BUTTON_END = 8.dp
 
 /**
  * Top of the „?“ (48 dp) over a black band [band] high: centered on it, so where the band is lower than the button it
