@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-13 (Einfachheits-Aufräumen ohne sichtbare Änderung, Refs #110):**
+  Gelöscht, was nichts las: 16 Farbfelder in `CameraChromeColors`, 18 Maße in `CameraUiMetrics`, 2 Stile in `CameraTextStyles`, `CameraScreenState.timerSeconds`, `ZoomFormatter.formatBadge`, `RotationPolicy.CARDINAL_ANGLES`, die Preview-Modi Panorama/Porträt; mit ihren Tests. `DESIGN-SYSTEM.md` §2.1 führt die entfernten Farben als Zielwerte ohne Code-Namen. Das Option-Composable steht nur noch in `ExportSheet.kt`: das Format-Blatt im Filmchen-Editor hat jetzt wie das Export-Blatt transparente Zeilen (der dunkle Kasten hinter den Zeilen fällt weg, einzige sichtbare Änderung). Der Snackbar-Helfer `message` ist einmal in `FilmchenListScreen.kt`.
+
 - **2026-12-12 (Weicher Sucher-Wechsel, Refs #142):**
   Das stehende letzte Bild beim Neuaufbau (Modus, Linse, Dual, Foto ↔ Nacht) ist jetzt 8 dp unscharf und blendet in 250 ms ins erste Bild der neuen Sitzung über, statt hart zu schneiden. Die 300-ms-Pause nach Nacht und Dual (#74-Sperre) bleibt.
 

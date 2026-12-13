@@ -287,7 +287,7 @@ class SettingsSheetTest {
     fun timerOutsideTheChoiceIsIgnored() {
         val vm = session()
         vm.setTimer(7)
-        assertEquals(0, vm.uiState.value.timerSeconds)
+        assertEquals(0, vm.uiState.value.rail.timer)
     }
 
     // Lasting settings
@@ -309,7 +309,6 @@ class SettingsSheetTest {
     @Test
     fun theTimerAndTheGridComeBackFromTheStore() {
         val vm = session(SettingsStore.InMemory(StoredSettings(timerSeconds = 5, grid = true)))
-        assertEquals(5, vm.uiState.value.timerSeconds)
         assertEquals(5, vm.uiState.value.rail.timer)
         assertTrue(vm.uiState.value.showGrid)
     }

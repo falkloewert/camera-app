@@ -30,17 +30,19 @@
 | `cameraAccent` | `#FFFFFF` | Aktive Auswahl-Flächen auf Kamera-Chrome & Sheet-Knöpfen (aktive Zoom-Stufe, aktive Modus-Pille, gewählter Sheet-Button) |
 | `cameraOnAccent` | `#000000` | Text & Icons auf `cameraAccent` |
 | `primaryGlyph` | `#FFFFFF` | Foto-Auslöser-Kern, Primär-Icons, Titel, Kopf-Chip-Füllung, Wertzeilen |
-| `secondaryGlyph` | `#C4C7C5` | Inaktive Icons & Sekundärtext |
-| `modeBarInactive` | `#8E918F` | Inaktive Einträge im Modus-Karussell & Tempo-Chips *(bei hellem Sucher-Hintergrund auf Kontrast achten)* |
+| secondaryGlyph | `#C4C7C5` | Inaktive Icons & Sekundärtext |
+| modeBarInactive | `#8E918F` | Inaktive Einträge im Modus-Karussell & Tempo-Chips *(bei hellem Sucher-Hintergrund auf Kontrast achten)* |
 | `videoAccent` | `#E53935` | Video-Auslöser-Kern, Aufnahme-Stopp-Quadrat, Aufnahme-Timer |
 | `levelerFocusSignal` | `#FEE75C` | Fokus-Ring, eingerastete Wasserwaage / Ziel-Fadenkreuz |
-| `gridLine` | `#40FFFFFF` (`rgba(255,255,255,0.25)`) | 3×3-Drittelraster |
-| `dockControlFill` | `#333333` | Linker/rechter Dock-Kreis, Foto/Video-Umschalter-Pille, Stärke-Pille |
-| `sheetPanel` | `#EB000000` | Einstellungs-Blatt-Hintergrund (Sucher dahinter **nicht** abgedunkelt) |
-| `sheetButtonInactive` | `#1F1F1F` | Inaktive Options-Quadrate im Blatt & Pro-Panel-Kacheln (Glyph `#E2E2E2`) |
-| `sheetTabActive` / `Inactive` | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (weiß wie `cameraAccent`) |
-| `sheetHandleOutline` | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
-| `proDivider` | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
+| gridLine | `#40FFFFFF` (`rgba(255,255,255,0.25)`) | 3×3-Drittelraster |
+| dockControlFill | `#333333` | Linker/rechter Dock-Kreis, Foto/Video-Umschalter-Pille, Stärke-Pille |
+| sheetPanel | `#EB000000` | Einstellungs-Blatt-Hintergrund (Sucher dahinter **nicht** abgedunkelt) |
+| sheetButtonInactive | `#1F1F1F` | Inaktive Options-Quadrate im Blatt & Pro-Panel-Kacheln (Glyph `#E2E2E2`) |
+| sheetTabActive / Inactive | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (weiß wie `cameraAccent`) |
+| sheetHandleOutline | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
+| proDivider | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
+
+Ohne Backticks: Zielwerte ohne Code-Feld (nicht mehr in `CameraChromeColors`, seit #110 entfernt, da nichts sie las). Die Oberfläche nimmt dafür heute `MaterialTheme.colorScheme`.
 
 ### 2.2 Material-3-Farbschema (neutral Schwarz-Weiß, seit 2026-11-30)
 
