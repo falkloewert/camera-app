@@ -33,7 +33,7 @@
 | R | **Rust-Stitching-Kern** (Voll-Pano, Vertikal-Fix, 360°-Sphäre, GPano-XMP, EXIF & Abbruch) | **Gebaut & gemergt (PR #25, Issue #27)**, NDK-Anbindung in M3 | `rust/panorama-stitcher/` | Issue #23, #27 |
 | B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Erledigt** (neutrale Basis, PR #61) | `:app`, `:core-*` | Issue #16 |
 | 1 | **360°-Photo-Sphere + interaktiver Viewer + Immich** | **Offen** | `:feature-panorama360` | §4.1 |
-| 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **In Arbeit**: Teil 1 Aufnahme-Ziel, Speicherung, Liste mit Papierkorb (#88); Editor #89, Export #90, Fotos #96 (2026-12-08) | `:feature-filmchen`, `:core-media` | §4.2 |
+| 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **Gebaut**: Aufnahme-Ziel, Speicherung, Liste mit Papierkorb (#88); Editor #89, Export #90, Fotos #96 (2026-12-08), Sicherung in `Documents/` (#111); Feinschliff in Einzel-Issues | `:feature-filmchen`, `:core-media` | §4.2 |
 | 3 | **Dual-Kamera** (Selfie-Blase, Zoom auf dem großen Bild) | **Erledigt (2026-12-01, `:app-v2`)**: Schalter „Dual“ in der Leiste (seit #125, vorher Modus) für Foto und Video, Blase in jede Ecke ziehbar | `:app-v2`, `:core-camera` | §4.3, Issue #58 |
 | 4 | **Panorama (Weitwinkel, waagerecht/senkrecht, Selfie)** | **v1 teilweise** – **PM-17 (volle Auflösung)** & **PM-18 (vertikal)** offen → Neubau auf Rust-Kern | `:feature-panorama360` | §4.4 |
 | 5 | **Kamera während Videoaufnahme umdrehen** | **Erledigt (`:app-v2`, PR #47)**: CameraX-Persistent-Recording, ein Clip mit beiden Kameras | `:app-v2` | PR #47 |
