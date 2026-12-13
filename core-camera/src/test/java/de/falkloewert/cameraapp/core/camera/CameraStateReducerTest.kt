@@ -722,6 +722,8 @@ class CameraStateReducerTest {
         val wide = start.copy(exposureRange = ExposureRange(-24, 24, 1f / 6))
         assertEquals(2f, reduce(wide, CameraAction.SetExposure(24)).state.exposureEv, 1e-6f)
         assertFalse(reduce(adjusted(index = 12), CameraAction.SetExposure(13)).accepted)
+        // At the two stops already, a further step on a wider range changes nothing.
+        assertFalse(reduce(wide.copy(exposureEv = 2f), CameraAction.SetExposure(13)).accepted)
     }
 
     @Test
