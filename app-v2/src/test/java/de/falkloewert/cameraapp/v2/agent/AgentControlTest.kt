@@ -26,7 +26,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgentControlTest {
 
-    private val engine = FakeCameraEngine()
+    private val engine = FakeCameraEngine(FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true))
     private lateinit var vm: CameraViewModel
     private lateinit var agent: AgentControl
 
@@ -95,6 +95,8 @@ class AgentControlTest {
         run("dual", "an")
 
         assertTrue(engine.state.value.dual)
+        assertTrue(run("dual", "aus").ok)
+        assertFalse(engine.state.value.dual)
     }
 
     @Test
