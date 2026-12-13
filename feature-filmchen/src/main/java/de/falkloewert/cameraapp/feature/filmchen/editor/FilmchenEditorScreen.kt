@@ -744,14 +744,14 @@ fun FilmchenEditorScreen(
 }
 
 /**
- * Slow motion in the preview: speed and pitch both 1/[tempo], as the export does it (Media3's SpeedChangingAudioProcessor
- * does not keep the pitch), so the sound of an unmuted slowed piece is the same in both.
+ * Slow motion in the preview: speed 1/[tempo], pitch kept, as the export does it, so the sound of an unmuted slowed
+ * piece is the same in both.
  * ponytail: the speed switches when the player reaches the next piece, the first frames of a piece may still run at the
  * old rate; per-piece speed in the player (or a preview built by the Transformer) if that is visible.
  */
 private fun ExoPlayer.setTempo(tempo: Int) {
     val rate = 1f / tempo.coerceAtLeast(1)
-    playbackParameters = PlaybackParameters(rate, rate)
+    playbackParameters = PlaybackParameters(rate)
 }
 
 private enum class Sheet { FORMAT, ADD, REMOVED }

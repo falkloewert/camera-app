@@ -71,7 +71,7 @@ class ScreenStateTest {
         val back = buildScreenState(bound(), caps, granted)
         val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
 
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), back.modes)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), back.modes)
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), front.modes)
     }
 
@@ -387,5 +387,24 @@ class ScreenStateTest {
         assertEquals(ExposureSlider(3, -12, 12), exposureSlider(3, ExposureRange(-24, 24, 1f / 6)))
         // A smaller range stays as reported.
         assertEquals(ExposureSlider(0, -2, 6), exposureSlider(0, ExposureRange(-2, 6, 1f / 3)))
+    }
+
+    @Test
+    fun theNightPillShowsInAutoNightOnlyInTheDarkAndAlwaysInNightMode() {
+        fun pill(engine: CameraUiState) = buildScreenState(engine, caps, granted).nightPill
+        val autoNight = bound().copy(boundNight = true, nightEstimateMs = 2_600)
+        assertEquals(NightPillState(seconds = 3, toNightMode = true), pill(autoNight))
+        // Bright: the photo session runs normal, no pill.
+        assertNull(pill(bound()))
+        // Night mode shows it also before the night session is bound, then without seconds.
+        assertEquals(NightPillState(seconds = 3, toNightMode = false), pill(autoNight.copy(nightMode = true)))
+        assertEquals(NightPillState(seconds = null, toNightMode = false), pill(autoNight.copy(nightMode = true, binding = BindingStatus.BINDING)))
+        // Without an estimate only the moon; at least 1 s.
+        assertEquals(NightPillState(seconds = null, toNightMode = true), pill(autoNight.copy(nightEstimateMs = null)))
+        assertEquals(1, pill(autoNight.copy(nightEstimateMs = 200))?.seconds)
+        // During the shot it leaves (its tap would change the mode); video and dual have none.
+        assertNull(pill(autoNight.copy(nightCaptureRunning = true, photosInProgress = 1)))
+        assertNull(pill(autoNight.copy(mode = CaptureMode.VIDEO)))
+        assertNull(pill(autoNight.copy(dual = true)))
     }
 }

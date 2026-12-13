@@ -24,6 +24,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.SpeedParameters
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SpeedProvider
@@ -306,9 +307,9 @@ class FilmchenExporter private constructor(
         }
     }
 
-    /** Slow motion: picture and sound of the piece run at 1/[speed] (the preview plays it at the same rate). */
+    /** Slow motion: picture and sound of the piece run at 1/[speed], the sound keeps its pitch (as in the preview). */
     private fun EditedMediaItem.Builder.withSpeed(speed: Int): EditedMediaItem.Builder =
-        if (speed <= 1) this else setSpeed(ConstantSpeed(1f / speed))
+        if (speed <= 1) this else setSpeed(SpeedParameters(ConstantSpeed(1f / speed), /* shouldMaintainPitch= */ true))
 
     private class ConstantSpeed(private val speed: Float) : SpeedProvider {
         override fun getSpeed(timeUs: Long) = speed
