@@ -479,7 +479,7 @@ fun CameraScreen(
                     painterResource(R.drawable.ic_help),
                     contentDescription = stringResource(R.string.help),
                     tint = if (state.ringLight) Color.Black else Color.White,
-                    modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+                    modifier = Modifier.size(HELP_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
                 )
             }
         }
@@ -698,8 +698,12 @@ private fun Controls(
     }
 }
 
-/** 48 dp button 8 dp from the edge, like the rail's buttons (48 dp touch): one column, measured on the Pixel 9 Pro. */
-private val HELP_BUTTON_END = 8.dp
+/**
+ * One glyph width left of the rail's column (8 dp edge + [HELP_GLYPH]): the status bar's privacy dot sits top right,
+ * the „?“ must not touch it (Falk on the Pixel 9 Pro).
+ */
+private val HELP_GLYPH = 28.dp
+private val HELP_BUTTON_END = 8.dp + HELP_GLYPH
 
 /**
  * Top of the „?“ (48 dp) over a black band [band] high: centered on it, so where the band is lower than the button it
