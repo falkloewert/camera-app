@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-13 (Filmchen: Datenverlust-Befunde geschlossen, Refs #110):**
+  Die Sicherung wird nur noch bei genug Platz überschrieben und bei Schreibfehler auf den alten Stand zurückgeschrieben (`overwriteKeepingOld`). Übernehmen meldet „fertig“ erst nach Speichern von Manifesten und Ziel (bei Fehler zurückgerollt) und nach dem Abgleich; die alte Sicherungsdatei wird erst nach den Marken gelöscht. Wiederherstellen scheitert, wenn ohne Leserecht Clips unsichtbar sind (sie blieben im System-Papierkorb). Ein fehlgeschlagener Editor-Speicherschritt lässt den Editor den Stand der Platte laden. `filmchen-exports-pending.json` wird gesperrt und atomar geschrieben (`writeAtomically`, auch vom `FilmchenStore` genutzt). Ein gelöschtes Filmchen wird nie Aufnahme-Ziel aus einer Sicherung.
+
 - **2026-12-12 (Weicher Sucher-Wechsel, Refs #142):**
   Das stehende letzte Bild beim Neuaufbau (Modus, Linse, Dual, Foto ↔ Nacht) ist jetzt 8 dp unscharf und blendet in 250 ms ins erste Bild der neuen Sitzung über, statt hart zu schneiden. Die 300-ms-Pause nach Nacht und Dual (#74-Sperre) bleibt.
 
