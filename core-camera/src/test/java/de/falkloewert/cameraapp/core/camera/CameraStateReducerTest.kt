@@ -294,6 +294,20 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun nightModeEndsOnALensThatRefusedNight() {
+        val bothNight = caps.copy(cameras = caps.cameras.map { it.copy(supportsNight = true) })
+        val night = bound().copy(nightMode = true, nightRefused = setOf(LensFacing.FRONT))
+        assertFalse(CameraStateReducer.reduce(night, CameraAction.SelectLens(LensFacing.FRONT), bothNight).state.nightMode)
+    }
+
+    @Test
+    fun noRingLightInNightMode() {
+        val front = bound(lens = LensFacing.FRONT).copy(torch = true)
+        assertTrue(CameraStateReducer.ringLightActive(front))
+        assertFalse(CameraStateReducer.ringLightActive(front.copy(nightMode = true)))
+    }
+
+    @Test
     fun theNightShotKeepsTheCameraEstimateUntilSaved() {
         val shooting = reduce(bound().copy(boundNight = true), CameraAction.CapturePhoto).state
         val times = NightTimes(captureMs = 400, processingMs = 1_500)
