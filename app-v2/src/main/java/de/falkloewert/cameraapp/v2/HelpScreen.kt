@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -76,7 +77,8 @@ fun HelpScreen(developerStore: DeveloperStore, onBack: () -> Unit) {
         info.versionName.orEmpty() to PackageInfoCompat.getLongVersionCode(info)
     }
 
-    val leftText = { taps: Int -> context.resources.getQuantityString(R.plurals.help_unlock_left, taps, taps) }
+    val resources = LocalResources.current
+    val leftText = { taps: Int -> resources.getQuantityString(R.plurals.help_unlock_left, taps, taps) }
     val nowOn = stringResource(R.string.help_unlock_done)
     val alreadyOn = stringResource(R.string.help_unlock_already)
     val noBrowser = stringResource(R.string.help_no_browser)
