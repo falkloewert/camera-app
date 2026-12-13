@@ -8,6 +8,15 @@
 - **2026-12-12 (Filmchen: Speicher anzeigen, Clips nach dem Export aufräumen, Refs #118):**
   Die Filmchen-Liste zeigt je Filmchen, was seine eigenen Clips belegen („1,2 GB“, MediaStore `SIZE`, Galerie-Medien zählen nicht), oben die Summe. Export-Blatt: Haken „Danach Clips löschen (der Film bleibt)“, Standard aus; erst nach gespeichertem Export und nur, wenn der Inhalt noch der des Exports ist, gehen die eigenen Clips in den System-Papierkorb. Dasselbe im ⋮-Menü fertiger Filmchen: „Clips löschen, Film behalten“ (nur wenn der Film noch in der Galerie liegt). Neues Manifest-Feld `clipsTrashedAt` (analog `deletedAt`): Filmchen bleibt „Fertig · Clips gelöscht · 0 GB“, Editor, Export und Weiterfilmen gesperrt, „Clips wiederherstellen“ 30 Tage lang. Galerie-Medien werden nie angefasst.
 
+- **2026-12-12 (Weicher Sucher-Wechsel, Refs #142):**
+  Das stehende letzte Bild beim Neuaufbau (Modus, Linse, Dual, Foto ↔ Nacht) ist jetzt 8 dp unscharf und blendet in 250 ms ins erste Bild der neuen Sitzung über, statt hart zu schneiden. Die 300-ms-Pause nach Nacht und Dual (#74-Sperre) bleibt.
+
+- **2026-12-12 (Auto-Nacht misst hinten, neue Schwellen, Refs #142):**
+  Für die Rückkamera misst Auto-Nacht mit dem Lichtsensor hinten am Pixel (`com.google.sensor.rear_light`), sonst wie bisher vorn. Messrunde am Pixel: abgedeckt 0,2 lx, Halbdunkel 1, Zimmerlicht 40, nah an der Lampe 400–1700. Mit 10/40 lag Zimmerlicht im Band, darum blieb es nach Halbdunkel oft Nacht. Jetzt dunkel unter 3 lx, hell über 15 lx, Haltezeit 2 s statt 5 s.
+
+- **2026-12-12 (Modus Nacht und Mond im Auslöser, Refs #142):**
+  Neuer Modus „Nacht“ in der Foto-Welt: Nacht-Extension immer, nicht nur im Dunkeln (`CameraUiState.nightMode`, `ScreenMode.NIGHT`, kein neuer `CaptureMode`, wie Dual), ohne Blitz, Dual und Warm/Kalt; endet mit jedem anderen Modus und auf einer Linse ohne Nacht. Der Leisten-Knopf heißt „Nacht automatisch“ (Mond mit „A“), ob Nacht läuft zeigt jetzt der Mond im Auslöser statt des gefüllten Knopfs. Der Ring um den Auslöser hat drei Teile wie die Pipeline (Belichten nach Uhr, Verrechnen nach den Prozenten der Kamera, Speichern nach fester Zeit von 2 s, `NightRingClock`), wird bei Verzug langsamer statt in den nächsten Teil zu laufen, gleitet zwischen den Werten und läuft nach dem Speichern schnell voll.
+
 - **2026-12-12 (Debug-Logdatei, Refs #140):**
   Nur im Debug-Build kopiert ein `ContentProvider` (`app-v2/src/debug`) alles, was der App-Prozess in logcat schreibt, nach `files/logs/app.log` (zwei Teile à 5 MB, übersteht Neustart und vollen Ringpuffer), Absturz-Stacktraces direkt. Der Editor-Player hängt im Debug-Build ExoPlayers `EventLogger` an (Abspielen, Springen, abgelegte Bilder für #139). Release enthält nichts davon.
 

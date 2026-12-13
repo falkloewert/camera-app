@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crescent moon with a small A top right: auto night (#142). Own drawing, tinted by the Icon composable. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10,6 A8,8 0 1,0 18,14 A8,8 0 0,1 10,6 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17.1,1.5 L18.9,1.5 L22.2,10 L20.6,10 L19.85,7.9 L16.15,7.9 L15.4,10 L13.8,10 Z M16.6,6.6 L19.4,6.6 L18,2.9 Z" />
+</vector>
