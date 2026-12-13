@@ -162,6 +162,13 @@ class ScreenStateTest {
     }
 
     @Test
+    fun noLensSwitchWhileAPhotoIsProcessed() {
+        val night = bound().copy(photosInProgress = 1, nightCaptureRunning = true)
+        assertFalse(buildScreenState(night, caps, granted).canSwitchLens)
+        assertFalse(buildScreenState(bound().copy(photosInProgress = 1), caps, granted).canSwitchLens)
+    }
+
+    @Test
     fun zoomChipsComeFromTheCapabilitiesOfTheCurrentLens() {
         val back = buildScreenState(bound(), caps, granted)
         val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)

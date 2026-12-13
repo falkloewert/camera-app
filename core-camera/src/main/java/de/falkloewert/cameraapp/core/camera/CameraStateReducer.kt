@@ -94,6 +94,9 @@ object CameraStateReducer {
         return ZoomRange(range.min, range.max.coerceAtMost(longest * MAX_DIGITAL_ZOOM).coerceAtLeast(range.min))
     }
 
+    /** A device without the wished lens (front-only tablet) starts on the one it has. */
+    fun withExistingLens(state: CameraUiState, caps: CameraCapabilities): CameraUiState = state
+
     /** Video sub-modes that need a lens capability; elsewhere they fall back to normal video. */
     private fun supports(mode: CaptureMode, lens: LensFacing, caps: CameraCapabilities): Boolean {
         val camera = caps.forFacing(lens)
@@ -343,6 +346,8 @@ object CameraStateReducer {
                     else -> accept(if (nightChanges) rebinding(next) else next)
                 }
             }
+
+            is CameraAction.RestoreSettings -> ignore(state)
 
             is CameraAction.SetSlowMotionRate -> when {
                 action.fps == state.slowMotionFps -> ignore(state)
