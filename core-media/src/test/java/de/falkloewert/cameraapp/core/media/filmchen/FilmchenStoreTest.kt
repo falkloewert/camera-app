@@ -85,6 +85,13 @@ class FilmchenStoreTest {
         assertFalse(piece.muted || piece.fit || piece.imported)
         assertTrue(f.removed.isEmpty())
         assertNull(f.format)
+        assertNull(f.clipsTrashedAt)
+    }
+
+    @Test fun trashedClipsSurviveARestart() {
+        val s = store()
+        s.save(film("a", 1).copy(clipsTrashedAt = 77))
+        assertEquals(77L, s.loadAll().single().clipsTrashedAt)
     }
 
     @Test fun aMovedClipKeepsItsGalleryFlagOnDisk() {

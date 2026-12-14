@@ -28,7 +28,11 @@ object MediaConsent {
     /** The request the activity should show now. */
     val pending: StateFlow<Request?> = _pending.asStateFlow()
 
+    /** True while an activity collects [pending] in the foreground and can show the system dialog. */
+    fun canAsk(): Boolean = _pending.subscriptionCount.value > 0
+
     suspend fun ask(sender: IntentSender): Boolean = mutex.withLock {
+        if (!canAsk()) return false
         val request = Request(sender)
         _pending.value = request
         try {

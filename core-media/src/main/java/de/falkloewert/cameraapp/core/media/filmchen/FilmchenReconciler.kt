@@ -69,7 +69,8 @@ object FilmchenReconciler {
             .distinctBy { it.uri }
             .map { it.piece() }
         if (added.isEmpty() && filled == known.clips && removed == known.removed) return null
-        return known.copy(clips = filled + added, removed = removed, updatedAt = now)
+        // A clip joining a Filmchen whose clips are in the trash (#118) lifts the lock: it is not "Clips gelöscht" any more.
+        return known.copy(clips = filled + added, removed = removed, updatedAt = now, clipsTrashedAt = if (added.isEmpty()) known.clipsTrashedAt else null)
     }
 
     /** Folders of deleted Filmchen whose deletedAt is more than [TRASH_DAYS] ago. */

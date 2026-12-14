@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -80,6 +81,8 @@ fun ExportSheet(
     all: List<Filmchen>,
     albumName: String,
     exporter: FilmchenExporter,
+    clipsNotTrashed: Set<String> = emptySet(),
+    onTrashClips: (String) -> Unit = {},
 ) {
     val running = job is ExportJob.Running
     val isRunning by rememberUpdatedState(running)
@@ -104,7 +107,13 @@ fun ExportSheet(
                     LaunchedEffect(Unit) { exporter.dismiss() }
                 }
                 is ExportJob.Running -> Progress(job, exporter::cancel)
-                is ExportJob.Done -> Result(job, exporter::dismiss)
+                is ExportJob.Done -> Result(
+                    job = job,
+                    clipsTrashed = filmchen?.clipsTrashed == true,
+                    clipsNotTrashed = job.folder in clipsNotTrashed && filmchen?.clipsTrashed != true,
+                    onTrashClips = { onTrashClips(job.folder) },
+                    onDone = exporter::dismiss,
+                )
                 is ExportJob.Failed -> Failed(job, exporter::dismiss)
             }
         }
@@ -137,7 +146,10 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
             mapOf(false to ExportPlan.of(filmchen, false, i, all, side), true to ExportPlan.of(filmchen, true, i, all))
         }
     }
-    val plan = plans?.get(cuts)
+    // "Danach Clips löschen": off by default, only for a Filmchen that has own clips to trash.
+    val canDeleteClips = filmchen.ownRecordings.isNotEmpty() && !filmchen.clipsTrashed
+    var deleteClips by rememberSaveable(filmchen.folder) { mutableStateOf(false) }
+    val plan = plans?.get(cuts)?.copy(deleteClips = deleteClips && canDeleteClips)
     val last = if (cuts) filmchen.cuts else filmchen.film
     val replaced by produceState(emptyList<String>(), last) { value = last?.uris?.let { exporter.existing(it) }.orEmpty() }
 
@@ -212,6 +224,15 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
         val day = dateText(Instant.ofEpochMilli(last.at).atZone(ZoneId.systemDefault()).toLocalDate())
         Note(stringResource(if (cuts) R.string.filmchen_export_replaces_cuts else R.string.filmchen_export_replaces_film, day), warning = false)
     }
+    if (canDeleteClips) {
+        Row(
+            Modifier.fillMaxWidth().clickable { deleteClips = !deleteClips }.padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = deleteClips, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+            Text(stringResource(R.string.filmchen_export_delete_clips), style = MaterialTheme.typography.bodyLarge)
+        }
+    }
     Buttons {
         TextButton(onClick = exporter::dismiss) { Text(stringResource(R.string.filmchen_cancel)) }
         Button(onClick = { plan?.let(::start) }, enabled = plan != null && plan.pieces.isNotEmpty()) {
@@ -264,7 +285,13 @@ private fun Progress(job: ExportJob.Running, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun Result(job: ExportJob.Done, onDone: () -> Unit) {
+private fun Result(
+    job: ExportJob.Done,
+    clipsTrashed: Boolean,
+    clipsNotTrashed: Boolean,
+    onTrashClips: () -> Unit,
+    onDone: () -> Unit,
+) {
     val context = LocalContext.current
     val plan = job.plan
     Title(stringResource(if (plan.cuts) R.string.filmchen_export_done_cuts else R.string.filmchen_export_done_film))
@@ -278,6 +305,11 @@ private fun Result(job: ExportJob.Done, onDone: () -> Unit) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
     )
+    if (plan.deleteClips && clipsTrashed) {
+        Note(stringResource(R.string.filmchen_export_done_clips_deleted), warning = false)
+    } else if (plan.deleteClips && clipsNotTrashed) {
+        Note(stringResource(R.string.filmchen_clips_not_trashed), warning = true)
+    }
     Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val first = job.uris.first()
         if (!plan.cuts) {
@@ -291,7 +323,12 @@ private fun Result(job: ExportJob.Done, onDone: () -> Unit) {
             Text(stringResource(R.string.filmchen_export_view))
         }
     }
-    Buttons { Button(onClick = onDone) { Text(stringResource(R.string.filmchen_export_done)) } }
+    Buttons {
+        if (plan.deleteClips && clipsNotTrashed) {
+            FilledTonalButton(onClick = onTrashClips) { Text(stringResource(R.string.filmchen_export_delete_clips_now)) }
+        }
+        Button(onClick = onDone) { Text(stringResource(R.string.filmchen_export_done)) }
+    }
 }
 
 @Composable
