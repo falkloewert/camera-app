@@ -409,7 +409,7 @@ fun CameraScreen(
                 focusTap?.let { tap ->
                     key(tap) {
                         FocusControls(
-                            brightnessSide = brightnessSide(state.bubbleCorner, state.warmth != null),
+                            band = sliderBand(state.bubbleCorner, state.warmth != null),
                             center = tap.offset,
                             exposure = state.exposure,
                             warmth = state.warmth,

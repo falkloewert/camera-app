@@ -4,17 +4,21 @@ import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.DualLayout
 
-/** Edge of the viewfinder a focus slider stands at (#112). */
-internal enum class SliderSide { START, END }
+/** Vertical band along the left edge of the viewfinder for the focus sliders (#112). */
+internal enum class SliderBand { TOP, CENTER, BOTTOM }
 
 /**
- * Where the brightness slider stands (#112, Pixel Camera style): vertically centered on the right edge (while
- * warm/cold sits on the left edge). When warm/cold is absent (e.g. Dual mode) and a bubble sits on the right edge,
- * brightness moves to the free left edge so it never overlaps the bubble.
+ * Both sliders always sit on the left edge so the right edge stays free for the expandable rail.
+ * Vertically centered by default; when warm/cold is absent (Dual mode) and the selfie bubble occupies a left corner,
+ * the single brightness slider moves to the free half of the left edge so it never overlaps the bubble.
  */
-internal fun brightnessSide(corner: BubbleCorner?, hasWarmth: Boolean): SliderSide {
-    if (hasWarmth) return SliderSide.END
-    return if (corner == BubbleCorner.TOP_RIGHT || corner == BubbleCorner.BOTTOM_RIGHT) SliderSide.START else SliderSide.END
+internal fun sliderBand(corner: BubbleCorner?, hasWarmth: Boolean): SliderBand {
+    if (hasWarmth) return SliderBand.CENTER
+    return when (corner) {
+        BubbleCorner.TOP_LEFT -> SliderBand.BOTTOM
+        BubbleCorner.BOTTOM_LEFT -> SliderBand.TOP
+        else -> SliderBand.CENTER
+    }
 }
 
 /** Gap of the badge and the sliders to the edges of the viewfinder, in dp. */

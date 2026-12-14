@@ -83,11 +83,13 @@ private const val FOCUS_RING_PULSE_MS = 250
 private const val FOCUS_RING_HOLD_MS = 2_600L
 private const val FOCUS_RING_FADE_MS = 400
 
-// Feature 10 sliders at the left (warm/cold) and right (brightness) edges of the viewfinder (Pixel Camera style, #112):
-// each slider is a 48 dp wide touch target with a circular white thumb carrying its icon. They stay longer than the ring
-// and go without a trace: the badge in the top left tells that a value is off neutral.
+// Feature 10 sliders stacked vertically on the left edge of the viewfinder (Pixel Camera style, #112): the right edge
+// stays free for the expandable rail. Each slider is a 48 dp wide touch target with a circular white thumb carrying its
+// icon. They stay longer than the ring and go without a trace: the badge in the top left tells that a value is off neutral.
 private const val FOCUS_SLIDERS_HOLD_MS = 5_000L
-private val FOCUS_SLIDER_LENGTH = 176.dp
+private val FOCUS_SLIDER_LENGTH = 136.dp
+private val FOCUS_SLIDER_GAP = 12.dp
+private val FOCUS_SLIDER_TOP_CLEARANCE = 64.dp
 private val FOCUS_SLIDER_THUMB_SIZE = 32.dp
 private val FOCUS_SLIDER_ICON = 18.dp
 private val FOCUS_SLIDER_RESET_ICON = 20.dp
@@ -157,10 +159,10 @@ internal fun rememberShutterFeedback(cue: ShutterCue?, onHandled: (Long) -> Unit
 }
 
 /**
- * Focus ring centered on [center] (pixels in the viewfinder) and vertical sliders vertically centered on the edges of
- * the viewfinder (Pixel Camera style, #112): warm/cold on the left edge (orange-to-blue track) and brightness on the
- * right edge (or left in Dual mode when a bubble occupies the right edge, see [brightnessSide]), with a reset arrow
- * above the slider whenever either value is off neutral. Each slider appears only where the camera offers it.
+ * Focus ring centered on [center] (pixels in the viewfinder) and vertical sliders stacked on the left edge of the
+ * viewfinder (Pixel Camera style, #112): brightness on top, warm/cold below (orange-to-blue track), with a reset arrow
+ * above whenever either value is off neutral. Keeping both on the left leaves the right edge completely free for the
+ * expandable rail; [band] moves a lone brightness slider in Dual mode away from a left-corner bubble.
  * The ring pulses in and fades out; the sliders hold longer, any move starts their hold again, then [onGone].
  * Compose it once per tap, e.g. inside `key(tap)`.
  */
@@ -174,7 +176,7 @@ internal fun FocusControls(
     onReset: () -> Unit,
     onGone: () -> Unit,
     modifier: Modifier = Modifier,
-    brightnessSide: SliderSide = SliderSide.END,
+    band: SliderBand = SliderBand.CENTER,
 ) {
     val pulse = remember { Animatable(FOCUS_RING_PULSE_FROM) }
     val alpha = remember { Animatable(1f) }
@@ -210,7 +212,11 @@ internal fun FocusControls(
     }
     val offNeutral = (exposure != null && exposurePosition.roundToInt() != 0) ||
         (warmth != null && abs(warmthPosition) * WARMTH_STEPS >= 0.5f)
-    val resetSlotOnBrightness = exposure != null
+    val alignment = when (band) {
+        SliderBand.TOP -> Alignment.TopStart
+        SliderBand.CENTER -> Alignment.CenterStart
+        SliderBand.BOTTOM -> Alignment.BottomStart
+    }
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -229,55 +235,24 @@ internal fun FocusControls(
                 .border(FOCUS_RING_STROKE, CameraAppTheme.chromeColors.levelerFocusSignal, CircleShape),
         )
         if (exposure == null && warmth == null) return@Box
-        if (warmth != null) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = CameraSpacing.Sm)
-                    .graphicsLayer { this.alpha = sliderAlpha.value },
-            ) {
-                if (!resetSlotOnBrightness) {
-                    SliderResetSlot(visible = offNeutral) {
-                        warmthPosition = 0f
-                        moves++
-                        onReset()
-                    }
-                }
-                FocusSlider(
-                    position = warmthPosition,
-                    range = -1f..1f,
-                    onMove = {
-                        warmthPosition = it
-                        moves++
-                        onWarmth(it)
-                    },
-                    icon = R.drawable.ic_warmth,
-                    label = R.string.focus_warmth,
-                    tag = Control.WARMTH,
-                    interactionSource = warmthDrag,
-                    warmthGradient = true,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(alignment)
+                .padding(
+                    start = CameraSpacing.Sm,
+                    top = if (band == SliderBand.TOP) FOCUS_SLIDER_TOP_CLEARANCE else 0.dp,
+                    bottom = if (band == SliderBand.BOTTOM) CameraSpacing.Sm else 0.dp,
                 )
-                if (!resetSlotOnBrightness) Spacer(Modifier.height(CameraSpacing.MinTouchTarget))
+                .graphicsLayer { this.alpha = sliderAlpha.value },
+        ) {
+            SliderResetSlot(visible = offNeutral) {
+                exposurePosition = 0f
+                warmthPosition = 0f
+                moves++
+                onReset()
             }
-        }
-        if (exposure != null) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .align(if (brightnessSide == SliderSide.START) Alignment.CenterStart else Alignment.CenterEnd)
-                    .padding(
-                        start = if (brightnessSide == SliderSide.START) CameraSpacing.Sm else 0.dp,
-                        end = if (brightnessSide == SliderSide.END) CameraSpacing.Sm else 0.dp,
-                    )
-                    .graphicsLayer { this.alpha = sliderAlpha.value },
-            ) {
-                SliderResetSlot(visible = offNeutral) {
-                    exposurePosition = 0f
-                    warmthPosition = 0f
-                    moves++
-                    onReset()
-                }
+            if (exposure != null) {
                 FocusSlider(
                     position = exposurePosition,
                     range = exposure.min.toFloat()..exposure.max.toFloat(),
@@ -292,7 +267,28 @@ internal fun FocusControls(
                     interactionSource = exposureDrag,
                     warmthGradient = false,
                 )
-                // Symmetric bottom space keeps the slider track vertically centered, aligned with warm/cold on the left.
+            }
+            if (exposure != null && warmth != null) {
+                Spacer(Modifier.height(FOCUS_SLIDER_GAP))
+            }
+            if (warmth != null) {
+                FocusSlider(
+                    position = warmthPosition,
+                    range = -1f..1f,
+                    onMove = {
+                        warmthPosition = it
+                        moves++
+                        onWarmth(it)
+                    },
+                    icon = R.drawable.ic_warmth,
+                    label = R.string.focus_warmth,
+                    tag = Control.WARMTH,
+                    interactionSource = warmthDrag,
+                    warmthGradient = true,
+                )
+            }
+            // Keeps a lone centered slider balanced vertically against the reset slot above it.
+            if (band == SliderBand.CENTER && (exposure == null || warmth == null)) {
                 Spacer(Modifier.height(CameraSpacing.MinTouchTarget))
             }
         }
