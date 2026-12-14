@@ -550,8 +550,9 @@ fun FilmchenEditorScreen(
                 FilmchenEdit.trim(f, t.id, t.start0, maxOf(t.end0 + deltaMs, t.start0 + FilmchenEdit.MIN_PIECE_MS))
             }
             val p = next.clips.first { it.id == t.id }
-            // The left handle moves the piece's start: keep its right end where it is on screen.
-            dragX = if (t.left) t.viewX0 - (p.startMs - t.start0) * p.tempo * pxPerMs else t.viewX0
+            // The left handle moves the piece's start (a photo's: shortens its hold): keep its right end where it is on screen.
+            val leftShiftMs = if (p.photo) t.end0 - p.outMs else p.startMs - t.start0
+            dragX = if (t.left) t.viewX0 - leftShiftMs * p.tempo * pxPerMs else t.viewX0
             draft = next
             trim = t.copy(accumPx = accumPx, peekMs = if (t.left) p.startMs else (p.outMs - FRAME_MS).coerceAtLeast(p.startMs))
         }

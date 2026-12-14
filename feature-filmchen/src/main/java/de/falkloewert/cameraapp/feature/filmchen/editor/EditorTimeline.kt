@@ -276,7 +276,7 @@ private fun PieceView(
             Frames(span, from, to, pxPerMs, media)
             // Its length bottom left, held at the view's left edge while the piece runs on past it.
             if (minOf(x0 + width, viewWidth) - maxOf(x0, 0f) >= with(density) { MIN_LABEL_PIECE.toPx() }) {
-                val handle = if (selected && startsHere && !span.piece.photo) HANDLE_WIDTH else 0.dp
+                val handle = if (selected && startsHere) HANDLE_WIDTH else 0.dp
                 Text(
                     FilmchenLabels.seconds(span.piece.filmMs),
                     fontSize = 10.sp,
@@ -302,8 +302,8 @@ private fun PieceView(
         }
     }
     if (selected && !span.missing && !readOnly) {
-        // A photo has no start to trim: its right handle sets the time it stands.
-        if (startsHere && !span.piece.photo) Handle(x0, top, left = true, gestures)
+        // A photo has no start to trim: both its handles set the time it stands.
+        if (startsHere) Handle(x0, top, left = true, gestures)
         if (endsHere) Handle(x0 + width - with(density) { HANDLE_WIDTH.toPx() }, top, left = false, gestures)
     }
 }
