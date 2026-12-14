@@ -172,7 +172,7 @@ internal fun overwriteKeepingOld(
     }
 }
 
-/** Max size accepted when reading a user-picked SAF file (`*/*`): avoids OOM if a video is picked by mistake. */
+/** Max size accepted when reading a user-picked SAF file (any MIME type): avoids OOM if a video is picked by mistake. */
 internal const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
 
 internal fun readBoundedBytes(stream: InputStream, maxBytes: Int = MAX_BACKUP_BYTES): ByteArray? {
