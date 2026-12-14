@@ -29,4 +29,14 @@ class CameraCapabilityTest {
         assertEquals(listOf(120), fhdBroken.slowMotionRates)
         assertTrue(lens(HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(240, 240)))).supportsSlowMotion)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun exposureRangeRejectsZeroStepEv() {
+        ExposureRange(-6, 6, 0f)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun exposureRangeRejectsNaNStepEv() {
+        ExposureRange(-6, 6, Float.NaN)
+    }
 }

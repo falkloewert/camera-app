@@ -82,6 +82,12 @@ data class Filmchen(
     /** Every clip URI the Filmchen knows, in the film or removed. */
     val allUris: Set<String> get() = clips.mapTo(LinkedHashSet()) { it.uri }.apply { removed.mapTo(this) { it.piece.uri } }
 
+    /** The same Filmchen with the clips of [moved] (old URI to new URI) under their new URI, cuts and order kept. */
+    fun withUris(moved: Map<String, String>): Filmchen = if (moved.isEmpty()) this else copy(
+        clips = clips.map { p -> moved[p.uri]?.let { p.copy(uri = it) } ?: p },
+        removed = removed.map { r -> moved[r.piece.uri]?.let { r.copy(piece = r.piece.copy(uri = it)) } ?: r },
+    )
+
     /**
      * Own recordings and photos only, never imported gallery media: what deleting moves to the system trash.
      */

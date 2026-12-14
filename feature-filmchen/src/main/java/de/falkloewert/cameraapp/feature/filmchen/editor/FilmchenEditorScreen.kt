@@ -1,9 +1,12 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -81,6 +84,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,7 +98,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.RawResourceDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.image.ImageOutput
@@ -104,9 +110,13 @@ import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
+import de.falkloewert.cameraapp.feature.filmchen.MEDIA_READ_PERMISSIONS
+import de.falkloewert.cameraapp.feature.filmchen.MissingRestoreResult
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.RenameFilmchenDialog
+import de.falkloewert.cameraapp.feature.filmchen.canReadAllMedia
 import de.falkloewert.cameraapp.feature.filmchen.export.Option
 import de.falkloewert.cameraapp.feature.filmchen.message
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
@@ -137,7 +147,7 @@ import kotlin.math.abs
  * list's dialog ([onRename], #124).
  */
 @OptIn(ExperimentalMaterial3Api::class)
-@androidx.annotation.OptIn(UnstableApi::class) // ExoPlayer seek parameters and scrubbing, PlayerView resize modes
+@androidx.annotation.OptIn(UnstableApi::class, ExperimentalApi::class) // ExoPlayer seek parameters, scrubbing, dynamic scheduling, RawResourceDataSource, PlayerView resize modes
 @Composable
 fun FilmchenEditorScreen(
     filmchen: Filmchen,
@@ -148,6 +158,12 @@ fun FilmchenEditorScreen(
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
     onRename: (folder: String, name: String) -> Unit,
+    onInspectMissing: suspend (Collection<String>) -> Map<String, MissingClipCause> = { emptyMap() },
+    onRelinkMissing: suspend (Filmchen, Collection<String>) -> Map<String, String> = { _, _ -> emptyMap() },
+    onRestoreMissing: (uris: List<String>, onDone: (MissingRestoreResult) -> Unit) -> Unit = { _, onDone -> onDone(MissingRestoreResult(emptyList(), emptyList())) },
+    onRestoreTrashedClips: (onFailed: () -> Unit, onRestored: (Filmchen) -> Unit) -> Unit = { onFailed, _ -> onFailed() },
+    onMediaAccessGranted: () -> Unit = {},
+    now: () -> Long = System::currentTimeMillis,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -156,6 +172,8 @@ fun FilmchenEditorScreen(
     val snackbar = remember { SnackbarHostState() }
     val latest by rememberUpdatedState(filmchen)
     val save by rememberUpdatedState(onSave)
+    val inspectMissing by rememberUpdatedState(onInspectMissing)
+    val relinkMissing by rememberUpdatedState(onRelinkMissing)
     val changedText = stringResource(R.string.filmchen_editor_changed)
 
     val editor = remember(filmchen.folder) {
@@ -174,6 +192,33 @@ fun FilmchenEditorScreen(
     DisposableEffect(media) { onDispose { media.close() } }
     val infos = remember { mutableStateMapOf<String, ClipInfo?>() }
     val failed = remember { mutableStateListOf<String>() }
+    val missingCauses = remember { mutableStateMapOf<String, MissingClipCause>() }
+    var restoring by remember { mutableStateOf(false) }
+    var askedPermissionOnce by remember { mutableStateOf(false) }
+    var canReadMedia by remember { mutableStateOf(context.canReadAllMedia()) }
+
+    // A gallery app that deletes and restores a clip gives it a new URI: take that over (#113). The old URIs leave
+    // the probe results, the new ones are probed as any new clip.
+    suspend fun relink(targetUris: Collection<String>): Set<String> {
+        val moved = relinkMissing(editor.filmchen, targetUris)
+        if (moved.isEmpty()) return emptySet()
+        editor.settle(editor.filmchen.withUris(moved))
+        moved.keys.forEach { infos.remove(it); missingCauses.remove(it) }
+        failed.removeAll(moved.keys)
+        return moved.keys
+    }
+
+    suspend fun reprobe(targetUris: Collection<String>) {
+        val unique = targetUris.distinct()
+        if (unique.isEmpty()) return
+        failed.removeAll(unique.toSet())
+        media.invalidate(unique)
+        unique.forEach { uri -> infos[uri] = media.info(uri) }
+        val stillGone = unique.filter { infos[it] == null } - relink(unique.filter { infos[it] == null })
+        unique.filter { it !in stillGone }.forEach { missingCauses.remove(it) }
+        if (stillGone.isNotEmpty()) missingCauses.putAll(inspectMissing(stillGone))
+    }
+
     val uris = editor.filmchen.allUris
     LaunchedEffect(uris) {
         uris.filterNot { it in infos }.forEach { infos[it] = media.info(it) }
@@ -187,10 +232,25 @@ fun FilmchenEditorScreen(
         val filled = g.copy(clips = g.clips.map(::fill), removed = g.removed.map { it.copy(piece = fill(it.piece)) })
         if (filled != g) editor.settle(filled)
     }
-    // Missing, and videos still without a length (a photo has none, it holds its time): a placeholder, not in the playlist.
-    val missing = infos.filterValues { it == null }.keys + failed + editor.filmchen.clips.filter { it.durationMs == 0L && !it.photo }.map { it.uri }
+    // Missing: only clips that failed probing or playback (separated from clips still being probed with durationMs == 0).
+    val missing = (infos.filterValues { it == null }.keys + failed).toSet()
+    LaunchedEffect(missing) {
+        if (relink(missing).isNotEmpty()) return@LaunchedEffect
+        missingCauses.keys.retainAll(missing)
+        val unknown = missing.filterNot { it in missingCauses }
+        if (unknown.isNotEmpty()) missingCauses.putAll(inspectMissing(unknown))
+    }
+    val forReading = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        canReadMedia = context.canReadAllMedia()
+        askedPermissionOnce = true
+        if (canReadMedia) {
+            onMediaAccessGranted()
+            scope.launch { reprobe(missing) }
+        }
+    }
 
     val f = editor.filmchen
+    val readOnly = f.clipsTrashed
     val format = FilmFormat.of(f.format)
         ?: FilmFormat.auto(f.clips.firstOrNull { it.uri !in missing }?.let { infos[it.uri]?.portrait })
 
@@ -219,13 +279,20 @@ fun FilmchenEditorScreen(
         if (timeMs > committed.totalMs) timeMs = committed.totalMs
     }
 
-    // The preview player: the playable pieces as a clipped playlist.
+    // The preview player: every timed piece (playable or missing placeholder) as a 1:1 playlist.
+    val missingPlaceholderUri = remember { RawResourceDataSource.buildRawResourceUri(R.raw.missing_placeholder) }
     val player = remember {
-        ExoPlayer.Builder(context, PreviewRenderersFactory(context)).build().apply {
-            setSeekParameters(SeekParameters.EXACT)
-            // Debug builds log play, seek and dropped frames for the app log file (#140, #139).
-            if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) addAnalyticsListener(EventLogger())
-        }
+        ExoPlayer.Builder(context, PreviewRenderersFactory(context))
+            // Dynamic scheduling (default in media3 1.11) sleeps 1 s during a photo or placeholder before a video
+            // because ImageRenderer finishes early while the next video's renderers wait in STATE_ENABLED,
+            // freezing player.currentPosition in 1 s jumps (androidx/media #3286).
+            .experimentalSetDynamicSchedulingEnabled(false)
+            .build()
+            .apply {
+                setSeekParameters(SeekParameters.EXACT)
+                // Debug builds log play, seek and dropped frames for the app log file (#140, #139).
+                if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) addAnalyticsListener(EventLogger())
+            }
     }
     var playing by remember { mutableStateOf(false) }
     var currentId by remember { mutableStateOf<String?>(null) }
@@ -239,11 +306,19 @@ fun FilmchenEditorScreen(
     val stills = remember { mutableStateMapOf<String, Bitmap>() }
     // The player's own picture, for a photo not decoded ahead yet; it may come a little before its piece starts.
     var delivered by remember { mutableStateOf<Pair<Bitmap, Long>?>(null) }
+    val mutedIds = f.clips.filter { it.muted }.map { it.id }.toSet()
+    val currentMuted by rememberUpdatedState(mutedIds)
+    // Tempo: the player runs at 1/playbackTempo; missing placeholders already carry filmMs as their item duration (tempo = 1).
+    val speeds = committed.timed.associate { it.piece.id to it.playbackTempo }
+    val currentSpeeds by rememberUpdatedState(speeds)
+    val currentCommitted by rememberUpdatedState(committed)
     val stillOutput = remember {
         val main = Handler(Looper.getMainLooper())
         object : ImageOutput {
             override fun onImageAvailable(presentationTimeUs: Long, bitmap: Bitmap) {
                 main.post {
+                    // Never leak the 1x1 black placeholder bitmap into an adjacent real photo's still/delivered cache.
+                    if (currentCommitted.timed.firstOrNull { it.piece.id == currentId }?.missing == true) return@post
                     delivered = bitmap to System.nanoTime()
                     val s = still
                     if (s == null) still = Still(bitmap, presentationTimeUs / 1000, System.nanoTime())
@@ -254,12 +329,6 @@ fun FilmchenEditorScreen(
             override fun onDisabled() {}
         }
     }
-    val mutedIds = f.clips.filter { it.muted }.map { it.id }.toSet()
-    val currentMuted by rememberUpdatedState(mutedIds)
-    // Tempo: the player runs at 1/speed in a slowed piece; its positions are clip time, film time is that times speed.
-    val speeds = f.clips.associate { it.id to it.tempo }
-    val currentSpeeds by rememberUpdatedState(speeds)
-    val currentCommitted by rememberUpdatedState(committed)
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -274,7 +343,15 @@ fun FilmchenEditorScreen(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentId = mediaItem?.mediaId
-                val photo = currentCommitted.playable.firstOrNull { it.piece.id == mediaItem?.mediaId && it.piece.photo }?.piece
+                val span = currentCommitted.timed.firstOrNull { it.piece.id == mediaItem?.mediaId }
+                if (span?.missing == true) {
+                    still = null
+                    stillId = null
+                    player.volume = 0f
+                    player.setTempo(1)
+                    return
+                }
+                val photo = span?.piece?.takeIf { it.photo }
                 if (photo != null) {
                     stillId = photo.id
                     val recent = delivered?.takeIf { System.nanoTime() - it.second < DELIVERED_FRESH_NANOS }?.first
@@ -292,8 +369,8 @@ fun FilmchenEditorScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 // A clip vanished or lost its grant while the editor was open: it becomes "Clip fehlt".
-                val uri = currentCommitted.playable.getOrNull(player.currentMediaItemIndex)?.piece?.uri
-                if (uri != null && uri !in failed) failed += uri
+                val span = currentCommitted.timed.getOrNull(player.currentMediaItemIndex)
+                if (span != null && !span.missing && span.piece.uri !in failed) failed += span.piece.uri
             }
         }
         player.addListener(listener)
@@ -303,45 +380,64 @@ fun FilmchenEditorScreen(
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { player.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val nowRead = context.canReadAllMedia()
+        if (nowRead && !canReadMedia) onMediaAccessGranted()
+        canReadMedia = nowRead
+        // Re-probe missing clips after returning from Google Photos or settings (skipped while our own restore dialog runs).
+        if (!restoring && missing.isNotEmpty()) scope.launch { reprobe(missing) }
+    }
 
     fun seekPlayer(t: Long) {
-        val (span, offset) = committed.playableAt(t) ?: return
-        val index = committed.playable.indexOf(span)
+        val (span, offset) = committed.timedAt(t) ?: return
+        val index = committed.timed.indexOf(span)
         // Right after an edit the playlist may not be set yet; it starts at the time then anyway.
-        if (index < player.mediaItemCount) player.seekTo(index, offset / span.piece.tempo)
+        if (index < player.mediaItemCount) player.seekTo(index, offset / span.playbackTempo)
     }
-    val playlist = committed.playable.map { Triple(it.piece.id, it.piece.uri, it.piece.startMs to it.piece.endMs) }
+    val playlist = committed.timed.map { PlaylistEntry(it.piece.id, it.piece.uri, it.piece.startMs, it.piece.endMs, it.missing, it.piece.filmMs) }
     LaunchedEffect(playlist) {
         // ponytail: the whole playlist is set again after every edit (a short re-buffer); diff by id if it flickers.
         // A short wait first, so holding ‹ › at a photo sets it once at the end instead of 20 times a second.
         delay(PLAYLIST_SETTLE_MS)
-        val items = committed.playable.map { span ->
+        val items = committed.timed.map { span ->
             val p = span.piece
-            val item = MediaItem.Builder().setUri(p.uri).setMediaId(p.id)
-            if (p.photo) {
-                item.setImageDurationMs(p.lengthMs).setMimeType(infos[p.uri]?.mimeType)
+            if (span.missing) {
+                MediaItem.Builder()
+                    .setUri(missingPlaceholderUri)
+                    .setMediaId(p.id)
+                    .setImageDurationMs(p.filmMs)
+                    .setMimeType("image/png")
+                    .build()
             } else {
-                item.setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(p.startMs)
-                        .setEndPositionMs(p.endMs ?: C.TIME_END_OF_SOURCE)
-                        .build(),
-                )
+                val item = MediaItem.Builder().setUri(p.uri).setMediaId(p.id)
+                if (p.photo) {
+                    item.setImageDurationMs(p.lengthMs).setMimeType(infos[p.uri]?.mimeType)
+                } else {
+                    item.setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(p.startMs)
+                            .setEndPositionMs(p.endMs ?: C.TIME_END_OF_SOURCE)
+                            .build(),
+                    )
+                }
+                item.build()
             }
-            item.build()
         }
         if (items.isEmpty()) still = null // no video frame will come to clear the last photo
-        val at = committed.playableAt(timeMs)
-        player.setMediaItems(items, at?.let { committed.playable.indexOf(it.first) } ?: 0, at?.let { it.second / it.first.piece.tempo } ?: 0)
+        val at = committed.timedAt(timeMs)
+        player.setMediaItems(items, at?.let { committed.timed.indexOf(it.first) } ?: 0, at?.let { it.second / it.first.playbackTempo } ?: 0)
         player.prepare()
     }
-    LaunchedEffect(mutedIds, currentId) { player.volume = if (currentId in mutedIds) 0f else 1f }
+    LaunchedEffect(mutedIds, currentId, missing) {
+        val isMissing = committed.timed.firstOrNull { it.piece.id == currentId }?.missing == true
+        player.volume = if (isMissing || currentId in mutedIds) 0f else 1f
+    }
     LaunchedEffect(speeds, currentId) { player.setTempo(speeds[currentId] ?: 1) }
     LaunchedEffect(playing) {
         while (playing) {
             withFrameNanos { frameNanos = it }
-            val span = currentCommitted.playable.getOrNull(player.currentMediaItemIndex) ?: continue
-            timeMs = span.startMs + (player.currentPosition * span.piece.tempo).coerceIn(0, span.piece.filmMs)
+            val span = currentCommitted.timed.getOrNull(player.currentMediaItemIndex) ?: continue
+            timeMs = span.startMs + (player.currentPosition * span.playbackTempo).coerceIn(0, span.piece.filmMs)
         }
     }
     fun setTime(t: Long) {
@@ -414,6 +510,7 @@ fun FilmchenEditorScreen(
         }
 
         override fun longPress(contentX: Float, screenX: Float) {
+            if (readOnly) return
             val span = shown.spanAt(contentX) ?: return
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             player.pause()
@@ -434,7 +531,9 @@ fun FilmchenEditorScreen(
         }
 
         override fun handleStart(left: Boolean) {
+            if (readOnly) return
             val p = editor.selected ?: return
+            if (p.uri in missing) return
             player.pause()
             trim = TrimDrag(p.id, left, p.startMs, p.outMs, viewX, p.uri, if (left) p.startMs else p.outMs)
         }
@@ -451,8 +550,9 @@ fun FilmchenEditorScreen(
                 FilmchenEdit.trim(f, t.id, t.start0, maxOf(t.end0 + deltaMs, t.start0 + FilmchenEdit.MIN_PIECE_MS))
             }
             val p = next.clips.first { it.id == t.id }
-            // The left handle moves the piece's start: keep its right end where it is on screen.
-            dragX = if (t.left) t.viewX0 - (p.startMs - t.start0) * p.tempo * pxPerMs else t.viewX0
+            // The left handle moves the piece's start (a photo's: shortens its hold): keep its right end where it is on screen.
+            val leftShiftMs = if (p.photo) t.end0 - p.outMs else p.startMs - t.start0
+            dragX = if (t.left) t.viewX0 - leftShiftMs * p.tempo * pxPerMs else t.viewX0
             draft = next
             trim = t.copy(accumPx = accumPx, peekMs = if (t.left) p.startMs else (p.outMs - FRAME_MS).coerceAtLeast(p.startMs))
         }
@@ -493,20 +593,27 @@ fun FilmchenEditorScreen(
     val alreadyInGallery = stringResource(R.string.filmchen_editor_to_gallery_already)
     val saving = stringResource(R.string.filmchen_saving_to_gallery)
     val savedText = rememberSavedText()
+    val missingNoEdit = stringResource(R.string.filmchen_editor_missing_no_edit)
+    val missingNoSave = stringResource(R.string.filmchen_editor_missing_no_save)
+    val restoredOne = stringResource(R.string.filmchen_editor_missing_restored_one)
+    val restoreCancelled = stringResource(R.string.filmchen_editor_missing_cancelled)
+    val missingGoneText = stringResource(R.string.filmchen_editor_missing_gone)
+    val clipsRestoreFailed = stringResource(R.string.filmchen_clips_restore_failed)
+    val resources = context.resources
     var menuOpen by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     // "Leichter Zoom" of the photo on screen, as far as its time has run (the export zooms the same way). While playing
     // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
     // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
-    val shownSpan = committed.playableAt(timeMs)
+    val shownSpan = committed.timedAt(timeMs)
     val stillPx = with(density) { 480.dp.roundToPx() }
-    val nearPhotos = committed.playable.drop(shownSpan?.let { committed.playable.indexOf(it.first) } ?: 0)
-        .take(PRELOAD_PIECES).filter { it.piece.photo }.map { it.piece.uri }
+    val nearPhotos = committed.timed.drop(shownSpan?.let { committed.timed.indexOf(it.first) } ?: 0)
+        .take(PRELOAD_PIECES).filter { !it.missing && it.piece.photo }.map { it.piece.uri }
     LaunchedEffect(nearPhotos) {
         stills.keys.retainAll(nearPhotos.toSet())
         for (uri in nearPhotos) if (uri !in stills) media.still(uri, stillPx)?.let { stills[uri] = it }
     }
-    val stillSpan = committed.playable.firstOrNull { it.piece.id == stillId }
+    val stillSpan = committed.timed.firstOrNull { !it.missing && it.piece.id == stillId }
     val stillScale = still?.let { s ->
         val span = stillSpan ?: return@let 1f
         val offset = when {
@@ -518,6 +625,28 @@ fun FilmchenEditorScreen(
         }
         if (span.piece.zoom && span.piece.lengthMs > 0) FilmchenEdit.zoomAt(offset.toFloat() / span.piece.lengthMs) else 1f
     } ?: 1f
+
+    fun restoreUris(targets: List<String>) {
+        if (restoring || targets.isEmpty()) return
+        player.pause()
+        restoring = true
+        onRestoreMissing(targets) { result ->
+            scope.launch {
+                val unique = targets.distinct()
+                reprobe(unique)
+                restoring = false
+                val back = unique.count { infos[it] != null }
+                val msg = when {
+                    back == unique.size && unique.size == 1 -> restoredOne
+                    back == unique.size -> resources.getQuantityString(R.plurals.filmchen_editor_missing_restored_many, back, back)
+                    back > 0 -> resources.getString(R.string.filmchen_editor_missing_restored_some, back, unique.size)
+                    unique.all { missingCauses[it] == MissingClipCause.PERMANENTLY_GONE } -> missingGoneText
+                    else -> restoreCancelled
+                }
+                message(msg)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -536,7 +665,11 @@ fun FilmchenEditorScreen(
                     }
                 },
                 actions = {
-                    OutlinedButton(onClick = { sheet = Sheet.FORMAT }, contentPadding = PaddingValues(start = 12.dp, end = 6.dp)) {
+                    OutlinedButton(
+                        onClick = { sheet = Sheet.FORMAT },
+                        enabled = !readOnly,
+                        contentPadding = PaddingValues(start = 12.dp, end = 6.dp),
+                    ) {
                         // "Automatisch" shows in the sheet; the bar needs the room for "Exportieren".
                         Text(format.key)
                         Icon(painterResource(R.drawable.ic_drop_down), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -546,30 +679,35 @@ fun FilmchenEditorScreen(
                             player.pause()
                             onExport()
                         },
+                        enabled = !readOnly,
                         contentPadding = PaddingValues(horizontal = 16.dp),
                     ) { Text(stringResource(R.string.filmchen_export)) }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.filmchen_editor_more))
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            val piece = editor.selected
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.filmchen_editor_save_piece)) },
-                                // Dimmed but tappable like the tools: the tap says why.
-                                modifier = Modifier.alpha(if (piece != null && !piece.imported) 1f else 0.38f),
-                                onClick = {
-                                    menuOpen = false
-                                    when {
-                                        piece == null -> message(selectFirst)
-                                        piece.imported -> message(alreadyInGallery)
-                                        else -> {
-                                            message(saving, SnackbarDuration.Indefinite) // until the result replaces it, else a second tap copies twice
-                                            onSaveToGallery(piece.uri) { saved, of -> message(savedText(saved, of)) }
+                    if (!readOnly) {
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.filmchen_editor_more))
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                val piece = editor.selected
+                                val pieceMissing = piece != null && piece.uri in missing
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.filmchen_editor_save_piece)) },
+                                    // Dimmed but tappable like the tools: the tap says why.
+                                    modifier = Modifier.alpha(if (piece != null && !piece.imported && !pieceMissing) 1f else 0.38f),
+                                    onClick = {
+                                        menuOpen = false
+                                        when {
+                                            piece == null -> message(selectFirst)
+                                            pieceMissing -> message(missingNoSave)
+                                            piece.imported -> message(alreadyInGallery)
+                                            else -> {
+                                                message(saving, SnackbarDuration.Indefinite) // until the result replaces it, else a second tap copies twice
+                                                onSaveToGallery(piece.uri) { saved, of -> message(savedText(saved, of)) }
+                                            }
                                         }
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
                         }
                     }
                 },
@@ -587,6 +725,7 @@ fun FilmchenEditorScreen(
                 still = still?.bitmap,
                 stillScale = stillScale,
                 peek = peek,
+                missing = shownSpan?.first?.missing == true,
                 progress = if (committed.totalMs > 0) timeMs.toFloat() / committed.totalMs else 0f,
                 modifier = Modifier.weight(1f),
             )
@@ -595,19 +734,19 @@ fun FilmchenEditorScreen(
                 if (f.clips.isEmpty()) {
                     Row(Modifier.fillMaxSize().padding(top = CONTROLS_HEIGHT, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.filmchen_editor_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(16.dp))
-                        AddButton(onClick = { sheet = Sheet.ADD })
+                        if (!readOnly) AddButton(onClick = { sheet = Sheet.ADD })
                     }
                 } else {
-                    EditorTimeline(shown, viewX, editor.selectedId, reorder, media, gestures, onAdd = { sheet = Sheet.ADD })
+                    EditorTimeline(shown, viewX, editor.selectedId, reorder, media, gestures, onAdd = { sheet = Sheet.ADD }, readOnly = readOnly)
                 }
                 if (reorder == null) {
                     TimeRow(
                         timeMs = timeMs,
                         totalMs = committed.totalMs,
                         playing = playing,
-                        canPlay = committed.playable.isNotEmpty(),
-                        canUndo = editor.canUndo,
-                        canRedo = editor.canRedo,
+                        canPlay = committed.totalMs > 0L,
+                        canUndo = !readOnly && editor.canUndo,
+                        canRedo = !readOnly && editor.canRedo,
                         onPlay = {
                             if (playing) {
                                 player.pause()
@@ -620,9 +759,9 @@ fun FilmchenEditorScreen(
                         onRedo = editor::redo,
                         onFrame = { step ->
                             player.pause()
-                            // One frame of the clip at the line, at its own rate (30 or 60 fps).
-                            val at = committed.playableAt(timeMs)
-                            if (at == null) {
+                            // One frame of the clip at the line, at its own rate (30 or 60 fps); missing placeholders step by FRAME_MS.
+                            val at = committed.timedAt(timeMs)
+                            if (at == null || at.first.missing) {
                                 setTime(timeMs + step * FRAME_MS)
                             } else {
                                 val (span, offset) = at
@@ -643,7 +782,8 @@ fun FilmchenEditorScreen(
                 }
             }
             val selected = editor.selected
-            if (selected?.photo == true) {
+            val selectedMissing = selected != null && selected.uri in missing
+            if (!readOnly && selected?.photo == true && !selectedMissing) {
                 PhotoRow(
                     holdMs = selected.lengthMs,
                     zoom = selected.zoom,
@@ -651,54 +791,107 @@ fun FilmchenEditorScreen(
                     onZoom = { on -> editor.apply { FilmchenEdit.setZoom(it, selected.id, on) } },
                 )
             }
-            Toolbar(
-                selected = selected != null,
-                photo = selected?.photo == true,
-                muted = selected?.muted == true,
-                speed = selected?.tempo ?: 1,
-                fit = selected?.fit == true,
-                removedCount = f.removed.size,
-                onSplit = {
-                    player.pause()
-                    val at = committed.playableAt(timeMs)
-                    val span = at?.first
-                    if (selected != null && span?.piece?.id != selected.id) {
-                        message(outside)
-                    } else if (span?.piece?.photo == true) {
-                        message(photoNoSplit)
-                    } else if (span == null) {
-                        message(tooClose)
-                    } else {
-                        val ok = editor.apply { FilmchenEdit.split(it, span.piece.id, span.piece.startMs + at.second / span.piece.tempo) }
-                        if (ok) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            editor.selectedId = null
-                        } else {
+            when {
+                readOnly -> {
+                    val daysLeft = FilmchenLabels.daysLeft(f.clipsTrashedAt ?: 0L, now())
+                    TrashedClipsBar(
+                        canRestore = daysLeft > 0,
+                        restoring = restoring,
+                        onRestoreAll = {
+                            if (restoring) return@TrashedClipsBar
+                            player.pause()
+                            restoring = true
+                            onRestoreTrashedClips(
+                                {
+                                    restoring = false
+                                    message(clipsRestoreFailed)
+                                },
+                                { unlocked ->
+                                    editor.reload(unlocked)
+                                    scope.launch {
+                                        reprobe(unlocked.allUris)
+                                        restoring = false
+                                    }
+                                },
+                            )
+                        },
+                    )
+                }
+                selectedMissing -> {
+                    val piece = selected!!
+                    val cause = missingCauses[piece.uri] ?: MissingClipCause.IN_TRASH
+                    val restorableUris = f.clips.map { it.uri }.distinct().filter {
+                        it in missing && (missingCauses[it] ?: MissingClipCause.IN_TRASH) == MissingClipCause.IN_TRASH
+                    }
+                    MissingClipBar(
+                        cause = cause,
+                        restorableCount = restorableUris.size,
+                        restoring = restoring,
+                        onRestore = { restoreUris(listOf(piece.uri)) },
+                        onRestoreAll = { restoreUris(restorableUris) },
+                        onGrantPermission = {
+                            if (askedPermissionOnce) {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                                )
+                            } else {
+                                forReading.launch(MEDIA_READ_PERMISSIONS)
+                            }
+                        },
+                        onRemove = { editor.apply { FilmchenEdit.remove(it, piece.id) } },
+                    )
+                }
+                else -> Toolbar(
+                    selected = selected != null,
+                    photo = selected?.photo == true,
+                    muted = selected?.muted == true,
+                    speed = selected?.tempo ?: 1,
+                    fit = selected?.fit == true,
+                    removedCount = f.removed.size,
+                    onSplit = {
+                        player.pause()
+                        val at = committed.timedAt(timeMs)
+                        val span = at?.first
+                        if (selected != null && span?.piece?.id != selected.id) {
+                            message(outside)
+                        } else if (span?.missing == true) {
+                            message(missingNoEdit)
+                        } else if (span?.piece?.photo == true) {
+                            message(photoNoSplit)
+                        } else if (span == null) {
                             message(tooClose)
+                        } else {
+                            val ok = editor.apply { FilmchenEdit.split(it, span.piece.id, span.piece.startMs + at.second / span.piece.tempo) }
+                            if (ok) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                editor.selectedId = null
+                            } else {
+                                message(tooClose)
+                            }
                         }
-                    }
-                },
-                onTempo = {
-                    when {
-                        selected == null -> message(selectFirst)
-                        selected.photo -> message(photoNoTempo)
-                        else -> {
-                            val next = FilmchenEdit.SPEEDS[(FilmchenEdit.SPEEDS.indexOf(selected.tempo) + 1) % FilmchenEdit.SPEEDS.size]
-                            editor.apply { FilmchenEdit.setSpeed(it, selected.id, next) }
+                    },
+                    onTempo = {
+                        when {
+                            selected == null -> message(selectFirst)
+                            selected.photo -> message(photoNoTempo)
+                            else -> {
+                                val next = FilmchenEdit.SPEEDS[(FilmchenEdit.SPEEDS.indexOf(selected.tempo) + 1) % FilmchenEdit.SPEEDS.size]
+                                editor.apply { FilmchenEdit.setSpeed(it, selected.id, next) }
+                            }
                         }
-                    }
-                },
-                onRemove = { selected?.let { p -> editor.apply { FilmchenEdit.remove(it, p.id) } } ?: message(selectFirst) },
-                onFit = { selected?.let { p -> editor.apply { FilmchenEdit.setFit(it, p.id, !p.fit) } } ?: message(selectFirst) },
-                onMute = {
-                    when {
-                        selected == null -> message(selectFirst)
-                        selected.photo -> message(photoNoSound)
-                        else -> editor.apply { FilmchenEdit.setMuted(it, selected.id, !selected.muted) }
-                    }
-                },
-                onRemoved = { sheet = Sheet.REMOVED },
-            )
+                    },
+                    onRemove = { selected?.let { p -> editor.apply { FilmchenEdit.remove(it, p.id) } } ?: message(selectFirst) },
+                    onFit = { selected?.let { p -> editor.apply { FilmchenEdit.setFit(it, p.id, !p.fit) } } ?: message(selectFirst) },
+                    onMute = {
+                        when {
+                            selected == null -> message(selectFirst)
+                            selected.photo -> message(photoNoSound)
+                            else -> editor.apply { FilmchenEdit.setMuted(it, selected.id, !selected.muted) }
+                        }
+                    },
+                    onRemoved = { sheet = Sheet.REMOVED },
+                )
+            }
         }
     }
 
@@ -752,6 +945,16 @@ private fun ExoPlayer.setTempo(tempo: Int) {
 
 private enum class Sheet { FORMAT, ADD, REMOVED }
 
+/** Key for rebuilding the preview playlist whenever a piece, its range, missing state or film length changes. */
+private data class PlaylistEntry(
+    val id: String,
+    val uri: String,
+    val startMs: Long,
+    val endMs: Long?,
+    val missing: Boolean,
+    val filmMs: Long,
+)
+
 /** A photo the player put on screen: [offsetMs] into its piece at [shownAtNanos] (System.nanoTime). */
 private data class Still(val bitmap: Bitmap?, val offsetMs: Long, val shownAtNanos: Long)
 
@@ -778,6 +981,7 @@ private fun Preview(
     stillFit: Boolean,
     stillScale: Float,
     peek: Bitmap?,
+    missing: Boolean,
     progress: Float,
     modifier: Modifier,
 ) {
@@ -808,6 +1012,27 @@ private fun Preview(
                     contentScale = if (stillFit) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().background(Color.Black).graphicsLayer { scaleX = stillScale; scaleY = stillScale },
                 )
+            }
+            if (missing && peek == null) {
+                Column(
+                    Modifier.fillMaxSize().background(Color(0xFF141414)).padding(16.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_warning),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(40.dp),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.filmchen_editor_missing),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
             peek?.let {
                 Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(Color.Black))
@@ -1015,6 +1240,119 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
                 .padding(2.dp),
         )
         Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+/**
+ * Bottom bar for a #118 "Clips gelöscht" Filmchen opened read-only (#113): only the atomic "Clips wiederherstellen"
+ * action (or the 30-day expired notice), keeping the #118 invariant intact.
+ */
+@Composable
+private fun TrashedClipsBar(canRestore: Boolean, restoring: Boolean, onRestoreAll: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (canRestore) {
+            Button(onClick = onRestoreAll, enabled = !restoring) {
+                Icon(painterResource(R.drawable.ic_restore), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.filmchen_clips_restore))
+            }
+        } else {
+            Text(
+                stringResource(R.string.filmchen_editor_clips_trashed_expired),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/**
+ * Bottom bar when a missing clip is selected (#113): all editing tools are locked.
+ * - [MissingClipCause.IN_TRASH]: only "Wiederherstellen" (plus "Alle wiederherstellen (N)" when multiple clips are in trash).
+ * - [MissingClipCause.NEEDS_PERMISSION]: "Zugriff erlauben" (never offers removal while clips might still exist).
+ * - [MissingClipCause.PERMANENTLY_GONE] / [MissingClipCause.UNREADABLE] / [MissingClipCause.PICKER_IMPORT]:
+ *   clear reason + non-destructive "Entfernen" so the Filmchen is never trapped permanently.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MissingClipBar(
+    cause: MissingClipCause,
+    restorableCount: Int,
+    restoring: Boolean,
+    onRestore: () -> Unit,
+    onRestoreAll: () -> Unit,
+    onGrantPermission: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        when (cause) {
+            MissingClipCause.IN_TRASH -> {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Button(onClick = onRestore, enabled = !restoring) {
+                        Icon(painterResource(R.drawable.ic_restore), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.filmchen_editor_missing_restore))
+                    }
+                    if (restorableCount > 1) {
+                        FilledTonalButton(onClick = onRestoreAll, enabled = !restoring) {
+                            Text(stringResource(R.string.filmchen_editor_missing_restore_all, restorableCount))
+                        }
+                    }
+                }
+            }
+            MissingClipCause.NEEDS_PERMISSION -> {
+                Text(
+                    stringResource(R.string.filmchen_editor_missing_needs_permission),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                Button(onClick = onGrantPermission) {
+                    Text(stringResource(R.string.filmchen_backup_access_allow))
+                }
+            }
+            MissingClipCause.PERMANENTLY_GONE,
+            MissingClipCause.UNREADABLE,
+            MissingClipCause.PICKER_IMPORT,
+            -> {
+                val hint = when (cause) {
+                    MissingClipCause.PERMANENTLY_GONE -> R.string.filmchen_editor_missing_gone
+                    MissingClipCause.UNREADABLE -> R.string.filmchen_editor_missing_unreadable
+                    MissingClipCause.PICKER_IMPORT -> R.string.filmchen_editor_missing_picker
+                    else -> R.string.filmchen_editor_missing_gone
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilledTonalButton(onClick = onRemove) {
+                        Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.filmchen_editor_remove))
+                    }
+                }
+            }
+        }
     }
 }
 

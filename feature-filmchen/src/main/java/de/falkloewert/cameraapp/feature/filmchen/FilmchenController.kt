@@ -12,6 +12,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenReconciler
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
+import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
 import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
 import android.util.Log
 import kotlinx.coroutines.CancellationException
@@ -61,6 +62,9 @@ data class FilmchenState(
     /** Subfolder for the camera engine, null while off. */
     val captureFolder: String? get() = if (target.enabled) (target.folder ?: pendingFolder)?.let(FilmchenNaming::subfolder) else null
 }
+
+/** Result of [FilmchenController.restoreMissingClips]: URIs that are back vs URIs that could not be restored. */
+data class MissingRestoreResult(val restored: List<String>, val failed: List<String>)
 
 /**
  * Filmchen as a capture target: while on, every photo (also dual) and recording (video, dual, slow motion, time lapse)
@@ -274,27 +278,81 @@ class FilmchenController(
         _state.update { it.copy(clipsNotTrashed = if (missed) it.clipsNotTrashed + folder else it.clipsNotTrashed - folder) }
     }
 
-    /** Takes the clips of [folder] out of the trash again, within the 30 days; the Filmchen is editable again. [onFailed] as for [delete]. */
-    fun restoreClips(folder: String, onFailed: () -> Unit = {}) = mutate {
-        val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
-        val at = filmchen.clipsTrashedAt
+    /**
+     * Takes the clips of [folder] out of the trash again, within the 30 days; the Filmchen is editable again.
+     * [onFailed] runs on [scope] if restoring failed; [onRestored] runs on [scope] after the unlocked Filmchen is
+     * published, so an open editor can reload silently without a conflict notice (#113).
+     */
+    fun restoreClips(folder: String, onFailed: () -> Unit = {}, onRestored: (Filmchen) -> Unit = {}) {
+        var restoredFilmchen: Filmchen? = null
+        mutate(done = { ok -> if (ok) restoredFilmchen?.let(onRestored) }) {
+            val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
+            val at = filmchen.clipsTrashedAt
+            try {
+                check(at != null && filmchen.deletedAt == null && now() - at <= TimeUnit.DAYS.toMillis(FilmchenReconciler.TRASH_DAYS.toLong())) { "no clips to restore" }
+                val clips = ownClipsHere(filmchen)
+                check(clips.isNotEmpty()) { "clips gone" }
+                // Without read permission the clips of an earlier install are invisible: restoring only the visible subset
+                // would lift the lock while Android empties the rest from the trash in 30 days.
+                check(media.canSeeEarlierInstalls() || clips.size == filmchen.ownRecordings.size) { "clips not visible" }
+                val restored = filmchen.copy(clipsTrashedAt = null, updatedAt = now())
+                trashAndSave(restored, clips, trashed = false)
+                markClipsNotTrashed(folder, false)
+                restoredFilmchen = restored
+                copy(all = merge(all, listOf(restored)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Filmchen clips not restored: ${e.javaClass.simpleName}")
+                scope.launch { onFailed() }
+                this
+            }
+        }
+    }
+
+    /**
+     * Missing clips of [filmchen] that a gallery app put back under a new URI (#113), old URI to new URI; empty if
+     * none or the media store does not answer. The editor takes them over itself, without an undo step.
+     */
+    suspend fun relinkMissing(filmchen: Filmchen, missing: Collection<String>): Map<String, String> =
+        if (missing.isEmpty()) emptyMap() else withContext(io) { FilmchenReconciler.relinked(filmchen, scanOrEmpty(), missing.toSet()) }
+
+    /** Explains why each of [uris] is missing in the editor (#113); empty if the media store does not answer. */
+    suspend fun inspectMissing(uris: Collection<String>): Map<String, MissingClipCause> = withContext(io) {
         try {
-            check(at != null && filmchen.deletedAt == null && now() - at <= TimeUnit.DAYS.toMillis(FilmchenReconciler.TRASH_DAYS.toLong())) { "no clips to restore" }
-            val clips = ownClipsHere(filmchen)
-            check(clips.isNotEmpty()) { "clips gone" }
-            // Without read permission the clips of an earlier install are invisible: restoring only the visible subset
-            // would lift the lock while Android empties the rest from the trash in 30 days.
-            check(media.canSeeEarlierInstalls() || clips.size == filmchen.ownRecordings.size) { "clips not visible" }
-            val restored = filmchen.copy(clipsTrashedAt = null, updatedAt = now())
-            trashAndSave(restored, clips, trashed = false)
-            markClipsNotTrashed(folder, false)
-            copy(all = merge(all, listOf(restored)))
+            media.inspectMissing(uris)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Filmchen clips not restored: ${e.javaClass.simpleName}")
-            scope.launch { onFailed() }
-            this
+            Log.w(TAG, "Filmchen missing inspect failed: ${e.javaClass.simpleName}")
+            emptyMap()
+        }
+    }
+
+    /**
+     * Best-effort restore of one or more missing clips from the system trash directly from the editor (#113):
+     * unlike [restore] / [restoreClips], clips that succeed stay restored even if another clip in the same request
+     * is permanently gone. Never mutates [Filmchen.clipsTrashedAt] (those use [restoreClips]).
+     */
+    fun restoreMissingClips(uris: List<String>, onDone: (MissingRestoreResult) -> Unit) {
+        val unique = uris.distinct()
+        if (unique.isEmpty()) {
+            scope.launch { onDone(MissingRestoreResult(emptyList(), emptyList())) }
+            return
+        }
+        scope.launch {
+            val restored = withContext(io) {
+                try {
+                    media.setTrashed(unique, trashed = false, ask = true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Filmchen missing clips restore failed: ${e.javaClass.simpleName}")
+                    emptyList()
+                }
+            }
+            val restoredSet = restored.toSet()
+            onDone(MissingRestoreResult(restored = restored, failed = unique.filterNot { it in restoredSet }))
         }
     }
 

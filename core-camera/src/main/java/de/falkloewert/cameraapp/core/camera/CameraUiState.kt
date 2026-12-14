@@ -220,7 +220,11 @@ data class CameraUiState(
     val rejectionSeq: Long = 0,
 ) {
     /** The exposure index the bound session takes: the wish in its steps and range, 0 where it offers none. */
-    val effectiveExposure: Int get() = exposureRange?.let { it.clamp((exposureEv / it.stepEv).roundToInt()) } ?: 0
+    val effectiveExposure: Int
+        get() = exposureRange?.let {
+            val ev = exposureEv.takeIf { v -> v.isFinite() } ?: 0f
+            it.clamp((ev / it.stepEv).roundToInt())
+        } ?: 0
 
     /** The warmth the bound session takes: the wish where it can shift the white balance, else neutral. */
     val effectiveWarmth: Float get() = if (warmthAvailable) warmth else 0f

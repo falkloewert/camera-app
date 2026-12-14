@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,5 +69,15 @@ class TimeLapseTest {
     fun factorsAsSpecified() {
         assertEquals(listOf(5, 10, 30, 120), TimeLapse.FACTORS)
         assertTrue(TimeLapse.DEFAULT_FACTOR in TimeLapse.FACTORS)
+    }
+
+    @Test
+    fun timeLapseSizeLimitLeavesRoomForCopyAndRefusesWhenTooTight() {
+        val mb = 1024L * 1024L
+        // 150 MB free -> 50 MB above 100 MB reserve -> 25 MB budget (never bumped back up to 100 MB!).
+        assertEquals(25L * mb, timeLapseSizeLimitBytes(150L * mb))
+        // Below reserve -> null so recording fails upfront instead of losing the finished clip on ENOSPC.
+        assertNull(timeLapseSizeLimitBytes(100L * mb))
+        assertNull(timeLapseSizeLimitBytes(50L * mb))
     }
 }

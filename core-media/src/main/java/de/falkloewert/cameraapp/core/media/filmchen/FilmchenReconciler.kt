@@ -1,9 +1,21 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /** A video found under Movies/<album>/Filmchen/<folder>/ or a [photo] under Pictures/<album>/Filmchen/<folder>/ (not trashed). */
-data class ScannedClip(val uri: String, val folder: String, val dateAddedMs: Long, val durationMs: Long, val photo: Boolean = false) {
+data class ScannedClip(
+    val uri: String,
+    val folder: String,
+    val dateAddedMs: Long,
+    val durationMs: Long,
+    val photo: Boolean = false,
+    val takenMs: Long? = null, // capture time from an own file name ([takenMsOfName]), null for other names
+) {
     fun piece(): FilmchenClip = if (photo) FilmchenEdit.photoPiece(uri, dateAddedMs) else FilmchenClip(uri, dateAddedMs, durationMs)
 }
 
@@ -20,6 +32,7 @@ object FilmchenReconciler {
      * - folder without manifest: new Filmchen, createdAt = earliest dateAddedMs, dayIndex from parseFolder if it
      *   parses, else customName = folder.
      * - clips in the manifest that are missing on disk are kept (they may be imported from elsewhere).
+     *   An own clip that a gallery app put back under a new URI takes its old place instead of being appended ([relinked]).
      */
     fun reconcile(existing: List<Filmchen>, scanned: List<ScannedClip>, now: Long): List<Filmchen> {
         val byFolder = existing.associateBy { it.folder }
@@ -49,7 +62,9 @@ object FilmchenReconciler {
         )
     }
 
-    private fun update(known: Filmchen, sorted: List<ScannedClip>, now: Long): Filmchen? {
+    private fun update(stored: Filmchen, sorted: List<ScannedClip>, now: Long): Filmchen? {
+        val present = sorted.mapTo(HashSet()) { it.uri }
+        val known = stored.withUris(relinked(stored, sorted, stored.allUris.filterTo(HashSet()) { it !in present }))
         val byUri = sorted.associateBy { it.uri }
         fun FilmchenClip.filled(): FilmchenClip {
             val found = byUri[uri]
@@ -68,14 +83,54 @@ object FilmchenReconciler {
             .filter { it.uri !in knownUris }
             .distinctBy { it.uri }
             .map { it.piece() }
-        if (added.isEmpty() && filled == known.clips && removed == known.removed) return null
+        if (added.isEmpty() && filled == stored.clips && removed == stored.removed) return null
         // A clip joining a Filmchen whose clips are in the trash (#118) lifts the lock: it is not "Clips gelöscht" any more.
         return known.copy(clips = filled + added, removed = removed, updatedAt = now, clipsTrashedAt = if (added.isEmpty()) known.clipsTrashedAt else null)
     }
+
+    /** How far a file name's second may be off the clip's addedAt (rounding, the time the row was written). */
+    private const val NAME_SLACK_MS = 3_000L
+
+    /**
+     * Missing own clips a gallery app put back under a new URI (#113, Aves and Google Fotos delete the row and add a
+     * new one on restore, measured 14.12.2026): pairs each of [missing] (not imported) with a [scanned] clip of the
+     * same folder and kind that the Filmchen does not know, whose file name time fits its addedAt (a video is named
+     * at its start, its row may be written at its end). Closest first, each clip once; old URI to new URI.
+     */
+    fun relinked(filmchen: Filmchen, scanned: List<ScannedClip>, missing: Set<String>): Map<String, String> {
+        val known = filmchen.allUris
+        val gone = (filmchen.clips + filmchen.removed.map { it.piece })
+            .filter { it.uri in missing && !it.imported }
+            .distinctBy { it.uri }
+        val back = scanned.filter { it.folder == filmchen.folder && it.uri !in known && it.takenMs != null }.distinctBy { it.uri }
+        val pairs = gone.flatMap { piece ->
+            back.mapNotNull { clip ->
+                val late = piece.addedAt - clip.takenMs!!
+                if (clip.photo != piece.photo || late < -NAME_SLACK_MS || late > NAME_SLACK_MS + piece.durationMs) null
+                else Triple(abs(late), piece.uri, clip.uri)
+            }
+        }.sortedBy { it.first }
+        val moved = LinkedHashMap<String, String>()
+        pairs.forEach { (_, old, new) -> if (old !in moved && new !in moved.values) moved[old] = new }
+        return moved
+    }
+
 
     /** Folders of deleted Filmchen whose deletedAt is more than [TRASH_DAYS] ago. */
     fun expired(existing: List<Filmchen>, now: Long): List<String> {
         val limit = TimeUnit.DAYS.toMillis(TRASH_DAYS.toLong())
         return existing.filter { f -> f.deletedAt?.let { now - it > limit } == true }.map { it.folder }
     }
+}
+
+private val OWN_NAME = Regex("""(?:^|_)(?:IMG|VID|SLO|TLP)_(\d{8}_\d{6})(?!\d)""")
+private val NAME_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
+
+/**
+ * The capture time in an own file name (`FK_IMG_20261214_180905.jpg`, see MediaNaming; also with a gallery's
+ * " (1)"), read in [zone] as the camera wrote it; null for other names.
+ */
+fun takenMsOfName(name: String?, zone: ZoneId = ZoneId.systemDefault()): Long? {
+    val stamp = OWN_NAME.find(name ?: return null)?.groupValues?.get(1) ?: return null
+    return runCatching { LocalDateTime.parse(stamp, NAME_STAMP).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
 }
