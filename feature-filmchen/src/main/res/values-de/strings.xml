@@ -137,7 +137,7 @@
         <item quantity="one">%d Stück fehlt — erst im Editor wiederherstellen (oder entfernen, falls endgültig gelöscht).</item>
         <item quantity="other">%d Stücke fehlen — erst im Editor wiederherstellen (oder entfernen, falls endgültig gelöscht).</item>
     </plurals>
-    <string name="filmchen_export_replaces_film">Der Film vom %1$s wird ersetzt, der alte geht in den Papierkorb (30 Tage).</string>
+    <string name="filmchen_export_replace_film">Film vom %1$s ersetzen (der alte geht 30 Tage in den Papierkorb)</string>
     <string name="filmchen_export_replaces_cuts">Die Clips vom %1$s werden ersetzt, die alten gehen in den Papierkorb (30 Tage).</string>
     <string name="filmchen_export_nothing">Keine Stücke zum Exportieren.</string>
     <string name="filmchen_export_running_film">Film wird exportiert</string>

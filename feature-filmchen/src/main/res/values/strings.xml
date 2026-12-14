@@ -137,7 +137,7 @@
         <item quantity="one">%d piece is missing — restore it in the editor first (or remove it if permanently deleted).</item>
         <item quantity="other">%d pieces are missing — restore them in the editor first (or remove them if permanently deleted).</item>
     </plurals>
-    <string name="filmchen_export_replaces_film">The film of %1$s is replaced, the old one goes to the trash (30 days).</string>
+    <string name="filmchen_export_replace_film">Replace the film of %1$s (the old one goes to the trash for 30 days)</string>
     <string name="filmchen_export_replaces_cuts">The clips of %1$s are replaced, the old ones go to the trash (30 days).</string>
     <string name="filmchen_export_nothing">No pieces to export.</string>
     <string name="filmchen_export_running_film">Exporting film</string>

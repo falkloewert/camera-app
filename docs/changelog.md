@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-14 (Export: alten Film behalten, Closes #169):**
+  Ein neuer Film-Export ersetzte den alten immer (alter in den Papierkorb). Jetzt steht im Export-Blatt ein Haken „Film vom … ersetzen“ (an wie bisher); abgewählt bleibt der alte Film liegen und der neue bekommt vom MediaStore „(1)“ (Falk 2026-12-14). Gemerkt wird der neue Export, der alte ist danach eine normale Galerie-Datei. Nicht für „Für Schnitt-Apps“ (zwei Sätze 01.mp4 … in einem Ordner).
 - **2026-12-14 (Editor: Clips im Papierkorb sind als solche erkennbar, Refs #113):**
   Ein Filmchen mit gelöschten Clips spielte im Editor ganz normal ab, weil die App ihre eigenen Clips auch im Android-Papierkorb lesen darf; das wirkte, als wäre nichts gelöscht (Falk 2026-12-14). Jetzt liegt über der Vorschau ein dunkler Schleier mit Mülleimer, „Clips liegen im Papierkorb“ und „Endgültig gelöscht in n Tagen, am …“ (`FilmchenLabels.trashEndsOn`, Test: FilmchenControllerTest::labels); in der Liste steht „Clips gelöscht (noch n Tage)“. Der Hinweistext beim Löschen sagt nicht mehr „Clip fehlt“.
 - **2026-12-14 (Editor: Fotos haben links und rechts einen Griff):**
