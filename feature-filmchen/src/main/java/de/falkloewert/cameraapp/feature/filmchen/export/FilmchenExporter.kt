@@ -20,11 +20,14 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.SpeedParameters
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MatrixTransformation
@@ -40,6 +43,7 @@ import androidx.media3.transformer.Transformer
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
+import de.falkloewert.cameraapp.core.media.filmchen.writeAtomically
 import de.falkloewert.cameraapp.feature.filmchen.editor.mimeTypeOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +60,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -104,6 +109,7 @@ class FilmchenExporter private constructor(
     val job: StateFlow<ExportJob?> = _job.asStateFlow()
 
     private val pendingFile = File(app.filesDir, PENDING_FILE)
+    private val pendingLock = Any()
     private val _results = MutableStateFlow(readPending())
     val results: StateFlow<List<ExportOutcome>> = _results.asStateFlow()
 
@@ -125,7 +131,7 @@ class FilmchenExporter private constructor(
 
     /** [outcome] is in its manifest now. */
     fun recorded(outcome: ExportOutcome) {
-        writePending(_results.updateAndGet { it - outcome })
+        updatePending { it - outcome }
     }
 
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -169,7 +175,7 @@ class FilmchenExporter private constructor(
                 val published = withContext(NonCancellable) {
                     publish(plan, files).also { (uris, _) ->
                         val outcome = ExportOutcome(plan.folder, plan.cuts, ExportRecord(now(), plan.content, uris))
-                        withContext(Dispatchers.IO) { writePending(_results.updateAndGet { it + outcome }) }
+                        withContext(Dispatchers.IO) { updatePending { it + outcome } }
                     }
                 }
                 _job.value = ExportJob.Done(plan, published.first, published.second)
@@ -206,6 +212,7 @@ class FilmchenExporter private constructor(
                 EditedMediaItem.Builder(p.mediaItem(end))
                     .setRemoveAudio(p.muted)
                     .setEffects(Effects(listOf(stereo()), video))
+                    .withSpeed(p.speed)
                     .build()
             }
         }
@@ -301,6 +308,16 @@ class FilmchenExporter private constructor(
             if (firstUs < 0 || us < firstUs) firstUs = us
             Matrix().apply { FilmchenEdit.zoomAt((us - firstUs).toFloat() / totalUs).let { setScale(it, it) } }
         }
+    }
+
+    /** Slow motion: picture and sound of the piece run at 1/[speed], the sound keeps its pitch (as in the preview). */
+    private fun EditedMediaItem.Builder.withSpeed(speed: Int): EditedMediaItem.Builder =
+        if (speed <= 1) this else setSpeed(SpeedParameters(ConstantSpeed(1f / speed), /* shouldMaintainPitch= */ true))
+
+    private class ConstantSpeed(private val speed: Float) : SpeedProvider {
+        override fun getSpeed(timeUs: Long) = speed
+
+        override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
     }
 
     private fun ExportPiece.mediaItem(end: Long? = endMs): MediaItem {
@@ -413,6 +430,17 @@ class FilmchenExporter private constructor(
         emptyList()
     }
 
+    /** Change and write in one step: two writers (main thread, IO) must not leave the older list on disk. */
+    private fun updatePending(change: (List<ExportOutcome>) -> List<ExportOutcome>) = synchronized(pendingLock) {
+        val outcomes = _results.updateAndGet(change)
+        try {
+            writePending(outcomes)
+        } catch (e: IOException) {
+            // The list in memory is right; the file catches up with the next change.
+            Log.w(TAG, "Pending exports not written: ${e.javaClass.simpleName}")
+        }
+    }
+
     private fun writePending(outcomes: List<ExportOutcome>) {
         if (outcomes.isEmpty()) {
             pendingFile.delete()
@@ -429,9 +457,7 @@ class FilmchenExporter private constructor(
                     .put("uris", JSONArray(o.record.uris)),
             )
         }
-        val tmp = File(pendingFile.path + ".tmp")
-        tmp.writeText(array.toString())
-        tmp.renameTo(pendingFile)
+        writeAtomically(pendingFile, array.toString())
     }
 
     private fun Throwable.isNoSpace(): Boolean =

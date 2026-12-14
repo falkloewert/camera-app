@@ -47,18 +47,7 @@ class FilmchenStore(private val dir: File) {
 
     private fun write(file: File, text: String) {
         dir.mkdirs()
-        val tmp = File(dir, file.name + TMP_SUFFIX)
-        // Synced before the rename: after a power loss the manifest is the old or the new one, never empty.
-        FileOutputStream(tmp).use { out ->
-            out.write(text.toByteArray())
-            out.fd.sync()
-        }
-        try {
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (e: Exception) {
-            tmp.delete()
-            throw e
-        }
+        writeAtomically(file, text)
     }
 
     private inline fun <reified T> read(file: File): T? =
@@ -80,12 +69,29 @@ class FilmchenStore(private val dir: File) {
     private companion object {
         const val EXT = ".json"
         const val TARGET_FILE = "target.json"
-        const val TMP_SUFFIX = ".tmp"
         const val BROKEN_SUFFIX = ".broken"
         const val TAG = "Filmchen"
         val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
+    }
+}
+
+/**
+ * Writes [text] to [file] via `<file>.tmp` (synced), then an atomic rename: after a crash or power loss the file is the
+ * old or the new one, never empty. Blocking. A failure leaves the old file and no temp file behind.
+ */
+fun writeAtomically(file: File, text: String) {
+    val tmp = File(file.parentFile, file.name + ".tmp")
+    try {
+        FileOutputStream(tmp).use { out ->
+            out.write(text.toByteArray())
+            out.fd.sync()
+        }
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } catch (e: Exception) {
+        tmp.delete()
+        throw e
     }
 }

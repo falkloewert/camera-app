@@ -102,4 +102,14 @@ class FilmchenEditorTest {
         assertEquals(5_000L, layout.totalMs)
         assertEquals(2_000L to 3_000L, layout.spans[1].let { it.startMs to it.endMs })
     }
+
+    @Test fun aSlowedPieceIsLongerOnTheTimelineAndOthersStay() {
+        val slow = FilmchenEdit.setSpeed(film, "p1", 3)
+        val layout = TimelineLayout(slow.clips, emptySet(), pxPerMs = 0.01f, missingWidthPx = 50f)
+        val before = TimelineLayout(film.clips, emptySet(), pxPerMs = 0.01f, missingWidthPx = 50f)
+        assertEquals(before.spans[0].endMs * 3, layout.spans[0].endMs)
+        assertEquals(before.totalMs + 2 * before.spans[0].endMs, layout.totalMs)
+        assertEquals(before.spans[1].endMs - before.spans[1].startMs, layout.spans[1].endMs - layout.spans[1].startMs)
+        assertEquals(before.spans[0].width * 3, layout.spans[0].width, 1e-3f)
+    }
 }

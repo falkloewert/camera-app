@@ -369,6 +369,7 @@ class CameraXEngine(
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
+            is CameraAction.RestoreSettings,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
@@ -438,6 +439,8 @@ class CameraXEngine(
             caps = CameraXCapabilityScanner.scan(context)
             _capabilities.value = caps
         }
+        // No back camera (front-only tablet): bind the one the device has, the screen follows the state.
+        _state.value = CameraStateReducer.withExistingLens(_state.value, caps)
         val cameraProvider = try {
             provider ?: ProcessCameraProvider.awaitInstance(context).also { provider = it }
         } catch (e: CancellationException) {
@@ -924,10 +927,15 @@ class CameraXEngine(
         ).build()
         val pressedAt = SystemClock.elapsedRealtime()
         if (night) {
-            val estimate = capture.realtimeCaptureLatencyEstimate
-            Log.i(TAG, "Night shot: estimate capture ${estimate.captureLatencyMillis} ms + processing ${estimate.processingLatencyMillis} ms")
-            if (estimate != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY) {
-                emit(CameraEvent.CaptureEstimate(NightTimes(estimate.captureLatencyMillis, estimate.processingLatencyMillis)))
+            // A closing extension session throws here (see watchNightEstimate); the shot goes on without an estimate.
+            val estimate = runCatching { capture.realtimeCaptureLatencyEstimate }
+                .onFailure { Log.w(TAG, "Night estimate failed", it) }
+                .getOrNull()
+            if (estimate != null) {
+                Log.i(TAG, "Night shot: estimate capture ${estimate.captureLatencyMillis} ms + processing ${estimate.processingLatencyMillis} ms")
+                if (estimate != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY) {
+                    emit(CameraEvent.CaptureEstimate(NightTimes(estimate.captureLatencyMillis, estimate.processingLatencyMillis)))
+                }
             }
         }
         capture.takePicture(

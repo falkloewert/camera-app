@@ -5,8 +5,8 @@ import kotlin.math.roundToLong
 
 /**
  * Where the pieces sit on the timeline: as wide as they are long ([pxPerMs]), one after the other. A piece whose
- * clip is missing ([missingUris]) gets [missingWidthPx] and no film time, playback skips it. Film time runs over
- * the playable pieces only, which is also the player's playlist ([playable]).
+ * clip is missing ([missingUris]) gets [missingWidthPx] and no film time, playback skips it. Film time (a slowed
+ * piece is longer than its range) runs over the playable pieces only, which is also the player's playlist ([playable]).
  */
 class TimelineLayout(
     pieces: List<FilmchenClip>,
@@ -15,7 +15,7 @@ class TimelineLayout(
     missingWidthPx: Float,
 ) {
     data class Span(val piece: FilmchenClip, val x: Float, val width: Float, val startMs: Long, val missing: Boolean) {
-        val endMs: Long get() = if (missing) startMs else startMs + piece.lengthMs
+        val endMs: Long get() = if (missing) startMs else startMs + piece.filmMs
         val right: Float get() = x + width
     }
 
@@ -28,10 +28,10 @@ class TimelineLayout(
         var t = 0L
         spans = pieces.map { p ->
             val missing = p.uri in missingUris
-            val w = if (missing) missingWidthPx else p.lengthMs * pxPerMs
+            val w = if (missing) missingWidthPx else p.filmMs * pxPerMs
             Span(p, x, w, t, missing).also {
                 x += w
-                if (!missing) t += p.lengthMs
+                if (!missing) t += p.filmMs
             }
         }
         widthPx = x
@@ -59,7 +59,7 @@ class TimelineLayout(
     fun playableAt(timeMs: Long): Pair<Span, Long>? {
         val list = playable
         val span = list.firstOrNull { timeMs < it.endMs } ?: list.lastOrNull() ?: return null
-        return span to (timeMs - span.startMs).coerceIn(0, span.piece.lengthMs)
+        return span to (timeMs - span.startMs).coerceIn(0, span.piece.filmMs)
     }
 
     /** Piece boundaries in px, for snapping. */

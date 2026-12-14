@@ -145,6 +145,21 @@ class FilmchenStoreTest {
         assertNull(s.loadAll().firstOrNull())
     }
 
+    @Test fun aManifestFromBeforeTempoReadsAsOneTimesAndTempoRoundTrips() {
+        val s = store()
+        File(tmp.root, "filmchen").mkdirs()
+        File(tmp.root, "filmchen/2026-12-01.json").writeText(
+            """{"folder":"2026-12-01","createdAt":1,"updatedAt":2,"clips":[{"uri":"content://media/1","addedAt":1,"durationMs":4000,"id":"p1","muted":true}]}""",
+        )
+        val old = s.loadAll().single()
+        assertEquals(1, old.clips.single().speed)
+        assertEquals(4_000L, old.totalDurationMs)
+        val slow = FilmchenEdit.setSpeed(old, "p1", 2)
+        s.save(slow)
+        assertEquals(slow, s.loadAll().single())
+        assertEquals(8_000L, s.loadAll().single().totalDurationMs)
+    }
+
     @Test fun aPhotoPieceRoundTripsAndOldPiecesAreVideos() {
         val photo = FilmchenEdit.setZoom(
             Filmchen(folder = "2026-12-08", createdAt = 1, clips = listOf(FilmchenEdit.photoPiece("content://media/external/images/media/4", 2).copy(id = "p1")), updatedAt = 3),
