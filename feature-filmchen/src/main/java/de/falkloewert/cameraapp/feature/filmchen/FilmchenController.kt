@@ -300,6 +300,13 @@ class FilmchenController(
         }
     }
 
+    /**
+     * Missing clips of [filmchen] that a gallery app put back under a new URI (#113), old URI to new URI; empty if
+     * none or the media store does not answer. The editor takes them over itself, without an undo step.
+     */
+    suspend fun relinkMissing(filmchen: Filmchen, missing: Collection<String>): Map<String, String> =
+        if (missing.isEmpty()) emptyMap() else withContext(io) { FilmchenReconciler.relinked(filmchen, scanOrEmpty(), missing.toSet()) }
+
     /** Explains why each of [uris] is missing in the editor (#113); empty if the media store does not answer. */
     suspend fun inspectMissing(uris: Collection<String>): Map<String, MissingClipCause> = withContext(io) {
         try {

@@ -83,7 +83,7 @@
     </plurals>
     <string name="filmchen_editor_missing_restored_some">%1$d of %2$d clips restored</string>
     <string name="filmchen_editor_missing_cancelled">Restore cancelled</string>
-    <string name="filmchen_editor_missing_gone">No longer in the trash (permanently deleted or older than 30 days)</string>
+    <string name="filmchen_editor_missing_gone">Not found. Deleted in a gallery app? Restore it there and the clip comes back here.</string>
     <string name="filmchen_editor_missing_unreadable">File is damaged or unreadable</string>
     <string name="filmchen_editor_missing_picker">From the gallery — please restore it there</string>
     <string name="filmchen_editor_missing_needs_permission">Media access is needed for old clips</string>

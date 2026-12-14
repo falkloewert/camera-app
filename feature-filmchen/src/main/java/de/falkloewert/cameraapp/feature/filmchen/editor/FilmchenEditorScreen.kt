@@ -159,6 +159,7 @@ fun FilmchenEditorScreen(
     onExport: () -> Unit,
     onRename: (folder: String, name: String) -> Unit,
     onInspectMissing: suspend (Collection<String>) -> Map<String, MissingClipCause> = { emptyMap() },
+    onRelinkMissing: suspend (Filmchen, Collection<String>) -> Map<String, String> = { _, _ -> emptyMap() },
     onRestoreMissing: (uris: List<String>, onDone: (MissingRestoreResult) -> Unit) -> Unit = { _, onDone -> onDone(MissingRestoreResult(emptyList(), emptyList())) },
     onRestoreTrashedClips: (onFailed: () -> Unit, onRestored: (Filmchen) -> Unit) -> Unit = { onFailed, _ -> onFailed() },
     onMediaAccessGranted: () -> Unit = {},
@@ -172,6 +173,7 @@ fun FilmchenEditorScreen(
     val latest by rememberUpdatedState(filmchen)
     val save by rememberUpdatedState(onSave)
     val inspectMissing by rememberUpdatedState(onInspectMissing)
+    val relinkMissing by rememberUpdatedState(onRelinkMissing)
     val changedText = stringResource(R.string.filmchen_editor_changed)
 
     val editor = remember(filmchen.folder) {
@@ -195,13 +197,24 @@ fun FilmchenEditorScreen(
     var askedPermissionOnce by remember { mutableStateOf(false) }
     var canReadMedia by remember { mutableStateOf(context.canReadAllMedia()) }
 
+    // A gallery app that deletes and restores a clip gives it a new URI: take that over (#113). The old URIs leave
+    // the probe results, the new ones are probed as any new clip.
+    suspend fun relink(targetUris: Collection<String>): Set<String> {
+        val moved = relinkMissing(editor.filmchen, targetUris)
+        if (moved.isEmpty()) return emptySet()
+        editor.settle(editor.filmchen.withUris(moved))
+        moved.keys.forEach { infos.remove(it); missingCauses.remove(it) }
+        failed.removeAll(moved.keys)
+        return moved.keys
+    }
+
     suspend fun reprobe(targetUris: Collection<String>) {
         val unique = targetUris.distinct()
         if (unique.isEmpty()) return
         failed.removeAll(unique.toSet())
         media.invalidate(unique)
         unique.forEach { uri -> infos[uri] = media.info(uri) }
-        val stillGone = unique.filter { infos[it] == null }
+        val stillGone = unique.filter { infos[it] == null } - relink(unique.filter { infos[it] == null })
         unique.filter { it !in stillGone }.forEach { missingCauses.remove(it) }
         if (stillGone.isNotEmpty()) missingCauses.putAll(inspectMissing(stillGone))
     }
@@ -222,6 +235,7 @@ fun FilmchenEditorScreen(
     // Missing: only clips that failed probing or playback (separated from clips still being probed with durationMs == 0).
     val missing = (infos.filterValues { it == null }.keys + failed).toSet()
     LaunchedEffect(missing) {
+        if (relink(missing).isNotEmpty()) return@LaunchedEffect
         missingCauses.keys.retainAll(missing)
         val unknown = missing.filterNot { it in missingCauses }
         if (unknown.isNotEmpty()) missingCauses.putAll(inspectMissing(unknown))

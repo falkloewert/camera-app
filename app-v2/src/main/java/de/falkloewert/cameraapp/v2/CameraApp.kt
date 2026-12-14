@@ -181,6 +181,7 @@ fun CameraApp(viewModel: CameraViewModel) {
                     onExport = { viewModel.exporter?.choose(editing.folder) },
                     onRename = controller::rename,
                     onInspectMissing = controller::inspectMissing,
+                    onRelinkMissing = controller::relinkMissing,
                     onRestoreMissing = controller::restoreMissingClips,
                     onRestoreTrashedClips = { onFailed, onRestored ->
                         controller.restoreClips(editing.folder, onFailed = onFailed, onRestored = onRestored)

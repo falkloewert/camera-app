@@ -83,7 +83,7 @@
     </plurals>
     <string name="filmchen_editor_missing_restored_some">%1$d von %2$d Clips wiederhergestellt</string>
     <string name="filmchen_editor_missing_cancelled">Wiederherstellen abgebrochen</string>
-    <string name="filmchen_editor_missing_gone">Nicht mehr im Papierkorb (endgültig gelöscht oder älter als 30 Tage)</string>
+    <string name="filmchen_editor_missing_gone">Nicht gefunden. In einer Galerie-App gelöscht? Dort wiederherstellen, dann kommt der Clip hierher zurück.</string>
     <string name="filmchen_editor_missing_unreadable">Datei ist beschädigt oder nicht lesbar</string>
     <string name="filmchen_editor_missing_picker">Aus der Galerie — bitte dort wiederherstellen</string>
     <string name="filmchen_editor_missing_needs_permission">Für alte Clips fehlt der Medienzugriff</string>

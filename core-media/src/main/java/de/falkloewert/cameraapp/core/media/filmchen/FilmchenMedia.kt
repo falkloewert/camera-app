@@ -136,6 +136,7 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.RELATIVE_PATH,
             MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.Video.Media.DURATION.takeUnless { photo },
         ).toTypedArray()
         val result = ArrayList<ScannedClip>()
@@ -150,11 +151,12 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             val idCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val pathCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
             val addedCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            val nameCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
             val durCol = if (photo) -1 else it.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (it.moveToNext()) {
                 val uri = ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
                 val durationMs = if (photo || it.isNull(durCol)) null else it.getLong(durCol)
-                result += clipOfRow(prefix, it.getString(pathCol), uri, it.getLong(addedCol), durationMs, photo) { probeDuration(uri) } ?: continue
+                result += clipOfRow(prefix, it.getString(pathCol), uri, it.getLong(addedCol), durationMs, photo, it.getString(nameCol)) { probeDuration(uri) } ?: continue
             }
         }
         return result
@@ -475,6 +477,7 @@ internal fun clipOfRow(
     dateAddedSec: Long,
     durationMs: Long?,
     photo: Boolean,
+    name: String? = null,
     probe: () -> Long,
 ): ScannedClip? {
     val folder = folderOfPath(prefix, path) ?: return null
@@ -483,5 +486,5 @@ internal fun clipOfRow(
         durationMs == null -> probe()
         else -> durationMs.takeIf { d -> d > 0 } ?: probe()
     }
-    return ScannedClip(uri, folder, dateAddedSec * 1000, duration, photo)
+    return ScannedClip(uri, folder, dateAddedSec * 1000, duration, photo, takenMsOfName(name))
 }
