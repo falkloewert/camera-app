@@ -21,7 +21,7 @@ class FilmchenStore(private val dir: File) {
     fun loadAll(): List<Filmchen> =
         dir.listFiles { f -> f.isFile && f.name.endsWith(EXT) && f.name != TARGET_FILE }
             .orEmpty()
-            .mapNotNull { file -> read<Filmchen>(file) ?: null.also { setAside(file) } }
+            .mapNotNull { file -> read<Filmchen>(file) ?: setAsideOrReload(file) }
             .filter { FilmchenNaming.isValidFolder(it.folder) }
             .sortedWith(
                 compareByDescending<Filmchen> { it.updatedAt }
@@ -59,11 +59,13 @@ class FilmchenStore(private val dir: File) {
             null
         }
 
-    private fun setAside(file: File) {
-        // Written or removed meanwhile (a second controller during an activity restart): leave it.
-        if (!file.exists() || read<Filmchen>(file) != null) return
+    /** Re-reads once in case another controller just replaced [file]; only truly broken files are moved aside. */
+    private fun setAsideOrReload(file: File): Filmchen? {
+        if (!file.exists()) return null
+        read<Filmchen>(file)?.let { return it }
         val aside = File(dir, "${file.name}.${System.currentTimeMillis()}$BROKEN_SUFFIX")
         if (!file.renameTo(aside)) Log.w(TAG, "Could not set aside ${file.name}")
+        return null
     }
 
     private companion object {
@@ -79,11 +81,13 @@ class FilmchenStore(private val dir: File) {
 }
 
 /**
- * Writes [text] to [file] via `<file>.tmp` (synced), then an atomic rename: after a crash or power loss the file is the
- * old or the new one, never empty. Blocking. A failure leaves the old file and no temp file behind.
+ * Writes [text] to [file] via a unique temp file in the same directory (synced), then an atomic rename: after a crash,
+ * power loss or overlapping write from another controller the file is always a complete old or new version, never
+ * empty or truncated. Blocking. A failure leaves the old file and no temp file behind.
  */
 fun writeAtomically(file: File, text: String) {
-    val tmp = File(file.parentFile, file.name + ".tmp")
+    val parent = file.parentFile ?: File(".")
+    val tmp = Files.createTempFile(parent.toPath(), "${file.name}.", ".tmp").toFile()
     try {
         FileOutputStream(tmp).use { out ->
             out.write(text.toByteArray())

@@ -25,6 +25,7 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -74,13 +76,24 @@ class CameraViewModel(
     init {
         if (filmchen != null && exporter != null) {
             viewModelScope.launch {
-                // Once each: a pending outcome stays in the list until its save is done.
-                val asked = mutableSetOf<Any>()
+                // Wait until manifests are loaded so a pending export is never dropped against an empty pre-load list.
+                filmchen.state.first { it.loaded }
+                // Track in-flight attempts: a failed recordExport removes itself so a retry can succeed.
+                val inFlight = mutableSetOf<Any>()
                 exporter.results.collect { outcomes ->
-                    outcomes.filter(asked::add).forEach { outcome ->
-                        filmchen.recordExport(outcome.folder, outcome.cuts, outcome.record, outcome.deleteClips) {
-                            viewModelScope.launch { exporter.recorded(outcome) }
-                        }
+                    outcomes.filter(inFlight::add).forEach { outcome ->
+                        filmchen.recordExport(
+                            folder = outcome.folder,
+                            cuts = outcome.cuts,
+                            record = outcome.record,
+                            deleteClips = outcome.deleteClips,
+                            onSaved = {
+                                viewModelScope.launch(Dispatchers.IO) { exporter.recorded(outcome) }
+                            },
+                            onFinished = { ok ->
+                                if (!ok) inFlight.remove(outcome)
+                            },
+                        )
                     }
                 }
             }
