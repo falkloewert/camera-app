@@ -155,7 +155,8 @@ class FilmchenBackupKeeperTest {
         file.picked["content://picked"] = FilmchenBackup(savedAt = now, filmchen = listOf(old), target = FilmchenTarget(enabled = true, folder = "2026-12-06")).encode()
         val (keeper, controller) = start()
         settle()
-        File(manifests, "target.json.tmp").mkdirs()
+        // Non-empty directory at target.json makes atomic rename of target.json fail while manifest saves succeed.
+        File(manifests, "target.json").apply { delete(); mkdirs(); File(this, "lock").writeText("x") }
         var result: FilmchenBackupKeeper.TakeOver? = null
 
         keeper.takeOver("content://picked") { result = it }

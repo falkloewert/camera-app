@@ -67,13 +67,14 @@ class FilmchenBackupFileTest {
 
     @Test fun writeAtomicallyKeepsTheOldFileWhenItCannotBeReplaced() {
         val file = File(tmp.root, "pending.json").also { it.writeText("old") }
-        // A directory where the temp file belongs: the write fails before anything is replaced.
-        File(tmp.root, "pending.json.tmp").mkdir()
-
+        // Make parent read-only so creating the temp file fails before anything is replaced.
+        tmp.root.setWritable(false)
         try {
             writeAtomically(file, "new")
             fail("expected the write to fail")
         } catch (_: IOException) {
+        } finally {
+            tmp.root.setWritable(true)
         }
 
         assertEquals("old", file.readText())
@@ -86,5 +87,23 @@ class FilmchenBackupFileTest {
 
         assertEquals("new", file.readText())
         assertEquals(listOf("pending.json"), tmp.root.list()!!.toList())
+    }
+
+    @Test fun readBoundedRefusesOversizedFilesWithoutOom() {
+        val ok = "hello".toByteArray()
+        assertEquals("hello", readBoundedText(ok.inputStream(), maxBytes = 10))
+        val tooBig = ByteArray(11) { 'a'.code.toByte() }
+        assertEquals(null, readBoundedText(tooBig.inputStream(), maxBytes = 10))
+    }
+
+    @Test fun writeAtomicallyUsesUniqueTempFilesUnderConcurrentWriters() {
+        val file = File(tmp.root, "concurrent.json").also { it.writeText("init") }
+        val payloads = (1..20).map { "payload-$it-" + "x".repeat(200) }
+        val threads = payloads.map { text -> Thread { writeAtomically(file, text) } }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+
+        assertTrue(file.readText() in payloads)
+        assertEquals(listOf("concurrent.json"), tmp.root.list()!!.toList())
     }
 }

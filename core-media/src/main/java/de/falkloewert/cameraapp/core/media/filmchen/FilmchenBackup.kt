@@ -36,10 +36,20 @@ data class FilmchenBackup(
                 if (old.deletedAt != null || mine.deletedAt != null) return@mapNotNull null
                 // Their ids may clash with the backup's: Filmchen.withIds gives them new ones.
                 val added = mine.clips.filter { it.uri !in old.allUris }.map { it.copy(id = "") }
-                old.copy(clips = old.clips + added, updatedAt = maxOf(old.updatedAt, mine.updatedAt))
+                val addedRemoved = mine.removed.filter { it.piece.uri !in old.allUris }
+                    .map { it.copy(piece = it.piece.copy(id = "")) }
+                // Active clips recorded into a previously clip-trashed folder lift the lock so they remain editable.
+                old.copy(
+                    clips = old.clips + added,
+                    removed = old.removed + addedRemoved,
+                    clipsTrashedAt = if (added.isNotEmpty()) null else old.clipsTrashedAt,
+                    updatedAt = maxOf(old.updatedAt, mine.updatedAt),
+                )
             }
-        // A deleted Filmchen is no target: the reconcile ignores its folder, new clips would stay invisible.
-        val folders = (have + taken.associateBy { it.folder }).values.filter { it.deletedAt == null }.mapTo(HashSet()) { it.folder }
+        // A deleted or clip-trashed Filmchen is no target: it cannot take new recordings as-is.
+        val folders = (have + taken.associateBy { it.folder }).values
+            .filter { it.deletedAt == null && !it.clipsTrashed }
+            .mapTo(HashSet()) { it.folder }
         val untouched = target == FilmchenTarget()
         val takenTarget = this.target.takeIf { untouched && (it.folder == null || it.folder in folders) }
         return Taken(taken, takenTarget)
