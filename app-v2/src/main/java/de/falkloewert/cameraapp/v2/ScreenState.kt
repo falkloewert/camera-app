@@ -209,8 +209,6 @@ data class CameraScreenState(
     val settings: SettingsSheetState? = null,
     /** The settings button can open the sheet; not during a countdown or a night shot. */
     val canOpenSettings: Boolean = false,
-    /** Self-timer of the next photo in seconds, 0 = off. */
-    val timerSeconds: Int = 0,
     /** Seconds left until the self-timer takes the photo; null while no countdown runs. */
     val countdown: Int? = null,
 )
@@ -297,7 +295,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         // record on one lens only. A dual swap waits for the one before.
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
             !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)) &&
-            !(engine.dual && engine.binding == BindingStatus.BINDING),
+            !(engine.dual && engine.binding == BindingStatus.BINDING) &&
+            // A rebind would fail the pending capture (a night shot takes seconds).
+            engine.photosInProgress == 0,
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
         lens = engine.lens,
         nightPill = if (allows(Control.NIGHT_PILL)) nightPill(engine, screenMode) else null,
@@ -340,13 +340,12 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         cue = local.cue,
         notice = noticeFor(engine),
         showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED,
-        showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording,
+        showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording && local.countdown == null && !engine.nightCaptureRunning,
         lastSaved = local.lastSaved,
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
         settings = settings,
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning,
-        timerSeconds = local.timerSeconds,
         countdown = local.countdown,
     )
 }
@@ -390,8 +389,9 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
     // The torch and the ring shine on while recording: it gets dark in the middle of a clip.
     val light = when {
         !ControlMap.allows(mode, Control.LIGHT) -> null
-        // The bubble is a face: ring light, plus the torch where the back camera fills the frame.
-        engine.dual -> LightKind.RING
+        // The bubble is a face: ring light, plus the torch where the back camera fills the frame. Like the front photo,
+        // the dual photo hides it in the countdown; the dual video keeps it while filming.
+        engine.dual -> LightKind.RING.takeIf { engine.mode != CaptureMode.PHOTO || !busy }
         engine.mode == CaptureMode.PHOTO && flashUnit -> LightKind.FLASH.takeIf { !busy }
         flashUnit -> LightKind.TORCH
         // A steady light for the front photo too, no flash that blinds (Falk 2026-12-11).

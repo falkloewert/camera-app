@@ -320,7 +320,7 @@ private fun Title(text: String) {
 }
 
 @Composable
-private fun Option(title: String, supporting: String?, selected: Boolean, onClick: () -> Unit) {
+internal fun Option(title: String, supporting: String?, selected: Boolean, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = supporting?.let { { Text(it) } },

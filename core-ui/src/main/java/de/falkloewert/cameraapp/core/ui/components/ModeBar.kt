@@ -43,16 +43,13 @@ object ModeBarDefaults {
 
     const val MODE_PHOTO = "photo"
     const val MODE_NIGHT = "night"
-    const val MODE_PANORAMA = "panorama"
-    const val MODE_PORTRAIT = "portrait"
     const val MODE_VIDEO = "video"
     const val MODE_SLOW_MOTION = "slow_motion"
     const val MODE_TIME_LAPSE = "time_lapse"
 
     val DefaultPhotoModes: List<CameraModeItem> = listOf(
-        CameraModeItem(id = MODE_PANORAMA, label = "Panorama"),
         CameraModeItem(id = MODE_PHOTO, label = "Foto"),
-        CameraModeItem(id = MODE_PORTRAIT, label = "Porträt"),
+        CameraModeItem(id = MODE_NIGHT, label = "Nacht"),
     )
 
     val DefaultVideoModes: List<CameraModeItem> = listOf(

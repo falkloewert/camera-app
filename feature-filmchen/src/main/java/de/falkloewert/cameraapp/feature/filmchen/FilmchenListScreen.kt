@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,12 +110,7 @@ fun FilmchenListScreen(
     val restoreFailed = stringResource(R.string.filmchen_restore_failed)
     val saving = stringResource(R.string.filmchen_saving_to_gallery)
     val savedText = rememberSavedText()
-    fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(text, duration = duration)
-        }
-    }
+    fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) = snackbar.message(scope, text, duration)
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -420,3 +416,11 @@ internal fun limitName(old: TextFieldValue, new: TextFieldValue, max: Int): Text
 
 private const val THUMB_PX = 192
 private const val MAX_NAME = 60
+
+/** Shows [text] in place of any message still on screen. */
+internal fun SnackbarHostState.message(scope: CoroutineScope, text: String, duration: SnackbarDuration = SnackbarDuration.Short) {
+    scope.launch {
+        currentSnackbarData?.dismiss()
+        showSnackbar(text, duration = duration)
+    }
+}
