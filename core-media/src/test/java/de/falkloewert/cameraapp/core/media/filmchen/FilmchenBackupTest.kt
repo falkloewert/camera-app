@@ -78,4 +78,14 @@ class FilmchenBackupTest {
         // A new Filmchen as the target needs no folder.
         assertEquals(FilmchenTarget(enabled = true), backup.copy(target = FilmchenTarget(enabled = true)).mergeInto(emptyList(), FilmchenTarget(), now).target)
     }
+
+    @Test
+    fun aDeletedFilmchenOfTheAppIsNoTargetEvenWhenTheBackupNamesIt() {
+        val backup = FilmchenBackup(savedAt = now, filmchen = listOf(filmchen("a")), target = FilmchenTarget(enabled = true, folder = "b"))
+
+        // New clips would go into a Filmchen the reconcile never shows.
+        val taken = backup.mergeInto(listOf(filmchen("b", deletedAt = now)), FilmchenTarget(), now)
+
+        assertNull(taken.target)
+    }
 }

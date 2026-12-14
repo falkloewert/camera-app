@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-13 (Filmchen: Datenverlust-Befunde geschlossen, Refs #110):**
+  Die Sicherung wird nur noch bei genug Platz überschrieben und bei Schreibfehler auf den alten Stand zurückgeschrieben (`overwriteKeepingOld`). Übernehmen meldet „fertig“ erst nach Speichern von Manifesten und Ziel (bei Fehler zurückgerollt) und nach dem Abgleich; die alte Sicherungsdatei wird erst nach den Marken gelöscht. Wiederherstellen scheitert, wenn ohne Leserecht Clips unsichtbar sind (sie blieben im System-Papierkorb). Ein fehlgeschlagener Editor-Speicherschritt lässt den Editor den Stand der Platte laden. `filmchen-exports-pending.json` wird gesperrt und atomar geschrieben (`writeAtomically`, auch vom `FilmchenStore` genutzt). Ein gelöschtes Filmchen wird nie Aufnahme-Ziel aus einer Sicherung.
+
 - **2026-12-13 (Lebenszyklus-Fixes aus der Prüfung, Refs #110):**
   Linsenwechsel wartet, solange ein Foto läuft (bricht kein Nachtfoto mehr ab). Ohne Rückkamera startet die App auf der Frontkamera. Zeitlupe nur mit lesbarer Bildrate. Sicherungs-Einstellungen (Licht, Videoqualität) gehen auf Front oder vor dem Scan nicht mehr verloren (`RestoreSettings`). Nachtschätzung beim Auslösen und Vorschau-Bitmap bei leerer View fangen Ausnahmen ab. Nur am Pixel beweisbar: Bind ohne Rückkamera, Vorschau 0×0 im Split-Screen, schließende Nacht-Session beim Auslösen.
 
