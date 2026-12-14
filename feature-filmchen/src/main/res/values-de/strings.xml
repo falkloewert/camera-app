@@ -137,6 +137,8 @@
     <string name="filmchen_export_notification_open">Tippen zum Ansehen</string>
     <string name="filmchen_exported_on">✓ Exportiert %1$s</string>
     <string name="filmchen_export_delete_clips">Danach Clips löschen (der Film bleibt)</string>
+    <string name="filmchen_export_done_clips_deleted">Clips gelöscht (30 Tage im Papierkorb).</string>
+    <string name="filmchen_export_delete_clips_now">Clips jetzt löschen</string>
     <string name="filmchen_clips_deleted">Clips gelöscht</string>
     <string name="filmchen_clips_trash">Clips löschen, Film behalten</string>
     <string name="filmchen_clips_trash_title">Clips von „%1$s“ löschen?</string>

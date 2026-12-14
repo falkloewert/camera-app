@@ -56,6 +56,12 @@ interface FilmchenMedia {
      */
     fun canSeeEarlierInstalls(): Boolean = true
 
+    /**
+     * True while an activity in the foreground can show the system confirmation dialog for clips of an earlier install.
+     * Background exports check this so they never stall waiting for a dialog nobody sees.
+     */
+    fun canAskConsent(): Boolean = true
+
     /** Gives back the persisted read grants of imported gallery videos and photos. */
     suspend fun releaseAccess(uris: List<String>) = Unit
 }
@@ -85,6 +91,8 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     override fun canSeeEarlierInstalls(): Boolean = readPermissions.all {
         ContextCompat.checkSelfPermission(appContext, it) == PackageManager.PERMISSION_GRANTED
     }
+
+    override fun canAskConsent(): Boolean = MediaConsent.canAsk()
 
     override suspend fun clipsIn(folder: String): Set<String> = withContext(Dispatchers.IO) {
         urisIn(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix, folder) +

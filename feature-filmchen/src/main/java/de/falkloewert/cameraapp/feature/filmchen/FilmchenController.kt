@@ -223,9 +223,10 @@ class FilmchenController(
         if (!deleteClips) return@mutate recorded
         // The tick was not met unless the clips are in the trash afterwards: the list says so (clipsNotTrashed).
         val trashed = try {
-            // No system question from the background (it would block the queue up to five minutes): clips of an
-            // earlier install stay for the menu, which asks.
-            if (exported.exportKey() == record.content) recorded.withClipsTrashed(exported, ask = false) else recorded
+            // Ask for system confirmation only when an activity is in the foreground (a background export must never
+            // stall the queue waiting for a dialog nobody sees); clips of an earlier install stay for the Done sheet/menu.
+            val canAsk = media.canAskConsent()
+            if (exported.exportKey() == record.content) recorded.withClipsTrashed(exported, ask = canAsk) else recorded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

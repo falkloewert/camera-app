@@ -69,8 +69,10 @@ class FilmchenControllerTest {
         override suspend fun existing(uris: List<String>) = uris.filter { it !in missing }
         /** Without the read permission the media store hides the clips of an earlier install. */
         var canReadAll = true
+        var canAsk = true
         val hidden = mutableSetOf<String>()
         override fun canSeeEarlierInstalls() = canReadAll
+        override fun canAskConsent() = canAsk
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
 
         /** Like the media store's: trashed clips stay in their folder, only the normal scan hides them. */
@@ -875,10 +877,26 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun theTickAsksInForegroundForEarlierInstallClipsAndDeletesThem() = runTest {
+        val m = mixed()
+        // One clip of an earlier install: moving it needs the system's question, which foreground exports may ask.
+        media.foreign += m.second
+        media.canAsk = true
+
+        export(m, deleteClips = true)
+
+        assertTrue(true in media.asks)
+        assertEquals(setOf(m.own, m.second), media.trashed)
+        assertEquals(now, m.controller.state.value.all.single().clipsTrashedAt)
+        assertTrue(m.controller.state.value.clipsNotTrashed.isEmpty())
+    }
+
+    @Test
     fun theTickNeverAsksTheSystemFromTheBackgroundAndLeavesEarlierInstallClipsToTheMenu() = runTest {
         val m = mixed()
-        // One clip of an earlier install: moving it needs the system's question.
+        // One clip of an earlier install while the app is in the background: no system question, leave to Done sheet/menu.
         media.foreign += m.second
+        media.canAsk = false
 
         export(m, deleteClips = true)
 
@@ -888,6 +906,7 @@ class FilmchenControllerTest {
         assertEquals(setOf("2026-12-07"), m.controller.state.value.clipsNotTrashed)
 
         // The menu may ask (the test's user says yes): now both go.
+        media.canAsk = true
         m.controller.trashClips("2026-12-07")
         runCurrent()
 

@@ -217,6 +217,8 @@ fun CameraApp(viewModel: CameraViewModel) {
             all = filmchen.all,
             albumName = exporter.albumName,
             exporter = exporter,
+            clipsNotTrashed = filmchen.clipsNotTrashed,
+            onTrashClips = { folder -> controller?.trashClips(folder) },
         )
     }
 }

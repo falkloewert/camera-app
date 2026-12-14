@@ -137,6 +137,8 @@
     <string name="filmchen_export_notification_open">Tap to view</string>
     <string name="filmchen_exported_on">✓ Exported %1$s</string>
     <string name="filmchen_export_delete_clips">Delete clips afterwards (the film stays)</string>
+    <string name="filmchen_export_done_clips_deleted">Clips moved to trash (30 days).</string>
+    <string name="filmchen_export_delete_clips_now">Delete clips now</string>
     <string name="filmchen_clips_deleted">Clips deleted</string>
     <string name="filmchen_clips_trash">Delete clips, keep film</string>
     <string name="filmchen_clips_trash_title">Delete the clips of “%1$s”?</string>

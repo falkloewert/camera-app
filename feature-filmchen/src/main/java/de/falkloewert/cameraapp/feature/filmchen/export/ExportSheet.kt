@@ -81,6 +81,8 @@ fun ExportSheet(
     all: List<Filmchen>,
     albumName: String,
     exporter: FilmchenExporter,
+    clipsNotTrashed: Set<String> = emptySet(),
+    onTrashClips: (String) -> Unit = {},
 ) {
     val running = job is ExportJob.Running
     val isRunning by rememberUpdatedState(running)
@@ -105,7 +107,13 @@ fun ExportSheet(
                     LaunchedEffect(Unit) { exporter.dismiss() }
                 }
                 is ExportJob.Running -> Progress(job, exporter::cancel)
-                is ExportJob.Done -> Result(job, exporter::dismiss)
+                is ExportJob.Done -> Result(
+                    job = job,
+                    clipsTrashed = filmchen?.clipsTrashed == true,
+                    clipsNotTrashed = job.folder in clipsNotTrashed && filmchen?.clipsTrashed != true,
+                    onTrashClips = { onTrashClips(job.folder) },
+                    onDone = exporter::dismiss,
+                )
                 is ExportJob.Failed -> Failed(job, exporter::dismiss)
             }
         }
@@ -277,7 +285,13 @@ private fun Progress(job: ExportJob.Running, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun Result(job: ExportJob.Done, onDone: () -> Unit) {
+private fun Result(
+    job: ExportJob.Done,
+    clipsTrashed: Boolean,
+    clipsNotTrashed: Boolean,
+    onTrashClips: () -> Unit,
+    onDone: () -> Unit,
+) {
     val context = LocalContext.current
     val plan = job.plan
     Title(stringResource(if (plan.cuts) R.string.filmchen_export_done_cuts else R.string.filmchen_export_done_film))
@@ -291,6 +305,11 @@ private fun Result(job: ExportJob.Done, onDone: () -> Unit) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
     )
+    if (plan.deleteClips && clipsTrashed) {
+        Note(stringResource(R.string.filmchen_export_done_clips_deleted), warning = false)
+    } else if (plan.deleteClips && clipsNotTrashed) {
+        Note(stringResource(R.string.filmchen_clips_not_trashed), warning = true)
+    }
     Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val first = job.uris.first()
         if (!plan.cuts) {
@@ -304,7 +323,12 @@ private fun Result(job: ExportJob.Done, onDone: () -> Unit) {
             Text(stringResource(R.string.filmchen_export_view))
         }
     }
-    Buttons { Button(onClick = onDone) { Text(stringResource(R.string.filmchen_export_done)) } }
+    Buttons {
+        if (plan.deleteClips && clipsNotTrashed) {
+            FilledTonalButton(onClick = onTrashClips) { Text(stringResource(R.string.filmchen_export_delete_clips_now)) }
+        }
+        Button(onClick = onDone) { Text(stringResource(R.string.filmchen_export_done)) }
+    }
 }
 
 @Composable
