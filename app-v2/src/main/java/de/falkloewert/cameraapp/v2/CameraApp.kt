@@ -10,10 +10,12 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.view.OrientationEventListener
+import android.view.Surface
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -105,8 +107,26 @@ fun CameraApp(viewModel: CameraViewModel) {
     LaunchedEffect(state.access) { if (state.access == CameraAccess.ASK) requestPermissions() }
 
     // The activity handles configuration changes itself; a window the system rotated shifts the glyph angle.
+    // A 180° flip (e.g. ROTATION_90 <-> 270 on large screens / multi-window) does not trigger a configuration change,
+    // so DisplayListener catches it too.
     val configuration = LocalConfiguration.current
-    LaunchedEffect(configuration) { viewModel.onDisplayRotation(activity.display.rotation) }
+    LaunchedEffect(configuration) {
+        viewModel.onDisplayRotation(activity.display?.rotation ?: Surface.ROTATION_0)
+    }
+    LifecycleStartEffect(activity) {
+        val dm = activity.getSystemService(DisplayManager::class.java)
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                val display = activity.display ?: return
+                if (display.displayId == displayId) viewModel.onDisplayRotation(display.rotation)
+            }
+        }
+        dm?.registerDisplayListener(listener, null)
+        viewModel.onDisplayRotation(activity.display?.rotation ?: Surface.ROTATION_0)
+        onStopOrDispose { dm?.unregisterDisplayListener(listener) }
+    }
 
     LifecycleStartEffect(activity) {
         val listener = object : OrientationEventListener(activity) {

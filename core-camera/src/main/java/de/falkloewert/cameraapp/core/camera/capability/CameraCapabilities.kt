@@ -34,6 +34,7 @@ data class ZoomRange(val min: Float, val max: Float) {
 data class ExposureRange(val min: Int, val max: Int, val stepEv: Float) {
     init {
         require(min <= 0 && 0 <= max) { "range $min..$max must contain 0" }
+        require(stepEv.isFinite() && stepEv > 0f) { "stepEv ($stepEv) must be positive and finite" }
     }
 
     fun clamp(index: Int): Int = index.coerceIn(min, max)

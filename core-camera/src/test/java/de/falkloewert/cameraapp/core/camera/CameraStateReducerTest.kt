@@ -1055,4 +1055,35 @@ class CameraStateReducerTest {
         assertFalse(r.accepted)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
     }
+
+    @Test
+    fun modeSwitchAndStartRecordingWaitWhileAnyPhotoIsInProgress() {
+        val savingPhoto = bound(CaptureMode.PHOTO).copy(photosInProgress = 1)
+        val switchToVideo = reduce(savingPhoto, CameraAction.SelectMode(CaptureMode.VIDEO))
+        assertFalse(switchToVideo.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(switchToVideo.state))
+
+        val startRec = reduce(bound(CaptureMode.VIDEO).copy(photosInProgress = 1), CameraAction.StartRecording)
+        assertFalse(startRec.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(startRec.state))
+    }
+
+    @Test
+    fun aLatePhotoFinishNeverWipesAnActiveRecording() {
+        val recordingWithLatePhoto = bound(CaptureMode.VIDEO, recording = true).copy(photosInProgress = 1)
+        val after = CameraStateReducer.reduce(
+            recordingWithLatePhoto,
+            CameraEvent.Finished(CameraResult.Saved("content://photo/1", CaptureMode.PHOTO)),
+        )
+        assertTrue(after.isRecording)
+        assertEquals(0, after.photosInProgress)
+    }
+
+    @Test
+    fun nonFiniteZoomIsRejected() {
+        val r = reduce(bound(), CameraAction.SetZoom(Float.NaN))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.INVALID_ARGUMENT, errorCode(r.state))
+        assertEquals(1f, r.state.zoomRatio, 0f)
+    }
 }

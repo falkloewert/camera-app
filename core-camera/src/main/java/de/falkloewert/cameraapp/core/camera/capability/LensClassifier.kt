@@ -35,17 +35,22 @@ object LensClassifier {
      * main; revisit if such a device shows up in the field.
      */
     fun classifyAll(lenses: List<RawLens>, reference: RawLens? = null): List<PhysicalLens> {
-        val sorted = lenses.sortedBy { it.magnification }
+        // Never mix focalLength/sensorDiagonal ratios with raw focal lengths in mm when only some lenses report a sensor size.
+        val useSensorSize = lenses.all { (it.sensorDiagonalMm ?: 0f) > 0f } &&
+            (reference == null || (reference.sensorDiagonalMm ?: 0f) > 0f)
+        fun RawLens.effectiveMag(): Float = if (useSensorSize) focalLengthMm / sensorDiagonalMm!! else focalLengthMm
+
+        val sorted = lenses.sortedBy { it.effectiveMag() }
         // Widest view per focal length = the full sensor.
-        val sensorLevel = sorted.groupBy { it.focalLengthMm }.mapValues { (_, same) -> same.minOf { it.magnification } }
+        val sensorLevel = sorted.groupBy { it.focalLengthMm }.mapValues { (_, same) -> same.minOf { it.effectiveMag() } }
         val levels = sensorLevel.values.sorted()
-        val base = reference?.magnification?.takeIf { it > 0f } ?: when (levels.size) {
+        val base = reference?.effectiveMag()?.takeIf { it > 0f } ?: when (levels.size) {
             0 -> 1f
             1 -> levels[0]
             else -> levels[1]
         }
         return sorted.map {
-            val ratio = relativeZoom(it.magnification, base)
+            val ratio = relativeZoom(it.effectiveMag(), base)
             val sensorRatio = relativeZoom(sensorLevel.getValue(it.focalLengthMm), base)
             PhysicalLens(it.physicalId, it.focalLengthMm, ratio, classify(sensorRatio))
         }

@@ -227,8 +227,8 @@ object CameraStateReducer {
                 // Like a swap, a dual rebind waits for the one before.
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                // A rebind would fail the night shot (it takes seconds); the mode bar shows photo and night.
-                state.nightCaptureRunning -> reject(state, CameraErrorCode.NOT_READY, "night photo in progress")
+                // A rebind or switch to video would fail or race with the pending photo capture.
+                state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 // Night mode back to photo: the same session where auto night runs anyway (a dark scene).
                 action.mode == state.mode -> state.copy(nightMode = false).let {
                     accept(if (nightActive(it, caps) != nightActive(state, caps)) rebinding(it) else it)
@@ -323,6 +323,7 @@ object CameraStateReducer {
                 if (action.color == state.settings.bubbleBorderColor) ignore(state) else accept(state.withSettings { copy(bubbleBorderColor = action.color) })
 
             is CameraAction.SetZoom -> {
+                if (!action.ratio.isFinite()) return reject(state, CameraErrorCode.INVALID_ARGUMENT, "zoom is not finite")
                 // After a live swap the camera in the frame is not the one the zoom control reaches; the engine
                 // crops it instead.
                 val zoom = (if (state.liveSwapped) DualLayout.SWAPPED_ZOOM else state.zoomRange).clamp(action.ratio)
@@ -489,7 +490,7 @@ object CameraStateReducer {
             }
 
             CameraAction.StartRecording -> when {
-                state.mode == CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
+                state.mode == CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording || state.photosInProgress > 0 ->
                     reject(state, CameraErrorCode.NOT_READY, "recording needs bound video mode")
                 else -> accept(triggered(state, ShutterTrigger.RECORDING_START).copy(isRecording = true))
             }
@@ -561,21 +562,24 @@ object CameraStateReducer {
         is CameraEvent.NightEstimate ->
             if (state.boundNight) state.copy(nightEstimateMs = event.millis?.takeIf { it > 0 }) else state
         is CameraEvent.Finished -> {
-            // No photo is accepted while recording, so a result outside a recording that is no clip is a photo.
-            val photo = !state.isRecording && !isClip(event.result)
+            // A late photo result must never wipe an active recording; distinguish photo results explicitly.
+            val isPhotoResult = (event.result is CameraResult.Saved && event.result.mode == CaptureMode.PHOTO) ||
+                (event.result is CameraResult.Failed && event.result.error.code == CameraErrorCode.PHOTO_FAILED)
+            val photo = isPhotoResult || (!state.isRecording && !isClip(event.result))
             val pending = if (photo) (state.photosInProgress - 1).coerceAtLeast(0) else state.photosInProgress
+            val endedRecording = state.isRecording && !photo
             val next = state.copy(
-                isRecording = false,
-                isStopping = false,
-                isPaused = false,
+                isRecording = if (endedRecording) false else state.isRecording,
+                isStopping = if (endedRecording) false else state.isStopping,
+                isPaused = if (endedRecording) false else state.isPaused,
                 photosInProgress = pending,
                 lastResult = event.result,
                 resultSeq = state.resultSeq + 1,
             ).let { if (pending == 0) it.withoutPendingPhotos() else it }
                 // A live swap ends with the recording: the binding follows, with the camera in the frame as main.
-                .let { if (state.liveSwapped && state.isRecording) rebinding(it) else it }
+                .let { if (state.liveSwapped && endedRecording) rebinding(it) else it }
             when {
-                state.isRecording -> triggered(next, ShutterTrigger.RECORDING_STOP)
+                endedRecording -> triggered(next, ShutterTrigger.RECORDING_STOP)
                 // The night shot's sound and flash say "done".
                 photo && state.nightCaptureRunning && event.result is CameraResult.Saved ->
                     triggered(next, ShutterTrigger.PHOTO)

@@ -84,8 +84,9 @@ object CameraXCapabilityScanner {
             zoomRange = zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
             physicalLenses = LensClassifier.classifyAll(
                 physicalLenses(manager, chars),
-                // The logical camera at 1x is the main lens.
-                reference = rawLens(cameraId, chars),
+                // Only use the logical camera as 1x reference when it reports a single focal length: Camera2 does not
+                // guarantee that multi-element arrays put the main lens first (some OEMs sort ascending [UW, Main, Tele]).
+                reference = logicalReferenceLens(cameraId, chars),
             ),
             highSpeed = highSpeedProfiles(info),
             supportsUltraHdr = ImageCapture.getImageCaptureCapabilities(info)
@@ -107,8 +108,17 @@ object CameraXCapabilityScanner {
             runCatching { rawLens(id, manager.getCameraCharacteristics(id)) }.getOrNull()
         }
 
+    private fun logicalReferenceLens(id: String, chars: CameraCharacteristics): RawLens? {
+        val focals = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS) ?: return null
+        if (focals.size != 1) return null
+        val focal = focals[0].takeIf { it.isFinite() && it > 0f } ?: return null
+        val size = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        return RawLens(id, focal, size?.let { hypot(it.width, it.height) })
+    }
+
     private fun rawLens(id: String, chars: CameraCharacteristics): RawLens? {
-        val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: return null
+        val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+            ?.firstOrNull { it.isFinite() && it > 0f } ?: return null
         val size = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
         return RawLens(id, focal, size?.let { hypot(it.width, it.height) })
     }

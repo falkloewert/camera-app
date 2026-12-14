@@ -461,6 +461,10 @@ internal fun adjustmentBadge(engine: CameraUiState): AdjustmentBadge? {
 internal fun viewfinderAspect(mode: CaptureMode, photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3): Float =
     if (mode == CaptureMode.PHOTO) photoAspect.short.toFloat() / photoAspect.long else VIDEO_VIEWFINDER_ASPECT
 
+/** Adapts the portrait viewfinder ratio for a landscape window (tablets, foldables, multi-window). */
+internal fun viewfinderAspectForWindow(portraitAspect: Float, landscapeWindow: Boolean): Float =
+    if (landscapeWindow && portraitAspect > 0f && portraitAspect < 1f) 1f / portraitAspect else portraitAspect
+
 /**
  * The high-speed session runs on the main camera only, so slow motion offers nothing below 1x; no mode
  * offers more digital zoom than [CameraStateReducer.usefulZoom] allows.
