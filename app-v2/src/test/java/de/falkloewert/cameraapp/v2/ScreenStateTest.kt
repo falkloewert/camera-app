@@ -452,4 +452,12 @@ class ScreenStateTest {
         assertEquals(4f / 3f, viewfinderAspectForWindow(3f / 4f, landscapeWindow = true), 1e-4f)
         assertEquals(16f / 9f, viewfinderAspectForWindow(9f / 16f, landscapeWindow = true), 1e-4f)
     }
+
+    @Test
+    fun zoomChipsHideDuringNightCapture() {
+        val idle = buildScreenState(bound().copy(boundNight = true), caps, granted)
+        assertTrue(idle.zoomChips.isNotEmpty())
+        val capturing = buildScreenState(bound().copy(boundNight = true, nightCaptureRunning = true, photosInProgress = 1), caps, granted)
+        assertTrue(capturing.zoomChips.isEmpty())
+    }
 }

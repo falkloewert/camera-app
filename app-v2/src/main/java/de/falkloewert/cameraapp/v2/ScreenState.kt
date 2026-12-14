@@ -321,7 +321,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         showPause = allows(Control.PAUSE) && engine.isRecording,
         isPaused = engine.isPaused,
         // After a live swap the frame zooms by a crop only, see DualLayout.SWAPPED_ZOOM.
-        zoomChips = if (allows(Control.ZOOM)) {
+        // Hidden while a night photo is running: zooming during multi-frame capture disturbs the shot.
+        zoomChips = if (allows(Control.ZOOM) && !engine.nightCaptureRunning) {
             val range = if (engine.liveSwapped) DualLayout.SWAPPED_ZOOM else zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens))
             ZoomStops.chips(range, engine.zoomRatio)
         } else {

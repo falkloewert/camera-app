@@ -614,7 +614,7 @@ private fun Controls(
                     glyphAngle = glyphAngle,
                     onClick = viewModel::onPauseResume,
                 )
-                state.isRecording -> Spacer(Modifier.size(SIDE_CONTROL_SIZE))
+                state.isRecording || state.holdStill -> Spacer(Modifier.size(SIDE_CONTROL_SIZE))
                 else -> LastCaptureThumbnail(
                     media = state.lastSaved,
                     glyphAngle = glyphAngle,

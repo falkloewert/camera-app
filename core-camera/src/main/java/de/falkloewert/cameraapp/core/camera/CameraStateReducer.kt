@@ -322,13 +322,15 @@ object CameraStateReducer {
             is CameraAction.SetBubbleBorderColor ->
                 if (action.color == state.settings.bubbleBorderColor) ignore(state) else accept(state.withSettings { copy(bubbleBorderColor = action.color) })
 
-            is CameraAction.SetZoom -> if (!action.ratio.isFinite()) {
-                reject(state, CameraErrorCode.INVALID_ARGUMENT, "zoom is not finite")
-            } else {
-                // After a live swap the camera in the frame is not the one the zoom control reaches; the engine
-                // crops it instead.
-                val zoom = (if (state.liveSwapped) DualLayout.SWAPPED_ZOOM else state.zoomRange).clamp(action.ratio)
-                if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
+            is CameraAction.SetZoom -> when {
+                !action.ratio.isFinite() -> reject(state, CameraErrorCode.INVALID_ARGUMENT, "zoom is not finite")
+                state.nightCaptureRunning -> ignore(state)
+                else -> {
+                    // After a live swap the camera in the frame is not the one the zoom control reaches; the engine
+                    // crops it instead.
+                    val zoom = (if (state.liveSwapped) DualLayout.SWAPPED_ZOOM else state.zoomRange).clamp(action.ratio)
+                    if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
+                }
             }
 
             is CameraAction.SetLight -> {

@@ -1086,4 +1086,12 @@ class CameraStateReducerTest {
         assertEquals(CameraErrorCode.INVALID_ARGUMENT, errorCode(r.state))
         assertEquals(1f, r.state.zoomRatio, 0f)
     }
+
+    @Test
+    fun zoomIsIgnoredWhileNightCaptureRuns() {
+        val running = bound().copy(boundNight = true, nightCaptureRunning = true, photosInProgress = 1, zoomRatio = 2f)
+        val r = reduce(running, CameraAction.SetZoom(5f))
+        assertFalse(r.accepted)
+        assertEquals(2f, r.state.zoomRatio, 0f)
+    }
 }
