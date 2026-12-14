@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlinx.coroutines.MainScope
@@ -51,7 +52,13 @@ class ExportService : Service() {
         val exporter = FilmchenExporter.current
         val job = exporter?.job?.value as? ExportJob.Running
         // Not ServiceCompat: androidx.core 1.16 drops the API 35 type "mediaProcessing" (crash "type none").
-        startForeground(RUNNING_ID, running(job), type)
+        try {
+            startForeground(RUNNING_ID, running(job), type)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Export foreground start refused: ${e.javaClass.simpleName}")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (exporter == null || job == null) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
@@ -129,6 +136,7 @@ class ExportService : Service() {
     }
 
     companion object {
+        private const val TAG = "FilmchenExport"
         private const val CHANNEL = "filmchen_export"
         private const val RUNNING_ID = 9001
         internal const val ENDED_ID = 9002

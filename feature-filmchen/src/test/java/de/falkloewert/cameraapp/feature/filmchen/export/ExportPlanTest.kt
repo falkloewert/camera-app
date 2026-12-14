@@ -145,4 +145,50 @@ class ExportPlanTest {
         // A 12 MP photo is no reason for a 4K film.
         assertNull(ExportPlan.bestShortSide(f, infos))
     }
+
+    @Test fun clipEndIgnoresInvalidOrShorterThanStartTrackEnds() {
+        assertEquals(9_000L, clipEndMs(startMs = 2_000, pieceEndMs = 9_000, videoTrackEndMs = 10_000))
+        assertEquals(8_500L, clipEndMs(startMs = 2_000, pieceEndMs = 9_000, videoTrackEndMs = 8_500))
+        // Corrupt/short video track end before startMs must not cause end <= startMs crash.
+        assertEquals(9_000L, clipEndMs(startMs = 4_000, pieceEndMs = 9_000, videoTrackEndMs = 3_000))
+        assertNull(clipEndMs(startMs = 4_000, pieceEndMs = null, videoTrackEndMs = 4_000))
+        assertNull(clipEndMs(startMs = 4_000, pieceEndMs = 3_000, videoTrackEndMs = null))
+        assertNull(clipEndMs(startMs = 0, pieceEndMs = null, videoTrackEndMs = null))
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test fun stereoDownmixCoversMonoThrough7Point1WithoutClipping() {
+        for (channels in 1..8) {
+            val m = stereoDownmixMatrix(channels)
+            assertEquals("inChannels=$channels", channels, m.inputChannelCount)
+            assertEquals("outChannels=$channels", 2, m.outputChannelCount)
+            var sumL = 0f
+            var sumR = 0f
+            for (c in 0 until channels) {
+                val l = m.getMixingCoefficient(c, 0)
+                val r = m.getMixingCoefficient(c, 1)
+                assertTrue("non-negative L for $channels ch[$c]", l >= 0f)
+                assertTrue("non-negative R for $channels ch[$c]", r >= 0f)
+                sumL += l
+                sumR += r
+            }
+            assertTrue("no clipping L for $channels ch ($sumL)", sumL <= 1.001f)
+            assertTrue("no clipping R for $channels ch ($sumR)", sumR <= 1.001f)
+            assertTrue("audible L for $channels ch", sumL > 0.5f)
+            assertTrue("audible R for $channels ch", sumR > 0.5f)
+            if (channels >= 2) {
+                assertTrue("L->L > 0 for $channels", m.getMixingCoefficient(0, 0) > 0f)
+                assertEquals("L->R == 0 for $channels", 0f, m.getMixingCoefficient(0, 1), 1e-6f)
+                assertEquals("R->L == 0 for $channels", 0f, m.getMixingCoefficient(1, 0), 1e-6f)
+                assertTrue("R->R > 0 for $channels", m.getMixingCoefficient(1, 1) > 0f)
+            }
+            if (channels == 6 || channels == 8) {
+                // Center feeds both L and R equally; LFE is silent in stereo downmix.
+                assertEquals(m.getMixingCoefficient(2, 0), m.getMixingCoefficient(2, 1), 1e-6f)
+                assertTrue(m.getMixingCoefficient(2, 0) > 0f)
+                assertEquals(0f, m.getMixingCoefficient(3, 0), 1e-6f)
+                assertEquals(0f, m.getMixingCoefficient(3, 1), 1e-6f)
+            }
+        }
+    }
 }

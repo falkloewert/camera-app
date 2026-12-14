@@ -395,8 +395,12 @@ fun FilmchenEditorScreen(
         // Right after an edit the playlist may not be set yet; it starts at the time then anyway.
         if (index < player.mediaItemCount) player.seekTo(index, offset / span.playbackTempo)
     }
+    val photoMimes = committed.timed.filter { !it.missing && it.piece.photo }.map { it.piece.uri to infos[it.piece.uri]?.mimeType }
+    val photosProbed = committed.timed.none { !it.missing && it.piece.photo && it.piece.uri !in infos }
     val playlist = committed.timed.map { PlaylistEntry(it.piece.id, it.piece.uri, it.piece.startMs, it.piece.endMs, it.missing, it.piece.filmMs) }
-    LaunchedEffect(playlist) {
+    LaunchedEffect(playlist, photoMimes, photosProbed) {
+        // Wait for photo MIME probes before feeding content:// images to ExoPlayer, else mimeType=null fails playback.
+        if (!photosProbed) return@LaunchedEffect
         // ponytail: the whole playlist is set again after every edit (a short re-buffer); diff by id if it flickers.
         // A short wait first, so holding ‹ › at a photo sets it once at the end instead of 20 times a second.
         delay(PLAYLIST_SETTLE_MS)
@@ -768,16 +772,16 @@ fun FilmchenEditorScreen(
                                 setTime(timeMs + step * FRAME_MS)
                             } else {
                                 val (span, offset) = at
-                                val speed = span.piece.tempo
-                                val source = span.piece.startMs + offset / speed
-                                val target = (frameStep(source, infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS, step) - source + offset / speed) * speed
-                                // Out of the piece: to its edge, the next piece starts with its own first frame.
                                 setTime(
-                                    when {
-                                        target < 0 -> span.startMs - 1
-                                        target >= span.piece.filmMs -> span.startMs + span.piece.filmMs
-                                        else -> span.startMs + target
-                                    },
+                                    stepFilmTime(
+                                        spanStartMs = span.startMs,
+                                        pieceStartMs = span.piece.startMs,
+                                        pieceFilmMs = span.piece.filmMs,
+                                        speed = span.piece.tempo,
+                                        offsetMs = offset,
+                                        frameMs = infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS,
+                                        step = step,
+                                    ),
                                 )
                             }
                         },
