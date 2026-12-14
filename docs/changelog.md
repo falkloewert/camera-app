@@ -5,6 +5,21 @@
 
 ## Einträge
 
+- **2026-12-13 (Eine Overlay-Farbe, Refs #110):**
+  Zoom-Pille und Nacht-Pille hatten `#A6141414` (65 %), alle anderen Flächen über dem Sucher `surfaceContainer` mit 72 % (`#B81F1F1F`). Falk 2026-12-13: ein Wert. `CameraChromeColors.overlayContainer` ist jetzt `#B81F1F1F` und die einzige Quelle, `overlayContainer()` in `CameraScreen` liest sie. Zoom- und Nacht-Pille werden dadurch minimal dunkler und deckender.
+
+- **2026-12-13 (Einfachheits-Aufräumen ohne sichtbare Änderung, Refs #110):**
+  Gelöscht, was nichts las: 16 Farbfelder in `CameraChromeColors`, 18 Maße in `CameraUiMetrics`, 2 Stile in `CameraTextStyles`, `CameraScreenState.timerSeconds`, `ZoomFormatter.formatBadge`, `RotationPolicy.CARDINAL_ANGLES`, die Preview-Modi Panorama/Porträt; mit ihren Tests. `DESIGN-SYSTEM.md` §2.1 führt die entfernten Farben als Zielwerte ohne Code-Namen. Das Option-Composable steht nur noch in `ExportSheet.kt`: das Format-Blatt im Filmchen-Editor hat jetzt wie das Export-Blatt transparente Zeilen (der dunkle Kasten hinter den Zeilen fällt weg, einzige sichtbare Änderung). Der Snackbar-Helfer `message` ist einmal in `FilmchenListScreen.kt`.
+
+- **2026-12-13 (Filmchen: Datenverlust-Befunde geschlossen, Refs #110):**
+  Die Sicherung wird nur noch bei genug Platz überschrieben und bei Schreibfehler auf den alten Stand zurückgeschrieben (`overwriteKeepingOld`). Übernehmen meldet „fertig“ erst nach Speichern von Manifesten und Ziel (bei Fehler zurückgerollt) und nach dem Abgleich; die alte Sicherungsdatei wird erst nach den Marken gelöscht. Wiederherstellen scheitert, wenn ohne Leserecht Clips unsichtbar sind (sie blieben im System-Papierkorb). Ein fehlgeschlagener Editor-Speicherschritt lässt den Editor den Stand der Platte laden. `filmchen-exports-pending.json` wird gesperrt und atomar geschrieben (`writeAtomically`, auch vom `FilmchenStore` genutzt). Ein gelöschtes Filmchen wird nie Aufnahme-Ziel aus einer Sicherung.
+
+- **2026-12-13 (Lebenszyklus-Fixes aus der Prüfung, Refs #110):**
+  Linsenwechsel wartet, solange ein Foto läuft (bricht kein Nachtfoto mehr ab). Ohne Rückkamera startet die App auf der Frontkamera. Zeitlupe nur mit lesbarer Bildrate. Sicherungs-Einstellungen (Licht, Videoqualität) gehen auf Front oder vor dem Scan nicht mehr verloren (`RestoreSettings`). Nachtschätzung beim Auslösen und Vorschau-Bitmap bei leerer View fangen Ausnahmen ab. Nur am Pixel beweisbar: Bind ohne Rückkamera, Vorschau 0×0 im Split-Screen, schließende Nacht-Session beim Auslösen.
+
+- **2026-12-12 (Editor: Fotos fürs Abspielen kleiner dekodiert, Refs #139):**
+  Das Debug-Log vom Pixel zeigt: nach Play, Springen und bei jedem Foto wartet der Player 0,2 bis 0,9 s in BUFFERING, bis sein Bild-Renderer das Foto dekodiert hat (kein Bildverlust, keine Playlist-Neuaufbauten im Log). media3 dekodiert bis 2 x lange Display-Seite, ein 12-MP-Foto also ganz. Neu: `PreviewRenderersFactory` begrenzt auf 2 x kurze Display-Seite - 1 (`photoDecodeLimitPx`), das Foto deckt die Vorschau weiterhin. Test: `PreviewPlayerTest`. Ob es am Pixel reicht, zeigt erst ein Durchlauf (Abnahme in #139).
+
 - **2026-12-12 (Filmchen-Editor: Tempo, Issue #129):**
   Neues Werkzeug „Tempo“ (nur Video-Stücke): Tippen schaltet 1x → 2x → 3x langsamer. Neues Feld `speed` am Stück (`FilmchenClip`, Standard 1, alte Manifeste lesen als 1). Der Bereich bleibt in Clip-Zeit, die Länge im Film ist `filmMs` = Bereich mal Tempo (Zeitleiste, Gesamtzeit, Export-Fortschritt). Vorschau: Player-Tempo 1/Faktor je Stück, Wechsel an der Stückgrenze. Export „Film“: `EditedMediaItem.setSpeed`; „Für Schnitt-Apps“ bleibt im Originaltempo. Beim Schritt von 1x auf 2x/3x geht der Ton automatisch aus (Ton-Knopf schaltet ihn wieder an), spätere Wechsel lassen ihn wie er ist. Die Tonhöhe bleibt dabei gleich, in Vorschau und Export (`SpeedParameters(…, shouldMaintainPitch = true)`). Der Export-Schlüssel nennt das Tempo nur, wo es gesetzt ist.
 
