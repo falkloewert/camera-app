@@ -39,6 +39,10 @@
     <string name="night_mode">Night</string>
     <string name="night_auto">Auto night</string>
     <string name="night_hold_still">Hold still</string>
+    <string name="adjustment_brightness">Brightness %1$s</string>
+    <string name="adjustment_warmth">Warm or cold %1$s</string>
+    <string name="adjustment_reset">Tap to reset brightness and warm/cold</string>
+
     <string name="night_pill_seconds">%1$s, about %2$d s</string>
     <string name="night_pill_seconds_short">%1$d s</string>
     <string name="focus_brightness">Brightness</string>
