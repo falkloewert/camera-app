@@ -283,8 +283,9 @@ fun FilmchenEditorScreen(
     val missingPlaceholderUri = remember { RawResourceDataSource.buildRawResourceUri(R.raw.missing_placeholder) }
     val player = remember {
         ExoPlayer.Builder(context, PreviewRenderersFactory(context))
-            // Dynamic scheduling (default in media3 1.11) sleeps 1 s during an image/placeholder before a video
-            // because ImageRenderer finishes early while the next video's renderers wait in STATE_ENABLED (androidx/media #3286).
+            // Dynamic scheduling (default in media3 1.11) sleeps 1 s during a photo or placeholder before a video
+            // because ImageRenderer finishes early while the next video's renderers wait in STATE_ENABLED,
+            // freezing player.currentPosition in 1 s jumps (androidx/media #3286).
             .experimentalSetDynamicSchedulingEnabled(false)
             .build()
             .apply {
