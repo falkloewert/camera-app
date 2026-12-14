@@ -141,7 +141,13 @@ class CameraXEngine(
     private val fileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _capabilities = MutableStateFlow(CameraCapabilities.NOT_SCANNED)
-    private val _state = MutableStateFlow(CameraUiState(settings = initialSettings, exposureEv = initialExposureEv.takeIf { it.isFinite() }?.coerceIn(-MAX_EXPOSURE_EV, MAX_EXPOSURE_EV) ?: 0f, warmth = initialWarmth.coerceIn(-1f, 1f)))
+    private val _state = MutableStateFlow(
+        CameraUiState(
+            settings = initialSettings,
+            exposureEv = initialExposureEv.takeIf { it.isFinite() }?.coerceIn(-MAX_EXPOSURE_EV, MAX_EXPOSURE_EV) ?: 0f,
+            warmth = initialWarmth.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f,
+        ),
+    )
     override val capabilities: StateFlow<CameraCapabilities> = _capabilities
     override val state: StateFlow<CameraUiState> = _state
 
@@ -211,11 +217,12 @@ class CameraXEngine(
     private var cameraStateSource: LiveData<CameraState>? = null
     private val cameraStateObserver = Observer<CameraState> { cameraState ->
         cameraState.error?.let { Log.w(TAG, "Camera ${cameraState.type} error ${it.code}", it.cause) }
-        // A closed camera (background, taken by another app) drops the exposure compensation and the torch, while the
-        // wish stays (#112): the reopened one gets both again.
+        // A closed camera (background, taken by another app) drops the exposure compensation, zoom and torch, while the
+        // wish stays (#112): the reopened one gets all of them again.
         when (cameraState.type) {
             CameraState.Type.CLOSING, CameraState.Type.CLOSED -> {
                 appliedExposure = 0
+                appliedZoom = 1f
                 appliedTorch = false
             }
             CameraState.Type.OPEN -> syncAdjustments()
@@ -237,8 +244,9 @@ class CameraXEngine(
         }
     }
 
-    /** Exposure index, warmth and torch the bound camera has, so [syncAdjustments] only sends changes. */
+    /** Exposure index, zoom, warmth and torch the bound camera has, so [syncAdjustments] only sends changes. */
     private var appliedExposure = 0
+    private var appliedZoom = 1f
     private var appliedWarmth = 0f
     private var appliedTorch = false
 
@@ -289,6 +297,7 @@ class CameraXEngine(
             val awbState = result.get(CaptureResult.CONTROL_AWB_STATE)
             if (awbState != CaptureResult.CONTROL_AWB_STATE_CONVERGED && awbState != CaptureResult.CONTROL_AWB_STATE_LOCKED) return
             val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS) ?: return
+            if (!WarmthGains.isValid(floatArrayOf(gains.red, gains.greenEven, gains.greenOdd, gains.blue))) return
             val transform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM) ?: return
             val first = autoWhiteBalance == null
             autoWhiteBalance = AutoWhiteBalance(gains, transform)
@@ -365,6 +374,7 @@ class CameraXEngine(
                 } else {
                     dualBinding?.let { applyComposition(it, restingBubble(it)) }
                     camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
+                    appliedZoom = _state.value.zoomRatio
                 }
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
@@ -380,6 +390,7 @@ class CameraXEngine(
                     applyComposition(dual, restingBubble(dual))
                 } else {
                     camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
+                    appliedZoom = _state.value.zoomRatio
                 }
             }
             is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleSize, is CameraAction.SetBubbleStyle,
@@ -448,13 +459,6 @@ class CameraXEngine(
         } catch (t: Throwable) {
             return fail(CameraErrorCode.BIND_FAILED, t)
         }
-        val night = CameraStateReducer.nightActive(_state.value, caps)
-        if (night && extensions == null) {
-            extensions = runCatching { ExtensionsManager.getInstance(context, cameraProvider) }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()
-        }
-
         // CameraX 1.7.0 crashes its camera thread when a night extension session closes before its first frame
         // (ExtensionSessionWrapper: no frame number yet), and sessions torn down while still opening broke the Pixel
         // camera service (Falk 2026-12-01: Foto/Dual switched fast, "Kamera nicht verfuegbar"; measured: dual cameras
@@ -490,12 +494,19 @@ class CameraXEngine(
             if (heavy) delay(HEAVY_SESSION_SETTLE_MS)
         }
 
-        val target = attachment ?: return
-        val current = _state.value
+        var current = _state.value
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             return bindFailed(CameraError(CameraErrorCode.PERMISSION_MISSING, "CAMERA not granted"))
         }
         caps.scanError?.let { return bindFailed(CameraError(CameraErrorCode.BIND_FAILED, it)) }
+        // Fetch extensions AFTER suspension waits (above) so turning on night during a settle never binds with null.
+        if (CameraStateReducer.nightActive(current, caps) && extensions == null) {
+            extensions = runCatching { ExtensionsManager.getInstance(context, cameraProvider) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            current = _state.value
+        }
+        val target = attachment ?: return
 
         // A running video recording moves on to the new binding (lens switch), anything else ends here.
         val kept = recording.takeIf { current.isRecording && current.mode == CaptureMode.VIDEO && !current.dual }
@@ -559,8 +570,9 @@ class CameraXEngine(
         // The session decides (extensions and high speed may offer less), so ask the bound camera.
         val exposure = bound.cameraInfo.exposureState.takeIf { it.isExposureCompensationSupported }?.let {
             val range = it.exposureCompensationRange
-            if (range.lower < 0 && range.upper > 0) {
-                ExposureRange(range.lower, range.upper, it.exposureCompensationStep.toFloat())
+            val step = it.exposureCompensationStep.toFloat()
+            if (range.lower < 0 && range.upper > 0 && step.isFinite() && step > 0f) {
+                ExposureRange(range.lower, range.upper, step)
             } else {
                 null
             }
@@ -568,6 +580,7 @@ class CameraXEngine(
         // Neutral until the Bound event below hands the wish (#112) to syncAdjustments; a camera that kept values drops them.
         if (bound.cameraInfo.exposureState.exposureCompensationIndex != 0) bound.cameraControl.setExposureCompensationIndex(0)
         appliedExposure = 0
+        appliedZoom = 1f
         appliedWarmth = 0f
         appliedTorch = false
         emit(
@@ -588,6 +601,7 @@ class CameraXEngine(
             ),
         )
         bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
+        appliedZoom = _state.value.zoomRatio
         if (boundNight) imageCapture?.let(::watchNightEstimate)
         // A bind can succeed and still end with a dead preview (camera in use, disabled, ...).
         cameraStateSource = bound.cameraInfo.cameraState.also { it.observeForever(cameraStateObserver) }
@@ -1053,6 +1067,10 @@ class CameraXEngine(
             bound.cameraControl.enableTorch(torch)
             appliedTorch = torch
         }
+        if (!state.liveSwapped && state.zoomRatio != appliedZoom) {
+            bound.cameraControl.setZoomRatio(state.zoomRatio)
+            appliedZoom = state.zoomRatio
+        }
         if (state.effectiveExposure != appliedExposure) {
             bound.cameraControl.setExposureCompensationIndex(state.effectiveExposure)
             appliedExposure = state.effectiveExposure
@@ -1077,7 +1095,9 @@ class CameraXEngine(
         // tries again; apply a cached wish on the first result if that ever shows as a dead first move.
         val base = autoWhiteBalance ?: return false
         val g = base.gains
-        val shifted = WarmthGains.shift(floatArrayOf(g.red, g.greenEven, g.greenOdd, g.blue), warmth)
+        val raw = floatArrayOf(g.red, g.greenEven, g.greenOdd, g.blue)
+        if (!WarmthGains.isValid(raw)) return false
+        val shifted = WarmthGains.shift(raw, warmth)
         control.setCaptureRequestOptions(
             CaptureRequestOptions.Builder()
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
@@ -1108,8 +1128,10 @@ class CameraXEngine(
         val timeLapseFile =
             if (mode == CaptureMode.TIME_LAPSE) File(context.cacheDir, "$TIME_LAPSE_FILE_PREFIX${System.nanoTime()}.mp4") else null
         val pending = if (timeLapseFile != null) {
-            // Cache and MediaStore share the storage and the clip is copied once: the recording may take half of it.
-            val limit = ((context.cacheDir.usableSpace - COPY_RESERVE_BYTES) / 2).coerceAtLeast(COPY_RESERVE_BYTES)
+            // Cache and MediaStore share the storage and the clip is copied once: the recording may take half of what
+            // remains above COPY_RESERVE_BYTES. Below the minimum, fail cleanly before recording a clip we cannot save.
+            val limit = timeLapseSizeLimitBytes(context.cacheDir.usableSpace)
+                ?: return emit(failure(CameraErrorCode.RECORDING_FAILED, "not enough free storage for time-lapse"))
             capture.output.prepareRecording(context, FileOutputOptions.Builder(timeLapseFile).setFileSizeLimit(limit).build())
         } else {
             val options = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
@@ -1121,14 +1143,15 @@ class CameraXEngine(
         // High-speed and time-lapse clips carry no audio.
         val withAudio = mode == CaptureMode.VIDEO &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        // Reset the time-lapse frame selector synchronously BEFORE starting the recorder so the very first frame
+        // uses the new factor (VideoRecordEvent.Start fires asynchronously only after the first encoded frame).
+        if (timeLapseFile != null) {
+            frameSelector = FrameSelector(TimeLapse.frameIntervalNanos(factor))
+        }
         // Callbacks arrive asynchronously, so `started` is assigned before the first one runs.
         lateinit var started: Recording
         started = try {
             (if (withAudio) pending.withAudioEnabled(initialMuted = true) else pending).start(mainExecutor) { event ->
-                // The clip starts with the next frame, not up to one interval (4 s at 120x) later.
-                if (event is VideoRecordEvent.Start && timeLapseFile != null) {
-                    frameSelector = FrameSelector(TimeLapse.frameIntervalNanos(factor))
-                }
                 if (event is VideoRecordEvent.Finalize) {
                     // A late finalize of an old recording must neither drop nor end a newer one in the state.
                     val newerRunning = recording != null && recording !== started
@@ -1244,6 +1267,15 @@ private const val STEREO = 2
 
 /** Free space kept beside a time-lapse recording and its copy (the recorder itself stops below 50 MB). */
 private const val COPY_RESERVE_BYTES = 100L * 1024 * 1024
+
+/** Minimum free budget for a time-lapse file before remuxing; below this we refuse upfront instead of losing the clip. */
+private const val MIN_TIME_LAPSE_BYTES = 1L * 1024 * 1024
+
+/** Maximum bytes a time-lapse cache file may occupy given [usableBytes], leaving room for the MediaStore copy. */
+internal fun timeLapseSizeLimitBytes(usableBytes: Long): Long? {
+    val budget = (usableBytes - COPY_RESERVE_BYTES) / 2
+    return budget.takeIf { it >= MIN_TIME_LAPSE_BYTES }
+}
 
 /** How long a dual rebind waits for the old cameras to close, and how often it looks. */
 private const val DUAL_CLOSE_TIMEOUT_MS = 1500L

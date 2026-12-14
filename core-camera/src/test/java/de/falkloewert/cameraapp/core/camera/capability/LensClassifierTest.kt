@@ -85,4 +85,16 @@ class LensClassifierTest {
         assertEquals(listOf(LensKind.ULTRA_WIDE, LensKind.MAIN, LensKind.TELE), lenses.map { it.kind })
         assertEquals(5.0f, lenses[2].relativeZoom, 0.1f)
     }
+
+    @Test
+    fun partialSensorSizesNeverMixMillimetersWithDimensionlessRatios() {
+        // Only the logical reference has a sensor size while physical lenses omit it: fall back to focal length for all.
+        val ref = RawLens("0", 6.9f, sensorDiagonalMm = 12.0f)
+        val lenses = LensClassifier.classifyAll(
+            listOf(RawLens("1", 2.0f, null), RawLens("2", 6.9f, null), RawLens("3", 17.9f, null)),
+            reference = ref,
+        )
+        assertEquals(listOf(LensKind.ULTRA_WIDE, LensKind.MAIN, LensKind.TELE), lenses.map { it.kind })
+        assertEquals(1.0f, lenses[1].relativeZoom, 0.01f)
+    }
 }

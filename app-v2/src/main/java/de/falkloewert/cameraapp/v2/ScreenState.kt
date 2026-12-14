@@ -321,7 +321,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         showPause = allows(Control.PAUSE) && engine.isRecording,
         isPaused = engine.isPaused,
         // After a live swap the frame zooms by a crop only, see DualLayout.SWAPPED_ZOOM.
-        zoomChips = if (allows(Control.ZOOM)) {
+        // Hidden while a night photo is running: zooming during multi-frame capture disturbs the shot.
+        zoomChips = if (allows(Control.ZOOM) && !engine.nightCaptureRunning) {
             val range = if (engine.liveSwapped) DualLayout.SWAPPED_ZOOM else zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens))
             ZoomStops.chips(range, engine.zoomRatio)
         } else {
@@ -460,6 +461,10 @@ internal fun adjustmentBadge(engine: CameraUiState): AdjustmentBadge? {
 /** Portrait width to height: photo in the frame of [photoAspect] turned upright, the video modes 9:16. */
 internal fun viewfinderAspect(mode: CaptureMode, photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3): Float =
     if (mode == CaptureMode.PHOTO) photoAspect.short.toFloat() / photoAspect.long else VIDEO_VIEWFINDER_ASPECT
+
+/** Adapts the portrait viewfinder ratio for a landscape window (tablets, foldables, multi-window). */
+internal fun viewfinderAspectForWindow(portraitAspect: Float, landscapeWindow: Boolean): Float =
+    if (landscapeWindow && portraitAspect > 0f && portraitAspect < 1f) 1f / portraitAspect else portraitAspect
 
 /**
  * The high-speed session runs on the main camera only, so slow motion offers nothing below 1x; no mode
