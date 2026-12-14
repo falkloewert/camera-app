@@ -17,6 +17,9 @@
 - **2026-12-13 (Lebenszyklus-Fixes aus der Prüfung, Refs #110):**
   Linsenwechsel wartet, solange ein Foto läuft (bricht kein Nachtfoto mehr ab). Ohne Rückkamera startet die App auf der Frontkamera. Zeitlupe nur mit lesbarer Bildrate. Sicherungs-Einstellungen (Licht, Videoqualität) gehen auf Front oder vor dem Scan nicht mehr verloren (`RestoreSettings`). Nachtschätzung beim Auslösen und Vorschau-Bitmap bei leerer View fangen Ausnahmen ab. Nur am Pixel beweisbar: Bind ohne Rückkamera, Vorschau 0×0 im Split-Screen, schließende Nacht-Session beim Auslösen.
 
+- **2026-12-12 (Editor: Fotos fürs Abspielen kleiner dekodiert, Refs #139):**
+  Das Debug-Log vom Pixel zeigt: nach Play, Springen und bei jedem Foto wartet der Player 0,2 bis 0,9 s in BUFFERING, bis sein Bild-Renderer das Foto dekodiert hat (kein Bildverlust, keine Playlist-Neuaufbauten im Log). media3 dekodiert bis 2 x lange Display-Seite, ein 12-MP-Foto also ganz. Neu: `PreviewRenderersFactory` begrenzt auf 2 x kurze Display-Seite - 1 (`photoDecodeLimitPx`), das Foto deckt die Vorschau weiterhin. Test: `PreviewPlayerTest`. Ob es am Pixel reicht, zeigt erst ein Durchlauf (Abnahme in #139).
+
 - **2026-12-12 (Weicher Sucher-Wechsel, Refs #142):**
   Das stehende letzte Bild beim Neuaufbau (Modus, Linse, Dual, Foto ↔ Nacht) ist jetzt 8 dp unscharf und blendet in 250 ms ins erste Bild der neuen Sitzung über, statt hart zu schneiden. Die 300-ms-Pause nach Nacht und Dual (#74-Sperre) bleibt.
 
