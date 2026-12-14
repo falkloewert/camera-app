@@ -34,10 +34,15 @@ class FocusLayoutTest {
     }
 
     @Test
-    fun slidersStandAtTheLeftEdgeUnlessABubbleSitsInTheBottomLeftCorner() {
-        for (corner in listOf(null, BubbleCorner.TOP_LEFT, BubbleCorner.TOP_RIGHT, BubbleCorner.BOTTOM_RIGHT)) {
-            assertEquals("$corner", SliderSide.START, sliderSide(corner))
+    fun brightnessStandsOnTheRightEdgeAndMovesLeftOnlyWhenAloneAgainstARightBubble() {
+        for (corner in listOf(null, BubbleCorner.TOP_LEFT, BubbleCorner.TOP_RIGHT, BubbleCorner.BOTTOM_LEFT, BubbleCorner.BOTTOM_RIGHT)) {
+            assertEquals("with warmth $corner", SliderSide.END, brightnessSide(corner, hasWarmth = true))
         }
-        assertEquals(SliderSide.END, sliderSide(BubbleCorner.BOTTOM_LEFT))
+        for (corner in listOf(null, BubbleCorner.TOP_LEFT, BubbleCorner.BOTTOM_LEFT)) {
+            assertEquals("alone $corner", SliderSide.END, brightnessSide(corner, hasWarmth = false))
+        }
+        for (corner in listOf(BubbleCorner.TOP_RIGHT, BubbleCorner.BOTTOM_RIGHT)) {
+            assertEquals("alone right bubble $corner", SliderSide.START, brightnessSide(corner, hasWarmth = false))
+        }
     }
 }

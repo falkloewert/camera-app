@@ -16,13 +16,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.StrokeCap
@@ -80,22 +83,27 @@ private const val FOCUS_RING_PULSE_MS = 250
 private const val FOCUS_RING_HOLD_MS = 2_600L
 private const val FOCUS_RING_FADE_MS = 400
 
-// Feature 10 sliders at the edge of the viewfinder (Google Camera style, #112, placement see sliderSide): compact, signal yellow like the
-// ring. Each slider is a 48 dp wide touch target. They stay longer than the ring and go without a trace: the badge
-// in the top bar tells that a value is off neutral.
+// Feature 10 sliders at the left (warm/cold) and right (brightness) edges of the viewfinder (Pixel Camera style, #112):
+// each slider is a 48 dp wide touch target with a circular white thumb carrying its icon. They stay longer than the ring
+// and go without a trace: the badge in the top left tells that a value is off neutral.
 private const val FOCUS_SLIDERS_HOLD_MS = 5_000L
-private val FOCUS_SLIDER_LENGTH = 128.dp
-private val FOCUS_SLIDER_ICON = 20.dp
-private val FOCUS_SLIDER_THUMB_RADIUS = 7.dp
-private val FOCUS_SLIDER_TRACK = 2.dp
+private val FOCUS_SLIDER_LENGTH = 176.dp
+private val FOCUS_SLIDER_THUMB_SIZE = 32.dp
+private val FOCUS_SLIDER_ICON = 18.dp
+private val FOCUS_SLIDER_RESET_ICON = 20.dp
+private val FOCUS_SLIDER_TRACK = 3.dp
 private val FOCUS_SLIDER_NEUTRAL_MARK = 10.dp
-private const val FOCUS_SLIDER_INACTIVE_ALPHA = 0.35f
+private const val FOCUS_SLIDER_INACTIVE_ALPHA = 0.40f
+private val FOCUS_SLIDER_THUMB_ICON_TINT = Color(0xFF1F1F1F)
+private val WARMTH_WARM_COLOR = Color(0xFFF2994A)
+private val WARMTH_NEUTRAL_COLOR = Color(0xFFE0E0E0)
+private val WARMTH_COOL_COLOR = Color(0xFF4A90E2)
 
-/** Dark edge under ring and slider parts, so they stay visible on sky or snow (white and yellow alone: 1:1). */
+/** Dark edge under ring and slider parts, so they stay visible on sky or snow (white alone: 1:1). */
 private const val FOCUS_HALO_ALPHA = 0.45f
 private val FOCUS_SLIDER_HALO = Color.Black.copy(alpha = FOCUS_HALO_ALPHA)
 private val FOCUS_SLIDER_HALO_WIDTH = 1.5.dp
-private val FOCUS_SLIDER_ICON_PAD = 4.dp
+private val FOCUS_SLIDER_ICON_PAD = 6.dp
 
 /** System shutter and recording sounds (they obey the system's camera sound policy). */
 internal class ShutterSounds {
@@ -149,11 +157,12 @@ internal fun rememberShutterFeedback(cue: ShutterCue?, onHandled: (Long) -> Unit
 }
 
 /**
- * Focus ring centered on [center] (pixels in the viewfinder) and, in the lower half of an edge of the viewfinder ([side]), the brightness
- * and warm/cold sliders (Feature 10), each only where the camera offers it ([exposure] or [warmth] null hides it).
- * The ring pulses in and fades out; the sliders hold longer, any move starts their hold again, then [onGone]. The
- * values last (#112), they start where they were left and stay when the sliders are gone. Compose it once per tap,
- * e.g. inside `key(tap)`.
+ * Focus ring centered on [center] (pixels in the viewfinder) and vertical sliders vertically centered on the edges of
+ * the viewfinder (Pixel Camera style, #112): warm/cold on the left edge (orange-to-blue track) and brightness on the
+ * right edge (or left in Dual mode when a bubble occupies the right edge, see [brightnessSide]), with a reset arrow
+ * above the slider whenever either value is off neutral. Each slider appears only where the camera offers it.
+ * The ring pulses in and fades out; the sliders hold longer, any move starts their hold again, then [onGone].
+ * Compose it once per tap, e.g. inside `key(tap)`.
  */
 @Composable
 internal fun FocusControls(
@@ -162,9 +171,10 @@ internal fun FocusControls(
     warmth: Float?,
     onExposure: (Int) -> Unit,
     onWarmth: (Float) -> Unit,
+    onReset: () -> Unit,
     onGone: () -> Unit,
     modifier: Modifier = Modifier,
-    side: SliderSide = SliderSide.START,
+    brightnessSide: SliderSide = SliderSide.END,
 ) {
     val pulse = remember { Animatable(FOCUS_RING_PULSE_FROM) }
     val alpha = remember { Animatable(1f) }
@@ -179,8 +189,8 @@ internal fun FocusControls(
     // Thumb positions: continuous, the camera takes rounded values (whole exposure steps, warmth steps).
     var exposurePosition by remember { mutableFloatStateOf(exposure?.index?.toFloat() ?: 0f) }
     var warmthPosition by remember { mutableFloatStateOf(warmth ?: 0f) }
-    // A reset from outside (app left the foreground, rebind after a failed capture) moves the thumbs back
-    // to neutral. Not while dragging: the camera value lags a frame behind the finger there.
+    // A reset from outside (badge tap, app left the foreground, rebind) moves the thumbs back to neutral.
+    // Not while dragging: the camera value lags a frame behind the finger there.
     LaunchedEffect(exposure?.index, warmth, dragging) {
         if (dragging) return@LaunchedEffect
         if (exposure?.index == 0 && exposurePosition.roundToInt() != 0) exposurePosition = 0f
@@ -198,6 +208,9 @@ internal fun FocusControls(
         sliderAlpha.animateTo(0f, tween(FOCUS_RING_FADE_MS, easing = EmphasizedAccelerate))
         onGone()
     }
+    val offNeutral = (exposure != null && exposurePosition.roundToInt() != 0) ||
+        (warmth != null && abs(warmthPosition) * WARMTH_STEPS >= 0.5f)
+    val resetSlotOnBrightness = exposure != null
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -216,32 +229,21 @@ internal fun FocusControls(
                 .border(FOCUS_RING_STROKE, CameraAppTheme.chromeColors.levelerFocusSignal, CircleShape),
         )
         if (exposure == null && warmth == null) return@Box
-        Row(
-            Modifier
-                .align(if (side == SliderSide.START) Alignment.BottomStart else Alignment.BottomEnd)
-                .padding(
-                    start = if (side == SliderSide.START) CameraSpacing.Sm else 0.dp,
-                    end = if (side == SliderSide.END) CameraSpacing.Sm else 0.dp,
-                    bottom = CameraSpacing.Sm,
-                )
-                .graphicsLayer { this.alpha = sliderAlpha.value },
-        ) {
-            if (exposure != null) {
-                FocusSlider(
-                    position = exposurePosition,
-                    range = exposure.min.toFloat()..exposure.max.toFloat(),
-                    onMove = {
-                        exposurePosition = it
+        if (warmth != null) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = CameraSpacing.Sm)
+                    .graphicsLayer { this.alpha = sliderAlpha.value },
+            ) {
+                if (!resetSlotOnBrightness) {
+                    SliderResetSlot(visible = offNeutral) {
+                        warmthPosition = 0f
                         moves++
-                        onExposure(it.roundToInt())
-                    },
-                    icon = R.drawable.ic_brightness,
-                    label = R.string.focus_brightness,
-                    tag = Control.BRIGHTNESS,
-                    interactionSource = exposureDrag,
-                )
-            }
-            if (warmth != null) {
+                        onReset()
+                    }
+                }
                 FocusSlider(
                     position = warmthPosition,
                     range = -1f..1f,
@@ -254,6 +256,63 @@ internal fun FocusControls(
                     label = R.string.focus_warmth,
                     tag = Control.WARMTH,
                     interactionSource = warmthDrag,
+                    warmthGradient = true,
+                )
+                if (!resetSlotOnBrightness) Spacer(Modifier.height(CameraSpacing.MinTouchTarget))
+            }
+        }
+        if (exposure != null) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(if (brightnessSide == SliderSide.START) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(
+                        start = if (brightnessSide == SliderSide.START) CameraSpacing.Sm else 0.dp,
+                        end = if (brightnessSide == SliderSide.END) CameraSpacing.Sm else 0.dp,
+                    )
+                    .graphicsLayer { this.alpha = sliderAlpha.value },
+            ) {
+                SliderResetSlot(visible = offNeutral) {
+                    exposurePosition = 0f
+                    warmthPosition = 0f
+                    moves++
+                    onReset()
+                }
+                FocusSlider(
+                    position = exposurePosition,
+                    range = exposure.min.toFloat()..exposure.max.toFloat(),
+                    onMove = {
+                        exposurePosition = it
+                        moves++
+                        onExposure(it.roundToInt())
+                    },
+                    icon = R.drawable.ic_brightness,
+                    label = R.string.focus_brightness,
+                    tag = Control.BRIGHTNESS,
+                    interactionSource = exposureDrag,
+                    warmthGradient = false,
+                )
+                // Symmetric bottom space keeps the slider track vertically centered, aligned with warm/cold on the left.
+                Spacer(Modifier.height(CameraSpacing.MinTouchTarget))
+            }
+        }
+    }
+}
+
+/** Fixed 48 dp slot above the slider holding the reset arrow while off neutral, so the track never shifts. */
+@Composable
+private fun SliderResetSlot(visible: Boolean, onReset: () -> Unit) {
+    Box(Modifier.size(CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
+        if (visible) {
+            IconButton(onClick = onReset, modifier = Modifier.size(CameraSpacing.MinTouchTarget)) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_reset),
+                    contentDescription = stringResource(R.string.adjustment_reset),
+                    tint = Color.White,
+                    modifier = Modifier
+                        .background(FOCUS_SLIDER_HALO, CircleShape)
+                        .padding(FOCUS_SLIDER_ICON_PAD)
+                        .size(FOCUS_SLIDER_RESET_ICON),
                 )
             }
         }
@@ -261,8 +320,8 @@ internal fun FocusControls(
 }
 
 /**
- * Compact vertical slider in Google Camera style: thin track with a neutral mark in the middle, the part
- * between neutral and the thumb at [position] in signal yellow, the glyph below. The thumb follows the
+ * Vertical slider in Pixel Camera style: thin track with a neutral mark in the middle (orange-to-blue gradient for
+ * warm/cold, white active segment for brightness) and a circular white thumb carrying its icon. The thumb follows the
  * finger (top = more: brighter, warmer) and ticks when it crosses or reaches neutral.
  */
 @Composable
@@ -274,12 +333,15 @@ private fun FocusSlider(
     @StringRes label: Int,
     tag: Control,
     interactionSource: MutableInteractionSource,
+    warmthGradient: Boolean,
 ) {
-    val signal = CameraAppTheme.chromeColors.levelerFocusSignal
     val haptics = LocalHapticFeedback.current
     val description = stringResource(label)
-    val radiusPx = with(LocalDensity.current) { FOCUS_SLIDER_THUMB_RADIUS.toPx() }
-    var trackPx by remember { mutableFloatStateOf(1f) }
+    val density = LocalDensity.current
+    val thumbRadiusPx = with(density) { (FOCUS_SLIDER_THUMB_SIZE / 2).toPx() }
+    val defaultHeightPx = with(density) { FOCUS_SLIDER_LENGTH.toPx() }
+    var sliderHeightPx by remember(defaultHeightPx) { mutableFloatStateOf(defaultHeightPx) }
+    val trackPx = (sliderHeightPx - 2 * thumbRadiusPx).coerceAtLeast(1f)
     val span = range.endInclusive - range.start
     // Several drag deltas can arrive within one frame, before [position] comes back recomposed.
     val latest = remember { floatArrayOf(position) }
@@ -302,60 +364,76 @@ private fun FocusSlider(
         finger[0] = (finger[0] - delta / trackPx * span).coerceIn(range)
         moveTo(magneticZero(finger[0], range))
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(
-            Modifier
-                .size(CameraSpacing.MinTouchTarget, FOCUS_SLIDER_LENGTH)
-                .testTag(tag.name)
-                .onSizeChanged { trackPx = (it.height - 2 * radiusPx).coerceAtLeast(1f) }
-                .draggable(
-                    drag,
-                    Orientation.Vertical,
-                    interactionSource = interactionSource,
-                    onDragStarted = { finger[0] = magneticZeroInverse(latest[0], range) },
-                )
-                .semantics {
-                    contentDescription = description
-                    progressBarRangeInfo = ProgressBarRangeInfo(position, range)
-                    setProgress {
-                        moveTo(it)
-                        true
-                    }
-                },
-        ) {
-            val radius = radiusPx
+
+    fun yOf(value: Float, height: Float) =
+        thumbRadiusPx + (1f - (value - range.start) / span) * (height - 2 * thumbRadiusPx)
+
+    Box(
+        Modifier
+            .size(CameraSpacing.MinTouchTarget, FOCUS_SLIDER_LENGTH)
+            .testTag(tag.name)
+            .onSizeChanged { sliderHeightPx = it.height.toFloat().coerceAtLeast(2 * thumbRadiusPx + 1f) }
+            .draggable(
+                drag,
+                Orientation.Vertical,
+                interactionSource = interactionSource,
+                onDragStarted = { finger[0] = magneticZeroInverse(latest[0], range) },
+            )
+            .semantics {
+                contentDescription = description
+                progressBarRangeInfo = ProgressBarRangeInfo(position, range)
+                setProgress {
+                    moveTo(it)
+                    true
+                }
+            },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
             val x = size.width / 2
-            fun yOf(value: Float) = radius + (1 - (value - range.start) / span) * (size.height - 2 * radius)
-            val neutral = yOf(0f)
-            val thumb = yOf(position)
+            val neutral = yOf(0f, size.height)
+            val thumb = yOf(position, size.height)
             val stroke = FOCUS_SLIDER_TRACK.toPx()
             val halo = 2 * FOCUS_SLIDER_HALO_WIDTH.toPx()
             val mark = FOCUS_SLIDER_NEUTRAL_MARK.toPx() / 2
-            val top = Offset(x, radius)
-            val bottom = Offset(x, size.height - radius)
+            val top = Offset(x, thumbRadiusPx)
+            val bottom = Offset(x, size.height - thumbRadiusPx)
             val markStart = Offset(x - mark, neutral)
             val markEnd = Offset(x + mark, neutral)
             // Halo first, as one layer: overlapping parts must not darken each other.
             drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = FOCUS_HALO_ALPHA })
             drawLine(Color.Black, top, bottom, stroke + halo, StrokeCap.Round)
             drawLine(Color.Black, markStart, markEnd, stroke + halo, StrokeCap.Round)
-            drawLine(Color.Black, Offset(x, neutral), Offset(x, thumb), stroke * 2 + halo, StrokeCap.Round)
-            drawCircle(Color.Black, radius + halo / 2, Offset(x, thumb))
             drawContext.canvas.restore()
-            drawLine(Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA), top, bottom, stroke, StrokeCap.Round)
-            drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
-            drawLine(signal, Offset(x, neutral), Offset(x, thumb), stroke * 2, StrokeCap.Round)
-            drawCircle(signal, radius, Offset(x, thumb))
+            if (warmthGradient) {
+                val gradient = Brush.verticalGradient(
+                    colors = listOf(WARMTH_WARM_COLOR, WARMTH_NEUTRAL_COLOR, WARMTH_COOL_COLOR),
+                    startY = top.y,
+                    endY = bottom.y,
+                )
+                drawLine(gradient, top, bottom, stroke, StrokeCap.Round)
+                drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
+            } else {
+                drawLine(Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA), top, bottom, stroke, StrokeCap.Round)
+                drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
+                drawLine(Color.White, Offset(x, neutral), Offset(x, thumb), stroke, StrokeCap.Round)
+            }
         }
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier
-                .padding(top = CameraSpacing.Xs)
-                .background(FOCUS_SLIDER_HALO, CircleShape)
-                .padding(FOCUS_SLIDER_ICON_PAD)
-                .size(FOCUS_SLIDER_ICON),
-        )
+        Box(
+            Modifier
+                .offset { IntOffset(0, (yOf(position, sliderHeightPx) - thumbRadiusPx).roundToInt()) }
+                .size(FOCUS_SLIDER_THUMB_SIZE)
+                .border(FOCUS_SLIDER_HALO_WIDTH, FOCUS_SLIDER_HALO, CircleShape)
+                .padding(FOCUS_SLIDER_HALO_WIDTH)
+                .background(Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = null,
+                tint = FOCUS_SLIDER_THUMB_ICON_TINT,
+                modifier = Modifier.size(FOCUS_SLIDER_ICON),
+            )
+        }
     }
 }

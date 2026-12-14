@@ -409,12 +409,13 @@ fun CameraScreen(
                 focusTap?.let { tap ->
                     key(tap) {
                         FocusControls(
-                            side = sliderSide(state.bubbleCorner),
+                            brightnessSide = brightnessSide(state.bubbleCorner, state.warmth != null),
                             center = tap.offset,
                             exposure = state.exposure,
                             warmth = state.warmth,
                             onExposure = viewModel::setExposure,
                             onWarmth = viewModel::setWarmth,
+                            onReset = viewModel::resetAdjustments,
                             onGone = { if (focusTap === tap) focusTap = null },
                         )
                     }
@@ -1206,6 +1207,14 @@ private fun AdjustmentBadgeChip(badge: AdjustmentBadge, onReset: () -> Unit) {
                 exposure?.let { AdjustmentValue(R.drawable.ic_brightness, it) }
                 warmth?.let { AdjustmentValue(R.drawable.ic_warmth, it) }
             }
+        },
+        trailingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_reset),
+                contentDescription = null,
+                tint = scheme.onSurface,
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
+            )
         },
         colors = AssistChipDefaults.assistChipColors(containerColor = overlayContainer(), labelColor = scheme.onSurface),
         modifier = Modifier.semantics { contentDescription = description },

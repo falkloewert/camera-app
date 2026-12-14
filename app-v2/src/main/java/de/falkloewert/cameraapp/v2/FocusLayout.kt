@@ -4,16 +4,18 @@ import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.DualLayout
 
-/** Edge of the viewfinder the brightness and warm/cold sliders stand at (#112). */
+/** Edge of the viewfinder a focus slider stands at (#112). */
 internal enum class SliderSide { START, END }
 
 /**
- * The sliders stand in the lower half of the left edge: the rail with its folded-out rows takes the top right, the
- * badge and a top bubble the top left. Only a bubble in the bottom left corner sends them to the right edge, where in
- * the lower half nothing else sits (with the rail folded out in a square viewfinder it still reaches down to there,
- * that case is not covered).
+ * Where the brightness slider stands (#112, Pixel Camera style): vertically centered on the right edge (while
+ * warm/cold sits on the left edge). When warm/cold is absent (e.g. Dual mode) and a bubble sits on the right edge,
+ * brightness moves to the free left edge so it never overlaps the bubble.
  */
-internal fun sliderSide(corner: BubbleCorner?): SliderSide = if (corner == BubbleCorner.BOTTOM_LEFT) SliderSide.END else SliderSide.START
+internal fun brightnessSide(corner: BubbleCorner?, hasWarmth: Boolean): SliderSide {
+    if (hasWarmth) return SliderSide.END
+    return if (corner == BubbleCorner.TOP_RIGHT || corner == BubbleCorner.BOTTOM_RIGHT) SliderSide.START else SliderSide.END
+}
 
 /** Gap of the badge and the sliders to the edges of the viewfinder, in dp. */
 internal const val FOCUS_EDGE_GAP_DP = 8f
