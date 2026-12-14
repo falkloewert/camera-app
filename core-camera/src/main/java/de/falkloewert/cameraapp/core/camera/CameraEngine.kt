@@ -7,8 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
  * Camera contract of ARCHITECTURE section 3.1: features observe immutable state and send typed actions.
  * Call [dispatch] on the main thread.
  *
- * TODO(later issue): `sensorTelemetry: StateFlow<LevelerState>` (gyro/level), plus extensions,
- * concurrent camera and manual Pro values.
+ * TODO(later issue): `sensorTelemetry: StateFlow<LevelerState>` (gyro/level) and manual Pro values.
  */
 interface CameraEngine {
     val capabilities: StateFlow<CameraCapabilities>

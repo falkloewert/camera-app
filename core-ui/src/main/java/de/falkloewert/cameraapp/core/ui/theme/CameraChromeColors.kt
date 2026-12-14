@@ -25,7 +25,6 @@ data class CameraChromeColors(
     val modeBarInactiveOnScrim: Color = Color(0xFFE2E5E2),
     val videoAccent: Color = Color(0xFFE53935),
     val levelerFocusSignal: Color = Color(0xFFFEE75C),
-    val gridLine: Color = Color(0x40FFFFFF),
     val dockControlFill: Color = Color(0xFF333333),
     val sheetPanel: Color = Color(0xEB000000),
     val sheetButtonInactive: Color = Color(0xFF1F1F1F),

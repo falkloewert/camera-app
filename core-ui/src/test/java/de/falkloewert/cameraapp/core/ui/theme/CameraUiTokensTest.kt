@@ -29,7 +29,6 @@ class CameraUiTokensTest {
         assertEquals(0xFF8E918F.toInt(), chrome.modeBarInactive.toArgb())
         assertEquals(0xFFE53935.toInt(), chrome.videoAccent.toArgb())
         assertEquals(0xFFFEE75C.toInt(), chrome.levelerFocusSignal.toArgb())
-        assertEquals(0x40FFFFFF.toInt(), chrome.gridLine.toArgb())
         assertEquals(0xFF333333.toInt(), chrome.dockControlFill.toArgb())
         assertEquals(0xEB000000.toInt(), chrome.sheetPanel.toArgb())
         assertEquals(0xFF1F1F1F.toInt(), chrome.sheetButtonInactive.toArgb())

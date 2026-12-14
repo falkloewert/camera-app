@@ -342,7 +342,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         cue = local.cue,
         notice = noticeFor(engine),
         showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED,
-        showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording,
+        showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording && local.countdown == null && !engine.nightCaptureRunning,
         lastSaved = local.lastSaved,
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
@@ -392,8 +392,9 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
     // The torch and the ring shine on while recording: it gets dark in the middle of a clip.
     val light = when {
         !ControlMap.allows(mode, Control.LIGHT) -> null
-        // The bubble is a face: ring light, plus the torch where the back camera fills the frame.
-        engine.dual -> LightKind.RING
+        // The bubble is a face: ring light, plus the torch where the back camera fills the frame. Like the front photo,
+        // the dual photo hides it in the countdown; the dual video keeps it while filming.
+        engine.dual -> LightKind.RING.takeIf { engine.mode != CaptureMode.PHOTO || !busy }
         engine.mode == CaptureMode.PHOTO && flashUnit -> LightKind.FLASH.takeIf { !busy }
         flashUnit -> LightKind.TORCH
         // A steady light for the front photo too, no flash that blinds (Falk 2026-12-11).
