@@ -143,4 +143,21 @@ class FilmchenEditorTest {
         assertEquals(before.spans[1].endMs - before.spans[1].startMs, layout.spans[1].endMs - layout.spans[1].startMs)
         assertEquals(before.spans[0].width * 3, layout.spans[0].width, 1e-3f)
     }
+
+    @Test fun steppingBackwardAtUntrimmedPieceStartCrossesIntoPreviousPiece() {
+        // Untrimmed clip (pieceStartMs = 0) starting at film time 2000 ms, playhead at exact cut (offset = 0):
+        // must step to 1999 ms instead of getting stuck at 2000 ms.
+        assertEquals(1_999L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 3_000, speed = 1, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = -1))
+        // At film start (0 ms), clamps to 0.
+        assertEquals(0L, stepFilmTime(spanStartMs = 0, pieceStartMs = 0, pieceFilmMs = 3_000, speed = 1, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = -1))
+        // 10 ms into untrimmed clip steps to its first frame (2000), then next tap crosses to 1999.
+        val firstFrame = stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 3_000, speed = 1, offsetMs = 10, frameMs = DEFAULT_FRAME_MS, step = -1)
+        assertEquals(2_000L, firstFrame)
+        assertEquals(1_999L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 3_000, speed = 1, offsetMs = firstFrame - 2_000, frameMs = DEFAULT_FRAME_MS, step = -1))
+        // Trimmed clip (pieceStartMs = 500) at offset 0 crosses to 1999.
+        assertEquals(1_999L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 500, pieceFilmMs = 3_000, speed = 1, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = -1))
+        // Slow-motion (2x) forward step advances by 2x one frame; stepping past end lands on next piece start.
+        assertEquals(2_066L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 6_000, speed = 2, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = 1))
+        assertEquals(5_000L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 3_000, speed = 1, offsetMs = 2_990, frameMs = DEFAULT_FRAME_MS, step = 1))
+    }
 }
