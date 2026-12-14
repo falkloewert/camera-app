@@ -297,7 +297,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         // record on one lens only. A dual swap waits for the one before.
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
             !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)) &&
-            !(engine.dual && engine.binding == BindingStatus.BINDING),
+            !(engine.dual && engine.binding == BindingStatus.BINDING) &&
+            // A rebind would fail the pending capture (a night shot takes seconds).
+            engine.photosInProgress == 0,
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
         lens = engine.lens,
         nightPill = if (allows(Control.NIGHT_PILL)) nightPill(engine, screenMode) else null,

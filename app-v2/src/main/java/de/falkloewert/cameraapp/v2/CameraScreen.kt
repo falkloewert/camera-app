@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import android.graphics.Bitmap
 import android.util.Size
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
@@ -169,16 +170,18 @@ private class FocusTap(val offset: Offset)
 
 /** What the preview shows now, for the dual camera's photo. */
 private fun PreviewView.snapshot(): PreviewSnapshot? =
-    bitmap?.let { PreviewSnapshot(it, display?.rotation ?: android.view.Surface.ROTATION_0) }
+    safeBitmap()?.let { PreviewSnapshot(it, display?.rotation ?: android.view.Surface.ROTATION_0) }
+
+/** The preview's picture; null for an empty view, where getBitmap throws (layout change, multi-window). */
+private fun PreviewView.safeBitmap(): Bitmap? =
+    if (width == 0 || height == 0) null else runCatching { bitmap }.getOrNull()
 
 /** The preview shows camera frames, for the rebind wait (see `CameraAction.BindPreview`). */
 private fun PreviewView.streaming(): Boolean = previewStreamState.value == PreviewView.StreamState.STREAMING
 
 /** The camera picture is still black in the middle; false without a picture to check. */
 private fun PreviewView.showsBlack(): Boolean {
-    // getBitmap throws for an empty view (layout change, multi-window).
-    if (width == 0 || height == 0) return false
-    val picture = bitmap ?: return false
+    val picture = safeBitmap() ?: return false
     val black = BLACK_PROBES.all { (x, y) ->
         val pixel = picture[(x * (picture.width - 1)).toInt(), (y * (picture.height - 1)).toInt()]
         maxOf(pixel.red, pixel.green, pixel.blue) <= BLACK_LEVEL
@@ -209,7 +212,7 @@ private class FrozenFrame(private val view: PreviewView) {
     }
 
     fun freeze() {
-        if (image == null) image = view.bitmap?.asImageBitmap()
+        if (image == null) image = view.safeBitmap()?.asImageBitmap()
         left = view.previewStreamState.value != PreviewView.StreamState.STREAMING
         rebinds++
     }

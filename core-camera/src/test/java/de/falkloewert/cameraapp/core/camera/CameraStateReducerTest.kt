@@ -6,6 +6,7 @@ import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.LensKind
 import de.falkloewert.cameraapp.core.camera.capability.PhysicalLens
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -938,5 +939,71 @@ class CameraStateReducerTest {
         // A new binding starts without, the engine asks again.
         val estimated = night.copy(nightEstimateMs = 2_400)
         assertNull(CameraStateReducer.reduce(estimated, CameraEvent.Bound(ZoomRange.FIXED, night = true)).nightEstimateMs)
+    }
+
+    @Test
+    fun aLensSwitchWaitsForTheRunningPhoto() {
+        val night = bound().copy(photosInProgress = 1, nightCaptureRunning = true)
+        val r = reduce(night, CameraAction.SelectLens(LensFacing.FRONT))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+        assertEquals(LensFacing.BACK, r.state.lens)
+        assertTrue(reduce(bound().copy(photosInProgress = 1), CameraAction.SelectLens(LensFacing.FRONT)).state.lastRejection != null)
+    }
+
+    private val frontOnly = caps.copy(cameras = caps.cameras.filter { it.facing == LensFacing.FRONT })
+
+    @Test
+    fun aDeviceWithoutBackCameraStartsOnTheFrontOne() {
+        val wish = CameraUiState(mode = CaptureMode.SLOW_MOTION, nightMode = true, zoomRatio = 3f)
+        val fixed = CameraStateReducer.withExistingLens(wish, frontOnly)
+        assertEquals(LensFacing.FRONT, fixed.lens)
+        assertEquals(CaptureMode.VIDEO, fixed.mode)
+        assertFalse(fixed.nightMode)
+        assertEquals(1f, fixed.zoomRatio, 0f)
+    }
+
+    @Test
+    fun theWishedLensStaysWhereItExistsOrNothingIsKnown() {
+        val state = CameraUiState()
+        assertEquals(state, CameraStateReducer.withExistingLens(state, caps))
+        assertEquals(state, CameraStateReducer.withExistingLens(state, CameraCapabilities.NOT_SCANNED))
+        assertEquals(state, CameraStateReducer.withExistingLens(state, caps.copy(cameras = emptyList())))
+    }
+
+    @Test
+    fun settingsFromABackupAreKeptOnALensThatLacksThem() {
+        val onFront = bound(lens = LensFacing.FRONT)
+        val r = reduce(onFront, CameraAction.RestoreSettings(LightMode.FLASH, VideoQuality.UHD))
+        assertTrue(r.accepted)
+        assertEquals(LightMode.FLASH, r.state.settings.light)
+        assertEquals(VideoQuality.UHD, r.state.settings.videoQuality)
+        assertEquals(BindingStatus.BOUND, r.state.binding)
+        // The wish does not force what the lens cannot do: the front still records its best.
+        assertEquals(VideoQuality.FHD, CameraStateReducer.videoQuality(r.state, caps.forFacing(LensFacing.FRONT)))
+    }
+
+    @Test
+    fun settingsFromABackupApplyBeforeTheScanAndTakeANullQuality() {
+        val early = CameraUiState().copy(settings = CaptureSettings(videoQuality = VideoQuality.FHD))
+        val r = CameraStateReducer.reduce(early, CameraAction.RestoreSettings(LightMode.FLASH, null), CameraCapabilities.NOT_SCANNED)
+        assertTrue(r.accepted)
+        assertEquals(LightMode.FLASH, r.state.settings.light)
+        assertNull(r.state.settings.videoQuality)
+    }
+
+    @Test
+    fun settingsFromABackupRebindWhenTheQualityOfTheRunningVideoChanges() {
+        val video = bound(CaptureMode.VIDEO)
+        val r = reduce(video, CameraAction.RestoreSettings(LightMode.AUTO_NIGHT, VideoQuality.HD))
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+        assertFalse(reduce(video, CameraAction.RestoreSettings(LightMode.AUTO_NIGHT, null)).accepted)
+    }
+
+    @Test
+    fun settingsFromABackupWaitWhileRecording() {
+        val r = reduce(bound(CaptureMode.VIDEO, recording = true), CameraAction.RestoreSettings(LightMode.FLASH, VideoQuality.HD))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
     }
 }

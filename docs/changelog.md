@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-13 (Lebenszyklus-Fixes aus der Prüfung, Refs #110):**
+  Linsenwechsel wartet, solange ein Foto läuft (bricht kein Nachtfoto mehr ab). Ohne Rückkamera startet die App auf der Frontkamera. Zeitlupe nur mit lesbarer Bildrate. Sicherungs-Einstellungen (Licht, Videoqualität) gehen auf Front oder vor dem Scan nicht mehr verloren (`RestoreSettings`). Nachtschätzung beim Auslösen und Vorschau-Bitmap bei leerer View fangen Ausnahmen ab. Nur am Pixel beweisbar: Bind ohne Rückkamera, Vorschau 0×0 im Split-Screen, schließende Nacht-Session beim Auslösen.
+
 - **2026-12-12 (Weicher Sucher-Wechsel, Refs #142):**
   Das stehende letzte Bild beim Neuaufbau (Modus, Linse, Dual, Foto ↔ Nacht) ist jetzt 8 dp unscharf und blendet in 250 ms ins erste Bild der neuen Sitzung über, statt hart zu schneiden. Die 300-ms-Pause nach Nacht und Dual (#74-Sperre) bleibt.
 

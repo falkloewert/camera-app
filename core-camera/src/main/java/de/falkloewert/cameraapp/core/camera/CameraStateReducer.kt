@@ -94,6 +94,18 @@ object CameraStateReducer {
         return ZoomRange(range.min, range.max.coerceAtMost(longest * MAX_DIGITAL_ZOOM).coerceAtLeast(range.min))
     }
 
+    /** A device without the wished lens (front-only tablet) starts on the one it has. */
+    fun withExistingLens(state: CameraUiState, caps: CameraCapabilities): CameraUiState {
+        if (!caps.isScanned || caps.forFacing(state.lens) != null) return state
+        val lens = LensFacing.entries.firstOrNull { caps.forFacing(it) != null } ?: return state
+        return state.copy(
+            lens = lens,
+            zoomRatio = 1f,
+            mode = if (supports(state.mode, lens, caps)) state.mode else CaptureMode.VIDEO,
+            nightMode = state.nightMode && caps.forFacing(lens)?.supportsNight == true,
+        )
+    }
+
     /** Video sub-modes that need a lens capability; elsewhere they fall back to normal video. */
     private fun supports(mode: CaptureMode, lens: LensFacing, caps: CameraCapabilities): Boolean {
         val camera = caps.forFacing(lens)
@@ -190,6 +202,8 @@ object CameraStateReducer {
                 // the dual camera (its swap) record on one binding only.
                 state.isRecording && (state.mode != CaptureMode.VIDEO || state.isStopping || state.dual) ->
                     reject(state, CameraErrorCode.NOT_READY, "${state.mode} recording running")
+                // A rebind would fail the pending capture (a night shot takes seconds).
+                state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 caps.forFacing(action.facing) == null ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.facing} camera")
@@ -342,6 +356,22 @@ object CameraStateReducer {
                     action.dark == state.sceneDark -> ignore(state)
                     nightChanges && state.photosInProgress > 0 -> ignore(state)
                     else -> accept(if (nightChanges) rebinding(next) else next)
+                }
+            }
+
+            is CameraAction.RestoreSettings -> {
+                val camera = caps.forFacing(state.lens)
+                val next = state.copy(settings = state.settings.copy(light = action.light, videoQuality = action.videoQuality))
+                val nightChanges = nightActive(next, caps) != nightActive(state, caps)
+                when {
+                    next.settings == state.settings -> ignore(state)
+                    state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                    nightChanges && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                    else -> {
+                        val qualityChanges = (state.mode == CaptureMode.VIDEO || state.mode == CaptureMode.TIME_LAPSE) &&
+                            videoQuality(next, camera) != videoQuality(state, camera)
+                        accept(if (nightChanges || qualityChanges) rebinding(next) else next)
+                    }
                 }
             }
 
