@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-14 (Editor: Fotos haben links und rechts einen Griff):**
+  Ein gewähltes Foto hatte nur rechts einen Griff, die Lücke links sah kaputt aus (Falk 2026-12-14). Jetzt hat es beide wie ein Video; beide stellen die Standzeit (0,5 bis 10 s), der linke hält dabei das rechte Ende auf dem Bildschirm fest. Das Modell war schon so (`FilmchenEdit.trim` am Foto, Test: FilmchenEditTest::aPhotosHandlesSetItsHoldAndNeverMoveItsStart), geändert ist nur die Zeitleiste.
+
 - **2026-12-14 (Filmchen: in einer Galerie-App gelöschte und wiederhergestellte Clips finden zurück, Refs #113):**
   Aves und Google Fotos löschen beim Löschen den MediaStore-Eintrag und legen beim Wiederherstellen einen neuen mit neuer URI an (am Pixel gemessen), das Filmchen fand den Clip nicht mehr. Der Abgleich (`FilmchenReconciler.relinked`) setzt so einen Clip an seine alte Stelle mit seinen Schnitten: gleicher Ordner, gleiche Art, Aufnahmezeit im Dateinamen (`takenMsOfName`) passt zu `addedAt`. Beim Start, beim Öffnen des Editors und bei der Rückkehr in die App. Hinweis bei endgültig fehlenden Clips nennt den Weg über die Galerie-App. Neuer Abschnitt 4 in `docs/testing-boundaries.md`: was je nach Gerät oder fremder App anders läuft.
 
