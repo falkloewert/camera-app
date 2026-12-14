@@ -11,6 +11,8 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 
 /** Where the [FilmchenBackup] lies in the shared storage. */
 interface FilmchenBackupFile {
@@ -55,10 +57,13 @@ class MediaStoreFilmchenBackupFile(context: Context, documentsAlbum: String) : F
             },
         ) ?: error("backup not created")
         own = uri
-        // ponytail: "wt" truncates first, a crash mid-write leaves a cut-off backup (decode then refuses it); the
-        // app's files stay intact. Write a second file in turn if that ever costs a backup.
         try {
-            resolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("backup not opened")
+            overwriteKeepingOld(
+                text.toByteArray(),
+                usableBytes = Environment.getExternalStorageDirectory().usableSpace,
+                readOld = { resolver.openInputStream(uri)?.use { it.readBytes() } },
+                open = { resolver.openOutputStream(uri, "wt") },
+            )
         } catch (e: Exception) {
             own = null // deleted from outside meanwhile: look for it or create it again next time
             throw e
@@ -109,5 +114,32 @@ class MediaStoreFilmchenBackupFile(context: Context, documentsAlbum: String) : F
     private companion object {
         const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
         const val MIME = "application/json"
+    }
+}
+
+/**
+ * Overwrites a file the media store only lets us truncate-and-write ("wt"): that empties it first, so a full disk
+ * (checked before: [usableBytes] must hold [bytes]) or a failing write must not leave the old backup empty. If writing
+ * fails anyway, the old content ([readOld]) is written back before the failure goes on.
+ * ponytail: a process death between truncate and the end of the write still leaves a cut-off file (decode refuses it,
+ * the app's own manifests stay); a second file swapped in by rename would need MediaStore renames, untested on devices.
+ */
+internal fun overwriteKeepingOld(
+    bytes: ByteArray,
+    usableBytes: Long,
+    readOld: () -> ByteArray?,
+    open: () -> OutputStream?,
+) {
+    if (usableBytes < bytes.size) throw IOException("not enough space for the backup")
+    val old = try {
+        readOld()
+    } catch (_: Exception) {
+        null
+    }
+    try {
+        (open() ?: error("backup not opened")).use { it.write(bytes) }
+    } catch (e: Exception) {
+        if (old != null && old.isNotEmpty()) runCatching { open()?.use { it.write(old) } }
+        throw e
     }
 }
