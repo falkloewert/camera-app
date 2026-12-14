@@ -193,9 +193,13 @@ class FilmchenExporter private constructor(
                 Log.w(TAG, "Export failed: ${e.javaClass.simpleName}" + ((e as? ExportException)?.errorCodeName?.let { " $it" } ?: ""))
                 outcome = ExportJob.Failed(plan.folder, noSpace = e.isNoSpace())
             } finally {
-                // Clean cache before leaving Running so a subsequent export cannot race with this cleanup.
-                withContext(NonCancellable + Dispatchers.IO) { dir.deleteRecursively() }
-                _job.value = outcome
+                // Clean cache before leaving Running so a subsequent export cannot race with this cleanup. Both inside
+                // NonCancellable: after a cancel, coming back from Dispatchers.IO into the cancelled job throws at once,
+                // and the sheet would stay at "Film wird exportiert" for good (Falk 2026-12-14).
+                withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) { dir.deleteRecursively() }
+                    _job.value = outcome
+                }
             }
         }
     }
