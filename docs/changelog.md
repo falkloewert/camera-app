@@ -5,6 +5,12 @@
 
 ## Einträge
 
+- **2026-12-14 (Filmchen: in einer Galerie-App gelöschte und wiederhergestellte Clips finden zurück, Refs #113):**
+  Aves und Google Fotos löschen beim Löschen den MediaStore-Eintrag und legen beim Wiederherstellen einen neuen mit neuer URI an (am Pixel gemessen), das Filmchen fand den Clip nicht mehr. Der Abgleich (`FilmchenReconciler.relinked`) setzt so einen Clip an seine alte Stelle mit seinen Schnitten: gleicher Ordner, gleiche Art, Aufnahmezeit im Dateinamen (`takenMsOfName`) passt zu `addedAt`. Beim Start, beim Öffnen des Editors und bei der Rückkehr in die App. Hinweis bei endgültig fehlenden Clips nennt den Weg über die Galerie-App. Neuer Abschnitt 4 in `docs/testing-boundaries.md`: was je nach Gerät oder fremder App anders läuft.
+
+- **2026-12-14 (Filmchen: fehlende Clips im Editor erhalten, sperren & wiederherstellen, Refs #113):**
+  Fehlende Clips behalten ihre geschnittene Länge (`filmMs`) auf Zeitleiste und in der Vorschau (Vollbild-Platzhalter „Clip fehlt“ über 1:1-`timed`-Playlist, kein Überspringen, Timing verschiebt sich nicht). Auch „Clips gelöscht“-Filmchen (#118) öffnen im Editor lesend mit Platzhaltern und „Clips wiederherstellen“ (stilles Neuladen ohne Konflikt). Ist ein fehlender Clip gewählt, sind alle Bearbeitungswerkzeuge gesperrt; je nach Ursache (`MissingClipCause`) zeigt die Leiste „Wiederherstellen“ (+ „Alle wiederherstellen (n)“), „Zugriff erlauben“ (ohne Leserecht) oder Hinweis + „Entfernen“ (endgültig weg / unlesbar / Galerie-Import). Mehrfach-Wiederherstellung gehärtet (`executeTrashTransition` mit Batch-Abfrage, schon aktiven/toten URIs und Deduplizierung; `EditorMedia` ohne Negativ-Cache für `retrievers`/`photos` + `invalidate`). Export-Blatt sperrt, solange Stücke fehlen.
+
 - **2026-12-14 (Editor: Fotos vor Videos laufen wieder flüssig, Refs #139):**
   Bei Fotos vor einem Video sprang der Playhead in 1-Sekunden-Schritten: media3 1.11.1 legt die Arbeitsschleife per Dynamic Scheduling 1 s schlafen, sobald das Foto fertig dekodiert ist und die Video-Renderer des nächsten Clips noch warten, und `player.currentPosition` bleibt solange stehen (`androidx/media` #3286). Der Vorschau-Player schaltet `experimentalSetDynamicSchedulingEnabled(false)` ab, damit er beim Abspielen im 10-ms-Takt bleibt (Pause und Scrubbing unverändert).
 

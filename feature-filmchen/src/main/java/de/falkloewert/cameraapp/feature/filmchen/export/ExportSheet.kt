@@ -218,8 +218,9 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     )
     if (plan != null && plan.skipped > 0) {
         Note(pluralStringResource(R.plurals.filmchen_export_missing, plan.skipped, plan.skipped), warning = true)
+    } else if (plan != null && plan.pieces.isEmpty()) {
+        Note(stringResource(R.string.filmchen_export_nothing), warning = true)
     }
-    if (plan != null && plan.pieces.isEmpty()) Note(stringResource(R.string.filmchen_export_nothing), warning = true)
     if (last != null && replaced.isNotEmpty()) {
         val day = dateText(Instant.ofEpochMilli(last.at).atZone(ZoneId.systemDefault()).toLocalDate())
         Note(stringResource(if (cuts) R.string.filmchen_export_replaces_cuts else R.string.filmchen_export_replaces_film, day), warning = false)
@@ -235,7 +236,7 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     }
     Buttons {
         TextButton(onClick = exporter::dismiss) { Text(stringResource(R.string.filmchen_cancel)) }
-        Button(onClick = { plan?.let(::start) }, enabled = plan != null && plan.pieces.isNotEmpty()) {
+        Button(onClick = { plan?.let(::start) }, enabled = plan != null && plan.pieces.isNotEmpty() && plan.skipped == 0) {
             Text(stringResource(R.string.filmchen_export))
         }
     }

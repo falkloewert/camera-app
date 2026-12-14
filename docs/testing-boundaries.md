@@ -31,4 +31,14 @@ Was Unit-Tests und Emulator (CI-Smoke, Abnahme-Rundgang `scripts/acceptance/`) n
 - **Reale Bildqualität & Leistung:** Schärfe, Fokus-Verhalten, Rauschen, Speicher bei 50 MP / vollem Panorama-Schwenk, Wärme.
 - **Bedienung am echten Display:** Haptik, Gesten, Dreh-/Schwenk-Führung, Lesbarkeit draußen.
 
+## 4. Was je nach Gerät oder fremder App anders läuft
+
+Android ist eines, aber Hersteller und fremde Apps verhalten sich verschieden. Regel: kein Code pro Gerät oder App, sondern ein Weg, der überall trägt (wie Capability-Discovery statt Pixel-Listen). Neue Funktionen an diesen Stellen gegen diese Liste prüfen:
+
+- **Galerie-Apps löschen und holen Dateien auf eigene Art:** Aves und Google Fotos löschen den MediaStore-Eintrag ganz (eigener Ordner `.trash-storage`) statt `IS_TRASHED`, beim Wiederherstellen gibt es einen neuen Eintrag mit neuer URI (gemessen am Pixel 14.12.2026). Darum findet der Abgleich eigene Clips über Ordner und Aufnahmezeit im Dateinamen wieder (`FilmchenReconciler.relinked`, #113), nicht über die URI allein. Benennt eine App beim Wiederherstellen um (anderer Zeitstempel) oder legt sie woanders ab, bleibt der Clip „Clip fehlt“.
+- **Medien-Leserechte:** ab Android 14 „nur ausgewählte Fotos“: Clips scheinen zu fehlen, obwohl sie da sind (`MissingClipCause.NEEDS_PERMISSION`).
+- **Video-Codecs beim Export:** Media3 nutzt die Hardware-Encoder des Geräts, andere Hersteller haben andere; nur am Pixel geprüft.
+- **Akku-Sparen der Hersteller (Samsung, Xiaomi):** beenden Hintergrund-Exporte eher als das Pixel; nicht geprüft.
+- **Kamera-Fähigkeiten:** über Capability-Discovery gelöst (`minSdk 31`).
+
 Teile davon misst die Hardware-Matrix der großen Abnahme (`.agents/skills/test-camera-app.md` §5). Für den Handtest liefert jeder grüne PR die Debug-APK im Artifact `camera-app-v2-debug-apk` (Neubau) bzw. `camera-app-debug-apk` (Alt-App).

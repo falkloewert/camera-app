@@ -19,6 +19,24 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Why a clip URI cannot be opened right now, for the editor's restore bar (#113). */
+enum class MissingClipCause {
+    /** In the system MediaStore trash (`IS_TRASHED = 1`) — can be restored directly. */
+    IN_TRASH,
+
+    /** Read permission for clips of an earlier install is missing (`!canSeeEarlierInstalls()`). */
+    NEEDS_PERMISSION,
+
+    /** Imported via Photo Picker or document provider (not an external MediaStore URI). */
+    PICKER_IMPORT,
+
+    /** MediaStore row exists and is not trashed (`IS_TRASHED = 0`), yet decoding failed. */
+    UNREADABLE,
+
+    /** Permanently gone (not in MediaStore even with `MATCH_INCLUDE`, while readable). */
+    PERMANENTLY_GONE,
+}
+
 /** Android side: MediaStore access for Filmchen clips. */
 interface FilmchenMedia {
     suspend fun scan(): List<ScannedClip>
@@ -31,11 +49,24 @@ interface FilmchenMedia {
     suspend fun clipsIn(folder: String): Set<String>
 
     /**
-     * Moves the clips into (true) or out of (false) the system trash; returns the ones that moved. Clips of an earlier
-     * install (not ours any more) need the user's "Allow" ([MediaConsent]), one question for all of them; [ask] false
-     * leaves them as they are (an undo must not ask again).
+     * Moves the clips into (true) or out of (false) the system trash; returns the ones that moved (or were already
+     * in the target state). Clips of an earlier install (not ours any more) need the user's "Allow" ([MediaConsent]),
+     * one question for all of them; [ask] false leaves them as they are (an undo must not ask again).
      */
     suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean = true): List<String>
+
+    /**
+     * Explains why each of [uris] is currently missing in the editor (#113): in the system trash, hidden behind a
+     * missing read permission, a gallery picker URI, an unreadable file that is still there, or permanently gone.
+     */
+    suspend fun inspectMissing(uris: Collection<String>): Map<String, MissingClipCause> =
+        uris.associateWith { uri ->
+            when {
+                !isExternalMediaStoreUri(uri) -> MissingClipCause.PICKER_IMPORT
+                !canSeeEarlierInstalls() -> MissingClipCause.NEEDS_PERMISSION
+                else -> MissingClipCause.IN_TRASH
+            }
+        }
 
     /**
      * "In Galerie speichern": copies the clip at [uri] as a new file into the album itself ([photo]: Pictures,
@@ -105,6 +136,7 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.RELATIVE_PATH,
             MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.Video.Media.DURATION.takeUnless { photo },
         ).toTypedArray()
         val result = ArrayList<ScannedClip>()
@@ -119,11 +151,12 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             val idCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val pathCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
             val addedCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            val nameCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
             val durCol = if (photo) -1 else it.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             while (it.moveToNext()) {
                 val uri = ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
                 val durationMs = if (photo || it.isNull(durCol)) null else it.getLong(durCol)
-                result += clipOfRow(prefix, it.getString(pathCol), uri, it.getLong(addedCol), durationMs, photo) { probeDuration(uri) } ?: continue
+                result += clipOfRow(prefix, it.getString(pathCol), uri, it.getLong(addedCol), durationMs, photo, it.getString(nameCol)) { probeDuration(uri) } ?: continue
             }
         }
         return result
@@ -152,28 +185,100 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     }
 
     override suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean): List<String> = withContext(Dispatchers.IO) {
+        val unique = uris.distinct()
+        if (unique.isEmpty()) return@withContext emptyList()
         val resolver = appContext.contentResolver
         val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, if (trashed) 1 else 0) }
         // Trashed rows are hidden from updates unless asked for, needed to restore.
         val extras = Bundle().apply {
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
         }
-        val foreign = ArrayList<String>()
-        val done = uris.filter { uri ->
-            try {
-                resolver.update(uri.toUri(), values, extras) > 0
-            } catch (_: SecurityException) {
-                foreign += uri // not our file any more (after a reinstall)
-                false
-            } catch (_: IllegalArgumentException) {
-                false
-            } catch (_: UnsupportedOperationException) {
-                false // not a MediaStore item (e.g. a photo picker URI)
+        val queried = runCatching { queryTrashStates(unique) }.getOrDefault(emptyMap())
+        executeTrashTransition(
+            uris = unique,
+            trashed = trashed,
+            ask = ask,
+            queriedTrashed = queried,
+            canSeeEarlierInstalls = canSeeEarlierInstalls(),
+            directUpdate = { uri ->
+                try {
+                    if (resolver.update(uri.toUri(), values, extras) > 0) DirectTrashUpdate.DONE else DirectTrashUpdate.ZERO
+                } catch (_: SecurityException) {
+                    DirectTrashUpdate.NEEDS_CONSENT
+                } catch (_: IllegalArgumentException) {
+                    DirectTrashUpdate.UNSUPPORTED
+                } catch (_: UnsupportedOperationException) {
+                    DirectTrashUpdate.UNSUPPORTED
+                }
+            },
+            batchConsent = { foreign ->
+                val valid = validForTrashRequest(resolver, foreign, trashed)
+                if (valid.isEmpty()) {
+                    emptyList()
+                } else if (consent { MediaStore.createTrashRequest(resolver, valid.map { it.toUri() }, trashed) }) {
+                    valid
+                } else {
+                    emptyList()
+                }
+            },
+        )
+    }
+
+    override suspend fun inspectMissing(uris: Collection<String>): Map<String, MissingClipCause> = withContext(Dispatchers.IO) {
+        val unique = uris.distinct()
+        if (unique.isEmpty()) return@withContext emptyMap()
+        val queried = runCatching { queryTrashStates(unique) }.getOrDefault(emptyMap())
+        classifyMissing(unique, queried, canSeeEarlierInstalls())
+    }
+
+    /**
+     * Queries `IS_TRASHED` (including trashed rows) for every external MediaStore URI in [uris], batched per collection.
+     * Returned map contains only rows visible in MediaStore: `true` = trashed, `false` = active.
+     */
+    private fun queryTrashStates(uris: Collection<String>): Map<String, Boolean> {
+        val byCollection = LinkedHashMap<String, MutableList<Pair<String, Long>>>()
+        uris.forEach { uri ->
+            val parsed = parseExternalMediaCollection(uri) ?: return@forEach
+            byCollection.getOrPut(parsed.first) { ArrayList() }.add(uri to parsed.second)
+        }
+        val states = HashMap<String, Boolean>()
+        val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.IS_TRASHED)
+        byCollection.forEach { (collection, entries) ->
+            val collectionUri = collection.toUri()
+            entries.chunked(BATCH_QUERY_SIZE).forEach { chunk ->
+                val idToUris = chunk.groupBy({ it.second }, { it.first })
+                val placeholders = chunk.joinToString(",") { "?" }
+                val query = Bundle().apply {
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns._ID} IN ($placeholders)")
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, chunk.map { it.second.toString() }.toTypedArray())
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+                }
+                appContext.contentResolver.query(collectionUri, projection, query, null)?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                    val trashedCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.IS_TRASHED)
+                    while (cursor.moveToNext()) {
+                        val isTrashed = cursor.getInt(trashedCol) == 1
+                        idToUris[cursor.getLong(idCol)]?.forEach { uri -> states[uri] = isTrashed }
+                    }
+                }
             }
         }
-        // Once allowed, the system moves them itself.
-        val allowed = ask && foreign.isNotEmpty() && consent { MediaStore.createTrashRequest(resolver, foreign.map { it.toUri() }, trashed) }
-        if (allowed) done + foreign else done
+        return states
+    }
+
+    /**
+     * Keeps only URIs that `MediaStore.createTrashRequest` accepts: fast path builds one batch intent (no UI shown);
+     * only if that fails (e.g. one hidden URI was permanently deleted while `!canSeeEarlierInstalls`) does it probe
+     * individually so one dead URI never blocks restoring the others (#113).
+     */
+    private fun validForTrashRequest(resolver: ContentResolver, uris: List<String>, trashed: Boolean): List<String> {
+        if (uris.isEmpty()) return emptyList()
+        if (runCatching { MediaStore.createTrashRequest(resolver, uris.map { it.toUri() }, trashed) }.isSuccess) {
+            return uris
+        }
+        return uris.filter { uri ->
+            runCatching { MediaStore.createTrashRequest(resolver, listOf(uri.toUri()), trashed) }.isSuccess
+        }
     }
 
     override suspend fun sizes(uris: List<String>): Map<String, Long> = withContext(Dispatchers.IO) {
@@ -268,6 +373,87 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             retriever.release()
         }
     }
+    private companion object {
+        const val BATCH_QUERY_SIZE = 500
+    }
+}
+
+/**
+ * Positive allowlist for MediaStore URIs this app can query/trash via `MediaStore.createTrashRequest`:
+ * authority `media`, first path segment starting with `external` (e.g. `external`, `external_primary`),
+ * numeric row id at the end. Rejects photo picker (`picker`, `picker_get_content`) and document URIs.
+ */
+fun isExternalMediaStoreUri(uri: String): Boolean = parseExternalMediaCollection(uri) != null
+
+/** Splits an external MediaStore item URI into `(collectionUri, rowId)`, or null for any other URI. */
+internal fun parseExternalMediaCollection(uri: String): Pair<String, Long>? {
+    val clean = uri.substringBefore('?').substringBefore('#')
+    if (!clean.startsWith("content://media/")) return null
+    val segments = clean.removePrefix("content://media/").split('/')
+    if (segments.size < 3 || !segments[0].startsWith("external")) return null
+    val id = segments.last().toLongOrNull()?.takeIf { it > 0 } ?: return null
+    val collection = "content://media/" + segments.dropLast(1).joinToString("/")
+    return collection to id
+}
+
+/**
+ * Classifies missing clip URIs from the MediaStore `IS_TRASHED` lookup and read permission (#113):
+ * never marks a hidden URI as permanently gone while [!canSeeEarlierInstalls].
+ */
+internal fun classifyMissing(
+    uris: Collection<String>,
+    queriedTrashed: Map<String, Boolean>,
+    canSeeEarlierInstalls: Boolean,
+): Map<String, MissingClipCause> = uris.associateWith { uri ->
+    when {
+        !isExternalMediaStoreUri(uri) -> MissingClipCause.PICKER_IMPORT
+        queriedTrashed[uri] == true -> MissingClipCause.IN_TRASH
+        queriedTrashed[uri] == false -> MissingClipCause.UNREADABLE
+        !canSeeEarlierInstalls -> MissingClipCause.NEEDS_PERMISSION
+        else -> MissingClipCause.PERMANENTLY_GONE
+    }
+}
+
+internal enum class DirectTrashUpdate { DONE, ZERO, NEEDS_CONSENT, UNSUPPORTED }
+
+/**
+ * Pure transition logic for [MediaStoreFilmchenMedia.setTrashed] (#113):
+ * - deduplicates URIs
+ * - treats rows already in the target trash state as done without calling `update` (which can return 0)
+ * - skips non-MediaStore URIs and rows confirmed absent so they never poison a `createTrashRequest` batch
+ * - escalates both `SecurityException` and `update == 0` (on a confirmed-opposite or hidden row) to one consent batch.
+ */
+internal suspend fun executeTrashTransition(
+    uris: List<String>,
+    trashed: Boolean,
+    ask: Boolean,
+    queriedTrashed: Map<String, Boolean>,
+    canSeeEarlierInstalls: Boolean,
+    directUpdate: (String) -> DirectTrashUpdate,
+    batchConsent: suspend (List<String>) -> List<String>,
+): List<String> {
+    val unique = uris.distinct()
+    val done = ArrayList<String>()
+    val foreign = ArrayList<String>()
+    for (uri in unique) {
+        if (queriedTrashed[uri] == trashed) {
+            done += uri
+            continue
+        }
+        if (!isExternalMediaStoreUri(uri)) continue
+        val present = uri in queriedTrashed
+        if (!present && canSeeEarlierInstalls) continue
+        when (directUpdate(uri)) {
+            DirectTrashUpdate.DONE -> done += uri
+            DirectTrashUpdate.NEEDS_CONSENT -> foreign += uri
+            // On a row confirmed in the opposite state (or hidden without read permission), update == 0 means
+            // MediaStore refused/hid the row from direct update; let createTrashRequest handle it with user consent.
+            DirectTrashUpdate.ZERO -> if (present || !canSeeEarlierInstalls) foreign += uri
+            DirectTrashUpdate.UNSUPPORTED -> Unit
+        }
+    }
+    val consented = if (ask && foreign.isNotEmpty()) batchConsent(foreign) else emptyList()
+    return done + consented
 }
 
 /**
@@ -291,6 +477,7 @@ internal fun clipOfRow(
     dateAddedSec: Long,
     durationMs: Long?,
     photo: Boolean,
+    name: String? = null,
     probe: () -> Long,
 ): ScannedClip? {
     val folder = folderOfPath(prefix, path) ?: return null
@@ -299,5 +486,5 @@ internal fun clipOfRow(
         durationMs == null -> probe()
         else -> durationMs.takeIf { d -> d > 0 } ?: probe()
     }
-    return ScannedClip(uri, folder, dateAddedSec * 1000, duration, photo)
+    return ScannedClip(uri, folder, dateAddedSec * 1000, duration, photo, takenMsOfName(name))
 }
