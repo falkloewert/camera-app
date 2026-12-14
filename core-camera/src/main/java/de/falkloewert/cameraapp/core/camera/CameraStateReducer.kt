@@ -141,10 +141,10 @@ object CameraStateReducer {
     /**
      * Whether the screen shines as ring light around the viewfinder (#123): the torch wish where a face is in the
      * picture, on the front lens (photo too, a steady light instead of a flash, Falk 2026-12-11) and in the dual
-     * camera (the bubble).
+     * camera (the bubble). Never in night mode, which offers no light.
      */
     fun ringLightActive(state: CameraUiState): Boolean =
-        state.torch && state.binding == BindingStatus.BOUND && (state.dual || state.lens == LensFacing.FRONT)
+        state.torch && state.binding == BindingStatus.BOUND && !state.nightMode && (state.dual || state.lens == LensFacing.FRONT)
 
     /** A lens that can light at all: its flash unit, or the screen in front of it as ring light. */
     fun canLight(camera: CameraCapability?): Boolean = camera?.hasFlashUnit == true || camera?.facing == LensFacing.FRONT
@@ -201,7 +201,8 @@ object CameraStateReducer {
                             // Slow motion and time lapse are not offered by every lens, fall back to normal video.
                             mode = if (supports(state.mode, action.facing, caps)) state.mode else CaptureMode.VIDEO,
                             // Night mode likewise falls back to the normal photo.
-                            nightMode = state.nightMode && caps.forFacing(action.facing)?.supportsNight == true,
+                            nightMode = state.nightMode && caps.forFacing(action.facing)?.supportsNight == true &&
+                                action.facing !in state.nightRefused,
                         ),
                     ),
                 )

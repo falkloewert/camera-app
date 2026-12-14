@@ -144,6 +144,23 @@ class ScreenStateTest {
     }
 
     @Test
+    fun filmchenHidesDuringRecordingCountdownAndNightPhoto() {
+        assertTrue(buildScreenState(bound(), caps, granted).showFilmchen)
+        assertFalse(buildScreenState(bound(CaptureMode.VIDEO, recording = true), caps, granted).showFilmchen)
+        assertFalse(buildScreenState(bound(), caps, granted.copy(countdown = 3)).showFilmchen)
+        assertFalse(buildScreenState(bound().copy(nightCaptureRunning = true), caps, granted).showFilmchen)
+    }
+
+    @Test
+    fun dualRingLightButtonLeavesTheRailDuringAPhotoCountdownButNotWhileFilming() {
+        val dualCaps = caps.copy(supportsDual = true)
+        assertEquals(LightKind.RING, buildScreenState(bound().copy(dual = true), dualCaps, granted).rail.light)
+        assertNull(buildScreenState(bound().copy(dual = true), dualCaps, granted.copy(countdown = 3)).rail.light)
+        val filming = bound(CaptureMode.VIDEO, recording = true).copy(dual = true)
+        assertEquals(LightKind.RING, buildScreenState(filming, dualCaps, granted).rail.light)
+    }
+
+    @Test
     fun glyphRotationFollowsSensorAndDisplayRotation() {
         val local = granted.copy(snappedDegrees = 90f, displayRotation = android.view.Surface.ROTATION_270)
 
