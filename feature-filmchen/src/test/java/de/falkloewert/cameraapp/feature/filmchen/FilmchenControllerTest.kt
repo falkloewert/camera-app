@@ -672,18 +672,21 @@ class FilmchenControllerTest {
         record()
         record()
         val shown = filmchen.state.value.all.single()
-        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        dir.root.setWritable(false)
         var reloaded: Filmchen? = null
         var conflicts = 0
 
-        filmchen.replace(shown, FilmchenEdit.remove(shown, "p1")) { conflicts++; reloaded = it }
-        runCurrent()
+        try {
+            filmchen.replace(shown, FilmchenEdit.remove(shown, "p1")) { conflicts++; reloaded = it }
+            runCurrent()
+        } finally {
+            dir.root.setWritable(true)
+        }
 
         // Else the editor keeps showing a cut that is not on disk.
         assertEquals(1, conflicts)
         assertTrue(reloaded!!.sameContent(shown))
         assertTrue(filmchen.state.value.all.single().sameContent(shown))
-        blocker.delete()
     }
 
     @Test
@@ -711,7 +714,7 @@ class FilmchenControllerTest {
     fun aBackupWhoseTargetCannotBeSavedIsNotTakenOverAndSaysSo() = runTest {
         val old = Filmchen(folder = "2026-12-06", createdAt = now, updatedAt = now)
         val filmchen = controller()
-        val blocker = File(dir.root, "target.json.tmp").also { it.mkdir() }
+        val blocker = File(dir.root, "target.json").apply { delete(); mkdirs(); File(this, "lock").writeText("x") }
         var saved: Boolean? = null
 
         filmchen.importBackup(FilmchenBackup(savedAt = now, filmchen = listOf(old), target = FilmchenTarget(enabled = true, folder = "2026-12-06"))) { saved = it }
@@ -721,7 +724,7 @@ class FilmchenControllerTest {
         assertEquals(false, saved)
         assertTrue(filmchen.state.value.all.isEmpty())
         assertTrue(FilmchenStore(dir.root).loadAll().isEmpty())
-        blocker.delete()
+        blocker.deleteRecursively()
     }
 
     @Test
@@ -1267,7 +1270,8 @@ class FilmchenControllerTest {
         filmchen.chooseNew()
         runCurrent()
         val clip = record()
-        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        // Non-empty directory at the manifest path lets saveTarget succeed and makes saving the manifest fail.
+        val blocker = File(dir.root, "2026-12-07.json").apply { delete(); mkdirs(); File(this, "lock").writeText("x") }
         val failed = Failed()
 
         filmchen.delete("2026-12-07", failed.callback)
@@ -1277,7 +1281,7 @@ class FilmchenControllerTest {
         assertEquals(1, failed.count)
         assertTrue(media.trashed.isEmpty())
         assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
-        blocker.delete()
+        blocker.deleteRecursively()
         filmchen.delete("2026-12-07", failed.callback)
         runCurrent()
         assertEquals(1, failed.count)
@@ -1310,7 +1314,7 @@ class FilmchenControllerTest {
         val clip = record()
         filmchen.delete("2026-12-07")
         runCurrent()
-        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        val blocker = File(dir.root, "2026-12-07.json").apply { delete(); mkdirs(); File(this, "lock").writeText("x") }
         val failed = Failed()
 
         filmchen.restore("2026-12-07", failed.callback)
@@ -1319,7 +1323,7 @@ class FilmchenControllerTest {
         assertEquals(1, failed.count)
         assertEquals(setOf(clip), media.trashed)
         assertEquals(listOf("2026-12-07"), filmchen.state.value.trash.map { it.folder })
-        blocker.delete()
+        blocker.deleteRecursively()
         filmchen.restore("2026-12-07", failed.callback)
         runCurrent()
         assertEquals(1, failed.count)
@@ -1530,6 +1534,23 @@ class FilmchenControllerTest {
         // Never half an emoji.
         val emoji = TextFieldValue("a".repeat(59) + "\uD83C\uDFAC", TextRange(61))
         assertEquals("a".repeat(59), limitName(TextFieldValue("a".repeat(59), TextRange(59)), emoji, 60).text)
+    }
+
+    @Test
+    fun restoringClipsFailsWhenEarlierInstallClipsAreHiddenWithoutReadPermission() = runTest {
+        val m = mixed()
+        export(m, deleteClips = true)
+        // One of the two own clips is hidden without full read permission (e.g. partial access / after reinstall).
+        media.canReadAll = false
+        media.hidden += m.second
+        val failed = Failed()
+
+        m.controller.restoreClips("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertEquals(setOf(m.own, m.second), media.trashed)
+        assertTrue(m.controller.state.value.all.single().clipsTrashed)
     }
 
     @Test

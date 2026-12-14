@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -84,18 +85,27 @@ fun CameraApp(viewModel: CameraViewModel) {
     }
 
     // The system's "Allow?" for clips of an earlier install (delete and restore after a reinstall).
-    // The answer goes to the request that was shown, never to one that came up meanwhile (the first timed out).
+    // The launched id survives Activity recreation; answerCurrent delivers the result even after recreation,
+    // and markLaunched() prevents relaunching a spent IntentSender.
     val consent by MediaConsent.pending.collectAsStateWithLifecycle()
-    var shownConsent by remember { mutableStateOf<MediaConsent.Request?>(null) }
+    var launchedConsentId by rememberSaveable { mutableStateOf<Long?>(null) }
     val consentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        shownConsent?.answer(it.resultCode == Activity.RESULT_OK)
-        shownConsent = null
+        MediaConsent.answerCurrent(it.resultCode == Activity.RESULT_OK)
+        launchedConsentId = null
     }
-    LaunchedEffect(consent, shownConsent) {
+    LaunchedEffect(consent?.id) {
         val request = consent
-        if (request != null && shownConsent == null) {
-            shownConsent = request
-            consentLauncher.launch(IntentSenderRequest.Builder(request.sender).build())
+        if (request == null) {
+            launchedConsentId = null
+        } else if (launchedConsentId != request.id && request.markLaunched()) {
+            launchedConsentId = request.id
+            try {
+                consentLauncher.launch(IntentSenderRequest.Builder(request.sender).build())
+            } catch (e: Exception) {
+                Log.w("Filmchen", "Consent launch failed: ${e.javaClass.simpleName}")
+                request.answer(false)
+                launchedConsentId = null
+            }
         }
     }
 

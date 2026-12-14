@@ -210,7 +210,16 @@ class FilmchenController(
      * only if the Filmchen is not in the trash and still has the content this export was made from. If that fails the
      * record stays and the clips stay where they are (the menu offers it again).
      */
-    fun recordExport(folder: String, cuts: Boolean, record: ExportRecord, deleteClips: Boolean = false, onSaved: () -> Unit = {}) = mutate {
+    fun recordExport(
+        folder: String,
+        cuts: Boolean,
+        record: ExportRecord,
+        deleteClips: Boolean = false,
+        onSaved: () -> Unit = {},
+        onFinished: (Boolean) -> Unit = {},
+    ) = mutate(done = onFinished) {
+        // Never discard a pending export before the start's load finished (a failed load would look like an empty list).
+        check(_state.value.loaded) { "controller not loaded yet" }
         val filmchen = all.firstOrNull { it.folder == folder }
         if (filmchen == null) {
             onSaved()
@@ -273,6 +282,9 @@ class FilmchenController(
             check(at != null && filmchen.deletedAt == null && now() - at <= TimeUnit.DAYS.toMillis(FilmchenReconciler.TRASH_DAYS.toLong())) { "no clips to restore" }
             val clips = ownClipsHere(filmchen)
             check(clips.isNotEmpty()) { "clips gone" }
+            // Without read permission the clips of an earlier install are invisible: restoring only the visible subset
+            // would lift the lock while Android empties the rest from the trash in 30 days.
+            check(media.canSeeEarlierInstalls() || clips.size == filmchen.ownRecordings.size) { "clips not visible" }
             val restored = filmchen.copy(clipsTrashedAt = null, updatedAt = now())
             trashAndSave(restored, clips, trashed = false)
             markClipsNotTrashed(folder, false)
@@ -296,10 +308,24 @@ class FilmchenController(
         if (!filmchen.finished || filmchen.clipsTrashed) return this
         val clips = ownClipsHere(filmchen)
         if (clips.isEmpty()) return this
-        val locked = filmchen.copy(clipsTrashedAt = now(), updatedAt = now())
-        trashAndSave(locked, clips, trashed = true, previous = filmchen, ask = ask)
+        // Save the target before locking & trashing (like delete()): if target.json cannot be saved nothing moved,
+        // and if trashing fails afterwards the old target is restored.
         val nextTarget = if (target.folder == filmchen.folder) FilmchenTarget(target.enabled) else target
-        return copy(all = merge(all, listOf(locked)), target = nextTarget)
+        if (nextTarget != target) store.saveTarget(nextTarget)
+        try {
+            val locked = filmchen.copy(clipsTrashedAt = now(), updatedAt = now())
+            trashAndSave(locked, clips, trashed = true, previous = filmchen, ask = ask)
+            return copy(all = merge(all, listOf(locked)), target = nextTarget)
+        } catch (e: Exception) {
+            if (target.folder == filmchen.folder) withContext(NonCancellable) {
+                try {
+                    store.saveTarget(target)
+                } catch (undo: Exception) {
+                    Log.w(TAG, "Filmchen target not undone: ${undo.javaClass.simpleName}")
+                }
+            }
+            throw e
+        }
     }
 
     /** Sizes in bytes of every Filmchen's own clips by folder (0 for one in the trash or with trashed clips); empty if the media store does not answer. */

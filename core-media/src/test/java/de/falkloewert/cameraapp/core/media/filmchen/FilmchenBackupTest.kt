@@ -88,4 +88,20 @@ class FilmchenBackupTest {
 
         assertNull(taken.target)
     }
+
+    @Test
+    fun mergingNewClipsIntoAClipTrashedBackupLiftsTheLockAndExcludesLockedTarget() {
+        val locked = filmchen("a", "c1").copy(clipsTrashedAt = now - day)
+        val backup = FilmchenBackup(savedAt = now, filmchen = listOf(locked), target = FilmchenTarget(enabled = true, folder = "a"))
+
+        // Without new clips: stays locked and cannot become the active target.
+        val unchanged = backup.mergeInto(emptyList(), FilmchenTarget(), now)
+        assertNull(unchanged.target)
+        assertEquals(now - day, unchanged.filmchen.single().clipsTrashedAt)
+
+        // With a newly recorded clip in that folder: lock lifts so the new clip is editable.
+        val merged = backup.mergeInto(listOf(filmchen("a", "c2")), FilmchenTarget(), now)
+        assertNull(merged.filmchen.single().clipsTrashedAt)
+        assertEquals(listOf("c1", "c2"), merged.filmchen.single().clips.map { it.uri })
+    }
 }
