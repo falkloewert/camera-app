@@ -149,9 +149,13 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     // "Danach Clips löschen": off by default, only for a Filmchen that has own clips to trash.
     val canDeleteClips = filmchen.ownRecordings.isNotEmpty() && !filmchen.clipsTrashed
     var deleteClips by rememberSaveable(filmchen.folder) { mutableStateOf(false) }
-    val plan = plans?.get(cuts)?.copy(deleteClips = deleteClips && canDeleteClips)
     val last = if (cuts) filmchen.cuts else filmchen.film
     val replaced by produceState(emptyList<String>(), last) { value = last?.uris?.let { exporter.existing(it) }.orEmpty() }
+    // A film may also be kept beside the new one (#169); the new one then gets " (1)" from the media store. Not for
+    // "Für Schnitt-Apps": two sets of 01.mp4 … in one folder would only confuse.
+    var replaceOld by rememberSaveable(filmchen.folder) { mutableStateOf(true) }
+    val keepOld = !cuts && !replaceOld && replaced.isNotEmpty()
+    val plan = plans?.get(cuts)?.let { p -> p.copy(deleteClips = deleteClips && canDeleteClips, replaces = if (keepOld) emptyList() else p.replaces) }
 
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         // With or without: the export runs, the notification only shows if allowed.
@@ -223,7 +227,17 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     }
     if (last != null && replaced.isNotEmpty()) {
         val day = dateText(Instant.ofEpochMilli(last.at).atZone(ZoneId.systemDefault()).toLocalDate())
-        Note(stringResource(if (cuts) R.string.filmchen_export_replaces_cuts else R.string.filmchen_export_replaces_film, day), warning = false)
+        if (cuts) {
+            Note(stringResource(R.string.filmchen_export_replaces_cuts, day), warning = false)
+        } else {
+            Row(
+                Modifier.fillMaxWidth().clickable { replaceOld = !replaceOld }.padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = replaceOld, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+                Text(stringResource(R.string.filmchen_export_replace_film, day), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
     }
     if (canDeleteClips) {
         Row(
