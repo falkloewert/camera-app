@@ -72,28 +72,59 @@ class FilmchenEditorTest {
         assertFalse(editor.canUndo)
     }
 
-    @Test fun timelineMapsTimeAndPixelsAndSkipsMissingClips() {
-        // 2 s, missing (3 s), 2 s at 0.01 px/ms (10 px per second); missing pieces are 50 px wide.
+    @Test fun timelineKeepsCutLengthOfMissingClipsSoNothingShifts() {
+        // 2 s, missing (3 s), 2 s at 0.01 px/ms (10 px per second): missing keeps its 30 px and 3 s in the timeline (#113).
         val layout = TimelineLayout(film.clips, missingUris = setOf("up2"), pxPerMs = 0.01f, missingWidthPx = 50f)
-        assertEquals(listOf(0f, 20f, 70f), layout.spans.map { it.x })
-        assertEquals(90f, layout.widthPx)
-        assertEquals(4_000L, layout.totalMs)
+        assertEquals(listOf(0f, 20f, 50f), layout.spans.map { it.x })
+        assertEquals(70f, layout.widthPx)
+        assertEquals(7_000L, layout.totalMs)
+        assertEquals(listOf("p1", "p2", "p3"), layout.timed.map { it.piece.id })
         assertEquals(listOf("p1", "p3"), layout.playable.map { it.piece.id })
+        assertTrue(layout.spans[1].missing)
+        assertEquals(2_000L to 5_000L, layout.spans[1].let { it.startMs to it.endMs })
 
         assertEquals(10f, layout.xOf(1_000))
-        // The cut between p1 and p3 belongs to p3, past the placeholder.
-        assertEquals(70f, layout.xOf(2_000))
-        assertEquals(90f, layout.xOf(4_000))
+        // The cut between p1 and missing p2 belongs to p2; playback walks through p2 instead of skipping it.
+        assertEquals(20f, layout.xOf(2_000))
+        assertEquals(35f, layout.xOf(3_500))
+        assertEquals(50f, layout.xOf(5_000))
+        assertEquals(70f, layout.xOf(7_000))
 
         assertEquals(1_000L, layout.timeAt(10f))
-        assertEquals(2_000L, layout.timeAt(45f)) // on the placeholder
-        assertEquals(3_000L, layout.timeAt(80f))
-        assertEquals(4_000L, layout.timeAt(500f))
+        assertEquals(3_500L, layout.timeAt(35f)) // middle of the missing placeholder
+        assertEquals(6_000L, layout.timeAt(60f))
+        assertEquals(7_000L, layout.timeAt(500f))
         assertEquals(0L, layout.timeAt(-5f))
 
-        assertEquals("p3" to 0L, layout.playableAt(2_000)!!.let { it.first.piece.id to it.second })
-        assertEquals("p3" to 2_000L, layout.playableAt(4_000)!!.let { it.first.piece.id to it.second })
-        assertEquals(listOf(0f, 20f, 70f, 90f), layout.edges)
+        assertEquals("p2" to 0L, layout.timedAt(2_000)!!.let { it.first.piece.id to it.second })
+        assertEquals("p2" to 1_500L, layout.timedAt(3_500)!!.let { it.first.piece.id to it.second })
+        assertEquals("p3" to 0L, layout.timedAt(5_000)!!.let { it.first.piece.id to it.second })
+        assertEquals("p3" to 2_000L, layout.timedAt(7_000)!!.let { it.first.piece.id to it.second })
+        assertEquals(listOf(0f, 20f, 50f, 70f), layout.edges)
+
+        // Restoring p2 keeps every x, startMs, endMs and totalMs identical: nothing shifts.
+        val restored = TimelineLayout(film.clips, missingUris = emptySet(), pxPerMs = 0.01f, missingWidthPx = 50f)
+        assertEquals(restored.totalMs, layout.totalMs)
+        assertEquals(restored.edges, layout.edges)
+        assertEquals(restored.spans.map { it.startMs to it.endMs }, layout.spans.map { it.startMs to it.endMs })
+    }
+
+    @Test fun missingSlowedPieceKeepsFilmLengthAndPlaysPlaceholderAtOneX() {
+        val slowed = FilmchenEdit.setSpeed(film, "p2", 2)
+        val layout = TimelineLayout(slowed.clips, missingUris = setOf("up2"), pxPerMs = 0.01f, missingWidthPx = 50f)
+        assertEquals(10_000L, layout.totalMs)
+        assertEquals(6_000L, layout.spans[1].piece.filmMs)
+        assertEquals(1, layout.spans[1].playbackTempo)
+        assertEquals(1, layout.spans[0].playbackTempo)
+    }
+
+    @Test fun missingClipWithoutKnownDurationFallsBackToPlaceholderWidth() {
+        val unknown = film.copy(clips = listOf(piece("p1"), piece("p2", 0), piece("p3")))
+        val layout = TimelineLayout(unknown.clips, missingUris = setOf("up2"), pxPerMs = 0.01f, missingWidthPx = 50f)
+        assertEquals(listOf(0f, 20f, 70f), layout.spans.map { it.x })
+        assertEquals(4_000L, layout.totalMs)
+        assertEquals(listOf("p1", "p3"), layout.timed.map { it.piece.id })
+        assertEquals(2_000L, layout.timeAt(45f))
     }
 
     @Test fun timelineCountsTrimmedLengths() {

@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-14 (Filmchen: fehlende Clips im Editor erhalten, sperren & wiederherstellen, Refs #113):**
+  Fehlende Clips behalten ihre geschnittene Länge (`filmMs`) auf Zeitleiste und in der Vorschau (Vollbild-Platzhalter „Clip fehlt“ über 1:1-`timed`-Playlist, kein Überspringen, Timing verschiebt sich nicht). Auch „Clips gelöscht“-Filmchen (#118) öffnen im Editor lesend mit Platzhaltern und „Clips wiederherstellen“ (stilles Neuladen ohne Konflikt). Ist ein fehlender Clip gewählt, sind alle Bearbeitungswerkzeuge gesperrt; je nach Ursache (`MissingClipCause`) zeigt die Leiste „Wiederherstellen“ (+ „Alle wiederherstellen (n)“), „Zugriff erlauben“ (ohne Leserecht) oder Hinweis + „Entfernen“ (endgültig weg / unlesbar / Galerie-Import). Mehrfach-Wiederherstellung gehärtet (`executeTrashTransition` mit Batch-Abfrage, schon aktiven/toten URIs und Deduplizierung; `EditorMedia` ohne Negativ-Cache für `retrievers`/`photos` + `invalidate`). Export-Blatt sperrt, solange Stücke fehlen.
+
 - **2026-12-13 (Eine Overlay-Farbe, Refs #110):**
   Zoom-Pille und Nacht-Pille hatten `#A6141414` (65 %), alle anderen Flächen über dem Sucher `surfaceContainer` mit 72 % (`#B81F1F1F`). Falk 2026-12-13: ein Wert. `CameraChromeColors.overlayContainer` ist jetzt `#B81F1F1F` und die einzige Quelle, `overlayContainer()` in `CameraScreen` liest sie. Zoom- und Nacht-Pille werden dadurch minimal dunkler und deckender.
 

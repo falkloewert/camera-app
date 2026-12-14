@@ -1538,4 +1538,55 @@ class FilmchenControllerTest {
         val filmchen = Filmchen(folder = "2026-12-07", createdAt = firstClipAfterMidnight, updatedAt = firstClipAfterMidnight)
         assertEquals("Dec 7", FilmchenLabels.name(filmchen, { "Dec ${it.dayOfMonth}" }, ZoneOffset.UTC))
     }
+
+    @Test
+    fun restoringMultipleExternallyDeletedClipsRestoresAvailableOnesWithoutRollingBackWhenOneIsGone() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val first = record()
+        val second = record()
+        val gone = record()
+        // Externally deleted in gallery; "gone" was also emptied from the trash.
+        media.trashed += setOf(first, second, gone)
+        media.refused += gone
+
+        var result: MissingRestoreResult? = null
+        filmchen.restoreMissingClips(listOf(first, second, first, gone)) { result = it }
+        runCurrent()
+
+        assertEquals(MissingRestoreResult(restored = listOf(first, second), failed = listOf(gone)), result)
+        assertFalse(first in media.trashed)
+        assertFalse(second in media.trashed)
+        assertTrue(gone in media.trashed)
+        // Deduplicated before calling MediaStore.
+        assertEquals(listOf(listOf(first, second, gone)), media.calls)
+    }
+
+    @Test
+    fun restoringClipsOfATrashedFilmchenFailsWithoutReadPermissionAndCallsOnRestoredWhenUnlocked() = runTest {
+        val m = mixed()
+        export(m, deleteClips = true)
+        media.canReadAll = false
+        media.hidden += m.second
+        val failed = Failed()
+        var unlocked: Filmchen? = null
+
+        m.controller.restoreClips("2026-12-07", onFailed = failed.callback, onRestored = { unlocked = it })
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertNull(unlocked)
+        assertTrue(m.controller.state.value.all.single().clipsTrashed)
+
+        media.canReadAll = true
+        media.hidden.clear()
+        m.controller.restoreClips("2026-12-07", onFailed = failed.callback, onRestored = { unlocked = it })
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertNull(unlocked?.clipsTrashedAt)
+        assertFalse(m.controller.state.value.all.single().clipsTrashed)
+        assertTrue(media.trashed.isEmpty())
+    }
 }
