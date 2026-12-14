@@ -23,7 +23,7 @@ data class FilmchenBackup(
      * What a reinstalled app takes over, minus the Filmchen whose trash time is over: each Filmchen whose folder it has
      * no manifest for; for a folder it has one for (it recorded into the old folder before taking over), the backup's
      * with the pieces only the app's manifest knows appended, unless either is deleted (then the app's stays). The
-     * target only while the app has none of its own and its Filmchen is there. [existing] are the app's manifests now,
+     * target only while the app has none of its own and its Filmchen is there and not deleted. [existing] are the app's manifests now,
      * [target] its target. Returns what is to be saved.
      */
     fun mergeInto(existing: List<Filmchen>, target: FilmchenTarget, now: Long): Taken {
@@ -38,7 +38,8 @@ data class FilmchenBackup(
                 val added = mine.clips.filter { it.uri !in old.allUris }.map { it.copy(id = "") }
                 old.copy(clips = old.clips + added, updatedAt = maxOf(old.updatedAt, mine.updatedAt))
             }
-        val folders = have.keys + taken.map { it.folder }
+        // A deleted Filmchen is no target: the reconcile ignores its folder, new clips would stay invisible.
+        val folders = (have + taken.associateBy { it.folder }).values.filter { it.deletedAt == null }.mapTo(HashSet()) { it.folder }
         val untouched = target == FilmchenTarget()
         val takenTarget = this.target.takeIf { untouched && (it.folder == null || it.folder in folders) }
         return Taken(taken, takenTarget)

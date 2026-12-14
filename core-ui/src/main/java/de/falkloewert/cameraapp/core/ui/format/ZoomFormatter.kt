@@ -57,14 +57,6 @@ object ZoomFormatter {
         }
     }
 
-    /**
-     * Formats a zoom value for the floating zoom badge (always displays `×`).
-     */
-    fun formatBadge(
-        zoomRatio: Float,
-        locale: Locale = Locale.getDefault(),
-    ): String = format(zoomRatio = zoomRatio, isActive = true, locale = locale)
-
     private fun clampZoom(zoomRatio: Float): Float = when {
         zoomRatio.isNaN() -> MIN_ZOOM_RATIO
         else -> zoomRatio.coerceIn(MIN_ZOOM_RATIO, MAX_ZOOM_RATIO)

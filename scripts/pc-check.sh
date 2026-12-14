@@ -7,7 +7,13 @@ set -euo pipefail
 BRANCH="${1:?Branch angeben}"; shift
 SAFE="${BRANCH//\//-}"
 
-ssh pc bash -s -- "$BRANCH" "$SAFE" "$@" <<'EOF'
+if command -v pc-build-run >/dev/null 2>&1; then
+  RUN=(pc-build-run --)
+else
+  RUN=(ssh pc)
+fi
+
+"${RUN[@]}" bash -s -- "$BRANCH" "$SAFE" "$@" <<'EOF'
 set -euo pipefail
 BRANCH="$1"; SAFE="$2"; shift 2
 export ANDROID_HOME="$HOME/Android/Sdk"

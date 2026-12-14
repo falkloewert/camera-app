@@ -101,10 +101,4 @@ class ZoomFormatterTest {
             ZoomFormatter.format(Float.POSITIVE_INFINITY, isActive = true, locale = Locale.US),
         )
     }
-
-    @Test
-    fun formatBadgeAlwaysIncludesMultiplicationSign() {
-        assertEquals("6,7×", ZoomFormatter.formatBadge(6.7f, locale = Locale.GERMANY))
-        assertEquals(".7×", ZoomFormatter.formatBadge(0.7f, locale = Locale.US))
-    }
 }

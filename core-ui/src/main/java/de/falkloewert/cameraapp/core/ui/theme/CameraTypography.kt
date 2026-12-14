@@ -62,18 +62,6 @@ data class CameraTextStyles(
         fontSize = 13.sp,
         lineHeight = 16.sp,
     ),
-    val zoomWheelNumber: TextStyle = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-    ),
-    val headerChip: TextStyle = TextStyle(
-        fontFamily = RobotoFlexFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 9.sp,
-        lineHeight = 9.sp,
-    ),
 )
 
 val DefaultCameraTextStyles: CameraTextStyles = CameraTextStyles()

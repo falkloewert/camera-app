@@ -99,6 +99,12 @@ sealed interface CameraAction {
     /** Video quality, one of the lens's `videoQualities`; rebinds in video and time lapse, not while recording. */
     data class SetVideoQuality(val quality: VideoQuality) : CameraAction
 
+    /**
+     * Light and video quality taken over from a backup (#110): stored as wishes whatever the current lens offers, the
+     * way settings loaded at the start are, where [SetLight] and [SetVideoQuality] refuse what this lens lacks.
+     */
+    data class RestoreSettings(val light: LightMode, val videoQuality: VideoQuality?) : CameraAction
+
     /** Video torch on or off, also while recording; needs a lens with a flash unit, see [CameraUiState.torch]. */
     data class SetTorch(val enabled: Boolean) : CameraAction
 

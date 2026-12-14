@@ -139,8 +139,7 @@ class CameraViewModel(
     private fun applySettings(settings: StoredSettings) {
         val camera = settings.camera
         engine.dispatch(CameraAction.SetPhotoAspect(camera.photoAspect))
-        engine.dispatch(CameraAction.SetLight(camera.light))
-        camera.videoQuality?.let { engine.dispatch(CameraAction.SetVideoQuality(it)) }
+        engine.dispatch(CameraAction.RestoreSettings(camera.light, camera.videoQuality))
         engine.dispatch(CameraAction.SetBubbleSize(camera.bubbleSize))
         // The looks first: a style that is not among them would be stepped past.
         engine.dispatch(CameraAction.SetBubbleLooks(camera.bubbleLooks))
