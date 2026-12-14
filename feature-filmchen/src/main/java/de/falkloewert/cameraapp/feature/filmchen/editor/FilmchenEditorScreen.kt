@@ -94,6 +94,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
@@ -137,7 +138,7 @@ import kotlin.math.abs
  * list's dialog ([onRename], #124).
  */
 @OptIn(ExperimentalMaterial3Api::class)
-@androidx.annotation.OptIn(UnstableApi::class) // ExoPlayer seek parameters and scrubbing, PlayerView resize modes
+@androidx.annotation.OptIn(UnstableApi::class, ExperimentalApi::class) // ExoPlayer seek parameters, scrubbing, dynamic scheduling, PlayerView resize modes
 @Composable
 fun FilmchenEditorScreen(
     filmchen: Filmchen,
@@ -221,11 +222,17 @@ fun FilmchenEditorScreen(
 
     // The preview player: the playable pieces as a clipped playlist.
     val player = remember {
-        ExoPlayer.Builder(context, PreviewRenderersFactory(context)).build().apply {
-            setSeekParameters(SeekParameters.EXACT)
-            // Debug builds log play, seek and dropped frames for the app log file (#140, #139).
-            if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) addAnalyticsListener(EventLogger())
-        }
+        ExoPlayer.Builder(context, PreviewRenderersFactory(context))
+            // Dynamic scheduling (default in media3 1.11) sleeps 1 s during a photo before a video
+            // because ImageRenderer finishes early while the next video's renderers wait in STATE_ENABLED,
+            // freezing player.currentPosition in 1 s jumps (androidx/media #3286).
+            .experimentalSetDynamicSchedulingEnabled(false)
+            .build()
+            .apply {
+                setSeekParameters(SeekParameters.EXACT)
+                // Debug builds log play, seek and dropped frames for the app log file (#140, #139).
+                if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) addAnalyticsListener(EventLogger())
+            }
     }
     var playing by remember { mutableStateOf(false) }
     var currentId by remember { mutableStateOf<String?>(null) }

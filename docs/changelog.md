@@ -5,6 +5,9 @@
 
 ## Einträge
 
+- **2026-12-14 (Editor: Fotos vor Videos laufen wieder flüssig, Refs #139):**
+  Bei Fotos vor einem Video sprang der Playhead in 1-Sekunden-Schritten: media3 1.11.1 legt die Arbeitsschleife per Dynamic Scheduling 1 s schlafen, sobald das Foto fertig dekodiert ist und die Video-Renderer des nächsten Clips noch warten, und `player.currentPosition` bleibt solange stehen (`androidx/media` #3286). Der Vorschau-Player schaltet `experimentalSetDynamicSchedulingEnabled(false)` ab, damit er beim Abspielen im 10-ms-Takt bleibt (Pause und Scrubbing unverändert).
+
 - **2026-12-13 (Eine Overlay-Farbe, Refs #110):**
   Zoom-Pille und Nacht-Pille hatten `#A6141414` (65 %), alle anderen Flächen über dem Sucher `surfaceContainer` mit 72 % (`#B81F1F1F`). Falk 2026-12-13: ein Wert. `CameraChromeColors.overlayContainer` ist jetzt `#B81F1F1F` und die einzige Quelle, `overlayContainer()` in `CameraScreen` liest sie. Zoom- und Nacht-Pille werden dadurch minimal dunkler und deckender.
 
