@@ -133,6 +133,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import java.time.LocalDate
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -726,6 +727,8 @@ fun FilmchenEditorScreen(
                 stillScale = stillScale,
                 peek = peek,
                 missing = shownSpan?.first?.missing == true,
+                trashedDaysLeft = if (readOnly) FilmchenLabels.daysLeft(f.clipsTrashedAt ?: 0L, now()).takeIf { it > 0 } else null,
+                trashEndsOn = f.clipsTrashedAt?.let(FilmchenLabels::trashEndsOn),
                 progress = if (committed.totalMs > 0) timeMs.toFloat() / committed.totalMs else 0f,
                 modifier = Modifier.weight(1f),
             )
@@ -982,6 +985,8 @@ private fun Preview(
     stillScale: Float,
     peek: Bitmap?,
     missing: Boolean,
+    trashedDaysLeft: Int?,
+    trashEndsOn: LocalDate?,
     progress: Float,
     modifier: Modifier,
 ) {
@@ -1037,6 +1042,8 @@ private fun Preview(
             peek?.let {
                 Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(Color.Black))
             }
+            // Clips in the trash still play for the app that made them: dim them, so they never look editable.
+            if (trashedDaysLeft != null && trashEndsOn != null) TrashedVeil(trashedDaysLeft, trashEndsOn)
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Color.White))
     }
@@ -1247,6 +1254,26 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
  * Bottom bar for a #118 "Clips gelöscht" Filmchen opened read-only (#113): only the atomic "Clips wiederherstellen"
  * action (or the 30-day expired notice), keeping the #118 invariant intact.
  */
+/** Over the preview of a Filmchen whose clips are in the trash: what it is and when the trash empties. */
+@Composable
+private fun TrashedVeil(days: Int, endsOn: LocalDate) {
+    Column(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).padding(16.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.filmchen_editor_clips_in_trash), style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center)
+        Text(
+            pluralStringResource(R.plurals.filmchen_editor_clips_trash_ends, days, days, rememberDateText()(endsOn)),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.8f),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 @Composable
 private fun TrashedClipsBar(canRestore: Boolean, restoring: Boolean, onRestoreAll: () -> Unit) {
     Row(

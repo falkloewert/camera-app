@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-14 (Editor: Clips im Papierkorb sind als solche erkennbar, Refs #113):**
+  Ein Filmchen mit gelöschten Clips spielte im Editor ganz normal ab, weil die App ihre eigenen Clips auch im Android-Papierkorb lesen darf; das wirkte, als wäre nichts gelöscht (Falk 2026-12-14). Jetzt liegt über der Vorschau ein dunkler Schleier mit Mülleimer, „Clips liegen im Papierkorb“ und „Endgültig gelöscht in n Tagen, am …“ (`FilmchenLabels.trashEndsOn`, Test: FilmchenControllerTest::labels); in der Liste steht „Clips gelöscht (noch n Tage)“. Der Hinweistext beim Löschen sagt nicht mehr „Clip fehlt“.
 - **2026-12-14 (Editor: Fotos haben links und rechts einen Griff):**
   Ein gewähltes Foto hatte nur rechts einen Griff, die Lücke links sah kaputt aus (Falk 2026-12-14). Jetzt hat es beide wie ein Video; beide stellen die Standzeit (0,5 bis 10 s), der linke hält dabei das rechte Ende auf dem Bildschirm fest. Das Modell war schon so (`FilmchenEdit.trim` am Foto, Test: FilmchenEditTest::aPhotosHandlesSetItsHoldAndNeverMoveItsStart), geändert ist nur die Zeitleiste.
 
