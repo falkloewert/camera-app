@@ -25,22 +25,24 @@
 | Token / Rolle | Hex / Alpha | Verwendung |
 |---|---|---|
 | `cameraChromeBackground` | `#000000` | Kopfband, Fußfläche, Fensterhintergrund (rein schwarz, kein Verlauf) |
-| `overlayContainer` | `#A6141414` (`rgba(20,20,20,0.65)`) | Zoom-Pille, Zoom-Rad, Pro-Regler-Pille, Tempo-/Stärke-Leiste *(optionaler Blur API 31+ nur als spätere Ergänzung)* |
+| `overlayContainer` | `#B81F1F1F` (`rgba(31,31,31,0.72)`) | alle Flächen über dem Sucher (Leiste, Zoom-Pille, Nacht-Pille, Timer-, Stärke- und Blasen-Knöpfe), eine Farbe seit #110; Zoom-Rad, Pro-Regler-Pille, Tempo-/Stärke-Leiste *(optionaler Blur API 31+ nur als spätere Ergänzung)* |
 | `shutterRowScrim` | `#99000000` (`rgba(0,0,0,0.60)`) | Auslöser-Außenring, Kamera-Wechsel-Squircle, Galerie-Rahmen *(PM-6: Kontrast auf reinem Schwarz im Blick behalten)* |
 | `cameraAccent` | `#FFFFFF` | Aktive Auswahl-Flächen auf Kamera-Chrome & Sheet-Knöpfen (aktive Zoom-Stufe, aktive Modus-Pille, gewählter Sheet-Button) |
 | `cameraOnAccent` | `#000000` | Text & Icons auf `cameraAccent` |
 | `primaryGlyph` | `#FFFFFF` | Foto-Auslöser-Kern, Primär-Icons, Titel, Kopf-Chip-Füllung, Wertzeilen |
-| `secondaryGlyph` | `#C4C7C5` | Inaktive Icons & Sekundärtext |
-| `modeBarInactive` | `#8E918F` | Inaktive Einträge im Modus-Karussell & Tempo-Chips *(bei hellem Sucher-Hintergrund auf Kontrast achten)* |
+| secondaryGlyph | `#C4C7C5` | Inaktive Icons & Sekundärtext |
+| modeBarInactive | `#8E918F` | Inaktive Einträge im Modus-Karussell & Tempo-Chips *(bei hellem Sucher-Hintergrund auf Kontrast achten)* |
 | `videoAccent` | `#E53935` | Video-Auslöser-Kern, Aufnahme-Stopp-Quadrat, Aufnahme-Timer |
 | `levelerFocusSignal` | `#FEE75C` | Fokus-Ring, eingerastete Wasserwaage / Ziel-Fadenkreuz |
-| `gridLine` | `#40FFFFFF` (`rgba(255,255,255,0.25)`) | 3×3-Drittelraster |
-| `dockControlFill` | `#333333` | Linker/rechter Dock-Kreis, Foto/Video-Umschalter-Pille, Stärke-Pille |
-| `sheetPanel` | `#EB000000` | Einstellungs-Blatt-Hintergrund (Sucher dahinter **nicht** abgedunkelt) |
-| `sheetButtonInactive` | `#1F1F1F` | Inaktive Options-Quadrate im Blatt & Pro-Panel-Kacheln (Glyph `#E2E2E2`) |
-| `sheetTabActive` / `Inactive` | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (weiß wie `cameraAccent`) |
-| `sheetHandleOutline` | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
-| `proDivider` | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
+| gridLine | `#40FFFFFF` (`rgba(255,255,255,0.25)`) | 3×3-Drittelraster |
+| dockControlFill | `#333333` | Linker/rechter Dock-Kreis, Foto/Video-Umschalter-Pille, Stärke-Pille |
+| sheetPanel | `#EB000000` | Einstellungs-Blatt-Hintergrund (Sucher dahinter **nicht** abgedunkelt) |
+| sheetButtonInactive | `#1F1F1F` | Inaktive Options-Quadrate im Blatt & Pro-Panel-Kacheln (Glyph `#E2E2E2`) |
+| sheetTabActive / Inactive | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (weiß wie `cameraAccent`) |
+| sheetHandleOutline | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
+| proDivider | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
+
+Ohne Backticks: Zielwerte ohne Code-Feld (nicht mehr in `CameraChromeColors`, seit #110 entfernt, da nichts sie las). Die Oberfläche nimmt dafür heute `MaterialTheme.colorScheme`.
 
 ### 2.2 Material-3-Farbschema (neutral Schwarz-Weiß, seit 2026-11-30)
 
@@ -148,7 +150,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
   - *Modus B (Top-Down):* Weißes Fadenkreuz `12 × 12 dp` (1,5 dp Strich), Toleranzkreis `r = 34 dp` (1 dp, 60 % Weiß), gelbes Neigungs-Fadenkreuz rastet im Zentrum ein + `CONFIRM`.
 
 ### 6.3 Zoom-Pille & Feinjustier-Rad (`ZoomStepper` / `ZoomWheel`)
-- **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#A6141414`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
+- **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#B81F1F1F`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
   - **Umsetzung v2 (`ZoomPill`, seit #63):** eine gemeinsame Kapsel statt einzelner Kästchen, je Stufe eine **48 × 48 dp** Zelle (zugleich Touch-Fläche, Breite = 48 dp × Anzahl, bei vier Stufen 192 dp; ein Pinch-Zwischenwert oder eine fehlende Stufe ändert die Breite um eine Zelle, `CameraUiMetrics.zoomPillWidth`). Aktive Stufe: weißer Kreis ⌀ 44 dp mit schwarzem Text und `×`, inaktive Stufen nur Text in `primaryGlyph` Weiß wie bei Google (Grau kam über hellem Sucher nur auf etwa 3:1), kein Rand, keine Animation. Text `13 sp`, Gewicht 600 (`CameraTextStyles.zoomStop`). Die Stufen und welche aktiv ist liefert wie vorher `ZoomStops`. Die Kapsel liegt im Fluss über der Moduszeile (Abstand 8 dp), nicht fest bei 344 dp von unten.
 - **Neuaufbau des Suchers (`FrozenFrame`, #142, wie Google Kamera):** Bei Modus-, Linsen-, Dual- und Nacht-Wechsel bleibt das letzte Bild stehen, 8 dp unscharf, bis die neue Sitzung Bilder liefert (höchstens 4 s), dann blendet es in 250 ms aus.
 - **Stillhalte-Zeichen (`HoldStillTarget`, #142, wie Google Kamera):** das ganze Nachtfoto lang mitten im Sucher (nur das Belichten braucht Ruhe, im Hellen 0,3–1,2 s, aber der Auslöser wartet bis zum Speichern): Kreis ⌀ 24 dp (1,5 dp Linie, `primaryGlyph`), Punkt ⌀ 14 dp, Maße von Google Kamera. Den Punkt bewegt das Gyroskop: Drehung seit dem Auslösen, Kreisrand bei 1,5°, höchstens 3 Radien weit. Man schwenkt ihm nach (Handy nach rechts, Punkt nach links; hoch/runter am Pixel nach Gefühl eingestellt). Geglättet (0,15 s), eine gehaltene Drehung läuft langsam zur Mitte zurück (4 s). Im Kreis weiß, draußen Signal-Gelb `levelerFocusSignal`. 36 dp unter der Mitte die Sekunden bis gespeichert (Schätzung wie der Ring, `titleLarge`, dreht mit), danach ohne Zahl. Gespeichert: kurzes Vibrieren.
@@ -231,7 +233,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
 
 ### 6.7 Pro-Panel (`ProPanel` & `RulerSlider`)
-- **Regler-Pille (über Auslöser):** **288 × 48 dp**, Radius 24 dp, `#A6141414`, fester weißer Mittelbalken (4,4 × 16 dp), Teilstriche im 8-dp-Abstand (jeder 4. hoch), Endsymbole 19 dp (links `−`, rechts `+`), **Reset-Rundknopf ⌀ 48 dp** (`ms_restart_alt`, Zurück-Pfeil statt „Auto“) rechts daneben.
+- **Regler-Pille (über Auslöser):** **288 × 48 dp**, Radius 24 dp, `#B81F1F1F`, fester weißer Mittelbalken (4,4 × 16 dp), Teilstriche im 8-dp-Abstand (jeder 4. hoch), Endsymbole 19 dp (links `−`, rechts `+`), **Reset-Rundknopf ⌀ 48 dp** (`ms_restart_alt`, Zurück-Pfeil statt „Auto“) rechts daneben.
 - **Wert-Blase:** **36 dp** hoch, erscheint nur beim Verstellen über dem Regler *(in Compose vertikal sauber so positionieren, dass die `0°`-Wasserwaage im Sucher nie überlappt wird!)*.
 - **Tab-Reihe (unten, auf 174-dp-Dunkelfläche):** Ziehgriff `36 × 3 dp` zum Wischen-Schließen, Kacheln **56 × 56 dp** (Abstand 20 dp, Radius 16 dp, aktiver Kreis ⌀ **55 dp**), Trennstrich `2 × 28 dp` `#575757` hinter „Alle zurücksetzen“:
   - *Foto:* `[Alle zurücksetzen] | [Belichtung] [Weißabgleich] [Fokus (+Peaking)] [ISO] [Verschlusszeit]`

@@ -20,28 +20,14 @@ class CameraUiTokensTest {
         val chrome = DefaultCameraChromeColors
 
         assertEquals(0xFF000000.toInt(), chrome.cameraChromeBackground.toArgb())
-        assertEquals(0xA6141414.toInt(), chrome.overlayContainer.toArgb())
+        assertEquals(0xB81F1F1F.toInt(), chrome.overlayContainer.toArgb())
         assertEquals(0x99000000.toInt(), chrome.shutterRowScrim.toArgb())
         assertEquals(0xFFFFFFFF.toInt(), chrome.cameraAccent.toArgb())
         assertEquals(0xFF000000.toInt(), chrome.cameraOnAccent.toArgb())
         assertEquals(0xFFFFFFFF.toInt(), chrome.primaryGlyph.toArgb())
-        assertEquals(0xFFC4C7C5.toInt(), chrome.secondaryGlyph.toArgb())
-        assertEquals(0xFF8E918F.toInt(), chrome.modeBarInactive.toArgb())
         assertEquals(0xFFE53935.toInt(), chrome.videoAccent.toArgb())
         assertEquals(0xFFFEE75C.toInt(), chrome.levelerFocusSignal.toArgb())
-        assertEquals(0xFF333333.toInt(), chrome.dockControlFill.toArgb())
-        assertEquals(0xEB000000.toInt(), chrome.sheetPanel.toArgb())
-        assertEquals(0xFF1F1F1F.toInt(), chrome.sheetButtonInactive.toArgb())
-        assertEquals(0xFFE2E2E2.toInt(), chrome.sheetButtonInactiveGlyph.toArgb())
-        assertEquals(0xFFFFFFFF.toInt(), chrome.sheetTabActive.toArgb())
-        assertEquals(0xFF1B1B1B.toInt(), chrome.sheetTabOnActive.toArgb())
-        assertEquals(0xFF2A2A2A.toInt(), chrome.sheetTabInactive.toArgb())
-        assertEquals(0xFFE2E2E2.toInt(), chrome.sheetTabOnInactive.toArgb())
-        assertEquals(0xFF919191.toInt(), chrome.sheetHandleOutline.toArgb())
-        assertEquals(0xFF575757.toInt(), chrome.proDivider.toArgb())
-        assertEquals(0x99FFFFFF.toInt(), chrome.zoomWheelLabel.toArgb())
         assertTrue(chrome.shutterContrastStroke.alpha > 0f)
-        assertTrue(chrome.modeBarInactiveScrim.alpha >= 0.5f)
     }
 
     @Test
@@ -113,7 +99,6 @@ class CameraUiTokensTest {
 
         assertEquals(13.sp, styles.zoomStop.fontSize)
         assertEquals(FontWeight.SemiBold, styles.zoomStop.fontWeight)
-        assertEquals(12.sp, styles.zoomWheelNumber.fontSize)
     }
 
     @Test
@@ -141,10 +126,9 @@ class CameraUiTokensTest {
         assertEquals(100.dp, ShutterButtonDefaults.TouchTargetSize)
 
         assertEquals(CameraSpacing.MinTouchTarget, ModeBarDefaults.Height)
-        assertEquals(192.dp, CameraUiMetrics.ZoomPillWidth)
         assertEquals(48.dp, CameraUiMetrics.ZoomPillHeight)
         assertEquals(44.dp, CameraUiMetrics.ZoomActiveCircleDiameter)
-        assertEquals(CameraUiMetrics.ZoomPillWidth, CameraUiMetrics.zoomPillWidth(4))
+        assertEquals(192.dp, CameraUiMetrics.zoomPillWidth(4))
         assertEquals(CameraUiMetrics.ZoomPillHeight, CameraUiMetrics.ZoomCellSize)
     }
 
@@ -163,7 +147,7 @@ class CameraUiTokensTest {
         assertTrue(videoModes.all { it.id.isNotBlank() && it.label.isNotBlank() && it.enabled })
 
         assertTrue(photoModes.any { it.id == ModeBarDefaults.MODE_PHOTO })
-        assertTrue(photoModes.any { it.id == ModeBarDefaults.MODE_PANORAMA })
+        assertTrue(photoModes.any { it.id == ModeBarDefaults.MODE_NIGHT })
         assertTrue(videoModes.any { it.id == ModeBarDefaults.MODE_VIDEO })
     }
 }

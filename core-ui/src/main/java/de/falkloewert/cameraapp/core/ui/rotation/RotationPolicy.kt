@@ -16,8 +16,6 @@ object RotationPolicy {
     const val GLYPH_ROTATION_DURATION_MS: Int = 300
     const val ORIENTATION_UNKNOWN: Int = -1
 
-    val CARDINAL_ANGLES: List<Float> = listOf(0f, 90f, 180f, 270f)
-
     /**
      * Normalizes any angle in degrees into `[0f, 360f)`. Non-finite inputs return `0f`.
      */

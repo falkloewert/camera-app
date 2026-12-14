@@ -45,7 +45,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -107,6 +106,8 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.RenameFilmchenDialog
+import de.falkloewert.cameraapp.feature.filmchen.export.Option
+import de.falkloewert.cameraapp.feature.filmchen.message
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import de.falkloewert.cameraapp.feature.filmchen.rememberSavedText
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -165,12 +166,7 @@ fun FilmchenEditorScreen(
             }
         }.also { self = it }
     }
-    fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(text, duration = duration)
-        }
-    }
+    fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) = snackbar.message(scope, text, duration)
 
     // What the clip files are; null = missing. Unknown while probing counts as there.
     val media = remember { EditorMedia(context) }
@@ -1026,20 +1022,6 @@ private fun FormatSheet(current: FilmFormat?, auto: FilmFormat, onPick: (FilmFor
         Option(stringResource(R.string.filmchen_editor_format_auto_option), stringResource(R.string.filmchen_editor_format_auto_supporting, names.getValue(auto)), current == null) { onPick(null) }
         FilmFormat.entries.forEach { Option(names.getValue(it), null, current == it) { onPick(it) } }
     }
-}
-
-@Composable
-private fun Option(title: String, supporting: String?, selected: Boolean, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = if (supporting != null) {
-            { Text(supporting) }
-        } else {
-            null
-        },
-        leadingContent = { RadioButton(selected = selected, onClick = null) },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
 }
 
 @Composable

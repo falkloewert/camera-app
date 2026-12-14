@@ -209,8 +209,6 @@ data class CameraScreenState(
     val settings: SettingsSheetState? = null,
     /** The settings button can open the sheet; not during a countdown or a night shot. */
     val canOpenSettings: Boolean = false,
-    /** Self-timer of the next photo in seconds, 0 = off. */
-    val timerSeconds: Int = 0,
     /** Seconds left until the self-timer takes the photo; null while no countdown runs. */
     val countdown: Int? = null,
 )
@@ -348,7 +346,6 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
         settings = settings,
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning,
-        timerSeconds = local.timerSeconds,
         countdown = local.countdown,
     )
 }
