@@ -328,7 +328,7 @@ fun CameraScreen(
     val background = if (state.ringLight) Color.White else chrome.cameraChromeBackground
     Box(Modifier.fillMaxSize().background(background).semantics { testTagsAsResourceId = true }) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
-            val aspect = state.viewfinderAspect
+            val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
             val width = viewfinderWidth(maxWidth, maxHeight, aspect)
             Box(
                 Modifier
@@ -473,7 +473,8 @@ fun CameraScreen(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .windowInsetsPadding(cameraTopInsets)
-                .padding(top = CameraSpacing.Sm, end = CameraSpacing.Sm)
+                .navigationBarsPadding()
+                .padding(top = CameraSpacing.Sm, end = CameraSpacing.Sm, bottom = RAIL_BOTTOM_CLEARANCE)
                 .graphicsLayer { alpha = controlsAlpha },
         )
 
@@ -504,7 +505,7 @@ fun CameraScreen(
         // Over the controls: a bubble in a bottom corner shows its handle where the zoom chips are.
         state.bubbleCorner?.takeIf { bubbleSelection.selected && !bubbleMoving }?.let { corner ->
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
-                val aspect = state.viewfinderAspect
+                val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
                 val width = viewfinderWidth(maxWidth, maxHeight, aspect)
                 Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
                     BubbleControls(
@@ -613,7 +614,7 @@ private fun Controls(
                     glyphAngle = glyphAngle,
                     onClick = viewModel::onPauseResume,
                 )
-                state.isRecording -> Spacer(Modifier.size(SIDE_CONTROL_SIZE))
+                state.isRecording || state.holdStill -> Spacer(Modifier.size(SIDE_CONTROL_SIZE))
                 else -> LastCaptureThumbnail(
                     media = state.lastSaved,
                     glyphAngle = glyphAngle,
@@ -687,7 +688,7 @@ private fun Controls(
             WorldSwitch(
                 world = state.world,
                 onSelect = viewModel::selectWorld,
-                visible = !state.isRecording,
+                visible = !state.isRecording && !state.holdStill,
                 glyphAngle = glyphAngle,
             )
             Spacer(Modifier.size(CameraSpacing.Lg))
@@ -856,6 +857,7 @@ private fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifier
 }
 
 private val SIDE_CONTROL_SIZE = 56.dp
+private val RAIL_BOTTOM_CLEARANCE = 260.dp
 
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
 @Composable

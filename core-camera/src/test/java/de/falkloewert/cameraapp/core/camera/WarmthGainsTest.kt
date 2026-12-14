@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.core.camera
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
@@ -44,5 +45,15 @@ class WarmthGainsTest {
     @Test
     fun warmthOutsideTheRangeIsClamped() {
         assertArrayEquals(WarmthGains.shift(daylight, 1f), WarmthGains.shift(daylight, 5f), 1e-6f)
+    }
+
+    @Test
+    fun nonFiniteWarmthTreatsAsNeutralAndZeroOrNaNGainsAreRejected() {
+        assertArrayEquals(daylight, WarmthGains.shift(daylight, Float.NaN), 1e-6f)
+        assertArrayEquals(daylight, WarmthGains.shift(daylight, Float.POSITIVE_INFINITY), 1e-6f)
+        assertTrue(WarmthGains.isValid(daylight))
+        assertFalse(WarmthGains.isValid(floatArrayOf(0f, 1f, 1f, 1f)))
+        assertFalse(WarmthGains.isValid(floatArrayOf(Float.NaN, 1f, 1f, 1f)))
+        assertFalse(WarmthGains.isValid(floatArrayOf(-1f, 1f, 1f, 1f)))
     }
 }

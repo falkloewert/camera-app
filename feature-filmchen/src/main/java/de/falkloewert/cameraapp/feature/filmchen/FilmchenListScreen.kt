@@ -191,8 +191,8 @@ fun FilmchenListScreen(
                                 null
                             },
                             highlighted = filmchen.folder == highlight,
-                            // In the trash only the menu restores, a stray tap must not; with trashed clips there is nothing to edit.
-                            onClick = if (inTrash || filmchen.clipsTrashed) null else { { onOpen(filmchen.folder) } },
+                            // In the trash only the menu restores, a stray tap must not; clipsTrashed opens read-only in the editor (#113).
+                            onClick = if (inTrash) null else { { onOpen(filmchen.folder) } },
                             menu = if (inTrash) {
                                 listOf(stringResource(R.string.filmchen_restore) to { onRestore(filmchen.folder) { message(restoreFailed) } })
                             } else if (filmchen.clipsTrashed) {

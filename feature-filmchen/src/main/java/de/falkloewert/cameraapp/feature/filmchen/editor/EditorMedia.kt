@@ -76,9 +76,9 @@ internal fun stepFilmTime(
     }
 }
 
-/** Null = no readable video (no duration). */
+/** Null = no readable video (no positive duration). */
 internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
-    val duration = extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return null
+    val duration = extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0L } ?: return null
     val w = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
     val h = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
     val rotation = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
@@ -194,8 +194,24 @@ class EditorMedia(context: Context) {
         return FilmchenClip(uri.toString(), addedAt = now, durationMs = info.durationMs, imported = true)
     }
 
-    private suspend fun photo(uri: String): Boolean =
-        photos[uri] ?: withContext(Dispatchers.IO) { isPhoto(appContext, uri) }.also { photos[uri] = it }
+    private suspend fun photo(uri: String): Boolean {
+        photos[uri]?.let { return it }
+        val mime = withContext(Dispatchers.IO) { mimeTypeOf(appContext, uri) }
+        val image = mime?.startsWith("image/") == true
+        // Only cache when the provider actually answered: a trashed photo returns null and must not stay pinned as video (#113).
+        if (mime != null) photos[uri] = image
+        return image
+    }
+
+    /** Clears cached retrievers and MIME guesses for [uris], e.g. after restoring clips from the trash (#113). */
+    suspend fun invalidate(uris: Collection<String>) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            uris.forEach { uri ->
+                retrievers.remove(uri)?.release()
+                photos.remove(uri)
+            }
+        }
+    }
 
     /** After the running read, so no retriever is released under it. */
     fun close() {
@@ -213,7 +229,8 @@ class EditorMedia(context: Context) {
         if (closed) return@withContext null
         lock.withLock {
             if (closed) return@withLock null
-            val r = retrievers.getOrPut(uri) { open(uri) } ?: return@withLock null
+            // Never cache null: a clip restored from the trash must open on the next probe (#113).
+            val r = retrievers[uri] ?: open(uri)?.also { retrievers[uri] = it } ?: return@withLock null
             try {
                 block(r)
             } catch (_: RuntimeException) {

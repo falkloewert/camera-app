@@ -14,13 +14,17 @@ object WarmthGains {
      */
     const val MAX_STOPS = 0.15f
 
+    /** True when [rggb] holds four finite, strictly positive channel gains that [shift] can safely scale. */
+    fun isValid(rggb: FloatArray): Boolean = rggb.size == 4 && rggb.all { it.isFinite() && it > 0f }
+
     /**
      * Warm raises red and lowers blue, cold the other way; green stays. No gain ends below 1 (a lower gain
      * would tint clipped highlights): then all channels rise together, keeping the hue.
      */
     fun shift(rggb: FloatArray, warmth: Float): FloatArray {
-        require(rggb.size == 4) { "need 4 gains, got ${rggb.size}" }
-        val factor = 2f.pow(warmth.coerceIn(-1f, 1f) * MAX_STOPS)
+        require(isValid(rggb)) { "need 4 finite positive gains, got ${rggb.contentToString()}" }
+        val safeWarmth = warmth.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+        val factor = 2f.pow(safeWarmth * MAX_STOPS)
         val shifted = floatArrayOf(rggb[0] * factor, rggb[1], rggb[2], rggb[3] / factor)
         val lowest = shifted.min()
         return if (lowest < 1f) FloatArray(4) { shifted[it] / lowest } else shifted
