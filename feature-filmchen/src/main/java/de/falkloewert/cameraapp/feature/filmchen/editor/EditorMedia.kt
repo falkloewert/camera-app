@@ -50,6 +50,32 @@ internal fun frameMsOf(durationMs: Long, frameCount: Int?): Double =
 internal fun frameStep(sourceMs: Long, frameMs: Double, step: Int): Long =
     ((kotlin.math.ceil((sourceMs - 1) / frameMs) + step) * frameMs).toLong().coerceAtLeast(0)
 
+/**
+ * The next film time [step] frames from [offsetMs] within a piece starting at [spanStartMs] on the timeline (source
+ * start [pieceStartMs], timeline length [pieceFilmMs], slow-motion factor [speed]). Stepping past the start lands 1 ms
+ * inside the previous piece (or 0); stepping past the end lands at the next piece's first frame.
+ */
+internal fun stepFilmTime(
+    spanStartMs: Long,
+    pieceStartMs: Long,
+    pieceFilmMs: Long,
+    speed: Int,
+    offsetMs: Long,
+    frameMs: Double,
+    step: Int,
+): Long {
+    if (step < 0 && offsetMs <= 0L) return (spanStartMs - 1).coerceAtLeast(0)
+    val source = pieceStartMs + offsetMs / speed
+    val rawNext = ((kotlin.math.ceil((source - 1) / frameMs) + step) * frameMs).toLong()
+    if (rawNext < pieceStartMs) return (spanStartMs - 1).coerceAtLeast(0)
+    val target = (rawNext - pieceStartMs) * speed
+    return when {
+        target < 0 -> (spanStartMs - 1).coerceAtLeast(0)
+        target >= pieceFilmMs -> spanStartMs + pieceFilmMs
+        else -> spanStartMs + target
+    }
+}
+
 /** Null = no readable video (no duration). */
 internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
     val duration = extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return null
@@ -117,6 +143,8 @@ class EditorMedia(context: Context) {
     }
     private val frames = LruCache<String, Bitmap>(FRAME_CACHE)
     private val photos = ConcurrentHashMap<String, Boolean>()
+    @Volatile
+    private var closed = false
 
     /** Null = the clip is gone or unreadable ("Clip fehlt"). */
     suspend fun info(uri: String): ClipInfo? =
@@ -171,6 +199,7 @@ class EditorMedia(context: Context) {
 
     /** After the running read, so no retriever is released under it. */
     fun close() {
+        closed = true
         CoroutineScope(Dispatchers.IO).launch {
             lock.withLock {
                 retrievers.values.forEach { it?.release() }
@@ -181,7 +210,9 @@ class EditorMedia(context: Context) {
     }
 
     private suspend fun <T> read(uri: String, block: (MediaMetadataRetriever) -> T?): T? = withContext(Dispatchers.IO) {
+        if (closed) return@withContext null
         lock.withLock {
+            if (closed) return@withLock null
             val r = retrievers.getOrPut(uri) { open(uri) } ?: return@withLock null
             try {
                 block(r)
