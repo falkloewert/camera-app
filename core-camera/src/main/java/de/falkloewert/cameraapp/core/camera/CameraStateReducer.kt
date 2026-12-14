@@ -322,8 +322,9 @@ object CameraStateReducer {
             is CameraAction.SetBubbleBorderColor ->
                 if (action.color == state.settings.bubbleBorderColor) ignore(state) else accept(state.withSettings { copy(bubbleBorderColor = action.color) })
 
-            is CameraAction.SetZoom -> {
-                if (!action.ratio.isFinite()) return reject(state, CameraErrorCode.INVALID_ARGUMENT, "zoom is not finite")
+            is CameraAction.SetZoom -> if (!action.ratio.isFinite()) {
+                reject(state, CameraErrorCode.INVALID_ARGUMENT, "zoom is not finite")
+            } else {
                 // After a live swap the camera in the frame is not the one the zoom control reaches; the engine
                 // crops it instead.
                 val zoom = (if (state.liveSwapped) DualLayout.SWAPPED_ZOOM else state.zoomRange).clamp(action.ratio)
@@ -564,7 +565,7 @@ object CameraStateReducer {
         is CameraEvent.Finished -> {
             // A late photo result must never wipe an active recording; distinguish photo results explicitly.
             val isPhotoResult = (event.result is CameraResult.Saved && event.result.mode == CaptureMode.PHOTO) ||
-                (event.result is CameraResult.Failed && event.result.error.code == CameraErrorCode.PHOTO_FAILED)
+                (event.result is CameraResult.Failed && event.result.error.code == CameraErrorCode.CAPTURE_FAILED)
             val photo = isPhotoResult || (!state.isRecording && !isClip(event.result))
             val pending = if (photo) (state.photosInProgress - 1).coerceAtLeast(0) else state.photosInProgress
             val endedRecording = state.isRecording && !photo
