@@ -178,6 +178,8 @@ fun FilmchenListScreen(
                                 if (filmchen.clipsTrashed && !inTrash) {
                                     append(" · ")
                                     append(stringResource(R.string.filmchen_clips_deleted))
+                                    val days = FilmchenLabels.daysLeft(filmchen.clipsTrashedAt ?: 0, now())
+                                    if (days > 0) append(" (" + pluralStringResource(R.plurals.filmchen_days_left, days, days) + ")")
                                 }
                                 // Own clips only, gallery media do not count; not for the trash.
                                 if (!inTrash) bytes?.get(filmchen.folder)?.let { append(" · " + FilmchenLabels.size(it)) }

@@ -1514,6 +1514,7 @@ class FilmchenControllerTest {
         assertEquals(30, FilmchenLabels.daysLeft(0, 1))
         assertEquals(1, FilmchenLabels.daysLeft(0, 29 * day + 1))
         assertEquals(0, FilmchenLabels.daysLeft(0, 30 * day))
+        assertEquals(java.time.LocalDate.of(1970, 1, 31), FilmchenLabels.trashEndsOn(0, java.time.ZoneOffset.UTC))
         assertEquals("Dec 7 (2)", FilmchenLabels.pendingName("2026-12-07 (2)") { "Dec ${it.dayOfMonth}" })
         assertNull(FilmchenLabels.pendingName("Urlaub") { "x" })
     }

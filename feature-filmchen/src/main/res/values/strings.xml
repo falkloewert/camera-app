@@ -90,6 +90,11 @@
     <string name="filmchen_editor_missing_no_edit">Missing clip cannot be edited</string>
     <string name="filmchen_editor_missing_no_save">Missing clip cannot be saved to the gallery</string>
     <string name="filmchen_editor_clips_trashed_expired">Clips are no longer in the trash (30 days expired)</string>
+    <string name="filmchen_editor_clips_in_trash">Clips are in the trash</string>
+    <plurals name="filmchen_editor_clips_trash_ends">
+        <item quantity="one">Gone for good in %1$d day, on %2$s</item>
+        <item quantity="other">Gone for good in %1$d days, on %2$s</item>
+    </plurals>
     <string name="filmchen_editor_select_first">Tap a piece first</string>
     <string name="filmchen_editor_split_too_close">Too close to a cut</string>
     <string name="filmchen_editor_photo_no_split">A photo cannot be split</string>
@@ -158,7 +163,7 @@
     <string name="filmchen_clips_deleted">Clips deleted</string>
     <string name="filmchen_clips_trash">Delete clips, keep film</string>
     <string name="filmchen_clips_trash_title">Delete the clips of “%1$s”?</string>
-    <string name="filmchen_clips_trash_text">The clips go to the trash and can be restored for 30 days. The film stays in the gallery; the editor shows “Clip missing” until restored. Photos and videos from the gallery always stay where they are.</string>
+    <string name="filmchen_clips_trash_text">The clips go to the trash and can be restored for 30 days. The film stays in the gallery; until restored the editor only shows the clips, dimmed, and nothing can be edited. Photos and videos from the gallery always stay where they are.</string>
     <string name="filmchen_clips_restore">Restore clips</string>
     <string name="filmchen_clips_trash_failed">Could not delete the clips, please try again</string>
     <string name="filmchen_clips_film_missing">The film is no longer in the gallery, the clips stay</string>

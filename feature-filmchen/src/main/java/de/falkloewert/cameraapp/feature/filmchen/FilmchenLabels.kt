@@ -64,4 +64,8 @@ object FilmchenLabels {
         val left = TimeUnit.DAYS.toMillis(FilmchenReconciler.TRASH_DAYS.toLong()) - (now - deletedAt)
         return if (left <= 0) 0 else ((left + TimeUnit.DAYS.toMillis(1) - 1) / TimeUnit.DAYS.toMillis(1)).toInt()
     }
+
+    /** The day the trash empties for something deleted at [deletedAt]. */
+    fun trashEndsOn(deletedAt: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
+        Instant.ofEpochMilli(deletedAt + TimeUnit.DAYS.toMillis(FilmchenReconciler.TRASH_DAYS.toLong())).atZone(zone).toLocalDate()
 }
