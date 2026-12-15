@@ -62,9 +62,9 @@ class Updater(context: Context) {
 
     /** The newer release, null if this is the newest. Throws without a connection. */
     suspend fun newer(currentVersion: String): Release? = withContext(Dispatchers.IO) {
-        val json = get(Releases.LATEST_URL).bufferedReader().use { it.readText() }
+        val json = get(Releases.LATEST_URL)?.bufferedReader()?.use { it.readText() }
         prefs.edit { putLong(KEY_LAST_CHECK, System.currentTimeMillis()) }
-        Releases.parse(json)?.takeIf { Releases.isNewer(it.version, currentVersion) }
+        json?.let(Releases::parse)?.takeIf { Releases.isNewer(it.version, currentVersion) }
     }
 
     /** Downloads [release] to the cache; [onProgress] gets 0..1 when the size is known. */
@@ -100,10 +100,14 @@ class Updater(context: Context) {
         )
     }
 
+    /** null when GitHub has no release yet (404). */
     private fun get(url: String) = open(url).run {
         setRequestProperty("Accept", "application/vnd.github+json")
-        if (responseCode != HttpURLConnection.HTTP_OK) error("GitHub $responseCode")
-        inputStream
+        when (responseCode) {
+            HttpURLConnection.HTTP_OK -> inputStream
+            HttpURLConnection.HTTP_NOT_FOUND -> null
+            else -> error("GitHub $responseCode")
+        }
     }
 
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
