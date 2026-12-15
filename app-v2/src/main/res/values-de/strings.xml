@@ -135,8 +135,8 @@
     <string name="help_report_delete">Löschen</string>
     <string name="help_cancel">Abbrechen</string>
     <string name="help_close">Schließen</string>
-    <string name="help_log">Protokoll teilen</string>
-    <string name="help_log_summary">Was die App die letzten 7 Tage aufgeschrieben hat, als Textdatei</string>
+    <string name="help_log">Protokoll</string>
+    <string name="help_log_summary">Was die App die letzten 7 Tage aufgeschrieben hat, ansehen und teilen</string>
     <string name="help_log_share_title">Protokoll Falks Kamera</string>
     <string name="help_log_empty">Das Protokoll ist noch leer</string>
     <string name="help_update">Update</string>
@@ -147,4 +147,12 @@
     <string name="help_update_downloading">Lädt … %1$d %%</string>
     <string name="help_update_no_connection">Keine Verbindung zu GitHub, tippen zum Wiederholen</string>
     <string name="help_update_download_failed">Download fehlgeschlagen, tippen zum Wiederholen</string>
+    <string name="help_news">Was ist neu</string>
+    <string name="help_news_summary">Änderungen je Version auf GitHub</string>
+    <string name="help_privacy">Datenschutz &amp; Berechtigungen</string>
+    <string name="help_privacy_summary">Was die App darf und was sie verschickt</string>
+    <string name="help_privacy_text">Fotos, Videos, Filmchen, Fehlermeldungen und Protokoll bleiben auf dem Handy. Keine Werbung, keine Analyse, kein Konto, keine Cloud-Sicherung.\n\nKamera: für Sucher und Aufnahmen.\n\nMikrofon: nur für den Ton von Videos. Ohne läuft die App weiter, Videos sind dann stumm.\n\nFotos und Videos lesen: nur nach einer Neuinstallation, um die Clips der Filmchen wiederzufinden.\n\nInternet: nur für „Update“, die App fragt GitHub nach der neuesten Version und lädt sie. Dabei sieht GitHub deine IP-Adresse, sonst nichts.\n\nApps installieren: nur um ein Update an Android zu übergeben; Android fragt vorher.\n\nTeilen: Fehlermeldungen und Protokoll gehen nur dorthin, wo du sie im Teilen-Menü hinschickst.</string>
+    <string name="help_licenses">Lizenzen</string>
+    <string name="help_licenses_summary">Verwendete Open-Source-Bibliotheken</string>
+    <string name="help_licenses_text">Falks Kamera nutzt diese Bibliotheken, alle unter der Apache License 2.0 (apache.org/licenses/LICENSE-2.0):\n\nAndroid Jetpack (AndroidX): Activity, Core, Lifecycle, Compose, Material 3, CameraX, Media3. © The Android Open Source Project\n\nKotlin, kotlinx.coroutines, kotlinx.serialization. © JetBrains s.r.o.\n\nDie Schrift Roboto Flex steht unter der SIL Open Font License 1.1.</string>
 </resources>

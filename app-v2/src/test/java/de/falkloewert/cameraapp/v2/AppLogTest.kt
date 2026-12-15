@@ -41,4 +41,13 @@ class AppLogTest {
             AppLog(tmp.root).excerpt(LocalDateTime.of(2026, 12, 14, 23, 50), LocalDateTime.of(2026, 12, 15, 0, 10)),
         )
     }
+
+    @Test
+    fun theTailReachesBackIntoTheDayBefore() {
+        File(tmp.root, "2026-12-14.log").writeText("a\nb\nc\n")
+        File(tmp.root, "2026-12-15.log").writeText("d\ne\n")
+
+        assertEquals(listOf("b", "c", "d", "e"), AppLog(tmp.root).tail(4))
+        assertEquals(listOf("e"), AppLog(tmp.root).tail(1))
+    }
 }

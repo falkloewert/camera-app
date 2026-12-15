@@ -4,7 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -33,7 +35,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,12 +49,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -61,6 +66,10 @@ import kotlin.math.roundToInt
 
 /** The public repository; the app is open source (#138). */
 private const val REPOSITORY_URL = "https://github.com/falkloewert/camera-app"
+private const val RELEASES_URL = "$REPOSITORY_URL/releases"
+
+/** Lines the Protokoll dialog shows; the whole 7 days go out through „Teilen“. */
+private const val LOG_LINES = 300
 
 /**
  * Info & Hilfe (#138) behind the „?“ over the viewfinder: general things, the camera settings stay behind the gear.
@@ -114,6 +123,14 @@ fun HelpScreen(
     var savedReports by remember { mutableStateOf(reports.list()) }
     var dialog by remember { mutableStateOf<HelpDialog?>(null) }
 
+    fun openUrl(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+        } catch (_: ActivityNotFoundException) {
+            message(noBrowser)
+        }
+    }
+
     fun newReport(text: String) = BugReport(
         at = Instant.now(),
         text = text,
@@ -153,7 +170,7 @@ fun HelpScreen(
                 GroupItem(
                     headline = stringResource(R.string.help_modes),
                     supporting = stringResource(R.string.help_modes_summary),
-                    modifier = Modifier.clickable { dialog = HelpDialog.Modes },
+                    modifier = Modifier.clickable { dialog = HelpDialog.Info(R.string.help_modes, R.string.help_modes_text) },
                 )
                 GroupItem(
                     headline = stringResource(R.string.help_report),
@@ -170,8 +187,11 @@ fun HelpScreen(
                 GroupItem(
                     headline = stringResource(R.string.help_log),
                     supporting = stringResource(R.string.help_log_summary),
-                    modifier = Modifier.clickable {
-                        if (appLog.files().isEmpty()) message(logEmpty) else scope.launch { shareLog(context, appLog, logTitle) }
+                    modifier = Modifier.testTag(TAG_LOG).clickable {
+                        scope.launch {
+                            val lines = withContext(Dispatchers.IO) { appLog.tail(LOG_LINES) }
+                            if (lines.isEmpty()) message(logEmpty) else dialog = HelpDialog.LogLines(lines)
+                        }
                     },
                 )
             }
@@ -204,15 +224,24 @@ fun HelpScreen(
                     },
                 )
                 GroupItem(
+                    headline = stringResource(R.string.help_news),
+                    supporting = stringResource(R.string.help_news_summary),
+                    modifier = Modifier.clickable { openUrl(RELEASES_URL) },
+                )
+                GroupItem(
+                    headline = stringResource(R.string.help_privacy),
+                    supporting = stringResource(R.string.help_privacy_summary),
+                    modifier = Modifier.clickable { dialog = HelpDialog.Info(R.string.help_privacy, R.string.help_privacy_text) },
+                )
+                GroupItem(
+                    headline = stringResource(R.string.help_licenses),
+                    supporting = stringResource(R.string.help_licenses_summary),
+                    modifier = Modifier.clickable { dialog = HelpDialog.Info(R.string.help_licenses, R.string.help_licenses_text) },
+                )
+                GroupItem(
                     headline = stringResource(R.string.help_source),
                     supporting = REPOSITORY_URL.removePrefix("https://"),
-                    modifier = Modifier.clickable {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, REPOSITORY_URL.toUri()))
-                        } catch (_: ActivityNotFoundException) {
-                            message(noBrowser)
-                        }
-                    },
+                    modifier = Modifier.clickable { openUrl(REPOSITORY_URL) },
                 )
             }
             if (developer.unlocked) {
@@ -239,11 +268,32 @@ fun HelpScreen(
 
     when (val open = dialog) {
         null -> Unit
-        HelpDialog.Modes -> AlertDialog(
+        is HelpDialog.Info -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text(stringResource(R.string.help_modes)) },
-            text = { Text(stringResource(R.string.help_modes_text), Modifier.verticalScroll(rememberScrollState())) },
+            title = { Text(stringResource(open.title)) },
+            text = { Text(stringResource(open.text), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.help_close)) } },
+        )
+        is HelpDialog.LogLines -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(stringResource(R.string.help_log)) },
+            text = {
+                // Newest at the bottom, like logcat; opens scrolled there.
+                val scroll = rememberScrollState()
+                LaunchedEffect(Unit) { scroll.scrollTo(scroll.maxValue) }
+                Text(
+                    open.lines.joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.verticalScroll(scroll).horizontalScroll(rememberScrollState()),
+                    softWrap = false,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { scope.launch { shareLog(context, appLog, logTitle) } }) {
+                    Text(stringResource(R.string.help_report_share))
+                }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(R.string.help_close)) } },
         )
         HelpDialog.NewReport -> NewReportDialog(
             onSave = { text, share ->
@@ -295,7 +345,8 @@ data class HelpServices(val log: AppLog, val reports: BugReportStore, val update
 
 /** The dialogs of Info & Hilfe; one at a time. */
 private sealed interface HelpDialog {
-    data object Modes : HelpDialog
+    data class Info(@param:StringRes val title: Int, @param:StringRes val text: Int) : HelpDialog
+    data class LogLines(val lines: List<String>) : HelpDialog
     data object NewReport : HelpDialog
     data object Reports : HelpDialog
     data class Report(val report: BugReport) : HelpDialog
@@ -395,6 +446,7 @@ const val TAG_REPORT = "HELP_REPORT"
 const val TAG_REPORT_TEXT = "HELP_REPORT_TEXT"
 const val TAG_REPORT_SAVE = "HELP_REPORT_SAVE"
 const val TAG_UPDATE = "HELP_UPDATE"
+const val TAG_LOG = "HELP_LOG"
 
 /** logcat tag of a bug report's marker line in the Protokoll. */
 const val REPORT_TAG = "Fehlermeldung"

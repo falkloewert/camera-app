@@ -135,8 +135,8 @@
     <string name="help_report_delete">Delete</string>
     <string name="help_cancel">Cancel</string>
     <string name="help_close">Close</string>
-    <string name="help_log">Share log</string>
-    <string name="help_log_summary">What the app wrote down in the last 7 days, as a text file</string>
+    <string name="help_log">Log</string>
+    <string name="help_log_summary">What the app wrote down in the last 7 days, view and share</string>
     <string name="help_log_share_title">Log Falks Kamera</string>
     <string name="help_log_empty">The log is still empty</string>
     <string name="help_update">Update</string>
@@ -147,4 +147,12 @@
     <string name="help_update_downloading">Downloading … %1$d %%</string>
     <string name="help_update_no_connection">No connection to GitHub, tap to retry</string>
     <string name="help_update_download_failed">Download failed, tap to retry</string>
+    <string name="help_news">What\'s new</string>
+    <string name="help_news_summary">Changes per version on GitHub</string>
+    <string name="help_privacy">Privacy &amp; permissions</string>
+    <string name="help_privacy_summary">What the app may do and what it sends</string>
+    <string name="help_privacy_text">Photos, videos, Filmchen, problem reports and the log stay on the phone. No ads, no analytics, no account, no cloud backup.\n\nCamera: for the viewfinder and captures.\n\nMicrophone: only for the sound of videos. Without it the app still works, videos are silent.\n\nRead photos and videos: only after a reinstall, to find the clips of the Filmchen again.\n\nInternet: only for „Update“, the app asks GitHub for the newest version and downloads it. GitHub sees your IP address, nothing else.\n\nInstall apps: only to hand an update to Android; Android asks first.\n\nShare: problem reports and the log only go where you send them in the share menu.</string>
+    <string name="help_licenses">Licenses</string>
+    <string name="help_licenses_summary">Open source libraries used</string>
+    <string name="help_licenses_text">Falks Kamera uses these libraries, all under the Apache License 2.0 (apache.org/licenses/LICENSE-2.0):\n\nAndroid Jetpack (AndroidX): Activity, Core, Lifecycle, Compose, Material 3, CameraX, Media3. © The Android Open Source Project\n\nKotlin, kotlinx.coroutines, kotlinx.serialization. © JetBrains s.r.o.\n\nThe font Roboto Flex is under the SIL Open Font License 1.1.</string>
 </resources>
