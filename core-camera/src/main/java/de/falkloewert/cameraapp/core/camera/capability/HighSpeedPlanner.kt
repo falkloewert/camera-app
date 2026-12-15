@@ -25,9 +25,9 @@ object HighSpeedPlanner {
             HighSpeedPlan(profile.quality, bestFps(matching.ifEmpty { profile.fpsRanges }))
         }
 
-    /** Capture rates to choose from (120 plays 4x slower, 240 8x), those of the first planned quality. */
+    /** Capture rates to choose from (120 plays 4x slower, 240 8x), those of the first planned quality with a range. */
     fun rates(profiles: List<HighSpeedProfile>): List<Int> =
-        ordered(profiles).firstOrNull()?.fpsRanges?.map { it.upper }?.distinct()?.sorted().orEmpty()
+        ordered(profiles).firstOrNull { it.fpsRanges.isNotEmpty() }?.fpsRanges?.map { it.upper }?.distinct()?.sorted().orEmpty()
 
     private fun ordered(profiles: List<HighSpeedProfile>): List<HighSpeedProfile> =
         PREFERRED.mapNotNull { q -> profiles.firstOrNull { it.quality == q } } +

@@ -94,6 +94,18 @@ object CameraStateReducer {
         return ZoomRange(range.min, range.max.coerceAtMost(longest * MAX_DIGITAL_ZOOM).coerceAtLeast(range.min))
     }
 
+    /** A device without the wished lens (front-only tablet) starts on the one it has. */
+    fun withExistingLens(state: CameraUiState, caps: CameraCapabilities): CameraUiState {
+        if (!caps.isScanned || caps.forFacing(state.lens) != null) return state
+        val lens = LensFacing.entries.firstOrNull { caps.forFacing(it) != null } ?: return state
+        return state.copy(
+            lens = lens,
+            zoomRatio = 1f,
+            mode = if (supports(state.mode, lens, caps)) state.mode else CaptureMode.VIDEO,
+            nightMode = state.nightMode && caps.forFacing(lens)?.supportsNight == true,
+        )
+    }
+
     /** Video sub-modes that need a lens capability; elsewhere they fall back to normal video. */
     private fun supports(mode: CaptureMode, lens: LensFacing, caps: CameraCapabilities): Boolean {
         val camera = caps.forFacing(lens)
@@ -141,10 +153,10 @@ object CameraStateReducer {
     /**
      * Whether the screen shines as ring light around the viewfinder (#123): the torch wish where a face is in the
      * picture, on the front lens (photo too, a steady light instead of a flash, Falk 2026-12-11) and in the dual
-     * camera (the bubble).
+     * camera (the bubble). Never in night mode, which offers no light.
      */
     fun ringLightActive(state: CameraUiState): Boolean =
-        state.torch && state.binding == BindingStatus.BOUND && (state.dual || state.lens == LensFacing.FRONT)
+        state.torch && state.binding == BindingStatus.BOUND && !state.nightMode && (state.dual || state.lens == LensFacing.FRONT)
 
     /** A lens that can light at all: its flash unit, or the screen in front of it as ring light. */
     fun canLight(camera: CameraCapability?): Boolean = camera?.hasFlashUnit == true || camera?.facing == LensFacing.FRONT
@@ -169,13 +181,13 @@ object CameraStateReducer {
     fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
-                accept(state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutAdjustments())
+                accept(state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutOffer())
 
             // Pending captures fail with the closed camera; resetting keeps a lost callback from sticking.
             CameraAction.UnbindPreview -> accept(
                 state.copy(binding = BindingStatus.UNBOUND, cameraError = null, liveSwapped = false)
                     .withoutPendingPhotos()
-                    .withoutAdjustments(),
+                    .withoutOffer(),
             )
 
             is CameraAction.SelectLens -> when {
@@ -190,6 +202,8 @@ object CameraStateReducer {
                 // the dual camera (its swap) record on one binding only.
                 state.isRecording && (state.mode != CaptureMode.VIDEO || state.isStopping || state.dual) ->
                     reject(state, CameraErrorCode.NOT_READY, "${state.mode} recording running")
+                // A rebind would fail the pending capture (a night shot takes seconds).
+                state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 caps.forFacing(action.facing) == null ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.facing} camera")
@@ -201,7 +215,8 @@ object CameraStateReducer {
                             // Slow motion and time lapse are not offered by every lens, fall back to normal video.
                             mode = if (supports(state.mode, action.facing, caps)) state.mode else CaptureMode.VIDEO,
                             // Night mode likewise falls back to the normal photo.
-                            nightMode = state.nightMode && caps.forFacing(action.facing)?.supportsNight == true,
+                            nightMode = state.nightMode && caps.forFacing(action.facing)?.supportsNight == true &&
+                                action.facing !in state.nightRefused,
                         ),
                     ),
                 )
@@ -212,8 +227,8 @@ object CameraStateReducer {
                 // Like a swap, a dual rebind waits for the one before.
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                // A rebind would fail the night shot (it takes seconds); the mode bar shows photo and night.
-                state.nightCaptureRunning -> reject(state, CameraErrorCode.NOT_READY, "night photo in progress")
+                // A rebind or switch to video would fail or race with the pending photo capture.
+                state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 // Night mode back to photo: the same session where auto night runs anyway (a dark scene).
                 action.mode == state.mode -> state.copy(nightMode = false).let {
                     accept(if (nightActive(it, caps) != nightActive(state, caps)) rebinding(it) else it)
@@ -307,11 +322,15 @@ object CameraStateReducer {
             is CameraAction.SetBubbleBorderColor ->
                 if (action.color == state.settings.bubbleBorderColor) ignore(state) else accept(state.withSettings { copy(bubbleBorderColor = action.color) })
 
-            is CameraAction.SetZoom -> {
-                // After a live swap the camera in the frame is not the one the zoom control reaches; the engine
-                // crops it instead.
-                val zoom = (if (state.liveSwapped) DualLayout.SWAPPED_ZOOM else state.zoomRange).clamp(action.ratio)
-                if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
+            is CameraAction.SetZoom -> when {
+                !action.ratio.isFinite() -> reject(state, CameraErrorCode.INVALID_ARGUMENT, "zoom is not finite")
+                state.nightCaptureRunning -> ignore(state)
+                else -> {
+                    // After a live swap the camera in the frame is not the one the zoom control reaches; the engine
+                    // crops it instead.
+                    val zoom = (if (state.liveSwapped) DualLayout.SWAPPED_ZOOM else state.zoomRange).clamp(action.ratio)
+                    if (zoom == state.zoomRatio) ignore(state) else accept(state.copy(zoomRatio = zoom))
+                }
             }
 
             is CameraAction.SetLight -> {
@@ -341,6 +360,22 @@ object CameraStateReducer {
                     action.dark == state.sceneDark -> ignore(state)
                     nightChanges && state.photosInProgress > 0 -> ignore(state)
                     else -> accept(if (nightChanges) rebinding(next) else next)
+                }
+            }
+
+            is CameraAction.RestoreSettings -> {
+                val camera = caps.forFacing(state.lens)
+                val next = state.copy(settings = state.settings.copy(light = action.light, videoQuality = action.videoQuality))
+                val nightChanges = nightActive(next, caps) != nightActive(state, caps)
+                when {
+                    next.settings == state.settings -> ignore(state)
+                    state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                    nightChanges && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                    else -> {
+                        val qualityChanges = (state.mode == CaptureMode.VIDEO || state.mode == CaptureMode.TIME_LAPSE) &&
+                            videoQuality(next, camera) != videoQuality(state, camera)
+                        accept(if (nightChanges || qualityChanges) rebinding(next) else next)
+                    }
                 }
             }
 
@@ -426,14 +461,14 @@ object CameraStateReducer {
             }
 
             // A tap on a dead or not yet bound viewfinder is no error, there is just nothing to focus.
-            // Exposure and warmth belong to one tap (Falk's decision 2026-11-30): the next tap starts neutral.
+            // Exposure and warmth last across taps (#112, before 2026-12-11 a tap reset them).
             // After a live swap the control reaches the camera in the bubble, not the one tapped.
             is CameraAction.FocusAt ->
-                if (state.binding == BindingStatus.BOUND && !state.liveSwapped) {
-                    accept(state.copy(exposureIndex = 0, warmth = 0f))
-                } else {
-                    ignore(state)
-                }
+                if (state.binding == BindingStatus.BOUND && !state.liveSwapped) accept(state) else ignore(state)
+
+            // Like the sliders: after a live swap it would reach the bubble camera mid-clip.
+            CameraAction.ResetAdjustments ->
+                if (state.liveSwapped || (state.exposureEv == 0f && state.warmth == 0f)) ignore(state) else accept(state.copy(exposureEv = 0f, warmth = 0f))
 
             // Like a tap, a late slider move on a dead or rebinding viewfinder is no error.
             is CameraAction.SetExposure -> {
@@ -442,7 +477,8 @@ object CameraStateReducer {
                     state.binding != BindingStatus.BOUND || state.liveSwapped -> ignore(state)
                     range == null -> reject(state, CameraErrorCode.UNSUPPORTED, "no exposure compensation")
                     else -> range.clamp(action.index).let {
-                        if (it == state.exposureIndex) ignore(state) else accept(state.copy(exposureIndex = it))
+                        val ev = (it * range.stepEv).coerceIn(-MAX_EXPOSURE_EV, MAX_EXPOSURE_EV)
+                        if (ev == state.exposureEv) ignore(state) else accept(state.copy(exposureEv = ev))
                     }
                 }
             }
@@ -457,7 +493,7 @@ object CameraStateReducer {
             }
 
             CameraAction.StartRecording -> when {
-                state.mode == CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
+                state.mode == CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording || state.photosInProgress > 0 ->
                     reject(state, CameraErrorCode.NOT_READY, "recording needs bound video mode")
                 else -> accept(triggered(state, ShutterTrigger.RECORDING_START).copy(isRecording = true))
             }
@@ -479,7 +515,7 @@ object CameraStateReducer {
         }
 
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
-        // A fresh session starts with the camera's own exposure and white balance.
+        // The wish for exposure and white balance stays (#112); what the new session takes is CameraUiState.effectiveExposure.
         is CameraEvent.Bound -> {
             val range = limits(state.mode, event.zoomRange)
             state.copy(
@@ -495,11 +531,11 @@ object CameraStateReducer {
                 nightRefused = if (event.nightRefused) state.nightRefused + state.lens else state.nightRefused,
                 // The lens fell back to the normal session: night mode would only pretend.
                 nightMode = state.nightMode && !event.nightRefused,
-            ).withoutAdjustments(keepOffer = true)
+            )
         }
         // A running recording stays until its Finished: the engine stops it, the clip is still saved. A failed dual
         // camera (the other camera busy) ends, so the retry brings back the single camera.
-        is CameraEvent.BindFailed -> state.withoutAdjustments().copy(
+        is CameraEvent.BindFailed -> state.withoutOffer().copy(
             binding = BindingStatus.FAILED,
             dual = false,
             liveSwapped = false,
@@ -515,11 +551,10 @@ object CameraStateReducer {
                 state
             }
         // The camera closes, and with it the torch; it stays off when the app comes back.
-        CameraEvent.Stopped -> state.copy(exposureIndex = 0, warmth = 0f, torch = false)
-        // Like after a stop: whatever closed the camera, the reopened one starts neutral.
+        CameraEvent.Stopped -> state.copy(torch = false)
         CameraEvent.CameraRecovered ->
             if (state.binding == BindingStatus.UNAVAILABLE) {
-                state.copy(binding = BindingStatus.BOUND, cameraError = null, exposureIndex = 0, warmth = 0f)
+                state.copy(binding = BindingStatus.BOUND, cameraError = null)
             } else {
                 state
             }
@@ -530,21 +565,24 @@ object CameraStateReducer {
         is CameraEvent.NightEstimate ->
             if (state.boundNight) state.copy(nightEstimateMs = event.millis?.takeIf { it > 0 }) else state
         is CameraEvent.Finished -> {
-            // No photo is accepted while recording, so a result outside a recording that is no clip is a photo.
-            val photo = !state.isRecording && !isClip(event.result)
+            // A late photo result must never wipe an active recording; distinguish photo results explicitly.
+            val isPhotoResult = (event.result is CameraResult.Saved && event.result.mode == CaptureMode.PHOTO) ||
+                (event.result is CameraResult.Failed && event.result.error.code == CameraErrorCode.CAPTURE_FAILED)
+            val photo = isPhotoResult || (!state.isRecording && !isClip(event.result))
             val pending = if (photo) (state.photosInProgress - 1).coerceAtLeast(0) else state.photosInProgress
+            val endedRecording = state.isRecording && !photo
             val next = state.copy(
-                isRecording = false,
-                isStopping = false,
-                isPaused = false,
+                isRecording = if (endedRecording) false else state.isRecording,
+                isStopping = if (endedRecording) false else state.isStopping,
+                isPaused = if (endedRecording) false else state.isPaused,
                 photosInProgress = pending,
                 lastResult = event.result,
                 resultSeq = state.resultSeq + 1,
             ).let { if (pending == 0) it.withoutPendingPhotos() else it }
                 // A live swap ends with the recording: the binding follows, with the camera in the frame as main.
-                .let { if (state.liveSwapped && state.isRecording) rebinding(it) else it }
+                .let { if (state.liveSwapped && endedRecording) rebinding(it) else it }
             when {
-                state.isRecording -> triggered(next, ShutterTrigger.RECORDING_STOP)
+                endedRecording -> triggered(next, ShutterTrigger.RECORDING_STOP)
                 // The night shot's sound and flash say "done".
                 photo && state.nightCaptureRunning && event.result is CameraResult.Saved ->
                     triggered(next, ShutterTrigger.PHOTO)
@@ -556,26 +594,21 @@ object CameraStateReducer {
     private fun CameraUiState.withoutPendingPhotos() =
         copy(photosInProgress = 0, nightCaptureRunning = false, captureProgress = null, nightTimes = null)
 
-    /** Neutral exposure and warmth; without [keepOffer] also nothing to adjust until the next [CameraEvent.Bound]. */
-    private fun CameraUiState.withoutAdjustments(keepOffer: Boolean = false) =
-        if (keepOffer) {
-            copy(exposureIndex = 0, warmth = 0f)
-        } else {
-            copy(exposureIndex = 0, warmth = 0f, exposureRange = null, warmthAvailable = false)
-        }
+    /** Nothing to adjust until the next [CameraEvent.Bound]; the wish ([CameraUiState.exposureEv], warmth) stays. */
+    private fun CameraUiState.withoutOffer() = copy(exposureRange = null, warmthAvailable = false)
 
     private fun isClip(result: CameraResult) = result is CameraResult.Saved && result.mode != CaptureMode.PHOTO
 
     private fun triggered(state: CameraUiState, trigger: ShutterTrigger) =
         state.copy(lastTrigger = trigger, triggerSeq = state.triggerSeq + 1)
 
-    /** Only an attached preview has a binding to redo; the new session starts neutral, see [CameraEvent.Bound]. */
+    /** Only an attached preview has a binding to redo; the new session takes the wish again, see [CameraEvent.Bound]. */
     /** Every new binding binds [CameraUiState.lens] as main camera, so a live swap ends with it. */
     private fun rebinding(state: CameraUiState): CameraUiState =
         if (state.binding == BindingStatus.UNBOUND) {
             state.copy(liveSwapped = false)
         } else {
-            state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutAdjustments()
+            state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutOffer()
         }
 
     private inline fun CameraUiState.withSettings(change: CaptureSettings.() -> CaptureSettings) = copy(settings = settings.change())

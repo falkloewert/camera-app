@@ -6,6 +6,7 @@ import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.LensKind
 import de.falkloewert.cameraapp.core.camera.capability.PhysicalLens
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -291,6 +292,20 @@ class CameraStateReducerTest {
         assertEquals(CaptureMode.PHOTO, front.mode)
         assertFalse(front.nightMode)
         assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(reduce(bound(lens = LensFacing.FRONT), CameraAction.SetNightMode(true)).state))
+    }
+
+    @Test
+    fun nightModeEndsOnALensThatRefusedNight() {
+        val bothNight = caps.copy(cameras = caps.cameras.map { it.copy(supportsNight = true) })
+        val night = bound().copy(nightMode = true, nightRefused = setOf(LensFacing.FRONT))
+        assertFalse(CameraStateReducer.reduce(night, CameraAction.SelectLens(LensFacing.FRONT), bothNight).state.nightMode)
+    }
+
+    @Test
+    fun noRingLightInNightMode() {
+        val front = bound(lens = LensFacing.FRONT).copy(torch = true)
+        assertTrue(CameraStateReducer.ringLightActive(front))
+        assertFalse(CameraStateReducer.ringLightActive(front.copy(nightMode = true)))
     }
 
     @Test
@@ -704,20 +719,26 @@ class CameraStateReducerTest {
 
     /** Bound with exposure and warmth on offer, set to [index] and [warmth]. */
     private fun adjusted(mode: CaptureMode = CaptureMode.PHOTO, index: Int = 3, warmth: Float = 0.5f) =
-        bound(mode = mode).copy(exposureRange = exposure, exposureIndex = index, warmthAvailable = true, warmth = warmth)
+        bound(mode = mode).copy(exposureRange = exposure, exposureEv = index / 6f, warmthAvailable = true, warmth = warmth)
 
     private fun assertNeutral(state: CameraUiState) {
-        assertEquals(0, state.exposureIndex)
+        assertEquals(0f, state.exposureEv, 0f)
         assertEquals(0f, state.warmth, 0f)
     }
 
     @Test
     fun exposureIsClampedToTheRangeOfTheBoundSession() {
         val start = adjusted(index = 0)
-        assertEquals(5, reduce(start, CameraAction.SetExposure(5)).state.exposureIndex)
-        assertEquals(12, reduce(start, CameraAction.SetExposure(40)).state.exposureIndex)
-        assertEquals(-12, reduce(start, CameraAction.SetExposure(-40)).state.exposureIndex)
+        assertEquals(5, reduce(start, CameraAction.SetExposure(5)).state.effectiveExposure)
+        assertEquals(12, reduce(start, CameraAction.SetExposure(40)).state.effectiveExposure)
+        assertEquals(-12, reduce(start, CameraAction.SetExposure(-40)).state.effectiveExposure)
+        // The wish is stored in EV, never beyond the slider's two stops.
+        assertEquals(2f, reduce(start, CameraAction.SetExposure(12)).state.exposureEv, 1e-6f)
+        val wide = start.copy(exposureRange = ExposureRange(-24, 24, 1f / 6))
+        assertEquals(2f, reduce(wide, CameraAction.SetExposure(24)).state.exposureEv, 1e-6f)
         assertFalse(reduce(adjusted(index = 12), CameraAction.SetExposure(13)).accepted)
+        // At the two stops already, a further step on a wider range changes nothing.
+        assertFalse(reduce(wide.copy(exposureEv = 2f), CameraAction.SetExposure(13)).accepted)
     }
 
     @Test
@@ -749,63 +770,106 @@ class CameraStateReducerTest {
         }
     }
 
+    // #112: the values last, only the reset action (and the sliders) change them
+
+    private fun assertKept(state: CameraUiState) {
+        assertEquals(0.5f, state.exposureEv, 1e-6f)
+        assertEquals(0.5f, state.warmth, 0f)
+    }
+
     @Test
-    fun nextTapStartsNeutral() {
+    fun nextTapKeepsTheAdjustments() {
         val r = reduce(adjusted(), CameraAction.FocusAt(meteringPoint()))
         assertTrue(r.accepted)
-        assertNeutral(r.state)
+        assertKept(r.state)
         // The offer stays, the sliders appear again at the new ring.
         assertEquals(exposure, r.state.exposureRange)
         assertTrue(r.state.warmthAvailable)
     }
 
     @Test
-    fun modeAndLensChangeResetToNeutral() {
-        assertNeutral(reduce(adjusted(), CameraAction.SelectMode(CaptureMode.VIDEO)).state)
-        assertNeutral(reduce(adjusted(), CameraAction.SelectLens(LensFacing.FRONT)).state)
+    fun modeAndLensChangeKeepTheAdjustments() {
+        assertKept(reduce(adjusted(), CameraAction.SelectMode(CaptureMode.VIDEO)).state)
+        assertKept(reduce(adjusted(), CameraAction.SelectLens(LensFacing.FRONT)).state)
         // Also during a video recording, which goes on with the other lens.
         val recording = adjusted(mode = CaptureMode.VIDEO).copy(isRecording = true)
-        assertNeutral(reduce(recording, CameraAction.SelectLens(LensFacing.FRONT)).state)
+        assertKept(reduce(recording, CameraAction.SelectLens(LensFacing.FRONT)).state)
+    }
+
+    @Test
+    fun resetGoesBackToNeutralAndIsSilentWhenAlreadyNeutral() {
+        val r = reduce(adjusted(), CameraAction.ResetAdjustments)
+        assertTrue(r.accepted)
+        assertNeutral(r.state)
+        assertEquals(exposure, r.state.exposureRange)
+        // Also where the session offers nothing: the wish is reset, not only what is shown.
+        assertNeutral(reduce(bound().copy(exposureEv = 0.7f, warmth = -0.5f), CameraAction.ResetAdjustments).state)
+        val neutral = adjusted(index = 0, warmth = 0f)
+        assertFalse(reduce(neutral, CameraAction.ResetAdjustments).accepted)
+        assertFalse(reduce(adjusted().copy(liveSwapped = true), CameraAction.ResetAdjustments).accepted)
     }
 
     @Test
     fun zoomAndCapturesKeepTheAdjustments() {
-        val zoomed = reduce(adjusted(), CameraAction.SetZoom(2f)).state
-        assertEquals(3, zoomed.exposureIndex)
-        assertEquals(0.5f, zoomed.warmth, 0f)
+        assertKept(reduce(adjusted(), CameraAction.SetZoom(2f)).state)
         val shot = reduce(adjusted(), CameraAction.CapturePhoto).state
-        val saved = CameraStateReducer.reduce(shot, CameraEvent.Finished(CameraResult.Saved("content://p/1", CaptureMode.PHOTO)))
-        assertEquals(3, saved.exposureIndex)
-        assertEquals(0.5f, saved.warmth, 0f)
+        assertKept(CameraStateReducer.reduce(shot, CameraEvent.Finished(CameraResult.Saved("content://p/1", CaptureMode.PHOTO))))
     }
 
     @Test
-    fun aRebindOffersNothingUntilTheNewSessionReports() {
+    fun aRebindOffersNothingUntilTheNewSessionReportsButKeepsTheWish() {
         val rebinding = reduce(adjusted(), CameraAction.SelectMode(CaptureMode.SLOW_MOTION)).state
         assertNull(rebinding.exposureRange)
         assertFalse(rebinding.warmthAvailable)
+        assertKept(rebinding)
+        // Nothing goes to the camera while it is not bound: the effective values are neutral.
+        assertEquals(0, rebinding.effectiveExposure)
+        assertEquals(0f, rebinding.effectiveWarmth, 0f)
 
-        // High speed: brightness only, as the session reports.
+        // High speed: brightness only, as the session reports. The wish for warmth stays, but is not applied.
         val bound = CameraStateReducer.reduce(rebinding, CameraEvent.Bound(back, exposure, warmthAvailable = false))
         assertEquals(exposure, bound.exposureRange)
         assertFalse(bound.warmthAvailable)
-        assertNeutral(bound)
+        assertKept(bound)
+        assertEquals(3, bound.effectiveExposure)
+        assertEquals(0f, bound.effectiveWarmth, 0f)
+
+        // Back to a session with warmth: the wish applies again.
+        val photo = CameraStateReducer.reduce(bound, CameraEvent.Bound(back, exposure, warmthAvailable = true))
+        assertEquals(0.5f, photo.effectiveWarmth, 0f)
     }
 
     @Test
-    fun leavingAndRecoveringTheCameraStartNeutral() {
+    fun aSessionWithASmallerRangeTakesLessButDoesNotForgetTheWish() {
+        val small = ExposureRange(-2, 2, 1f / 2)
+        val wish = adjusted(index = 9)
+        val bound = CameraStateReducer.reduce(wish, CameraEvent.Bound(back, small, warmthAvailable = true))
+        assertEquals(2, bound.effectiveExposure)
+        assertEquals(wish.exposureEv, bound.exposureEv, 0f)
+        // A session with other steps converts the same EV: 1.5 EV is 3 steps of 1/2.
+        val halves = CameraStateReducer.reduce(wish, CameraEvent.Bound(back, ExposureRange(-8, 8, 1f / 2), warmthAvailable = true))
+        assertEquals(3, halves.effectiveExposure)
+        // Back on the wide camera the wish applies in full again.
+        assertEquals(9, CameraStateReducer.reduce(bound, CameraEvent.Bound(back, exposure, warmthAvailable = true)).effectiveExposure)
+        // No exposure on offer at all: the wish stays for the next camera, nothing is applied.
+        val none = CameraStateReducer.reduce(wish, CameraEvent.Bound(back, exposureRange = null, warmthAvailable = true))
+        assertEquals(wish.exposureEv, none.exposureEv, 0f)
+        assertEquals(0, none.effectiveExposure)
+    }
+
+    @Test
+    fun leavingAndRecoveringTheCameraKeepTheWish() {
         val unbound = reduce(adjusted(), CameraAction.UnbindPreview).state
-        assertNeutral(unbound)
+        assertKept(unbound)
         assertNull(unbound.exposureRange)
 
-        // Home and back: CameraX drops the exposure on stop, the state follows; the offer stays.
         val stopped = CameraStateReducer.reduce(adjusted(), CameraEvent.Stopped)
-        assertNeutral(stopped)
+        assertKept(stopped)
         assertEquals(exposure, stopped.exposureRange)
 
         val dead = CameraStateReducer.reduce(adjusted(), CameraEvent.CameraUnavailable(CameraError(CameraErrorCode.CAMERA_IN_USE)))
         val back = CameraStateReducer.reduce(dead, CameraEvent.CameraRecovered)
-        assertNeutral(back)
+        assertKept(back)
         assertEquals(exposure, back.exposureRange)
     }
 
@@ -924,5 +988,110 @@ class CameraStateReducerTest {
         // A new binding starts without, the engine asks again.
         val estimated = night.copy(nightEstimateMs = 2_400)
         assertNull(CameraStateReducer.reduce(estimated, CameraEvent.Bound(ZoomRange.FIXED, night = true)).nightEstimateMs)
+    }
+
+    @Test
+    fun aLensSwitchWaitsForTheRunningPhoto() {
+        val night = bound().copy(photosInProgress = 1, nightCaptureRunning = true)
+        val r = reduce(night, CameraAction.SelectLens(LensFacing.FRONT))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+        assertEquals(LensFacing.BACK, r.state.lens)
+        assertTrue(reduce(bound().copy(photosInProgress = 1), CameraAction.SelectLens(LensFacing.FRONT)).state.lastRejection != null)
+    }
+
+    private val frontOnly = caps.copy(cameras = caps.cameras.filter { it.facing == LensFacing.FRONT })
+
+    @Test
+    fun aDeviceWithoutBackCameraStartsOnTheFrontOne() {
+        val wish = CameraUiState(mode = CaptureMode.SLOW_MOTION, nightMode = true, zoomRatio = 3f)
+        val fixed = CameraStateReducer.withExistingLens(wish, frontOnly)
+        assertEquals(LensFacing.FRONT, fixed.lens)
+        assertEquals(CaptureMode.VIDEO, fixed.mode)
+        assertFalse(fixed.nightMode)
+        assertEquals(1f, fixed.zoomRatio, 0f)
+    }
+
+    @Test
+    fun theWishedLensStaysWhereItExistsOrNothingIsKnown() {
+        val state = CameraUiState()
+        assertEquals(state, CameraStateReducer.withExistingLens(state, caps))
+        assertEquals(state, CameraStateReducer.withExistingLens(state, CameraCapabilities.NOT_SCANNED))
+        assertEquals(state, CameraStateReducer.withExistingLens(state, caps.copy(cameras = emptyList())))
+    }
+
+    @Test
+    fun settingsFromABackupAreKeptOnALensThatLacksThem() {
+        val onFront = bound(lens = LensFacing.FRONT)
+        val r = reduce(onFront, CameraAction.RestoreSettings(LightMode.FLASH, VideoQuality.UHD))
+        assertTrue(r.accepted)
+        assertEquals(LightMode.FLASH, r.state.settings.light)
+        assertEquals(VideoQuality.UHD, r.state.settings.videoQuality)
+        assertEquals(BindingStatus.BOUND, r.state.binding)
+        // The wish does not force what the lens cannot do: the front still records its best.
+        assertEquals(VideoQuality.FHD, CameraStateReducer.videoQuality(r.state, caps.forFacing(LensFacing.FRONT)))
+    }
+
+    @Test
+    fun settingsFromABackupApplyBeforeTheScanAndTakeANullQuality() {
+        val early = CameraUiState().copy(settings = CaptureSettings(videoQuality = VideoQuality.FHD))
+        val r = CameraStateReducer.reduce(early, CameraAction.RestoreSettings(LightMode.FLASH, null), CameraCapabilities.NOT_SCANNED)
+        assertTrue(r.accepted)
+        assertEquals(LightMode.FLASH, r.state.settings.light)
+        assertNull(r.state.settings.videoQuality)
+    }
+
+    @Test
+    fun settingsFromABackupRebindWhenTheQualityOfTheRunningVideoChanges() {
+        val video = bound(CaptureMode.VIDEO)
+        val r = reduce(video, CameraAction.RestoreSettings(LightMode.AUTO_NIGHT, VideoQuality.HD))
+        assertEquals(BindingStatus.BINDING, r.state.binding)
+        assertFalse(reduce(video, CameraAction.RestoreSettings(LightMode.AUTO_NIGHT, null)).accepted)
+    }
+
+    @Test
+    fun settingsFromABackupWaitWhileRecording() {
+        val r = reduce(bound(CaptureMode.VIDEO, recording = true), CameraAction.RestoreSettings(LightMode.FLASH, VideoQuality.HD))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+    }
+
+    @Test
+    fun modeSwitchAndStartRecordingWaitWhileAnyPhotoIsInProgress() {
+        val savingPhoto = bound(CaptureMode.PHOTO).copy(photosInProgress = 1)
+        val switchToVideo = reduce(savingPhoto, CameraAction.SelectMode(CaptureMode.VIDEO))
+        assertFalse(switchToVideo.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(switchToVideo.state))
+
+        val startRec = reduce(bound(CaptureMode.VIDEO).copy(photosInProgress = 1), CameraAction.StartRecording)
+        assertFalse(startRec.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(startRec.state))
+    }
+
+    @Test
+    fun aLatePhotoFinishNeverWipesAnActiveRecording() {
+        val recordingWithLatePhoto = bound(CaptureMode.VIDEO, recording = true).copy(photosInProgress = 1)
+        val after = CameraStateReducer.reduce(
+            recordingWithLatePhoto,
+            CameraEvent.Finished(CameraResult.Saved("content://photo/1", CaptureMode.PHOTO)),
+        )
+        assertTrue(after.isRecording)
+        assertEquals(0, after.photosInProgress)
+    }
+
+    @Test
+    fun nonFiniteZoomIsRejected() {
+        val r = reduce(bound(), CameraAction.SetZoom(Float.NaN))
+        assertFalse(r.accepted)
+        assertEquals(CameraErrorCode.INVALID_ARGUMENT, errorCode(r.state))
+        assertEquals(1f, r.state.zoomRatio, 0f)
+    }
+
+    @Test
+    fun zoomIsIgnoredWhileNightCaptureRuns() {
+        val running = bound().copy(boundNight = true, nightCaptureRunning = true, photosInProgress = 1, zoomRatio = 2f)
+        val r = reduce(running, CameraAction.SetZoom(5f))
+        assertFalse(r.accepted)
+        assertEquals(2f, r.state.zoomRatio, 0f)
     }
 }

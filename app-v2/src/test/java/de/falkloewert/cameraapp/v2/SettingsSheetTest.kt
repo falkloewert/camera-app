@@ -287,7 +287,7 @@ class SettingsSheetTest {
     fun timerOutsideTheChoiceIsIgnored() {
         val vm = session()
         vm.setTimer(7)
-        assertEquals(0, vm.uiState.value.timerSeconds)
+        assertEquals(0, vm.uiState.value.rail.timer)
     }
 
     // Lasting settings
@@ -309,7 +309,6 @@ class SettingsSheetTest {
     @Test
     fun theTimerAndTheGridComeBackFromTheStore() {
         val vm = session(SettingsStore.InMemory(StoredSettings(timerSeconds = 5, grid = true)))
-        assertEquals(5, vm.uiState.value.timerSeconds)
         assertEquals(5, vm.uiState.value.rail.timer)
         assertTrue(vm.uiState.value.showGrid)
     }
@@ -324,6 +323,21 @@ class SettingsSheetTest {
         val broken = mapOf("timer_seconds" to "7", "photo_aspect" to "RATIO_1_1", "flash" to "ON", "light" to "FLASH", "video_quality" to "", "grid" to "yes")
         assertEquals(StoredSettings(CaptureSettings(light = LightMode.FLASH)), decode { broken[it] })
         assertEquals(LightMode.AUTO_NIGHT, decode { mapOf("flash" to "ON")[it] }.camera.light)
+    }
+
+    @Test
+    fun brightnessAndWarmthRoundTripAndBadValuesFallBack() {
+        val settings = StoredSettings(exposureEv = -0.667f, warmth = 0.35f)
+        val encoded = encode(settings)
+        assertEquals(settings, decode { encoded[it] })
+        assertEquals(StoredSettings(warmth = 1f), decode { mapOf("warmth" to "7.5")[it] })
+        // Brightness never beyond two stops, and no junk.
+        assertEquals(2f, decode { mapOf("exposure_ev" to "40")[it] }.exposureEv, 0f)
+        assertEquals(0f, decode { mapOf("exposure_ev" to "-Infinity")[it] }.exposureEv, 0f)
+        assertEquals(StoredSettings(), decode { mapOf("warmth" to "NaN", "exposure_ev" to "x")[it] })
+        assertEquals(StoredSettings(), decode { mapOf("exposure_ev" to "NaN")[it] })
+        // An index saved by an earlier build means nothing without a camera's step: dropped, not read as EV.
+        assertEquals(StoredSettings(), decode { mapOf("exposure_index" to "4")[it] })
     }
 
     @Test

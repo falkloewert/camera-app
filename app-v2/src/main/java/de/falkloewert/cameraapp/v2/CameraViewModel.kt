@@ -25,6 +25,7 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -74,13 +76,24 @@ class CameraViewModel(
     init {
         if (filmchen != null && exporter != null) {
             viewModelScope.launch {
-                // Once each: a pending outcome stays in the list until its save is done.
-                val asked = mutableSetOf<Any>()
+                // Wait until manifests are loaded so a pending export is never dropped against an empty pre-load list.
+                filmchen.state.first { it.loaded }
+                // Track in-flight attempts: a failed recordExport removes itself so a retry can succeed.
+                val inFlight = mutableSetOf<Any>()
                 exporter.results.collect { outcomes ->
-                    outcomes.filter(asked::add).forEach { outcome ->
-                        filmchen.recordExport(outcome.folder, outcome.cuts, outcome.record) {
-                            viewModelScope.launch { exporter.recorded(outcome) }
-                        }
+                    outcomes.filter(inFlight::add).forEach { outcome ->
+                        filmchen.recordExport(
+                            folder = outcome.folder,
+                            cuts = outcome.cuts,
+                            record = outcome.record,
+                            deleteClips = outcome.deleteClips,
+                            onSaved = {
+                                viewModelScope.launch(Dispatchers.IO) { exporter.recorded(outcome) }
+                            },
+                            onFinished = { ok ->
+                                if (!ok) inFlight.remove(outcome)
+                            },
+                        )
                     }
                 }
             }
@@ -129,12 +142,15 @@ class CameraViewModel(
             }
         }
         viewModelScope.launch {
-            combine(engine.state, local) { camera, ui -> StoredSettings(camera.settings, ui.timerSeconds, ui.grid) }
+            combine(engine.state, local) { camera, ui ->
+                StoredSettings(camera.settings, ui.timerSeconds, ui.grid, camera.exposureEv, camera.warmth)
+            }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect(settingsStore::save)
         }
         if (filmchen != null && backup != null) {
+            // Without brightness and warm/cold: they change with every slider move, a Filmchen-Sicherung is no place for that.
             val settings = combine(engine.state, local) { camera, ui -> encode(StoredSettings(camera.settings, ui.timerSeconds, ui.grid)) }
             backup.start(viewModelScope, filmchen, settings.distinctUntilChanged()) { applySettings(decode(it::get)) }
         }
@@ -144,8 +160,7 @@ class CameraViewModel(
     private fun applySettings(settings: StoredSettings) {
         val camera = settings.camera
         engine.dispatch(CameraAction.SetPhotoAspect(camera.photoAspect))
-        engine.dispatch(CameraAction.SetLight(camera.light))
-        camera.videoQuality?.let { engine.dispatch(CameraAction.SetVideoQuality(it)) }
+        engine.dispatch(CameraAction.RestoreSettings(camera.light, camera.videoQuality))
         engine.dispatch(CameraAction.SetBubbleSize(camera.bubbleSize))
         // The looks first: a style that is not among them would be stepped past.
         engine.dispatch(CameraAction.SetBubbleLooks(camera.bubbleLooks))
@@ -436,6 +451,9 @@ class CameraViewModel(
 
     /** Brightness slider: exposure compensation index, the engine clamps to the range. */
     fun setExposure(index: Int) = engine.dispatch(CameraAction.SetExposure(index))
+
+    /** The badge's reset: brightness and warm/cold back to neutral (#112). */
+    fun resetAdjustments() = engine.dispatch(CameraAction.ResetAdjustments)
 
     /** Warm/cold slider, -1 to 1, rounded to [WARMTH_STEPS] steps per side: fewer camera requests while dragging. */
     fun setWarmth(warmth: Float) =

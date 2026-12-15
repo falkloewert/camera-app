@@ -1,6 +1,8 @@
 package de.falkloewert.cameraapp.v2
 
+import android.graphics.Bitmap
 import android.util.Size
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.Animatable
@@ -128,6 +130,7 @@ import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
+import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
@@ -140,6 +143,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.FileNotFoundException
+import java.util.Locale
 
 private const val THUMBNAIL_REQUEST_PX = 256
 private const val TIMER_TICK_MS = 250L
@@ -169,16 +173,18 @@ private class FocusTap(val offset: Offset)
 
 /** What the preview shows now, for the dual camera's photo. */
 private fun PreviewView.snapshot(): PreviewSnapshot? =
-    bitmap?.let { PreviewSnapshot(it, display?.rotation ?: android.view.Surface.ROTATION_0) }
+    safeBitmap()?.let { PreviewSnapshot(it, display?.rotation ?: android.view.Surface.ROTATION_0) }
+
+/** The preview's picture; null for an empty view, where getBitmap throws (layout change, multi-window). */
+private fun PreviewView.safeBitmap(): Bitmap? =
+    if (width == 0 || height == 0) null else runCatching { bitmap }.getOrNull()
 
 /** The preview shows camera frames, for the rebind wait (see `CameraAction.BindPreview`). */
 private fun PreviewView.streaming(): Boolean = previewStreamState.value == PreviewView.StreamState.STREAMING
 
 /** The camera picture is still black in the middle; false without a picture to check. */
 private fun PreviewView.showsBlack(): Boolean {
-    // getBitmap throws for an empty view (layout change, multi-window).
-    if (width == 0 || height == 0) return false
-    val picture = bitmap ?: return false
+    val picture = safeBitmap() ?: return false
     val black = BLACK_PROBES.all { (x, y) ->
         val pixel = picture[(x * (picture.width - 1)).toInt(), (y * (picture.height - 1)).toInt()]
         maxOf(pixel.red, pixel.green, pixel.blue) <= BLACK_LEVEL
@@ -209,7 +215,7 @@ private class FrozenFrame(private val view: PreviewView) {
     }
 
     fun freeze() {
-        if (image == null) image = view.bitmap?.asImageBitmap()
+        if (image == null) image = view.safeBitmap()?.asImageBitmap()
         left = view.previewStreamState.value != PreviewView.StreamState.STREAMING
         rebinds++
     }
@@ -224,7 +230,7 @@ private fun viewfinderWidth(maxWidth: Dp, maxHeight: Dp, aspect: Float): Dp = mi
 
 /** Container color of controls floating over the live viewfinder. */
 @Composable
-internal fun overlayContainer(): Color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)
+internal fun overlayContainer(): Color = CameraAppTheme.chromeColors.overlayContainer
 
 /**
  * The camera screen: viewfinder in the shape of the saved frame, top-aligned like Google Camera (3:4 photo,
@@ -301,7 +307,7 @@ fun CameraScreen(
     val currentState by rememberUpdatedState(state)
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
     var focusTap by remember { mutableStateOf<FocusTap?>(null) }
-    // A rebind (mode or lens change) cancels the focus and resets brightness and warmth, so the ring goes too.
+    // A rebind (mode or lens change) cancels the focus, so the ring goes too; brightness and warmth stay (#112).
     LaunchedEffect(state.mode) { focusTap = null }
     LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
     // The camera stays bound in the background, so the self-timer would shoot on return.
@@ -326,7 +332,7 @@ fun CameraScreen(
     val background = if (state.ringLight) Color.White else chrome.cameraChromeBackground
     Box(Modifier.fillMaxSize().background(background).semantics { testTagsAsResourceId = true }) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
-            val aspect = state.viewfinderAspect
+            val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
             val width = viewfinderWidth(maxWidth, maxHeight, aspect)
             Box(
                 Modifier
@@ -396,14 +402,24 @@ fun CameraScreen(
                         onMoving = { bubbleMoving = it },
                     )
                 }
+                // Top left, below a bubble that sits there (it would cover the badge).
+                state.adjustmentBadge?.let { badge ->
+                    val top = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
+                    Tagged(
+                        Control.ADJUSTMENTS,
+                        Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = top.dp).graphicsLayer { alpha = controlsAlpha },
+                    ) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
+                }
                 focusTap?.let { tap ->
                     key(tap) {
                         FocusControls(
+                            band = sliderBand(state.bubbleCorner, state.warmth != null),
                             center = tap.offset,
                             exposure = state.exposure,
                             warmth = state.warmth,
                             onExposure = viewModel::setExposure,
                             onWarmth = viewModel::setWarmth,
+                            onReset = viewModel::resetAdjustments,
                             onGone = { if (focusTap === tap) focusTap = null },
                         )
                     }
@@ -460,7 +476,8 @@ fun CameraScreen(
             onGrid = viewModel::setGrid,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = railTop(band), end = CameraSpacing.Sm)
+                .navigationBarsPadding()
+                .padding(top = railTop(band), end = CameraSpacing.Sm, bottom = RAIL_BOTTOM_CLEARANCE)
                 .graphicsLayer { alpha = controlsAlpha },
         )
 
@@ -498,6 +515,7 @@ fun CameraScreen(
             glyphAngle = glyphAngle,
             onOpenSettings = { settingsOpen = true },
             onThumbnailBounds = { thumbnailBounds = it },
+            filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
         )
         CaptureFlight(
@@ -510,7 +528,7 @@ fun CameraScreen(
         // Over the controls: a bubble in a bottom corner shows its handle where the zoom chips are.
         state.bubbleCorner?.takeIf { bubbleSelection.selected && !bubbleMoving }?.let { corner ->
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
-                val aspect = state.viewfinderAspect
+                val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
                 val width = viewfinderWidth(maxWidth, maxHeight, aspect)
                 Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
                     BubbleControls(
@@ -562,6 +580,7 @@ private fun Controls(
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
     onThumbnailBounds: (Rect) -> Unit,
+    filmchenOn: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -617,7 +636,7 @@ private fun Controls(
                     glyphAngle = glyphAngle,
                     onClick = viewModel::onPauseResume,
                 )
-                state.isRecording -> Spacer(Modifier.size(SIDE_CONTROL_SIZE))
+                state.isRecording || state.holdStill -> Spacer(Modifier.size(SIDE_CONTROL_SIZE))
                 else -> LastCaptureThumbnail(
                     media = state.lastSaved,
                     glyphAngle = glyphAngle,
@@ -634,11 +653,17 @@ private fun Controls(
                     onClick = viewModel::onShutter,
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
-                    // The moon: this photo runs night and takes seconds (like Google Camera, #142).
-                    centerOverlay = if (state.nightShutter) {
-                        { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(NIGHT_SHUTTER_GLYPH)) }
-                    } else {
-                        null
+                    // The moon: this photo runs night and takes seconds (like Google Camera, #142). Otherwise the film
+                    // mark while the capture goes into a Filmchen (#152); the moon wins, it warns of the wait.
+                    centerOverlay = when {
+                        state.nightShutter -> {
+                            { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
+                        filmchenOn && state.shutter != ShutterButtonState.VideoRecording -> {
+                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
+                            { Icon(painterResource(R.drawable.ic_filmchen), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
+                        else -> null
                     },
                 )
                 // Night shot: the ring runs round the shutter until the photo is saved; same while a clip is finished.
@@ -871,11 +896,12 @@ private fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifier
 }
 
 private val SIDE_CONTROL_SIZE = 56.dp
+private val RAIL_BOTTOM_CLEARANCE = 260.dp
 
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
 @Composable
-private fun Tagged(control: Control, content: @Composable () -> Unit) =
-    Box(Modifier.testTag(control.name)) { content() }
+private fun Tagged(control: Control, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    Box(modifier.testTag(control.name)) { content() }
 
 // Foto/Video switch per docs/DESIGN-SYSTEM.md §6.5: 96 x 40 dp pill (two 48 dp touch targets), 48 dp knob.
 private val WORLD_SWITCH_WIDTH = 96.dp
@@ -1033,7 +1059,7 @@ private fun StoppingRing() {
 }
 
 private val NIGHT_RING_STROKE = 4.dp
-private val NIGHT_SHUTTER_GLYPH = 28.dp
+private val SHUTTER_GLYPH = 28.dp
 
 /** While a night photo is taken; a live region, so TalkBack says it too. */
 @Composable
@@ -1200,6 +1226,48 @@ private fun MicHint(onClick: () -> Unit) {
         ),
         modifier = Modifier.semantics { contentDescription = description },
     )
+}
+
+/**
+ * Brightness or warm/cold is off neutral (#112): the chip shows by how much, so nobody shoots underexposed without
+ * knowing, and a tap sets both back to neutral.
+ */
+@Composable
+private fun AdjustmentBadgeChip(badge: AdjustmentBadge, onReset: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val exposure = badge.exposureEv?.let { String.format(Locale.getDefault(), "%+.1f", it) }
+    val warmth = badge.warmth?.let { String.format(Locale.getDefault(), "%+.1f", it) }
+    val description = listOfNotNull(
+        exposure?.let { stringResource(R.string.adjustment_brightness, it) },
+        warmth?.let { stringResource(R.string.adjustment_warmth, it) },
+    ).joinToString(", ") + ". " + stringResource(R.string.adjustment_reset)
+    AssistChip(
+        onClick = onReset,
+        label = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
+                exposure?.let { AdjustmentValue(R.drawable.ic_brightness, it) }
+                warmth?.let { AdjustmentValue(R.drawable.ic_warmth, it) }
+            }
+        },
+        trailingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_reset),
+                contentDescription = null,
+                tint = scheme.onSurface,
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
+            )
+        },
+        colors = AssistChipDefaults.assistChipColors(containerColor = overlayContainer(), labelColor = scheme.onSurface),
+        modifier = Modifier.semantics { contentDescription = description },
+    )
+}
+
+@Composable
+private fun AdjustmentValue(@DrawableRes icon: Int, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+        Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = CameraSpacing.Xs))
+    }
 }
 
 /** M3 dialog-style card in the middle of the dead viewfinder; only a failed start offers a retry. */

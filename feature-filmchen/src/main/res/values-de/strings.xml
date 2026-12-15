@@ -73,11 +73,34 @@
     <string name="filmchen_editor_removed_text">Nicht im Film. Die Dateien selbst bleiben erhalten.</string>
     <string name="filmchen_editor_bring_back">Zurückholen</string>
     <string name="filmchen_editor_missing">Clip fehlt</string>
-    <string name="filmchen_editor_missing_supporting">Gelöscht oder verschoben, wird übersprungen</string>
+    <string name="filmchen_editor_missing_supporting">Gelöscht oder verschoben</string>
+    <string name="filmchen_editor_missing_restore">Wiederherstellen</string>
+    <string name="filmchen_editor_missing_restore_all">Alle wiederherstellen (%1$d)</string>
+    <string name="filmchen_editor_missing_restored_one">Clip wiederhergestellt</string>
+    <plurals name="filmchen_editor_missing_restored_many">
+        <item quantity="one">%1$d Clip wiederhergestellt</item>
+        <item quantity="other">%1$d Clips wiederhergestellt</item>
+    </plurals>
+    <string name="filmchen_editor_missing_restored_some">%1$d von %2$d Clips wiederhergestellt</string>
+    <string name="filmchen_editor_missing_cancelled">Wiederherstellen abgebrochen</string>
+    <string name="filmchen_editor_missing_gone">Nicht gefunden. In einer Galerie-App gelöscht? Dort wiederherstellen, dann kommt der Clip hierher zurück.</string>
+    <string name="filmchen_editor_missing_unreadable">Datei ist beschädigt oder nicht lesbar</string>
+    <string name="filmchen_editor_missing_picker">Aus der Galerie — bitte dort wiederherstellen</string>
+    <string name="filmchen_editor_missing_needs_permission">Für alte Clips fehlt der Medienzugriff</string>
+    <string name="filmchen_editor_missing_no_edit">Fehlender Clip kann nicht bearbeitet werden</string>
+    <string name="filmchen_editor_missing_no_save">Fehlender Clip lässt sich nicht in die Galerie speichern</string>
+    <string name="filmchen_editor_clips_trashed_expired">Clips nicht mehr im Papierkorb (30 Tage abgelaufen)</string>
+    <string name="filmchen_editor_clips_in_trash">Clips liegen im Papierkorb</string>
+    <plurals name="filmchen_editor_clips_trash_ends">
+        <item quantity="one">Endgültig gelöscht in %1$d Tag, am %2$s</item>
+        <item quantity="other">Endgültig gelöscht in %1$d Tagen, am %2$s</item>
+    </plurals>
     <string name="filmchen_editor_select_first">Erst ein Stück antippen</string>
     <string name="filmchen_editor_split_too_close">Zu nah an einem Schnitt</string>
     <string name="filmchen_editor_photo_no_split">Ein Foto lässt sich nicht teilen</string>
     <string name="filmchen_editor_photo_no_sound">Fotos haben keinen Ton</string>
+    <string name="filmchen_editor_photo_no_tempo">Fotos haben kein tempo, stell ihre Standzeit ein</string>
+    <string name="filmchen_editor_tempo">Tempo %1$dx</string>
     <string name="filmchen_editor_photo_piece">Foto · %1$s</string>
     <string name="filmchen_editor_hold">Standzeit</string>
     <string name="filmchen_editor_hold_less">Kürzer</string>
@@ -111,10 +134,10 @@
         <item quantity="other">%1$d Stücke sind niedriger aufgelöst und wirken daneben etwas weicher. Datei etwa %2$d× so groß.</item>
     </plurals>
     <plurals name="filmchen_export_missing">
-        <item quantity="one">%d Stück fehlt (gelöscht oder verschoben) und wird übersprungen.</item>
-        <item quantity="other">%d Stücke fehlen (gelöscht oder verschoben) und werden übersprungen.</item>
+        <item quantity="one">%d Stück fehlt — erst im Editor wiederherstellen (oder entfernen, falls endgültig gelöscht).</item>
+        <item quantity="other">%d Stücke fehlen — erst im Editor wiederherstellen (oder entfernen, falls endgültig gelöscht).</item>
     </plurals>
-    <string name="filmchen_export_replaces_film">Der Film vom %1$s wird ersetzt, der alte geht in den Papierkorb (30 Tage).</string>
+    <string name="filmchen_export_replace_film">Film vom %1$s ersetzen (der alte geht 30 Tage in den Papierkorb)</string>
     <string name="filmchen_export_replaces_cuts">Die Clips vom %1$s werden ersetzt, die alten gehen in den Papierkorb (30 Tage).</string>
     <string name="filmchen_export_nothing">Keine Stücke zum Exportieren.</string>
     <string name="filmchen_export_running_film">Film wird exportiert</string>
@@ -134,6 +157,19 @@
     <string name="filmchen_export_channel">Export</string>
     <string name="filmchen_export_notification_open">Tippen zum Ansehen</string>
     <string name="filmchen_exported_on">✓ Exportiert %1$s</string>
+    <string name="filmchen_export_delete_clips">Danach Clips löschen (der Film bleibt)</string>
+    <string name="filmchen_export_done_clips_deleted">Clips gelöscht (30 Tage im Papierkorb).</string>
+    <string name="filmchen_export_delete_clips_now">Clips jetzt löschen</string>
+    <string name="filmchen_clips_deleted">Clips gelöscht</string>
+    <string name="filmchen_clips_trash">Clips löschen, Film behalten</string>
+    <string name="filmchen_clips_trash_title">Clips von „%1$s“ löschen?</string>
+    <string name="filmchen_clips_trash_text">Die Clips kommen in den Papierkorb und lassen sich 30 Tage lang wiederherstellen. Der Film bleibt in der Galerie; bis zur Wiederherstellung zeigt der Editor die Clips nur abgedunkelt zum Ansehen, bearbeiten geht nicht. Fotos und Videos aus der Galerie bleiben immer, wo sie sind.</string>
+    <string name="filmchen_clips_restore">Clips wiederherstellen</string>
+    <string name="filmchen_clips_trash_failed">Clips löschen ging nicht, bitte nochmal versuchen</string>
+    <string name="filmchen_clips_film_missing">Der Film ist nicht mehr in der Galerie, die Clips bleiben</string>
+    <string name="filmchen_clips_restore_failed">Clips wiederherstellen ging nicht, bitte nochmal versuchen</string>
+    <string name="filmchen_clips_not_trashed">Clips noch nicht gelöscht, geht über ⋮ › „Clips löschen, Film behalten“</string>
+    <string name="filmchen_storage_total">Belegt: %1$s</string>
     <string name="filmchen_changed_since_export">Exportiert %1$s, seitdem geändert</string>
     <string name="filmchen_backup_offer_title">Filmchen von früher gefunden</string>
     <string name="filmchen_backup_offer_text">Die App wurde neu installiert oder ihre Daten gelöscht. In Dokumente/Falks Kamera liegt eine Filmchen-Sicherung mit deinen Filmchen und Schnitten. Zum Holen fragt die App nach Zugriff auf Fotos und Videos (bitte „Alle erlauben“), dann wählst du die Datei „Filmchen-Sicherung.json“.</string>

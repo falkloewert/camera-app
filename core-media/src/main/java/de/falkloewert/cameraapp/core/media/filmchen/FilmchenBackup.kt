@@ -23,7 +23,7 @@ data class FilmchenBackup(
      * What a reinstalled app takes over, minus the Filmchen whose trash time is over: each Filmchen whose folder it has
      * no manifest for; for a folder it has one for (it recorded into the old folder before taking over), the backup's
      * with the pieces only the app's manifest knows appended, unless either is deleted (then the app's stays). The
-     * target only while the app has none of its own and its Filmchen is there. [existing] are the app's manifests now,
+     * target only while the app has none of its own and its Filmchen is there and not deleted. [existing] are the app's manifests now,
      * [target] its target. Returns what is to be saved.
      */
     fun mergeInto(existing: List<Filmchen>, target: FilmchenTarget, now: Long): Taken {
@@ -36,9 +36,20 @@ data class FilmchenBackup(
                 if (old.deletedAt != null || mine.deletedAt != null) return@mapNotNull null
                 // Their ids may clash with the backup's: Filmchen.withIds gives them new ones.
                 val added = mine.clips.filter { it.uri !in old.allUris }.map { it.copy(id = "") }
-                old.copy(clips = old.clips + added, updatedAt = maxOf(old.updatedAt, mine.updatedAt))
+                val addedRemoved = mine.removed.filter { it.piece.uri !in old.allUris }
+                    .map { it.copy(piece = it.piece.copy(id = "")) }
+                // Active clips recorded into a previously clip-trashed folder lift the lock so they remain editable.
+                old.copy(
+                    clips = old.clips + added,
+                    removed = old.removed + addedRemoved,
+                    clipsTrashedAt = if (added.isNotEmpty()) null else old.clipsTrashedAt,
+                    updatedAt = maxOf(old.updatedAt, mine.updatedAt),
+                )
             }
-        val folders = have.keys + taken.map { it.folder }
+        // A deleted or clip-trashed Filmchen is no target: it cannot take new recordings as-is.
+        val folders = (have + taken.associateBy { it.folder }).values
+            .filter { it.deletedAt == null && !it.clipsTrashed }
+            .mapTo(HashSet()) { it.folder }
         val untouched = target == FilmchenTarget()
         val takenTarget = this.target.takeIf { untouched && (it.folder == null || it.folder in folders) }
         return Taken(taken, takenTarget)

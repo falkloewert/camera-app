@@ -34,6 +34,7 @@ data class ZoomRange(val min: Float, val max: Float) {
 data class ExposureRange(val min: Int, val max: Int, val stepEv: Float) {
     init {
         require(min <= 0 && 0 <= max) { "range $min..$max must contain 0" }
+        require(stepEv.isFinite() && stepEv > 0f) { "stepEv ($stepEv) must be positive and finite" }
     }
 
     fun clamp(index: Int): Int = index.coerceIn(min, max)
@@ -69,7 +70,8 @@ data class CameraCapability(
     /** Qualities the lens records as normal SDR video, ascending. */
     val videoQualities: List<VideoQuality> = emptyList(),
 ) {
-    val supportsSlowMotion: Boolean get() = highSpeed.isNotEmpty()
+    /** Only with a frame rate to record at: a profile whose ranges could not be read binds no session. */
+    val supportsSlowMotion: Boolean get() = slowMotionRates.isNotEmpty()
 
     /** Slow-motion capture rates in fps, ascending, see [HighSpeedPlanner.rates]. */
     val slowMotionRates: List<Int> get() = HighSpeedPlanner.rates(highSpeed)

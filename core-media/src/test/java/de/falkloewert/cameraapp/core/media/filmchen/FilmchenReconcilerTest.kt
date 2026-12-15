@@ -171,8 +171,80 @@ class FilmchenReconcilerTest {
         assertEquals(listOf(removed), f.removed)
     }
 
+    @Test fun aNewClipLiftsTheLockOfAFilmchenWithTrashedClipsAndNothingElseDoes() {
+        val locked = film(clips = listOf(FilmchenClip("u1", 10, 1000, id = "p1"))).copy(clipsTrashedAt = 7)
+        // The trashed clip is hidden from the scan: nothing new, the lock stays.
+        assertTrue(FilmchenReconciler.reconcile(listOf(locked), emptyList(), now).isEmpty())
+        assertTrue(FilmchenReconciler.reconcile(listOf(locked), listOf(scanned("u1", "2026-12-07", 10)), now).isEmpty())
+
+        val joined = FilmchenReconciler.reconcile(listOf(locked), listOf(scanned("u2", "2026-12-07", 20)), now).single()
+        assertNull(joined.clipsTrashedAt)
+        assertEquals(listOf("u1", "u2"), joined.clips.map { it.uri })
+    }
+
     @Test fun aFolderScanWithNothingLeftDoesNotTouchAMovedOnlyFilmchen() {
         val existing = film(clips = listOf(FilmchenClip("u1", 10, 1000, id = "p1", imported = true)))
         assertTrue(FilmchenReconciler.reconcile(listOf(existing), emptyList(), now).isEmpty())
+    }
+}
+
+class FilmchenRelinkTest {
+    private val zone = java.time.ZoneId.of("Europe/Berlin")
+    private fun at(stamp: String) = java.time.LocalDateTime.parse(stamp).atZone(zone).toInstant().toEpochMilli()
+
+    @Test fun readsTheCaptureTimeFromOwnFileNamesOnly() {
+        assertEquals(at("2026-12-14T18:09:05"), takenMsOfName("FK_IMG_20261214_180905.jpg", zone))
+        assertEquals(at("2026-12-14T18:09:05"), takenMsOfName("IMG_20261214_180905 (1).jpg", zone))
+        assertEquals(at("2026-12-14T18:08:55"), takenMsOfName("FK_VID_20261214_180855.mp4", zone))
+        assertNull(takenMsOfName("PXL_20261214_180905.jpg", zone))
+        assertNull(takenMsOfName(null, zone))
+    }
+
+    // Measured on the Pixel (14.12.2026): Aves deleted both photos and put them back with the same name, new IDs.
+    private val folder = "2026-12-14"
+    private val manifest = Filmchen(
+        folder = folder, createdAt = 1, updatedAt = 5,
+        clips = listOf(
+            FilmchenClip("content://media/external/video/media/93930", at("2026-12-14T18:08:56"), 6367, id = "p1"),
+            FilmchenClip("content://media/external/images/media/93932", at("2026-12-14T18:09:06"), 0, id = "p2", endMs = 3000, photo = true),
+            FilmchenClip("content://media/external/images/media/93933", at("2026-12-14T18:09:10"), 0, id = "p3", endMs = 7300, photo = true),
+        ),
+    )
+    private val restoredAt = at("2026-12-14T20:03:35")
+    private val scan = listOf(
+        ScannedClip("content://media/external/video/media/93930", folder, at("2026-12-14T18:08:56"), 6367, takenMs = at("2026-12-14T18:08:55")),
+        ScannedClip("content://media/external/images/media/93953", folder, restoredAt, 0, photo = true, takenMs = at("2026-12-14T18:09:05")),
+        ScannedClip("content://media/external/images/media/93954", folder, restoredAt, 0, photo = true, takenMs = at("2026-12-14T18:09:09")),
+    )
+
+    @Test fun photosAGalleryAppPutBackUnderANewUriTakeTheirOldPlaceWithTheirCuts() {
+        val f = FilmchenReconciler.reconcile(listOf(manifest), scan, 99).single()
+        assertEquals(
+            listOf("content://media/external/video/media/93930", "content://media/external/images/media/93953", "content://media/external/images/media/93954"),
+            f.clips.map { it.uri },
+        )
+        assertEquals(listOf("p1", "p2", "p3"), f.clips.map { it.id })
+        assertEquals(listOf(null, 3000L, 7300L), f.clips.map { it.endMs })
+    }
+
+    @Test fun onlyMissingOwnClipsOfTheSameKindAndTimeAreRelinked() {
+        val missing = setOf("content://media/external/images/media/93932")
+        assertEquals(
+            mapOf("content://media/external/images/media/93932" to "content://media/external/images/media/93953"),
+            FilmchenReconciler.relinked(manifest, scan, missing),
+        )
+        val imported = manifest.copy(clips = manifest.clips.map { it.copy(imported = true) })
+        assertTrue(FilmchenReconciler.relinked(imported, scan, missing).isEmpty())
+        val otherTime = scan.map { it.copy(takenMs = it.takenMs?.plus(60_000)) }
+        assertTrue(FilmchenReconciler.relinked(manifest, otherTime, missing).isEmpty())
+        val asVideo = scan.map { it.copy(photo = false) }
+        assertTrue(FilmchenReconciler.relinked(manifest, asVideo, missing).isEmpty())
+    }
+
+    @Test fun aLongVideoNamedAtItsStartStillMatchesARowAddedAtItsEnd() {
+        val start = at("2026-12-14T10:00:00")
+        val film = Filmchen(folder = folder, createdAt = 1, updatedAt = 5, clips = listOf(FilmchenClip("old", start + 60_000, 60_000, id = "p1")))
+        val back = listOf(ScannedClip("new", folder, restoredAt, 60_000, takenMs = start))
+        assertEquals(mapOf("old" to "new"), FilmchenReconciler.relinked(film, back, setOf("old")))
     }
 }

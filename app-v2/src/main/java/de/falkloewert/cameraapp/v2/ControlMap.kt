@@ -51,6 +51,9 @@ enum class Control(val label: String, val place: Place) {
     MIC_HINT("Hinweis „Kein Ton“", Place.TOP_BAR),
     BRIGHTNESS("Helligkeit", Place.FOCUS_RING),
     WARMTH("Warm/Kalt", Place.FOCUS_RING),
+
+    /** Badge while brightness or warm/cold is off neutral (#112); a tap resets both. Shows only what the session takes. */
+    ADJUSTMENTS("Verstellt-Hinweis", Place.TOP_BAR),
     ZOOM("Zoom-Stufen", Place.ABOVE_SHUTTER),
 
     /** Moon and the estimated seconds right of the Foto/Video switch (#142): in photo only while night runs, a tap picks night mode. */
@@ -60,7 +63,7 @@ enum class Control(val label: String, val place: Place) {
     SETTINGS("Einstellungen", Place.DOCK),
 
     /**
-     * Flash for a photo, the torch for a recording, the screen in front (flash or ring light, #123); one button, what
+     * Flash for a photo, the torch for a recording, the screen in front as ring light (#123); one button, what
      * it lights depends on mode and lens.
      */
     LIGHT("Licht", Place.RAIL),
@@ -94,7 +97,8 @@ object ControlMap {
         ModeEntry(
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH, Control.SETTINGS,
+                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH,
+                Control.SETTINGS,
                 Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
         ),
@@ -104,7 +108,8 @@ object ControlMap {
         ModeEntry(
             ScreenMode.DUAL_PHOTO, "Dual", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN,
+                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.LIGHT,
+                Control.DUAL, Control.FILMCHEN,
                 Control.TIMER, Control.GRID, Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
@@ -114,15 +119,15 @@ object ControlMap {
         ModeEntry(
             ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN,
-                Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
+                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH, Control.SETTINGS,
+                Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).
         ModeEntry(
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
+                Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
                 Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),
@@ -130,7 +135,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.SETTINGS,
+                Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.SETTINGS,
                 Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
@@ -140,7 +145,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.SLOW_MOTION, "Zeitlupe", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ZOOM, Control.LENS_SWITCH,
+                Control.HELP, Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH,
                 Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID,
             ),
         ),
@@ -148,7 +153,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.TIME_LAPSE, "Zeitraffer", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
+                Control.HELP, Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
                 Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),

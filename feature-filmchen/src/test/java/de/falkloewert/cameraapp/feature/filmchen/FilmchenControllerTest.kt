@@ -56,12 +56,29 @@ class FilmchenControllerTest {
         /** What "In Galerie speichern" copied: clip, photo. */
         val copies = mutableListOf<Pair<String, Boolean>>()
         val uncopyable = mutableSetOf<String>()
+        /** Sizes by clip URI; a trashed clip is not listed, as in the media store. */
+        val bytes = mutableMapOf<String, Long>()
+        /** Clips of an earlier install: only moved when asked with the system's question (ask = true, the user says yes). */
+        val foreign = mutableSetOf<String>()
+        /** The ask flag of each call, and a look at the world each time before the move (clips, to trash?). */
+        val asks = mutableListOf<Boolean>()
+        var onTrash: ((List<String>, Boolean) -> Unit)? = null
+        /** Export files that are gone from the gallery. */
+        val missing = mutableSetOf<String>()
+        override suspend fun sizes(uris: List<String>) = uris.filter { it in bytes && it !in trashed }.associateWith { bytes.getValue(it) }
+        override suspend fun existing(uris: List<String>) = uris.filter { it !in missing }
+        /** Without the read permission the media store hides the clips of an earlier install. */
+        var canReadAll = true
+        var canAsk = true
+        val hidden = mutableSetOf<String>()
+        override fun canSeeEarlierInstalls() = canReadAll
+        override fun canAskConsent() = canAsk
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
 
         /** Like the media store's: trashed clips stay in their folder, only the normal scan hides them. */
         override suspend fun clipsIn(folder: String): Set<String> {
             check(!failScan) { "media store gone" }
-            return onDisk.filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
+            return onDisk.filter { it.folder == folder && it.uri !in hidden }.mapTo(HashSet()) { it.uri }
         }
 
         override suspend fun copyToAlbum(uri: String, photo: Boolean): Boolean {
@@ -75,13 +92,16 @@ class FilmchenControllerTest {
 
         override suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean): List<String> {
             calls += uris
+            asks += ask
+            onTrash?.invoke(uris, trashed)
             check(!failTrash) { "media store gone" }
             trashOnlyFirst?.let { n ->
                 if (trashed) this.trashed += uris.take(n) else this.trashed -= uris.take(n).toSet()
                 trashOnlyFirst = null
                 error("media store gone midway")
             }
-            val done = uris - refused
+            // Clips of an earlier install: moved only if the user may be asked.
+            val done = uris - refused - (if (ask) emptySet() else foreign)
             if (trashed) this.trashed += done else this.trashed -= done.toSet()
             return done
         }
@@ -645,6 +665,81 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun anEditSaveThatFailsMakesTheEditorReloadTheStateOnDisk() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        record()
+        record()
+        val shown = filmchen.state.value.all.single()
+        dir.root.setWritable(false)
+        var reloaded: Filmchen? = null
+        var conflicts = 0
+
+        try {
+            filmchen.replace(shown, FilmchenEdit.remove(shown, "p1")) { conflicts++; reloaded = it }
+            runCurrent()
+        } finally {
+            dir.root.setWritable(true)
+        }
+
+        // Else the editor keeps showing a cut that is not on disk.
+        assertEquals(1, conflicts)
+        assertTrue(reloaded!!.sameContent(shown))
+        assertTrue(filmchen.state.value.all.single().sameContent(shown))
+    }
+
+    @Test
+    fun restoringWithoutTheReadPermissionFailsWhenClipsAreHiddenAndLeavesThemInTheTrash() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clip = record()
+        filmchen.delete("2026-12-07")
+        runCurrent()
+        // After a reinstall without the permission the media store shows nothing of the old clips.
+        media.canReadAll = false
+        media.hidden += clip
+        val failed = Failed()
+
+        filmchen.restore("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertEquals(listOf("2026-12-07"), filmchen.state.value.trash.map { it.folder })
+        assertEquals(setOf(clip), media.trashed)
+    }
+
+    @Test
+    fun aBackupWhoseTargetCannotBeSavedIsNotTakenOverAndSaysSo() = runTest {
+        val old = Filmchen(folder = "2026-12-06", createdAt = now, updatedAt = now)
+        val filmchen = controller()
+        val blocker = File(dir.root, "target.json").apply { delete(); mkdirs(); File(this, "lock").writeText("x") }
+        var saved: Boolean? = null
+
+        filmchen.importBackup(FilmchenBackup(savedAt = now, filmchen = listOf(old), target = FilmchenTarget(enabled = true, folder = "2026-12-06"))) { saved = it }
+        runCurrent()
+
+        // The caller deletes the old backup on true: only a taken-over backup may say that.
+        assertEquals(false, saved)
+        assertTrue(filmchen.state.value.all.isEmpty())
+        assertTrue(FilmchenStore(dir.root).loadAll().isEmpty())
+        blocker.deleteRecursively()
+    }
+
+    @Test
+    fun aBackupIsReportedTakenOnlyWhenItsFilmchenAreInTheState() = runTest {
+        val old = Filmchen(folder = "2026-12-06", createdAt = now, updatedAt = now)
+        val filmchen = controller()
+        var seen: List<String>? = null
+
+        filmchen.importBackup(FilmchenBackup(savedAt = now, filmchen = listOf(old))) { seen = filmchen.state.value.all.map { it.folder } }
+        runCurrent()
+
+        assertEquals(listOf("2026-12-06"), seen)
+    }
+
+    @Test
     fun theTargetOfABackupComesBackWhenTheAppHasNoneOfItsOwn() = runTest {
         val old = Filmchen(folder = "2026-12-06", createdAt = now, updatedAt = now)
         val filmchen = controller()
@@ -670,6 +765,421 @@ class FilmchenControllerTest {
         filmchen.rescan()
         runCurrent()
         assertEquals("2026-12-06", filmchen.state.value.all.single().folder)
+    }
+
+    /** A Filmchen of two own clips and one gallery video (#118), not exported yet. */
+    private class Mixed(val controller: FilmchenController, val own: String, val second: String, val gallery: String)
+
+    private fun TestScope.mixed(): Mixed {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val own = record()
+        val second = record()
+        val shown = filmchen.state.value.all.single()
+        val gallery = FilmchenClip("content://media/picker/0/x/7", addedAt = now, durationMs = 3000, imported = true)
+        filmchen.replace(shown, FilmchenEdit.add(shown, listOf(gallery))) {}
+        runCurrent()
+        media.bytes += mapOf(own to 700_000_000L, second to 600_000_000L, gallery.uri to 9_000_000_000L)
+        return Mixed(filmchen, own, second, gallery.uri)
+    }
+
+    /** The export is recorded; [content] other than the Filmchen's own key = made from other content. */
+    private fun TestScope.export(m: Mixed, deleteClips: Boolean, content: String? = null) {
+        val current = m.controller.state.value.all.single()
+        val record = ExportRecord(now, content ?: current.exportKey(), listOf("content://media/film1"))
+        m.controller.recordExport(current.folder, cuts = false, record, deleteClips)
+        runCurrent()
+    }
+
+    @Test
+    fun anExportWithTheTickTrashesOnlyTheOwnClipsAndNeverTheGalleryVideo() = runTest {
+        val m = mixed()
+
+        export(m, deleteClips = true)
+
+        assertEquals(setOf(m.own, m.second), media.trashed)
+        // The gallery video was never even asked for.
+        assertEquals(listOf(listOf(m.own, m.second)), media.calls)
+        val f = m.controller.state.value.all.single()
+        assertEquals(now, f.clipsTrashedAt)
+        assertTrue(f.finished)
+        assertEquals(listOf(f.folder), m.controller.state.value.finished.map { it.folder })
+        // The pieces stay in the manifest: restoring brings the film back as it was.
+        assertEquals(3, f.clips.size)
+        assertEquals(setOf(m.own, m.second, m.gallery), f.allUris)
+    }
+
+    @Test
+    fun theManifestSaysClipsDeletedBeforeTheClipsMove() = runTest {
+        val m = mixed()
+        val onDiskWhenMoving = mutableListOf<Long?>()
+        media.onTrash = { _, trashed -> if (trashed) onDiskWhenMoving += FilmchenStore(dir.root).loadAll().single().clipsTrashedAt }
+
+        export(m, deleteClips = true)
+
+        // A process that dies right after leaves "Clips gelöscht" with the clips still there, never clips in the trash of an open Filmchen.
+        assertEquals(listOf<Long?>(now), onDiskWhenMoving)
+        assertEquals(now, FilmchenStore(dir.root).loadAll().single().clipsTrashedAt)
+    }
+
+    @Test
+    fun aMoveThatFailsTakesTheManifestBackToWhatItWas() = runTest {
+        val m = mixed()
+        media.failTrash = true
+
+        export(m, deleteClips = true)
+
+        assertNull(FilmchenStore(dir.root).loadAll().single().clipsTrashedAt)
+        assertTrue(FilmchenStore(dir.root).loadAll().single().finished)
+    }
+
+    @Test
+    fun aFilmchenThatDiedAfterTheManifestStillRestoresItsClips() = runTest {
+        val m = mixed()
+        export(m, deleteClips = false)
+        // The state after a death between the two steps: manifest locked, clips not in the trash.
+        val locked = FilmchenStore(dir.root).loadAll().single().copy(clipsTrashedAt = now)
+        FilmchenStore(dir.root).save(locked)
+        val reloaded = controller()
+        assertTrue(reloaded.state.value.all.single().clipsTrashed)
+
+        reloaded.restoreClips("2026-12-07")
+        runCurrent()
+
+        assertNull(reloaded.state.value.all.single().clipsTrashedAt)
+        assertTrue(media.trashed.isEmpty())
+    }
+
+    @Test
+    fun aMissedTickIsToldToTheListAndTheMenuCanDoIt() = runTest {
+        val m = mixed()
+        media.failTrash = true
+
+        export(m, deleteClips = true)
+
+        assertEquals(setOf("2026-12-07"), m.controller.state.value.clipsNotTrashed)
+        assertTrue(media.trashed.isEmpty())
+
+        media.failTrash = false
+        m.controller.trashClips("2026-12-07")
+        runCurrent()
+
+        assertTrue(m.controller.state.value.clipsNotTrashed.isEmpty())
+        assertEquals(setOf(m.own, m.second), media.trashed)
+    }
+
+    @Test
+    fun anExportWithoutTheTickTellsTheListNothing() = runTest {
+        val m = mixed()
+        media.failTrash = true
+
+        export(m, deleteClips = false)
+
+        assertTrue(m.controller.state.value.clipsNotTrashed.isEmpty())
+    }
+
+    @Test
+    fun theTickAsksInForegroundForEarlierInstallClipsAndDeletesThem() = runTest {
+        val m = mixed()
+        // One clip of an earlier install: moving it needs the system's question, which foreground exports may ask.
+        media.foreign += m.second
+        media.canAsk = true
+
+        export(m, deleteClips = true)
+
+        assertTrue(true in media.asks)
+        assertEquals(setOf(m.own, m.second), media.trashed)
+        assertEquals(now, m.controller.state.value.all.single().clipsTrashedAt)
+        assertTrue(m.controller.state.value.clipsNotTrashed.isEmpty())
+    }
+
+    @Test
+    fun theTickNeverAsksTheSystemFromTheBackgroundAndLeavesEarlierInstallClipsToTheMenu() = runTest {
+        val m = mixed()
+        // One clip of an earlier install while the app is in the background: no system question, leave to Done sheet/menu.
+        media.foreign += m.second
+        media.canAsk = false
+
+        export(m, deleteClips = true)
+
+        assertTrue(media.asks.isNotEmpty() && media.asks.all { !it })
+        assertTrue(media.trashed.isEmpty())
+        assertNull(m.controller.state.value.all.single().clipsTrashedAt)
+        assertEquals(setOf("2026-12-07"), m.controller.state.value.clipsNotTrashed)
+
+        // The menu may ask (the test's user says yes): now both go.
+        media.canAsk = true
+        m.controller.trashClips("2026-12-07")
+        runCurrent()
+
+        assertTrue(true in media.asks)
+        assertEquals(setOf(m.own, m.second), media.trashed)
+        assertTrue(m.controller.state.value.clipsNotTrashed.isEmpty())
+    }
+
+    @Test
+    fun aClipThatJoinsAFilmchenWithTrashedClipsLiftsTheLock() = runTest {
+        val m = mixed()
+        export(m, deleteClips = true)
+        assertTrue(m.controller.state.value.all.single().clipsTrashed)
+
+        // A late recording that still goes to that folder (a night photo that began before the export).
+        m.controller.choose("2026-12-07")
+        runCurrent()
+        val late = record()
+
+        val f = m.controller.state.value.all.single()
+        assertNull(f.clipsTrashedAt)
+        assertTrue(late in f.allUris)
+        assertFalse(f.finished)
+        // The old clips stay in the trash, nothing is moved by this.
+        assertEquals(setOf(m.own, m.second), media.trashed)
+    }
+
+    @Test
+    fun anExportWithoutTheTickDeletesNothing() = runTest {
+        val m = mixed()
+
+        export(m, deleteClips = false)
+
+        assertTrue(media.trashed.isEmpty())
+        assertTrue(media.calls.isEmpty())
+        val f = m.controller.state.value.all.single()
+        assertNull(f.clipsTrashedAt)
+        assertTrue(f.finished)
+    }
+
+    @Test
+    fun anExportMadeFromOtherContentThanTheFilmchenHasNowDeletesNothing() = runTest {
+        val m = mixed()
+
+        // Edited while the export ran: the film does not show what the clips hold now.
+        export(m, deleteClips = true, content = "made-from-older-content")
+
+        assertTrue(media.trashed.isEmpty())
+        assertNull(m.controller.state.value.all.single().clipsTrashedAt)
+        assertEquals("made-from-older-content", m.controller.state.value.all.single().film?.content)
+    }
+
+    @Test
+    fun aFilmchenInTheTrashLosesNoClipsToAnExportThatEndsLate() = runTest {
+        val m = mixed()
+        m.controller.delete("2026-12-07")
+        runCurrent()
+        media.calls.clear()
+
+        export(m, deleteClips = true)
+
+        // Its clips are in the trash from the deleting, the late export touches nothing.
+        assertTrue(media.calls.isEmpty())
+        assertNull(m.controller.state.value.trash.single().clipsTrashedAt)
+    }
+
+    @Test
+    fun aFailingMediaStoreAfterTheExportKeepsTheRecordAndTheClips() = runTest {
+        val m = mixed()
+        media.failTrash = true
+
+        export(m, deleteClips = true)
+
+        assertTrue(media.trashed.isEmpty())
+        val f = m.controller.state.value.all.single()
+        assertNull(f.clipsTrashedAt)
+        assertTrue(f.finished)
+    }
+
+    @Test
+    fun theMenuDeletesTheClipsOfAFinishedFilmchenAndKeepsTheFilm() = runTest {
+        val m = mixed()
+        export(m, deleteClips = false)
+        val failed = mutableListOf<Boolean>()
+
+        m.controller.trashClips("2026-12-07") { failed += it }
+        runCurrent()
+
+        assertTrue(failed.isEmpty())
+        assertEquals(setOf(m.own, m.second), media.trashed)
+        assertEquals(now, m.controller.state.value.all.single().clipsTrashedAt)
+        assertEquals(listOf("content://media/film1"), m.controller.state.value.all.single().film?.uris)
+    }
+
+    @Test
+    fun theMenuLeavesAnOpenFilmchenAlone() = runTest {
+        val m = mixed()
+        val failed = mutableListOf<Boolean>()
+
+        m.controller.trashClips("2026-12-07") { failed += it }
+        runCurrent()
+
+        assertEquals(listOf(true), failed)
+        assertTrue(media.calls.isEmpty())
+        assertNull(m.controller.state.value.all.single().clipsTrashedAt)
+    }
+
+    @Test
+    fun theMenuLeavesTheClipsWhenTheFilmIsGoneFromTheGallery() = runTest {
+        val m = mixed()
+        export(m, deleteClips = false)
+        media.missing += "content://media/film1"
+        val failed = mutableListOf<Boolean>()
+
+        m.controller.trashClips("2026-12-07") { failed += it }
+        runCurrent()
+
+        assertEquals(listOf(true), failed)
+        assertTrue(media.trashed.isEmpty())
+        assertNull(m.controller.state.value.all.single().clipsTrashedAt)
+    }
+
+    @Test
+    fun aClipThatLeftTheFolderIsNotTrashedWithTheOthers() = runTest {
+        val m = mixed()
+        // Moved to the album by an older version: still listed as own, no longer in the Filmchen's folder.
+        media.onDisk.removeAll { it.uri == m.second }
+        export(m, deleteClips = true)
+
+        assertEquals(setOf(m.own), media.trashed)
+        assertFalse(m.second in media.trashed)
+    }
+
+    @Test
+    fun aFilmchenOfGalleryClipsOnlyHasNothingToTrash() = runTest {
+        val gallery = FilmchenClip("content://media/picker/0/x/7", addedAt = now, durationMs = 3000, imported = true)
+        val base = Filmchen(folder = "2026-12-07", createdAt = now, clips = listOf(gallery), updatedAt = now)
+        FilmchenStore(dir.root).save(base.copy(film = ExportRecord(now, base.exportKey(), listOf("content://media/film1"))))
+        val filmchen = controller()
+        assertTrue(filmchen.state.value.all.single().finished)
+
+        filmchen.trashClips("2026-12-07")
+        runCurrent()
+
+        assertTrue(media.calls.isEmpty())
+        assertNull(filmchen.state.value.all.single().clipsTrashedAt)
+    }
+
+    @Test
+    fun theRestoreBringsTheClipsBackAndTheFilmchenIsEditableAgain() = runTest {
+        val m = mixed()
+        export(m, deleteClips = true)
+
+        m.controller.restoreClips("2026-12-07")
+        runCurrent()
+
+        assertTrue(media.trashed.isEmpty())
+        val f = m.controller.state.value.all.single()
+        assertNull(f.clipsTrashedAt)
+        assertTrue(f.finished)
+    }
+
+    @Test
+    fun afterThirtyDaysTheClipsAreNotRestoredAnyMore() = runTest {
+        val m = mixed()
+        export(m, deleteClips = true)
+        now += TimeUnit.DAYS.toMillis(31)
+        val failed = Failed()
+
+        m.controller.restoreClips("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertEquals(setOf(m.own, m.second), media.trashed)
+        assertTrue(m.controller.state.value.all.single().clipsTrashed)
+    }
+
+    @Test
+    fun aClipTheUserDoesNotAllowToRestoreKeepsTheFilmchenLocked() = runTest {
+        val m = mixed()
+        export(m, deleteClips = true)
+        media.refused += m.second
+        val failed = Failed()
+
+        m.controller.restoreClips("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertTrue(m.controller.state.value.all.single().clipsTrashed)
+    }
+
+    @Test
+    fun deletingAndRestoringTheFilmchenLeavesTheTrashedClipsInTheTrash() = runTest {
+        val m = mixed()
+        export(m, deleteClips = true)
+        media.calls.clear()
+
+        m.controller.delete("2026-12-07")
+        runCurrent()
+        m.controller.restore("2026-12-07")
+        runCurrent()
+
+        // Restoring the Filmchen is not restoring its clips: they only come back through "Clips wiederherstellen".
+        assertEquals(setOf(m.own, m.second), media.trashed)
+        assertTrue(media.calls.all { it.isEmpty() })
+        val f = m.controller.state.value.all.single()
+        assertTrue(f.clipsTrashed)
+        assertNull(f.deletedAt)
+    }
+
+    @Test
+    fun aFilmchenWithTrashedClipsIsNoTargetAndNoChoice() = runTest {
+        val m = mixed()
+        assertEquals("2026-12-07", m.controller.state.value.target.folder)
+
+        export(m, deleteClips = true)
+
+        assertNull(m.controller.state.value.target.folder)
+        assertTrue(m.controller.state.value.choices.isEmpty())
+    }
+
+    @Test
+    fun theSizeCountsOnlyOwnClipsOnceAndNothingOfADeletedOrEmptiedFilmchen() = runTest {
+        val m = mixed()
+        assertEquals(mapOf("2026-12-07" to 1_300_000_000L), m.controller.sizes())
+
+        export(m, deleteClips = true)
+        // Trashed clips are no longer listed by the media store, the Filmchen shows 0.
+        assertEquals(mapOf("2026-12-07" to 0L), m.controller.sizes())
+    }
+
+    @Test
+    fun theSizeIsEmptyWhenTheMediaStoreDoesNotAnswer() = runTest {
+        val failing = object : FilmchenMedia by media {
+            override suspend fun sizes(uris: List<String>): Map<String, Long> = error("media store gone")
+        }
+        val filmchen = FilmchenController(engine, FilmchenStore(dir.root), failing, backgroundScope, io = StandardTestDispatcher(testScheduler), now = { now }, zone = ZoneOffset.UTC)
+        filmchen.start()
+        runCurrent()
+
+        assertTrue(filmchen.sizes().isEmpty())
+    }
+
+    @Test
+    fun ownBytesNeverCountGalleryMediaNorTheTrash() {
+        val own = FilmchenClip("a", addedAt = 0)
+        val shared = own.copy(id = "p2", startMs = 100)
+        val gallery = FilmchenClip("g", addedAt = 0, imported = true)
+        val f = Filmchen(folder = "2026-12-07", createdAt = 0, clips = listOf(own, shared, gallery), updatedAt = 0)
+        val sizes = mapOf("a" to 10L, "g" to 1000L)
+
+        assertEquals(10L, f.ownBytes(sizes))
+        assertEquals(0L, f.copy(deletedAt = 5).ownBytes(sizes))
+        assertEquals(0L, f.copy(clipsTrashedAt = 5).ownBytes(sizes))
+    }
+
+    @Test
+    fun anOldManifestWithoutTheFieldHasItsClips() {
+        val f = Filmchen(folder = "2026-12-07", createdAt = 0, updatedAt = 0)
+        assertFalse(f.clipsTrashed)
+    }
+
+    @Test
+    fun sizesReadLikeTheSystemsStoragePage() {
+        val en = java.util.Locale.US
+        assertEquals("0 GB", FilmchenLabels.size(0, en))
+        assertEquals("1 MB", FilmchenLabels.size(1000, en))
+        assertEquals("340 MB", FilmchenLabels.size(340_400_000, en))
+        assertEquals("1.2 GB", FilmchenLabels.size(1_240_000_000, en))
+        assertEquals("1,2 GB", FilmchenLabels.size(1_240_000_000, java.util.Locale.GERMANY))
     }
 
     /** What [FilmchenController.delete] or [FilmchenController.restore] reported as failed. */
@@ -760,7 +1270,8 @@ class FilmchenControllerTest {
         filmchen.chooseNew()
         runCurrent()
         val clip = record()
-        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        // Non-empty directory at the manifest path lets saveTarget succeed and makes saving the manifest fail.
+        val blocker = File(dir.root, "2026-12-07.json").apply { delete(); mkdirs(); File(this, "lock").writeText("x") }
         val failed = Failed()
 
         filmchen.delete("2026-12-07", failed.callback)
@@ -770,7 +1281,7 @@ class FilmchenControllerTest {
         assertEquals(1, failed.count)
         assertTrue(media.trashed.isEmpty())
         assertEquals(listOf("2026-12-07"), filmchen.state.value.open.map { it.folder })
-        blocker.delete()
+        blocker.deleteRecursively()
         filmchen.delete("2026-12-07", failed.callback)
         runCurrent()
         assertEquals(1, failed.count)
@@ -803,7 +1314,7 @@ class FilmchenControllerTest {
         val clip = record()
         filmchen.delete("2026-12-07")
         runCurrent()
-        val blocker = File(dir.root, "2026-12-07.json.tmp").also { it.mkdir() }
+        val blocker = File(dir.root, "2026-12-07.json").apply { delete(); mkdirs(); File(this, "lock").writeText("x") }
         val failed = Failed()
 
         filmchen.restore("2026-12-07", failed.callback)
@@ -812,7 +1323,7 @@ class FilmchenControllerTest {
         assertEquals(1, failed.count)
         assertEquals(setOf(clip), media.trashed)
         assertEquals(listOf("2026-12-07"), filmchen.state.value.trash.map { it.folder })
-        blocker.delete()
+        blocker.deleteRecursively()
         filmchen.restore("2026-12-07", failed.callback)
         runCurrent()
         assertEquals(1, failed.count)
@@ -1003,6 +1514,7 @@ class FilmchenControllerTest {
         assertEquals(30, FilmchenLabels.daysLeft(0, 1))
         assertEquals(1, FilmchenLabels.daysLeft(0, 29 * day + 1))
         assertEquals(0, FilmchenLabels.daysLeft(0, 30 * day))
+        assertEquals(java.time.LocalDate.of(1970, 1, 31), FilmchenLabels.trashEndsOn(0, java.time.ZoneOffset.UTC))
         assertEquals("Dec 7 (2)", FilmchenLabels.pendingName("2026-12-07 (2)") { "Dec ${it.dayOfMonth}" })
         assertNull(FilmchenLabels.pendingName("Urlaub") { "x" })
     }
@@ -1026,9 +1538,77 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun restoringClipsFailsWhenEarlierInstallClipsAreHiddenWithoutReadPermission() = runTest {
+        val m = mixed()
+        export(m, deleteClips = true)
+        // One of the two own clips is hidden without full read permission (e.g. partial access / after reinstall).
+        media.canReadAll = false
+        media.hidden += m.second
+        val failed = Failed()
+
+        m.controller.restoreClips("2026-12-07", failed.callback)
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertEquals(setOf(m.own, m.second), media.trashed)
+        assertTrue(m.controller.state.value.all.single().clipsTrashed)
+    }
+
+    @Test
     fun aNewFilmchenChosenBeforeMidnightKeepsTheDayOfItsFolder() {
         val firstClipAfterMidnight = LocalDate.of(2026, 12, 8).atTime(0, 5).toInstant(ZoneOffset.UTC).toEpochMilli()
         val filmchen = Filmchen(folder = "2026-12-07", createdAt = firstClipAfterMidnight, updatedAt = firstClipAfterMidnight)
         assertEquals("Dec 7", FilmchenLabels.name(filmchen, { "Dec ${it.dayOfMonth}" }, ZoneOffset.UTC))
+    }
+
+    @Test
+    fun restoringMultipleExternallyDeletedClipsRestoresAvailableOnesWithoutRollingBackWhenOneIsGone() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val first = record()
+        val second = record()
+        val gone = record()
+        // Externally deleted in gallery; "gone" was also emptied from the trash.
+        media.trashed += setOf(first, second, gone)
+        media.refused += gone
+
+        var result: MissingRestoreResult? = null
+        filmchen.restoreMissingClips(listOf(first, second, first, gone)) { result = it }
+        runCurrent()
+
+        assertEquals(MissingRestoreResult(restored = listOf(first, second), failed = listOf(gone)), result)
+        assertFalse(first in media.trashed)
+        assertFalse(second in media.trashed)
+        assertTrue(gone in media.trashed)
+        // Deduplicated before calling MediaStore.
+        assertEquals(listOf(listOf(first, second, gone)), media.calls)
+    }
+
+    @Test
+    fun restoringClipsOfATrashedFilmchenFailsWithoutReadPermissionAndCallsOnRestoredWhenUnlocked() = runTest {
+        val m = mixed()
+        export(m, deleteClips = true)
+        media.canReadAll = false
+        media.hidden += m.second
+        val failed = Failed()
+        var unlocked: Filmchen? = null
+
+        m.controller.restoreClips("2026-12-07", onFailed = failed.callback, onRestored = { unlocked = it })
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertNull(unlocked)
+        assertTrue(m.controller.state.value.all.single().clipsTrashed)
+
+        media.canReadAll = true
+        media.hidden.clear()
+        m.controller.restoreClips("2026-12-07", onFailed = failed.callback, onRestored = { unlocked = it })
+        runCurrent()
+
+        assertEquals(1, failed.count)
+        assertNull(unlocked?.clipsTrashedAt)
+        assertFalse(m.controller.state.value.all.single().clipsTrashed)
+        assertTrue(media.trashed.isEmpty())
     }
 }

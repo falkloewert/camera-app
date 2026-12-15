@@ -73,11 +73,34 @@
     <string name="filmchen_editor_removed_text">Not in the film. The files themselves stay.</string>
     <string name="filmchen_editor_bring_back">Bring back</string>
     <string name="filmchen_editor_missing">Clip missing</string>
-    <string name="filmchen_editor_missing_supporting">Deleted or moved, playback skips it</string>
+    <string name="filmchen_editor_missing_supporting">Deleted or moved</string>
+    <string name="filmchen_editor_missing_restore">Restore</string>
+    <string name="filmchen_editor_missing_restore_all">Restore all (%1$d)</string>
+    <string name="filmchen_editor_missing_restored_one">Clip restored</string>
+    <plurals name="filmchen_editor_missing_restored_many">
+        <item quantity="one">%1$d clip restored</item>
+        <item quantity="other">%1$d clips restored</item>
+    </plurals>
+    <string name="filmchen_editor_missing_restored_some">%1$d of %2$d clips restored</string>
+    <string name="filmchen_editor_missing_cancelled">Restore cancelled</string>
+    <string name="filmchen_editor_missing_gone">Not found. Deleted in a gallery app? Restore it there and the clip comes back here.</string>
+    <string name="filmchen_editor_missing_unreadable">File is damaged or unreadable</string>
+    <string name="filmchen_editor_missing_picker">From the gallery — please restore it there</string>
+    <string name="filmchen_editor_missing_needs_permission">Media access is needed for old clips</string>
+    <string name="filmchen_editor_missing_no_edit">Missing clip cannot be edited</string>
+    <string name="filmchen_editor_missing_no_save">Missing clip cannot be saved to the gallery</string>
+    <string name="filmchen_editor_clips_trashed_expired">Clips are no longer in the trash (30 days expired)</string>
+    <string name="filmchen_editor_clips_in_trash">Clips are in the trash</string>
+    <plurals name="filmchen_editor_clips_trash_ends">
+        <item quantity="one">Gone for good in %1$d day, on %2$s</item>
+        <item quantity="other">Gone for good in %1$d days, on %2$s</item>
+    </plurals>
     <string name="filmchen_editor_select_first">Tap a piece first</string>
     <string name="filmchen_editor_split_too_close">Too close to a cut</string>
     <string name="filmchen_editor_photo_no_split">A photo cannot be split</string>
     <string name="filmchen_editor_photo_no_sound">Photos have no sound</string>
+    <string name="filmchen_editor_photo_no_tempo">Photos have no speed, set their time instead</string>
+    <string name="filmchen_editor_tempo">Speed %1$dx</string>
     <string name="filmchen_editor_photo_piece">Photo · %1$s</string>
     <string name="filmchen_editor_hold">Duration</string>
     <string name="filmchen_editor_hold_less">Shorter</string>
@@ -111,10 +134,10 @@
         <item quantity="other">%1$d pieces have a lower resolution and look a little softer. File about %2$d× as large.</item>
     </plurals>
     <plurals name="filmchen_export_missing">
-        <item quantity="one">%d piece is missing (deleted or moved) and is skipped.</item>
-        <item quantity="other">%d pieces are missing (deleted or moved) and are skipped.</item>
+        <item quantity="one">%d piece is missing — restore it in the editor first (or remove it if permanently deleted).</item>
+        <item quantity="other">%d pieces are missing — restore them in the editor first (or remove them if permanently deleted).</item>
     </plurals>
-    <string name="filmchen_export_replaces_film">The film of %1$s is replaced, the old one goes to the trash (30 days).</string>
+    <string name="filmchen_export_replace_film">Replace the film of %1$s (the old one goes to the trash for 30 days)</string>
     <string name="filmchen_export_replaces_cuts">The clips of %1$s are replaced, the old ones go to the trash (30 days).</string>
     <string name="filmchen_export_nothing">No pieces to export.</string>
     <string name="filmchen_export_running_film">Exporting film</string>
@@ -134,6 +157,19 @@
     <string name="filmchen_export_channel">Export</string>
     <string name="filmchen_export_notification_open">Tap to view</string>
     <string name="filmchen_exported_on">✓ Exported %1$s</string>
+    <string name="filmchen_export_delete_clips">Delete clips afterwards (the film stays)</string>
+    <string name="filmchen_export_done_clips_deleted">Clips moved to trash (30 days).</string>
+    <string name="filmchen_export_delete_clips_now">Delete clips now</string>
+    <string name="filmchen_clips_deleted">Clips deleted</string>
+    <string name="filmchen_clips_trash">Delete clips, keep film</string>
+    <string name="filmchen_clips_trash_title">Delete the clips of “%1$s”?</string>
+    <string name="filmchen_clips_trash_text">The clips go to the trash and can be restored for 30 days. The film stays in the gallery; until restored the editor only shows the clips, dimmed, and nothing can be edited. Photos and videos from the gallery always stay where they are.</string>
+    <string name="filmchen_clips_restore">Restore clips</string>
+    <string name="filmchen_clips_trash_failed">Could not delete the clips, please try again</string>
+    <string name="filmchen_clips_film_missing">The film is no longer in the gallery, the clips stay</string>
+    <string name="filmchen_clips_restore_failed">Could not restore the clips, please try again</string>
+    <string name="filmchen_clips_not_trashed">Clips not deleted yet, use ⋮ › “Delete clips, keep film”</string>
+    <string name="filmchen_storage_total">Used: %1$s</string>
     <string name="filmchen_changed_since_export">Exported %1$s, changed since</string>
     <string name="filmchen_backup_offer_title">Filmchen from before found</string>
     <string name="filmchen_backup_offer_text">The app was reinstalled or its data cleared. Documents/Falks Kamera holds a Filmchen backup with your Filmchen and cuts. To bring them back the app asks for access to photos and videos (please allow all), then you pick the file „Filmchen-Sicherung.json“.</string>

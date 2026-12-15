@@ -85,6 +85,13 @@ class FilmchenStoreTest {
         assertFalse(piece.muted || piece.fit || piece.imported)
         assertTrue(f.removed.isEmpty())
         assertNull(f.format)
+        assertNull(f.clipsTrashedAt)
+    }
+
+    @Test fun trashedClipsSurviveARestart() {
+        val s = store()
+        s.save(film("a", 1).copy(clipsTrashedAt = 77))
+        assertEquals(77L, s.loadAll().single().clipsTrashedAt)
     }
 
     @Test fun aMovedClipKeepsItsGalleryFlagOnDisk() {
@@ -143,6 +150,21 @@ class FilmchenStoreTest {
             assertFalse(bad, ok)
         }
         assertNull(s.loadAll().firstOrNull())
+    }
+
+    @Test fun aManifestFromBeforeTempoReadsAsOneTimesAndTempoRoundTrips() {
+        val s = store()
+        File(tmp.root, "filmchen").mkdirs()
+        File(tmp.root, "filmchen/2026-12-01.json").writeText(
+            """{"folder":"2026-12-01","createdAt":1,"updatedAt":2,"clips":[{"uri":"content://media/1","addedAt":1,"durationMs":4000,"id":"p1","muted":true}]}""",
+        )
+        val old = s.loadAll().single()
+        assertEquals(1, old.clips.single().speed)
+        assertEquals(4_000L, old.totalDurationMs)
+        val slow = FilmchenEdit.setSpeed(old, "p1", 2)
+        s.save(slow)
+        assertEquals(slow, s.loadAll().single())
+        assertEquals(8_000L, s.loadAll().single().totalDurationMs)
     }
 
     @Test fun aPhotoPieceRoundTripsAndOldPiecesAreVideos() {

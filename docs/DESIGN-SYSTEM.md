@@ -25,22 +25,24 @@
 | Token / Rolle | Hex / Alpha | Verwendung |
 |---|---|---|
 | `cameraChromeBackground` | `#000000` | Kopfband, Fußfläche, Fensterhintergrund (rein schwarz, kein Verlauf) |
-| `overlayContainer` | `#A6141414` (`rgba(20,20,20,0.65)`) | Zoom-Pille, Zoom-Rad, Pro-Regler-Pille, Tempo-/Stärke-Leiste *(optionaler Blur API 31+ nur als spätere Ergänzung)* |
+| `overlayContainer` | `#B81F1F1F` (`rgba(31,31,31,0.72)`) | alle Flächen über dem Sucher (Leiste, Zoom-Pille, Nacht-Pille, Timer-, Stärke- und Blasen-Knöpfe), eine Farbe seit #110; Zoom-Rad, Pro-Regler-Pille, Tempo-/Stärke-Leiste *(optionaler Blur API 31+ nur als spätere Ergänzung)* |
 | `shutterRowScrim` | `#99000000` (`rgba(0,0,0,0.60)`) | Auslöser-Außenring, Kamera-Wechsel-Squircle, Galerie-Rahmen *(PM-6: Kontrast auf reinem Schwarz im Blick behalten)* |
 | `cameraAccent` | `#FFFFFF` | Aktive Auswahl-Flächen auf Kamera-Chrome & Sheet-Knöpfen (aktive Zoom-Stufe, aktive Modus-Pille, gewählter Sheet-Button) |
 | `cameraOnAccent` | `#000000` | Text & Icons auf `cameraAccent` |
 | `primaryGlyph` | `#FFFFFF` | Foto-Auslöser-Kern, Primär-Icons, Titel, Kopf-Chip-Füllung, Wertzeilen |
-| `secondaryGlyph` | `#C4C7C5` | Inaktive Icons & Sekundärtext |
-| `modeBarInactive` | `#8E918F` | Inaktive Einträge im Modus-Karussell & Tempo-Chips *(bei hellem Sucher-Hintergrund auf Kontrast achten)* |
+| secondaryGlyph | `#C4C7C5` | Inaktive Icons & Sekundärtext |
+| modeBarInactive | `#8E918F` | Inaktive Einträge im Modus-Karussell & Tempo-Chips *(bei hellem Sucher-Hintergrund auf Kontrast achten)* |
 | `videoAccent` | `#E53935` | Video-Auslöser-Kern, Aufnahme-Stopp-Quadrat, Aufnahme-Timer |
 | `levelerFocusSignal` | `#FEE75C` | Fokus-Ring, eingerastete Wasserwaage / Ziel-Fadenkreuz |
-| `gridLine` | `#40FFFFFF` (`rgba(255,255,255,0.25)`) | 3×3-Drittelraster |
-| `dockControlFill` | `#333333` | Linker/rechter Dock-Kreis, Foto/Video-Umschalter-Pille, Stärke-Pille |
-| `sheetPanel` | `#EB000000` | Einstellungs-Blatt-Hintergrund (Sucher dahinter **nicht** abgedunkelt) |
-| `sheetButtonInactive` | `#1F1F1F` | Inaktive Options-Quadrate im Blatt & Pro-Panel-Kacheln (Glyph `#E2E2E2`) |
-| `sheetTabActive` / `Inactive` | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (weiß wie `cameraAccent`) |
-| `sheetHandleOutline` | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
-| `proDivider` | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
+| gridLine | `#40FFFFFF` (`rgba(255,255,255,0.25)`) | 3×3-Drittelraster |
+| dockControlFill | `#333333` | Linker/rechter Dock-Kreis, Foto/Video-Umschalter-Pille, Stärke-Pille |
+| sheetPanel | `#EB000000` | Einstellungs-Blatt-Hintergrund (Sucher dahinter **nicht** abgedunkelt) |
+| sheetButtonInactive | `#1F1F1F` | Inaktive Options-Quadrate im Blatt & Pro-Panel-Kacheln (Glyph `#E2E2E2`) |
+| sheetTabActive / Inactive | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (weiß wie `cameraAccent`) |
+| sheetHandleOutline | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
+| proDivider | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
+
+Ohne Backticks: Zielwerte ohne Code-Feld (nicht mehr in `CameraChromeColors`, seit #110 entfernt, da nichts sie las). Die Oberfläche nimmt dafür heute `MaterialTheme.colorScheme`.
 
 ### 2.2 Material-3-Farbschema (neutral Schwarz-Weiß, seit 2026-11-30)
 
@@ -142,20 +144,19 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.2 Sucher & Sucher-Overlays
 - **Sucher-Lage:** 4:3 endet **178 dp** über der Bildschirmunterkante (Bedienelemente liegen darüber); **kein** 28-dp-Eckradius-Clipping.
-- **3×3-Drittelraster:** Standard **an**, 1 dp Strichstärke, `rgba(255,255,255,0.25)`.
-- **Fokus-Ring:** ⌀ **64 dp**, Kontur **1,5 dp** Signalgelb `#FEE75C`, Puls `1,15 → 1,0` (250 ms), verschwindet nach 4 s ohne Eingriff. **v2 Feature 10 / PM-19:** rechts neben dem Ring (8 dp Abstand, bei Platzmangel links) zwei vertikale Regler, je 48 × 128 dp Touch-Fläche: Spur 2 dp Weiß 35 %, Neutral-Strich 10 dp Weiß in der Mitte, aktiver Teil Neutral → Daumen 4 dp `#FEE75C`, Daumen ⌀ 14 dp `#FEE75C`, darunter Glyph 20 dp auf runder Unterlage (Sonne = Helligkeit, Thermometer = Warm/Kalt). Ring und alle Regler-Teile tragen einen 1,5-dp-Rand Schwarz 45 % als eine Ebene (Glyph: Kreis 28 dp), damit sie auf Himmel oder Schnee sichtbar bleiben (Abnahme 2026-12-01: ohne Rand 1:1). Helligkeit höchstens ±2 EV (wie Google-Kamera), Warm/Kalt höchstens ±0,15 Blenden auf Rot/Blau. Oben = heller bzw. wärmer, Haptik `SegmentTick` beim Durchqueren von neutral. Jede Bewegung startet die Haltezeit neu; mit verstellten Werten bleibt alles auf 50 % gedimmt stehen bis zum nächsten Tippen.
+- **3×3-Drittelraster:** Standard **aus**, 1 dp Strichstärke, weiß 50 % (`Rail.kt`).
+- **Fokus-Ring:** ⌀ **64 dp**, Kontur **1,5 dp** Signalgelb `#FEE75C`, Puls `1,15 → 1,0` (250 ms), verschwindet nach 2,6 s (ohne Eingriff). **v2 Feature 10 / PM-19, seit #112 am linken Rand (Pixel-Kamera-Stil):** vertikal übereinander am **linken** Sucher-Rand (8 dp Abstand, damit der rechte Rand für die aufklappbare Leiste frei bleibt) zwei vertikale Regler, je 48 × 136 dp Touch-Fläche mit 12 dp Abstand: **Helligkeit** oben mit weißer Spur (40 % inaktiv, 100 % aktiv ab Neutral), **Warm/Kalt** darunter mit Orange-zu-Blau-Verlauf (`#F2994A` → `#E0E0E0` → `#4A90E2`); über den Reglern erscheint bei verstellten Werten ein Reset-Pfeil (`ic_reset`). Im Dual-Modus ohne Warm/Kalt regelt Helligkeit das große Bild und weicht bei einer Blase links oben/unten in die freie Hälfte des linken Rands aus (`FocusLayout.sliderBand`). Jeweils Neutral-Strich 10 dp Weiß in der Mitte und runder weißer Daumen ⌀ 32 dp mit dunklem Symbol (Sonne / Thermometer) darin. Ring und Regler tragen einen 1,5-dp-Rand Schwarz 45 % als eine Ebene, damit sie auf Himmel oder Schnee sichtbar bleiben. Helligkeit höchstens ±2 EV (wie Google-Kamera), Warm/Kalt höchstens ±0,15 Blenden auf Rot/Blau. Oben = heller bzw. wärmer, Haptik `SegmentTick` beim Durchqueren von neutral. **Magnetische Null (#112):** innerhalb von 12 % der Seitenlänge um neutral zeigt der Regler exakt 0 (mit Haptik beim Einrasten), außerhalb wächst der Wert ab 0 stetig weiter, die Enden bleiben erreichbar. Der Ring verschwindet nach 2,6 s, die Regler bleiben 5 s stehen (jede Bewegung startet die Zeit neu) und gehen dann ganz, ohne Dimmen. Die Werte gelten weiter (siehe `docs/datenmodell.md`); **Verstellt-Hinweis** (`ADJUSTMENTS`, oben links im Sucher, 8 dp Rand, bei einer Blase oben links darunter): Chip mit Sonne/Wert bzw. Thermometer/Wert (`+1,0`, `+0,5`) und Reset-Pfeil (`ic_reset`), nur solange die Sitzung eine Verstellung nimmt (Zeitlupe/Dual: kein Warm/Kalt-Teil), Tippen setzt Helligkeit und Warm/Kalt auf neutral, auch einen Teil, den die Sitzung gerade nicht nimmt.
 - **Dual-Mode-Wasserwaage (Standard an):**
   - *Modus A (aufrecht):* Zweigeteilte horizontale Linie + Mittelmarke + Gradzahl; erscheint ab `0,6°`, verschwindet über `45°`; rastet bei `≤ 1°` (Hysterese `2,5°`) ein → verschmilzt, `#FEE75C` + Haptik `CONFIRM`.
   - *Modus B (Top-Down):* Weißes Fadenkreuz `12 × 12 dp` (1,5 dp Strich), Toleranzkreis `r = 34 dp` (1 dp, 60 % Weiß), gelbes Neigungs-Fadenkreuz rastet im Zentrum ein + `CONFIRM`.
 
 ### 6.3 Zoom-Pille & Feinjustier-Rad (`ZoomStepper` / `ZoomWheel`)
-- **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#A6141414`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
-  - **Umsetzung v2 (`ZoomPill`, seit #63):** eine gemeinsame Kapsel statt einzelner Kästchen, je Stufe eine **48 × 48 dp** Zelle (zugleich Touch-Fläche, Breite = 48 dp × Anzahl, bei den vier Stufen 192 dp; ein Pinch-Zwischenwert oder eine fehlende Stufe ändert die Breite um eine Zelle, `CameraUiMetrics.zoomPillWidth`). Aktive Stufe: weißer Kreis ⌀ 44 dp mit schwarzem Text und `×`, inaktive Stufen nur Text in `primaryGlyph` Weiß wie bei Google (Grau kam über hellem Sucher nur auf etwa 3:1), kein Rand, keine Animation. Text `13 sp`, Gewicht 600 (`CameraTextStyles.zoomStop`). Die Stufen und welche aktiv ist liefert wie vorher `ZoomStops`. Die Kapsel liegt im Fluss über der Moduszeile (Abstand 8 dp), nicht fest bei 344 dp von unten.
+- **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#B81F1F1F`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
+  - **Umsetzung v2 (`ZoomPill`, seit #63):** eine gemeinsame Kapsel statt einzelner Kästchen, je Stufe eine **48 × 48 dp** Zelle (zugleich Touch-Fläche, Breite = 48 dp × Anzahl, bei vier Stufen 192 dp; ein Pinch-Zwischenwert oder eine fehlende Stufe ändert die Breite um eine Zelle, `CameraUiMetrics.zoomPillWidth`). Aktive Stufe: weißer Kreis ⌀ 44 dp mit schwarzem Text und `×`, inaktive Stufen nur Text in `primaryGlyph` Weiß wie bei Google (Grau kam über hellem Sucher nur auf etwa 3:1), kein Rand, keine Animation. Text `13 sp`, Gewicht 600 (`CameraTextStyles.zoomStop`). Die Stufen und welche aktiv ist liefert wie vorher `ZoomStops`. Die Kapsel liegt im Fluss über der Moduszeile (Abstand 8 dp), nicht fest bei 344 dp von unten.
 - **Neuaufbau des Suchers (`FrozenFrame`, #142, wie Google Kamera):** Bei Modus-, Linsen-, Dual- und Nacht-Wechsel bleibt das letzte Bild stehen, 8 dp unscharf, bis die neue Sitzung Bilder liefert (höchstens 4 s), dann blendet es in 250 ms aus.
 - **Stillhalte-Zeichen (`HoldStillTarget`, #142, wie Google Kamera):** das ganze Nachtfoto lang mitten im Sucher (nur das Belichten braucht Ruhe, im Hellen 0,3–1,2 s, aber der Auslöser wartet bis zum Speichern): Kreis ⌀ 24 dp (1,5 dp Linie, `primaryGlyph`), Punkt ⌀ 14 dp, Maße von Google Kamera. Den Punkt bewegt das Gyroskop: Drehung seit dem Auslösen, Kreisrand bei 1,5°, höchstens 3 Radien weit. Man schwenkt ihm nach (Handy nach rechts, Punkt nach links; hoch/runter am Pixel nach Gefühl eingestellt). Geglättet (0,15 s), eine gehaltene Drehung läuft langsam zur Mitte zurück (4 s). Im Kreis weiß, draußen Signal-Gelb `levelerFocusSignal`. 36 dp unter der Mitte die Sekunden bis gespeichert (Schätzung wie der Ring, `titleLarge`, dreht mit), danach ohne Zahl. Gespeichert: kurzes Vibrieren.
 - **Stufen:**
-  - Rückkamera: **`,5 · 1× · 2 · 5`** (immer genau diese 4 Stufen; Weitwinkel-Wert aus Capability-Discovery).
-  - Frontkamera: **`,9 · 1 · 2 · 5`** (Stufe `1` entspricht `1,25×` als Startstufe; Rad bis Kameramaximum).
+  - Feste Stufen `,5 · 1× · 2 · 5 · 10`, angeboten wird nur, was im gemeldeten Zoom-Bereich liegt (`ZoomStops`, Capability-Discovery; Pixel 9 Pro hinten alle fünf). Zoomt eine Kamera unter 1× aber nicht bis 0,5× (Pixel vorne 0,896×), kommt ihr weitester Wert auf 0,1 gerundet als erste Stufe dazu (vorne `,9 · 1 · 2`). Zwischen zwei Stufen (Pinch) steht der Live-Wert als aktive Stufe.
   - Manuelle Objektivwahl (nur im Foto): **`WW · NO · TE`** (physische Linsen nach FOV absteigend; Start `NO`; Rad gesperrt, Pinch bleibt aktiv).
   - Panorama: Direktes Linsenpaar **`0,5× · 1×`** (stufenloser Zoom aus).
   - **Obergrenze (seit 2026-12-01):** Zoom endet bei **2 × längstes Objektiv** (In-Sensor-Ausschnitte zählen, `CameraStateReducer.usefulZoom`); Stufen, Rad und Pinch halten sich daran. Zeitlupe läuft nur auf dem Hauptsensor und endet bei **2×**, die Pixel-Frontkamera ebenso. Grund: Abnahme-Lauf, 5×/10× dort nur Pixel-Vergrößerung.
@@ -168,11 +169,12 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Auslöser:** Touch-Fläche 100 dp, Außenring **6 dp** (außen ⌀ **86 dp**) `#99000000`.
   - Foto: Kern ⌀ **74 dp** `#FFFFFF`.
   - Video / Zeitlupe / Zeitraffer: Kern ⌀ **62 dp** `#E53935` (in Zeitlupe/Zeitraffer mit weißem 30-dp-Modus-Symbol darin). Während Aufnahme Morph auf **32 × 32 dp** (Radius 8 dp).
+  - Zeichen im Kern (28 dp, dreht mit): Mond, solange das Foto als Nachtfoto läuft (#142); sonst das Filmchen-Logo, solange Filmchen an ist (#152, Falk 2026-12-13), schwarz auf Weiß bzw. weiß auf Rot. Der Mond hat Vorrang; beim Filmen bleibt das Stopp-Quadrat frei.
 - **Galerie (links) & Kamera-Wechsel (rechts):** Je **56 × 56 dp** Squircle (Eckradius **12 dp**), Hintergrund `#99000000`, Zentren **±124 dp** vom Auslöser-Zentrum. Galerie mit 2-dp-Rahmen & `centerCrop`; während Videoaufnahme durch Pause-/Schnappschuss-Knöpfe ersetzt.
 
 ### 6.5 Modus-Karussell & Unterstes Dock
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
-  - Foto-Welt: `Foto · Panorama · Porträt` *(später + `360°`)*
+  - Foto-Welt: `Foto`, `Nacht` (gebaut, #142) *(Ziel: + `Panorama`, `360°`)*
   - Video-Welt: `Video · Zeitlupe · Zeitraffer`. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
   - Umschalten erst beim Einrasten; während Aufnahme unsichtbar (`INVISIBLE`, Platz bleibt).
 - **Unterstes Dock:** Mitte **85 dp** von unten:
@@ -199,6 +201,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | ✓ | ✓ | – | – |
 | Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | ✓ | – | – | ✓ |
+| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | – | – | – | – |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -233,7 +236,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
 
 ### 6.7 Pro-Panel (`ProPanel` & `RulerSlider`)
-- **Regler-Pille (über Auslöser):** **288 × 48 dp**, Radius 24 dp, `#A6141414`, fester weißer Mittelbalken (4,4 × 16 dp), Teilstriche im 8-dp-Abstand (jeder 4. hoch), Endsymbole 19 dp (links `−`, rechts `+`), **Reset-Rundknopf ⌀ 48 dp** (`ms_restart_alt`, Zurück-Pfeil statt „Auto“) rechts daneben.
+- **Regler-Pille (über Auslöser):** **288 × 48 dp**, Radius 24 dp, `#B81F1F1F`, fester weißer Mittelbalken (4,4 × 16 dp), Teilstriche im 8-dp-Abstand (jeder 4. hoch), Endsymbole 19 dp (links `−`, rechts `+`), **Reset-Rundknopf ⌀ 48 dp** (`ms_restart_alt`, Zurück-Pfeil statt „Auto“) rechts daneben.
 - **Wert-Blase:** **36 dp** hoch, erscheint nur beim Verstellen über dem Regler *(in Compose vertikal sauber so positionieren, dass die `0°`-Wasserwaage im Sucher nie überlappt wird!)*.
 - **Tab-Reihe (unten, auf 174-dp-Dunkelfläche):** Ziehgriff `36 × 3 dp` zum Wischen-Schließen, Kacheln **56 × 56 dp** (Abstand 20 dp, Radius 16 dp, aktiver Kreis ⌀ **55 dp**), Trennstrich `2 × 28 dp` `#575757` hinter „Alle zurücksetzen“:
   - *Foto:* `[Alle zurücksetzen] | [Belichtung] [Weißabgleich] [Fokus (+Peaking)] [ISO] [Verschlusszeit]`
@@ -246,8 +249,8 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 
 | Bereich | Verbindliche Regel |
 |---|---|
-| **Gesten** | **Pinch** → öffnet Zoom-Rad · **Swipe-Down** (Sucher, Fenster-+y) → öffnet Settings-Blatt · **Wisch nach unten** am Pro-Panel-Griff → schließt Pro-Panel · **Doppeltipp Sucher** → Kamera wechseln (Feature 8 / Issue #11) · **Tippen Sucher** → Fokus-Ring (+ Feature 10 Regler). |
-| **Erlaubte Animationen** | 1. Auslöser-Tap-Feder (`scale 0.92`, Stiffness 300, Dämpfung 0,58) + Foto/Video-Aufnahme-Morph · 2. Glyphen-Drehung (300 ms, `cubic-bezier(0.2, 0, 0, 1)`) · 3. Zoom-Pille ↔ Rad (120 ms + 100 ms Button-Fade) · 4. Einstellungs-Blatt Gleiten (250 ms auf / 200 ms zu) · 5. Modus-Karussell-Snap (300 ms) & Umschalter-Knopf-Feder. **Keine** Galerie-Flug-Animation, **keine** Kamera-Flip-180°-Rotation. |
+| **Gesten** | **Pinch** → zoomt direkt (Zoom-Rad, Swipe-Down aufs Blatt und Pro-Panel-Griff sind Ziel, nicht gebaut; das Blatt öffnet nur per Knopf, §6.6) · **Doppeltipp Sucher** → Kamera wechseln (Feature 8 / Issue #11) · **Tippen Sucher** → Fokus-Ring (+ Feature 10 Regler). |
+| **Erlaubte Animationen** | 1. Auslöser-Tap-Feder (`scale 0.92`, Stiffness 300, Dämpfung 0,58) + Foto/Video-Aufnahme-Morph · 2. Glyphen-Drehung (300 ms, `cubic-bezier(0.2, 0, 0, 1)`) · 3. Zoom-Pille ↔ Rad (120 ms + 100 ms Button-Fade) · 4. Einstellungs-Blatt Gleiten (250 ms auf / 200 ms zu) · 5. Modus-Karussell-Snap (300 ms) & Umschalter-Knopf-Feder. 6. Aufnahme-Flug des Vorschaubilds in den Filmchen-Knopf bzw. die Galerie-Vorschau (`CaptureFlight.kt`, SPEC §4.2). **Keine** Kamera-Flip-180°-Rotation. |
 | **Haptik** | **`CONFIRM`** bei jedem Auslösen (Foto/Video/Panorama) sowie beim Einrasten von Horizont/Fadenkreuz · **`CLOCK_TICK`** bei Zoom-Stufen, Ruler-Strichen und Karussell-Snap. **Während aktiver Videoaufnahme keine Zoom-Haptik** (Mikrofon-Schutz). |
 
 ---

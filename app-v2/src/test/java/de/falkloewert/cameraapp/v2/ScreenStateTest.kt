@@ -144,6 +144,23 @@ class ScreenStateTest {
     }
 
     @Test
+    fun filmchenHidesDuringRecordingCountdownAndNightPhoto() {
+        assertTrue(buildScreenState(bound(), caps, granted).showFilmchen)
+        assertFalse(buildScreenState(bound(CaptureMode.VIDEO, recording = true), caps, granted).showFilmchen)
+        assertFalse(buildScreenState(bound(), caps, granted.copy(countdown = 3)).showFilmchen)
+        assertFalse(buildScreenState(bound().copy(nightCaptureRunning = true), caps, granted).showFilmchen)
+    }
+
+    @Test
+    fun dualRingLightButtonLeavesTheRailDuringAPhotoCountdownButNotWhileFilming() {
+        val dualCaps = caps.copy(supportsDual = true)
+        assertEquals(LightKind.RING, buildScreenState(bound().copy(dual = true), dualCaps, granted).rail.light)
+        assertNull(buildScreenState(bound().copy(dual = true), dualCaps, granted.copy(countdown = 3)).rail.light)
+        val filming = bound(CaptureMode.VIDEO, recording = true).copy(dual = true)
+        assertEquals(LightKind.RING, buildScreenState(filming, dualCaps, granted).rail.light)
+    }
+
+    @Test
     fun glyphRotationFollowsSensorAndDisplayRotation() {
         val local = granted.copy(snappedDegrees = 90f, displayRotation = android.view.Surface.ROTATION_270)
 
@@ -159,6 +176,13 @@ class ScreenStateTest {
         assertFalse(buildScreenState(bound(), CameraCapabilities.NOT_SCANNED, granted).canSwitchLens)
         val backOnly = caps.copy(cameras = caps.cameras.filter { it.facing == LensFacing.BACK })
         assertFalse(buildScreenState(bound(), backOnly, granted).canSwitchLens)
+    }
+
+    @Test
+    fun noLensSwitchWhileAPhotoIsProcessed() {
+        val night = bound().copy(photosInProgress = 1, nightCaptureRunning = true)
+        assertFalse(buildScreenState(night, caps, granted).canSwitchLens)
+        assertFalse(buildScreenState(bound().copy(photosInProgress = 1), caps, granted).canSwitchLens)
     }
 
     @Test
@@ -382,6 +406,20 @@ class ScreenStateTest {
     }
 
     @Test
+    fun badgeIsOutWhileNeutralAndShowsEvAndWarmthOtherwise() {
+        val range = ExposureRange(-12, 12, 1f / 3)
+        val neutral = bound().copy(exposureRange = range, warmthAvailable = true)
+        assertNull(adjustmentBadge(neutral))
+        assertEquals(AdjustmentBadge(1f, null), adjustmentBadge(neutral.copy(exposureEv = 1f)))
+        assertEquals(AdjustmentBadge(null, 0.5f), adjustmentBadge(neutral.copy(warmth = 0.5f)))
+        assertEquals(AdjustmentBadge(-1f, 0.5f), adjustmentBadge(neutral.copy(exposureEv = -1f, warmth = 0.5f)))
+        // A session without warm/cold (slow motion, night) takes no shift, so the badge does not claim one.
+        assertNull(adjustmentBadge(neutral.copy(warmthAvailable = false, warmth = 0.5f)))
+        // Nothing bound yet: nothing in effect.
+        assertNull(adjustmentBadge(CameraUiState(exposureEv = 1f, warmth = 0.5f)))
+    }
+
+    @Test
     fun exposureSliderSpansAtMostTwoStopsEitherWay() {
         // Pixel 9 Pro: ±4 EV in 1/6 steps.
         assertEquals(ExposureSlider(3, -12, 12), exposureSlider(3, ExposureRange(-24, 24, 1f / 6)))
@@ -406,5 +444,20 @@ class ScreenStateTest {
         assertNull(pill(autoNight.copy(nightCaptureRunning = true, photosInProgress = 1)))
         assertNull(pill(autoNight.copy(mode = CaptureMode.VIDEO)))
         assertNull(pill(autoNight.copy(dual = true)))
+    }
+
+    @Test
+    fun viewfinderAspectAdaptsToLandscapeWindow() {
+        assertEquals(3f / 4f, viewfinderAspectForWindow(3f / 4f, landscapeWindow = false), 1e-4f)
+        assertEquals(4f / 3f, viewfinderAspectForWindow(3f / 4f, landscapeWindow = true), 1e-4f)
+        assertEquals(16f / 9f, viewfinderAspectForWindow(9f / 16f, landscapeWindow = true), 1e-4f)
+    }
+
+    @Test
+    fun zoomChipsHideDuringNightCapture() {
+        val idle = buildScreenState(bound().copy(boundNight = true), caps, granted)
+        assertTrue(idle.zoomChips.isNotEmpty())
+        val capturing = buildScreenState(bound().copy(boundNight = true, nightCaptureRunning = true, photosInProgress = 1), caps, granted)
+        assertTrue(capturing.zoomChips.isEmpty())
     }
 }

@@ -4,9 +4,12 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import kotlin.math.roundToLong
 
 /**
- * Where the pieces sit on the timeline: as wide as they are long ([pxPerMs]), one after the other. A piece whose
- * clip is missing ([missingUris]) gets [missingWidthPx] and no film time, playback skips it. Film time runs over
- * the playable pieces only, which is also the player's playlist ([playable]).
+ * Where the pieces sit on the timeline: as wide as they are long ([pxPerMs]), one after the other. A missing piece
+ * ([missingUris]) keeps its exact cut length ([FilmchenClip.filmMs]) so playback never skips it and nothing shifts
+ * once it is restored (#113).
+ * ponytail: a video that went missing before its length was ever known has `filmMs == 0` and falls back to
+ * [missingWidthPx] with 0 ms until restored.
+ * [timed] (spans with `filmMs > 0`) is the single source of truth for the preview player's playlist indices.
  */
 class TimelineLayout(
     pieces: List<FilmchenClip>,
@@ -15,8 +18,11 @@ class TimelineLayout(
     missingWidthPx: Float,
 ) {
     data class Span(val piece: FilmchenClip, val x: Float, val width: Float, val startMs: Long, val missing: Boolean) {
-        val endMs: Long get() = if (missing) startMs else startMs + piece.lengthMs
+        val endMs: Long get() = startMs + piece.filmMs
         val right: Float get() = x + width
+
+        /** Speed factor in the preview player: a missing placeholder already has [FilmchenClip.filmMs] as its item duration. */
+        val playbackTempo: Int get() = if (missing) 1 else piece.tempo
     }
 
     val spans: List<Span>
@@ -28,38 +34,42 @@ class TimelineLayout(
         var t = 0L
         spans = pieces.map { p ->
             val missing = p.uri in missingUris
-            val w = if (missing) missingWidthPx else p.lengthMs * pxPerMs
+            val w = if (p.filmMs > 0L) p.filmMs * pxPerMs else missingWidthPx
             Span(p, x, w, t, missing).also {
                 x += w
-                if (!missing) t += p.lengthMs
+                t += p.filmMs
             }
         }
         widthPx = x
         totalMs = t
     }
 
+    /** Spans that have a positive duration in the film and form the preview player's 1:1 playlist. */
+    val timed: List<Span> get() = spans.filter { it.piece.filmMs > 0L }
+
+    /** Playable (non-missing) spans. */
     val playable: List<Span> get() = spans.filterNot { it.missing }
 
-    /** The playhead's x for a film time; a boundary belongs to the next piece. */
+    /** The playhead's x for a film time; a boundary belongs to the next timed piece. */
     fun xOf(timeMs: Long): Float {
-        val span = spans.firstOrNull { !it.missing && timeMs < it.endMs } ?: return widthPx
+        val span = spans.firstOrNull { it.piece.filmMs > 0L && timeMs < it.endMs } ?: return widthPx
         return span.x + (timeMs - span.startMs).coerceAtLeast(0) * pxPerMs
     }
 
     fun spanAt(x: Float): Span? = spans.firstOrNull { x >= it.x && x < it.right } ?: spans.lastOrNull()?.takeIf { x >= it.right && x <= widthPx }
 
-    /** Film time under [x]; a missing piece has none, it reads as its start. */
+    /** Film time under [x]; a 0-ms piece has none and reads as its start. */
     fun timeAt(x: Float): Long {
         val span = spanAt(x.coerceIn(0f, widthPx)) ?: return 0
-        if (span.missing) return span.startMs
+        if (span.piece.filmMs <= 0L) return span.startMs
         return (span.startMs + ((x - span.x) / pxPerMs).roundToLong()).coerceIn(span.startMs, span.endMs)
     }
 
-    /** The playable piece at a film time (the end of the film belongs to the last one) and the time within it. */
-    fun playableAt(timeMs: Long): Pair<Span, Long>? {
-        val list = playable
+    /** The timed piece (playable or missing placeholder) at a film time and the film-time offset within it. */
+    fun timedAt(timeMs: Long): Pair<Span, Long>? {
+        val list = timed
         val span = list.firstOrNull { timeMs < it.endMs } ?: list.lastOrNull() ?: return null
-        return span to (timeMs - span.startMs).coerceIn(0, span.piece.lengthMs)
+        return span to (timeMs - span.startMs).coerceIn(0, span.piece.filmMs)
     }
 
     /** Piece boundaries in px, for snapping. */

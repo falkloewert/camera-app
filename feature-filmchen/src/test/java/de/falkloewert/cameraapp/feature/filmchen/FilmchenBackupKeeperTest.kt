@@ -149,6 +149,27 @@ class FilmchenBackupKeeperTest {
     }
 
     @Test
+    fun aBackupThatCannotBeTakenOverKeepsTheOldFileAndTheOffer() = runTest {
+        val old = Filmchen(folder = "2026-12-06", createdAt = now, updatedAt = now)
+        file.foreign = true
+        file.picked["content://picked"] = FilmchenBackup(savedAt = now, filmchen = listOf(old), target = FilmchenTarget(enabled = true, folder = "2026-12-06")).encode()
+        val (keeper, controller) = start()
+        settle()
+        // Non-empty directory at target.json makes atomic rename of target.json fail while manifest saves succeed.
+        File(manifests, "target.json").apply { delete(); mkdirs(); File(this, "lock").writeText("x") }
+        var result: FilmchenBackupKeeper.TakeOver? = null
+
+        keeper.takeOver("content://picked") { result = it }
+        runCurrent()
+        settle()
+
+        assertEquals(FilmchenBackupKeeper.TakeOver.FAILED, result)
+        assertTrue(file.deleted.isEmpty())
+        assertEquals(BackupCard.OFFER, keeper.card.value)
+        assertTrue(controller.state.value.all.isEmpty())
+    }
+
+    @Test
     fun afterClearedDataTheOwnBackupIsNotOverwrittenUntilTheUserDecides() = runTest {
         // The app's data was cleared: no marks, no manifests, its backup still there and still its own.
         file.foreign = true

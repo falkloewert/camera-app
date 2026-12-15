@@ -6,6 +6,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenReconciler
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Texts derived from a Filmchen; [dateText] formats a day in the user's locale (e.g. "7. Dez."). */
@@ -48,9 +49,23 @@ object FilmchenLabels {
     /** `3,0 s`, tenths, for a photo's hold time. */
     fun seconds(ms: Long): String = "%d,%d s".format(ms / 1000, ms % 1000 / 100)
 
+    /** "1,2 GB" from 1 GB on (decimal units as the system's storage page), "340 MB" below, "0 GB" for nothing. */
+    fun size(bytes: Long, locale: Locale = Locale.getDefault()): String = when {
+        bytes <= 0 -> "0 GB"
+        bytes >= GB -> String.format(locale, "%.1f GB", bytes / GB.toDouble())
+        else -> String.format(locale, "%d MB", (bytes / MB).coerceAtLeast(1))
+    }
+
+    private const val MB = 1_000_000L
+    private const val GB = 1_000_000_000L
+
     /** Whole days until a deleted Filmchen is gone for good, at least 0. */
     fun daysLeft(deletedAt: Long, now: Long): Int {
         val left = TimeUnit.DAYS.toMillis(FilmchenReconciler.TRASH_DAYS.toLong()) - (now - deletedAt)
         return if (left <= 0) 0 else ((left + TimeUnit.DAYS.toMillis(1) - 1) / TimeUnit.DAYS.toMillis(1)).toInt()
     }
+
+    /** The day the trash empties for something deleted at [deletedAt]. */
+    fun trashEndsOn(deletedAt: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
+        Instant.ofEpochMilli(deletedAt + TimeUnit.DAYS.toMillis(FilmchenReconciler.TRASH_DAYS.toLong())).atZone(zone).toLocalDate()
 }

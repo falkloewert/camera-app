@@ -29,9 +29,16 @@ android {
         compose true
     }
 
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
     lint {
         abortOnError true
-        checkReleaseBuilds false
     }
 
     testOptions {

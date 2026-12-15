@@ -20,11 +20,14 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.SpeedParameters
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.MatrixTransformation
@@ -40,6 +43,7 @@ import androidx.media3.transformer.Transformer
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
+import de.falkloewert.cameraapp.core.media.filmchen.writeAtomically
 import de.falkloewert.cameraapp.feature.filmchen.editor.mimeTypeOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +60,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -80,7 +85,7 @@ sealed interface ExportJob {
 }
 
 /** A written export the Filmchen's manifest does not know yet, see [FilmchenExporter.results]. */
-data class ExportOutcome(val folder: String, val cuts: Boolean, val record: ExportRecord)
+data class ExportOutcome(val folder: String, val cuts: Boolean, val record: ExportRecord, val deleteClips: Boolean = false)
 
 /**
  * Writes films and clips for editing apps with the Media3 Transformer, while [ExportService] keeps the process in
@@ -104,6 +109,7 @@ class FilmchenExporter private constructor(
     val job: StateFlow<ExportJob?> = _job.asStateFlow()
 
     private val pendingFile = File(app.filesDir, PENDING_FILE)
+    private val pendingLock = Any()
     private val _results = MutableStateFlow(readPending())
     val results: StateFlow<List<ExportOutcome>> = _results.asStateFlow()
 
@@ -125,7 +131,7 @@ class FilmchenExporter private constructor(
 
     /** [outcome] is in its manifest now. */
     fun recorded(outcome: ExportOutcome) {
-        writePending(_results.updateAndGet { it - outcome })
+        updatePending { it - outcome }
     }
 
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -150,38 +156,50 @@ class FilmchenExporter private constructor(
     fun start(plan: ExportPlan) {
         if (_job.value is ExportJob.Running || plan.pieces.isEmpty()) return
         _job.value = ExportJob.Running(plan)
-        ContextCompat.startForegroundService(app, android.content.Intent(app, ExportService::class.java))
+        try {
+            ContextCompat.startForegroundService(app, android.content.Intent(app, ExportService::class.java))
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Export foreground service could not start: ${e.javaClass.simpleName}")
+        }
         running = scope.launch {
-            val dir = File(app.cacheDir, CACHE_DIR)
+            val cacheRoot = File(app.cacheDir, CACHE_DIR)
+            val dir = File(cacheRoot, "run-${System.nanoTime()}")
+            var outcome: ExportJob? = null
             try {
                 val space = withContext(Dispatchers.IO) {
-                    // Left over from an export the process did not survive.
-                    dir.deleteRecursively()
+                    // Remove leftovers from exports the process did not survive, without touching our own dir.
+                    cacheRoot.listFiles()?.forEach { child -> if (child.name != dir.name) child.deleteRecursively() }
                     dir.mkdirs()
                     enoughSpace(dir, plan)
                 }
                 if (!space) {
-                    _job.value = ExportJob.Failed(plan.folder, noSpace = true)
+                    outcome = ExportJob.Failed(plan.folder, noSpace = true)
                     return@launch
                 }
                 val files = if (plan.cuts) writeCuts(plan, dir) else listOf(writeFilm(plan, dir))
                 // Half a publish would leave a pending file or trash the old film without a new one.
                 val published = withContext(NonCancellable) {
                     publish(plan, files).also { (uris, _) ->
-                        val outcome = ExportOutcome(plan.folder, plan.cuts, ExportRecord(now(), plan.content, uris))
-                        withContext(Dispatchers.IO) { writePending(_results.updateAndGet { it + outcome }) }
+                        val pending = ExportOutcome(plan.folder, plan.cuts, ExportRecord(now(), plan.content, uris), plan.deleteClips)
+                        withContext(Dispatchers.IO) { updatePending { it + pending } }
                     }
                 }
-                _job.value = ExportJob.Done(plan, published.first, published.second)
+                outcome = ExportJob.Done(plan, published.first, published.second)
             } catch (e: CancellationException) {
-                _job.value = null
+                outcome = null
                 throw e
             } catch (e: Exception) {
                 // Only the kind: messages can name paths.
                 Log.w(TAG, "Export failed: ${e.javaClass.simpleName}" + ((e as? ExportException)?.errorCodeName?.let { " $it" } ?: ""))
-                _job.value = ExportJob.Failed(plan.folder, noSpace = e.isNoSpace())
+                outcome = ExportJob.Failed(plan.folder, noSpace = e.isNoSpace())
             } finally {
-                withContext(NonCancellable + Dispatchers.IO) { dir.deleteRecursively() }
+                // Clean cache before leaving Running so a subsequent export cannot race with this cleanup. Both inside
+                // NonCancellable: after a cancel, coming back from Dispatchers.IO into the cancelled job throws at once,
+                // and the sheet would stay at "Film wird exportiert" for good (Falk 2026-12-14).
+                withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) { dir.deleteRecursively() }
+                    _job.value = outcome
+                }
             }
         }
     }
@@ -193,19 +211,22 @@ class FilmchenExporter private constructor(
      * piece behind its picture (#90).
      */
     private suspend fun writeFilm(plan: ExportPlan, dir: File): File {
-        val pictureEnds = withContext(Dispatchers.IO) {
-            plan.pieces.filterNot { it.photo }.map { it.uri }.distinct().associateWith(::videoTrackMs)
+        val (pictureEnds, photoMimes) = withContext(Dispatchers.IO) {
+            val ends = plan.pieces.filterNot { it.photo }.map { it.uri }.distinct().associateWith(::videoTrackMs)
+            val mimes = plan.pieces.filter { it.photo }.map { it.uri }.distinct().associateWith { mimeTypeOf(app, it) }
+            ends to mimes
         }
         val items = plan.pieces.map { p ->
             val layout = if (p.fit) Presentation.LAYOUT_SCALE_TO_FIT else Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
             val video = listOfNotNull(Presentation.createForWidthAndHeight(plan.width, plan.height, layout), p.zoomEffect())
             if (p.photo) {
-                photoItem(p, video)
+                photoItem(p, video, photoMimes[p.uri])
             } else {
-                val end = listOfNotNull(p.endMs, pictureEnds[p.uri]).minOrNull()
+                val end = clipEndMs(p.startMs, p.endMs, pictureEnds[p.uri])
                 EditedMediaItem.Builder(p.mediaItem(end))
                     .setRemoveAudio(p.muted)
                     .setEffects(Effects(listOf(stereo()), video))
+                    .withSpeed(p.speed)
                     .build()
             }
         }
@@ -221,18 +242,14 @@ class FilmchenExporter private constructor(
         return out
     }
 
-    /**
-     * Mono to both sides, stereo as it is. ponytail: other channel counts (5.1 gallery videos) fail the export; mix
-     * them down here once one turns up.
-     */
+    /** Mixes 1..8 channels (mono, stereo, surround gallery videos like 5.1/7.1) down to stereo without clipping. */
     private fun stereo() = ChannelMixingAudioProcessor().apply {
-        putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1, 2))
-        putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2))
+        for (channels in 1..8) putChannelMixingMatrix(stereoDownmixMatrix(channels))
     }
 
     /**
      * Where the picture of [uri] ends in ms: its first frame's time plus its length (a picture may start after the
-     * sound); null if unreadable, then the piece runs as the player sees it.
+     * sound); null if unreadable or non-positive duration, then the piece runs as the player sees it.
      */
     private fun videoTrackMs(uri: String): Long? {
         val extractor = MediaExtractor()
@@ -241,9 +258,11 @@ class FilmchenExporter private constructor(
             val track = (0 until extractor.trackCount).firstOrNull { i ->
                 extractor.getTrackFormat(i).let { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true && it.containsKey(MediaFormat.KEY_DURATION) }
             } ?: return null
+            val durationUs = extractor.getTrackFormat(track).getLong(MediaFormat.KEY_DURATION)
+            if (durationUs <= 0L) return null
             extractor.selectTrack(track)
             val first = extractor.sampleTime.coerceAtLeast(0)
-            (first + extractor.getTrackFormat(track).getLong(MediaFormat.KEY_DURATION)) / 1000
+            (first + durationUs) / 1000
         } catch (_: Exception) {
             null
         } finally {
@@ -256,10 +275,13 @@ class FilmchenExporter private constructor(
      * becomes a still clip of its hold time (with its zoom), in its own frame, so editing apps take it like a video.
      */
     private suspend fun writeCuts(plan: ExportPlan, dir: File): List<File> {
+        val photoMimes = withContext(Dispatchers.IO) {
+            plan.pieces.filter { it.photo }.map { it.uri }.distinct().associateWith { mimeTypeOf(app, it) }
+        }
         var doneMs = 0L
         return plan.pieces.mapIndexed { i, p ->
             val item = if (p.photo) {
-                photoItem(p, listOfNotNull(Presentation.createForShortSide(ExportPlan.SHORT_SIDE), p.zoomEffect()))
+                photoItem(p, listOfNotNull(Presentation.createForShortSide(ExportPlan.SHORT_SIDE), p.zoomEffect()), photoMimes[p.uri])
             } else {
                 EditedMediaItem.Builder(p.mediaItem()).setRemoveAudio(p.muted).build()
             }
@@ -282,8 +304,8 @@ class FilmchenExporter private constructor(
      * A photo as a still clip of [ExportPiece.lengthMs] at the rate of own clips; it has no sound of its own. The MIME
      * type, since a content URI has no extension to tell an image by.
      */
-    private fun photoItem(p: ExportPiece, video: List<Effect>): EditedMediaItem =
-        EditedMediaItem.Builder(MediaItem.Builder().setUri(p.uri).setMimeType(mimeTypeOf(app, p.uri)).setImageDurationMs(p.lengthMs).build())
+    private fun photoItem(p: ExportPiece, video: List<Effect>, mimeType: String?): EditedMediaItem =
+        EditedMediaItem.Builder(MediaItem.Builder().setUri(p.uri).setMimeType(mimeType).setImageDurationMs(p.lengthMs).build())
             .setFrameRate(PHOTO_FPS)
             .setEffects(Effects(emptyList(), video))
             .build()
@@ -303,9 +325,19 @@ class FilmchenExporter private constructor(
         }
     }
 
+    /** Slow motion: picture and sound of the piece run at 1/[speed], the sound keeps its pitch (as in the preview). */
+    private fun EditedMediaItem.Builder.withSpeed(speed: Int): EditedMediaItem.Builder =
+        if (speed <= 1) this else setSpeed(SpeedParameters(ConstantSpeed(1f / speed), /* shouldMaintainPitch= */ true))
+
+    private class ConstantSpeed(private val speed: Float) : SpeedProvider {
+        override fun getSpeed(timeUs: Long) = speed
+
+        override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
+    }
+
     private fun ExportPiece.mediaItem(end: Long? = endMs): MediaItem {
         val clipping = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs)
-        end?.let(clipping::setEndPositionMs)
+        end?.takeIf { it > startMs }?.let(clipping::setEndPositionMs)
         return MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping.build()).build()
     }
 
@@ -335,11 +367,12 @@ class FilmchenExporter private constructor(
             handler.postDelayed(poll, PROGRESS_MS)
         }
         cont.invokeOnCancellation {
-            handler.post {
+            val stop = {
                 handler.removeCallbacks(poll)
                 transformer.cancel()
                 out.delete()
             }
+            if (Looper.myLooper() == Looper.getMainLooper()) stop() else handler.post { stop() }
         }
         begin(transformer)
         handler.postDelayed(poll, PROGRESS_MS)
@@ -372,12 +405,13 @@ class FilmchenExporter private constructor(
             inserted.forEach { runCatching { resolver.delete(it, null, null) } }
             throw t
         }
-        val replaced = existing(plan.replaces)
-        val trashed = media.setTrashed(replaced, trashed = true, ask = false).size
-        // Not ours any more (a reinstall): it stays, no question in the middle of an export (the app may be in the
-        // background); the new file gets " (1)", the sheet shows the real name.
-        if (trashed < replaced.size) Log.w(TAG, "Only $trashed of ${replaced.size} old export files went to the trash")
+        val trashedOld = mutableListOf<String>()
         try {
+            val replaced = existing(plan.replaces)
+            trashedOld += media.setTrashed(replaced, trashed = true, ask = false)
+            // Not ours any more (a reinstall): it stays, no question in the middle of an export (the app may be in the
+            // background); the new file gets " (1)", the sheet shows the real name.
+            if (trashedOld.size < replaced.size) Log.w(TAG, "Only ${trashedOld.size} of ${replaced.size} old export files went to the trash")
             inserted.forEachIndexed { i, uri ->
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, plan.names[i])
@@ -388,7 +422,7 @@ class FilmchenExporter private constructor(
             }
         } catch (t: Throwable) {
             inserted.forEach { runCatching { resolver.delete(it, null, null) } }
-            media.setTrashed(replaced, trashed = false, ask = false)
+            if (trashedOld.isNotEmpty()) runCatching { media.setTrashed(trashedOld, trashed = false, ask = false) }
             throw t
         }
         val names = inserted.mapIndexed { i, uri ->
@@ -406,11 +440,22 @@ class FilmchenExporter private constructor(
         (0 until array.length()).map { i ->
             val o = array.getJSONObject(i)
             val uris = o.getJSONArray("uris").let { u -> (0 until u.length()).map(u::getString) }
-            ExportOutcome(o.getString("folder"), o.getBoolean("cuts"), ExportRecord(o.getLong("at"), o.getString("content"), uris))
+            ExportOutcome(o.getString("folder"), o.getBoolean("cuts"), ExportRecord(o.getLong("at"), o.getString("content"), uris), o.optBoolean("deleteClips", false))
         }
     }.getOrElse {
         Log.w(TAG, "Pending exports unreadable: ${it.javaClass.simpleName}")
         emptyList()
+    }
+
+    /** Change and write in one step: two writers (main thread, IO) must not leave the older list on disk. */
+    private fun updatePending(change: (List<ExportOutcome>) -> List<ExportOutcome>) = synchronized(pendingLock) {
+        val outcomes = _results.updateAndGet(change)
+        try {
+            writePending(outcomes)
+        } catch (e: IOException) {
+            // The list in memory is right; the file catches up with the next change.
+            Log.w(TAG, "Pending exports not written: ${e.javaClass.simpleName}")
+        }
     }
 
     private fun writePending(outcomes: List<ExportOutcome>) {
@@ -424,14 +469,13 @@ class FilmchenExporter private constructor(
                 JSONObject()
                     .put("folder", o.folder)
                     .put("cuts", o.cuts)
+                    .put("deleteClips", o.deleteClips)
                     .put("at", o.record.at)
                     .put("content", o.record.content)
                     .put("uris", JSONArray(o.record.uris)),
             )
         }
-        val tmp = File(pendingFile.path + ".tmp")
-        tmp.writeText(array.toString())
-        tmp.renameTo(pendingFile)
+        writeAtomically(pendingFile, array.toString())
     }
 
     private fun Throwable.isNoSpace(): Boolean =
@@ -482,4 +526,41 @@ class FilmchenExporter private constructor(
         fun get(context: Context, media: FilmchenMedia, albumPath: String): FilmchenExporter =
             current ?: synchronized(this) { current ?: FilmchenExporter(context, media, albumPath).also { current = it } }
     }
+}
+
+/**
+ * Effective clip end time in ms for [MediaItem.ClippingConfiguration]: picks the earlier of [pieceEndMs] and the
+ * video track end [videoTrackEndMs] (so trailing audio never drifts subsequent pieces), ignoring any end <= [startMs].
+ */
+internal fun clipEndMs(startMs: Long, pieceEndMs: Long?, videoTrackEndMs: Long?): Long? {
+    val validTrack = videoTrackEndMs?.takeIf { it > startMs }
+    return listOfNotNull(pieceEndMs, validTrack).minOrNull()?.takeIf { it > startMs }
+}
+
+/**
+ * Stereo downmix matrix for 1..8 input channels (mono, stereo, 3.0, 4.0, 5.0, 5.1, 6.1, 7.1), normalized so each
+ * output channel's weights sum to at most 1 (preventing clipping).
+ */
+@OptIn(UnstableApi::class)
+internal fun stereoDownmixMatrix(inChannels: Int): ChannelMixingMatrix {
+    if (inChannels == 1 || inChannels == 2) return ChannelMixingMatrix.createForConstantGain(inChannels, 2)
+    val c = 0.70710677f // -3 dB (1 / sqrt(2))
+    val raw: FloatArray = when (inChannels) {
+        // Row-major [inCh * 2 + outCh]: (L, R) per input channel.
+        3 -> floatArrayOf(1f, 0f, 0f, 1f, c, c) // L, R, C
+        4 -> floatArrayOf(1f, 0f, 0f, 1f, c, 0f, 0f, c) // L, R, Ls, Rs
+        5 -> floatArrayOf(1f, 0f, 0f, 1f, c, c, c, 0f, 0f, c) // L, R, C, Ls, Rs
+        6 -> floatArrayOf(1f, 0f, 0f, 1f, c, c, 0f, 0f, c, 0f, 0f, c) // 5.1: L, R, C, LFE, Ls, Rs
+        7 -> floatArrayOf(1f, 0f, 0f, 1f, c, c, 0f, 0f, c, 0f, 0f, c, 0.5f, 0.5f) // 6.1: + Cs
+        8 -> floatArrayOf(1f, 0f, 0f, 1f, c, c, 0f, 0f, c, 0f, 0f, c, c, 0f, 0f, c) // 7.1: + Lb, Rb
+        else -> error("Unsupported channel count: $inChannels")
+    }
+    var sumL = 0f
+    var sumR = 0f
+    for (i in 0 until inChannels) {
+        sumL += raw[i * 2]
+        sumR += raw[i * 2 + 1]
+    }
+    val scale = 1f / maxOf(sumL, sumR, 1f)
+    return ChannelMixingMatrix(inChannels, 2, FloatArray(raw.size) { raw[it] * scale })
 }

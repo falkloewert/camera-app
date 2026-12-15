@@ -9,8 +9,14 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 /** Where the [FilmchenBackup] lies in the shared storage. */
 interface FilmchenBackupFile {
@@ -39,30 +45,57 @@ class MediaStoreFilmchenBackupFile(context: Context, documentsAlbum: String) : F
     private val appContext = context.applicationContext
     private val dir = documentsAlbum.trimEnd('/') + "/"
     private val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    @Volatile
     private var own: Uri? = null
+    private val writeMutex = Mutex()
 
     /** Where the file picker opens: the backup's folder. */
     val pickerStart: Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE, "primary:" + dir.trimEnd('/'))
 
-    override suspend fun write(text: String) = withContext(Dispatchers.IO) {
-        val resolver = appContext.contentResolver
-        val uri = own ?: findOwn() ?: resolver.insert(
-            collection,
-            ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, FilmchenBackup.FILE_NAME)
-                put(MediaStore.MediaColumns.MIME_TYPE, MIME)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, dir)
-            },
-        ) ?: error("backup not created")
-        own = uri
-        // ponytail: "wt" truncates first, a crash mid-write leaves a cut-off backup (decode then refuses it); the
-        // app's files stay intact. Write a second file in turn if that ever costs a backup.
-        try {
-            resolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } ?: error("backup not opened")
-        } catch (e: Exception) {
-            own = null // deleted from outside meanwhile: look for it or create it again next time
-            throw e
+    override suspend fun write(text: String) = writeMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val resolver = appContext.contentResolver
+            val bytes = text.toByteArray()
+            val cached = own
+            val uri = cached ?: findOwn() ?: createOwn(resolver)
+            own = uri
+            try {
+                writeToUri(resolver, uri, bytes)
+            } catch (e: Exception) {
+                own = null
+                // If the cached URI was deleted externally, recreate immediately instead of losing this backup.
+                if (cached != null) {
+                    val fresh = findOwn() ?: createOwn(resolver)
+                    own = fresh
+                    try {
+                        writeToUri(resolver, fresh, bytes)
+                        return@withContext
+                    } catch (retryError: Exception) {
+                        own = null
+                        throw retryError
+                    }
+                }
+                throw e
+            }
         }
+    }
+
+    private fun createOwn(resolver: android.content.ContentResolver): Uri = resolver.insert(
+        collection,
+        ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, FilmchenBackup.FILE_NAME)
+            put(MediaStore.MediaColumns.MIME_TYPE, MIME)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, dir)
+        },
+    ) ?: error("backup not created")
+
+    private fun writeToUri(resolver: android.content.ContentResolver, uri: Uri, bytes: ByteArray) {
+        overwriteKeepingOld(
+            bytes,
+            usableBytes = Environment.getExternalStorageDirectory().usableSpace,
+            readOld = { resolver.openInputStream(uri)?.use { readBoundedBytes(it) } },
+            open = { resolver.openOutputStream(uri, "wt") },
+        )
     }
 
     override suspend fun earlierMayExist(): Boolean = withContext(Dispatchers.IO) {
@@ -72,7 +105,7 @@ class MediaStoreFilmchenBackupFile(context: Context, documentsAlbum: String) : F
 
     override suspend fun read(uri: String): String? = withContext(Dispatchers.IO) {
         try {
-            appContext.contentResolver.openInputStream(uri.toUri())?.use { it.readBytes().decodeToString() }
+            appContext.contentResolver.openInputStream(uri.toUri())?.use { readBoundedText(it) }
         } catch (_: Exception) {
             null
         }
@@ -111,3 +144,49 @@ class MediaStoreFilmchenBackupFile(context: Context, documentsAlbum: String) : F
         const val MIME = "application/json"
     }
 }
+
+/**
+ * Overwrites a file the media store only lets us truncate-and-write ("wt"): that empties it first, so a full disk
+ * (checked before: [usableBytes] must hold [bytes]) or a failing write must not leave the old backup empty. If writing
+ * fails anyway, the old content ([readOld]) is written back before the failure goes on.
+ * ponytail: a process death between truncate and the end of the write still leaves a cut-off file (decode refuses it,
+ * the app's own manifests stay); a second file swapped in by rename would need MediaStore renames, untested on devices.
+ */
+internal fun overwriteKeepingOld(
+    bytes: ByteArray,
+    usableBytes: Long,
+    readOld: () -> ByteArray?,
+    open: () -> OutputStream?,
+) {
+    if (usableBytes < bytes.size) throw IOException("not enough space for the backup")
+    val old = try {
+        readOld()
+    } catch (_: Exception) {
+        null
+    }
+    try {
+        (open() ?: error("backup not opened")).use { it.write(bytes) }
+    } catch (e: Exception) {
+        if (old != null && old.isNotEmpty()) runCatching { open()?.use { it.write(old) } }
+        throw e
+    }
+}
+
+/** Max size accepted when reading a user-picked SAF file (any MIME type): avoids OOM if a video is picked by mistake. */
+internal const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
+
+internal fun readBoundedBytes(stream: InputStream, maxBytes: Int = MAX_BACKUP_BYTES): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val n = stream.read(buf)
+        if (n < 0) return out.toByteArray()
+        total += n
+        if (total > maxBytes) return null
+        out.write(buf, 0, n)
+    }
+}
+
+internal fun readBoundedText(stream: InputStream, maxBytes: Int = MAX_BACKUP_BYTES): String? =
+    readBoundedBytes(stream, maxBytes)?.decodeToString()

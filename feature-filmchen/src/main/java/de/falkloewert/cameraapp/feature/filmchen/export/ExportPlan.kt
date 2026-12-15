@@ -8,7 +8,8 @@ import kotlin.math.max
 
 /**
  * One piece as it goes into an export: a range of a readable clip. [endMs] null = to the clip's end. A [photo] stands
- * for [lengthMs], with [zoom] slowly zooming in.
+ * for [lengthMs], with [zoom] slowly zooming in. A video runs [speed] times slower in the film; [lengthMs] is then its
+ * time in the film (clip range times [speed]), as the editor shows it.
  */
 data class ExportPiece(
     val uri: String,
@@ -19,6 +20,7 @@ data class ExportPiece(
     val fit: Boolean,
     val photo: Boolean = false,
     val zoom: Boolean = false,
+    val speed: Int = 1,
 )
 
 /**
@@ -26,7 +28,8 @@ data class ExportPiece(
  * skipped, as in the editor's playback), the film's frame with [shortSide] (1080p, or "Beste"), where the files go
  * ([subfolder] below the album, [names] one per output file) and the [content] it is made from
  * ([Filmchen.exportKey]). [cuts] = the clips for editing apps, one file per piece and the picture as recorded; else
- * one film. [replaces] are the files of the last export of this kind.
+ * one film. [replaces] are the files of the last export of this kind. [deleteClips] ("Danach Clips löschen", off by
+ * default): once the export is recorded, the Filmchen's own clips go to the trash.
  */
 data class ExportPlan(
     val folder: String,
@@ -39,6 +42,7 @@ data class ExportPlan(
     val names: List<String>,
     val replaces: List<String>,
     val shortSide: Int = SHORT_SIDE,
+    val deleteClips: Boolean = false,
 ) {
     val totalMs: Long get() = pieces.sumOf { it.lengthMs }
 
@@ -95,7 +99,9 @@ data class ExportPlan(
                 if (p.photo) return@mapNotNull ExportPiece(p.uri, 0, null, p.lengthMs, muted = true, fit = p.fit, photo = true, zoom = p.zoom)
                 val duration = if (p.durationMs > 0) p.durationMs else info.durationMs
                 val length = (p.endMs ?: duration) - p.startMs
-                if (length <= 0) null else ExportPiece(p.uri, p.startMs, p.endMs, length, p.muted, p.fit)
+                // The clips for editing apps keep the clip's own speed; the editing app slows it down itself.
+                val speed = if (cuts) 1 else p.tempo
+                if (length <= 0) null else ExportPiece(p.uri, p.startMs, p.endMs, length * speed, p.muted, p.fit, speed = speed)
             }
             val format = FilmFormat.of(f.format) ?: FilmFormat.auto(pieces.firstOrNull()?.let { infos[it.uri]?.portrait })
             return ExportPlan(

@@ -14,6 +14,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.MAX_EXPOSURE_EV
 import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
@@ -79,6 +80,12 @@ data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean
 
 /** Brightness slider at the focus ring: exposure compensation [index] in [min]..[max]; 0 is neutral. */
 data class ExposureSlider(val index: Int, val min: Int, val max: Int)
+
+/**
+ * What is shifted away from neutral right now (#112), for the badge that also resets: [exposureEv] in EV and [warmth]
+ * from -1 to 1, each null while it is neutral or the bound session does not take it.
+ */
+data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 
 /** One time-lapse speed button: the clip plays [factor] times faster than real time. */
 data class TimeLapseChip(val factor: Int, val active: Boolean)
@@ -194,6 +201,8 @@ data class CameraScreenState(
     val exposure: ExposureSlider? = null,
     /** Warm/cold slider value, -1 to 1; null where the bound session cannot shift the white balance. */
     val warmth: Float? = null,
+    /** The badge for a brightness or warm/cold shift that is in effect; null while both are neutral. */
+    val adjustmentBadge: AdjustmentBadge? = null,
     /** Pending feedback, cleared by the UI after playing it, see [CameraViewModel.onCueHandled]. */
     val cue: ShutterCue? = null,
     val notice: ViewfinderNotice? = null,
@@ -209,8 +218,6 @@ data class CameraScreenState(
     val settings: SettingsSheetState? = null,
     /** The settings button can open the sheet; not during a countdown or a night shot. */
     val canOpenSettings: Boolean = false,
-    /** Self-timer of the next photo in seconds, 0 = off. */
-    val timerSeconds: Int = 0,
     /** Seconds left until the self-timer takes the photo; null while no countdown runs. */
     val countdown: Int? = null,
     /**
@@ -268,7 +275,7 @@ const val VIDEO_VIEWFINDER_ASPECT = 9f / 16f
 const val SLOW_MOTION_PLAYBACK_FPS = 30
 
 /** Largest brightness change the focus slider offers, in EV. */
-const val EXPOSURE_SLIDER_EV = 2f
+const val EXPOSURE_SLIDER_EV = MAX_EXPOSURE_EV
 
 /** Monotonic clock in milliseconds, the time base of [CameraScreenState.recordingStartedAt]. */
 fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
@@ -307,7 +314,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         // record on one lens only. A dual swap waits for the one before.
         canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
             !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)) &&
-            !(engine.dual && engine.binding == BindingStatus.BINDING),
+            !(engine.dual && engine.binding == BindingStatus.BINDING) &&
+            // A rebind would fail the pending capture (a night shot takes seconds).
+            engine.photosInProgress == 0,
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
         lens = engine.lens,
         nightPill = if (allows(Control.NIGHT_PILL)) nightPill(engine, screenMode) else null,
@@ -322,7 +331,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         showPause = allows(Control.PAUSE) && engine.isRecording,
         isPaused = engine.isPaused,
         // After a live swap the frame zooms by a crop only, see DualLayout.SWAPPED_ZOOM.
-        zoomChips = if (allows(Control.ZOOM)) {
+        // Hidden while a night photo is running: zooming during multi-frame capture disturbs the shot.
+        zoomChips = if (allows(Control.ZOOM) && !engine.nightCaptureRunning) {
             val range = if (engine.liveSwapped) DualLayout.SWAPPED_ZOOM else zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens))
             ZoomStops.chips(range, engine.zoomRatio)
         } else {
@@ -345,21 +355,21 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
         // After a live swap focus and brightness would reach the bubble camera.
         canFocus = engine.binding == BindingStatus.BOUND && !engine.liveSwapped,
-        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) && !engine.liveSwapped }?.let { exposureSlider(engine.exposureIndex, it) },
+        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) && !engine.liveSwapped }?.let { exposureSlider(engine.effectiveExposure, it) },
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
+        adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) && !engine.liveSwapped },
         cue = local.cue,
         notice = noticeFor(engine),
         showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED,
-        showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording,
+        showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording && local.countdown == null && !engine.nightCaptureRunning,
         lastSaved = local.lastSaved,
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
         settings = settings,
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning,
-        timerSeconds = local.timerSeconds,
         countdown = local.countdown,
         modeBarVisible = !engine.isRecording && !engine.nightCaptureRunning && worldModes.size > 1,
-        worldSwitchVisible = !engine.isRecording,
+        worldSwitchVisible = !engine.isRecording && !engine.nightCaptureRunning,
         showHelp = allows(Control.HELP) && !busy(engine, local),
     )
 }
@@ -406,8 +416,9 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
     // The torch and the ring shine on while recording: it gets dark in the middle of a clip.
     val light = when {
         !ControlMap.allows(mode, Control.LIGHT) -> null
-        // The bubble is a face: ring light, plus the torch where the back camera fills the frame.
-        engine.dual -> LightKind.RING
+        // The bubble is a face: ring light, plus the torch where the back camera fills the frame. Like the front photo,
+        // the dual photo hides it in the countdown; the dual video keeps it while filming.
+        engine.dual -> LightKind.RING.takeIf { engine.mode != CaptureMode.PHOTO || !busy }
         engine.mode == CaptureMode.PHOTO && flashUnit -> LightKind.FLASH.takeIf { !busy }
         flashUnit -> LightKind.TORCH
         // A steady light for the front photo too, no flash that blinds (Falk 2026-12-11).
@@ -455,9 +466,21 @@ internal fun exposureSlider(index: Int, range: ExposureRange): ExposureSlider {
     return ExposureSlider(index, range.min.coerceAtLeast(-limit), range.max.coerceAtMost(limit))
 }
 
+/** What the camera gets, not the wish: a lens or mode that takes no warm/cold shows no warm/cold badge. */
+internal fun adjustmentBadge(engine: CameraUiState): AdjustmentBadge? {
+    val steps = engine.effectiveExposure
+    val exposureEv = if (steps != 0) steps * (engine.exposureRange?.stepEv ?: 0f) else null
+    val warmth = engine.effectiveWarmth.takeIf { it != 0f }
+    return if (exposureEv == null && warmth == null) null else AdjustmentBadge(exposureEv, warmth)
+}
+
 /** Portrait width to height: photo in the frame of [photoAspect] turned upright, the video modes 9:16. */
 internal fun viewfinderAspect(mode: CaptureMode, photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3): Float =
     if (mode == CaptureMode.PHOTO) photoAspect.short.toFloat() / photoAspect.long else VIDEO_VIEWFINDER_ASPECT
+
+/** Adapts the portrait viewfinder ratio for a landscape window (tablets, foldables, multi-window). */
+internal fun viewfinderAspectForWindow(portraitAspect: Float, landscapeWindow: Boolean): Float =
+    if (landscapeWindow && portraitAspect > 0f && portraitAspect < 1f) 1f / portraitAspect else portraitAspect
 
 /**
  * The high-speed session runs on the main camera only, so slow motion offers nothing below 1x; no mode

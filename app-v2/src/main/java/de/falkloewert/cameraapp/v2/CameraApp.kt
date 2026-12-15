@@ -10,10 +10,12 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.view.OrientationEventListener
+import android.view.Surface
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -85,18 +88,27 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore) {
     }
 
     // The system's "Allow?" for clips of an earlier install (delete and restore after a reinstall).
-    // The answer goes to the request that was shown, never to one that came up meanwhile (the first timed out).
+    // The launched id survives Activity recreation; answerCurrent delivers the result even after recreation,
+    // and markLaunched() prevents relaunching a spent IntentSender.
     val consent by MediaConsent.pending.collectAsStateWithLifecycle()
-    var shownConsent by remember { mutableStateOf<MediaConsent.Request?>(null) }
+    var launchedConsentId by rememberSaveable { mutableStateOf<Long?>(null) }
     val consentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        shownConsent?.answer(it.resultCode == Activity.RESULT_OK)
-        shownConsent = null
+        MediaConsent.answerCurrent(it.resultCode == Activity.RESULT_OK)
+        launchedConsentId = null
     }
-    LaunchedEffect(consent, shownConsent) {
+    LaunchedEffect(consent?.id) {
         val request = consent
-        if (request != null && shownConsent == null) {
-            shownConsent = request
-            consentLauncher.launch(IntentSenderRequest.Builder(request.sender).build())
+        if (request == null) {
+            launchedConsentId = null
+        } else if (launchedConsentId != request.id && request.markLaunched()) {
+            launchedConsentId = request.id
+            try {
+                consentLauncher.launch(IntentSenderRequest.Builder(request.sender).build())
+            } catch (e: Exception) {
+                Log.w("Filmchen", "Consent launch failed: ${e.javaClass.simpleName}")
+                request.answer(false)
+                launchedConsentId = null
+            }
         }
     }
 
@@ -106,8 +118,26 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore) {
     LaunchedEffect(state.access) { if (state.access == CameraAccess.ASK) requestPermissions() }
 
     // The activity handles configuration changes itself; a window the system rotated shifts the glyph angle.
+    // A 180° flip (e.g. ROTATION_90 <-> 270 on large screens / multi-window) does not trigger a configuration change,
+    // so DisplayListener catches it too.
     val configuration = LocalConfiguration.current
-    LaunchedEffect(configuration) { viewModel.onDisplayRotation(activity.display.rotation) }
+    LaunchedEffect(configuration) {
+        viewModel.onDisplayRotation(activity.display?.rotation ?: Surface.ROTATION_0)
+    }
+    LifecycleStartEffect(activity) {
+        val dm = activity.getSystemService(DisplayManager::class.java)
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                val display = activity.display ?: return
+                if (display.displayId == displayId) viewModel.onDisplayRotation(display.rotation)
+            }
+        }
+        dm?.registerDisplayListener(listener, null)
+        viewModel.onDisplayRotation(activity.display?.rotation ?: Surface.ROTATION_0)
+        onStopOrDispose { dm?.unregisterDisplayListener(listener) }
+    }
 
     LifecycleStartEffect(activity) {
         val listener = object : OrientationEventListener(activity) {
@@ -161,6 +191,15 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore) {
                     },
                     onExport = { viewModel.exporter?.choose(editing.folder) },
                     onRename = controller::rename,
+                    onInspectMissing = controller::inspectMissing,
+                    onRelinkMissing = controller::relinkMissing,
+                    onRestoreMissing = controller::restoreMissingClips,
+                    onRestoreTrashedClips = { onFailed, onRestored ->
+                        controller.restoreClips(editing.folder, onFailed = onFailed, onRestored = onRestored)
+                    },
+                    onMediaAccessGranted = {
+                        viewModel.backup?.mediaAccessGranted() ?: controller.rescan()
+                    },
                 )
             }
         } else if (filmchenList != null && filmchen != null && controller != null) {
@@ -178,6 +217,9 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore) {
                 onRename = controller::rename,
                 onDelete = controller::delete,
                 onRestore = controller::restore,
+                onTrashClips = controller::trashClips,
+                onRestoreClips = controller::restoreClips,
+                sizes = controller::sizes,
                 highlight = filmchenList?.highlight,
                 top = {
                     val backup = viewModel.backup
@@ -218,6 +260,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore) {
             all = filmchen.all,
             albumName = exporter.albumName,
             exporter = exporter,
+            clipsNotTrashed = filmchen.clipsNotTrashed,
+            onTrashClips = { folder -> controller?.trashClips(folder) },
         )
     }
 }

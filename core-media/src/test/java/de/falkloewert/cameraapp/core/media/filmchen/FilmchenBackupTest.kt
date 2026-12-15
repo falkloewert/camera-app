@@ -78,4 +78,37 @@ class FilmchenBackupTest {
         // A new Filmchen as the target needs no folder.
         assertEquals(FilmchenTarget(enabled = true), backup.copy(target = FilmchenTarget(enabled = true)).mergeInto(emptyList(), FilmchenTarget(), now).target)
     }
+
+    @Test
+    fun aDeletedFilmchenOfTheAppIsNoTargetEvenWhenTheBackupNamesIt() {
+        val backup = FilmchenBackup(savedAt = now, filmchen = listOf(filmchen("a")), target = FilmchenTarget(enabled = true, folder = "b"))
+
+        // New clips would go into a Filmchen the reconcile never shows.
+        val taken = backup.mergeInto(listOf(filmchen("b", deletedAt = now)), FilmchenTarget(), now)
+
+        assertNull(taken.target)
+    }
+
+    @Test
+    fun mergingNewClipsIntoAClipTrashedBackupLiftsTheLockAndExcludesLockedTarget() {
+        val locked = filmchen("a").copy(
+            clips = listOf(FilmchenClip("c1", now - day, 1000)),
+            clipsTrashedAt = now - day,
+        )
+        val backup = FilmchenBackup(savedAt = now, filmchen = listOf(locked), target = FilmchenTarget(enabled = true, folder = "a"))
+
+        // Without new clips: stays locked and cannot become the active target.
+        val unchanged = backup.mergeInto(emptyList(), FilmchenTarget(), now)
+        assertNull(unchanged.target)
+        assertEquals(now - day, unchanged.filmchen.single().clipsTrashedAt)
+
+        // With a newly recorded clip in that folder: lock lifts so the new clip is editable.
+        val merged = backup.mergeInto(
+            listOf(filmchen("a").copy(clips = listOf(FilmchenClip("c2", now, 1000)))),
+            FilmchenTarget(),
+            now,
+        )
+        assertNull(merged.filmchen.single().clipsTrashedAt)
+        assertEquals(listOf("c1", "c2"), merged.filmchen.single().clips.map { it.uri })
+    }
 }

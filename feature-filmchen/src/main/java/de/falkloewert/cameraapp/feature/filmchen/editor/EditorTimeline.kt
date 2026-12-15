@@ -95,6 +95,7 @@ internal fun EditorTimeline(
     media: EditorMedia,
     gestures: TimelineGestures,
     onAdd: () -> Unit,
+    readOnly: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -119,20 +120,22 @@ internal fun EditorTimeline(
             if (span.right < left - margin || span.x > left + viewWidth + margin) continue
             // Keyed: while a handle moves the view, pieces come and go and the held handle must stay the same.
             key(span.piece.id) {
-                PieceView(span, left, viewWidth, margin, span.piece.id == selectedId, layout.pxPerMs, media, handler)
+                PieceView(span, left, viewWidth, margin, span.piece.id == selectedId, readOnly, layout.pxPerMs, media, handler)
             }
         }
-        val addSize = with(density) { ADD_SIZE.toPx() }
-        val addGap = with(density) { 8.dp.toPx() }
-        val addX = minOf(layout.widthPx - left + addGap, viewWidth - addSize - addGap)
-        // Floating over the pieces it would hide the selected piece's right handle: it gives way while one is under it.
-        val selectedEnd = layout.spans.firstOrNull { it.piece.id == selectedId }?.right?.minus(left)
-        val handleWidth = with(density) { HANDLE_WIDTH.toPx() }
-        if (selectedEnd == null || selectedEnd <= addX || selectedEnd - handleWidth > addX + addSize) {
-            AddButton(
-                onAdd,
-                Modifier.offset { IntOffset(addX.roundToInt(), (PIECE_TOP + (PIECE_HEIGHT - ADD_SIZE) / 2).roundToPx()) },
-            )
+        if (!readOnly) {
+            val addSize = with(density) { ADD_SIZE.toPx() }
+            val addGap = with(density) { 8.dp.toPx() }
+            val addX = minOf(layout.widthPx - left + addGap, viewWidth - addSize - addGap)
+            // Floating over the pieces it would hide the selected piece's right handle: it gives way while one is under it.
+            val selectedEnd = layout.spans.firstOrNull { it.piece.id == selectedId }?.right?.minus(left)
+            val handleWidth = with(density) { HANDLE_WIDTH.toPx() }
+            if (selectedEnd == null || selectedEnd <= addX || selectedEnd - handleWidth > addX + addSize) {
+                AddButton(
+                    onAdd,
+                    Modifier.offset { IntOffset(addX.roundToInt(), (PIECE_TOP + (PIECE_HEIGHT - ADD_SIZE) / 2).roundToPx()) },
+                )
+            }
         }
         // The playhead.
         Box(
@@ -228,6 +231,7 @@ private fun PieceView(
     viewWidth: Float,
     margin: Float,
     selected: Boolean,
+    readOnly: Boolean,
     pxPerMs: Float,
     media: EditorMedia,
     gestures: TimelineGestures,
@@ -258,17 +262,23 @@ private fun PieceView(
             .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier),
     ) {
         if (span.missing) {
-            Column(Modifier.fillMaxWidth().padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                Text(stringResource(R.string.filmchen_editor_missing), fontSize = 10.sp, lineHeight = 11.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.filmchen_editor_missing), fontSize = 10.sp, lineHeight = 11.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                if (span.piece.filmMs > 0L) {
+                    Text(FilmchenLabels.seconds(span.piece.filmMs), fontSize = 9.sp, lineHeight = 10.sp, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+                }
             }
         } else {
             Frames(span, from, to, pxPerMs, media)
             // Its length bottom left, held at the view's left edge while the piece runs on past it.
             if (minOf(x0 + width, viewWidth) - maxOf(x0, 0f) >= with(density) { MIN_LABEL_PIECE.toPx() }) {
-                val handle = if (selected && startsHere && !span.piece.photo) HANDLE_WIDTH else 0.dp
+                val handle = if (selected && startsHere) HANDLE_WIDTH else 0.dp
                 Text(
-                    FilmchenLabels.seconds(span.piece.lengthMs),
+                    FilmchenLabels.seconds(span.piece.filmMs),
                     fontSize = 10.sp,
                     color = Color.White,
                     maxLines = 1,
@@ -291,9 +301,9 @@ private fun PieceView(
             }
         }
     }
-    if (selected && !span.missing) {
-        // A photo has no start to trim: its right handle sets the time it stands.
-        if (startsHere && !span.piece.photo) Handle(x0, top, left = true, gestures)
+    if (selected && !span.missing && !readOnly) {
+        // A photo has no start to trim: both its handles set the time it stands.
+        if (startsHere) Handle(x0, top, left = true, gestures)
         if (endsHere) Handle(x0 + width - with(density) { HANDLE_WIDTH.toPx() }, top, left = false, gestures)
     }
 }
@@ -307,7 +317,7 @@ private fun Frames(span: TimelineLayout.Span, from: Float, to: Float, pxPerMs: F
     val first = floor((from - span.x) / cell).toInt()
     val last = ceil((to - span.x) / cell).toInt()
     for (k in first until last) {
-        val t = span.piece.startMs + (((k + 0.5f) * cell) / pxPerMs).toLong()
+        val t = span.piece.startMs + (((k + 0.5f) * cell) / pxPerMs / span.piece.tempo).toLong()
         val rounded = (t / FRAME_STEP_MS * FRAME_STEP_MS).coerceAtMost(span.piece.outMs)
         Frame(span.piece, rounded, sizePx, media, Modifier.offset { IntOffset((span.x + k * cell - from).roundToInt(), 0) }.size(CELL_WIDTH, PIECE_HEIGHT))
     }
@@ -387,7 +397,7 @@ private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifi
         } else {
             Frame(span.piece, span.piece.startMs, with(density) { TILE_HEIGHT.roundToPx() }, media, Modifier.fillMaxHeight().fillMaxWidth())
             Text(
-                FilmchenLabels.duration(span.piece.lengthMs),
+                FilmchenLabels.duration(span.piece.filmMs),
                 fontSize = 10.sp,
                 color = Color.White,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp),

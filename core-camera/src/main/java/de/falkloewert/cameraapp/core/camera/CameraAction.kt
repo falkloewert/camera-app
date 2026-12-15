@@ -99,6 +99,12 @@ sealed interface CameraAction {
     /** Video quality, one of the lens's `videoQualities`; rebinds in video and time lapse, not while recording. */
     data class SetVideoQuality(val quality: VideoQuality) : CameraAction
 
+    /**
+     * Light and video quality taken over from a backup (#110): stored as wishes whatever the current lens offers, the
+     * way settings loaded at the start are, where [SetLight] and [SetVideoQuality] refuse what this lens lacks.
+     */
+    data class RestoreSettings(val light: LightMode, val videoQuality: VideoQuality?) : CameraAction
+
     /** Video torch on or off, also while recording; needs a lens with a flash unit, see [CameraUiState.torch]. */
     data class SetTorch(val enabled: Boolean) : CameraAction
 
@@ -114,8 +120,8 @@ sealed interface CameraAction {
 
     /**
      * Focus and meter (AF + AE) on [point], e.g. from `PreviewView.meteringPointFactory`, which already
-     * accounts for crop, rotation and front mirroring. Ignored while no camera is bound. Resets exposure
-     * and warmth to neutral: they belong to one tap.
+     * accounts for crop, rotation and front mirroring. Ignored while no camera is bound. Leaves exposure and
+     * warmth as they are (#112): they last until [ResetAdjustments].
      */
     data class FocusAt(val point: MeteringPoint) : CameraAction
 
@@ -124,6 +130,9 @@ sealed interface CameraAction {
 
     /** White balance shift -1 (cold) to 1 (warm), clamped; needs [CameraUiState.warmthAvailable]. */
     data class SetWarmth(val warmth: Float) : CameraAction
+
+    /** Exposure and warmth back to neutral (#112), the one way besides the sliders themselves. */
+    data object ResetAdjustments : CameraAction
     data object StartRecording : CameraAction
     data object StopRecording : CameraAction
 
