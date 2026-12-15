@@ -96,6 +96,12 @@ class AppLog(private val dir: File) {
         private const val RESTART_MS = 5_000L
         private val LINE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 
+        private val LINE_PARTS = Regex("""^\S+ (\S+)\s+\d+\s+\d+ (\S) (.*)$""")
+
+        /** A line for reading on the phone: time, level and message, without date, pid and tid. */
+        fun short(line: String): String =
+            LINE_PARTS.find(line)?.destructured?.let { (time, level, rest) -> "$time $level $rest" } ?: line
+
         /** Deletes day files older than [KEEP_DAYS] days before [today]. */
         fun prune(dir: File, today: LocalDate) {
             val oldest = today.minusDays(KEEP_DAYS - 1)
