@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-15 (Lizenz: PolyForm Noncommercial 1.0.0):**
+  Eigener Code (alles außer `:app`) unter PolyForm Noncommercial 1.0.0 (`LICENSE.md`, Text von polyformproject.org), kommerziell nur mit Lizenz von Falk (Falk 2026-12-15). Beiträge per PR erlauben Falk andere Lizenzen. `:app` (Open-Camera-Fork) bleibt GPLv3. „Lizenzen“ in der App nennt das.
 - **2026-12-15 (Info & Hilfe: Protokoll ansehen, Was ist neu, Datenschutz, Lizenzen, Refs #172):**
   „Protokoll“ zeigt die letzten 300 Zeilen (`AppLog.tail`, neueste unten) mit „Teilen“ für alle 7 Tage. „Was ist neu“ öffnet die GitHub-Releases. „Datenschutz & Berechtigungen“ erklärt jede Berechtigung des Manifests, „Lizenzen“ nennt die Fremdbibliotheken (Apache 2.0) und Roboto Flex (OFL). Texte beim Ändern des Manifests mitpflegen.
 - **2026-12-15 (Info & Hilfe: Modi, Fehler melden, Protokoll, Update, Refs #138):**
