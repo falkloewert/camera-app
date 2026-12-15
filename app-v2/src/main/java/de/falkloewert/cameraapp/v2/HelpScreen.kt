@@ -6,7 +6,6 @@ import android.os.Build
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -282,10 +281,9 @@ fun HelpScreen(
                 val scroll = rememberScrollState()
                 LaunchedEffect(Unit) { scroll.scrollTo(scroll.maxValue) }
                 Text(
-                    open.lines.joinToString("\n"),
+                    open.lines.joinToString("\n", transform = AppLog::short),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    modifier = Modifier.verticalScroll(scroll).horizontalScroll(rememberScrollState()),
-                    softWrap = false,
+                    modifier = Modifier.verticalScroll(scroll),
                 )
             },
             confirmButton = {

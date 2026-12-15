@@ -50,4 +50,13 @@ class AppLogTest {
         assertEquals(listOf("b", "c", "d", "e"), AppLog(tmp.root).tail(4))
         assertEquals(listOf("e"), AppLog(tmp.root).tail(1))
     }
+
+    @Test
+    fun onThePhoneALineShowsTimeLevelAndMessage() {
+        assertEquals(
+            "10:30:00.123 I CameraXEngine: bound: back",
+            AppLog.short("2026-12-15 10:30:00.123  4711  4712 I CameraXEngine: bound: back"),
+        )
+        assertEquals("\tat Foo.bar(Foo.kt:1)", AppLog.short("\tat Foo.bar(Foo.kt:1)"))
+    }
 }
