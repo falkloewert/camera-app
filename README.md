@@ -31,6 +31,12 @@ In der App oben rechts auf **?** tippen, dann **7-mal auf „Version“**: der B
 
 Führt lokal oder automatisch in der Docker-Sandbox (JDK 17 + Android SDK 36) `assembleDebug`, `testDebugUnitTest` und `lintDebug` für `:app` und `:spike` aus.
 
-## Lizenz-Hinweis
+## Lizenz
 
-Das noch enthaltene Legacy-Modul `:app` basiert auf [Open Camera](https://opencamera.org.uk/) und steht unter der **GNU General Public License v3** (siehe [`gpl-3.0.txt`](gpl-3.0.txt)). Neue Module ab dem Hardware-Spike (`:spike`) und dem v2-Neubau bestehen zu 100 % aus eigenem Code und sauber lizenzierten Bibliotheken/Assets (u. a. Material Symbols Apache-2.0, Roboto Flex OFL).
+Der eigene Code (alle Module außer `:app`, also `:app-v2`, `:core-*`, `:feature-*`, `:spike`, `rust/`) steht unter der **[PolyForm Noncommercial License 1.0.0](LICENSE.md)**: frei für private, nicht-kommerzielle Projekte, Forschung, Lehre und gemeinnützige Zwecke. **Kommerzielle Nutzung nur mit eigener Lizenz von Falk Loewert, auf Anfrage** (Issue oder GitHub-Profil).
+
+Required Notice: Copyright Falk Loewert (https://github.com/falkloewert/camera-app)
+
+Beiträge: Mit einem Pull Request erklärst du dich einverstanden, dass dein Beitrag unter dieser Lizenz steht und Falk Loewert ihn zusätzlich unter anderen Bedingungen lizenzieren darf (auch kommerziell oder später als Open Source).
+
+Das Legacy-Modul `:app` basiert auf [Open Camera](https://opencamera.org.uk/) und bleibt unter der **GNU General Public License v3** (siehe [`gpl-3.0.txt`](gpl-3.0.txt)). Fremde Bibliotheken und Assets behalten ihre Lizenzen (u. a. AndroidX und Material Symbols Apache-2.0, Roboto Flex OFL).
