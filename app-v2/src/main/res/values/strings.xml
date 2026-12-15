@@ -116,4 +116,35 @@
     <string name="help_agent_control_summary">Coding agents may operate the app via adb (docs/agent-steuerung.md)</string>
     <string name="help_developer_hide">Hide developer area</string>
     <string name="help_developer_hide_summary">Also turns the agent control off</string>
+    <string name="help_section_help">Help</string>
+    <string name="help_modes">Modes explained</string>
+    <string name="help_modes_summary">Photo, Night, Video, Slow motion, Time lapse, Dual, Filmchen</string>
+    <string name="help_modes_text">Photo: normal photos. With „Auto night“ on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake.\n\nVideo: normal videos with sound.\n\nSlow motion: the video plays slower, pick the strength at the top. No sound, main camera only, up to 2× zoom.\n\nTime lapse: the video plays faster, pick the strength at the top. No sound.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nFilmchen (switch in the rail): not a mode but a target. Photos and videos collect over days in a Filmchen that later becomes a film.</string>
+    <string name="help_report">Report a problem</string>
+    <string name="help_report_summary">With the time, so it can be found in the log</string>
+    <string name="help_report_hint">What happened?</string>
+    <string name="help_report_save">Save</string>
+    <string name="help_report_share">Share</string>
+    <string name="help_report_saved">Report saved</string>
+    <string name="help_report_share_title">Problem report Falks Kamera</string>
+    <string name="help_reports">Saved reports</string>
+    <plurals name="help_reports_count">
+        <item quantity="one">%d report</item>
+        <item quantity="other">%d reports</item>
+    </plurals>
+    <string name="help_report_delete">Delete</string>
+    <string name="help_cancel">Cancel</string>
+    <string name="help_close">Close</string>
+    <string name="help_log">Share log</string>
+    <string name="help_log_summary">What the app wrote down in the last 7 days, as a text file</string>
+    <string name="help_log_share_title">Log Falks Kamera</string>
+    <string name="help_log_empty">The log is still empty</string>
+    <string name="help_update">Update</string>
+    <string name="help_update_unknown">Tap to check</string>
+    <string name="help_update_checking">Checking …</string>
+    <string name="help_update_current">This is the newest version</string>
+    <string name="help_update_available">Version %1$s is out, tap to install</string>
+    <string name="help_update_downloading">Downloading … %1$d %%</string>
+    <string name="help_update_no_connection">No connection to GitHub, tap to retry</string>
+    <string name="help_update_download_failed">Download failed, tap to retry</string>
 </resources>

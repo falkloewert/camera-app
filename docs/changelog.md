@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-15 (Info & Hilfe: Modi, Fehler melden, Protokoll, Update, Refs #138):**
+  Neue Gruppe „Hilfe“: Modi erklärt (Dialog), Fehler melden (Text, gespeichert mit Zeit/Version/Gerät/Modus, „Teilen“ hängt die Protokoll-Zeilen −10/+1 min an), Gespeicherte Meldungen (teilen, löschen), Protokoll teilen. Eigenes Protokoll `AppLog`: logcat der App in Tagesdateien, 7 Tage. „Update“ unter „Über die App“ fragt GitHub `releases/latest` (Release-Builds auch beim Start, einmal am Tag), Punkt am „?“ bei neuer Version, Installieren über den Android-Installer. Dafür neu: Berechtigungen INTERNET und REQUEST_INSTALL_PACKAGES, FileProvider (nur `cache/shared/`), Workflow `release.yml` (Tag `vX.Y.Z` → signierte APK als Release), `-PappVersion` setzt versionName/-Code (Falk 2026-12-15).
 - **2026-12-15 (Info & Hilfe, Agenten-Steuerung, Refs #151, #138):**
   „?“ oben rechts im Schwarzband über dem Sucher (`Control.HELP`, Ort `STATUS_BAND`, alle Modi, weg bei Aufnahme/Countdown/Nachtfoto) öffnet die Seite „Info & Hilfe“: Version, Quellcode auf GitHub. 7× auf „Version“ schaltet den Entwickler-Bereich frei, darin der Schalter „Agenten-Steuerung“ (eigene Prefs `developer`, nicht in der Filmchen-Sicherung). Neuer Empfänger `.agent.AgentSteuerung` (exportiert, nur mit DUMP, also nur die adb-Shell): `status` als JSON, `modus`, `dual`, `timer`, `kamera`, `ausloesen`, `seite`, je nur wenn der Knopf da ist. Sichtbarkeit von Moduswahl und Umschalter steht jetzt in `CameraScreenState`. Befehlskarte: `docs/agent-steuerung.md`.
 - **2026-12-14 (Export: alten Film behalten, Closes #169):**

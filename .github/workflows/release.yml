@@ -1,0 +1,66 @@
+name: Release
+
+# A tag v1.2.3 builds the signed release APK of :app-v2 and publishes it as a GitHub release. The app's
+# „Update“ on Info & Hilfe (#138) reads releases/latest and installs the APK from there.
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Only a plain vX.Y.Z (versionCode = X*10000 + Y*100 + Z) on a commit of master becomes a release.
+      - name: Check tag
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}$ ]] || { echo "::error::Tag must be vX.Y.Z with Y, Z < 100"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "::error::Tagged commit is not on master"; exit 1; }
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore release key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release key secrets missing (ANDROID_RELEASE_KEYSTORE_B64, _STORE_PASSWORD, _KEY_ALIAS, _KEY_PASSWORD)."
+            exit 1
+          fi
+          KS="$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS"
+          {
+            echo "CAMERA_APP_RELEASE_KEYSTORE=$KS"
+            echo "CAMERA_APP_RELEASE_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "CAMERA_APP_RELEASE_KEY_ALIAS=$KEY_ALIAS"
+            echo "CAMERA_APP_RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m" \
+            :app-v2:assembleRelease -PappVersion="${GITHUB_REF_NAME#v}"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="FalksKamera-${GITHUB_REF_NAME}.apk"
+          cp app-v2/build/outputs/apk/release/app-v2-release.apk "$APK"
+          gh release create "$GITHUB_REF_NAME" "$APK" --title "$GITHUB_REF_NAME" --generate-notes
