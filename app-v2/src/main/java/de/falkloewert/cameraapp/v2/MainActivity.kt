@@ -11,6 +11,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -34,9 +35,19 @@ class MainActivity : ComponentActivity() {
     private val viewModel: CameraViewModel by viewModels { cameraViewModelFactory }
     private val developerStore by lazy { PreferencesDeveloperStore(this) }
     private val agentControl by lazy { AgentControl(viewModel) }
+    private val help by lazy {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        HelpServices(
+            log = appLog(this),
+            reports = BugReportStore(File(filesDir, "fehlermeldungen")),
+            update = UpdateModel(Updater(this), lifecycleScope, version),
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        help.log.start()
+        help.update.checkIfDue()
         // Light system bar icons over the always dark viewfinder.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -44,7 +55,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             CameraAppTheme {
-                CameraApp(viewModel, developerStore)
+                CameraApp(viewModel, developerStore, help)
             }
         }
     }

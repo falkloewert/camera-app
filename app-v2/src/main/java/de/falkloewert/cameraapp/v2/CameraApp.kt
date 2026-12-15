@@ -56,11 +56,12 @@ import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
  * the viewfinder and the pages instead of it (Filmchen, Info & Hilfe). Camera is required, the microphone only adds sound to videos.
  */
 @Composable
-fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore) {
+fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: HelpServices) {
     val activity = LocalActivity.current ?: return
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filmchenList by viewModel.filmchenList.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
+    val updateStatus by help.update.status.collectAsStateWithLifecycle()
     val controller = viewModel.filmchen
     val filmchen = controller?.state?.collectAsStateWithLifecycle()?.value
 
@@ -229,11 +230,12 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore) {
             )
         } else if (helpOpen) {
             BackHandler(onBack = viewModel::closeHelp)
-            HelpScreen(developerStore = developerStore, onBack = viewModel::closeHelp)
+            HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
         } else {
             CameraScreen(
                 viewModel = viewModel,
                 state = state,
+                updateAvailable = updateStatus is UpdateStatus.Available,
                 onMicHintClick = {
                     if (state.micAccess == CameraAccess.SETTINGS) {
                         askAgainThenSettings(Manifest.permission.RECORD_AUDIO)

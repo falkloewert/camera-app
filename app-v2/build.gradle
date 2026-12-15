@@ -12,8 +12,24 @@ android {
         applicationId "de.falkloewert.cameraapp.v2"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // A release tag v1.2.3 sets -PappVersion=1.2.3 (release.yml); versionCode 10203 keeps updates in order.
+        def appVersion = (project.findProperty('appVersion') ?: '0.1.0').toString()
+        def (major, minor, patch) = appVersion.tokenize('.').collect { it.toInteger() }
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = appVersion
+    }
+
+    // Release key from release.yml's secrets; without them (PC test builds) release is signed with the debug key.
+    def releaseKeystore = System.getenv('CAMERA_APP_RELEASE_KEYSTORE')
+    signingConfigs {
+        if (releaseKeystore) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv('CAMERA_APP_RELEASE_STORE_PASSWORD')
+                keyAlias System.getenv('CAMERA_APP_RELEASE_KEY_ALIAS')
+                keyPassword System.getenv('CAMERA_APP_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
 
     compileOptions {
@@ -31,6 +47,7 @@ android {
 
     buildTypes {
         release {
+            signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.debug
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -71,6 +88,8 @@ dependencies {
     implementation 'androidx.camera:camera-view:1.7.0'
 
     testImplementation 'junit:junit:4.13.2'
+    // The real org.json for Releases.parse; android.jar has only stubs in JVM tests.
+    testImplementation 'org.json:json:20240303'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'
 }
 

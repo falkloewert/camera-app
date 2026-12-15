@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider (#138): only the cache folder SHARED_DIR (Update.kt), never the Filmchen manifests or settings. -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+</paths>

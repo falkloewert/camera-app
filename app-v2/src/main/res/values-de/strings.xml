@@ -116,4 +116,35 @@
     <string name="help_agent_control_summary">Coding-Agenten dürfen die App per adb bedienen (docs/agent-steuerung.md)</string>
     <string name="help_developer_hide">Entwickler-Bereich ausblenden</string>
     <string name="help_developer_hide_summary">Schaltet auch die Agenten-Steuerung aus</string>
+    <string name="help_section_help">Hilfe</string>
+    <string name="help_modes">Modi erklärt</string>
+    <string name="help_modes_summary">Foto, Nacht, Video, Zeitlupe, Zeitraffer, Dual, Filmchen</string>
+    <string name="help_modes_text">Foto: normale Fotos. Ist „Nacht automatisch“ in der Leiste an, wird im Dunkeln von selbst ein Nachtfoto (Mond im Auslöser).\n\nNacht: jedes Foto als Nachtfoto. Es belichtet länger, also ruhig halten, bis es gespeichert ist; der Punkt im Kreis zeigt, ob du wackelst.\n\nVideo: normale Videos mit Ton.\n\nZeitlupe: das Video läuft langsamer, die Stärke wählst du oben. Ohne Ton, nur mit der Hauptkamera, bis 2× Zoom.\n\nZeitraffer: das Video läuft schneller, die Stärke wählst du oben. Ohne Ton.\n\nDual (Schalter in der Leiste): vordere und hintere Kamera zugleich, die Selfie-Blase lässt sich verschieben und in der Größe ändern.\n\nFilmchen (Schalter in der Leiste): kein Modus, sondern ein Ziel. Fotos und Videos sammeln sich über Tage in einem Filmchen, daraus wird später ein Film.</string>
+    <string name="help_report">Fehler melden</string>
+    <string name="help_report_summary">Mit Zeitpunkt, damit es im Protokoll zu finden ist</string>
+    <string name="help_report_hint">Was ist passiert?</string>
+    <string name="help_report_save">Speichern</string>
+    <string name="help_report_share">Teilen</string>
+    <string name="help_report_saved">Meldung gespeichert</string>
+    <string name="help_report_share_title">Fehlermeldung Falks Kamera</string>
+    <string name="help_reports">Gespeicherte Meldungen</string>
+    <plurals name="help_reports_count">
+        <item quantity="one">%d Meldung</item>
+        <item quantity="other">%d Meldungen</item>
+    </plurals>
+    <string name="help_report_delete">Löschen</string>
+    <string name="help_cancel">Abbrechen</string>
+    <string name="help_close">Schließen</string>
+    <string name="help_log">Protokoll teilen</string>
+    <string name="help_log_summary">Was die App die letzten 7 Tage aufgeschrieben hat, als Textdatei</string>
+    <string name="help_log_share_title">Protokoll Falks Kamera</string>
+    <string name="help_log_empty">Das Protokoll ist noch leer</string>
+    <string name="help_update">Update</string>
+    <string name="help_update_unknown">Tippen zum Prüfen</string>
+    <string name="help_update_checking">Suche …</string>
+    <string name="help_update_current">Das ist die neueste Version</string>
+    <string name="help_update_available">Version %1$s ist da, tippen zum Installieren</string>
+    <string name="help_update_downloading">Lädt … %1$d %%</string>
+    <string name="help_update_no_connection">Keine Verbindung zu GitHub, tippen zum Wiederholen</string>
+    <string name="help_update_download_failed">Download fehlgeschlagen, tippen zum Wiederholen</string>
 </resources>
