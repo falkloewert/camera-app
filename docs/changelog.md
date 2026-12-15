@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-15 (Info & Hilfe: Protokoll ansehen, Was ist neu, Datenschutz, Lizenzen, Refs #172):**
+  „Protokoll“ zeigt die letzten 300 Zeilen (`AppLog.tail`, neueste unten) mit „Teilen“ für alle 7 Tage. „Was ist neu“ öffnet die GitHub-Releases. „Datenschutz & Berechtigungen“ erklärt jede Berechtigung des Manifests, „Lizenzen“ nennt die Fremdbibliotheken (Apache 2.0) und Roboto Flex (OFL). Texte beim Ändern des Manifests mitpflegen.
 - **2026-12-15 (Info & Hilfe: Modi, Fehler melden, Protokoll, Update, Refs #138):**
   Neue Gruppe „Hilfe“: Modi erklärt (Dialog), Fehler melden (Text, gespeichert mit Zeit/Version/Gerät/Modus, „Teilen“ hängt die Protokoll-Zeilen −10/+1 min an), Gespeicherte Meldungen (teilen, löschen), Protokoll teilen. Eigenes Protokoll `AppLog`: logcat der App in Tagesdateien, 7 Tage. „Update“ unter „Über die App“ fragt GitHub `releases/latest` (Release-Builds auch beim Start, einmal am Tag), Punkt am „?“ bei neuer Version, Installieren über den Android-Installer. Dafür neu: Berechtigungen INTERNET und REQUEST_INSTALL_PACKAGES, FileProvider (nur `cache/shared/`), Workflow `release.yml` (Tag `vX.Y.Z` → signierte APK als Release), `-PappVersion` setzt versionName/-Code (Falk 2026-12-15).
 - **2026-12-15 (Info & Hilfe, Agenten-Steuerung, Refs #151, #138):**

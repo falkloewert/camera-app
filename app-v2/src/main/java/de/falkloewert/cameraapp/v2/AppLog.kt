@@ -65,6 +65,16 @@ class AppLog(private val dir: File) {
     /** Day files, oldest first. */
     fun files(): List<File> = dir.listFiles { f -> f.name.endsWith(".log") }.orEmpty().sortedBy { it.name }
 
+    /** The last [count] lines, from the newest day files back. */
+    fun tail(count: Int): List<String> {
+        val lines = ArrayDeque<String>()
+        for (file in files().asReversed()) {
+            lines.addAll(0, file.readLines().takeLast(count - lines.size))
+            if (lines.size >= count) break
+        }
+        return lines
+    }
+
     /** Lines from [from] to [to] (both inclusive); continuation lines without a time stay with the line above. */
     fun excerpt(from: LocalDateTime, to: LocalDateTime): String = buildString {
         var inside = false
