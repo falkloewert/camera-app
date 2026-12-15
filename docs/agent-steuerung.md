@@ -54,7 +54,7 @@ Alle Befehle außer `status` und `seite` gehen nur auf der Kamera-Seite. Gleiche
 | `welt` | `foto` `video` |
 | `dual` | `true` `false` |
 | `kamera` | `hinten` `vorne` (in Dual die Kamera im großen Bild) |
-| `timer` | Sekunden, `0` = aus |
+| `timer` | Sekunden, `0` = aus, `null` außerhalb der Foto-Welt (kein Timer-Knopf) |
 | `countdown` | Restsekunden oder `null` |
 | `aufnahme`, `pausiert` | laufende Video-Aufnahme |
 | `bereit` | Auslöser aktiv: Kamera gebunden, nichts wird gerade gespeichert |

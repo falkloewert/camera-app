@@ -113,12 +113,14 @@ class AgentControlTest {
     @Test
     fun timerOnlyInPhotoAndOnlyItsSteps() {
         assertTrue(run("timer", "3").ok)
-        assertEquals(3, vm.currentScreenState().timerSeconds)
+        assertEquals(3, vm.currentScreenState().rail.timer)
         assertFalse(run("timer", "4").ok)
 
         run("modus", "video")
         assertFalse(run("timer", "5").ok)
-        assertEquals(3, vm.currentScreenState().timerSeconds)
+        assertEquals(null, vm.currentScreenState().rail.timer)
+        run("modus", "foto")
+        assertEquals(3, vm.currentScreenState().rail.timer)
     }
 
     @Test

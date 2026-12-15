@@ -131,7 +131,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "welt" to if (state.world == CaptureWorld.PHOTO) "foto" else "video",
             "dual" to state.screenMode.dual,
             "kamera" to LENSES.entries.first { it.value == state.lens }.key,
-            "timer" to state.timerSeconds,
+            "timer" to state.rail.timer,
             "countdown" to state.countdown,
             "aufnahme" to state.isRecording,
             "pausiert" to state.isPaused,
