@@ -24,32 +24,41 @@ class AppLog(private val dir: File) {
         Thread(::follow, "AppLog").apply { isDaemon = true }.start()
     }
 
+    /** Follows logcat; when it ends (logd restarted) it starts again after the last line it wrote. */
     private fun follow() {
-        try {
-            val process = ProcessBuilder("logcat", "-v", "threadtime", "-v", "year", "--pid=${android.os.Process.myPid()}")
-                .redirectErrorStream(true)
-                .start()
-            var day: String? = null
-            var out: java.io.Writer? = null
-            var written = 0L
-            process.inputStream.bufferedReader().forEachLine { line ->
-                val lineDay = dayOf(line) ?: day ?: LocalDate.now().toString()
-                if (lineDay != day) {
-                    out?.close()
-                    day = lineDay
-                    val file = File(dir, "$lineDay.log")
-                    written = file.length()
-                    out = file.appendingWriter()
-                    prune(dir, LocalDate.parse(lineDay))
+        var day: String? = null
+        var out: java.io.Writer? = null
+        var written = 0L
+        var last: String? = null
+        while (true) {
+            try {
+                val since = last?.let { listOf("-T", it) }.orEmpty()
+                val command = listOf("logcat", "-v", "threadtime", "-v", "year", "--pid=${android.os.Process.myPid()}") + since
+                val process = ProcessBuilder(command).redirectErrorStream(true).start()
+                process.inputStream.bufferedReader().forEachLine { line ->
+                    val time = timeOf(line)
+                    // -T repeats the line at that very time.
+                    if (time != null && last != null && line.substring(0, 23) <= last!!) return@forEachLine
+                    val lineDay = time?.toLocalDate()?.toString() ?: day ?: LocalDate.now().toString()
+                    if (lineDay != day) {
+                        out?.close()
+                        day = lineDay
+                        val file = File(dir, "$lineDay.log")
+                        written = file.length()
+                        out = file.appendingWriter()
+                        prune(dir, LocalDate.parse(lineDay))
+                    }
+                    // A runaway loop must not fill the phone; the rest of the day is lost, the next day starts fresh.
+                    if (written < MAX_DAY_BYTES) {
+                        out?.apply { write(line); write("\n"); flush() }
+                        written += line.length + 1
+                    }
+                    if (time != null) last = line.substring(0, 23)
                 }
-                // A runaway loop must not fill the phone; the rest of the day is lost, the next day starts fresh.
-                if (written < MAX_DAY_BYTES) {
-                    out?.apply { write(line); write("\n"); flush() }
-                    written += line.length + 1
-                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Protokoll interrupted", e)
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Protokoll stopped", e)
+            Thread.sleep(RESTART_MS)
         }
     }
 
@@ -74,6 +83,7 @@ class AppLog(private val dir: File) {
         const val KEEP_DAYS = 7L
         const val MAX_DAY_BYTES = 8L * 1024 * 1024
         private const val TAG = "AppLog"
+        private const val RESTART_MS = 5_000L
         private val LINE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 
         /** Deletes day files older than [KEEP_DAYS] days before [today]. */
@@ -87,9 +97,12 @@ class AppLog(private val dir: File) {
 
         /** The time of a `logcat -v threadtime -v year` line, null for anything else (e.g. „--------- beginning of main“). */
         fun timeOf(line: String): LocalDateTime? =
-            if (line.length < 23) null else runCatching { LocalDateTime.parse(line.substring(0, 23), LINE_TIME) }.getOrNull()
-
-        private fun dayOf(line: String): String? = timeOf(line)?.toLocalDate()?.toString()
+            // Cheap shape check first: stack trace lines would each throw in parse.
+            if (line.length < 23 || line[4] != '-' || line[10] != ' ' || line[19] != '.') {
+                null
+            } else {
+                runCatching { LocalDateTime.parse(line.substring(0, 23), LINE_TIME) }.getOrNull()
+            }
 
         private fun File.appendingWriter() = java.io.FileOutputStream(this, true).bufferedWriter()
     }

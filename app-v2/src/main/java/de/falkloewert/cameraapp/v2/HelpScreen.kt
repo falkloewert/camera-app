@@ -171,7 +171,7 @@ fun HelpScreen(
                     headline = stringResource(R.string.help_log),
                     supporting = stringResource(R.string.help_log_summary),
                     modifier = Modifier.clickable {
-                        if (appLog.files().isEmpty()) message(logEmpty) else shareLog(context, appLog, logTitle)
+                        if (appLog.files().isEmpty()) message(logEmpty) else scope.launch { shareLog(context, appLog, logTitle) }
                     },
                 )
             }
@@ -249,7 +249,7 @@ fun HelpScreen(
             onSave = { text, share ->
                 val report = newReport(text)
                 dialog = null
-                if (share) shareReport(context, report, appLog, reportTitle) else message(saved)
+                if (share) scope.launch { shareReport(context, report, appLog, reportTitle) } else message(saved)
             },
             onDismiss = { dialog = null },
         )
@@ -275,7 +275,7 @@ fun HelpScreen(
             title = { Text(open.report.whenText()) },
             text = { Text(open.report.toText(), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
-                TextButton(onClick = { shareReport(context, open.report, appLog, reportTitle) }) {
+                TextButton(onClick = { scope.launch { shareReport(context, open.report, appLog, reportTitle) } }) {
                     Text(stringResource(R.string.help_report_share))
                 }
             },
@@ -316,6 +316,13 @@ private fun updateText(status: UpdateStatus): String = when (status) {
 @Composable
 private fun NewReportDialog(onSave: (String, share: Boolean) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
+    // Two fast taps would save two reports before the dialog is gone.
+    var sent by remember { mutableStateOf(false) }
+    fun send(share: Boolean) {
+        if (sent) return
+        sent = true
+        onSave(text, share)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.help_report)) },
@@ -329,12 +336,12 @@ private fun NewReportDialog(onSave: (String, share: Boolean) -> Unit, onDismiss:
             )
         },
         confirmButton = {
-            TextButton(onClick = { onSave(text, true) }, enabled = text.isNotBlank()) {
+            TextButton(onClick = { send(share = true) }, enabled = text.isNotBlank()) {
                 Text(stringResource(R.string.help_report_share))
             }
         },
         dismissButton = {
-            TextButton(onClick = { onSave(text, false) }, enabled = text.isNotBlank(), modifier = Modifier.testTag(TAG_REPORT_SAVE)) {
+            TextButton(onClick = { send(share = false) }, enabled = text.isNotBlank(), modifier = Modifier.testTag(TAG_REPORT_SAVE)) {
                 Text(stringResource(R.string.help_report_save))
             }
         },

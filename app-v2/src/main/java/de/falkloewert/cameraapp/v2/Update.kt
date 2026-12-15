@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -36,7 +37,7 @@ object Releases {
     /** Whether [candidate] is a newer `major.minor.patch` than [current]; anything after a „-“ is ignored. */
     fun isNewer(candidate: String, current: String): Boolean {
         val a = parts(candidate) ?: return false
-        val b = parts(current) ?: return true
+        val b = parts(current) ?: return false
         for (i in 0 until 3) if (a[i] != b[i]) return a[i] > b[i]
         return false
     }
@@ -137,29 +138,35 @@ class UpdateModel(private val updater: Updater, private val scope: CoroutineScop
     private val _status = MutableStateFlow<UpdateStatus>(UpdateStatus.Unknown)
     val status: StateFlow<UpdateStatus> = _status
 
+    // The quiet check leaves the status alone, so the status alone cannot say that a request runs.
+    private var running: Job? = null
+
     /** At start: release builds once a day, quietly (no connection stays Unknown). */
     fun checkIfDue() {
         if (updater.checksByItself && updater.dueToday()) check(quiet = true)
     }
 
     fun check(quiet: Boolean = false) {
-        if (_status.value is UpdateStatus.Checking || _status.value is UpdateStatus.Downloading) return
+        if (running?.isActive == true) {
+            if (!quiet && _status.value !is UpdateStatus.Downloading) _status.value = UpdateStatus.Checking
+            return
+        }
         val before = _status.value
         if (!quiet) _status.value = UpdateStatus.Checking
-        scope.launch {
+        running = scope.launch {
             _status.value = try {
                 updater.newer(currentVersion)?.let { UpdateStatus.Available(it) } ?: UpdateStatus.Current
             } catch (e: Exception) {
                 Log.w(TAG, "Update check failed", e)
-                if (quiet) before else UpdateStatus.Failed(null)
+                if (_status.value == UpdateStatus.Checking) UpdateStatus.Failed(null) else before
             }
         }
     }
 
     fun install(release: Release) {
-        if (_status.value is UpdateStatus.Downloading) return
+        if (running?.isActive == true) return
         _status.value = UpdateStatus.Downloading(release, 0f)
-        scope.launch {
+        running = scope.launch {
             try {
                 val apk = updater.download(release) { p -> _status.value = UpdateStatus.Downloading(release, p) }
                 _status.value = UpdateStatus.Available(release)

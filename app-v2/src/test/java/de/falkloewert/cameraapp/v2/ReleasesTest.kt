@@ -34,5 +34,7 @@ class ReleasesTest {
         // A debug build's suffix does not count.
         assertFalse(Releases.isNewer("0.2.0", "0.2.0-debug"))
         assertFalse(Releases.isNewer("kaputt", "0.2.0"))
+        // Without a version of its own the app offers nothing rather than every release.
+        assertFalse(Releases.isNewer("0.2.0", ""))
     }
 }
