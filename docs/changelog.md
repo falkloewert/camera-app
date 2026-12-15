@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-15 (Info & Hilfe, Agenten-Steuerung, Refs #151, #138):**
+  „?“ oben rechts im Schwarzband über dem Sucher (`Control.HELP`, Ort `STATUS_BAND`, alle Modi, weg bei Aufnahme/Countdown/Nachtfoto) öffnet die Seite „Info & Hilfe“: Version, Quellcode auf GitHub. 7× auf „Version“ schaltet den Entwickler-Bereich frei, darin der Schalter „Agenten-Steuerung“ (eigene Prefs `developer`, nicht in der Filmchen-Sicherung). Neuer Empfänger `.agent.AgentSteuerung` (exportiert, nur mit DUMP, also nur die adb-Shell): `status` als JSON, `modus`, `dual`, `timer`, `kamera`, `ausloesen`, `seite`, je nur wenn der Knopf da ist. Sichtbarkeit von Moduswahl und Umschalter steht jetzt in `CameraScreenState`. Befehlskarte: `docs/agent-steuerung.md`.
 - **2026-12-14 (Export: alten Film behalten, Closes #169):**
   Ein neuer Film-Export ersetzte den alten immer (alter in den Papierkorb). Jetzt steht im Export-Blatt ein Haken „Film vom … ersetzen“ (an wie bisher); abgewählt bleibt der alte Film liegen und der neue bekommt vom MediaStore „(1)“ (Falk 2026-12-14). Gemerkt wird der neue Export, der alte ist danach eine normale Galerie-Datei. Nicht für „Für Schnitt-Apps“ (zwei Sätze 01.mp4 … in einem Ordner).
 - **2026-12-14 (Editor: Clips im Papierkorb sind als solche erkennbar, Refs #113):**

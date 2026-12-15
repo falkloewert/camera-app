@@ -97,4 +97,23 @@
     <string name="rail_more">Mehr Schalter</string>
     <string name="rail_less">Weniger Schalter</string>
     <string name="rail_ring_light">Ringlicht</string>
+
+    <string name="help">Info &amp; Hilfe</string>
+    <string name="help_back">Zurück</string>
+    <string name="help_section_about">Über die App</string>
+    <string name="help_version">Version</string>
+    <string name="help_version_value">%1$s (%2$d)</string>
+    <string name="help_source">Quellcode auf GitHub</string>
+    <string name="help_no_browser">Kein Browser gefunden</string>
+    <plurals name="help_unlock_left">
+        <item quantity="one">Noch %d-mal tippen, dann ist der Entwickler-Bereich an</item>
+        <item quantity="other">Noch %d-mal tippen, dann ist der Entwickler-Bereich an</item>
+    </plurals>
+    <string name="help_unlock_done">Der Entwickler-Bereich ist an</string>
+    <string name="help_unlock_already">Der Entwickler-Bereich ist schon an</string>
+    <string name="help_section_developer">Entwickler</string>
+    <string name="help_agent_control">Agenten-Steuerung</string>
+    <string name="help_agent_control_summary">Coding-Agenten dürfen die App per adb bedienen (docs/agent-steuerung.md)</string>
+    <string name="help_developer_hide">Entwickler-Bereich ausblenden</string>
+    <string name="help_developer_hide_summary">Schaltet auch die Agenten-Steuerung aus</string>
 </resources>

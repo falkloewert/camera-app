@@ -105,6 +105,11 @@ class CameraViewModel(
     /** The Filmchen list shows instead of the camera. */
     val filmchenList: StateFlow<FilmchenListRequest?> = _filmchenList
 
+    private val _helpOpen = MutableStateFlow(false)
+
+    /** Info & Hilfe shows instead of the camera (#138). */
+    val helpOpen: StateFlow<Boolean> = _helpOpen
+
     private val local = MutableStateFlow(
         LocalState(
             seenResultSeq = engine.state.value.resultSeq,
@@ -298,7 +303,9 @@ class CameraViewModel(
     }
 
     /** Dual switch in the rail: photo and video stay what they are, slow motion and time lapse go to video. */
-    fun toggleDual() = engine.dispatch(CameraAction.SetDual(!engine.state.value.dual))
+    fun toggleDual() = setDual(!engine.state.value.dual)
+
+    fun setDual(on: Boolean) = engine.dispatch(CameraAction.SetDual(on))
 
     /**
      * Foto/Video switch: photo, or the video mode used last (video if it is gone, e.g. on the other lens). The
@@ -430,10 +437,9 @@ class CameraViewModel(
     fun toggleNight() =
         setLight(if (engine.state.value.settings.light == LightMode.AUTO_NIGHT) LightMode.OFF else LightMode.AUTO_NIGHT)
 
-    fun switchLens() {
-        val other = if (engine.state.value.lens == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK
-        engine.dispatch(CameraAction.SelectLens(other))
-    }
+    fun switchLens() = selectLens(if (engine.state.value.lens == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK)
+
+    fun selectLens(lens: LensFacing) = engine.dispatch(CameraAction.SelectLens(lens))
 
     /** Tap on the viewfinder; [point] comes from the preview view and already accounts for crop and mirroring. */
     fun focusAt(point: MeteringPoint) = engine.dispatch(CameraAction.FocusAt(point))
@@ -504,6 +510,24 @@ class CameraViewModel(
         openFilmchenList(folder)
         return true
     }
+
+    /** The „?“ in the band over the viewfinder; only where it shows ([CameraScreenState.showHelp]). */
+    fun openHelp() {
+        if (currentScreenState().showHelp) _helpOpen.value = true
+    }
+
+    fun closeHelp() {
+        _helpOpen.value = false
+    }
+
+    /**
+     * The screen state right now. [uiState] follows a frame later; the agent control (#151) checks a second step
+     * right after the first.
+     */
+    fun currentScreenState(): CameraScreenState = buildScreenState(engine.state.value, engine.capabilities.value, local.value)
+
+    /** How many actions the camera refused so far; the agent control (#151) reports a refused command. */
+    fun refusals(): Long = engine.state.value.rejectionSeq
 
     override fun onCleared() = onRelease()
 }

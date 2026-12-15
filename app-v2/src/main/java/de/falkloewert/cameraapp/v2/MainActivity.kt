@@ -23,6 +23,8 @@ import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenMedia
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
+import de.falkloewert.cameraapp.v2.agent.AgentBridge
+import de.falkloewert.cameraapp.v2.agent.AgentControl
 import java.io.File
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 
@@ -30,6 +32,8 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 class MainActivity : ComponentActivity() {
 
     private val viewModel: CameraViewModel by viewModels { cameraViewModelFactory }
+    private val developerStore by lazy { PreferencesDeveloperStore(this) }
+    private val agentControl by lazy { AgentControl(viewModel) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,9 +44,20 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             CameraAppTheme {
-                CameraApp(viewModel)
+                CameraApp(viewModel, developerStore)
             }
         }
+    }
+
+    // Only while visible: in the background the camera is unbound and the commands would act on nothing.
+    override fun onStart() {
+        super.onStart()
+        AgentBridge.target = agentControl
+    }
+
+    override fun onStop() {
+        if (AgentBridge.target === agentControl) AgentBridge.target = null
+        super.onStop()
     }
 }
 
