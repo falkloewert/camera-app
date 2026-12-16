@@ -165,6 +165,15 @@ class ScreenStateTest {
     }
 
     @Test
+    fun aShortWaitDimsTheBottomControlsARecordingDoesNot() {
+        assertFalse(buildScreenState(bound(), caps, granted).dimmed)
+        assertTrue(buildScreenState(bound(), caps, granted.copy(countdown = 3)).dimmed)
+        assertTrue(buildScreenState(bound().copy(nightCaptureRunning = true), caps, granted).dimmed)
+        // A recording lasts: the controls fade away instead.
+        assertFalse(buildScreenState(bound(CaptureMode.VIDEO, recording = true), caps, granted).dimmed)
+    }
+
+    @Test
     fun dualRingLightButtonLeavesTheRailDuringAPhotoCountdownButNotWhileFilming() {
         val dualCaps = caps.copy(supportsDual = true)
         assertEquals(LightKind.RING, buildScreenState(bound().copy(dual = true), dualCaps, granted).rail.light)

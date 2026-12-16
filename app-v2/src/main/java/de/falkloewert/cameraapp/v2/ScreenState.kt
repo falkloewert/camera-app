@@ -229,6 +229,11 @@ data class CameraScreenState(
     val worldSwitchVisible: Boolean = true,
     /** The „?“ for Info & Hilfe (#138): gone like the rail while recording, counting down or taking a night shot. */
     val showHelp: Boolean = false,
+    /**
+     * A short wait that ends by itself runs (countdown, night shot): the fixed controls at the bottom stay dimmed instead
+     * of fading away, see [Presence].
+     */
+    val dimmed: Boolean = false,
 )
 
 /** State that lives next to the engine state: permissions, sensor angle, feedback bookkeeping. */
@@ -371,6 +376,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         modeBarVisible = !busy(engine, local) && worldModes.size > 1,
         worldSwitchVisible = !busy(engine, local),
         showHelp = allows(Control.HELP) && !busy(engine, local),
+        dimmed = local.countdown != null || engine.nightCaptureRunning,
     )
 }
 
