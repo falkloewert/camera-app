@@ -76,9 +76,9 @@ class SettingsSheetTest {
         val rail = rail(bound(CaptureMode.VIDEO).copy(torch = true))
         assertEquals(LightKind.TORCH, rail.light)
         assertTrue(rail.lightOn)
-        // No night video (dropped, #126), the timer belongs to photos.
+        // No night video (dropped, #126); the timer is there in video too (#180, off until set).
         assertNull(rail.night)
-        assertNull(rail.timer)
+        assertEquals(0, rail.timer)
         assertEquals(false, rail.grid)
     }
 
