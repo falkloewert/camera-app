@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,10 +29,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -55,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -73,7 +77,8 @@ import kotlinx.coroutines.delay
 
 /**
  * The rail top right (#125, like Snapchat): light, night, dual, Filmchen and timer as symbols, the grid behind the
- * arrow; opened, every button carries its name. [filmchen] null hides the Filmchen button (recording, not loaded).
+ * arrow; opened, every button carries its name. [timerPicking]: the timer capsule is open; the screen closes it on a
+ * viewfinder tap. [filmchen] null hides the Filmchen button (recording, not loaded).
  */
 @Composable
 internal fun Rail(
@@ -86,15 +91,15 @@ internal fun Rail(
     onOpenFilmchen: () -> Unit,
     onFilmchenBounds: (Rect) -> Unit,
     onTimer: (Int) -> Unit,
+    timerPicking: Boolean,
+    onTimerPicking: (Boolean) -> Unit,
     onGrid: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(rail.hasMore) { if (!rail.hasMore) open = false }
-    // The timer capsule (#136); it goes with the timer, e.g. when a recording starts.
-    // ponytail: a tap beside the capsule leaves it open; close it on a viewfinder tap if that bothers in use.
-    var picking by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(rail.timer == null) { if (rail.timer == null) picking = false }
+    // The timer capsule (#136) goes with the timer, e.g. when a recording starts.
+    LaunchedEffect(rail.timer == null) { if (rail.timer == null) onTimerPicking(false) }
     // A locked button (#160) explains itself for a while; gone with the lock, e.g. when a countdown starts.
     var hint by remember { mutableStateOf<Control?>(null) }
     // Each tap counts, so a second tap shows the reason for the full time again.
@@ -155,9 +160,9 @@ internal fun Rail(
             }
         }
         RailPlace(rail.timer) { seconds ->
-            RailRow(stringResource(R.string.setting_timer), open && !picking) {
-                TimerCapsule(seconds, picking, glyphAngle, onOpen = { picking = true }) {
-                    picking = false
+            RailRow(stringResource(R.string.setting_timer), open && !timerPicking) {
+                TimerCapsule(seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
+                    onTimerPicking(false)
                     onTimer(it)
                 }
             }
@@ -297,18 +302,16 @@ private fun TimerCapsule(seconds: Int, picking: Boolean, glyphAngle: State<Float
         tween(CAPSULE_MS),
         label = "capsule",
     )
+    // Plain 40 dp circles, not IconButton: its 48 dp touch frame would push the choices apart and off centre.
     @Composable
-    fun Choice(on: Boolean, tag: String, onClick: () -> Unit, content: @Composable () -> Unit) = IconButton(
-        onClick = onClick,
-        colors = IconButtonDefaults.iconButtonColors(
-            containerColor = if (on) scheme.onSurface else Color.Transparent,
-            contentColor = if (on) scheme.surface else scheme.onSurface,
-        ),
-        modifier = Modifier.testTag(tag),
-        content = content,
-    )
+    fun Choice(on: Boolean, tag: String, onClick: () -> Unit, content: @Composable () -> Unit) = Box(
+        Modifier.size(RAIL_BUTTON_SIZE).clip(CircleShape).background(if (on) scheme.onSurface else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { CompositionLocalProvider(LocalContentColor provides if (on) scheme.surface else scheme.onSurface, content = content) }
+    // The padding gives the 48 dp place of every rail button, so the capsule's right end sits on the rail's axis.
     Box(
-        Modifier.size(width, RAIL_BUTTON_SIZE).clip(CircleShape).background(overlayContainer()),
+        Modifier.padding(CAPSULE_GAP).size(width, RAIL_BUTTON_SIZE).clip(CircleShape).background(overlayContainer()),
         contentAlignment = Alignment.CenterEnd,
     ) {
         // Laid out at full width from the right and clipped by the growing capsule; closed, the choices are left out.
@@ -398,8 +401,8 @@ private val CLOCK_BODY_DROP = 1.9.dp
 /** Gap between the choices of the timer capsule. */
 private val CAPSULE_GAP = 4.dp
 
-/** The capsule grows and shrinks a bit faster than the fades (§7), it is a direct answer to the tap. */
-private const val CAPSULE_MS = 220
+/** The capsule grows and shrinks faster than the fades (§7), it is a direct answer to the tap (Falk: quick). */
+private const val CAPSULE_MS = 150
 
 /** How long a locked button's reason stays (#160). */
 private const val LOCK_HINT_MS = 3_000L
