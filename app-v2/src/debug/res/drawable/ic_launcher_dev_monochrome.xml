@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon layer of the debug icon: blades and the sash in one colour, "DEV" cut out of the sash; the system
+     tints it. The blades stop at the sash, so nothing shows through the letters. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45">
+        <clip-path android:pathData="M-30,-30 H138 V25 H-30 Z M-30,39 H138 V138 H-30 Z" />
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="-45">
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:pathData="M64.76,53.60 L77.84,66.68 A27,27 0 0,1 57.48,80.77 Z M59.73,63.12 L54.94,80.98 A27,27 0 0,1 32.55,70.40 Z M48.96,63.52 L31.10,68.31 A27,27 0 0,1 29.07,43.63 Z M43.24,54.40 L30.16,41.32 A27,27 0 0,1 50.52,27.23 Z M48.27,44.88 L53.06,27.02 A27,27 0 0,1 75.45,37.60 Z M59.04,44.48 L76.90,39.69 A27,27 0 0,1 78.93,64.37 Z" />
+        </group>
+    </group>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M0,25 H108 V39 H0 Z M43,28 H47.5 L50.5,31 V33 L47.5,36 H43 Z M44.8,29.8 H46.8 L48.7,31.7 V32.3 L46.8,34.2 H44.8 Z M52,28 H57 V29.8 H53.8 V31.1 H56.4 V32.9 H53.8 V34.2 H57 V36 H52 Z M58,28 H59.9 L61.5,33.4 L63.1,28 H65 L62.5,36 H60.5 Z" />
+    </group>
+</vector>
