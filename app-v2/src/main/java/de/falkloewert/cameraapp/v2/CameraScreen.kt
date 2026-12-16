@@ -659,9 +659,14 @@ private fun Controls(
                     onClick = viewModel::onShutter,
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
-                    // The moon: this photo runs night and takes seconds (like Google Camera, #142). Otherwise the film
-                    // mark while the capture goes into a Filmchen (#152); the moon wins, it warns of the wait.
+                    contentDescription = state.countdown?.let { stringResource(R.string.shutter_cancel_countdown) },
+                    // The cross: a tap cancels the running self-timer (#159). The moon: this photo runs night and takes
+                    // seconds (like Google Camera, #142). Otherwise the film mark while the capture goes into a Filmchen
+                    // (#152); the moon wins, it warns of the wait.
                     centerOverlay = when {
+                        state.countdown != null -> {
+                            { Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
                         state.nightShutter -> {
                             { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }

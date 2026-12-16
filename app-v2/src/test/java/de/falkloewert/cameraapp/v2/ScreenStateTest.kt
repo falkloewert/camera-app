@@ -152,6 +152,19 @@ class ScreenStateTest {
     }
 
     @Test
+    fun modeBarAndWorldSwitchLeaveDuringTheCountdown() {
+        val idle = buildScreenState(bound(), caps, granted)
+        assertTrue(idle.modeBarVisible)
+        assertTrue(idle.worldSwitchVisible)
+        // #159: a mode change would cancel the self-timer by accident; the shutter cancels it on purpose.
+        val counting = buildScreenState(bound(), caps, granted.copy(countdown = 3))
+        assertFalse(counting.modeBarVisible)
+        assertFalse(counting.worldSwitchVisible)
+        assertEquals(3, counting.countdown)
+        assertTrue(counting.shutterEnabled)
+    }
+
+    @Test
     fun dualRingLightButtonLeavesTheRailDuringAPhotoCountdownButNotWhileFilming() {
         val dualCaps = caps.copy(supportsDual = true)
         assertEquals(LightKind.RING, buildScreenState(bound().copy(dual = true), dualCaps, granted).rail.light)
