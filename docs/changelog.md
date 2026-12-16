@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Debug-Build als eigene App „Falks Kamera Dev“):**
+  Der Update-Knopf meldete „App nicht installiert“: Am Pixel lag ein Debug-Build (Debug-Schlüssel), die Release-APK trägt den Release-Schlüssel, Android lehnt das Update ab. Debug-Builds haben jetzt `applicationIdSuffix '.debug'` (`de.falkloewert.cameraapp.v2.debug`, Name „Falks Kamera Dev“) und liegen neben der Release-App, eigene Filmchen und eigene Sicherung (MediaStore-Besitzer). Skripte, Test-Skill und `docs/agent-steuerung.md` nutzen das neue Package mit vollem Activity-Namen.
 - **2026-12-15 (Lizenz: PolyForm Noncommercial 1.0.0):**
   Eigener Code (alles außer `:app`) unter PolyForm Noncommercial 1.0.0 (`LICENSE.md`, Text von polyformproject.org), kommerziell nur mit Lizenz von Falk (Falk 2026-12-15). Beiträge per PR erlauben Falk andere Lizenzen. `:app` (Open-Camera-Fork) bleibt GPLv3. „Lizenzen“ in der App nennt das.
 - **2026-12-15 (Info & Hilfe: Protokoll ansehen, Was ist neu, Datenschutz, Lizenzen, Refs #172):**

@@ -22,6 +22,6 @@ echo "3/5 phone hardware matrix"; "$ROOT/scripts/acceptance/run-device.sh" "$PHO
 echo "4/5 phone UI walk"
 $ADB -s "$PHONE" install -r "$APK" >/dev/null
 python3 -I "$ROOT/scripts/acceptance/ui-walk.py" "$PHONE" "$OUT"
-$ADB -s "$PHONE" shell am force-stop de.falkloewert.cameraapp.v2
+for app in de.falkloewert.cameraapp.v2 de.falkloewert.cameraapp.v2.debug; do $ADB -s "$PHONE" shell am force-stop $app; done
 echo "5/5 report"; python3 -I "$ROOT/scripts/acceptance/report.py" "$OUT"
 echo "report: $OUT/report.md"

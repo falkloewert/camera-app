@@ -20,7 +20,7 @@ trap '$ADB shell settings put system screen_off_timeout "$old_timeout"' EXIT
 $ADB shell settings put system screen_off_timeout 1800000
 $ADB shell input keyevent KEYCODE_WAKEUP
 # The camera app would hold the camera (CAMERA_IN_USE).
-$ADB shell am force-stop de.falkloewert.cameraapp.v2
+for app in de.falkloewert.cameraapp.v2 de.falkloewert.cameraapp.v2.debug; do $ADB shell am force-stop $app; done
 $ADB shell input keyevent KEYCODE_HOME
 
 # KEEP=true keeps the captures in the album "AcceptanceTest" (Movies/Pictures) for a look at full size.

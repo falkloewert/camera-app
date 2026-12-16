@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug build: own package (.debug), so the launcher must tell it apart from the release app. -->
+    <string name="app_name">Falks Kamera Dev</string>
+</resources>
