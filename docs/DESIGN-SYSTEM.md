@@ -188,7 +188,7 @@ Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11)
 - **Hinter dem Pfeil:** **Timer** (Tippen schaltet aus → 3 → 5 → 10 s → aus, Sekunden als Badge; ein gesetzter Timer steht zugeklappt als Badge am Pfeil) · **Raster** (Drittel-Linien, weiß 50 %, gespeichert).
 - Licht und Nacht sind **ein** Wunsch (`CaptureSettings.light`): Blitz an schaltet Nacht aus und umgekehrt, sichtbar an beiden Knöpfen. Die Taschenlampe bleibt flüchtig.
 - Während Aufnahme, Countdown und Nacht-Foto bleibt nur die Taschenlampe, alles andere verschwindet.
-- **Countdown (#159):** Der Auslöser zeigt ein schwarzes Kreuz (28 dp wie Mond und Filmchen-Zeichen), ein Tipp bricht ohne Foto ab. Moduswahl und Foto/Video-Umschalter sind weg, ihr Platz bleibt.
+- **Countdown (#159):** Der Auslöser zeigt ein schwarzes Kreuz (28 dp wie Mond und Filmchen-Zeichen), ein Tipp bricht ohne Foto ab. Ein Ring (`primary`, 4 dp wie beim Nachtfoto) läuft in der Timer-Zeit um den Auslöser voll. Moduswahl, Zahnrad und Foto/Video-Umschalter blenden in 250 ms auf 30 % ab und sind gesperrt (Testvariante, Abnahme durch Falk offen).
 
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.

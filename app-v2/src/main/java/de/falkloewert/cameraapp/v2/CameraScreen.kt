@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -618,16 +619,20 @@ private fun Controls(
     ) {
         Tagged(Control.ZOOM) { ZoomPill(state.zoomChips, onZoom = viewModel::setZoom) }
         Spacer(Modifier.height(CameraSpacing.Sm))
-        ModeBar(
-            modes = modeItems,
-            selectedModeId = state.screenMode.modeBarId(),
-            onModeSelected = { item ->
-                state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
-            },
-            modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
-            // Space kept also for a single mode, so the shutter does not jump when the world changes.
-            visible = state.modeBarVisible,
-        )
+        // During the countdown (#159) mode bar, settings and Foto/Video switch stay faintly visible but locked.
+        val countingDown = state.countdown != null
+        Dimmable(countingDown) {
+            ModeBar(
+                modes = modeItems,
+                selectedModeId = state.screenMode.modeBarId(),
+                onModeSelected = { item ->
+                    state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
+                },
+                modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
+                // Space kept also for a single mode, so the shutter does not jump when the world changes.
+                visible = state.modeBarVisible || (countingDown && state.worldModes.size > 1),
+            )
+        }
         Spacer(Modifier.height(CameraSpacing.Md))
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = CameraSpacing.Md),
@@ -693,6 +698,9 @@ private fun Controls(
                     }
                 }
                 if (state.isStopping) StoppingRing()
+                // The first value of a countdown is its length; kept until the countdown ends.
+                val countdownLength = remember(state.countdown == null) { state.countdown }
+                if (state.countdown != null && countdownLength != null) CountdownRing(countdownLength)
             }
             // A slow-motion or time-lapse recording cannot switch, so the button leaves instead of sitting there grey.
             if (state.isRecording && !state.canSwitchLens) {
@@ -715,15 +723,23 @@ private fun Controls(
         // Settings left of the switch, the night pill right of it (#142); two equal slots keep the switch centered.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                SettingsButton(visible = state.canOpenSettings, glyphAngle = glyphAngle, onClick = onOpenSettings)
+                Dimmable(countingDown) {
+                    SettingsButton(
+                        visible = state.canOpenSettings || (countingDown && state.settings != null),
+                        glyphAngle = glyphAngle,
+                        onClick = onOpenSettings,
+                    )
+                }
             }
             Spacer(Modifier.size(CameraSpacing.Lg))
-            WorldSwitch(
-                world = state.world,
-                onSelect = viewModel::selectWorld,
-                visible = state.worldSwitchVisible,
-                glyphAngle = glyphAngle,
-            )
+            Dimmable(countingDown) {
+                WorldSwitch(
+                    world = state.world,
+                    onSelect = viewModel::selectWorld,
+                    visible = state.worldSwitchVisible || countingDown,
+                    glyphAngle = glyphAngle,
+                )
+            }
             Spacer(Modifier.size(CameraSpacing.Lg))
             Box(Modifier.weight(1f).heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.CenterStart) {
                 state.nightPill?.let { pill ->
@@ -1058,6 +1074,42 @@ private fun NightCaptureRing(progress: Float?, times: NightTimes?, saved: Boolea
         strokeWidth = NIGHT_RING_STROKE,
     )
 }
+
+/** Fills round the shutter while the self-timer runs (#159): full when the photo is taken after [seconds]. */
+@Composable
+private fun CountdownRing(seconds: Int) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, tween(seconds * 1000, easing = LinearEasing)) }
+    CircularProgressIndicator(
+        progress = { progress.value },
+        modifier = Modifier.size(ShutterButtonDefaults.OuterRingDiameter),
+        color = MaterialTheme.colorScheme.primary,
+        strokeWidth = NIGHT_RING_STROKE,
+    )
+}
+
+/**
+ * [content] faintly visible and locked while [dimmed], with a short fade: it shows what comes back, but takes no tap
+ * and is skipped by TalkBack.
+ */
+@Composable
+private fun Dimmable(dimmed: Boolean, content: @Composable () -> Unit) {
+    val alpha by animateFloatAsState(if (dimmed) DIMMED_ALPHA else 1f, tween(DIM_FADE_MS), label = "dim")
+    Box(Modifier.graphicsLayer { this.alpha = alpha }.then(if (dimmed) Modifier.clearAndSetSemantics {} else Modifier)) {
+        content()
+        // On top, so taps end here and never reach the control below.
+        if (dimmed) {
+            Box(
+                Modifier.matchParentSize().pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                },
+            )
+        }
+    }
+}
+
+private const val DIMMED_ALPHA = 0.3f
+private const val DIM_FADE_MS = 250
 
 /** Spins round the shutter while a clip is finished. */
 @Composable
