@@ -76,8 +76,8 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenState
 import kotlinx.coroutines.delay
 
 /**
- * The rail top right (#125, like Snapchat): light, night, dual, Filmchen and timer as symbols, the grid behind the
- * arrow; opened, every button carries its name. [timerPicking]: the timer capsule is open; the screen closes it on a
+ * The rail top right (#125, like Snapchat): light, night, dual and Filmchen as symbols, the timer too while set
+ * (#136), otherwise it and the grid sit behind the arrow; opened, every button carries its name. [timerPicking]: the timer capsule is open; the screen closes it on a
  * viewfinder tap. [filmchen] null hides the Filmchen button (recording, not loaded).
  */
 @Composable
@@ -159,7 +159,8 @@ internal fun Rail(
                 }
             }
         }
-        RailPlace(rail.timer) { seconds ->
+        // Off, the timer waits behind the arrow; set, it stays in sight with its seconds (Falk 2026-12-16).
+        RailPlace(rail.timer?.takeIf { open || it > 0 || timerPicking }) { seconds ->
             RailRow(stringResource(R.string.setting_timer), open && !timerPicking) {
                 TimerCapsule(seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
                     onTimerPicking(false)
