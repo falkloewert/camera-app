@@ -7,14 +7,14 @@ import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,12 +40,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Badge
@@ -80,6 +79,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
@@ -100,6 +100,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -146,12 +147,12 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
+import java.io.FileNotFoundException
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.FileNotFoundException
-import java.util.Locale
 
 private const val THUMBNAIL_REQUEST_PX = 256
 private const val TIMER_TICK_MS = 250L
@@ -327,6 +328,8 @@ fun CameraScreen(
     // Where a saved capture flies to (CaptureFlight), in root coordinates; null while not on screen.
     var thumbnailBounds by remember { mutableStateOf<Rect?>(null) }
     var filmchenBounds by remember { mutableStateOf<Rect?>(null) }
+    // The rail's timer capsule (#136): a tap in the viewfinder closes it instead of focusing.
+    var timerPicking by rememberSaveable { mutableStateOf(false) }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     var bubbleMoving by remember { mutableStateOf(false) }
     // A tapped bubble shows its handle and arrows; a tap on the viewfinder then only lets go of it (Falk 2026-12-07:
@@ -371,10 +374,16 @@ fun CameraScreen(
                             // The tap comes after the double tap's window: what counts is whether the bubble was
                             // selected when the finger came down, so a timeout in between does not let it focus.
                             var dismisses = false
+                            var closesTimer = false
                             detectTapGestures(
-                                onPress = { dismisses = bubbleSelection.selected },
+                                onPress = {
+                                    dismisses = bubbleSelection.selected
+                                    closesTimer = timerPicking
+                                },
                                 onTap = { offset ->
-                                    if (dismisses) {
+                                    if (closesTimer) {
+                                        timerPicking = false
+                                    } else if (dismisses) {
                                         bubbleSelection.select(false)
                                     } else if (currentState.canFocus) {
                                         focusTap = FocusTap(offset)
@@ -494,7 +503,9 @@ fun CameraScreen(
             onDual = viewModel::toggleDual,
             onOpenFilmchen = { filmchenSheetOpen = true },
             onFilmchenBounds = { filmchenBounds = it },
-            onTimer = viewModel::stepTimer,
+            onTimer = viewModel::setTimer,
+            timerPicking = timerPicking,
+            onTimerPicking = { timerPicking = it },
             onGrid = viewModel::setGrid,
             modifier = Modifier
                 .align(Alignment.TopEnd)

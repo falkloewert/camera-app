@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Timer-Kapsel in der Leiste, #136, Variante A aus dem Mockup):**
+  Timer sitzt vor dem Pfeil (`Control.TIMER` jetzt `Place.RAIL`), der Pfeil trägt nur noch das Raster, Badge am Pfeil entfällt. Aus: normales Timer-Symbol. Tippen öffnet nach links eine Kapsel mit Stoppuhren 3/5/10 und ganz rechts der durchgestrichenen Stoppuhr (Aus), Google-Kamera-Stil; gesetzt zeigt der weiße Knopf die Sekunden fett in der Stoppuhr (immer 24 dp). `stepTimer` entfällt, Auswahl über `setTimer`. Mockup: `~/vorschau/timer-neu/` auf docker01.
 - **2026-12-16 (Agenten-Umgebung: jedes Bedienelement per Befehl, `letztes`, `nachtaktiv`, `scripts/kamera`):**
   Falk gibt die Agenten-Steuerung ganz in Agentenhand. Neu: `staerke`, `helligkeit`, `warm`, `zuruecksetzen`, `seitenverhaeltnis`, `aufloesung`, `filmchen` (aus/neu/Ordner), `seite filmchen-liste`; Status-Felder dazu sowie `letztes` (gespeichertes Bild oder Fehler, ohne Blick ins Album), `nachtaktiv`/`nachtsekunden` (wird das nächste Foto ein Nachtfoto), `filmchen` zeigt auch ein neues Ziel. `scripts/kamera` als Kurzform von docker01 (nur JSON, Exit-Codes, startet die App, `warte` über 9 s). Ohne Befehl bleiben nur Blase, Einstellungs-Knopf und Hinweis „Kein Ton“, mit Grund im `AgentCoverageTest`.
 - **2026-12-16 (Agenten-Steuerung: beschäftigt/frei, Licht, Nacht-Automatik, Raster, Zoom, Pause, Abdeckungs-Test, Refs #191):**

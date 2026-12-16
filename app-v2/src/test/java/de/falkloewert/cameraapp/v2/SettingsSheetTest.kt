@@ -214,10 +214,11 @@ class SettingsSheetTest {
     }
 
     @Test
-    fun theTimerStepsThroughItsChoicesAndTheGridSwitches() {
+    fun theTimerTakesEachChoiceAndTheGridSwitches() {
         val vm = session()
-        val seen = (1..TIMER_SECONDS.size).map { vm.stepTimer(); vm.uiState.value.rail.timer }
-        assertEquals(TIMER_SECONDS.drop(1) + 0, seen)
+        val seen = (TIMER_SECONDS.drop(1) + 0 + 7).map { vm.setTimer(it); vm.uiState.value.rail.timer }
+        // 7 is no choice and leaves the timer off.
+        assertEquals(TIMER_SECONDS.drop(1) + 0 + 0, seen)
         assertFalse(vm.uiState.value.showGrid)
         vm.setGrid(true)
         assertTrue(vm.uiState.value.showGrid)

@@ -73,7 +73,7 @@ enum class Control(val label: String, val place: Place) {
     DUAL("Dual", Place.RAIL),
     FILMCHEN("Filmchen", Place.RAIL),
     /** Self-timer for every mode (#180, one value for photo and video): the countdown ends in the photo or the start of the recording. */
-    TIMER("Timer", Place.RAIL_MORE),
+    TIMER("Timer", Place.RAIL),
     GRID("Raster", Place.RAIL_MORE),
     PHOTO_ASPECT("Seitenverhältnis", Place.SETTINGS_SHEET),
     VIDEO_QUALITY("Video-Auflösung", Place.SETTINGS_SHEET),
@@ -177,7 +177,7 @@ object ControlMap {
 
     init {
         // ponytail: only the rail's visible buttons lock; the hint would cover the name pills behind the arrow.
-        // Lock RAIL_MORE too once timer or grid can be ruled out by a mode.
+        // Lock RAIL_MORE too once the grid can be ruled out by a mode.
         entries.forEach { e ->
             require(e.locked.none { it in e.controls || it.place != Place.RAIL }) { "${e.mode}: locked controls are rail buttons it does not offer" }
         }
