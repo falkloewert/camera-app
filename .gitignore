@@ -28,3 +28,4 @@ graphify-out/
 # Rust build artifacts
 rust/*/target/
 
+__pycache__/

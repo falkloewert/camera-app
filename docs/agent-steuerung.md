@@ -18,6 +18,19 @@ Antwortet die App mit `"fehler":"entwickler-aus"`, sagt der Agent dem Nutzer, da
 
 ## Aufruf
 
+**Kurzform (docker01, empfohlen):** [`scripts/kamera`](../scripts/kamera) baut den Broadcast, gibt nur das JSON aus (eine Zeile) und endet mit Exit 0 (ok), 1 (abgelehnt), 2 (kam nicht an) oder 3 (adb-Fehler). Ist die App nicht offen, startet es sie und wiederholt den Befehl. `warte` geht hier auch über 9 s (mehrere Broadcasts).
+
+```bash
+scripts/kamera status frei letztes          # nur diese Felder
+scripts/kamera modus nacht
+scripts/kamera dual wechseln mal=10 abstand=150
+scripts/kamera ausloesen && scripts/kamera warte frei max=20000
+```
+
+Paket per `KAMERA_PAKET` (Standard Dev-App), Gerät per `ANDROID_SERIAL`.
+
+**Langform:**
+
 ```bash
 adb shell am broadcast --include-stopped-packages \
   -n de.falkloewert.cameraapp.v2.debug/de.falkloewert.cameraapp.v2.agent.AgentSteuerung --es cmd modus --es wert nacht
@@ -44,16 +57,23 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `raster` | `an` `aus` `wechseln` | Raster hinter dem Pfeil der Leiste | kein Countdown/Aufnahme/Nachtfoto |
 | `zoom` | eine der `zoomstufen` aus dem Status, z. B. `0.5` `2.0` | Zoom-Stufe über dem Auslöser | Stufen da (nicht während eines Nachtfotos) |
 | `pause` | `an` `aus` `wechseln` | Pause-Knopf | laufende Aufnahme in Video oder Dual-Video |
+| `staerke` | einer der `staerke.werte`, z. B. `4` `8` (Zeitlupe) oder `5` `10` `30` `120` (Zeitraffer) | Stärke-Knöpfe über dem Sucher | Zeitlupe/Zeitraffer, vor der Aufnahme, kein Countdown |
+| `helligkeit` | Stufe `helligkeit.min` bis `helligkeit.max`, `0` = neutral | Helligkeits-Schieber am Fokus-Ring (ohne Tipp in den Sucher) | Feld `helligkeit` nicht `null` (nicht in der Nacht-Sitzung) |
+| `warm` | `-1` (kalt) bis `1` (warm) | Warm/Kalt-Schieber | Feld `warm` nicht `null` (nicht in Nacht, Dual, Zeitlupe) |
+| `zuruecksetzen` | – | Verstellt-Hinweis: Helligkeit und Warm auf neutral | immer (nichts verstellt: ok, ohne Wirkung) |
+| `seitenverhaeltnis` | `4:3` `16:9` | Zeile im Einstellungs-Blatt (ohne es zu öffnen) | Zeile in `einstellungen` |
+| `aufloesung` | z. B. `fhd` `uhd` | Zeile im Einstellungs-Blatt | Zeile in `einstellungen` (Video, Zeitraffer, nicht während der Aufnahme) |
+| `filmchen` | `aus` `neu` oder ein offenes Filmchen (Ordner) | Filmchen-Blatt: Ziel der nächsten Aufnahme | Filmchen-Knopf da. Umbenennen, Löschen, Editor bleiben bei Menschen |
 | `kamera` | `hinten` `vorne` | Kamera-wechseln-Knopf | Knopf aktiv (gleiche Linse: nichts zu tun, ok) |
 | `ausloesen` | – | Auslöser (Foto, Video Start/Stopp, Countdown abbrechen) | Auslöser aktiv (`bereit`) |
-| `seite` | `hilfe` `kamera` | „?“ bzw. Zurück | `hilfe`: Kamera-Seite und „?“ sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
+| `seite` | `hilfe` `filmchen-liste` `kamera` | „?“, „Alle Filmchen“ bzw. Zurück | von der Kamera-Seite, „?“ bzw. Filmchen-Knopf sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
 | `warte` | – | – | immer (App offen), siehe unten |
 
 Alle Befehle außer `status`, `seite` und `warte` gehen nur auf der Kamera-Seite. Gleicher Modus, gleiche Linse, `an` bei schon an: ok, ohne Wirkung.
 
 ### Abdeckung (#191)
 
-Jedes Bedienelement der Landkarte (`enum class Control` in `ControlMap.kt`) braucht einen Befehl oder einen Eintrag „noch nicht“ mit Grund in `AgentCoverageTest`, sonst ist der Build rot. Noch nicht: Zeitlupen-/Zeitraffer-Stärke, Helligkeit, Warm, Verstellt-Hinweis, Einstellungen (Seitenverhältnis, Video-Auflösung), Blase, Filmchen, Hinweis „Kein Ton“.
+Jedes Bedienelement der Landkarte (`enum class Control` in `ControlMap.kt`) braucht einen Befehl oder einen Eintrag „noch nicht“ mit Grund in `AgentCoverageTest`, sonst ist der Build rot. Ohne eigenen Befehl: die Blase (Aussehen, das prüft ein Screenshot), der Einstellungs-Knopf (seine Zeilen haben Befehle) und der Hinweis „Kein Ton“ (Recht per `pm grant`).
 
 ### Serien-Tipps (#188)
 
@@ -80,7 +100,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 ## Status
 
 ```json
-{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"licht":{"art":"blitz","an":false},"nachtautomatik":false,"raster":false,"zoom":1.0,"zoomstufen":[0.5,1.0,2.0,5.0,10.0],"countdown":null,"aufnahme":false,"pausiert":false,"beschaeftigt":[],"fortschritt":null,"frei":true,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
+{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"licht":{"art":"blitz","an":false},"nachtautomatik":false,"raster":false,"zoom":1.0,"zoomstufen":[0.5,1.0,2.0,5.0,10.0],"staerke":null,"helligkeit":{"wert":0,"min":-12,"max":12},"warm":0.0,"einstellungen":{"seitenverhaeltnis":{"wert":"4:3","werte":["4:3","16:9"]}},"nachtaktiv":false,"nachtsekunden":null,"letztes":null,"countdown":null,"aufnahme":false,"pausiert":false,"beschaeftigt":[],"fortschritt":null,"frei":true,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
 ```
 
 | Feld | Werte |
@@ -95,6 +115,13 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 | `nachtautomatik`, `raster` | `true` `false`, `null`, solange der Knopf fehlt (Nacht-Automatik: auch ohne Lichtsensor) |
 | `zoom` | Zoom der Kamera (zwei Nachkommastellen) |
 | `zoomstufen` | die Stufen über dem Auslöser, Werte für `zoom`; leer, solange sie fehlen |
+| `staerke` | `{"wert":8,"werte":[4,8]}` in Zeitlupe/Zeitraffer vor der Aufnahme, sonst `null` |
+| `helligkeit` | `{"wert","min","max"}` in Stufen, `null`, wo die Sitzung keine Belichtungskorrektur hat (Nacht) |
+| `warm` | `-1` bis `1`, `null`, wo die Sitzung keinen Weißabgleich verschiebt |
+| `einstellungen` | Zeilen des Einstellungs-Blatts mit `wert` und `werte`, `null`, solange es gesperrt ist oder nichts hat |
+| `nachtaktiv` | die gebundene Foto-Sitzung läuft Nacht: das nächste Foto wird ein Nachtfoto (Mond auf dem Auslöser) |
+| `nachtsekunden` | Schätzung der Kamera für ein Nachtfoto jetzt, wie in der Nacht-Pille, sonst `null` |
+| `letztes` | Ergebnis der letzten Aufnahme: `{"ok":true,"art":"foto","uri":"content://…","filmchen":…,"abbruch":null,"nr":4}` oder `{"ok":false,"fehler":{"code","text"},"nr":5}`; `nr` zählt hoch. `abbruch`: Video früh beendet, aber gespeichert |
 | `countdown` | Restsekunden oder `null` |
 | `aufnahme`, `pausiert` | laufende Video-Aufnahme |
 | `beschaeftigt` | was gerade läuft: `nachtfoto` `speichern` `countdown` `aufnahme`; `[]` = nichts |
@@ -104,7 +131,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 | `bindung` | `UNBOUND` `BINDING` `BOUND` `UNAVAILABLE` (gebunden, aber die Kamera meldet einen Fehler) `FAILED` (Binden gescheitert) |
 | `kamerafehler` | `{"code":"CAMERA_ERROR","text":…}` solange `UNAVAILABLE`, sonst `null`. Codes: `CameraErrorCode` in core-camera (z. B. `CAMERA_IN_USE`, `MAX_CAMERAS_IN_USE`, `CAMERA_FATAL_ERROR`) |
 | `ablehnung` | letzte abgelehnte Aktion der Kamera `{"code":"NOT_READY","text":"recording running","nr":3}` oder `null`; `nr` zählt hoch, so erkennt man eine neue |
-| `filmchen` | Ordner des Aufnahme-Ziels (z. B. `2026-12-07`) oder `null` |
+| `filmchen` | Ordner des Aufnahme-Ziels (z. B. `2026-12-07`, bei `neu` der Ordner, den es bekommt) oder `null` (aus) |
 
 ## Fehler
 
