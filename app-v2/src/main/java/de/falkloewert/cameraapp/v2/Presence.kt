@@ -95,7 +95,8 @@ internal fun Locked(locked: Boolean, content: @Composable () -> Unit) {
 /**
  * A control floating over the viewfinder: shown while [value] is not null, fades in and away; the last value stays on
  * screen, locked, while it fades out. Its space goes with it, at once, or along [slide] in the same time, so the
- * neighbours glide instead of jump (the rail, #160).
+ * neighbours glide instead of jump (the rail, #160). Vertical keeps no clip: badges and the lock reason reach out of
+ * their place on purpose, and the fade already hides what glides.
  */
 @Composable
 internal fun <T : Any> FadeAway(
@@ -112,12 +113,12 @@ internal fun <T : Any> FadeAway(
         visible = value != null,
         modifier = modifier,
         enter = when (slide) {
-            Orientation.Vertical -> fadeIn(fade) + expandVertically(size, expandFrom = Alignment.Top)
+            Orientation.Vertical -> fadeIn(fade) + expandVertically(size, expandFrom = Alignment.Top, clip = false)
             Orientation.Horizontal -> fadeIn(fade) + expandHorizontally(size, expandFrom = Alignment.End)
             null -> fadeIn(fade)
         },
         exit = when (slide) {
-            Orientation.Vertical -> fadeOut(fade) + shrinkVertically(size, shrinkTowards = Alignment.Top)
+            Orientation.Vertical -> fadeOut(fade) + shrinkVertically(size, shrinkTowards = Alignment.Top, clip = false)
             Orientation.Horizontal -> fadeOut(fade) + shrinkHorizontally(size, shrinkTowards = Alignment.End)
             null -> fadeOut(fade)
         },
