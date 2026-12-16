@@ -698,7 +698,9 @@ private fun Controls(
                     // (#152); the moon wins, it warns of the wait.
                     centerOverlay = when {
                         state.countdown != null -> {
-                            { Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                            // White on the red video shutter (#180).
+                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
+                            { Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         state.nightShutter -> {
                             { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }

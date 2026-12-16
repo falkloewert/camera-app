@@ -72,6 +72,7 @@ enum class Control(val label: String, val place: Place) {
     NIGHT("Nacht", Place.RAIL),
     DUAL("Dual", Place.RAIL),
     FILMCHEN("Filmchen", Place.RAIL),
+    /** Self-timer for every mode (#180, one value for photo and video): the countdown ends in the photo or the start of the recording. */
     TIMER("Timer", Place.RAIL_MORE),
     GRID("Raster", Place.RAIL_MORE),
     PHOTO_ASPECT("Seitenverhältnis", Place.SETTINGS_SHEET),
@@ -141,7 +142,7 @@ object ControlMap {
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
                 Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
-                Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID, Control.VIDEO_QUALITY,
+                Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),
         // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p).
@@ -149,7 +150,7 @@ object ControlMap {
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
             setOf(
                 Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.SETTINGS,
-                Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+                Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
         ),
@@ -159,7 +160,7 @@ object ControlMap {
             ScreenMode.SLOW_MOTION, "Zeitlupe", CaptureWorld.VIDEO,
             setOf(
                 Control.HELP, Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH,
-                Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID,
+                Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID,
             ),
         ),
         // Time-lapse clips carry no sound, so no microphone hint.
@@ -167,7 +168,7 @@ object ControlMap {
             ScreenMode.TIME_LAPSE, "Zeitraffer", CaptureWorld.VIDEO,
             setOf(
                 Control.HELP, Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.GRID, Control.VIDEO_QUALITY,
+                Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),
     )

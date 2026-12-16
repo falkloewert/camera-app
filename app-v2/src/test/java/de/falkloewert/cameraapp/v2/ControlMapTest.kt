@@ -58,10 +58,10 @@ class ControlMapTest {
         assertEquals(ScreenMode.entries.toList(), modesWith(Control.FILMCHEN))
         // Only the engine's VIDEO recording pauses (CameraStateReducer: PauseRecording).
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.PAUSE))
-        // Timer and frame belong to the photo world; slow motion and the dual camera record their own quality.
-        for (control in listOf(Control.TIMER, Control.PHOTO_ASPECT)) {
-            assertEquals("$control", listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO, ScreenMode.NIGHT), modesWith(control))
-        }
+        // The frame belongs to the photo world; slow motion and the dual camera record their own quality.
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO, ScreenMode.NIGHT), modesWith(Control.PHOTO_ASPECT))
+        // The self-timer is in every mode, one value for photo and video (#180).
+        assertEquals(ScreenMode.entries.toList(), modesWith(Control.TIMER))
         // The rail is the same in photo and video (#125): dual and the grid everywhere, but no dual in night mode.
         assertEquals(nightAlways, modesWith(Control.DUAL))
         assertEquals(ScreenMode.entries.toList(), modesWith(Control.GRID))

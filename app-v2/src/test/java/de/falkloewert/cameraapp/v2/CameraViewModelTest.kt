@@ -22,6 +22,7 @@ import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -38,6 +39,7 @@ import org.junit.Test
 class CameraViewModelTest {
 
     private val engine = FakeCameraEngine()
+    private val scheduler = TestCoroutineScheduler()
     private var now = 10_000L
     private var releases = 0
     private lateinit var vm: CameraViewModel
@@ -48,7 +50,7 @@ class CameraViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
+        Dispatchers.setMain(UnconfinedTestDispatcher(scheduler))
         vm = newViewModel()
     }
 
@@ -287,6 +289,114 @@ class CameraViewModelTest {
         assertEquals(CameraAction.CapturePhoto, engine.actions.last())
         assertEquals(SavedMedia("content://fake/photo/1", CaptureMode.PHOTO), state.lastSaved)
         assertNull(state.message)
+    }
+
+    // Self-timer (#159, #180)
+
+    /** Lets [seconds] of the countdown pass; the last tick ends exactly at the end, so the current tasks run too. */
+    private fun waitFor(seconds: Int) {
+        scheduler.advanceTimeBy(seconds * 1000L)
+        scheduler.runCurrent()
+    }
+
+    @Test
+    fun timerDelaysTheStartOfARecordingInEveryVideoMode() {
+        startSession()
+        vm.setTimer(3)
+        for (mode in listOf(ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE)) {
+            val starts = engine.actions.count { it == CameraAction.StartRecording }
+            vm.selectMode(mode)
+            assertEquals("$mode", mode.capture, engine.state.value.mode)
+
+            vm.onShutter()
+            assertEquals("$mode", 3, state.countdown)
+            assertFalse("$mode", state.isRecording)
+            assertEquals("$mode", starts, engine.actions.count { it == CameraAction.StartRecording })
+
+            waitFor(2)
+            assertEquals("$mode", 1, state.countdown)
+            assertFalse("$mode", state.isRecording)
+
+            waitFor(1)
+            assertTrue("$mode", state.isRecording)
+            assertNull("$mode", state.countdown)
+            assertEquals("$mode", starts + 1, engine.actions.count { it == CameraAction.StartRecording })
+
+            // Stopping is never delayed, so the next mode starts from rest.
+            vm.onShutter()
+            assertFalse("$mode", state.isRecording)
+        }
+    }
+
+    @Test
+    fun theShutterCancelsTheVideoCountdownWithoutRecording() {
+        startSession()
+        vm.selectMode(ScreenMode.VIDEO)
+        vm.setTimer(5)
+        vm.onShutter()
+        waitFor(2)
+
+        vm.onShutter()
+        waitFor(10)
+
+        assertNull(state.countdown)
+        assertFalse(state.isRecording)
+        assertTrue(engine.actions.none { it == CameraAction.StartRecording })
+    }
+
+    @Test
+    fun aRunningRecordingStopsAtOnceWhateverTheTimerSays() {
+        startSession()
+        vm.selectMode(ScreenMode.VIDEO)
+        vm.onShutter()
+        assertTrue(state.isRecording)
+        vm.setTimer(10)
+
+        vm.onShutter()
+
+        assertNull(state.countdown)
+        assertFalse(state.isRecording)
+        assertEquals(CameraAction.StopRecording, engine.actions.last())
+    }
+
+    @Test
+    fun lensOrModeChangeAndLeavingTheAppCancelTheVideoCountdown() {
+        startSession()
+        vm.selectMode(ScreenMode.VIDEO)
+        vm.setTimer(3)
+
+        vm.onShutter()
+        vm.switchLens()
+        assertNull(state.countdown)
+        // Slow motion has no front camera: back first.
+        vm.switchLens()
+
+        vm.onShutter()
+        assertEquals(3, state.countdown)
+        vm.selectMode(ScreenMode.SLOW_MOTION)
+        assertNull(state.countdown)
+
+        vm.onShutter()
+        vm.cancelCountdown()
+        assertNull(state.countdown)
+
+        waitFor(10)
+        assertTrue(engine.actions.none { it == CameraAction.StartRecording })
+    }
+
+    @Test
+    fun timerStillTakesThePhotoNotARecording() {
+        startSession()
+        vm.setTimer(3)
+
+        vm.onShutter()
+        assertEquals(3, state.countdown)
+        assertTrue(engine.actions.none { it == CameraAction.CapturePhoto })
+
+        waitFor(3)
+        assertEquals(CameraAction.CapturePhoto, engine.actions.last())
+        assertTrue(engine.actions.none { it == CameraAction.StartRecording })
+        assertNull(state.countdown)
     }
 
     @Test

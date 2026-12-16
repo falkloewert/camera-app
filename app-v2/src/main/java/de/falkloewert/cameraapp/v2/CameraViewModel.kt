@@ -123,8 +123,9 @@ class CameraViewModel(
 
     private val ambientLux = MutableSharedFlow<Float>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    /** The running self-timer and the lens it was started on. */
+    /** The running self-timer and the mode and lens it was started on. */
     private var countdownJob: Job? = null
+    private var countdownMode: CaptureMode? = null
     private var countdownLens: LensFacing? = null
 
     val uiState: StateFlow<CameraScreenState> =
@@ -349,14 +350,14 @@ class CameraViewModel(
     fun dragBubble(x: Float, y: Float) = engine.dispatch(CameraAction.MoveBubble(x, y))
 
     /**
-     * Photo: capture, or with a self-timer start the countdown; a press during the countdown cancels it.
-     * Video, slow motion and time lapse: start, or stop while recording.
+     * With a self-timer a press starts the countdown (photo and video alike, #180), a press during it cancels it.
+     * Otherwise photo: capture; video, slow motion and time lapse: start, or stop while recording (never delayed).
      */
     fun onShutter() {
         val state = engine.state.value
         if (countdownJob != null) return cancelCountdown()
         val seconds = local.value.timerSeconds
-        if (state.mode == CaptureMode.PHOTO && seconds > 0 && uiState.value.shutterEnabled) return startCountdown(seconds, state.lens)
+        if (seconds > 0 && !state.isRecording && uiState.value.shutterEnabled) return startCountdown(seconds, state.mode, state.lens)
         engine.dispatch(
             when {
                 state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
@@ -370,7 +371,8 @@ class CameraViewModel(
     fun onPauseResume() =
         engine.dispatch(if (engine.state.value.isPaused) CameraAction.ResumeRecording else CameraAction.PauseRecording)
 
-    private fun startCountdown(seconds: Int, lens: LensFacing) {
+    private fun startCountdown(seconds: Int, mode: CaptureMode, lens: LensFacing) {
+        countdownMode = mode
         countdownLens = lens
         countdownJob = viewModelScope.launch {
             for (left in seconds downTo 1) {
@@ -379,8 +381,8 @@ class CameraViewModel(
             }
             countdownJob = null
             // Capture first: with the countdown gone a waiting auto night switch rebinds at once, the photo
-            // must be pending by then (the switch then waits for it).
-            engine.dispatch(CameraAction.CapturePhoto)
+            // must be pending by then (the switch then waits for it). Any change of mode stopped the countdown.
+            engine.dispatch(if (mode == CaptureMode.PHOTO) CameraAction.CapturePhoto else CameraAction.StartRecording)
             local.update { it.copy(countdown = null) }
         }
     }
@@ -393,12 +395,12 @@ class CameraViewModel(
     }
 
     /**
-     * Anything that rebinds or ends the photo session (mode, lens, double tap, night fallback, error) stops it;
+     * Anything that rebinds or ends the session (mode, lens, double tap, night fallback, error) stops it;
      * auto night waits for the countdown instead.
      */
     private fun stopCountdownIfInterrupted(state: CameraUiState) {
         if (countdownJob == null) return
-        if (state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.lens != countdownLens) {
+        if (state.mode != countdownMode || state.binding != BindingStatus.BOUND || state.lens != countdownLens) {
             cancelCountdown()
         }
     }

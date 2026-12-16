@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Timer auch für Video, Closes #180):**
+  Der Timer steht jetzt in allen Video-Modi (Video, Dual, Zeitlupe, Zeitraffer; `Control.TIMER` in `ControlMap`, Tabelle §6.5a), ein gemeinsamer Wert für Foto und Video. Auslöser startet den Countdown (Kreuz, Ring, Zahl wie #159), am Ende startet die Aufnahme statt des Fotos. Während einer Aufnahme wirkt der Timer nicht. Abbruch bei Moduswechsel, Linsenwechsel, Verlust der Bindung und ON_STOP wie im Foto.
 - **2026-12-16 (Leiste: Gesperrtes bleibt grau stehen, Closes #160):**
   Was ein Modus ausschließt, verschwand aus der Leiste („wo ist Dual hin?“). Jetzt bleibt es an seinem Platz, grau (38 %), und ein Tipp erklärt 3 s lang den Grund in einer hellen Pille links: Dual-Foto: Nacht automatisch; Modus Nacht: Licht und Dual. Kein Umsortieren (Falk 2026-12-16, Mockup `kamera-160`, Varianten verworfen: grau nur aufgeklappt; grau nach unten gleitend). Quelle: `ModeEntry.locked` in `ControlMap`, Tabelle §6.5a zeigt „grau“. Video-Welt sperrt nichts. Abnahme-Walk kennt `*_LOCKED`.
 - **2026-12-16 (Dev-App am Startbildschirm erkennbar, Closes #178):**

@@ -122,7 +122,7 @@ data class RailState(
     /** Auto night wished; offered only with a light sensor and a lens that does night. Shares the wish with the flash. */
     val night: Boolean? = null,
     val dual: Boolean? = null,
-    /** Self-timer of the next photo in seconds, behind the arrow. */
+    /** Self-timer of the next photo or recording in seconds, behind the arrow. */
     val timer: Int? = null,
     /** Grid over the viewfinder, behind the arrow. */
     val grid: Boolean? = null,
@@ -226,7 +226,7 @@ data class CameraScreenState(
     val settings: SettingsSheetState? = null,
     /** The settings button can open the sheet; not during a countdown or a night shot. */
     val canOpenSettings: Boolean = false,
-    /** Seconds left until the self-timer takes the photo; null while no countdown runs. */
+    /** Seconds left until the self-timer takes the photo or starts the recording; null while no countdown runs. */
     val countdown: Int? = null,
     /**
      * The mode bar can be tapped; its space stays also with a single mode. Not while recording, counting down (#159) or
@@ -357,12 +357,14 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         rail = rail(engine, caps, local, screenMode),
         ringLight = CameraStateReducer.ringLightActive(engine),
         showGrid = allows(Control.GRID) && local.grid,
-        slowMotionRates = if (allows(Control.SLOW_MOTION_RATE)) {
+        // The strengths and the mic hint float over the viewfinder: gone in the countdown (§7), so no tap rebinds or
+        // opens a dialog while a video waits to start (#180).
+        slowMotionRates = if (allows(Control.SLOW_MOTION_RATE) && local.countdown == null) {
             slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
         } else {
             emptyList()
         },
-        timeLapseFactors = if (allows(Control.TIME_LAPSE_FACTOR)) timeLapseChips(engine) else emptyList(),
+        timeLapseFactors = if (allows(Control.TIME_LAPSE_FACTOR) && local.countdown == null) timeLapseChips(engine) else emptyList(),
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
@@ -373,7 +375,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) && !engine.liveSwapped },
         cue = local.cue,
         notice = noticeFor(engine),
-        showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED,
+        showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED && local.countdown == null,
         showFilmchen = allows(Control.FILMCHEN) && !engine.isRecording && local.countdown == null && !engine.nightCaptureRunning,
         lastSaved = local.lastSaved,
         message = local.message,

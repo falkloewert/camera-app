@@ -34,7 +34,7 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `status` | – | – | immer (App offen) |
 | `modus` | `foto` `nacht` `video` `zeitlupe` `zeitraffer` | Foto/Video-Umschalter (falls andere Welt), dann Tipp in der Moduswahl | Umschalter bzw. Moduswahl sichtbar (keine Aufnahme, kein Nachtfoto), Kamera kann den Modus |
 | `dual` | `an` `aus` | Dual-Schalter der Leiste | Dual-Knopf in der Leiste da |
-| `timer` | `0` `3` `5` `10` | Timer-Knopf der Leiste | Foto-Welt, kein Countdown/Aufnahme |
+| `timer` | `0` `3` `5` `10` | Timer-Knopf der Leiste | kein Countdown/Aufnahme |
 | `kamera` | `hinten` `vorne` | Kamera-wechseln-Knopf | Knopf aktiv (gleiche Linse: nichts zu tun, ok) |
 | `ausloesen` | – | Auslöser (Foto, Video Start/Stopp, Countdown abbrechen) | Auslöser aktiv (`bereit`) |
 | `seite` | `hilfe` `kamera` | „?“ bzw. Zurück | `hilfe`: Kamera-Seite und „?“ sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
@@ -54,7 +54,7 @@ Alle Befehle außer `status` und `seite` gehen nur auf der Kamera-Seite. Gleiche
 | `welt` | `foto` `video` |
 | `dual` | `true` `false` |
 | `kamera` | `hinten` `vorne` (in Dual die Kamera im großen Bild) |
-| `timer` | Sekunden, `0` = aus, `null` außerhalb der Foto-Welt (kein Timer-Knopf) |
+| `timer` | Sekunden, `0` = aus, `null`, solange der Timer-Knopf fehlt (Aufnahme, Countdown, Nachtfoto) |
 | `countdown` | Restsekunden oder `null` |
 | `aufnahme`, `pausiert` | laufende Video-Aufnahme |
 | `bereit` | Auslöser aktiv: Kamera gebunden, nichts wird gerade gespeichert |
