@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Agenten-Steuerung: Dev-App ab Werk an, Kamerafehler im Status, Serien-Tipps, Warten, Refs #188):**
+  Dev-App: Entwickler-Bereich und Agenten-Steuerung nach der Installation an (`agent_control_default`, `src/debug/res`), Release bleibt aus (Falk 2026-12-16). `status` hat `bindung`, `kamerafehler` und `ablehnung`, vorher stand ein Kameraausfall nur im Protokoll. Neu `dual wechseln`, Serien mit `mal`/`abstand` (zählt angenommene und verschluckte Tipps) und `warte auf bereit`; beide halten den Broadcast per `goAsync` offen, höchstens 9 s. Bisherige Befehle und Antworten unverändert.
 - **2026-12-16 (Dual schnell an/aus: kein „Kamera nicht verfügbar“ mehr, Refs #185):**
   Dual aus und gleich wieder an, bevor die beiden Kameras geschlossen waren, ließ den Kameradienst sekundenlang ausfallen (Protokoll: drei Bind-Zyklen, der dritte baute eine Dual-Sitzung ab, die noch kein Bild hatte, dann Fehler 3). `SetDual` wartet jetzt während jeder laufenden Bindung (vorher nur, solange Dual aufgebaut wurde), wie Linsentausch und Moduswechsel bei Dual. Ein Tipp in dieser Zeit wird verschluckt, der Schalter zeigt den echten Zustand. `selectMode` wechselt den Modus nur, wenn Dual mitgekommen ist.
 - **2026-12-16 (Leiste gleitet statt springt, Refs #160):**

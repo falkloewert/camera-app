@@ -2,13 +2,17 @@
 
 Coding-Agenten steuern die App per adb und lesen ihren Zustand als JSON, statt jeden Schritt per Tippen, `uiautomator dump` und Screenshot zu machen. Die Befehle rufen dieselben Funktionen wie die Knöpfe auf und gehen nur, wenn der Knopf gerade da ist.
 
-## Freischalten (einmal am Gerät, nur durch einen Menschen)
+## Freischalten
+
+**Dev-App (`de.falkloewert.cameraapp.v2.debug`): ab Werk an** (#188). Entwickler-Bereich und Schalter sind nach der Installation an, kein Freischalten nötig. Hat jemand den Schalter ausgemacht oder den Bereich ausgeblendet, bleibt das gespeichert, bis zur nächsten Neuinstallation.
+
+**Release-App: aus**, einmal am Gerät freischalten, nur durch einen Menschen:
 
 1. In der Kamera oben rechts auf **?** tippen (Seite „Info & Hilfe“).
 2. **7-mal auf „Version“ tippen.** Ab dem ersten Tipp sagt die App, wie oft noch.
 3. Im neuen Bereich **Entwickler** den Schalter **Agenten-Steuerung** einschalten.
 
-Ausschalten: Schalter aus, oder „Entwickler-Bereich ausblenden“ (schaltet beides aus). Der Zustand liegt in eigenen SharedPreferences `developer`, nicht in der Filmchen-Sicherung: nach einer Neuinstallation ist alles wieder aus.
+Ausschalten: Schalter aus, oder „Entwickler-Bereich ausblenden“ (schaltet beides aus). Der Zustand liegt in eigenen SharedPreferences `developer`, nicht in der Filmchen-Sicherung: nach einer Neuinstallation gilt wieder der Standard des Builds (`agent_control_default` in `res/values/bools.xml`, Debug überschreibt in `src/debug`).
 
 Antwortet die App mit `"fehler":"entwickler-aus"`, sagt der Agent dem Nutzer, dass er erst diese drei Schritte machen muss. Ein Agent schaltet die Steuerung nie selbst per Tippen frei.
 
@@ -25,7 +29,7 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 - **Fehlt `data`, kam der Befehl nicht an** (Tippfehler im Komponentennamen, alte App ohne Empfänger). `result=0` heißt nie „ok“.
 - Nur mit `-n` (kein Intent-Filter). `--include-stopped-packages` braucht es nach `am force-stop` und nach der Installation vor dem ersten Start, sonst stellt Android nichts zu.
 - Die App muss im Vordergrund sein, sonst `app-nicht-offen` mit dem `am start`-Befehl als Hinweis.
-- Nach einem Befehl baut die Kamera oft neu auf (Modus, Linse, Dual): `status` abfragen, bis `"bereit":true`, erst dann auslösen.
+- Nach einem Befehl baut die Kamera oft neu auf (Modus, Linse, Dual): `warte` (unten) statt `status` in einer Schleife, erst dann auslösen.
 
 ## Befehle
 
@@ -33,18 +37,39 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 |---|---|---|---|
 | `status` | – | – | immer (App offen) |
 | `modus` | `foto` `nacht` `video` `zeitlupe` `zeitraffer` | Foto/Video-Umschalter (falls andere Welt), dann Tipp in der Moduswahl | Umschalter bzw. Moduswahl sichtbar (keine Aufnahme, kein Nachtfoto), Kamera kann den Modus |
-| `dual` | `an` `aus` | Dual-Schalter der Leiste | Dual-Knopf in der Leiste da |
+| `dual` | `an` `aus` `wechseln` | Dual-Schalter der Leiste (`wechseln` = ein Tipp darauf) | Dual-Knopf in der Leiste da |
 | `timer` | `0` `3` `5` `10` | Timer-Knopf der Leiste | kein Countdown/Aufnahme |
 | `kamera` | `hinten` `vorne` | Kamera-wechseln-Knopf | Knopf aktiv (gleiche Linse: nichts zu tun, ok) |
 | `ausloesen` | – | Auslöser (Foto, Video Start/Stopp, Countdown abbrechen) | Auslöser aktiv (`bereit`) |
 | `seite` | `hilfe` `kamera` | „?“ bzw. Zurück | `hilfe`: Kamera-Seite und „?“ sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
 
-Alle Befehle außer `status` und `seite` gehen nur auf der Kamera-Seite. Gleicher Modus oder gleiche Linse noch einmal: ok, ohne Wirkung.
+| `warte` | – | – | immer (App offen), siehe unten |
+
+Alle Befehle außer `status`, `seite` und `warte` gehen nur auf der Kamera-Seite. Gleicher Modus oder gleiche Linse noch einmal: ok, ohne Wirkung.
+
+### Serien-Tipps (#188)
+
+Schnelles Tippen nachstellen, ohne die Latenz von adb pro Tipp: jeder Befehl mit `--ei mal <n> --ei abstand <ms>`.
+
+```bash
+adb shell am broadcast -n de.falkloewert.cameraapp.v2.debug/de.falkloewert.cameraapp.v2.agent.AgentSteuerung \
+  --es cmd dual --es wert wechseln --ei mal 10 --ei abstand 150
+```
+
+Antwort nach dem letzten Tipp: `{"ok":true,"mal":10,"angenommen":8,"verschluckt":2,"status":{…}}`. Verschluckt heißt: der Knopf war nicht da, die Kamera hat abgelehnt, oder (bei `dual wechseln`) Dual hat nicht umgeschaltet, weil die Kamera gerade band. Grenzen: `mal` 1–50, `abstand` 0–2000 ms, zusammen höchstens 9000 ms (sonst `ungueltig`). Danach `warte`, der Status direkt nach dem letzten Tipp zeigt oft noch `BINDING`.
+
+### Warten (#188)
+
+```bash
+… --es cmd warte --es auf bereit --ei max 5000
+```
+
+Antwortet, sobald `bereit` (`{"ok":true,"gewartet":420,"status":{…}}`), sonst nach `max` ms mit `"fehler":"zeitueberschreitung"` und dem Status. `max` 0–9000, Standard 5000; für länger `warte` mehrmals.
 
 ## Status
 
 ```json
-{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"countdown":null,"aufnahme":false,"pausiert":false,"bereit":true,"filmchen":null}
+{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"countdown":null,"aufnahme":false,"pausiert":false,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
 ```
 
 | Feld | Werte |
@@ -58,6 +83,9 @@ Alle Befehle außer `status` und `seite` gehen nur auf der Kamera-Seite. Gleiche
 | `countdown` | Restsekunden oder `null` |
 | `aufnahme`, `pausiert` | laufende Video-Aufnahme |
 | `bereit` | Auslöser aktiv: Kamera gebunden, nichts wird gerade gespeichert |
+| `bindung` | `UNBOUND` `BINDING` `BOUND` `UNAVAILABLE` (gebunden, aber die Kamera meldet einen Fehler) `FAILED` (Binden gescheitert) |
+| `kamerafehler` | `{"code":"CAMERA_ERROR","text":…}` solange `UNAVAILABLE`, sonst `null`. Codes: `CameraErrorCode` in core-camera (z. B. `CAMERA_IN_USE`, `MAX_CAMERAS_IN_USE`, `CAMERA_FATAL_ERROR`) |
+| `ablehnung` | letzte abgelehnte Aktion der Kamera `{"code":"NOT_READY","text":"recording running","nr":3}` oder `null`; `nr` zählt hoch, so erkennt man eine neue |
 | `filmchen` | Ordner des Aufnahme-Ziels (z. B. `2026-12-07`) oder `null` |
 
 ## Fehler
@@ -68,6 +96,8 @@ Alle Befehle außer `status` und `seite` gehen nur auf der Kamera-Seite. Gleiche
 | `app-nicht-offen` | Keine Activity im Vordergrund. `am start -n de.falkloewert.cameraapp.v2.debug/de.falkloewert.cameraapp.v2.MainActivity` (Release-App: Package ohne `.debug`). |
 | `nicht-verfuegbar` | Der Knopf ist gerade nicht da, `grund` sagt welcher. Nichts wurde geändert. |
 | `abgelehnt` | Die Kamera hat die Aktion abgelehnt (z. B. während ein Foto gespeichert wird). Bei `modus` kann der Foto/Video-Umschalter schon gewechselt haben: `status` lesen. |
+| `ungueltig` | `mal`, `abstand` oder `max` außerhalb der Grenzen. |
+| `zeitueberschreitung` | `warte`: Bedingung nicht erreicht, `status` zeigt warum (z. B. `kamerafehler`). |
 | `intern` | Fehler in der App, `grund` nennt die Exception. Bitte als Issue melden. |
 | `unbekannt` | Befehl oder Wert unbekannt; `befehle` bzw. `werte` listen die gültigen. |
 
@@ -76,7 +106,7 @@ Jeder Befehl steht im logcat unter dem Tag `AgentSteuerung` (im Debug-Build auch
 ## Sicherheit
 
 - Der Empfänger ist exportiert, aber mit `android:permission="android.permission.DUMP"` geschützt. DUMP hat die adb-Shell; normale Apps bekommen sie nicht (Schutzstufe signature|privileged|development, nur per `pm grant` über adb). Einige vorinstallierte System-Apps haben sie, dafür sperrt zusätzlich der Schalter.
-- Solange der Schalter aus ist, antwortet der Empfänger nur `entwickler-aus` und tut nichts.
+- Solange der Schalter aus ist, antwortet der Empfänger nur `entwickler-aus` und tut nichts. In der Dev-App ist er ab Werk an (#188, Falk 2026-12-16), in der Release-App aus: dort erreicht ihn auch nur die adb-Shell, Nutzer mit eigenen Agenten können ihn selbst einschalten.
 
 ## Grenzen
 

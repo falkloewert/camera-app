@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug build (#188): developer area unlocked and agent control on from the start, agents need no 7 taps. -->
+    <bool name="agent_control_default">true</bool>
+</resources>

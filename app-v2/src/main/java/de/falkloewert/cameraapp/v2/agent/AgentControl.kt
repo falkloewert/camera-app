@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2.agent
 
+import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraAccess
 import de.falkloewert.cameraapp.v2.CameraScreenState
@@ -11,8 +12,8 @@ import de.falkloewert.cameraapp.v2.ScreenMode
 import de.falkloewert.cameraapp.v2.TIMER_SECONDS
 import de.falkloewert.cameraapp.v2.modeBarId
 
-/** What `am broadcast` prints: [ok] becomes the result code, [json] the result data. */
-data class AgentAnswer(val ok: Boolean, val json: String) {
+/** What `am broadcast` prints: [ok] becomes the result code, [json] the result data; [fehler] is the error code in it. */
+data class AgentAnswer(val ok: Boolean, val json: String, val fehler: String? = null) {
     companion object {
         val developerOff = error(
             "entwickler-aus",
@@ -24,8 +25,17 @@ data class AgentAnswer(val ok: Boolean, val json: String) {
             "hinweis" to "Die App ist nicht im Vordergrund: adb shell am start -n de.falkloewert.cameraapp.v2/.MainActivity",
         )
 
-        fun error(code: String, vararg details: Pair<String, Any?>) = AgentAnswer(false, json("ok" to false, "fehler" to code, *details))
+        fun error(code: String, vararg details: Pair<String, Any?>) = AgentAnswer(false, json("ok" to false, "fehler" to code, *details), code)
     }
+}
+
+/**
+ * Time for the commands that take longer than one broadcast step (#188: series, waiting): the receiver posts to the main
+ * thread's Handler, so the camera works on between the steps; tests run a virtual clock.
+ */
+interface AgentTicker {
+    fun now(): Long
+    fun after(delayMs: Long, block: () -> Unit)
 }
 
 /** The page the app shows, as the agent control names it. */
@@ -47,15 +57,18 @@ class AgentControl(private val viewModel: CameraViewModel) {
     fun handle(cmd: String?, value: String?): AgentAnswer = when (cmd) {
         "status" -> AgentAnswer(true, status())
         "modus" -> MODES[value]?.let { target -> onCamera { mode(target) } } ?: unknownValue(cmd, value, MODES.keys)
-        "dual" -> ON_OFF[value]?.let { on ->
+        "dual" -> if (value != TOGGLE && value !in ON_OFF) {
+            unknownValue(cmd, value, ON_OFF.keys + TOGGLE)
+        } else {
             onCamera { state ->
                 when {
                     state.rail.locked?.controls?.contains(Control.DUAL) == true -> unavailable("Dual ist im Modus Nacht gesperrt.")
                     state.rail.dual == null -> unavailable("Der Dual-Schalter ist gerade nicht da.")
-                    else -> done { viewModel.setDual(on) }
+                    // „wechseln“ is the tap on the switch (#188), it flips whatever the camera has right now.
+                    else -> done { ON_OFF[value]?.let(viewModel::setDual) ?: viewModel.toggleDual() }
                 }
             }
-        } ?: unknownValue(cmd, value, ON_OFF.keys)
+        }
         "timer" -> value?.toIntOrNull()?.takeIf { it in TIMER_SECONDS }?.let { seconds ->
             onCamera { state ->
                 if (state.rail.timer == null) unavailable("Der Timer ist während Aufnahme, Countdown und Nachtfoto weg.") else done { viewModel.setTimer(seconds) }
@@ -85,7 +98,48 @@ class AgentControl(private val viewModel: CameraViewModel) {
             }
             else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id))
         }
+        "warte" -> unavailable("warte läuft nicht in einer Serie.")
         else -> AgentAnswer.error("unbekannt", "befehl" to cmd, "befehle" to COMMANDS)
+    }
+
+    /**
+     * [times] taps of [cmd] [gapMs] apart, like a fast thumb without adb's latency per tap (#188). A tap counts as taken
+     * when the command answers ok and, for `dual wechseln`, the camera's dual really flipped: during a dual rebind the
+     * camera swallows the switch silently, like the button. Answers once, after the last tap.
+     */
+    fun series(cmd: String?, value: String?, times: Int, gapMs: Int, ticker: AgentTicker, open: () -> Boolean, reply: (AgentAnswer) -> Unit) {
+        if (times !in 1..MAX_TIMES || gapMs !in 0..MAX_GAP_MS || (times - 1).toLong() * gapMs > MAX_WAIT_MS) {
+            return reply(invalid("mal 1 bis $MAX_TIMES, abstand 0 bis $MAX_GAP_MS ms, zusammen höchstens $MAX_WAIT_MS ms."))
+        }
+        var taken = 0
+        fun tap(done: Int) {
+            if (!open()) return reply(AgentAnswer.notOpen)
+            val dual = viewModel.cameraState().dual
+            val answer = handle(cmd, value)
+            if (done == 0 && answer.fehler == "unbekannt") return reply(answer)
+            if (answer.ok && (value != TOGGLE || viewModel.cameraState().dual != dual)) taken++
+            if (done + 1 < times) return ticker.after(gapMs.toLong()) { tap(done + 1) }
+            reply(AgentAnswer(true, json("ok" to true, "mal" to times, "angenommen" to taken, "verschluckt" to times - taken, "status" to statusFields().toMap())))
+        }
+        tap(0)
+    }
+
+    /** Answers as soon as [until] holds or after [maxMs] with the status then (#188), instead of the agent polling `status`. */
+    fun await(until: String?, maxMs: Int, ticker: AgentTicker, open: () -> Boolean, reply: (AgentAnswer) -> Unit) {
+        if (until != READY) return reply(AgentAnswer.error("unbekannt", "befehl" to "warte", "auf" to until, "werte" to listOf(READY)))
+        if (maxMs !in 0..MAX_WAIT_MS) return reply(invalid("max 0 bis $MAX_WAIT_MS ms."))
+        val start = ticker.now()
+        fun check() {
+            if (!open()) return reply(AgentAnswer.notOpen)
+            val waited = ticker.now() - start
+            when {
+                viewModel.currentScreenState().shutterEnabled ->
+                    reply(AgentAnswer(true, json("ok" to true, "gewartet" to waited, "status" to statusFields().toMap())))
+                waited >= maxMs -> reply(AgentAnswer.error("zeitueberschreitung", "gewartet" to waited, "status" to statusFields().toMap()))
+                else -> ticker.after(minOf(POLL_MS, maxMs - waited)) { check() }
+            }
+        }
+        check()
     }
 
     /**
@@ -126,11 +180,13 @@ class AgentControl(private val viewModel: CameraViewModel) {
         }
     }
 
-    /** What the agent checks instead of a screenshot; the camera rebinds after a command, ask again until `bereit`. */
-    fun status(): String {
+    /** What the agent checks instead of a screenshot; the camera rebinds after a command, `warte` until `bereit`. */
+    fun status(): String = json("ok" to true, *statusFields().toTypedArray())
+
+    private fun statusFields(): List<Pair<String, Any?>> {
         val state = viewModel.currentScreenState()
-        return json(
-            "ok" to true,
+        val camera = viewModel.cameraState()
+        return listOf(
             "seite" to page().id,
             "modus" to MODES.entries.first { it.value.modeBarId() == state.screenMode.modeBarId() }.key,
             "welt" to if (state.world == CaptureWorld.PHOTO) "foto" else "video",
@@ -141,17 +197,25 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "aufnahme" to state.isRecording,
             "pausiert" to state.isPaused,
             "bereit" to state.shutterEnabled,
+            // #188: what only the log showed so far; the error is set while the binding is UNAVAILABLE.
+            "bindung" to camera.binding.name,
+            "kamerafehler" to camera.cameraError?.let(::errorFields),
+            "ablehnung" to camera.lastRejection?.let { errorFields(it) + ("nr" to camera.rejectionSeq) },
             "filmchen" to viewModel.filmchen?.state?.value?.active?.folder,
         )
     }
 
     /** `ok` only when the camera took it: a refusal (e.g. while a photo is saved) answers „abgelehnt“. */
     private fun done(action: () -> Unit): AgentAnswer {
-        val refusals = viewModel.refusals()
+        val refusals = viewModel.cameraState().rejectionSeq
         action()
-        if (viewModel.refusals() != refusals) return AgentAnswer.error("abgelehnt", "grund" to "Die Kamera hat abgelehnt, z. B. weil gerade gespeichert wird.")
+        if (viewModel.cameraState().rejectionSeq != refusals) return AgentAnswer.error("abgelehnt", "grund" to "Die Kamera hat abgelehnt, z. B. weil gerade gespeichert wird.")
         return AgentAnswer(true, json("ok" to true))
     }
+
+    private fun errorFields(error: CameraError): Map<String, Any?> = mapOf("code" to error.code.name, "text" to error.message)
+
+    private fun invalid(reason: String) = AgentAnswer.error("ungueltig", "grund" to reason)
 
     private fun unavailable(reason: String) = AgentAnswer.error("nicht-verfuegbar", "grund" to reason)
 
@@ -159,7 +223,15 @@ class AgentControl(private val viewModel: CameraViewModel) {
         AgentAnswer.error("unbekannt", "befehl" to cmd, "wert" to value, "werte" to allowed.toList())
 
     companion object {
-        val COMMANDS = listOf("status", "modus", "dual", "timer", "kamera", "ausloesen", "seite")
+        val COMMANDS = listOf("status", "modus", "dual", "timer", "kamera", "ausloesen", "seite", "warte")
+
+        // Below the 10 s a receiver may take, the receiver holds the broadcast open with goAsync meanwhile.
+        const val MAX_WAIT_MS = 9_000
+        const val MAX_TIMES = 50
+        const val MAX_GAP_MS = 2_000
+        private const val POLL_MS = 50L
+        private const val TOGGLE = "wechseln"
+        private const val READY = "bereit"
         private val MODES = linkedMapOf(
             "foto" to ScreenMode.PHOTO,
             "nacht" to ScreenMode.NIGHT,
@@ -172,7 +244,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
     }
 }
 
-/** A flat JSON object; values are strings, numbers, booleans, null or lists of strings. */
+/** A JSON object; values are strings, numbers, booleans, null, lists of strings or maps (nested objects). */
 internal fun json(vararg fields: Pair<String, Any?>): String =
     fields.joinToString(",", "{", "}") { (key, value) -> "${quote(key)}:${jsonValue(value)}" }
 
@@ -180,6 +252,7 @@ private fun jsonValue(value: Any?): String = when (value) {
     null -> "null"
     is Boolean, is Int, is Long -> value.toString()
     is Collection<*> -> value.joinToString(",", "[", "]") { jsonValue(it) }
+    is Map<*, *> -> value.entries.joinToString(",", "{", "}") { (key, v) -> "${quote(key.toString())}:${jsonValue(v)}" }
     else -> quote(value.toString())
 }
 

@@ -4,6 +4,7 @@ import androidx.camera.core.Preview
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import de.falkloewert.cameraapp.core.camera.CameraAction
+import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -19,6 +20,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -181,5 +183,127 @@ class AgentControlTest {
     @Test
     fun jsonEscapesQuotesAndControlCharacters() {
         assertEquals("{\"a\":\"x\\\"y\\\\z\\n\\u0001\",\"b\":[\"c\"],\"n\":null}", json("a" to "x\"y\\z\n\u0001", "b" to listOf("c"), "n" to null))
+    }
+
+    /** Virtual time: every step runs at once and moves the clock on. */
+    private class FakeTicker : AgentTicker {
+        var time = 0L
+        override fun now() = time
+        override fun after(delayMs: Long, block: () -> Unit) {
+            time += delayMs
+            block()
+        }
+    }
+
+    private val ticker = FakeTicker()
+
+    private fun series(cmd: String, value: String?, times: Int, gap: Int = 150, open: () -> Boolean = { true }): AgentAnswer {
+        var answer: AgentAnswer? = null
+        agent.series(cmd, value, times, gap, ticker, open) { answer = it }
+        return answer!!
+    }
+
+    private fun await(until: String?, max: Int, control: AgentControl = agent): AgentAnswer {
+        var answer: AgentAnswer? = null
+        control.await(until, max, ticker, { true }) { answer = it }
+        return answer!!
+    }
+
+    @Test
+    fun statusShowsBindingCameraErrorAndLastRefusalBeforeFilmchen() {
+        val ok = run("status").json
+        assertTrue(ok, ok.contains("\"bereit\":true,\"bindung\":\"BOUND\",\"kamerafehler\":null,\"ablehnung\":null,\"filmchen\""))
+
+        engine.simulateCameraUnavailable(CameraErrorCode.CAMERA_ERROR)
+        val broken = run("status").json
+
+        assertTrue(broken, broken.contains("\"bindung\":\"UNAVAILABLE\",\"kamerafehler\":{\"code\":\"CAMERA_ERROR\",\"text\":null}"))
+        assertTrue(broken, broken.contains("\"bereit\":false"))
+    }
+
+    @Test
+    fun aRefusalStaysInTheStatusWithItsNumber() {
+        vm.selectWorld(CaptureWorld.VIDEO)
+        vm.onShutter()
+        vm.setDual(true)
+        val status = run("status").json
+
+        val nr = engine.state.value.rejectionSeq
+        assertTrue(status, status.contains("\"ablehnung\":{\"code\":\"NOT_READY\",\"text\":\"recording running\",\"nr\":$nr}"))
+    }
+
+    @Test
+    fun dualToggleFlipsLikeTheSwitch() {
+        assertTrue(run("dual", "wechseln").ok)
+        assertTrue(engine.state.value.dual)
+        assertTrue(run("dual", "wechseln").ok)
+        assertFalse(engine.state.value.dual)
+    }
+
+    @Test
+    fun tenFastDualTapsEndWhereTheSwitchSaysAndCountEveryTap() {
+        val answer = series("dual", "wechseln", times = 10)
+
+        assertTrue(answer.json, answer.ok)
+        assertTrue(answer.json, answer.json.startsWith("{\"ok\":true,\"mal\":10,\"angenommen\":10,\"verschluckt\":0,\"status\":{\"seite\":\"kamera\""))
+        assertTrue(answer.json, answer.json.contains("\"dual\":false"))
+        assertFalse(engine.state.value.dual)
+        assertEquals("9 gaps of 150 ms", 1350L, ticker.time)
+    }
+
+    @Test
+    fun tapsTheButtonWouldNotTakeCountAsSwallowed() {
+        run("modus", "nacht")
+
+        val answer = series("dual", "wechseln", times = 3)
+
+        assertTrue(answer.json, answer.json.contains("\"angenommen\":0,\"verschluckt\":3"))
+        assertFalse(engine.state.value.dual)
+    }
+
+    @Test
+    fun aSeriesStopsWhenTheAppGoesAway() {
+        var steps = 0
+        val answer = series("dual", "wechseln", times = 5, open = { steps++ < 2 })
+
+        assertEquals(AgentAnswer.notOpen, answer)
+        assertEquals("two taps went through", 2, engine.actions.count { it is CameraAction.SetDual })
+    }
+
+    @Test
+    fun aSeriesOfSomethingUnknownSaysSoAndTooLongSeriesAreRefused() {
+        assertEquals("unbekannt", series("dual", "vielleicht", times = 3).fehler)
+        assertEquals("ungueltig", series("dual", "wechseln", times = 51, gap = 0).fehler)
+        assertEquals("ungueltig", series("dual", "wechseln", times = 10, gap = 1001).fehler)
+        assertEquals(0, engine.actions.count { it is CameraAction.SetDual })
+    }
+
+    @Test
+    fun waitAnswersAtOnceWhenReady() {
+        val answer = await("bereit", 5000)
+
+        assertTrue(answer.json, answer.json.startsWith("{\"ok\":true,\"gewartet\":0,\"status\":{"))
+    }
+
+    @Test
+    fun waitGivesUpAfterMaxWithTheStatusThen() {
+        val unbound = CameraViewModel(FakeCameraEngine())
+        val answer = await("bereit", 300, AgentControl(unbound))
+
+        assertEquals("zeitueberschreitung", answer.fehler)
+        assertTrue(answer.json, answer.json.contains("\"gewartet\":300,\"status\":{"))
+        assertTrue(answer.json, answer.json.contains("\"bindung\":\"UNBOUND\""))
+        assertEquals(300L, ticker.time)
+    }
+
+    @Test
+    fun waitKnowsOnlyReadyAndAtMostNineSeconds() {
+        assertEquals("unbekannt", await("schoen", 1000).fehler)
+        assertEquals("ungueltig", await("bereit", 10_000).fehler)
+    }
+
+    @Test
+    fun jsonNestsMaps() {
+        assertEquals("{\"a\":{\"b\":1,\"c\":null}}", json("a" to mapOf("b" to 1, "c" to null)))
     }
 }
