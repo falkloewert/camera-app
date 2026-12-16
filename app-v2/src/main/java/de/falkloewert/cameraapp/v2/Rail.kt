@@ -9,10 +9,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -20,8 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -47,22 +47,30 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenButton
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenState
 import kotlinx.coroutines.delay
 
 /**
- * The rail top right (#125, like Snapchat): light, night, dual and Filmchen as symbols, timer and grid behind the
+ * The rail top right (#125, like Snapchat): light, night, dual, Filmchen and timer as symbols, the grid behind the
  * arrow; opened, every button carries its name. [filmchen] null hides the Filmchen button (recording, not loaded).
  */
 @Composable
@@ -75,12 +83,16 @@ internal fun Rail(
     onDual: () -> Unit,
     onOpenFilmchen: () -> Unit,
     onFilmchenBounds: (Rect) -> Unit,
-    onTimer: () -> Unit,
+    onTimer: (Int) -> Unit,
     onGrid: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(rail.hasMore) { if (!rail.hasMore) open = false }
+    // The timer capsule (#136); it goes with the timer, e.g. when a recording starts.
+    // ponytail: a tap beside the capsule leaves it open; close it on a viewfinder tap if that bothers in use.
+    var picking by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(rail.timer == null) { if (rail.timer == null) picking = false }
     // A locked button (#160) explains itself for a while; gone with the lock, e.g. when a countdown starts.
     var hint by remember { mutableStateOf<Control?>(null) }
     // Each tap counts, so a second tap shows the reason for the full time again.
@@ -140,11 +152,16 @@ internal fun Rail(
                 }
             }
         }
-        RailPlace(rail.timer?.takeIf { open }) { seconds ->
-            RailRow(stringResource(R.string.setting_timer), open = true) {
-                TimerBadge(seconds) {
-                    IconButton(onClick = onTimer, colors = railButtonColors(), modifier = Modifier.testTag(Control.TIMER.name)) {
-                        RailIcon(R.drawable.ic_timer, stringResource(R.string.setting_timer), glyphAngle)
+        RailPlace(rail.timer) { seconds ->
+            Crossfade(picking, animationSpec = tween(FADE_MS), label = "timer") { capsule ->
+                if (capsule) {
+                    TimerCapsule(seconds, glyphAngle) {
+                        picking = false
+                        onTimer(it)
+                    }
+                } else {
+                    RailRow(stringResource(R.string.setting_timer), open) {
+                        TimerButton(seconds, glyphAngle) { picking = true }
                     }
                 }
             }
@@ -153,15 +170,12 @@ internal fun Rail(
             RailToggle(Control.GRID, R.drawable.ic_grid, stringResource(R.string.rail_grid), RailSlot(on), open = true, glyphAngle, onClick = { onGrid(!on) })
         }
         RailPlace(rail.hasMore.takeIf { it }) {
-            // A set self-timer stays visible on the closed arrow, so a delayed shutter does not come as a surprise.
-            TimerBadge(rail.timer.takeIf { !open } ?: 0) {
-                IconButton(onClick = { open = !open }, colors = railButtonColors()) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_expand_more),
-                        contentDescription = stringResource(if (open) R.string.rail_less else R.string.rail_more),
-                        modifier = Modifier.graphicsLayer { rotationZ = arrowAngle },
-                    )
-                }
+            IconButton(onClick = { open = !open }, colors = railButtonColors()) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_expand_more),
+                    contentDescription = stringResource(if (open) R.string.rail_less else R.string.rail_more),
+                    modifier = Modifier.graphicsLayer { rotationZ = arrowAngle },
+                )
             }
         }
     }
@@ -272,10 +286,91 @@ private fun RailIcon(@DrawableRes icon: Int, label: String, glyphAngle: State<Fl
 private fun railButtonColors() =
     IconButtonDefaults.iconButtonColors(containerColor = overlayContainer(), contentColor = MaterialTheme.colorScheme.onSurface)
 
-/** [seconds] of the self-timer as badge; 0 shows none. The badge sits outside: inside, the round clip cuts it off. */
+/**
+ * The timer in the rail (#136): off it is the plain timer symbol like every rail button, set it is filled white
+ * with the seconds in the stopwatch. A tap opens the capsule.
+ */
 @Composable
-private fun TimerBadge(seconds: Int, content: @Composable () -> Unit) =
-    BadgedBox(badge = { if (seconds > 0) Badge { Text(stringResource(R.string.timer_seconds, seconds)) } }) { content() }
+private fun TimerButton(seconds: Int, glyphAngle: State<Float>, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val set = seconds > 0
+    val label = stringResource(R.string.setting_timer)
+    val state = if (set) stringResource(R.string.timer_seconds, seconds) else stringResource(R.string.timer_off)
+    IconButton(
+        onClick = onClick,
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = if (set) scheme.onSurface else overlayContainer(),
+            contentColor = if (set) scheme.surface else scheme.onSurface,
+        ),
+        modifier = Modifier.testTag(Control.TIMER.name).semantics { stateDescription = state },
+    ) {
+        if (set) TimerClock(seconds, label, digits = scheme.onSurface, glyphAngle) else RailIcon(R.drawable.ic_timer, label, glyphAngle)
+    }
+}
+
+/**
+ * Choice of the self-timer (#136, Google camera style): the button grows left into a capsule of stopwatches 3, 5 and
+ * 10 s, and at its own place the struck-through stopwatch for off. The current value is filled white; a tap picks
+ * and closes. The capsule overhangs the button by its padding, so off sits where the button was and nothing moves.
+ */
+@Composable
+private fun TimerCapsule(seconds: Int, glyphAngle: State<Float>, onPick: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = overlayContainer(),
+        modifier = Modifier.layout { measurable, constraints ->
+            val overhang = CAPSULE_PADDING.roundToPx()
+            val placeable = measurable.measure(constraints.copy(maxWidth = Constraints.Infinity))
+            layout(placeable.width - overhang, placeable.height - 2 * overhang) { placeable.place(0, -overhang) }
+        },
+    ) {
+        Row(Modifier.padding(CAPSULE_PADDING), horizontalArrangement = Arrangement.spacedBy(CAPSULE_PADDING)) {
+            TIMER_SECONDS.drop(1).plus(0).forEach { choice ->
+                val on = choice == seconds
+                val label = if (choice > 0) stringResource(R.string.timer_seconds, choice) else stringResource(R.string.timer_off)
+                IconButton(
+                    onClick = { onPick(choice) },
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = if (on) scheme.onSurface else CAPSULE_CHOICE,
+                        contentColor = if (on) scheme.surface else scheme.onSurface,
+                    ),
+                    modifier = Modifier.testTag("${Control.TIMER.name}_$choice").semantics { selected = on },
+                ) {
+                    if (choice > 0) {
+                        TimerClock(choice, label, digits = if (on) scheme.onSurface else scheme.surface, glyphAngle)
+                    } else {
+                        RailIcon(R.drawable.ic_timer_off_filled, label, glyphAngle)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Filled stopwatch with [seconds] inside in [digits], the colour behind it so the number reads as cut out. Always 24 dp. */
+@Composable
+private fun TimerClock(seconds: Int, label: String, digits: Color, glyphAngle: State<Float>) {
+    // In dp, not sp: the number must stay inside the stopwatch at every font scale.
+    val size = with(LocalDensity.current) { (if (seconds > 9) CLOCK_DIGITS_TWO else CLOCK_DIGITS_ONE).toSp() }
+    Box(Modifier.size(CLOCK_SIZE).graphicsLayer { rotationZ = glyphAngle.value }, contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.ic_timer_set), contentDescription = label)
+        Text(
+            seconds.toString(),
+            color = digits,
+            style = TextStyle(
+                fontSize = size,
+                fontWeight = FontWeight.Black,
+                letterSpacing = if (seconds > 9) (-0.04).em else 0.em,
+                lineHeight = size,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+            ),
+            // The body's middle sits below the icon's middle (the crown takes the top).
+            modifier = Modifier.offset(y = CLOCK_BODY_DROP).clearAndSetSemantics { },
+        )
+    }
+}
 
 /** Lines at the thirds of the viewfinder; no touch, the gestures below stay. */
 @Composable
@@ -293,6 +388,22 @@ private val GRID_COLOR = Color.White.copy(alpha = 0.5f)
 
 /** Container of an icon button (Material 3), the circle of every rail button. */
 private val RAIL_BUTTON_SIZE = 40.dp
+
+/** The stopwatch of the timer, as big as every rail symbol in every state (#136). */
+private val CLOCK_SIZE = 24.dp
+
+/** Seconds in the stopwatch: as bold and big as the body allows, two digits a bit smaller. */
+private val CLOCK_DIGITS_ONE = 12.dp
+private val CLOCK_DIGITS_TWO = 10.5.dp
+
+/** Centre of the stopwatch body below the middle of the 24 dp icon (ic_timer_set: 13.6 of 24). */
+private val CLOCK_BODY_DROP = 1.6.dp
+
+/** Padding and gap of the timer capsule; the capsule overhangs the button by it. */
+private val CAPSULE_PADDING = 4.dp
+
+/** Circle of an unpicked choice in the capsule, a touch lighter than the capsule (#136, like Google camera). */
+private val CAPSULE_CHOICE = Color.White.copy(alpha = 0.12f)
 
 /** How long a locked button's reason stays (#160). */
 private const val LOCK_HINT_MS = 3_000L

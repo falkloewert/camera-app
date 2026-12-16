@@ -65,6 +65,7 @@
     <string name="look_square">Eckig</string>
     <string name="shutter_cancel_countdown">Countdown abbrechen</string>
     <string name="timer_seconds">%1$d s</string>
+    <string name="timer_off">Timer aus</string>
     <plurals name="countdown_description">
         <item quantity="one">Foto in %1$d Sekunde, Auslöser tippen bricht ab</item>
         <item quantity="other">Foto in %1$d Sekunden, Auslöser tippen bricht ab</item>

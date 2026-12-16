@@ -409,9 +409,6 @@ class CameraViewModel(
         if (seconds in TIMER_SECONDS) local.update { it.copy(timerSeconds = seconds) }
     }
 
-    /** The timer button in the rail: off, 3, 5, 10 s, off. */
-    fun stepTimer() = local.update { it.copy(timerSeconds = TIMER_SECONDS[(TIMER_SECONDS.indexOf(it.timerSeconds) + 1) % TIMER_SECONDS.size]) }
-
     fun setGrid(on: Boolean) = local.update { it.copy(grid = on) }
 
     fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))

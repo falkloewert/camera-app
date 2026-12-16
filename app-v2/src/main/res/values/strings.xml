@@ -65,6 +65,7 @@
     <string name="look_square">Square</string>
     <string name="shutter_cancel_countdown">Cancel the self-timer</string>
     <string name="timer_seconds">%1$d s</string>
+    <string name="timer_off">Timer off</string>
     <plurals name="countdown_description">
         <item quantity="one">Photo in %1$d second, tap the shutter to cancel</item>
         <item quantity="other">Photo in %1$d seconds, tap the shutter to cancel</item>

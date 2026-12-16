@@ -122,15 +122,15 @@ data class RailState(
     /** Auto night wished; offered only with a light sensor and a lens that does night. Shares the wish with the flash. */
     val night: Boolean? = null,
     val dual: Boolean? = null,
-    /** Self-timer of the next photo or recording in seconds, behind the arrow. */
+    /** Self-timer of the next photo or recording in seconds, in the rail before the arrow (#136). */
     val timer: Int? = null,
     /** Grid over the viewfinder, behind the arrow. */
     val grid: Boolean? = null,
     /** Buttons this mode rules out (#160): grey at their place, a tap says why; their own fields above stay null. */
     val locked: RailLock? = null,
 ) {
-    /** Timer and grid sit behind the arrow; without them there is no arrow. */
-    val hasMore: Boolean get() = timer != null || grid != null
+    /** The grid sits behind the arrow; without it there is no arrow. */
+    val hasMore: Boolean get() = grid != null
 }
 
 /**

@@ -494,7 +494,7 @@ fun CameraScreen(
             onDual = viewModel::toggleDual,
             onOpenFilmchen = { filmchenSheetOpen = true },
             onFilmchenBounds = { filmchenBounds = it },
-            onTimer = viewModel::stepTimer,
+            onTimer = viewModel::setTimer,
             onGrid = viewModel::setGrid,
             modifier = Modifier
                 .align(Alignment.TopEnd)
