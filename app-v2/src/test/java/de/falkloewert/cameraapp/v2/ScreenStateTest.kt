@@ -492,4 +492,16 @@ class ScreenStateTest {
         val capturing = buildScreenState(bound().copy(boundNight = true, nightCaptureRunning = true, photosInProgress = 1), caps, granted)
         assertTrue(capturing.zoomChips.isEmpty())
     }
+
+    @Test
+    fun theVideoCountdownTakesTheChipsAndTheMicHint() {
+        val counting = granted.copy(countdown = 3)
+        val noMic = granted.copy(micAccess = CameraAccess.ASK)
+        assertTrue(buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted).slowMotionRates.isNotEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, counting).slowMotionRates.isEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, granted).timeLapseFactors.isNotEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, counting).timeLapseFactors.isEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, noMic).showMicHint)
+        assertFalse(buildScreenState(bound(CaptureMode.VIDEO), caps, noMic.copy(countdown = 3)).showMicHint)
+    }
 }
