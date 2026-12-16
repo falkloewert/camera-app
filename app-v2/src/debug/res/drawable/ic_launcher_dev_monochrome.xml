@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon layer of the debug icon: shrunk blades and "DEV" in one colour, the system tints them. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.75"
+        android:scaleY="0.75"
+        android:translateY="-10">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M64.76,53.60 L77.84,66.68 A27,27 0 0,1 57.48,80.77 Z M59.73,63.12 L54.94,80.98 A27,27 0 0,1 32.55,70.40 Z M48.96,63.52 L31.10,68.31 A27,27 0 0,1 29.07,43.63 Z M43.24,54.40 L30.16,41.32 A27,27 0 0,1 50.52,27.23 Z M48.27,44.88 L53.06,27.02 A27,27 0 0,1 75.45,37.60 Z M59.04,44.48 L76.90,39.69 A27,27 0 0,1 78.93,64.37 Z" />
+    </group>
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.4"
+        android:pathData="M40,70 H43 A5,5 0 0 1 43,80 H40 Z M57,70 H51 V80 H57 M51,75 H56 M60,70 L64,80 L68,70" />
+</vector>

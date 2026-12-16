@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Dev-App am Startbildschirm erkennbar, Closes #178):**
+  Name „Falks Kamera Dev“ gilt jetzt auch auf Deutsch (`src/debug/res/values-de`, vorher schlug `main/values-de` ihn). Debug-Icon: gleiche Blende, kleiner, mit orangem „DEV“-Band (`src/debug/res`, eigene Vektoren). Release unverändert.
 - **2026-12-16 (Debug-Build als eigene App „Falks Kamera Dev“):**
   Der Update-Knopf meldete „App nicht installiert“: Am Pixel lag ein Debug-Build (Debug-Schlüssel), die Release-APK trägt den Release-Schlüssel, Android lehnt das Update ab. Debug-Builds haben jetzt `applicationIdSuffix '.debug'` (`de.falkloewert.cameraapp.v2.debug`, Name „Falks Kamera Dev“) und liegen neben der Release-App, eigene Filmchen und eigene Sicherung (MediaStore-Besitzer). Skripte, Test-Skill und `docs/agent-steuerung.md` nutzen das neue Package mit vollem Activity-Namen.
 - **2026-12-15 (Lizenz: PolyForm Noncommercial 1.0.0):**
