@@ -523,6 +523,23 @@ class AgentControlTest {
     }
 
     @Test
+    fun withoutABoundCameraTheSlidersAreGoneInStatusAndCommand() {
+        // Rebinding: the last bind's ranges are still there, but no slider shows.
+        val rebinding = CameraViewModel(
+            FakeCameraEngine(
+                initialState = CameraUiState(binding = BindingStatus.BINDING, warmthAvailable = true, exposureRange = FakeCameraEngine.EXPOSURE_RANGE),
+            ),
+        )
+        val allowed = PermissionCheck(granted = true, showRationale = false)
+        rebinding.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        val unbound = AgentControl(rebinding)
+
+        assertTrue(unbound.status(), unbound.status().contains("\"helligkeit\":null,\"warm\":null"))
+        assertEquals("nicht-verfuegbar", unbound.handle("helligkeit", "1").fehler)
+        assertEquals("nicht-verfuegbar", unbound.handle("warm", "0.5").fehler)
+    }
+
+    @Test
     fun withoutFilmchenTheirCommandsSaySo() {
         assertEquals("nicht-verfuegbar", run("filmchen", "neu").fehler)
         assertEquals("nicht-verfuegbar", run("seite", "filmchen-liste").fehler)

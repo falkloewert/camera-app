@@ -13,8 +13,10 @@ Paket: KAMERA_PAKET (Standard Dev-App), Gerät: ANDROID_SERIAL wie bei adb.
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
+import time
 
 PACKAGE = os.environ.get("KAMERA_PAKET", "de.falkloewert.cameraapp.v2.debug")
 RECEIVER = f"{PACKAGE}/de.falkloewert.cameraapp.v2.agent.AgentSteuerung"
@@ -22,31 +24,53 @@ ACTIVITY = f"{PACKAGE}/de.falkloewert.cameraapp.v2.MainActivity"
 # The app's limit for one broadcast (AgentControl.MAX_WAIT_MS).
 STEP_MS = 9000
 INT_KEYS = {"mal", "abstand", "max"}
+# How often to ask again while the started activity has not reached onStart yet.
+START_TRIES = 10
+
+
+def fail(code, text):
+    print(text, file=sys.stderr)
+    sys.exit(code)
+
+
+def adb(*args):
+    try:
+        return subprocess.run(["adb", *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        fail(3, "adb fehlt")
 
 
 def broadcast(extras):
-    args = ["adb", "shell", "am", "broadcast", "--include-stopped-packages", "-n", RECEIVER]
+    args = ["shell", "am", "broadcast", "--include-stopped-packages", "-n", RECEIVER]
     for key, value in extras.items():
-        args += ["--ei" if key in INT_KEYS else "--es", key, str(value)]
-    run = subprocess.run(args, capture_output=True, text=True)
+        if key in INT_KEYS and not str(value).lstrip("-").isdigit():
+            fail(1, f"{key} braucht eine Zahl, nicht {value!r}")
+        # adb shell joins the arguments into one line for the device's shell.
+        args += ["--ei" if key in INT_KEYS else "--es", key, shlex.quote(str(value))]
+    run = adb(*args)
     if run.returncode != 0:
-        print(run.stderr.strip() or run.stdout.strip(), file=sys.stderr)
-        sys.exit(3)
+        fail(3, run.stderr.strip() or run.stdout.strip())
     out = run.stdout
     start = out.find('data="')
     if start < 0:
-        print(f"kam nicht an: {out.strip()}", file=sys.stderr)
-        sys.exit(2)
-    return json.loads(out[start + 6:out.rindex('"')])
+        fail(2, f"kam nicht an: {out.strip()}")
+    try:
+        return json.loads(out[start + 6:out.rindex('"')])
+    except ValueError:
+        fail(3, f"Antwort unlesbar: {out.strip()}")
 
 
 def send(extras):
     answer = broadcast(extras)
-    if answer.get("fehler") == "app-nicht-offen":
-        subprocess.run(["adb", "shell", "am", "start", "-n", ACTIVITY], capture_output=True)
-        broadcast({"cmd": "warte", "auf": "bereit", "max": STEP_MS})
-        answer = broadcast(extras)
-    return answer
+    if answer.get("fehler") != "app-nicht-offen":
+        return answer
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    # The activity registers for the commands in onStart, which can come after `am start -W` returns.
+    for _ in range(START_TRIES):
+        if broadcast({"cmd": "warte", "auf": "bereit", "max": STEP_MS}).get("fehler") != "app-nicht-offen":
+            break
+        time.sleep(0.3)
+    return broadcast(extras)
 
 
 def wait(until, total):
@@ -67,7 +91,10 @@ def main(argv):
     options = dict(arg.split("=", 1) for arg in rest if "=" in arg)
     plain = [arg for arg in rest if "=" not in arg]
     if cmd == "warte":
-        answer = wait(plain[0] if plain else "bereit", int(options.get("max", 5000)))
+        total = options.get("max", "5000")
+        if not total.isdigit():
+            fail(1, f"max braucht eine Zahl, nicht {total!r}")
+        answer = wait(plain[0] if plain else "bereit", int(total))
     elif cmd == "status" and plain:
         answer = send({"cmd": "status"})
         if answer.get("ok"):

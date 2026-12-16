@@ -177,7 +177,9 @@ class AgentControl(private val viewModel: CameraViewModel) {
             // „Alle Filmchen“ in the Filmchen sheet.
             AgentPage.FILMCHEN_LIST.id -> when {
                 page() != AgentPage.CAMERA -> unavailable("Die Filmchen-Liste öffnet sich von der Kamera-Seite.")
-                viewModel.filmchen == null || !viewModel.currentScreenState().showFilmchen -> unavailable("Der Filmchen-Knopf ist gerade nicht da.")
+                // The chip shows once the Filmchen are loaded.
+                viewModel.filmchen?.state?.value?.loaded != true || !viewModel.currentScreenState().showFilmchen ->
+                    unavailable("Der Filmchen-Knopf ist gerade nicht da.")
                 else -> done { viewModel.openFilmchenList() }
             }
             else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id, AgentPage.FILMCHEN_LIST.id))
@@ -312,7 +314,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "zoomstufen" to state.zoomChips.map { it.ratio },
             "staerke" to strength(state),
             "helligkeit" to state.exposure?.takeIf { state.canFocus }?.let { mapOf("wert" to it.index, "min" to it.min, "max" to it.max) },
-            "warm" to state.warmth,
+            "warm" to state.warmth?.takeIf { state.canFocus },
             "einstellungen" to state.settings?.takeIf { state.canOpenSettings }?.let { sheet ->
                 listOfNotNull(
                     sheet.photoAspect?.let { "seitenverhaeltnis" to row(it, ::aspectName) },
