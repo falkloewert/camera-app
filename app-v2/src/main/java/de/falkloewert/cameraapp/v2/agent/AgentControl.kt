@@ -6,11 +6,14 @@ import de.falkloewert.cameraapp.v2.CameraAccess
 import de.falkloewert.cameraapp.v2.CameraScreenState
 import de.falkloewert.cameraapp.v2.CameraViewModel
 import de.falkloewert.cameraapp.v2.CaptureWorld
+import de.falkloewert.cameraapp.v2.LightKind
 import de.falkloewert.cameraapp.v2.Control
 import de.falkloewert.cameraapp.v2.ControlMap
 import de.falkloewert.cameraapp.v2.ScreenMode
 import de.falkloewert.cameraapp.v2.TIMER_SECONDS
 import de.falkloewert.cameraapp.v2.modeBarId
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** What `am broadcast` prints: [ok] becomes the result code, [json] the result data; [fehler] is the error code in it. */
 data class AgentAnswer(val ok: Boolean, val json: String, val fehler: String? = null) {
@@ -74,6 +77,21 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 if (state.rail.timer == null) unavailable("Der Timer ist während Aufnahme, Countdown und Nachtfoto weg.") else done { viewModel.setTimer(seconds) }
             }
         } ?: unknownValue(cmd, value, TIMER_SECONDS.map { it.toString() })
+        // #191: like the rail's buttons; a mode that locks one says so, as its grey button does.
+        "licht" -> switch(cmd, value, Control.LIGHT, { it.rail.lightOn.takeIf { _ -> it.rail.light != null } }) { viewModel.toggleLight() }
+        "nachtautomatik" -> switch(cmd, value, Control.NIGHT, { it.rail.night }) { viewModel.toggleNight() }
+        "raster" -> switch(cmd, value, Control.GRID, { it.rail.grid }) { viewModel.setGrid(!it) }
+        "pause" -> switch(cmd, value, Control.PAUSE, { state -> state.isPaused.takeIf { state.showPause } }) { viewModel.onPauseResume() }
+        "zoom" -> onCamera { state ->
+            val stops = state.zoomChips.map { it.ratio }
+            // Only the stops, like the buttons above the shutter; the agent reads them from `zoomstufen`.
+            val stop = value?.toFloatOrNull()?.let { wanted -> stops.firstOrNull { abs(it - wanted) < ZOOM_MATCH } }
+            when {
+                stops.isEmpty() -> unavailable("Die Zoom-Stufen sind gerade nicht da (z. B. während eines Nachtfotos).")
+                stop == null -> unknownValue(cmd, value, stops.map(Float::toString))
+                else -> done { viewModel.setZoom(stop) }
+            }
+        }
         "kamera" -> LENSES[value]?.let { lens ->
             onCamera { state ->
                 when {
@@ -104,8 +122,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     /**
      * [times] taps of [cmd] [gapMs] apart, like a fast thumb without adb's latency per tap (#188). A tap counts as taken
-     * when the command answers ok and, for `dual wechseln`, the camera's dual really flipped: during a dual rebind the
-     * camera swallows the switch silently, like the button. Answers once, after the last tap.
+     * when the command answers ok and, for `wechseln`, the screen really changed: during a dual rebind the camera
+     * swallows the switch silently, like the button. Answers once, after the last tap.
      */
     fun series(cmd: String?, value: String?, times: Int, gapMs: Int, ticker: AgentTicker, open: () -> Boolean, reply: (AgentAnswer) -> Unit) {
         if (times !in 1..MAX_TIMES || gapMs !in 0..MAX_GAP_MS || (times - 1).toLong() * gapMs > MAX_WAIT_MS) {
@@ -114,10 +132,10 @@ class AgentControl(private val viewModel: CameraViewModel) {
         var taken = 0
         fun tap(done: Int) {
             if (!open()) return reply(AgentAnswer.notOpen)
-            val dual = viewModel.cameraState().dual
+            val before = viewModel.currentScreenState()
             val answer = handle(cmd, value)
             if (done == 0 && answer.fehler == "unbekannt") return reply(answer)
-            if (answer.ok && (value != TOGGLE || viewModel.cameraState().dual != dual)) taken++
+            if (answer.ok && (value != TOGGLE || viewModel.currentScreenState() != before)) taken++
             if (done + 1 < times) return ticker.after(gapMs.toLong()) { tap(done + 1) }
             reply(AgentAnswer(true, json("ok" to true, "mal" to times, "angenommen" to taken, "verschluckt" to times - taken, "status" to statusFields().toMap())))
         }
@@ -126,14 +144,15 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     /** Answers as soon as [until] holds or after [maxMs] with the status then (#188), instead of the agent polling `status`. */
     fun await(until: String?, maxMs: Int, ticker: AgentTicker, open: () -> Boolean, reply: (AgentAnswer) -> Unit) {
-        if (until != READY) return reply(AgentAnswer.error("unbekannt", "befehl" to "warte", "auf" to until, "werte" to listOf(READY)))
+        if (until != READY && until != FREE) return reply(AgentAnswer.error("unbekannt", "befehl" to "warte", "auf" to until, "werte" to listOf(READY, FREE)))
         if (maxMs !in 0..MAX_WAIT_MS) return reply(invalid("max 0 bis $MAX_WAIT_MS ms."))
         val start = ticker.now()
         fun check() {
             if (!open()) return reply(AgentAnswer.notOpen)
             val waited = ticker.now() - start
+            val reached = if (until == FREE) free() else viewModel.currentScreenState().shutterEnabled
             when {
-                viewModel.currentScreenState().shutterEnabled ->
+                reached ->
                     reply(AgentAnswer(true, json("ok" to true, "gewartet" to waited, "status" to statusFields().toMap())))
                 waited >= maxMs -> reply(AgentAnswer.error("zeitueberschreitung", "gewartet" to waited, "status" to statusFields().toMap()))
                 else -> ticker.after(minOf(POLL_MS, maxMs - waited)) { check() }
@@ -167,6 +186,24 @@ class AgentControl(private val viewModel: CameraViewModel) {
         return command(viewModel.currentScreenState())
     }
 
+    /**
+     * An on/off button that [flip]s with one tap: `an`/`aus` tap only when it is the other way, `wechseln` always.
+     * [current] is null while the button is not there.
+     */
+    private fun switch(cmd: String?, value: String?, control: Control, current: (CameraScreenState) -> Boolean?, flip: (Boolean) -> Unit): AgentAnswer {
+        if (value != TOGGLE && value !in ON_OFF) return unknownValue(cmd, value, ON_OFF.keys + TOGGLE)
+        return onCamera { state ->
+            val on = current(state)
+            when {
+                on == null && state.rail.locked?.controls?.contains(control) == true ->
+                    unavailable("${control.label} ist im Modus ${ControlMap.entry(state.screenMode).label} gesperrt.")
+                on == null -> unavailable("Der Knopf ${control.label} ist gerade nicht da.")
+                ON_OFF[value] == on -> done {}
+                else -> done { flip(on) }
+            }
+        }
+    }
+
     /** As [de.falkloewert.cameraapp.v2.CameraApp] chooses what to show. */
     fun page(): AgentPage {
         // The list needs the Filmchen controller, else the camera stays.
@@ -193,9 +230,19 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "dual" to state.screenMode.dual,
             "kamera" to LENSES.entries.first { it.value == state.lens }.key,
             "timer" to state.rail.timer,
+            // #191: the rail's switches, null while the button is not there; the zoom the camera has and its stops.
+            "licht" to state.rail.light?.let { mapOf("art" to LIGHT_KINDS.getValue(it), "an" to state.rail.lightOn) },
+            "nachtautomatik" to state.rail.night,
+            "raster" to state.rail.grid,
+            "zoom" to (camera.zoomRatio * 100).roundToInt() / 100f,
+            "zoomstufen" to state.zoomChips.map { it.ratio },
             "countdown" to state.countdown,
             "aufnahme" to state.isRecording,
             "pausiert" to state.isPaused,
+            // #191: `bereit` stays true through a night photo, the other controls are gone until it is saved.
+            "beschaeftigt" to busy(state),
+            "fortschritt" to camera.captureProgress?.takeIf { camera.nightCaptureRunning },
+            "frei" to free(),
             "bereit" to state.shutterEnabled,
             // #188: what only the log showed so far; the error is set while the binding is UNAVAILABLE.
             "bindung" to camera.binding.name,
@@ -203,6 +250,22 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "ablehnung" to camera.lastRejection?.let { errorFields(it) + ("nr" to camera.rejectionSeq) },
             "filmchen" to viewModel.filmchen?.state?.value?.active?.folder,
         )
+    }
+
+    /** What runs and keeps the controls away (#191); empty when nothing does. */
+    private fun busy(state: CameraScreenState): List<String> {
+        val camera = viewModel.cameraState()
+        return buildList {
+            if (camera.nightCaptureRunning) add("nachtfoto") else if (camera.photosInProgress > 0) add("speichern")
+            if (state.countdown != null) add("countdown")
+            if (state.isRecording) add("aufnahme")
+        }
+    }
+
+    /** Nothing runs and the controls are back: the switch (gone like the mode bar while busy), the shutter, no photo pending. */
+    private fun free(): Boolean {
+        val state = viewModel.currentScreenState()
+        return state.worldSwitchVisible && state.shutterEnabled && viewModel.cameraState().photosInProgress == 0
     }
 
     /** `ok` only when the camera took it: a refusal (e.g. while a photo is saved) answers „abgelehnt“. */
@@ -223,7 +286,9 @@ class AgentControl(private val viewModel: CameraViewModel) {
         AgentAnswer.error("unbekannt", "befehl" to cmd, "wert" to value, "werte" to allowed.toList())
 
     companion object {
-        val COMMANDS = listOf("status", "modus", "dual", "timer", "kamera", "ausloesen", "seite", "warte")
+        val COMMANDS = listOf(
+            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "kamera", "ausloesen", "seite", "warte",
+        )
 
         // The receiver holds the broadcast open with goAsync meanwhile: `am broadcast` queues in the background (60 s
         // until a broadcast ANR), with --receiver-foreground 10 s; 9 s of gaps leave room for the steps themselves.
@@ -233,6 +298,9 @@ class AgentControl(private val viewModel: CameraViewModel) {
         private const val POLL_MS = 50L
         private const val TOGGLE = "wechseln"
         private const val READY = "bereit"
+        private const val FREE = "frei"
+        private const val ZOOM_MATCH = 0.01f
+        private val LIGHT_KINDS = mapOf(LightKind.FLASH to "blitz", LightKind.TORCH to "lampe", LightKind.RING to "ring")
         private val MODES = linkedMapOf(
             "foto" to ScreenMode.PHOTO,
             "nacht" to ScreenMode.NIGHT,
@@ -251,7 +319,7 @@ internal fun json(vararg fields: Pair<String, Any?>): String =
 
 private fun jsonValue(value: Any?): String = when (value) {
     null -> "null"
-    is Boolean, is Int, is Long -> value.toString()
+    is Boolean, is Number -> value.toString()
     is Collection<*> -> value.joinToString(",", "[", "]") { jsonValue(it) }
     is Map<*, *> -> value.entries.joinToString(",", "{", "}") { (key, v) -> "${quote(key.toString())}:${jsonValue(v)}" }
     else -> quote(value.toString())

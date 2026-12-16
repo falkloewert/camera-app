@@ -9,6 +9,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraViewModel
 import de.falkloewert.cameraapp.v2.CaptureWorld
@@ -320,13 +321,125 @@ class AgentControlTest {
     }
 
     @Test
-    fun waitKnowsOnlyReadyAndAtMostNineSeconds() {
-        assertEquals("unbekannt", await("schoen", 1000).fehler)
+    fun waitKnowsReadyAndFreeAndAtMostNineSeconds() {
+        val unknown = await("schoen", 1000)
+        assertEquals("unbekannt", unknown.fehler)
+        assertTrue(unknown.json, unknown.json.contains("\"werte\":[\"bereit\",\"frei\"]"))
         assertEquals("ungueltig", await("bereit", 10_000).fehler)
     }
 
     @Test
+    fun lightNightAndGridSwitchLikeTheRailAndShowInTheStatus() {
+        assertTrue(run("licht", "an").ok)
+        assertEquals(LightMode.FLASH, engine.state.value.settings.light)
+        assertTrue(run("status").json, run("status").json.contains("\"licht\":{\"art\":\"blitz\",\"an\":true},\"nachtautomatik\":false"))
+
+        // Flash and auto night are one wish: night on turns the flash off, like the buttons.
+        assertTrue(run("nachtautomatik", "wechseln").ok)
+        assertEquals(LightMode.AUTO_NIGHT, engine.state.value.settings.light)
+        assertTrue(run("nachtautomatik", "an").ok)
+        assertEquals(LightMode.AUTO_NIGHT, engine.state.value.settings.light)
+
+        assertTrue(run("raster", "an").ok)
+        assertTrue(run("raster", "an").ok)
+        assertTrue(vm.currentScreenState().showGrid)
+        assertTrue(run("status").json.contains("\"raster\":true"))
+        assertTrue(run("raster", "wechseln").ok)
+        assertFalse(vm.currentScreenState().showGrid)
+
+        assertEquals("unbekannt", run("licht", "hell").fehler)
+    }
+
+    @Test
+    fun aLockedButtonSaysWhichModeLocksItAndChangesNothing() {
+        run("modus", "nacht")
+
+        val light = run("licht", "an")
+
+        assertEquals("nicht-verfuegbar", light.fehler)
+        assertTrue(light.json, light.json.contains("Licht ist im Modus Nacht gesperrt."))
+        assertTrue(run("status").json.contains("\"licht\":null,\"nachtautomatik\":null"))
+        assertEquals(LightMode.OFF, engine.state.value.settings.light)
+    }
+
+    @Test
+    fun zoomTakesOnlyTheStopsTheStatusLists() {
+        assertTrue(run("status").json, run("status").json.contains("\"zoom\":1.0,\"zoomstufen\":[0.5,1.0,2.0,5.0,10.0]"))
+
+        assertTrue(run("zoom", "2").ok)
+        assertEquals(2f, engine.state.value.zoomRatio)
+        assertTrue(run("zoom", "0.5").ok)
+        assertEquals(0.5f, engine.state.value.zoomRatio)
+
+        val between = run("zoom", "3")
+        assertEquals("unbekannt", between.fehler)
+        assertTrue(between.json, between.json.contains("\"werte\":[\"0.5\",\"1.0\""))
+        assertEquals(0.5f, engine.state.value.zoomRatio)
+    }
+
+    @Test
+    fun pauseOnlyWhileRecordingAVideo() {
+        assertEquals("nicht-verfuegbar", run("pause", "an").fehler)
+
+        run("modus", "video")
+        run("ausloesen")
+        assertTrue(run("pause", "an").ok)
+        assertTrue(engine.state.value.isPaused)
+        assertTrue(run("pause", "an").ok)
+        assertTrue(engine.state.value.isPaused)
+        assertTrue(run("pause", "wechseln").ok)
+        assertFalse(engine.state.value.isPaused)
+        assertTrue(engine.state.value.isRecording)
+    }
+
+    @Test
+    fun aToggleSeriesOfAnotherSwitchCountsWhatTheScreenTook() {
+        val answer = series("raster", "wechseln", times = 3)
+
+        assertTrue(answer.json, answer.json.contains("\"angenommen\":3,\"verschluckt\":0"))
+        assertTrue(vm.currentScreenState().showGrid)
+    }
+
+    @Test
+    fun nothingRunsAndFreeWhenIdle() {
+        val status = run("status").json
+
+        assertTrue(status, status.contains("\"pausiert\":false,\"beschaeftigt\":[],\"fortschritt\":null,\"frei\":true,\"bereit\":true"))
+        assertTrue(await("frei", 5000).ok)
+    }
+
+    @Test
+    fun theCountdownIsBusyAndWaitForFreeWaitsWhileReadyDoesNot() {
+        run("timer", "3")
+        run("ausloesen")
+        assertEquals(3, vm.currentScreenState().countdown)
+
+        assertTrue(run("status").json, run("status").json.contains("\"beschaeftigt\":[\"countdown\"],\"fortschritt\":null,\"frei\":false"))
+        assertTrue(await("bereit", 300).ok)
+        assertEquals("zeitueberschreitung", await("frei", 300).fehler)
+    }
+
+    @Test
+    fun aNightPhotoIsReadyButNotFreeWithItsProgress() {
+        // The Pixel case (#191): the shutter stays enabled through a night photo, mode bar and switch are gone.
+        val night = FakeCameraEngine(
+            FakeCameraEngine.DEFAULT_CAPABILITIES,
+            CameraUiState(binding = BindingStatus.BOUND, photosInProgress = 1, nightCaptureRunning = true, captureProgress = 40),
+        )
+        val shooting = CameraViewModel(night)
+        val allowed = PermissionCheck(granted = true, showRationale = false)
+        shooting.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        val control = AgentControl(shooting)
+
+        val status = control.handle("status", null).json
+
+        assertTrue(status, status.contains("\"beschaeftigt\":[\"nachtfoto\"],\"fortschritt\":40,\"frei\":false,\"bereit\":true"))
+        assertEquals("zeitueberschreitung", await("frei", 300, control).fehler)
+        assertEquals("nicht-verfuegbar", control.handle("modus", "video").fehler)
+    }
+
+    @Test
     fun jsonNestsMaps() {
-        assertEquals("{\"a\":{\"b\":1,\"c\":null}}", json("a" to mapOf("b" to 1, "c" to null)))
+        assertEquals("{\"a\":{\"b\":1,\"c\":null},\"f\":[0.5]}", json("a" to mapOf("b" to 1, "c" to null), "f" to listOf(0.5f)))
     }
 }

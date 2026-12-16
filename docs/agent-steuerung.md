@@ -39,13 +39,21 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `modus` | `foto` `nacht` `video` `zeitlupe` `zeitraffer` | Foto/Video-Umschalter (falls andere Welt), dann Tipp in der Moduswahl | Umschalter bzw. Moduswahl sichtbar (keine Aufnahme, kein Nachtfoto), Kamera kann den Modus |
 | `dual` | `an` `aus` `wechseln` | Dual-Schalter der Leiste (`wechseln` = ein Tipp darauf) | Dual-Knopf in der Leiste da |
 | `timer` | `0` `3` `5` `10` | Timer-Knopf der Leiste | kein Countdown/Aufnahme |
+| `licht` | `an` `aus` `wechseln` | Licht-Knopf der Leiste (Blitz, Lampe oder Ringlicht, `licht.art` im Status) | Knopf da; im Modus Nacht gesperrt |
+| `nachtautomatik` | `an` `aus` `wechseln` | Mond mit A in der Leiste; teilt sich die Wahl mit dem Blitz | Knopf da (Lichtsensor, Linse kann Nacht); in Dual gesperrt |
+| `raster` | `an` `aus` `wechseln` | Raster hinter dem Pfeil der Leiste | kein Countdown/Aufnahme/Nachtfoto |
+| `zoom` | eine der `zoomstufen` aus dem Status, z. B. `0.5` `2.0` | Zoom-Stufe über dem Auslöser | Stufen da (nicht während eines Nachtfotos) |
+| `pause` | `an` `aus` `wechseln` | Pause-Knopf | laufende Aufnahme in Video oder Dual-Video |
 | `kamera` | `hinten` `vorne` | Kamera-wechseln-Knopf | Knopf aktiv (gleiche Linse: nichts zu tun, ok) |
 | `ausloesen` | – | Auslöser (Foto, Video Start/Stopp, Countdown abbrechen) | Auslöser aktiv (`bereit`) |
 | `seite` | `hilfe` `kamera` | „?“ bzw. Zurück | `hilfe`: Kamera-Seite und „?“ sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
-
 | `warte` | – | – | immer (App offen), siehe unten |
 
-Alle Befehle außer `status`, `seite` und `warte` gehen nur auf der Kamera-Seite. Gleicher Modus oder gleiche Linse noch einmal: ok, ohne Wirkung.
+Alle Befehle außer `status`, `seite` und `warte` gehen nur auf der Kamera-Seite. Gleicher Modus, gleiche Linse, `an` bei schon an: ok, ohne Wirkung.
+
+### Abdeckung (#191)
+
+Jedes Bedienelement der Landkarte (`enum class Control` in `ControlMap.kt`) braucht einen Befehl oder einen Eintrag „noch nicht“ mit Grund in `AgentCoverageTest`, sonst ist der Build rot. Noch nicht: Zeitlupen-/Zeitraffer-Stärke, Helligkeit, Warm, Verstellt-Hinweis, Einstellungen (Seitenverhältnis, Video-Auflösung), Blase, Filmchen, Hinweis „Kein Ton“.
 
 ### Serien-Tipps (#188)
 
@@ -56,20 +64,23 @@ adb shell am broadcast -n de.falkloewert.cameraapp.v2.debug/de.falkloewert.camer
   --es cmd dual --es wert wechseln --ei mal 10 --ei abstand 150
 ```
 
-Antwort nach dem letzten Tipp: `{"ok":true,"mal":10,"angenommen":8,"verschluckt":2,"status":{…}}`. Verschluckt heißt: der Knopf war nicht da, die Kamera hat abgelehnt, oder (bei `dual wechseln`) Dual hat nicht umgeschaltet, weil die Kamera gerade band. Grenzen: `mal` 1–50, `abstand` 0–2000 ms, zusammen höchstens 9000 ms (sonst `ungueltig`). Danach `warte`, der Status direkt nach dem letzten Tipp zeigt oft noch `BINDING`.
+Antwort nach dem letzten Tipp: `{"ok":true,"mal":10,"angenommen":8,"verschluckt":2,"status":{…}}`. Verschluckt heißt: der Knopf war nicht da, die Kamera hat abgelehnt, oder (bei `wechseln`) der Tipp hat nichts geändert, z. B. Dual, während die Kamera gerade band. Grenzen: `mal` 1–50, `abstand` 0–2000 ms, zusammen höchstens 9000 ms (sonst `ungueltig`). Danach `warte`, der Status direkt nach dem letzten Tipp zeigt oft noch `BINDING`.
 
 ### Warten (#188)
 
 ```bash
 … --es cmd warte --es auf bereit --ei max 5000
+… --es cmd warte --es auf frei --ei max 9000
 ```
 
-Antwortet, sobald `bereit` (`{"ok":true,"gewartet":420,"status":{…}}`), sonst nach `max` ms mit `"fehler":"zeitueberschreitung"` und dem Status. `max` 0–9000, Standard 5000; für länger `warte` mehrmals.
+`auf bereit`: Auslöser aktiv. `auf frei` (#191): nichts läuft mehr, Moduswahl, Umschalter und Leiste sind wieder da. Nach einem Nachtfoto `frei` nehmen: `bereit` ist dort sofort wieder wahr, obwohl die Bedienung noch 6–10 s fehlt.
+
+Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst nach `max` ms mit `"fehler":"zeitueberschreitung"` und dem Status. `max` 0–9000, Standard 5000; für länger `warte` mehrmals.
 
 ## Status
 
 ```json
-{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"countdown":null,"aufnahme":false,"pausiert":false,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
+{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"licht":{"art":"blitz","an":false},"nachtautomatik":false,"raster":false,"zoom":1.0,"zoomstufen":[0.5,1.0,2.0,5.0,10.0],"countdown":null,"aufnahme":false,"pausiert":false,"beschaeftigt":[],"fortschritt":null,"frei":true,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
 ```
 
 | Feld | Werte |
@@ -80,9 +91,16 @@ Antwortet, sobald `bereit` (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 | `dual` | `true` `false` |
 | `kamera` | `hinten` `vorne` (in Dual die Kamera im großen Bild) |
 | `timer` | Sekunden, `0` = aus, `null`, solange der Timer-Knopf fehlt (Aufnahme, Countdown, Nachtfoto) |
+| `licht` | `{"art":…,"an":…}` mit `art` `blitz`, `lampe` oder `ring`, `null`, solange der Knopf fehlt |
+| `nachtautomatik`, `raster` | `true` `false`, `null`, solange der Knopf fehlt (Nacht-Automatik: auch ohne Lichtsensor) |
+| `zoom` | Zoom der Kamera (zwei Nachkommastellen) |
+| `zoomstufen` | die Stufen über dem Auslöser, Werte für `zoom`; leer, solange sie fehlen |
 | `countdown` | Restsekunden oder `null` |
 | `aufnahme`, `pausiert` | laufende Video-Aufnahme |
-| `bereit` | Auslöser aktiv: Kamera gebunden, nichts wird gerade gespeichert |
+| `beschaeftigt` | was gerade läuft: `nachtfoto` `speichern` `countdown` `aufnahme`; `[]` = nichts |
+| `fortschritt` | Fortschritt des Nachtfotos in Prozent, `null`, solange die Kamera keinen meldet oder kein Nachtfoto läuft |
+| `frei` | nichts läuft, Bedienung wieder da (Ziel von `warte auf frei`) |
+| `bereit` | Auslöser aktiv: Kamera gebunden, keine Aufnahme wird gerade beendet. Bleibt während eines Nachtfotos wahr, dann `frei` nehmen |
 | `bindung` | `UNBOUND` `BINDING` `BOUND` `UNAVAILABLE` (gebunden, aber die Kamera meldet einen Fehler) `FAILED` (Binden gescheitert) |
 | `kamerafehler` | `{"code":"CAMERA_ERROR","text":…}` solange `UNAVAILABLE`, sonst `null`. Codes: `CameraErrorCode` in core-camera (z. B. `CAMERA_IN_USE`, `MAX_CAMERAS_IN_USE`, `CAMERA_FATAL_ERROR`) |
 | `ablehnung` | letzte abgelehnte Aktion der Kamera `{"code":"NOT_READY","text":"recording running","nr":3}` oder `null`; `nr` zählt hoch, so erkennt man eine neue |
@@ -110,5 +128,5 @@ Jeder Befehl steht im logcat unter dem Tag `AgentSteuerung` (im Debug-Build auch
 
 ## Grenzen
 
-- Die Befehle prüfen dieselben Bedingungen wie die Oberfläche (`CameraScreenState`: `modeBarVisible`, `worldSwitchVisible`, `showHelp`, `rail`, `canSwitchLens`, `shutterEnabled`). Offene Blätter (Einstellungen, Filmchen-Karte) sperren sie nicht: dahinter ginge ein Tipp nicht, ein Befehl schon. Es entsteht trotzdem kein Zustand, den ein Tipp nicht erreicht.
+- Die Befehle prüfen dieselben Bedingungen wie die Oberfläche (`CameraScreenState`: `modeBarVisible`, `worldSwitchVisible`, `showHelp`, `rail`, `canSwitchLens`, `shutterEnabled`, `zoomChips`, `showPause`). Offene Blätter (Einstellungen, Filmchen-Karte) sperren sie nicht: dahinter ginge ein Tipp nicht, ein Befehl schon. Es entsteht trotzdem kein Zustand, den ein Tipp nicht erreicht.
 - Die Steuerung umgeht die Tipp-Erkennung. Ein kaputter Knopf fällt damit nicht auf, ein paar echte Tap-Tests bleiben im Prüfpfad ([`.agents/skills/test-camera-app.md`](../.agents/skills/test-camera-app.md) §3b).
