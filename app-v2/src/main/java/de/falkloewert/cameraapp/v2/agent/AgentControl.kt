@@ -225,7 +225,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
     companion object {
         val COMMANDS = listOf("status", "modus", "dual", "timer", "kamera", "ausloesen", "seite", "warte")
 
-        // Below the 10 s a receiver may take, the receiver holds the broadcast open with goAsync meanwhile.
+        // The receiver holds the broadcast open with goAsync meanwhile: `am broadcast` queues in the background (60 s
+        // until a broadcast ANR), with --receiver-foreground 10 s; 9 s of gaps leave room for the steps themselves.
         const val MAX_WAIT_MS = 9_000
         const val MAX_TIMES = 50
         const val MAX_GAP_MS = 2_000

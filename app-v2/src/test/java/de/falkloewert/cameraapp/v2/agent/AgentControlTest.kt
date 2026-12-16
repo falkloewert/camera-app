@@ -3,7 +3,9 @@ package de.falkloewert.cameraapp.v2.agent
 import androidx.camera.core.Preview
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraAction
+import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
@@ -262,6 +264,26 @@ class AgentControlTest {
     }
 
     @Test
+    fun aDualTapWhileTheCameraBindsAnswersOkButCountsAsSwallowed() {
+        // Held in BINDING: the fake finishes binds at once, the real camera takes up to 1.5 s (#185).
+        val binding = FakeCameraEngine(
+            FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true),
+            CameraUiState(binding = BindingStatus.BINDING),
+        )
+        val stuck = CameraViewModel(binding)
+        val allowed = PermissionCheck(granted = true, showRationale = false)
+        stuck.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        val control = AgentControl(stuck)
+        assertTrue("like the button: no refusal, the camera just ignores it", control.handle("dual", "wechseln").ok)
+
+        var answer: AgentAnswer? = null
+        control.series("dual", "wechseln", 4, 150, ticker, { true }) { answer = it }
+
+        assertTrue(answer!!.json, answer!!.json.contains("\"angenommen\":0,\"verschluckt\":4"))
+        assertFalse(binding.state.value.dual)
+    }
+
+    @Test
     fun aSeriesStopsWhenTheAppGoesAway() {
         var steps = 0
         val answer = series("dual", "wechseln", times = 5, open = { steps++ < 2 })
@@ -273,6 +295,7 @@ class AgentControlTest {
     @Test
     fun aSeriesOfSomethingUnknownSaysSoAndTooLongSeriesAreRefused() {
         assertEquals("unbekannt", series("dual", "vielleicht", times = 3).fehler)
+        assertEquals("ungueltig", series("dual", "wechseln", times = 0).fehler)
         assertEquals("ungueltig", series("dual", "wechseln", times = 51, gap = 0).fehler)
         assertEquals("ungueltig", series("dual", "wechseln", times = 10, gap = 1001).fehler)
         assertEquals(0, engine.actions.count { it is CameraAction.SetDual })

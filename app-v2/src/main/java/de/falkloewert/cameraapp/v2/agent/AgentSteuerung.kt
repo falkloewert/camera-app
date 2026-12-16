@@ -19,13 +19,14 @@ class AgentSteuerung : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val cmd = intent.getStringExtra("cmd")
         val value = intent.getStringExtra("wert")
-        val times = intent.getIntExtra("mal", 1)
+        // Any `mal` goes to the series, which refuses 0, negatives and a `--es` instead of `--ei` (read as 0 here).
+        val series = intent.hasExtra("mal")
         val control = AgentBridge.target
         val answer = when {
             !PreferencesDeveloperStore(context).load().agentControlOn -> AgentAnswer.developerOff
             control == null -> AgentAnswer.notOpen
             // Series and waiting (#188) run over several main-thread steps; the broadcast stays open until the answer.
-            cmd == "warte" || times > 1 -> return later(control, cmd, value, times, intent)
+            cmd == "warte" || series -> return later(control, cmd, value, intent)
             // On the main thread: an exception would end the app, maybe in the middle of a recording.
             else -> runCatching { control.handle(cmd, value) }.getOrElse { AgentAnswer.error("intern", "grund" to it.toString()) }
         }
@@ -35,16 +36,19 @@ class AgentSteuerung : BroadcastReceiver() {
         resultData = answer.json
     }
 
-    private fun later(control: AgentControl, cmd: String?, value: String?, times: Int, intent: Intent) {
+    private fun later(control: AgentControl, cmd: String?, value: String?, intent: Intent) {
         val pending = goAsync()
         var sent = false
         val reply = { answer: AgentAnswer ->
             if (!sent) {
                 sent = true
-                log(cmd, value, answer)
-                pending.resultCode = answer.code
-                pending.resultData = answer.json
-                pending.finish()
+                try {
+                    log(cmd, value, answer)
+                    pending.resultCode = answer.code
+                    pending.resultData = answer.json
+                } finally {
+                    pending.finish()
+                }
             }
         }
         val ticker = MainTicker { reply(AgentAnswer.error("intern", "grund" to it.toString())) }
@@ -54,7 +58,7 @@ class AgentSteuerung : BroadcastReceiver() {
             if (cmd == "warte") {
                 control.await(intent.getStringExtra("auf"), intent.getIntExtra("max", DEFAULT_WAIT_MS), ticker, open, reply)
             } else {
-                control.series(cmd, value, times, intent.getIntExtra("abstand", 0), ticker, open, reply)
+                control.series(cmd, value, intent.getIntExtra("mal", 0), intent.getIntExtra("abstand", 0), ticker, open, reply)
             }
         }
     }
