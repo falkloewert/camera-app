@@ -2,6 +2,8 @@ package de.falkloewert.cameraapp.v2
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -195,21 +197,27 @@ private fun RailToggle(
     val scheme = MaterialTheme.colorScheme
     val alpha by animateFloatAsState(if (slot.locked) LOCKED_ALPHA else 1f, tween(FADE_MS), label = "locked")
     val unavailable = stringResource(R.string.rail_locked_state)
+    val container by animateColorAsState(if (slot.on) scheme.onSurface else overlayContainer(), tween(FADE_MS), label = "container")
+    val content by animateColorAsState(if (slot.on) scheme.surface else scheme.onSurface, tween(FADE_MS), label = "content")
     RailRow(label, open, hint) {
         IconToggleButton(
             checked = slot.on,
             onCheckedChange = { onClick() },
+            // On and off blend like everything else (§7); both states get the blended colour, so nothing snaps.
             colors = IconButtonDefaults.iconToggleButtonColors(
-                containerColor = overlayContainer(),
-                contentColor = scheme.onSurface,
-                checkedContainerColor = scheme.onSurface,
-                checkedContentColor = scheme.surface,
+                containerColor = container,
+                contentColor = content,
+                checkedContainerColor = container,
+                checkedContentColor = content,
             ),
             modifier = Modifier
                 .testTag(if (slot.locked) "${control.name}_LOCKED" else control.name)
                 .graphicsLayer { this.alpha = alpha }
                 .semantics { if (slot.locked) stateDescription = unavailable },
-        ) { RailIcon(icon, label, glyphAngle) }
+        ) {
+            // A new symbol (flash to torch, the lens turned) cross-fades instead of swapping.
+            Crossfade(icon, animationSpec = tween(FADE_MS), label = "icon") { RailIcon(it, label, glyphAngle) }
+        }
     }
 }
 

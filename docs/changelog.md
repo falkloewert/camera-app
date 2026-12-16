@@ -6,7 +6,7 @@
 ## Einträge
 
 - **2026-12-16 (Leiste gleitet statt springt, Refs #160):**
-  Falk am Pixel: Knöpfe der Leiste sprangen beim Moduswechsel (Foto → Nacht, Dual rückt hoch) und beim Zuklappen des Pfeils. Jeder Platz der Leiste öffnet und schließt seine Höhe jetzt in `FADE_MS` (`FadeAway(slide = Vertical)`, Abstand wandert mit dem Platz statt `spacedBy`), der Pfeil dreht animiert, die Namen gleiten waagerecht aus dem Knopf. Andere `FadeAway`-Stellen unverändert.
+  Falk am Pixel: Knöpfe der Leiste sprangen beim Moduswechsel (Foto → Nacht, Dual rückt hoch) und beim Zuklappen des Pfeils. Jeder Platz der Leiste öffnet und schließt seine Höhe jetzt in `FADE_MS` (`FadeAway(slide = Vertical)`, Abstand wandert mit dem Platz statt `spacedBy`), der Pfeil dreht animiert, die Namen gleiten waagerecht aus dem Knopf, an/aus und Symbolwechsel (Blitz zu Taschenlampe) blenden über. Andere `FadeAway`-Stellen unverändert.
 - **2026-12-16 (Timer auch für Video, Closes #180):**
   Der Timer steht jetzt in allen Video-Modi (Video, Dual, Zeitlupe, Zeitraffer; `Control.TIMER` in `ControlMap`, Tabelle §6.5a), ein gemeinsamer Wert für Foto und Video. Auslöser startet den Countdown (Kreuz, Ring, Zahl wie #159), am Ende startet die Aufnahme statt des Fotos. Während einer Aufnahme wirkt der Timer nicht. Abbruch bei Moduswechsel, Linsenwechsel, Verlust der Bindung und ON_STOP wie im Foto.
 - **2026-12-16 (Leiste: Gesperrtes bleibt grau stehen, Closes #160):**
