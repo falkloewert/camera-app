@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Dual schnell an/aus: kein „Kamera nicht verfügbar“ mehr, Refs #185):**
+  Dual aus und gleich wieder an, bevor die beiden Kameras geschlossen waren, ließ den Kameradienst sekundenlang ausfallen (Protokoll: drei Bind-Zyklen, der dritte baute eine Dual-Sitzung ab, die noch kein Bild hatte, dann Fehler 3). `SetDual` wartet jetzt während jeder laufenden Bindung (vorher nur, solange Dual aufgebaut wurde), wie Linsentausch und Moduswechsel bei Dual. Ein Tipp in dieser Zeit wird verschluckt, der Schalter zeigt den echten Zustand. `selectMode` wechselt den Modus nur, wenn Dual mitgekommen ist.
 - **2026-12-16 (Leiste gleitet statt springt, Refs #160):**
   Falk am Pixel: Knöpfe der Leiste sprangen beim Moduswechsel (Foto → Nacht, Dual rückt hoch) und beim Zuklappen des Pfeils. Jeder Platz der Leiste öffnet und schließt seine Höhe jetzt in `FADE_MS` (`FadeAway(slide = Vertical)`, Abstand wandert mit dem Platz statt `spacedBy`), der Pfeil dreht animiert, die Namen gleiten waagerecht aus dem Knopf, an/aus und Symbolwechsel (Blitz zu Taschenlampe) blenden über. Andere `FadeAway`-Stellen unverändert.
 - **2026-12-16 (Timer auch für Video, Closes #180):**
