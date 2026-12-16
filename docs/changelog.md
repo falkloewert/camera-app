@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Agenten-Umgebung: jedes Bedienelement per Befehl, `letztes`, `nachtaktiv`, `scripts/kamera`):**
+  Falk gibt die Agenten-Steuerung ganz in Agentenhand. Neu: `staerke`, `helligkeit`, `warm`, `zuruecksetzen`, `seitenverhaeltnis`, `aufloesung`, `filmchen` (aus/neu/Ordner), `seite filmchen-liste`; Status-Felder dazu sowie `letztes` (gespeichertes Bild oder Fehler, ohne Blick ins Album), `nachtaktiv`/`nachtsekunden` (wird das nächste Foto ein Nachtfoto), `filmchen` zeigt auch ein neues Ziel. `scripts/kamera` als Kurzform von docker01 (nur JSON, Exit-Codes, startet die App, `warte` über 9 s). Ohne Befehl bleiben nur Blase, Einstellungs-Knopf und Hinweis „Kein Ton“, mit Grund im `AgentCoverageTest`.
 - **2026-12-16 (Agenten-Steuerung: beschäftigt/frei, Licht, Nacht-Automatik, Raster, Zoom, Pause, Abdeckungs-Test, Refs #191):**
   Am Pixel meldete `status` während eines Nachtfotos `bereit:true`, die Bedienung fehlte aber noch 6–10 s. Neu `beschaeftigt`, `fortschritt`, `frei` (aus vorhandenem `worldSwitchVisible`, `shutterEnabled`, `photosInProgress`) und `warte auf frei`; `bereit` unverändert. Befehle `licht`, `nachtautomatik`, `raster`, `pause`, `zoom` mit Status-Feldern. `AgentCoverageTest`: jedes `Control` braucht einen Befehl oder „noch nicht“ mit Grund, sonst roter Build.
 - **2026-12-16 (Agenten-Steuerung: Dev-App ab Werk an, Kamerafehler im Status, Serien-Tipps, Warten, Refs #188):**
