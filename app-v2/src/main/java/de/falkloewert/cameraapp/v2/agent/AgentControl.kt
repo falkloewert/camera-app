@@ -1,12 +1,17 @@
 package de.falkloewert.cameraapp.v2.agent
 
 import de.falkloewert.cameraapp.core.camera.CameraError
+import de.falkloewert.cameraapp.core.camera.CameraResult
+import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraAccess
 import de.falkloewert.cameraapp.v2.CameraScreenState
 import de.falkloewert.cameraapp.v2.CameraViewModel
 import de.falkloewert.cameraapp.v2.CaptureWorld
 import de.falkloewert.cameraapp.v2.LightKind
+import de.falkloewert.cameraapp.v2.SettingRow
 import de.falkloewert.cameraapp.v2.Control
 import de.falkloewert.cameraapp.v2.ControlMap
 import de.falkloewert.cameraapp.v2.ScreenMode
@@ -92,6 +97,61 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 else -> done { viewModel.setZoom(stop) }
             }
         }
+        // The strength chips over the viewfinder: slow motion's slower-by, time lapse's faster-by, whichever shows.
+        "staerke" -> onCamera { state ->
+            val rates = state.slowMotionRates.associate { it.factor to it.fps }
+            val factors = state.timeLapseFactors.map { it.factor }
+            val wanted = value?.toIntOrNull() ?: -1
+            val fps = rates[wanted]
+            when {
+                rates.isEmpty() && factors.isEmpty() -> unavailable("Die Stärke gibt es nur in Zeitlupe und Zeitraffer vor der Aufnahme, ohne Countdown.")
+                fps != null -> done { viewModel.setSlowMotionRate(fps) }
+                wanted in factors -> done { viewModel.setTimeLapseFactor(wanted) }
+                else -> unknownValue(cmd, value, (rates.keys + factors).map(Int::toString))
+            }
+        }
+        // The focus ring's sliders (they show after a tap on the viewfinder; the agent needs no tap first).
+        "helligkeit" -> onCamera { state ->
+            val slider = state.exposure?.takeIf { state.canFocus }
+            val index = value?.toIntOrNull()
+            when {
+                slider == null -> unavailable("Helligkeit geht gerade nicht (Kamera nicht gebunden oder Dual getauscht).")
+                index == null || index !in slider.min..slider.max -> invalid("helligkeit ${slider.min} bis ${slider.max} (Stufen, 0 = neutral).")
+                else -> done { viewModel.setExposure(index) }
+            }
+        }
+        "warm" -> onCamera { state ->
+            val warmth = value?.toFloatOrNull()
+            when {
+                state.warmth == null || !state.canFocus -> unavailable("Warm/Kalt gibt es in diesem Modus oder mit dieser Linse nicht.")
+                warmth == null || warmth !in -1f..1f -> invalid("warm -1 (kalt) bis 1 (warm), 0 = neutral.")
+                else -> done { viewModel.setWarmth(warmth) }
+            }
+        }
+        "zuruecksetzen" -> onCamera { state ->
+            if (state.adjustmentBadge == null) done {} else done { viewModel.resetAdjustments() }
+        }
+        // The settings sheet's rows; the sheet itself needs no opening, like the other open sheets (docs: Grenzen).
+        "seitenverhaeltnis" -> setting(cmd, value, { it.photoAspect }, ::aspectName, viewModel::setPhotoAspect)
+        "aufloesung" -> setting(cmd, value, { it.videoQuality }, ::qualityName, viewModel::setVideoQuality)
+        // The Filmchen chip's sheet: off, a new one, or an open one by folder. Rename, delete and the editor stay with people.
+        "filmchen" -> {
+            val controller = viewModel.filmchen
+            val films = controller?.state?.value
+            when {
+                controller == null || films?.loaded != true -> unavailable("Die Filmchen sind noch nicht geladen.")
+                else -> onCamera { state ->
+                    val choices = films.choices.map { it.folder }
+                    when {
+                        !state.showFilmchen -> unavailable("Der Filmchen-Knopf ist während Aufnahme, Countdown und Nachtfoto weg.")
+                        value == "aus" -> done { controller.turnOff() }
+                        value == "neu" -> done { controller.chooseNew() }
+                        value in choices -> done { controller.choose(value!!) }
+                        else -> unknownValue(cmd, value, listOf("aus", "neu") + choices)
+                    }
+                }
+            }
+        }
         "kamera" -> LENSES[value]?.let { lens ->
             onCamera { state ->
                 when {
@@ -114,7 +174,13 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 viewModel.closeHelp()
                 viewModel.closeFilmchenList()
             }
-            else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id))
+            // „Alle Filmchen“ in the Filmchen sheet.
+            AgentPage.FILMCHEN_LIST.id -> when {
+                page() != AgentPage.CAMERA -> unavailable("Die Filmchen-Liste öffnet sich von der Kamera-Seite.")
+                viewModel.filmchen == null || !viewModel.currentScreenState().showFilmchen -> unavailable("Der Filmchen-Knopf ist gerade nicht da.")
+                else -> done { viewModel.openFilmchenList() }
+            }
+            else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id, AgentPage.FILMCHEN_LIST.id))
         }
         "warte" -> unavailable("warte läuft nicht in einer Serie.")
         else -> AgentAnswer.error("unbekannt", "befehl" to cmd, "befehle" to COMMANDS)
@@ -204,6 +270,14 @@ class AgentControl(private val viewModel: CameraViewModel) {
         }
     }
 
+    /** One row of the settings sheet: only what it offers now, by the name the status shows. */
+    private fun <T> setting(cmd: String?, value: String?, row: (CameraScreenState) -> SettingRow<T>?, name: (T) -> String, set: (T) -> Unit): AgentAnswer =
+        onCamera { state ->
+            val options = row(state)?.takeIf { state.canOpenSettings }?.options
+                ?: return@onCamera unavailable("Die Einstellung gibt es in diesem Modus nicht oder das Blatt ist gesperrt (Countdown, Nachtfoto).")
+            options.firstOrNull { name(it) == value }?.let { done { set(it) } } ?: unknownValue(cmd, value, options.map(name))
+        }
+
     /** As [de.falkloewert.cameraapp.v2.CameraApp] chooses what to show. */
     fun page(): AgentPage {
         // The list needs the Filmchen controller, else the camera stays.
@@ -236,6 +310,18 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "raster" to state.rail.grid,
             "zoom" to (camera.zoomRatio * 100).roundToInt() / 100f,
             "zoomstufen" to state.zoomChips.map { it.ratio },
+            "staerke" to strength(state),
+            "helligkeit" to state.exposure?.takeIf { state.canFocus }?.let { mapOf("wert" to it.index, "min" to it.min, "max" to it.max) },
+            "warm" to state.warmth,
+            "einstellungen" to state.settings?.takeIf { state.canOpenSettings }?.let { sheet ->
+                listOfNotNull(
+                    sheet.photoAspect?.let { "seitenverhaeltnis" to row(it, ::aspectName) },
+                    sheet.videoQuality?.let { "aufloesung" to row(it, ::qualityName) },
+                ).toMap().ifEmpty { null }
+            },
+            // #191 on the Pixel: whether the next photo is a night photo, and how long the camera thinks it takes.
+            "nachtaktiv" to state.nightShutter,
+            "nachtsekunden" to state.nightPill?.seconds,
             "countdown" to state.countdown,
             "aufnahme" to state.isRecording,
             "pausiert" to state.isPaused,
@@ -248,8 +334,32 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "bindung" to camera.binding.name,
             "kamerafehler" to camera.cameraError?.let(::errorFields),
             "ablehnung" to camera.lastRejection?.let { errorFields(it) + ("nr" to camera.rejectionSeq) },
+            // What the last capture or recording gave, so the agent needs no gallery to see it; `nr` counts up.
+            "letztes" to camera.lastResult?.let { result(it) + ("nr" to camera.resultSeq) },
             "filmchen" to viewModel.filmchen?.state?.value?.active?.folder,
         )
+    }
+
+    private fun strength(state: CameraScreenState): Map<String, Any?>? = when {
+        state.slowMotionRates.isNotEmpty() ->
+            mapOf("wert" to state.slowMotionRates.firstOrNull { it.active }?.factor, "werte" to state.slowMotionRates.map { it.factor })
+        state.timeLapseFactors.isNotEmpty() ->
+            mapOf("wert" to state.timeLapseFactors.firstOrNull { it.active }?.factor, "werte" to state.timeLapseFactors.map { it.factor })
+        else -> null
+    }
+
+    private fun <T> row(row: SettingRow<T>, name: (T) -> String) = mapOf("wert" to name(row.selected), "werte" to row.options.map(name))
+
+    private fun result(result: CameraResult): Map<String, Any?> = when (result) {
+        is CameraResult.Saved -> mapOf(
+            "ok" to true,
+            "art" to CAPTURE_MODES.getValue(result.mode),
+            "uri" to result.uri,
+            "filmchen" to result.subfolder,
+            // A recording that ended early but was saved (e.g. the app went away).
+            "abbruch" to result.endReason?.let(::errorFields),
+        )
+        is CameraResult.Failed -> mapOf("ok" to false, "fehler" to errorFields(result.error))
     }
 
     /** What runs and keeps the controls away (#191); empty when nothing does. */
@@ -287,7 +397,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     companion object {
         val COMMANDS = listOf(
-            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "kamera", "ausloesen", "seite", "warte",
+            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "staerke", "helligkeit", "warm",
+            "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "ausloesen", "seite", "warte",
         )
 
         // The receiver holds the broadcast open with goAsync meanwhile: `am broadcast` queues in the background (60 s
@@ -300,6 +411,12 @@ class AgentControl(private val viewModel: CameraViewModel) {
         private const val READY = "bereit"
         private const val FREE = "frei"
         private const val ZOOM_MATCH = 0.01f
+        private val CAPTURE_MODES = mapOf(
+            CaptureMode.PHOTO to "foto",
+            CaptureMode.VIDEO to "video",
+            CaptureMode.SLOW_MOTION to "zeitlupe",
+            CaptureMode.TIME_LAPSE to "zeitraffer",
+        )
         private val LIGHT_KINDS = mapOf(LightKind.FLASH to "blitz", LightKind.TORCH to "lampe", LightKind.RING to "ring")
         private val MODES = linkedMapOf(
             "foto" to ScreenMode.PHOTO,
@@ -312,6 +429,10 @@ class AgentControl(private val viewModel: CameraViewModel) {
         private val ON_OFF = linkedMapOf("an" to true, "aus" to false)
     }
 }
+
+private fun aspectName(aspect: PhotoAspect) = "${aspect.long}:${aspect.short}"
+
+private fun qualityName(quality: VideoQuality) = quality.name.lowercase()
 
 /** A JSON object; values are strings, numbers, booleans, null, lists of strings or maps (nested objects). */
 internal fun json(vararg fields: Pair<String, Any?>): String =

@@ -10,6 +10,8 @@ import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraViewModel
 import de.falkloewert.cameraapp.v2.CaptureWorld
@@ -437,6 +439,93 @@ class AgentControlTest {
         assertTrue(status, status.contains("\"beschaeftigt\":[\"nachtfoto\"],\"fortschritt\":40,\"frei\":false,\"bereit\":true"))
         assertEquals("zeitueberschreitung", await("frei", 300, control).fehler)
         assertEquals("nicht-verfuegbar", control.handle("modus", "video").fehler)
+    }
+
+    @Test
+    fun theStrengthTakesTheChipsOfSlowMotionAndTimeLapse() {
+        assertEquals("nicht-verfuegbar", run("staerke", "8").fehler)
+
+        run("modus", "zeitlupe")
+        assertTrue(run("status").json, run("status").json.contains("\"staerke\":{\"wert\":8,\"werte\":[4,8]}"))
+        assertTrue(run("staerke", "4").ok)
+        assertEquals(120, engine.state.value.slowMotionFps)
+
+        run("modus", "zeitraffer")
+        val factor = engine.state.value.timeLapseFactor
+        val other = vm.currentScreenState().timeLapseFactors.first { it.factor != factor }.factor
+        assertTrue(run("staerke", other.toString()).ok)
+        assertEquals(other, engine.state.value.timeLapseFactor)
+        assertEquals("unbekannt", run("staerke", "7").fehler)
+    }
+
+    @Test
+    fun brightnessAndWarmthLikeTheSlidersAndTheBadgeResetsBoth() {
+        assertTrue(run("status").json, run("status").json.contains("\"helligkeit\":{\"wert\":0,\"min\":-12,\"max\":12},\"warm\":0.0"))
+
+        assertTrue(run("helligkeit", "6").ok)
+        assertTrue(run("warm", "0.5").ok)
+        assertEquals("ungueltig", run("helligkeit", "13").fehler)
+        assertEquals("ungueltig", run("warm", "2").fehler)
+        assertTrue(run("status").json, run("status").json.contains("\"helligkeit\":{\"wert\":6,"))
+        assertTrue(run("status").json.contains("\"warm\":0.5"))
+
+        assertTrue(run("zuruecksetzen").ok)
+        assertTrue(run("status").json, run("status").json.contains("\"helligkeit\":{\"wert\":0,"))
+        assertTrue(run("zuruecksetzen").ok)
+
+        // Night takes no manual white balance.
+        run("modus", "nacht")
+        assertEquals("nicht-verfuegbar", run("warm", "0.5").fehler)
+    }
+
+    @Test
+    fun settingsRowsByTheNamesTheStatusShows() {
+        assertTrue(run("status").json, run("status").json.contains("\"einstellungen\":{\"seitenverhaeltnis\":{\"wert\":\"4:3\",\"werte\":[\"4:3\",\"16:9\"]}}"))
+        assertTrue(run("seitenverhaeltnis", "16:9").ok)
+        assertEquals(PhotoAspect.RATIO_16_9, engine.state.value.settings.photoAspect)
+        assertEquals("nicht-verfuegbar", run("aufloesung", "uhd").fehler)
+
+        run("modus", "video")
+        assertTrue(run("aufloesung", "uhd").ok)
+        assertEquals(VideoQuality.UHD, engine.state.value.settings.videoQuality)
+        val unknown = run("aufloesung", "hd")
+        assertEquals("unbekannt", unknown.fehler)
+        assertTrue(unknown.json, unknown.json.contains("\"werte\":[\"fhd\",\"uhd\"]"))
+    }
+
+    @Test
+    fun theLastCaptureShowsInTheStatusWithItsNumber() {
+        assertTrue(run("status").json.contains("\"letztes\":null"))
+
+        run("ausloesen")
+
+        val status = run("status").json
+        val nr = engine.state.value.resultSeq
+        assertTrue(status, status.contains("\"letztes\":{\"ok\":true,\"art\":\"foto\",\"uri\":\"content://fake/photo/1\",\"filmchen\":null,\"abbruch\":null,\"nr\":$nr}"))
+    }
+
+    @Test
+    fun aFailedCaptureShowsItsError() {
+        engine.nextFailure = de.falkloewert.cameraapp.core.camera.CameraError(CameraErrorCode.CAPTURE_FAILED, "boom")
+
+        run("ausloesen")
+
+        assertTrue(run("status").json, run("status").json.contains("\"letztes\":{\"ok\":false,\"fehler\":{\"code\":\"CAPTURE_FAILED\",\"text\":\"boom\"}"))
+    }
+
+    @Test
+    fun nightModeShowsThatTheNextPhotoIsANightPhoto() {
+        assertTrue(run("status").json, run("status").json.contains("\"nachtaktiv\":false"))
+
+        run("modus", "nacht")
+
+        assertTrue(run("status").json, run("status").json.contains("\"nachtaktiv\":true"))
+    }
+
+    @Test
+    fun withoutFilmchenTheirCommandsSaySo() {
+        assertEquals("nicht-verfuegbar", run("filmchen", "neu").fehler)
+        assertEquals("nicht-verfuegbar", run("seite", "filmchen-liste").fehler)
     }
 
     @Test

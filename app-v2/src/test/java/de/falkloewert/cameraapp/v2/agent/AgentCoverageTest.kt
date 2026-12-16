@@ -24,36 +24,36 @@ class AgentCoverageTest {
         Control.DUAL to "dual",
         Control.TIMER to "timer",
         Control.GRID to "raster",
+        Control.SLOW_MOTION_RATE to "staerke",
+        Control.TIME_LAPSE_FACTOR to "staerke",
+        Control.BRIGHTNESS to "helligkeit",
+        Control.WARMTH to "warm",
+        Control.ADJUSTMENTS to "zuruecksetzen",
+        Control.FILMCHEN to "filmchen",
+        Control.PHOTO_ASPECT to "seitenverhaeltnis",
+        Control.VIDEO_QUALITY to "aufloesung",
     )
 
-    /** Not yet, with why (order of #191: settings, bubble, Filmchen and the sliders later). */
-    private val notYet = mapOf(
-        Control.SLOW_MOTION_RATE to "Zeitlupen-Stärke: später",
-        Control.TIME_LAPSE_FACTOR to "Zeitraffer-Stärke: später",
+    /** No command of its own, with why. */
+    private val withoutCommand = mapOf(
         Control.MIC_HINT to "nur ein Hinweis; sein Tipp öffnet die Rechte-Abfrage, Agenten geben das Recht per pm grant",
-        Control.BRIGHTNESS to "Schieber am Fokus-Ring: später",
-        Control.WARMTH to "Schieber am Fokus-Ring: später",
-        Control.ADJUSTMENTS to "setzt Helligkeit und Warm zurück, kommt mit ihnen",
-        Control.SETTINGS to "öffnet nur das Blatt; seine Zeilen kommen einzeln",
-        Control.FILMCHEN to "eigene Karte mit Liste und Editor: später",
-        Control.PHOTO_ASPECT to "Einstellungen: später",
-        Control.VIDEO_QUALITY to "Einstellungen: später",
-        Control.BUBBLE_SIZE to "Blase: später",
-        Control.BUBBLE_LOOK to "Blase: später",
-        Control.BUBBLE_LOOKS to "Blase: später",
-        Control.BUBBLE_BORDER to "Blase: später",
+        Control.SETTINGS to "öffnet nur das Blatt; seine Zeilen haben eigene Befehle, die kein Öffnen brauchen",
+        Control.BUBBLE_SIZE to "Blase: Aussehen, das prüft ein Screenshot besser als ein Befehl",
+        Control.BUBBLE_LOOK to "Blase: Aussehen, das prüft ein Screenshot besser als ein Befehl",
+        Control.BUBBLE_LOOKS to "Blase: Aussehen, das prüft ein Screenshot besser als ein Befehl",
+        Control.BUBBLE_BORDER to "Blase: Aussehen, das prüft ein Screenshot besser als ein Befehl",
     )
 
     @Test
-    fun everyControlHasACommandOrAReasonWhyNotYet() {
-        val missing = Control.entries.filter { it !in covered && it !in notYet }
+    fun everyControlHasACommandOrAReasonWhyNot() {
+        val missing = Control.entries.filter { it !in covered && it !in withoutCommand }
         assertEquals(
-            "Neues Bedienelement ohne Agenten-Befehl: in AgentControl einen Befehl bauen oder hier unter notYet mit Grund eintragen " +
+            "Neues Bedienelement ohne Agenten-Befehl: in AgentControl einen Befehl bauen oder hier unter withoutCommand mit Grund eintragen " +
                 "(docs/agent-steuerung.md)",
             emptyList<Control>(),
             missing,
         )
-        assertEquals("both at once", emptySet<Control>(), covered.keys intersect notYet.keys)
+        assertEquals("both at once", emptySet<Control>(), covered.keys intersect withoutCommand.keys)
     }
 
     @Test
