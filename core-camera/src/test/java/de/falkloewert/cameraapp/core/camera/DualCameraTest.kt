@@ -118,6 +118,18 @@ class DualCameraTest {
         assertFalse(reduce(binding, CameraAction.SetDual(false)).accepted)
     }
 
+    /** #185: dual off and on again before the dual cameras closed left the camera service unavailable for seconds. */
+    @Test
+    fun dualOnWaitsUntilTheDualCamerasClosed() {
+        val closing = reduce(bound(dual = true), CameraAction.SetDual(false)).state
+        assertEquals(BindingStatus.BINDING, closing.binding)
+        val r = reduce(closing, CameraAction.SetDual(true))
+        assertFalse(r.accepted)
+        assertFalse(r.state.dual)
+        assertEquals(null, r.state.lastRejection)
+        assertTrue(reduce(closing.copy(binding = BindingStatus.BOUND), CameraAction.SetDual(true)).accepted)
+    }
+
     @Test
     fun theBottomCornersSitInTheRealCorners() {
         val aspect = 9f / 16f
