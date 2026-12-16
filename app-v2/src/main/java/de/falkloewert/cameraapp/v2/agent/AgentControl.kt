@@ -92,7 +92,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
         var state = viewModel.currentScreenState()
         if (target !in state.modes) return unavailable("Diese Kamera kann den Modus nicht.")
         if (state.world != world) {
-            if (!state.worldSwitchVisible) return unavailable("Der Foto/Video-Umschalter ist während der Aufnahme weg.")
+            if (!state.worldSwitchVisible) return unavailable("Der Foto/Video-Umschalter ist während Aufnahme, Countdown und Nachtfoto weg.")
             viewModel.selectWorld(world)
             state = viewModel.currentScreenState()
         }

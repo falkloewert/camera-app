@@ -70,7 +70,8 @@ internal fun Rail(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(CameraSpacing.Xs),
     ) {
-        rail.light?.let { kind ->
+        // Every button fades in and away (Presence.kt), also when a recording or countdown starts.
+        FadeAway(rail.light) { kind ->
             val (icon, label) = when (kind) {
                 LightKind.FLASH -> R.drawable.ic_flash to R.string.rail_flash
                 LightKind.TORCH -> R.drawable.ic_torch to R.string.rail_torch
@@ -79,11 +80,11 @@ internal fun Rail(
             RailToggle(Control.LIGHT, icon, stringResource(label), rail.lightOn, open, glyphAngle, onLight)
         }
         // Moon with an A: auto night; whether night runs right now shows the moon in the shutter (#142).
-        rail.night?.let { on ->
+        FadeAway(rail.night) { on ->
             RailToggle(Control.NIGHT, R.drawable.ic_night_auto, stringResource(R.string.night_auto), on, open, glyphAngle, onNight)
         }
-        rail.dual?.let { on -> RailToggle(Control.DUAL, R.drawable.ic_dual, stringResource(R.string.mode_dual), on, open, glyphAngle, { onDual() }) }
-        filmchen?.let {
+        FadeAway(rail.dual) { on -> RailToggle(Control.DUAL, R.drawable.ic_dual, stringResource(R.string.mode_dual), on, open, glyphAngle, { onDual() }) }
+        FadeAway(filmchen) {
             RailRow(stringResource(R.string.rail_filmchen), open) {
                 // The button sits bare when off; the circle behind gives it the rail's look, filled on top when on.
                 Box(contentAlignment = Alignment.Center) {
@@ -98,19 +99,19 @@ internal fun Rail(
                 }
             }
         }
-        if (open) {
-            rail.timer?.let { seconds ->
-                RailRow(stringResource(R.string.setting_timer), open = true) {
-                    TimerBadge(seconds) {
-                        IconButton(onClick = onTimer, colors = railButtonColors(), modifier = Modifier.testTag(Control.TIMER.name)) {
-                            RailIcon(R.drawable.ic_timer, stringResource(R.string.setting_timer), glyphAngle)
-                        }
+        FadeAway(rail.timer?.takeIf { open }) { seconds ->
+            RailRow(stringResource(R.string.setting_timer), open = true) {
+                TimerBadge(seconds) {
+                    IconButton(onClick = onTimer, colors = railButtonColors(), modifier = Modifier.testTag(Control.TIMER.name)) {
+                        RailIcon(R.drawable.ic_timer, stringResource(R.string.setting_timer), glyphAngle)
                     }
                 }
             }
-            rail.grid?.let { on -> RailToggle(Control.GRID, R.drawable.ic_grid, stringResource(R.string.rail_grid), on, open = true, glyphAngle, { onGrid(!on) }) }
         }
-        if (rail.hasMore) {
+        FadeAway(rail.grid?.takeIf { open }) { on ->
+            RailToggle(Control.GRID, R.drawable.ic_grid, stringResource(R.string.rail_grid), on, open = true, glyphAngle, { onGrid(!on) })
+        }
+        FadeAway(rail.hasMore.takeIf { it }) {
             // A set self-timer stays visible on the closed arrow, so a delayed shutter does not come as a surprise.
             TimerBadge(rail.timer.takeIf { !open } ?: 0) {
                 IconButton(onClick = { open = !open }, colors = railButtonColors()) {
