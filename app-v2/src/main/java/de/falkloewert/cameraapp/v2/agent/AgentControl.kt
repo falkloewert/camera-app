@@ -336,7 +336,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "bindung" to camera.binding.name,
             "kamerafehler" to camera.cameraError?.let(::errorFields),
             "ablehnung" to camera.lastRejection?.let { errorFields(it) + ("nr" to camera.rejectionSeq) },
-            "filmchen" to viewModel.filmchen?.state?.value?.active?.folder,
+            // The recording target: an open Filmchen's folder, or the folder a new one will get.
+            "filmchen" to viewModel.filmchen?.state?.value?.let { films -> films.target.takeIf { it.enabled }?.let { it.folder ?: films.pendingFolder } },
         )
     }
 
