@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-16 (Timer aus wieder hinter dem Pfeil, #136):** Falk: aus bleibt der Timer zugeklappt verborgen, nur gesetzt steht er mit Zahl in der Leiste. `Control.TIMER` wieder `RAIL_MORE`.
 - **2026-12-16 (Timer-Kapsel in der Leiste, #136, Variante A aus dem Mockup):**
   Timer sitzt vor dem Pfeil (`Control.TIMER` jetzt `Place.RAIL`), der Pfeil trägt nur noch das Raster, Badge am Pfeil entfällt. Aus: normales Timer-Symbol. Tippen öffnet nach links eine Kapsel mit Stoppuhren 3/5/10 und ganz rechts der durchgestrichenen Stoppuhr (Aus), Google-Kamera-Stil; gesetzt zeigt der weiße Knopf die Sekunden fett in der Stoppuhr (immer 24 dp). `stepTimer` entfällt, Auswahl über `setTimer`. Mockup: `~/vorschau/timer-neu/` auf docker01.
 - **2026-12-16 (Agenten-Umgebung: jedes Bedienelement per Befehl, `letztes`, `nachtaktiv`, `scripts/kamera`):**
