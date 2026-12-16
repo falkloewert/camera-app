@@ -83,8 +83,18 @@ enum class Control(val label: String, val place: Place) {
     BUBBLE_BORDER("Blasen-Randfarbe", Place.SETTINGS_SHEET),
 }
 
-/** One mode: its world and the controls it may show (each still only where the camera supports it). */
-data class ModeEntry(val mode: ScreenMode, val label: String, val world: CaptureWorld, val controls: Set<Control>)
+/**
+ * One mode: its world and the controls it may show (each still only where the camera supports it). [locked] are rail
+ * buttons this mode rules out though its world has them (#160): they stay grey at their place and a tap says why,
+ * instead of leaving the user wondering where they went.
+ */
+data class ModeEntry(
+    val mode: ScreenMode,
+    val label: String,
+    val world: CaptureWorld,
+    val controls: Set<Control>,
+    val locked: Set<Control> = emptySet(),
+)
 
 /**
  * The single place that decides which mode belongs to which world and which control may appear where: the
@@ -114,15 +124,18 @@ object ControlMap {
                 Control.TIMER, Control.GRID, Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
+            locked = setOf(Control.NIGHT),
         ),
         // Night always (#142): no flash (light) and no auto night, the session runs night anyway; no dual (a snapshot
-        // of the preview) and no warmth (the night extension takes no manual white balance).
+        // of the preview) and no warmth (the night extension takes no manual white balance). Light and dual stay grey:
+        // a product choice (#160), the reducer could switch to dual like slow motion does, but night would silently end.
         ModeEntry(
             ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
             setOf(
                 Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH, Control.SETTINGS,
                 Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
+            locked = setOf(Control.LIGHT, Control.DUAL),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).
         ModeEntry(
@@ -162,6 +175,14 @@ object ControlMap {
 
     private val byMode = entries.associateBy { it.mode }
 
+    init {
+        // ponytail: only the rail's visible buttons lock; the hint would cover the name pills behind the arrow.
+        // Lock RAIL_MORE too once timer or grid can be ruled out by a mode.
+        entries.forEach { e ->
+            require(e.locked.none { it in e.controls || it.place != Place.RAIL }) { "${e.mode}: locked controls are rail buttons it does not offer" }
+        }
+    }
+
     fun entry(mode: ScreenMode): ModeEntry = checkNotNull(byMode[mode]) { "$mode missing in ControlMap" }
 
     fun allows(mode: ScreenMode, control: Control): Boolean = control in entry(mode).controls
@@ -179,7 +200,13 @@ object ControlMap {
         Control.entries.forEach { control ->
             appendLine(
                 "| ${control.label} `${control.name}` | ${control.place.label} | " +
-                    entries.joinToString(" | ") { if (control in it.controls) "✓" else "–" } + " |",
+                    entries.joinToString(" | ") {
+                        when (control) {
+                            in it.controls -> "✓"
+                            in it.locked -> "grau"
+                            else -> "–"
+                        }
+                    } + " |",
             )
         }
     }

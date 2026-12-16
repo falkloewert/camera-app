@@ -5,6 +5,7 @@ import de.falkloewert.cameraapp.v2.CameraAccess
 import de.falkloewert.cameraapp.v2.CameraScreenState
 import de.falkloewert.cameraapp.v2.CameraViewModel
 import de.falkloewert.cameraapp.v2.CaptureWorld
+import de.falkloewert.cameraapp.v2.Control
 import de.falkloewert.cameraapp.v2.ControlMap
 import de.falkloewert.cameraapp.v2.ScreenMode
 import de.falkloewert.cameraapp.v2.TIMER_SECONDS
@@ -48,7 +49,11 @@ class AgentControl(private val viewModel: CameraViewModel) {
         "modus" -> MODES[value]?.let { target -> onCamera { mode(target) } } ?: unknownValue(cmd, value, MODES.keys)
         "dual" -> ON_OFF[value]?.let { on ->
             onCamera { state ->
-                if (state.rail.dual == null) unavailable("Der Dual-Schalter ist gerade nicht da.") else done { viewModel.setDual(on) }
+                when {
+                    state.rail.locked?.controls?.contains(Control.DUAL) == true -> unavailable("Dual ist im Modus Nacht gesperrt.")
+                    state.rail.dual == null -> unavailable("Der Dual-Schalter ist gerade nicht da.")
+                    else -> done { viewModel.setDual(on) }
+                }
             }
         } ?: unknownValue(cmd, value, ON_OFF.keys)
         "timer" -> value?.toIntOrNull()?.takeIf { it in TIMER_SECONDS }?.let { seconds ->
