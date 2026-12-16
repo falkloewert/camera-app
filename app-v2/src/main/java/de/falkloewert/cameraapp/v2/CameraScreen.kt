@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -456,26 +457,28 @@ fun CameraScreen(
                 modifier = Modifier.heightIn(min = CameraSpacing.MinTouchTarget),
                 label = "topSlot",
             ) { shown ->
-                Box(Modifier.heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
-                    when (topSlot(shown)) {
-                        TopSlot.RECORDING ->
-                            RecordingTimer(
-                                shown.recordingStartedAt,
-                                shown.recordingStoppedAt,
-                                shown.isPaused,
-                                shown.mode,
-                                shown.timeLapseFactor,
-                                filmchenName = filmchen?.let { recordingName(it) },
-                            )
-                        TopSlot.MIC_HINT -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
-                        TopSlot.SLOW_MOTION -> Tagged(Control.SLOW_MOTION_RATE) {
-                            SlowMotionRates(shown.slowMotionRates, onRate = viewModel::setSlowMotionRate)
+                Locked(transition.targetState == EnterExitState.PostExit) {
+                    Box(Modifier.heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
+                        when (topSlot(shown)) {
+                            TopSlot.RECORDING ->
+                                RecordingTimer(
+                                    shown.recordingStartedAt,
+                                    shown.recordingStoppedAt,
+                                    shown.isPaused,
+                                    shown.mode,
+                                    shown.timeLapseFactor,
+                                    filmchenName = filmchen?.let { recordingName(it) },
+                                )
+                            TopSlot.MIC_HINT -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
+                            TopSlot.SLOW_MOTION -> Tagged(Control.SLOW_MOTION_RATE) {
+                                SlowMotionRates(shown.slowMotionRates, onRate = viewModel::setSlowMotionRate)
+                            }
+                            TopSlot.TIME_LAPSE -> Tagged(Control.TIME_LAPSE_FACTOR) {
+                                TimeLapseFactors(shown.timeLapseFactors, onFactor = viewModel::setTimeLapseFactor)
+                            }
+                            TopSlot.HOLD_STILL -> HoldStillHint()
+                            TopSlot.NONE -> Unit
                         }
-                        TopSlot.TIME_LAPSE -> Tagged(Control.TIME_LAPSE_FACTOR) {
-                            TimeLapseFactors(shown.timeLapseFactors, onFactor = viewModel::setTimeLapseFactor)
-                        }
-                        TopSlot.HOLD_STILL -> HoldStillHint()
-                        TopSlot.NONE -> Unit
                     }
                 }
             }
@@ -661,23 +664,27 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Like the lens switch: what a recording cannot use leaves, the space stays.
-            if (state.showPause) {
-                PauseButton(
-                    paused = state.isPaused,
-                    enabled = !state.isStopping,
-                    glyphAngle = glyphAngle,
-                    onClick = viewModel::onPauseResume,
-                )
-            } else Presence(fixed(!state.isRecording && !state.dimmed)) {
-                LastCaptureThumbnail(
-                    media = state.lastSaved,
-                    glyphAngle = glyphAngle,
-                    onClick = { media ->
-                        if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
-                    },
-                    onMissing = viewModel::onThumbnailMissing,
-                    modifier = Modifier.onGloballyPositioned { onThumbnailBounds(it.boundsInRoot()) },
-                )
+            // Pause and thumbnail share the place and cross-fade; the one on its way out is locked.
+            Box(contentAlignment = Alignment.Center) {
+                Presence(fixed(!state.isRecording && !state.dimmed)) {
+                    LastCaptureThumbnail(
+                        media = state.lastSaved,
+                        glyphAngle = glyphAngle,
+                        onClick = { media ->
+                            if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
+                        },
+                        onMissing = viewModel::onThumbnailMissing,
+                        modifier = Modifier.onGloballyPositioned { onThumbnailBounds(it.boundsInRoot()) },
+                    )
+                }
+                Presence(if (state.showPause) Presence.SHOWN else Presence.GONE) {
+                    PauseButton(
+                        paused = state.isPaused,
+                        enabled = !state.isStopping,
+                        glyphAngle = glyphAngle,
+                        onClick = viewModel::onPauseResume,
+                    )
+                }
             }
             Box(contentAlignment = Alignment.Center) {
                 ShutterButton(

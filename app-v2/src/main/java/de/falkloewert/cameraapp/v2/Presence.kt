@@ -18,7 +18,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /*
- * One rule for controls that come and go (docs/DESIGN-SYSTEM.md §6.0, Falk 2026-12-16): nothing pops, every change
+ * One rule for controls that come and go (docs/DESIGN-SYSTEM.md §7 „Kommen und Gehen“, Falk 2026-12-16): nothing pops, every change
  * fades over FADE_MS. A short wait that ends by itself (countdown, night shot) dims the fixed controls at the bottom
  * ([Presence.DIMMED]); a recording and everything floating over the viewfinder fade away. New modes use these two
  * helpers instead of a bare `if`.
@@ -52,12 +52,20 @@ internal fun Presence(presence: Presence, modifier: Modifier = Modifier, content
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) { if (placed) placeable.place(0, 0) }
             }
-            .graphicsLayer { this.alpha = alpha }
-            .then(if (presence == Presence.SHOWN) Modifier else Modifier.clearAndSetSemantics {}),
-    ) {
+            .graphicsLayer { this.alpha = alpha },
+    ) { Locked(presence != Presence.SHOWN, content) }
+}
+
+/**
+ * [content] takes no tap and is skipped by TalkBack and the UI walk while [locked]: dimmed, or on its way out (a rail
+ * button still fading must not start anything in a countdown).
+ */
+@Composable
+internal fun Locked(locked: Boolean, content: @Composable () -> Unit) {
+    Box(if (locked) Modifier.clearAndSetSemantics {} else Modifier) {
         content()
         // On top, so taps end here and never reach the control below.
-        if (presence != Presence.SHOWN) {
+        if (locked) {
             Box(
                 Modifier.matchParentSize().pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
@@ -69,7 +77,7 @@ internal fun Presence(presence: Presence, modifier: Modifier = Modifier, content
 
 /**
  * A control floating over the viewfinder: shown while [value] is not null, fades in and away; the last value stays on
- * screen while it fades out. Its space goes with it.
+ * screen, locked, while it fades out. Its space goes with it.
  */
 @Composable
 internal fun <T : Any> FadeAway(value: T?, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
@@ -80,5 +88,5 @@ internal fun <T : Any> FadeAway(value: T?, modifier: Modifier = Modifier, conten
         modifier = modifier,
         enter = fadeIn(tween(FADE_MS)),
         exit = fadeOut(tween(FADE_MS)),
-    ) { last?.let { content(it) } }
+    ) { Locked(value == null) { last?.let { content(it) } } }
 }
