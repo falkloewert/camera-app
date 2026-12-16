@@ -353,13 +353,14 @@ class AgentControlTest {
     @Test
     fun aLockedButtonSaysWhichModeLocksItAndChangesNothing() {
         run("modus", "nacht")
+        val before = engine.state.value.settings.light
 
         val light = run("licht", "an")
 
         assertEquals("nicht-verfuegbar", light.fehler)
         assertTrue(light.json, light.json.contains("Licht ist im Modus Nacht gesperrt."))
         assertTrue(run("status").json.contains("\"licht\":null,\"nachtautomatik\":null"))
-        assertEquals(LightMode.OFF, engine.state.value.settings.light)
+        assertEquals(before, engine.state.value.settings.light)
     }
 
     @Test
