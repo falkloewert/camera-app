@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Ein Debug-Schlüssel für PC, docker01 und CI, Refs #122):**
+  Der alte CI-Debug-Schlüssel war verloren, PC-Builds trugen einen anderen Schlüssel und ließen sich nicht über CI-Builds installieren. Neuer Schlüssel (RSA 2048, gültig bis 2076, SHA-256 `22:9B:64:B4:…:1B:FA`) unter `~/.config/camera-app/debug.keystore` auf docker01 und PC; `build.gradle` nimmt ihn ohne `CAMERA_APP_DEBUG_KEYSTORE` als Standard, die CI über das Secret `ANDROID_DEBUG_KEYSTORE_B64`. Die Dev-App `de.falkloewert.cameraapp.v2.debug` muss einmal neu installiert werden (Filmchen über Sicherung und „Holen“), die Release-App ist nicht betroffen.
 - **2026-12-16 (Dual schnell an/aus: kein „Kamera nicht verfügbar“ mehr, Refs #185):**
   Dual aus und gleich wieder an, bevor die beiden Kameras geschlossen waren, ließ den Kameradienst sekundenlang ausfallen (Protokoll: drei Bind-Zyklen, der dritte baute eine Dual-Sitzung ab, die noch kein Bild hatte, dann Fehler 3). `SetDual` wartet jetzt während jeder laufenden Bindung (vorher nur, solange Dual aufgebaut wurde), wie Linsentausch und Moduswechsel bei Dual. Ein Tipp in dieser Zeit wird verschluckt, der Schalter zeigt den echten Zustand. `selectMode` wechselt den Modus nur, wenn Dual mitgekommen ist.
 - **2026-12-16 (Leiste gleitet statt springt, Refs #160):**
