@@ -549,7 +549,7 @@ fun CameraScreen(
         CaptureFlight(
             media = state.lastSaved,
             galleryTarget = thumbnailBounds,
-            filmchenTarget = filmchenBounds.takeIf { state.showFilmchen && filmchen?.loaded == true },
+            filmchenTarget = { filmchenBounds.takeIf { state.showFilmchen && filmchen?.loaded == true } },
             glyphAngle = glyphAngle,
         )
 
