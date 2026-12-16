@@ -6,7 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -106,15 +106,13 @@ internal fun Rail(
             },
         )
     }
-    Column(
-        modifier.verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(CameraSpacing.Xs),
-    ) {
-        // Every button fades in and away (Presence.kt), also when a recording or countdown starts. One FadeAway per
-        // place: a button turning grey only dims, nothing below moves (§7 „Kommen und Gehen“).
+    // The arrow turns like the buttons fade, it does not flip.
+    val arrowAngle by animateFloatAsState(if (open) 180f else 0f, tween(FADE_MS), label = "arrow")
+    Column(modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.End) {
+        // Every button fades in and away (Presence.kt), also when a recording or countdown starts. One place per
+        // button: a button turning grey only dims, nothing below moves; one that goes closes its gap gliding (§7).
         val lightKind = rail.light ?: lock?.light
-        FadeAway(lightKind?.let { kind -> slot(Control.LIGHT, rail.lightOn.takeIf { rail.light != null })?.let { kind to it } }) { (kind, s) ->
+        RailPlace(lightKind?.let { kind -> slot(Control.LIGHT, rail.lightOn.takeIf { rail.light != null })?.let { kind to it } }) { (kind, s) ->
             val (icon, label) = when (kind) {
                 LightKind.FLASH -> R.drawable.ic_flash to R.string.rail_flash
                 LightKind.TORCH -> R.drawable.ic_torch to R.string.rail_torch
@@ -123,9 +121,9 @@ internal fun Rail(
             toggle(Control.LIGHT, icon, stringResource(label), s, onLight)
         }
         // Moon with an A: auto night; whether night runs right now shows the moon in the shutter (#142).
-        FadeAway(slot(Control.NIGHT, rail.night)) { s -> toggle(Control.NIGHT, R.drawable.ic_night_auto, stringResource(R.string.night_auto), s, onNight) }
-        FadeAway(slot(Control.DUAL, rail.dual)) { s -> toggle(Control.DUAL, R.drawable.ic_dual, stringResource(R.string.mode_dual), s, onDual) }
-        FadeAway(filmchen) {
+        RailPlace(slot(Control.NIGHT, rail.night)) { s -> toggle(Control.NIGHT, R.drawable.ic_night_auto, stringResource(R.string.night_auto), s, onNight) }
+        RailPlace(slot(Control.DUAL, rail.dual)) { s -> toggle(Control.DUAL, R.drawable.ic_dual, stringResource(R.string.mode_dual), s, onDual) }
+        RailPlace(filmchen) {
             RailRow(stringResource(R.string.rail_filmchen), open) {
                 // The button sits bare when off; the circle behind gives it the rail's look, filled on top when on.
                 Box(contentAlignment = Alignment.Center) {
@@ -140,7 +138,7 @@ internal fun Rail(
                 }
             }
         }
-        FadeAway(rail.timer?.takeIf { open }) { seconds ->
+        RailPlace(rail.timer?.takeIf { open }) { seconds ->
             RailRow(stringResource(R.string.setting_timer), open = true) {
                 TimerBadge(seconds) {
                     IconButton(onClick = onTimer, colors = railButtonColors(), modifier = Modifier.testTag(Control.TIMER.name)) {
@@ -149,23 +147,31 @@ internal fun Rail(
                 }
             }
         }
-        FadeAway(rail.grid?.takeIf { open }) { on ->
+        RailPlace(rail.grid?.takeIf { open }) { on ->
             RailToggle(Control.GRID, R.drawable.ic_grid, stringResource(R.string.rail_grid), RailSlot(on), open = true, glyphAngle, onClick = { onGrid(!on) })
         }
-        FadeAway(rail.hasMore.takeIf { it }) {
+        RailPlace(rail.hasMore.takeIf { it }) {
             // A set self-timer stays visible on the closed arrow, so a delayed shutter does not come as a surprise.
             TimerBadge(rail.timer.takeIf { !open } ?: 0) {
                 IconButton(onClick = { open = !open }, colors = railButtonColors()) {
                     Icon(
                         painter = painterResource(R.drawable.ic_expand_more),
                         contentDescription = stringResource(if (open) R.string.rail_less else R.string.rail_more),
-                        modifier = Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f },
+                        modifier = Modifier.graphicsLayer { rotationZ = arrowAngle },
                     )
                 }
             }
         }
     }
 }
+
+/**
+ * One place of the rail: fades like every control and opens or closes its space over the same time, so the buttons
+ * below glide (#160). The gap travels with the place, a gap left behind would jump.
+ */
+@Composable
+private fun <T : Any> RailPlace(value: T?, content: @Composable (T) -> Unit) =
+    FadeAway(value, slide = Orientation.Vertical) { Box(Modifier.padding(bottom = CameraSpacing.Xs)) { content(it) } }
 
 /** What one place of the rail shows: a switch, on or off, or the same switch grey because the mode rules it out (#160). */
 private data class RailSlot(val on: Boolean, val locked: Boolean = false)
@@ -235,10 +241,11 @@ private fun RailRow(label: String, open: Boolean, hint: String? = null, button: 
                 )
             }
         }
-        if (open && hint == null) {
+        // The name glides in from the button and back, so a reason taking its place slides over instead of jumping.
+        FadeAway(label.takeIf { open && hint == null }, slide = Orientation.Horizontal) { name ->
             Surface(shape = CircleShape, color = overlayContainer(), modifier = Modifier.padding(end = CameraSpacing.Sm)) {
                 Text(
-                    label,
+                    name,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs),

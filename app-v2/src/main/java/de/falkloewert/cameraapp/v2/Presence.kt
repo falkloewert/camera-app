@@ -1,21 +1,29 @@
 package de.falkloewert.cameraapp.v2
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntSize
 
 /*
  * One rule for controls that come and go (docs/DESIGN-SYSTEM.md §7 „Kommen und Gehen“, Falk 2026-12-16): nothing pops, every change
@@ -26,6 +34,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /** How long controls take to fade in, out or to dimmed. */
 internal const val FADE_MS = 250
+
+/** How a control's space opens and closes: fast off, soft landing, like the demo in #160 (Falk 2026-12-16). */
+private val SLIDE_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** Alpha of a dimmed control: still to be made out, clearly not tappable. */
 internal const val DIMMED_ALPHA = 0.3f
@@ -83,16 +94,32 @@ internal fun Locked(locked: Boolean, content: @Composable () -> Unit) {
 
 /**
  * A control floating over the viewfinder: shown while [value] is not null, fades in and away; the last value stays on
- * screen, locked, while it fades out. Its space goes with it.
+ * screen, locked, while it fades out. Its space goes with it, at once, or along [slide] in the same time, so the
+ * neighbours glide instead of jump (the rail, #160).
  */
 @Composable
-internal fun <T : Any> FadeAway(value: T?, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+internal fun <T : Any> FadeAway(
+    value: T?,
+    modifier: Modifier = Modifier,
+    slide: Orientation? = null,
+    content: @Composable (T) -> Unit,
+) {
     var last by remember { mutableStateOf(value) }
     if (value != null) last = value
+    val fade = tween<Float>(FADE_MS)
+    val size = tween<IntSize>(FADE_MS, easing = SLIDE_EASING)
     AnimatedVisibility(
         visible = value != null,
         modifier = modifier,
-        enter = fadeIn(tween(FADE_MS)),
-        exit = fadeOut(tween(FADE_MS)),
+        enter = when (slide) {
+            Orientation.Vertical -> fadeIn(fade) + expandVertically(size, expandFrom = Alignment.Top)
+            Orientation.Horizontal -> fadeIn(fade) + expandHorizontally(size, expandFrom = Alignment.End)
+            null -> fadeIn(fade)
+        },
+        exit = when (slide) {
+            Orientation.Vertical -> fadeOut(fade) + shrinkVertically(size, shrinkTowards = Alignment.Top)
+            Orientation.Horizontal -> fadeOut(fade) + shrinkHorizontally(size, shrinkTowards = Alignment.End)
+            null -> fadeOut(fade)
+        },
     ) { Locked(value == null) { last?.let { content(it) } } }
 }
