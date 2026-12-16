@@ -15,7 +15,7 @@ Ausführung: `./scripts/check.sh` (lokal im Docker-Container) sowie `.github/wor
 
 Ausführung: `.github/workflows/ui-evidence.yml` + `scripts/emulator-smoke.sh` (mit emulierter Front-/Rückkamera).
 
-- Installiert `:app-v2` (`de.falkloewert.cameraapp.v2`) mit automatisch erteilten Laufzeitrechten, läuft bei PRs auf `app-v2/**`, `core-camera/**`, `core-ui/**`.
+- Installiert `:app-v2` als Debug-Build (`de.falkloewert.cameraapp.v2.debug`) mit automatisch erteilten Laufzeitrechten, läuft bei PRs auf `app-v2/**`, `core-camera/**`, `core-ui/**`.
 - Prüft absturzfreien Ablauf (`pidof` nach jedem Schritt + `logcat` ohne `FATAL EXCEPTION` der App).
 - Bedient die Kern-Knöpfe über content-desc: Foto (Datei muss entstehen), Video Start/Stopp (Datei muss entstehen), Kamerawechsel, Moduswechsel (Zeitraffer).
 - Speichert **PNG-Screenshots**, ein **MP4-Screenrecord-Video**, UI-Hierarchie-Dumps und Logcat als Artifact `ui-evidence-bundle`.

@@ -17,7 +17,7 @@ import kotlin.concurrent.thread
 /**
  * Debug builds only (#140): copies everything this process writes to logcat (own tags, ExoPlayer EventLogger,
  * crashes) into `files/logs/app.log`, two parts of 5 MB. Fetch with
- * `adb shell run-as de.falkloewert.cameraapp.v2 cat files/logs/app.log`.
+ * `adb shell run-as de.falkloewert.cameraapp.v2.debug cat files/logs/app.log`.
  */
 class DebugLogProvider : ContentProvider() {
     override fun onCreate(): Boolean {

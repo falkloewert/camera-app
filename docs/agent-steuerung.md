@@ -16,7 +16,7 @@ Antwortet die App mit `"fehler":"entwickler-aus"`, sagt der Agent dem Nutzer, da
 
 ```bash
 adb shell am broadcast --include-stopped-packages \
-  -n de.falkloewert.cameraapp.v2/.agent.AgentSteuerung --es cmd modus --es wert nacht
+  -n de.falkloewert.cameraapp.v2.debug/de.falkloewert.cameraapp.v2.agent.AgentSteuerung --es cmd modus --es wert nacht
 ```
 
 Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
@@ -65,7 +65,7 @@ Alle Befehle außer `status` und `seite` gehen nur auf der Kamera-Seite. Gleiche
 | `fehler` | Bedeutung |
 |---|---|
 | `entwickler-aus` | Schalter aus oder Bereich nicht freigeschaltet. Nutzer bitten, freizuschalten (oben). |
-| `app-nicht-offen` | Keine Activity im Vordergrund. `am start -n de.falkloewert.cameraapp.v2/.MainActivity`. |
+| `app-nicht-offen` | Keine Activity im Vordergrund. `am start -n de.falkloewert.cameraapp.v2.debug/de.falkloewert.cameraapp.v2.MainActivity` (Release-App: Package ohne `.debug`). |
 | `nicht-verfuegbar` | Der Knopf ist gerade nicht da, `grund` sagt welcher. Nichts wurde geändert. |
 | `abgelehnt` | Die Kamera hat die Aktion abgelehnt (z. B. während ein Foto gespeichert wird). Bei `modus` kann der Foto/Video-Umschalter schon gewechselt haben: `status` lesen. |
 | `intern` | Fehler in der App, `grund` nennt die Exception. Bitte als Issue melden. |

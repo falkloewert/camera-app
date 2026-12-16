@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-PKG = "de.falkloewert.cameraapp.v2"
+PKG = "de.falkloewert.cameraapp.v2.debug"
 # TIMER and GRID sit behind the rail's arrow (#125), the walk leaves it closed.
 CONTROLS = {"SLOW_MOTION_RATE", "TIME_LAPSE_FACTOR", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH",
             "SETTINGS", "LIGHT", "NIGHT", "DUAL", "FILMCHEN", "TIMER", "GRID", "PHOTO_ASPECT", "VIDEO_QUALITY"}
@@ -53,7 +53,7 @@ def walk(dev: Device, out: Path, serial: str) -> list[dict]:
     if "isKeyguardShowing=true" in dev.sh("dumpsys", "window"):
         sys.exit("device locked: unlock it and run again")
     dev.sh("am", "force-stop", PKG)
-    dev.sh("am", "start", "-n", f"{PKG}/.MainActivity")
+    dev.sh("am", "start", "-n", f"{PKG}/de.falkloewert.cameraapp.v2.MainActivity")
     for _ in range(30):
         if "world_PHOTO" in dev.nodes():
             break
