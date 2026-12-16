@@ -1,27 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Release aperture (ic_camera_brand_foreground) scaled to 75 % and lifted by 10 to make room for the band. -->
+    <!-- Release aperture (ic_camera_brand_foreground), full size. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M64.76,53.60 L77.84,66.68 A27,27 0 0,1 57.48,80.77 Z M59.73,63.12 L54.94,80.98 A27,27 0 0,1 32.55,70.40 Z M48.96,63.52 L31.10,68.31 A27,27 0 0,1 29.07,43.63 Z M43.24,54.40 L30.16,41.32 A27,27 0 0,1 50.52,27.23 Z M48.27,44.88 L53.06,27.02 A27,27 0 0,1 75.45,37.60 Z M59.04,44.48 L76.90,39.69 A27,27 0 0,1 78.93,64.37 Z" />
+    <!-- Diagonal "DEV" sash top right (Falk 2026-12-16, Issue #178): a band 22 from the centre, turned 45°, so it
+         crosses the round mask like a corner ribbon. Letters are own shapes (no font, no foreign asset). -->
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:scaleX="0.75"
-        android:scaleY="0.75"
-        android:translateY="-10">
+        android:rotation="45">
+        <path android:pathData="M0,25 H108 V39 H0 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="25"
+                    android:startY="32"
+                    android:endX="83"
+                    android:endY="32"
+                    android:startColor="#FF8A00"
+                    android:endColor="#F4362C" />
+            </aapt:attr>
+        </path>
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M64.76,53.60 L77.84,66.68 A27,27 0 0,1 57.48,80.77 Z M59.73,63.12 L54.94,80.98 A27,27 0 0,1 32.55,70.40 Z M48.96,63.52 L31.10,68.31 A27,27 0 0,1 29.07,43.63 Z M43.24,54.40 L30.16,41.32 A27,27 0 0,1 50.52,27.23 Z M48.27,44.88 L53.06,27.02 A27,27 0 0,1 75.45,37.60 Z M59.04,44.48 L76.90,39.69 A27,27 0 0,1 78.93,64.37 Z" />
+            android:fillType="evenOdd"
+            android:pathData="M43,28 H47.5 L50.5,31 V33 L47.5,36 H43 Z M44.8,29.8 H46.8 L48.7,31.7 V32.3 L46.8,34.2 H44.8 Z M52,28 H57 V29.8 H53.8 V31.1 H56.4 V32.9 H53.8 V34.2 H57 V36 H52 Z M58,28 H59.9 L61.5,33.4 L63.1,28 H65 L62.5,36 H60.5 Z" />
     </group>
-    <!-- Orange band inside the 66 dp safe zone, "DEV" drawn as strokes (no font, no foreign asset). -->
-    <path
-        android:fillColor="#FF6D00"
-        android:pathData="M0,66h108v18h-108z" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#000000"
-        android:strokeWidth="2.4"
-        android:pathData="M40,70 H43 A5,5 0 0 1 43,80 H40 Z M57,70 H51 V80 H57 M51,75 H56 M60,70 L64,80 L68,70" />
 </vector>

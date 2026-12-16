@@ -6,7 +6,7 @@
 ## Einträge
 
 - **2026-12-16 (Dev-App am Startbildschirm erkennbar, Closes #178):**
-  Name „Falks Kamera Dev“ gilt jetzt auch auf Deutsch (`src/debug/res/values-de`, vorher schlug `main/values-de` ihn). Debug-Icon: gleiche Blende, kleiner, mit orangem „DEV“-Band (`src/debug/res`, eigene Vektoren). Release unverändert.
+  Name „Falks Kamera Dev“ gilt jetzt auch auf Deutsch (`src/debug/res/values-de`, vorher schlug `main/values-de` ihn). Debug-Icon: Release-Blende mit diagonalem „DEV“-Band oben rechts (Orange nach Rot) (`src/debug/res`, eigene Vektoren). Release unverändert.
 - **2026-12-16 (Timer: Abbruch am Auslöser, Closes #159):**
   Während des Countdowns zeigt der Auslöser ein Kreuz (`ic_close`, TalkBack „Countdown abbrechen“), ein Tipp bricht ohne Foto ab (gab es schon). Moduswahl und Foto/Video-Umschalter sind im Countdown weg wie bei Aufnahme und Nachtfoto (`busy`), damit kein versehentlicher Moduswechsel den Timer abbricht.
 - **2026-12-16 (Debug-Build als eigene App „Falks Kamera Dev“):**

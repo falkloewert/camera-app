@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Debug build: same aperture as release, smaller, with an orange "DEV" band (Issue #178). -->
+    <!-- Debug build: release aperture with a diagonal orange "DEV" sash top right (Issue #178). -->
     <background android:drawable="@drawable/ic_camera_brand_background" />
     <foreground android:drawable="@drawable/ic_launcher_dev_foreground" />
     <monochrome android:drawable="@drawable/ic_launcher_dev_monochrome" />
