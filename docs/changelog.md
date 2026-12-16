@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Timer: Abbruch am Auslöser, Closes #159):**
+  Während des Countdowns zeigt der Auslöser ein Kreuz (`ic_close`, TalkBack „Countdown abbrechen“), ein Tipp bricht ohne Foto ab (gab es schon). Moduswahl und Foto/Video-Umschalter sind im Countdown weg wie bei Aufnahme und Nachtfoto (`busy`), damit kein versehentlicher Moduswechsel den Timer abbricht.
 - **2026-12-16 (Debug-Build als eigene App „Falks Kamera Dev“):**
   Der Update-Knopf meldete „App nicht installiert“: Am Pixel lag ein Debug-Build (Debug-Schlüssel), die Release-APK trägt den Release-Schlüssel, Android lehnt das Update ab. Debug-Builds haben jetzt `applicationIdSuffix '.debug'` (`de.falkloewert.cameraapp.v2.debug`, Name „Falks Kamera Dev“) und liegen neben der Release-App, eigene Filmchen und eigene Sicherung (MediaStore-Besitzer). Skripte, Test-Skill und `docs/agent-steuerung.md` nutzen das neue Package mit vollem Activity-Namen.
 - **2026-12-15 (Lizenz: PolyForm Noncommercial 1.0.0):**

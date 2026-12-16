@@ -221,14 +221,19 @@ data class CameraScreenState(
     /** Seconds left until the self-timer takes the photo; null while no countdown runs. */
     val countdown: Int? = null,
     /**
-     * The mode bar can be tapped; its space stays also with a single mode. Not while recording or during a night shot
-     * (a mode change would rebind and fail it). The agent control (#151) asks the same.
+     * The mode bar can be tapped; its space stays also with a single mode. Not while recording, counting down (#159) or
+     * during a night shot (a mode change would rebind and fail it). The agent control (#151) asks the same.
      */
     val modeBarVisible: Boolean = false,
-    /** The Foto/Video switch can be tapped: not while recording. */
+    /** The Foto/Video switch can be tapped: not while recording, counting down or taking a night shot. */
     val worldSwitchVisible: Boolean = true,
     /** The „?“ for Info & Hilfe (#138): gone like the rail while recording, counting down or taking a night shot. */
     val showHelp: Boolean = false,
+    /**
+     * A short wait that ends by itself runs (countdown, night shot): the fixed controls at the bottom stay dimmed instead
+     * of fading away, see [Presence].
+     */
+    val dimmed: Boolean = false,
 )
 
 /** State that lives next to the engine state: permissions, sensor angle, feedback bookkeeping. */
@@ -368,9 +373,10 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         settings = settings,
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning,
         countdown = local.countdown,
-        modeBarVisible = !engine.isRecording && !engine.nightCaptureRunning && worldModes.size > 1,
-        worldSwitchVisible = !engine.isRecording && !engine.nightCaptureRunning,
+        modeBarVisible = !busy(engine, local) && worldModes.size > 1,
+        worldSwitchVisible = !busy(engine, local),
         showHelp = allows(Control.HELP) && !busy(engine, local),
+        dimmed = local.countdown != null || engine.nightCaptureRunning,
     )
 }
 
