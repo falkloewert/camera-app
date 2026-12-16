@@ -14,6 +14,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
@@ -123,6 +124,26 @@ class SettingsSheetTest {
         // A countdown or a night shot runs: nothing in the rail changes it.
         assertEquals(RailState(), rail(bound(), granted.copy(countdown = 3)))
         assertEquals(RailState(), rail(bound().copy(nightCaptureRunning = true, photosInProgress = 1)))
+    }
+
+    @Test
+    fun aModeKeepsWhatItRulesOutGreyAtItsPlace() {
+        val dualCaps = caps.copy(supportsDual = true)
+        fun railOf(state: CameraUiState, c: CameraCapabilities = dualCaps, local: LocalState = granted) = buildScreenState(state, c, local).rail
+        // Night mode: flash and dual grey (#160); their own fields stay null, so neither a tap nor the agent switches them.
+        val night = railOf(bound().copy(nightMode = true))
+        assertEquals(RailLock(ScreenMode.NIGHT, setOf(Control.LIGHT, Control.DUAL), LightKind.FLASH), night.locked)
+        assertNull(night.light)
+        assertNull(night.dual)
+        // The grey light is what the lens would light with: the ring light in front, so the reason names that.
+        assertEquals(LightKind.RING, railOf(bound(lens = LensFacing.FRONT).copy(nightMode = true)).locked?.light)
+        // Dual photo: auto night grey, but only where the lens keeps night; video rules nothing out.
+        assertEquals(RailLock(ScreenMode.DUAL_PHOTO, setOf(Control.NIGHT)), railOf(bound().copy(dual = true)).locked)
+        assertNull(railOf(bound().copy(dual = true, nightRefused = setOf(LensFacing.BACK))).locked)
+        assertNull(railOf(bound(CaptureMode.VIDEO).copy(dual = true)).locked)
+        // Without a dual camera there is no dual to grey; counting down, grey goes like the rest of the rail.
+        assertEquals(setOf(Control.LIGHT), railOf(bound().copy(nightMode = true), caps).locked?.controls)
+        assertNull(railOf(bound().copy(nightMode = true), local = granted.copy(countdown = 3)).locked)
     }
 
     @Test

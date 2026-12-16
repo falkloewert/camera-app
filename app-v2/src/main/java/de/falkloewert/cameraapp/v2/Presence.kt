@@ -30,6 +30,12 @@ internal const val FADE_MS = 250
 /** Alpha of a dimmed control: still to be made out, clearly not tappable. */
 internal const val DIMMED_ALPHA = 0.3f
 
+/**
+ * Alpha of a locked rail button (#160): ruled out by the mode, yet tappable and read by TalkBack, a tap says why.
+ * Material's „disabled“, a little stronger than [DIMMED_ALPHA], which takes no tap.
+ */
+internal const val LOCKED_ALPHA = 0.38f
+
 internal enum class Presence { SHOWN, DIMMED, GONE }
 
 /**

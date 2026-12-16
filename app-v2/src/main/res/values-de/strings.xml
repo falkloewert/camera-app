@@ -98,6 +98,9 @@
     <string name="rail_more">Mehr Schalter</string>
     <string name="rail_less">Weniger Schalter</string>
     <string name="rail_ring_light">Ringlicht</string>
+    <string name="rail_locked_dual">%1$s geht nicht mit Dual.</string>
+    <string name="rail_locked_night_mode">%1$s geht nicht im Modus Nacht.</string>
+    <string name="rail_locked_state">nicht verfügbar</string>
 
     <string name="help">Info &amp; Hilfe</string>
     <string name="help_back">Zurück</string>

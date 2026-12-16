@@ -77,6 +77,18 @@ class ControlMapTest {
     }
 
     @Test
+    fun aLockedButtonIsOneTheModeWithoutDualOrNightOffers() {
+        // Grey says „here, but not now“ (#160): only for rail buttons plain photo or video has.
+        for (entry in ControlMap.entries) {
+            val plain = ScreenMode.of(entry.mode.capture, dual = false)
+            entry.locked.forEach { assertTrue("$it in ${entry.mode}", ControlMap.allows(plain, it) && !ControlMap.allows(entry.mode, it)) }
+        }
+        assertEquals(setOf(Control.NIGHT), ControlMap.entry(ScreenMode.DUAL_PHOTO).locked)
+        assertEquals(setOf(Control.LIGHT, Control.DUAL), ControlMap.entry(ScreenMode.NIGHT).locked)
+        assertTrue(ControlMap.entries.filter { it.world == CaptureWorld.VIDEO }.all { it.locked.isEmpty() })
+    }
+
+    @Test
     fun designSystemCarriesTheSameTable() {
         // Unit tests run in the module directory.
         val doc = File("../docs/DESIGN-SYSTEM.md").readText().replace("\r\n", "\n")
