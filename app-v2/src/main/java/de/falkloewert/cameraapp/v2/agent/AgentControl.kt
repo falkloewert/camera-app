@@ -132,8 +132,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
             if (state.adjustmentBadge == null) done {} else done { viewModel.resetAdjustments() }
         }
         // The settings sheet's rows; the sheet itself needs no opening, like the other open sheets (docs: Grenzen).
-        "seitenverhaeltnis" -> setting(cmd, value, { it.photoAspect }, ::aspectName, viewModel::setPhotoAspect)
-        "aufloesung" -> setting(cmd, value, { it.videoQuality }, ::qualityName, viewModel::setVideoQuality)
+        "seitenverhaeltnis" -> setting(cmd, value, { it.settings?.photoAspect }, ::aspectName, viewModel::setPhotoAspect)
+        "aufloesung" -> setting(cmd, value, { it.settings?.videoQuality }, ::qualityName, viewModel::setVideoQuality)
         // The Filmchen chip's sheet: off, a new one, or an open one by folder. Rename, delete and the editor stay with people.
         "filmchen" -> {
             val controller = viewModel.filmchen
