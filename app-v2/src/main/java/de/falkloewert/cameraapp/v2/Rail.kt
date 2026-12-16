@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +43,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -49,6 +52,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenButton
@@ -77,9 +81,11 @@ internal fun Rail(
     LaunchedEffect(rail.hasMore) { if (!rail.hasMore) open = false }
     // A locked button (#160) explains itself for a while; gone with the lock, e.g. when a countdown starts.
     var hint by remember { mutableStateOf<Control?>(null) }
+    // Each tap counts, so a second tap shows the reason for the full time again.
+    var hintTaps by remember { mutableIntStateOf(0) }
     val lock = rail.locked
     val shownHint = hint?.takeIf { lock?.controls?.contains(it) == true }
-    LaunchedEffect(hint) {
+    LaunchedEffect(hint, hintTaps) {
         if (hint != null) {
             delay(LOCK_HINT_MS)
             hint = null
@@ -90,7 +96,14 @@ internal fun Rail(
         RailToggle(
             control, icon, label, slot, open, glyphAngle,
             hint = lock?.takeIf { shownHint == control }?.let { stringResource(lockReason(it.mode), label) },
-            onClick = if (slot.locked) ({ hint = control }) else onClick,
+            onClick = if (slot.locked) {
+                {
+                    hint = control
+                    hintTaps += 1
+                }
+            } else {
+                onClick
+            },
         )
     }
     Column(
@@ -197,20 +210,33 @@ private fun RailToggle(
 /** A button of the rail; opened, its [label] stands to the left. A [hint] takes that place, light so it stands out. */
 @Composable
 private fun RailRow(label: String, open: Boolean, hint: String? = null, button: @Composable () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
-        if (hint != null) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.widthIn(max = LOCK_HINT_MAX_WIDTH)) {
+    // No spacedBy: a hidden hint has no width and must leave no gap; each pill brings its own.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // The reason fades like every control and takes no height, so a second line never pushes the buttons below (§7).
+        FadeAway(
+            hint,
+            Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                layout(placeable.width, 0) { placeable.place(0, -placeable.height / 2) }
+            },
+        ) { text ->
+            Surface(
+                shape = RoundedCornerShape(LOCK_HINT_RADIUS),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(end = CameraSpacing.Sm).widthIn(max = LOCK_HINT_MAX_WIDTH),
+            ) {
                 Text(
-                    hint,
+                    text,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
-                        .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Sm)
+                        .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-        } else if (open) {
-            Surface(shape = CircleShape, color = overlayContainer()) {
+        }
+        if (open && hint == null) {
+            Surface(shape = CircleShape, color = overlayContainer(), modifier = Modifier.padding(end = CameraSpacing.Sm)) {
                 Text(
                     label,
                     style = MaterialTheme.typography.labelLarge,
@@ -258,3 +284,6 @@ private const val LOCK_HINT_MS = 3_000L
 
 /** The reason wraps before it reaches far into the viewfinder. */
 private val LOCK_HINT_MAX_WIDTH = 220.dp
+
+/** Round ends on one line, rounded corners on two. */
+private val LOCK_HINT_RADIUS = 20.dp
