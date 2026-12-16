@@ -185,10 +185,10 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 ### 6.5b Leiste oben rechts (`Rail`, seit #125)
 Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11). Senkrecht oben rechts im Sucher (8 dp Rand unter der Statusleiste), Knöpfe ⌀ **48 dp**, 4 dp Abstand, Fläche `surfaceContainer` 72 %; an = weiß gefüllt mit dunkler Glyphe. Zugeklappt nur Symbole, der Pfeil unten klappt auf, dann steht links neben jedem Knopf sein Name als Pille.
 - **Immer sichtbar:** **Licht** (Foto hinten: Blitz, Video-Modi: Taschenlampe; vorne (Foto und Video) und Dual: Ringlicht, #123, Symbol Taschenlampe, Dauerlicht statt Blitz, die Flächen um den Sucher leuchten weiß, das Bild selbst bleibt ganz, Helligkeit voll, bei Dual dazu die Taschenlampe, wenn die hintere Kamera das große Bild ist; in der Blase geht keine Taschenlampe, CameraX steuert nur die Kamera des großen Bilds) · **Nacht automatisch** (nur Foto, Symbol Mond mit „A“, #142: Nacht nur, wenn es dunkel ist; ob Nacht gerade läuft, zeigt der Mond im Auslöser) · **Dual** · **Filmchen** (Inhalt `FilmchenButton`, Clip-Zahl als Badge; nach dem Auslösen fliegt das Vorschaubild hierher, wenn die Aufnahme ins Filmchen ging).
-- **Hinter dem Pfeil:** **Timer** (Tippen schaltet aus → 3 → 5 → 10 s → aus, Sekunden als Badge; ein gesetzter Timer steht zugeklappt als Badge am Pfeil) · **Raster** (Drittel-Linien, weiß 50 %, gespeichert).
+- **Hinter dem Pfeil:** **Timer** (Foto und Video, ein gemeinsamer Wert, #180; Tippen schaltet aus → 3 → 5 → 10 s → aus, Sekunden als Badge; ein gesetzter Timer steht zugeklappt als Badge am Pfeil) · **Raster** (Drittel-Linien, weiß 50 %, gespeichert).
 - Licht und Nacht sind **ein** Wunsch (`CaptureSettings.light`): Blitz an schaltet Nacht aus und umgekehrt, sichtbar an beiden Knöpfen. Die Taschenlampe bleibt flüchtig.
 - Während Aufnahme, Countdown und Nacht-Foto bleibt nur die Taschenlampe, alles andere verschwindet.
-- **Countdown (#159):** Der Auslöser zeigt ein schwarzes Kreuz (28 dp wie Mond und Filmchen-Zeichen), ein Tipp bricht ohne Foto ab. Ein Ring (`primary`, 4 dp wie beim Nachtfoto) läuft in der Timer-Zeit um den Auslöser voll. Die Bedienelemente folgen §7 „Kommen und Gehen“.
+- **Countdown (#159, #180):** Der Auslöser zeigt ein Kreuz (28 dp wie Mond und Filmchen-Zeichen, schwarz im Foto, weiß auf dem roten Video-Auslöser), ein Tipp bricht ohne Foto bzw. ohne Aufnahme ab. Am Ende löst das Foto aus oder die Aufnahme startet. Läuft schon eine Aufnahme, wirkt der Timer nicht: der Stopp ist sofort. Ein Ring (`primary`, 4 dp wie beim Nachtfoto) läuft in der Timer-Zeit um den Auslöser voll. Die Bedienelemente folgen §7 „Kommen und Gehen“.
 
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
@@ -212,7 +212,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Nacht `NIGHT` | Leiste oben rechts | ✓ | – | – | – | – | – | – |
 | Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
 | Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | – | – | – |
+| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | – | – | – | – |
 | Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | ✓ | – | – | ✓ |

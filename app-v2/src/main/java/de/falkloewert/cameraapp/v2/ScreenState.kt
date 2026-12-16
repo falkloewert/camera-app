@@ -122,7 +122,7 @@ data class RailState(
     /** Auto night wished; offered only with a light sensor and a lens that does night. Shares the wish with the flash. */
     val night: Boolean? = null,
     val dual: Boolean? = null,
-    /** Self-timer of the next photo in seconds, behind the arrow. */
+    /** Self-timer of the next photo or recording in seconds, behind the arrow. */
     val timer: Int? = null,
     /** Grid over the viewfinder, behind the arrow. */
     val grid: Boolean? = null,
@@ -218,7 +218,7 @@ data class CameraScreenState(
     val settings: SettingsSheetState? = null,
     /** The settings button can open the sheet; not during a countdown or a night shot. */
     val canOpenSettings: Boolean = false,
-    /** Seconds left until the self-timer takes the photo; null while no countdown runs. */
+    /** Seconds left until the self-timer takes the photo or starts the recording; null while no countdown runs. */
     val countdown: Int? = null,
     /**
      * The mode bar can be tapped; its space stays also with a single mode. Not while recording, counting down (#159) or

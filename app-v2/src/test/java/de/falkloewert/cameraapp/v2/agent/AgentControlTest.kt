@@ -111,16 +111,24 @@ class AgentControlTest {
     }
 
     @Test
-    fun timerOnlyInPhotoAndOnlyItsSteps() {
+    fun timerInPhotoAndVideoWithOneValueAndOnlyItsStepsButNotWhileRecording() {
         assertTrue(run("timer", "3").ok)
         assertEquals(3, vm.currentScreenState().rail.timer)
         assertFalse(run("timer", "4").ok)
 
+        // #180: the same value in video, and settable there.
         run("modus", "video")
-        assertFalse(run("timer", "5").ok)
-        assertEquals(null, vm.currentScreenState().rail.timer)
-        run("modus", "foto")
         assertEquals(3, vm.currentScreenState().rail.timer)
+        assertTrue(run("timer", "5").ok)
+        run("modus", "foto")
+        assertEquals(5, vm.currentScreenState().rail.timer)
+
+        run("modus", "video")
+        assertTrue(run("timer", "0").ok)
+        assertTrue(run("ausloesen").ok)
+        assertTrue(engine.state.value.isRecording)
+        assertFalse(run("timer", "10").ok)
+        assertEquals(null, vm.currentScreenState().rail.timer)
     }
 
     @Test

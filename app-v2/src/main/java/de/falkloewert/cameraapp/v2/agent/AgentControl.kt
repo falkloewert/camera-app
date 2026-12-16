@@ -53,7 +53,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
         } ?: unknownValue(cmd, value, ON_OFF.keys)
         "timer" -> value?.toIntOrNull()?.takeIf { it in TIMER_SECONDS }?.let { seconds ->
             onCamera { state ->
-                if (state.rail.timer == null) unavailable("Der Timer ist nur im Foto da.") else done { viewModel.setTimer(seconds) }
+                if (state.rail.timer == null) unavailable("Der Timer ist während Aufnahme, Countdown und Nachtfoto weg.") else done { viewModel.setTimer(seconds) }
             }
         } ?: unknownValue(cmd, value, TIMER_SECONDS.map { it.toString() })
         "kamera" -> LENSES[value]?.let { lens ->

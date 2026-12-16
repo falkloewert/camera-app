@@ -152,6 +152,16 @@ class ScreenStateTest {
     }
 
     @Test
+    fun timerSitsBehindTheArrowInEveryModeAndLeavesWhileBusy() {
+        val withTimer = granted.copy(timerSeconds = 5)
+        for (capture in CaptureMode.entries) {
+            assertEquals("$capture", 5, buildScreenState(bound(capture), caps, withTimer).rail.timer)
+        }
+        assertNull(buildScreenState(bound(CaptureMode.VIDEO, recording = true), caps, withTimer).rail.timer)
+        assertNull(buildScreenState(bound(CaptureMode.VIDEO), caps, withTimer.copy(countdown = 3)).rail.timer)
+    }
+
+    @Test
     fun modeBarAndWorldSwitchLeaveDuringTheCountdown() {
         val idle = buildScreenState(bound(), caps, granted)
         assertTrue(idle.modeBarVisible)

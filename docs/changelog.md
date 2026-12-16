@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Timer auch für Video, Closes #180):**
+  Der Timer steht jetzt in allen Video-Modi (Video, Dual, Zeitlupe, Zeitraffer; `Control.TIMER` in `ControlMap`, Tabelle §6.5a), ein gemeinsamer Wert für Foto und Video. Auslöser startet den Countdown (Kreuz, Ring, Zahl wie #159), am Ende startet die Aufnahme statt des Fotos. Während einer Aufnahme wirkt der Timer nicht. Abbruch bei Moduswechsel, Linsenwechsel, Verlust der Bindung und ON_STOP wie im Foto.
 - **2026-12-16 (Dev-App am Startbildschirm erkennbar, Closes #178):**
   Name „Falks Kamera Dev“ gilt jetzt auch auf Deutsch (`src/debug/res/values-de`, vorher schlug `main/values-de` ihn). Debug-Icon: Release-Blende mit diagonalem „DEV“-Band oben rechts (Orange nach Rot) (`src/debug/res`, eigene Vektoren). Release unverändert.
 - **2026-12-16 (Timer: Abbruch am Auslöser, Closes #159):**
