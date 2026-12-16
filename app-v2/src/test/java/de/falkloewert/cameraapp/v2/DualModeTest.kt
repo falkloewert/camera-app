@@ -3,9 +3,12 @@ package de.falkloewert.cameraapp.v2
 import androidx.camera.core.Preview
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.BubbleCorner
 import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.BubbleStyle
+import de.falkloewert.cameraapp.core.camera.CameraUiState
+import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +89,18 @@ class DualModeTest {
         vm.selectBarMode(ScreenMode.TIME_LAPSE)
         assertEquals(ScreenMode.TIME_LAPSE, state.screenMode)
         assertEquals(false, state.rail.dual)
+    }
+
+    /** #185: dual waits for a running bind; the mode must not change without it. */
+    @Test
+    fun aDualModeDuringABindKeepsTheModeToo() {
+        val binding = FakeCameraEngine(
+            FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true),
+            CameraUiState(binding = BindingStatus.BINDING, mode = CaptureMode.SLOW_MOTION),
+        )
+        CameraViewModel(binding).selectMode(ScreenMode.DUAL_VIDEO)
+        assertEquals(CaptureMode.SLOW_MOTION, binding.state.value.mode)
+        assertFalse(binding.state.value.dual)
     }
 
     @Test

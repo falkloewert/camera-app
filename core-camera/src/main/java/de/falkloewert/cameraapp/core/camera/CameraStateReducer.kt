@@ -256,7 +256,9 @@ object CameraStateReducer {
 
             is CameraAction.SetDual -> when {
                 action.enabled == state.dual -> ignore(state)
-                state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
+                // Also while dual goes off: reopened before the dual cameras closed, the camera service failed
+                // for seconds (Falk 2026-12-16, #185: Dual tapped quickly, "Kamera nicht verfuegbar").
+                state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 // A rebind would fail the pending capture (a night shot takes seconds); a dual photo is a snapshot
                 // taken already, only its file is still written.

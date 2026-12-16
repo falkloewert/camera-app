@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Dual schnell an/aus: kein „Kamera nicht verfügbar“ mehr, Refs #185):**
+  Dual aus und gleich wieder an, bevor die beiden Kameras geschlossen waren, ließ den Kameradienst sekundenlang ausfallen (Protokoll: drei Bind-Zyklen, der dritte baute eine Dual-Sitzung ab, die noch kein Bild hatte, dann Fehler 3). `SetDual` wartet jetzt während jeder laufenden Bindung (vorher nur, solange Dual aufgebaut wurde), wie Linsentausch und Moduswechsel bei Dual. Ein Tipp in dieser Zeit wird verschluckt, der Schalter zeigt den echten Zustand. `selectMode` wechselt den Modus nur, wenn Dual mitgekommen ist.
 - **2026-12-16 (Timer auch für Video, Closes #180):**
   Der Timer steht jetzt in allen Video-Modi (Video, Dual, Zeitlupe, Zeitraffer; `Control.TIMER` in `ControlMap`, Tabelle §6.5a), ein gemeinsamer Wert für Foto und Video. Auslöser startet den Countdown (Kreuz, Ring, Zahl wie #159), am Ende startet die Aufnahme statt des Fotos. Während einer Aufnahme wirkt der Timer nicht. Abbruch bei Moduswechsel, Linsenwechsel, Verlust der Bindung und ON_STOP wie im Foto.
 - **2026-12-16 (Leiste: Gesperrtes bleibt grau stehen, Closes #160):**
