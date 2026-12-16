@@ -41,10 +41,11 @@ import kotlin.math.roundToInt
  * After a capture is saved its thumbnail flies from the middle of the screen to where it landed: [filmchenTarget]
  * (the Filmchen button) for a capture into a Filmchen, else [galleryTarget] (the last-capture thumbnail). Bounds in
  * root coordinates; without a target there is no flight. The capture shown when this appears does not fly (a
- * return to the app, a rotation). A newer capture takes over a running flight.
+ * return to the app, a rotation). A newer capture takes over a running flight. [filmchenTarget] is asked only at
+ * take-off: the button glides when the rail changes, and its bounds must not recompose the screen every frame.
  */
 @Composable
-fun CaptureFlight(media: SavedMedia?, galleryTarget: Rect?, filmchenTarget: Rect?, glyphAngle: State<Float>) {
+fun CaptureFlight(media: SavedMedia?, galleryTarget: Rect?, filmchenTarget: () -> Rect?, glyphAngle: State<Float>) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val shape = MaterialTheme.shapes.medium
@@ -58,7 +59,7 @@ fun CaptureFlight(media: SavedMedia?, galleryTarget: Rect?, filmchenTarget: Rect
     val progress = remember { Animatable(1f) }
     LaunchedEffect(media) {
         val m = media?.takeIf { it != shownAtStart } ?: return@LaunchedEffect
-        val to = (if (m.subfolder != null) filmchen else gallery) ?: gallery ?: return@LaunchedEffect
+        val to = (if (m.subfolder != null) filmchen() else gallery) ?: gallery ?: return@LaunchedEffect
         val thumb = withContext(Dispatchers.IO) {
             runCatching { context.contentResolver.loadThumbnail(m.uri.toUri(), Size(FLIGHT_THUMB_PX, FLIGHT_THUMB_PX), null) }.getOrNull()
         } ?: return@LaunchedEffect
