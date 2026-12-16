@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-16 (Leiste: Gesperrtes bleibt grau stehen, Closes #160):**
+  Was ein Modus ausschließt, verschwand aus der Leiste („wo ist Dual hin?“). Jetzt bleibt es an seinem Platz, grau (38 %), und ein Tipp erklärt 3 s lang den Grund in einer hellen Pille links: Dual-Foto: Nacht automatisch; Modus Nacht: Licht und Dual. Kein Umsortieren (Falk 2026-12-16, Mockup `kamera-160`, Varianten verworfen: grau nur aufgeklappt; grau nach unten gleitend). Quelle: `ModeEntry.locked` in `ControlMap`, Tabelle §6.5a zeigt „grau“. Video-Welt sperrt nichts. Abnahme-Walk kennt `*_LOCKED`.
 - **2026-12-16 (Dev-App am Startbildschirm erkennbar, Closes #178):**
   Name „Falks Kamera Dev“ gilt jetzt auch auf Deutsch (`src/debug/res/values-de`, vorher schlug `main/values-de` ihn). Debug-Icon: Release-Blende mit diagonalem „DEV“-Band oben rechts (Orange nach Rot) (`src/debug/res`, eigene Vektoren). Release unverändert.
 - **2026-12-16 (Timer: Abbruch am Auslöser, Closes #159):**

@@ -41,6 +41,8 @@ def control_map() -> dict[str, set[str]]:
         for mode, cell in zip(modes, cells[2:]):
             if cell == "✓":
                 allowed[mode].add(control)
+            elif cell == "grau":  # locked rail button (#160), tagged <CONTROL>_LOCKED
+                allowed[mode].add(f"{control}_LOCKED")
     return allowed
 
 

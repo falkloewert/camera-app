@@ -126,10 +126,18 @@ data class RailState(
     val timer: Int? = null,
     /** Grid over the viewfinder, behind the arrow. */
     val grid: Boolean? = null,
+    /** Buttons this mode rules out (#160): grey at their place, a tap says why; their own fields above stay null. */
+    val locked: RailLock? = null,
 ) {
     /** Timer and grid sit behind the arrow; without them there is no arrow. */
     val hasMore: Boolean get() = timer != null || grid != null
 }
+
+/**
+ * Rail buttons [mode] locks ([ModeEntry.locked]) and the lens could otherwise offer; [light] is what the light button
+ * would be, for its symbol and name.
+ */
+data class RailLock(val mode: ScreenMode, val controls: Set<Control>, val light: LightKind? = null)
 
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
 data class CameraScreenState(
@@ -420,8 +428,7 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
     val flashUnit = camera?.hasFlashUnit == true && !engine.liveSwapped
     val front = camera?.facing == LensFacing.FRONT
     // The torch and the ring shine on while recording: it gets dark in the middle of a clip.
-    val light = when {
-        !ControlMap.allows(mode, Control.LIGHT) -> null
+    val lensLight = when {
         // The bubble is a face: ring light, plus the torch where the back camera fills the frame. Like the front photo,
         // the dual photo hides it in the countdown; the dual video keeps it while filming.
         engine.dual -> LightKind.RING.takeIf { engine.mode != CaptureMode.PHOTO || !busy }
@@ -431,7 +438,18 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
         front -> LightKind.RING.takeIf { engine.mode != CaptureMode.PHOTO || !busy }
         else -> null
     }
+    val light = lensLight.takeIf { ControlMap.allows(mode, Control.LIGHT) }
     val autoNight = local.hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
+    val dualSupported = caps.isScanned && caps.supportsDual
+    // Grey only where the lens could do it in the neighbouring mode; busy, like everything else, it goes.
+    val locked = ControlMap.entry(mode).locked.filterTo(mutableSetOf()) { control ->
+        !busy && when (control) {
+            Control.LIGHT -> lensLight != null
+            Control.NIGHT -> autoNight
+            Control.DUAL -> dualSupported
+            else -> true
+        }
+    }
     return RailState(
         light = light,
         lightOn = when (light) {
@@ -440,9 +458,10 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
             null -> false
         },
         night = (engine.settings.light == LightMode.AUTO_NIGHT).takeIf { allows(Control.NIGHT) && autoNight },
-        dual = engine.dual.takeIf { allows(Control.DUAL) && caps.isScanned && caps.supportsDual },
+        dual = engine.dual.takeIf { allows(Control.DUAL) && dualSupported },
         timer = local.timerSeconds.takeIf { allows(Control.TIMER) },
         grid = local.grid.takeIf { allows(Control.GRID) },
+        locked = RailLock(mode, locked, lensLight.takeIf { Control.LIGHT in locked }).takeIf { locked.isNotEmpty() },
     )
 }
 

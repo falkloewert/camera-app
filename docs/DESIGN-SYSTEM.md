@@ -188,6 +188,7 @@ Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11)
 - **Hinter dem Pfeil:** **Timer** (Tippen schaltet aus → 3 → 5 → 10 s → aus, Sekunden als Badge; ein gesetzter Timer steht zugeklappt als Badge am Pfeil) · **Raster** (Drittel-Linien, weiß 50 %, gespeichert).
 - Licht und Nacht sind **ein** Wunsch (`CaptureSettings.light`): Blitz an schaltet Nacht aus und umgekehrt, sichtbar an beiden Knöpfen. Die Taschenlampe bleibt flüchtig.
 - Während Aufnahme, Countdown und Nacht-Foto bleibt nur die Taschenlampe, alles andere verschwindet.
+- **Gesperrt (grau, #160):** Was ein Modus ausschließt, obwohl seine Welt es hat, bleibt **an seinem Platz** und wird grau (38 %, `LOCKED_ALPHA`): Dual-Foto: Nacht automatisch; Modus Nacht: Licht und Dual (Tabelle §6.5a „grau“). Kein Umsortieren, die Knöpfe gleiten nicht (Falk 2026-12-16: fester Platz ist ruhiger; bei vielen grauen Knöpfen neu entscheiden). Ein Tipp zeigt 3 s links statt der Namens-Pille eine helle Pille (`onSurface`, Text `surface`, höchstens 220 dp breit, blendet in 250 ms, nimmt keine Höhe ein, ein zweiter Tipp startet die 3 s neu) mit dem Grund: „Nacht automatisch geht nicht mit Dual.“, „Blitz/Ringlicht geht nicht im Modus Nacht.“, „Dual geht nicht im Modus Nacht.“. Grau nur, wo die Linse es im Nachbar-Modus könnte; was die andere Welt hat (Nacht automatisch, Timer in Video) bleibt weg. Testkennung `<NAME>_LOCKED`.
 - **Countdown (#159):** Der Auslöser zeigt ein schwarzes Kreuz (28 dp wie Mond und Filmchen-Zeichen), ein Tipp bricht ohne Foto ab. Ein Ring (`primary`, 4 dp wie beim Nachtfoto) läuft in der Timer-Zeit um den Auslöser voll. Die Bedienelemente folgen §7 „Kommen und Gehen“.
 
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
@@ -208,9 +209,9 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Pause `PAUSE` | Auslöser-Zeile | – | – | – | ✓ | ✓ | – | – |
 | Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
-| Nacht `NIGHT` | Leiste oben rechts | ✓ | – | – | – | – | – | – |
-| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
+| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | grau | ✓ | ✓ | ✓ | ✓ |
+| Nacht `NIGHT` | Leiste oben rechts | ✓ | grau | – | – | – | – | – |
+| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | grau | ✓ | ✓ | ✓ | ✓ |
 | Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | – | – | – |
 | Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -252,7 +253,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 |---|---|
 | **Gesten** | **Pinch** → zoomt direkt (Zoom-Rad, Swipe-Down aufs Blatt und Pro-Panel-Griff sind Ziel, nicht gebaut; das Blatt öffnet nur per Knopf, §6.6) · **Doppeltipp Sucher** → Kamera wechseln (Feature 8 / Issue #11) · **Tippen Sucher** → Fokus-Ring (+ Feature 10 Regler). |
 | **Erlaubte Animationen** | 1. Auslöser-Tap-Feder (`scale 0.92`, Stiffness 300, Dämpfung 0,58) + Foto/Video-Aufnahme-Morph · 2. Glyphen-Drehung (300 ms, `cubic-bezier(0.2, 0, 0, 1)`) · 3. Zoom-Pille ↔ Rad (120 ms + 100 ms Button-Fade) · 4. Einstellungs-Blatt Gleiten (250 ms auf / 200 ms zu) · 5. Modus-Karussell-Snap (300 ms) & Umschalter-Knopf-Feder. 6. Aufnahme-Flug des Vorschaubilds in den Filmchen-Knopf bzw. die Galerie-Vorschau (`CaptureFlight.kt`, SPEC §4.2). **Keine** Kamera-Flip-180°-Rotation. |
-| **Kommen und Gehen** (verbindlich, Falk 2026-12-16, #159) | Nichts springt: jedes Bedienelement blendet in **250 ms** ein, aus oder ab (`Presence.kt`, `FADE_MS`). **Blass** (30 %, gesperrt, TalkBack überspringt): feste Knöpfe der unteren Leiste (Moduswahl, Vorschaubild, Kamera-Wechsel, Zahnrad, Foto/Video) während eines **kurzen Wartens, das von selbst endet** (Countdown, Nachtfoto): man sieht, was gleich wiederkommt. **Weg** (ausblenden, unten bleibt der Platz): dieselben Knöpfe während einer **Aufnahme** (dauert, Sucher frei, die Dual-Blase bleibt darunter ziehbar) und alles, was **über dem Sucher schwebt** (Leiste, „?“, Zoom-Pille, Tempo-/Faktor-Chips, Mikro-Hinweis, Nacht-Pille, Anpassungs-Abzeichen, Countdown-Zahl, Ruhig-halten-Ziel). Neue Modi und Knöpfe nutzen `Presence` (fester Platz) bzw. `FadeAway` (schwebend), nie ein nacktes `if`. |
+| **Kommen und Gehen** (verbindlich, Falk 2026-12-16, #159) | Nichts springt: jedes Bedienelement blendet in **250 ms** ein, aus oder ab (`Presence.kt`, `FADE_MS`). **Blass** (30 %, gesperrt, TalkBack überspringt): feste Knöpfe der unteren Leiste (Moduswahl, Vorschaubild, Kamera-Wechsel, Zahnrad, Foto/Video) während eines **kurzen Wartens, das von selbst endet** (Countdown, Nachtfoto): man sieht, was gleich wiederkommt. **Weg** (ausblenden, unten bleibt der Platz): dieselben Knöpfe während einer **Aufnahme** (dauert, Sucher frei, die Dual-Blase bleibt darunter ziehbar) und alles, was **über dem Sucher schwebt** (Leiste, „?“, Zoom-Pille, Tempo-/Faktor-Chips, Mikro-Hinweis, Nacht-Pille, Anpassungs-Abzeichen, Countdown-Zahl, Ruhig-halten-Ziel). Neue Modi und Knöpfe nutzen `Presence` (fester Platz) bzw. `FadeAway` (schwebend), nie ein nacktes `if`. **Grau** (38 %, `LOCKED_ALPHA`, #160) ist kein Blass: ein Knopf der Leiste, den der Modus ausschließt, bleibt antippbar, TalkBack liest „nicht verfügbar“, der Tipp erklärt (§6.5b). Wechselt ein Knopf zwischen an/aus und grau, ändert sich nur die Deckkraft (250 ms), sein Platz bleibt. |
 | **Haptik** | **`CONFIRM`** bei jedem Auslösen (Foto/Video/Panorama) sowie beim Einrasten von Horizont/Fadenkreuz · **`CLOCK_TICK`** bei Zoom-Stufen, Ruler-Strichen und Karussell-Snap. **Während aktiver Videoaufnahme keine Zoom-Haptik** (Mikrofon-Schutz). |
 
 ---

@@ -30,6 +30,7 @@ Was Unit-Tests und Emulator (CI-Smoke, Abnahme-Rundgang `scripts/acceptance/`) n
 - **High-Speed & Dual-Kamera:** Zeitlupe 120/240 fps (tatsächliche Aufnahme-fps), Concurrent Camera.
 - **Reale Bildqualität & Leistung:** Schärfe, Fokus-Verhalten, Rauschen, Speicher bei 50 MP / vollem Panorama-Schwenk, Wärme.
 - **Bedienung am echten Display:** Haptik, Gesten, Dreh-/Schwenk-Führung, Lesbarkeit draußen.
+- **Dual-Foto im Abnahme-Rundgang:** `ui-walk.py` tippt nur die Moduswahl, schaltet Dual nie ein; der graue Nacht-Knopf in Dual-Foto (`NIGHT_LOCKED`, #160) wird dort nicht gemessen, nur am Gerät.
 
 ## 4. Was je nach Gerät oder fremder App anders läuft
 
