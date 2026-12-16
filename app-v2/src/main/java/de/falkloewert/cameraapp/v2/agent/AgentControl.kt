@@ -322,6 +322,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
             // #191 on the Pixel: whether the next photo is a night photo, and how long the camera thinks it takes.
             "nachtaktiv" to state.nightShutter,
             "nachtsekunden" to state.nightPill?.seconds,
+            // What the last capture or recording gave, so the agent needs no gallery to see it; `nr` counts up.
+            "letztes" to camera.lastResult?.let { result(it) + ("nr" to camera.resultSeq) },
             "countdown" to state.countdown,
             "aufnahme" to state.isRecording,
             "pausiert" to state.isPaused,
@@ -334,8 +336,6 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "bindung" to camera.binding.name,
             "kamerafehler" to camera.cameraError?.let(::errorFields),
             "ablehnung" to camera.lastRejection?.let { errorFields(it) + ("nr" to camera.rejectionSeq) },
-            // What the last capture or recording gave, so the agent needs no gallery to see it; `nr` counts up.
-            "letztes" to camera.lastResult?.let { result(it) + ("nr" to camera.resultSeq) },
             "filmchen" to viewModel.filmchen?.state?.value?.active?.folder,
         )
     }
