@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -54,7 +57,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.PlatformTextStyle
@@ -153,16 +155,10 @@ internal fun Rail(
             }
         }
         RailPlace(rail.timer) { seconds ->
-            Crossfade(picking, animationSpec = tween(FADE_MS), label = "timer") { capsule ->
-                if (capsule) {
-                    TimerCapsule(seconds, glyphAngle) {
-                        picking = false
-                        onTimer(it)
-                    }
-                } else {
-                    RailRow(stringResource(R.string.setting_timer), open) {
-                        TimerButton(seconds, glyphAngle) { picking = true }
-                    }
+            RailRow(stringResource(R.string.setting_timer), open && !picking) {
+                TimerCapsule(seconds, picking, glyphAngle, onOpen = { picking = true }) {
+                    picking = false
+                    onTimer(it)
                 }
             }
         }
@@ -287,60 +283,55 @@ private fun railButtonColors() =
     IconButtonDefaults.iconButtonColors(containerColor = overlayContainer(), contentColor = MaterialTheme.colorScheme.onSurface)
 
 /**
- * The timer in the rail (#136): off it is the plain timer symbol like every rail button, set it is filled white
- * with the seconds in the stopwatch. A tap opens the capsule.
+ * The timer in the rail (#136, Google camera style). Closed it is one rail button: off the plain timer symbol, set
+ * filled white with the seconds in the stopwatch. A tap grows it left, at the same height, into a capsule of
+ * stopwatches 3, 5 and 10 s and, at the button's own place, the struck-through stopwatch for off; the current value
+ * is filled white, a tap picks and closes. Only the width moves, so nothing below the rail shifts.
  */
 @Composable
-private fun TimerButton(seconds: Int, glyphAngle: State<Float>, onClick: () -> Unit) {
+private fun TimerCapsule(seconds: Int, picking: Boolean, glyphAngle: State<Float>, onOpen: () -> Unit, onPick: (Int) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val set = seconds > 0
-    val label = stringResource(R.string.setting_timer)
-    val state = if (set) stringResource(R.string.timer_seconds, seconds) else stringResource(R.string.timer_off)
-    IconButton(
+    val choices = TIMER_SECONDS.drop(1)
+    val width by animateDpAsState(
+        if (picking) RAIL_BUTTON_SIZE * (choices.size + 1) + CAPSULE_GAP * choices.size else RAIL_BUTTON_SIZE,
+        tween(CAPSULE_MS),
+        label = "capsule",
+    )
+    @Composable
+    fun Choice(on: Boolean, tag: String, onClick: () -> Unit, content: @Composable () -> Unit) = IconButton(
         onClick = onClick,
         colors = IconButtonDefaults.iconButtonColors(
-            containerColor = if (set) scheme.onSurface else overlayContainer(),
-            contentColor = if (set) scheme.surface else scheme.onSurface,
+            containerColor = if (on) scheme.onSurface else Color.Transparent,
+            contentColor = if (on) scheme.surface else scheme.onSurface,
         ),
-        modifier = Modifier.testTag(Control.TIMER.name).semantics { stateDescription = state },
+        modifier = Modifier.testTag(tag),
+        content = content,
+    )
+    Box(
+        Modifier.size(width, RAIL_BUTTON_SIZE).clip(CircleShape).background(overlayContainer()),
+        contentAlignment = Alignment.CenterEnd,
     ) {
-        if (set) TimerClock(seconds, label, digits = scheme.onSurface, glyphAngle) else RailIcon(R.drawable.ic_timer, label, glyphAngle)
-    }
-}
-
-/**
- * Choice of the self-timer (#136, Google camera style): the button grows left into a capsule of stopwatches 3, 5 and
- * 10 s, and at its own place the struck-through stopwatch for off. The current value is filled white; a tap picks
- * and closes. The capsule overhangs the button by its padding, so off sits where the button was and nothing moves.
- */
-@Composable
-private fun TimerCapsule(seconds: Int, glyphAngle: State<Float>, onPick: (Int) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = CircleShape,
-        color = overlayContainer(),
-        modifier = Modifier.layout { measurable, constraints ->
-            val overhang = CAPSULE_PADDING.roundToPx()
-            val placeable = measurable.measure(constraints.copy(maxWidth = Constraints.Infinity))
-            layout(placeable.width - overhang, placeable.height - 2 * overhang) { placeable.place(0, -overhang) }
-        },
-    ) {
-        Row(Modifier.padding(CAPSULE_PADDING), horizontalArrangement = Arrangement.spacedBy(CAPSULE_PADDING)) {
-            TIMER_SECONDS.drop(1).plus(0).forEach { choice ->
-                val on = choice == seconds
-                val label = if (choice > 0) stringResource(R.string.timer_seconds, choice) else stringResource(R.string.timer_off)
-                IconButton(
-                    onClick = { onPick(choice) },
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = if (on) scheme.onSurface else CAPSULE_CHOICE,
-                        contentColor = if (on) scheme.surface else scheme.onSurface,
-                    ),
-                    modifier = Modifier.testTag("${Control.TIMER.name}_$choice").semantics { selected = on },
-                ) {
-                    if (choice > 0) {
+        // Laid out at full width from the right and clipped by the growing capsule; closed, the choices are left out.
+        Row(Modifier.wrapContentWidth(Alignment.End, unbounded = true), horizontalArrangement = Arrangement.spacedBy(CAPSULE_GAP)) {
+            if (picking || width > RAIL_BUTTON_SIZE) {
+                choices.forEach { choice ->
+                    val label = stringResource(R.string.timer_seconds, choice)
+                    val on = picking && choice == seconds
+                    Choice(on, "${Control.TIMER.name}_$choice", { onPick(choice) }) {
                         TimerClock(choice, label, digits = if (on) scheme.onSurface else scheme.surface, glyphAngle)
-                    } else {
-                        RailIcon(R.drawable.ic_timer_off_filled, label, glyphAngle)
+                    }
+                }
+            }
+            if (picking) {
+                Choice(seconds == 0, "${Control.TIMER.name}_0", { onPick(0) }) {
+                    TimerIcon(R.drawable.ic_timer_off_filled, stringResource(R.string.timer_off), glyphAngle)
+                }
+            } else {
+                val label = stringResource(R.string.setting_timer)
+                val state = if (seconds > 0) stringResource(R.string.timer_seconds, seconds) else stringResource(R.string.timer_off)
+                Box(Modifier.semantics { stateDescription = state }) {
+                    Choice(seconds > 0, Control.TIMER.name, onOpen) {
+                        if (seconds > 0) TimerClock(seconds, label, digits = scheme.onSurface, glyphAngle) else TimerIcon(R.drawable.ic_timer, label, glyphAngle)
                     }
                 }
             }
@@ -348,20 +339,25 @@ private fun TimerCapsule(seconds: Int, glyphAngle: State<Float>, onPick: (Int) -
     }
 }
 
-/** Filled stopwatch with [seconds] inside in [digits], the colour behind it so the number reads as cut out. Always 24 dp. */
+/** A timer symbol at the stopwatch's size, so off, set and the choices are all equally big. */
+@Composable
+private fun TimerIcon(@DrawableRes icon: Int, label: String, glyphAngle: State<Float>) =
+    Icon(painterResource(icon), contentDescription = label, modifier = Modifier.size(CLOCK_SIZE).graphicsLayer { rotationZ = glyphAngle.value })
+
+/** Filled stopwatch with [seconds] inside in [digits], the colour behind it so the number reads as cut out. Always [CLOCK_SIZE]. */
 @Composable
 private fun TimerClock(seconds: Int, label: String, digits: Color, glyphAngle: State<Float>) {
     // In dp, not sp: the number must stay inside the stopwatch at every font scale.
     val size = with(LocalDensity.current) { (if (seconds > 9) CLOCK_DIGITS_TWO else CLOCK_DIGITS_ONE).toSp() }
     Box(Modifier.size(CLOCK_SIZE).graphicsLayer { rotationZ = glyphAngle.value }, contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_timer_set), contentDescription = label)
+        Icon(painterResource(R.drawable.ic_timer_set), contentDescription = label, modifier = Modifier.size(CLOCK_SIZE))
         Text(
             seconds.toString(),
             color = digits,
             style = TextStyle(
                 fontSize = size,
                 fontWeight = FontWeight.Black,
-                letterSpacing = if (seconds > 9) (-0.04).em else 0.em,
+                letterSpacing = if (seconds > 9) (-0.06).em else 0.em,
                 lineHeight = size,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
@@ -389,21 +385,21 @@ private val GRID_COLOR = Color.White.copy(alpha = 0.5f)
 /** Container of an icon button (Material 3), the circle of every rail button. */
 private val RAIL_BUTTON_SIZE = 40.dp
 
-/** The stopwatch of the timer, as big as every rail symbol in every state (#136). */
-private val CLOCK_SIZE = 24.dp
+/** The timer's symbol in every state, closed and in the capsule (#136, Falk: all equally big). */
+private val CLOCK_SIZE = 28.dp
 
-/** Seconds in the stopwatch: as bold and big as the body allows, two digits a bit smaller. */
-private val CLOCK_DIGITS_ONE = 12.dp
-private val CLOCK_DIGITS_TWO = 10.5.dp
+/** Seconds in the stopwatch: as bold and big as the body allows, two digits only a touch smaller. */
+private val CLOCK_DIGITS_ONE = 12.8.dp
+private val CLOCK_DIGITS_TWO = 12.2.dp
 
-/** Centre of the stopwatch body below the middle of the 24 dp icon (ic_timer_set: 13.6 of 24). */
-private val CLOCK_BODY_DROP = 1.6.dp
+/** Centre of the stopwatch body below the middle of the icon (ic_timer_set: 13.6 of 24). */
+private val CLOCK_BODY_DROP = 1.9.dp
 
-/** Padding and gap of the timer capsule; the capsule overhangs the button by it. */
-private val CAPSULE_PADDING = 4.dp
+/** Gap between the choices of the timer capsule. */
+private val CAPSULE_GAP = 4.dp
 
-/** Circle of an unpicked choice in the capsule, a touch lighter than the capsule (#136, like Google camera). */
-private val CAPSULE_CHOICE = Color.White.copy(alpha = 0.12f)
+/** The capsule grows and shrinks a bit faster than the fades (§7), it is a direct answer to the tap. */
+private const val CAPSULE_MS = 220
 
 /** How long a locked button's reason stays (#160). */
 private const val LOCK_HINT_MS = 3_000L
