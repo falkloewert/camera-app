@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Agent control (#151, #188): off until the user unlocks it; the debug build overrides this with true. -->
+    <bool name="agent_control_default">false</bool>
+</resources>

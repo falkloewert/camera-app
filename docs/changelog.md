@@ -5,6 +5,10 @@
 
 ## Einträge
 
+- **2026-12-16 (Agenten-Steuerung: beschäftigt/frei, Licht, Nacht-Automatik, Raster, Zoom, Pause, Abdeckungs-Test, Refs #191):**
+  Am Pixel meldete `status` während eines Nachtfotos `bereit:true`, die Bedienung fehlte aber noch 6–10 s. Neu `beschaeftigt`, `fortschritt`, `frei` (aus vorhandenem `worldSwitchVisible`, `shutterEnabled`, `photosInProgress`) und `warte auf frei`; `bereit` unverändert. Befehle `licht`, `nachtautomatik`, `raster`, `pause`, `zoom` mit Status-Feldern. `AgentCoverageTest`: jedes `Control` braucht einen Befehl oder „noch nicht“ mit Grund, sonst roter Build.
+- **2026-12-16 (Agenten-Steuerung: Dev-App ab Werk an, Kamerafehler im Status, Serien-Tipps, Warten, Refs #188):**
+  Dev-App: Entwickler-Bereich und Agenten-Steuerung nach der Installation an (`agent_control_default`, `src/debug/res`), Release bleibt aus (Falk 2026-12-16). `status` hat `bindung`, `kamerafehler` und `ablehnung`, vorher stand ein Kameraausfall nur im Protokoll. Neu `dual wechseln`, Serien mit `mal`/`abstand` (zählt angenommene und verschluckte Tipps) und `warte auf bereit`; beide halten den Broadcast per `goAsync` offen, höchstens 9 s. Bisherige Befehle und Antworten unverändert.
 - **2026-12-16 (Ein Debug-Schlüssel für PC, docker01 und CI, Refs #122):**
   Der alte CI-Debug-Schlüssel war verloren, PC-Builds trugen einen anderen Schlüssel und ließen sich nicht über CI-Builds installieren. Neuer Schlüssel (RSA 2048, gültig bis 2076, SHA-256 `22:9B:64:B4:…:1B:FA`) unter `~/.config/camera-app/debug.keystore` auf docker01 und PC; `build.gradle` nimmt ihn ohne `CAMERA_APP_DEBUG_KEYSTORE` als Standard, die CI über das Secret `ANDROID_DEBUG_KEYSTORE_B64`. Die Dev-App `de.falkloewert.cameraapp.v2.debug` muss einmal neu installiert werden (Filmchen über Sicherung und „Holen“), die Release-App ist nicht betroffen.
 - **2026-12-16 (Dual schnell an/aus: kein „Kamera nicht verfügbar“ mehr, Refs #185):**
