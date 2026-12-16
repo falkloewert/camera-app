@@ -19,4 +19,4 @@ Closes #
 |---|---|
 | | |
 
-APK: CI-Artifact `camera-app-v2-debug-apk` (Neubau `de.falkloewert.cameraapp.v2`).
+APK: CI-Artifact `camera-app-v2-debug-apk` (Neubau, Debug-Build `de.falkloewert.cameraapp.v2.debug`).

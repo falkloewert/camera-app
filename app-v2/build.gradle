@@ -46,6 +46,10 @@ android {
     }
 
     buildTypes {
+        // Own package for debug builds: a release (other key) can never be updated over one, both live side by side.
+        debug {
+            applicationIdSuffix '.debug'
+        }
         release {
             signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.debug
             minifyEnabled true
