@@ -154,6 +154,7 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
 import java.io.FileNotFoundException
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -183,6 +184,9 @@ private const val BLACK_LEVEL = 4
 
 /** Edge length of one small PixelCopy probe for the black check. */
 private const val BLACK_PROBE_SIZE = 4
+
+/** Longest edge of the frozen preview frame: it is blurred and only shown for a moment, so a small copy is enough. */
+private const val FROZEN_CAPTURE_MAX_EDGE = 480
 
 /** One thread for all preview copies: PixelCopy callbacks, never the UI thread. */
 private val previewCopyHandler: Handler by lazy {
@@ -252,7 +256,12 @@ private suspend fun PreviewView.captureFrame(): ImageBitmap? {
     val surfaceView = getChildAt(0) as? SurfaceView
     val portrait = (display?.rotation ?: android.view.Surface.ROTATION_0) == android.view.Surface.ROTATION_0
     if (surfaceView != null && portrait && surfaceView.width > 0 && surfaceView.height > 0) {
-        val bitmap = captureSurface(surfaceView, null, surfaceView.width, surfaceView.height) ?: return null
+        // PixelCopy scales the whole surface into the destination bitmap; a small copy is much faster than full size.
+        val edge = maxOf(surfaceView.width, surfaceView.height)
+        val scale = minOf(1f, FROZEN_CAPTURE_MAX_EDGE.toFloat() / edge)
+        val width = maxOf(1, (surfaceView.width * scale).roundToInt())
+        val height = maxOf(1, (surfaceView.height * scale).roundToInt())
+        val bitmap = captureSurface(surfaceView, null, width, height) ?: return null
         return bitmap.asImageBitmap()
     }
     return safeBitmap()?.asImageBitmap()
