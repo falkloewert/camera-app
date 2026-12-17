@@ -179,7 +179,7 @@ class FilmchenStoreTest {
                 """{"uri":"content://media/2","addedAt":1,"durationMs":4000,"id":"p2","speed":2},""" +
                 """{"uri":"content://media/3","addedAt":1,"durationMs":4000,"id":"p3","speed":3},""" +
                 """{"uri":"content://media/4","addedAt":1,"durationMs":4000,"id":"p4","speed":7},""" +
-                """{"uri":"content://media/5","addedAt":1,"durationMs":4000,"id":"p5","speed":0}""",
+                """{"uri":"content://media/5","addedAt":1,"durationMs":4000,"id":"p5","speed":0}]}""",
         )
         val f = store().loadAll().single()
         assertEquals(listOf(1.0, 0.5, 1.0 / 3.0, 1.0 / 3.0, 1.0), f.clips.map { it.playbackRate })
@@ -207,7 +207,7 @@ class FilmchenStoreTest {
                 """{"uri":"content://media/4","addedAt":1,"durationMs":4000,"id":"p4","rate":-3},""" +
                 """{"uri":"content://media/5","addedAt":1,"durationMs":4000,"id":"p5","rate":1000},""" +
                 """{"uri":"content://media/6","addedAt":1,"durationMs":4000,"id":"p6","rate":0.01},""" +
-                """{"uri":"content://media/7","addedAt":1,"durationMs":4000,"id":"p7","rate":0.33}""",
+                """{"uri":"content://media/7","addedAt":1,"durationMs":4000,"id":"p7","rate":0.33}]}""",
         )
         val f = store().loadAll().single()
         assertEquals(listOf(0.75, 2.0, 1.0, 1.0, 20.0, 0.2, 0.33), f.clips.map { it.playbackRate })
