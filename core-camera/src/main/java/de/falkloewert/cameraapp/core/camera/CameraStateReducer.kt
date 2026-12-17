@@ -128,11 +128,6 @@ object CameraStateReducer {
             caps.forFacing(state.lens)?.supportsNight == true && state.lens !in state.nightRefused
 
     /**
-     * Whether the photo capture of [state] fires the flash: chosen, photo mode, a lens with a flash unit. Never
-     * in a night session (the engine asks its bound session, which may not match the wish while it rebinds) nor
-     * in a dual photo, which is a snapshot of the preview, nor in night mode.
-     */
-    /**
      * A photo can be taken while recording (#195): a normal video recording, not stopping, on a bound session that
      * binds an image capture next to the video; the dual camera saves the composited preview like its photos.
      * Slow motion and time lapse never (their sessions take no third stream).
@@ -141,6 +136,11 @@ object CameraStateReducer {
         state.isRecording && state.mode == CaptureMode.VIDEO && !state.isStopping && state.binding == BindingStatus.BOUND &&
             (state.dual || state.boundVideoPhoto)
 
+    /**
+     * Whether the photo capture of [state] fires the flash: chosen, photo mode, a lens with a flash unit. Never
+     * in a night session (the engine asks its bound session, which may not match the wish while it rebinds) nor
+     * in a dual photo, which is a snapshot of the preview, nor in night mode.
+     */
     fun flashActive(state: CameraUiState, caps: CameraCapabilities, nightSession: Boolean): Boolean =
         state.settings.light == LightMode.FLASH && state.mode == CaptureMode.PHOTO && !state.dual && !state.nightMode &&
             caps.forFacing(state.lens)?.hasFlashUnit == true && !nightSession

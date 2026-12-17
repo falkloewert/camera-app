@@ -172,7 +172,9 @@ class AgentControl(private val viewModel: CameraViewModel) {
         // Its own command (#195): `ausloesen` would stop the recording.
         "foto" -> onCamera { state ->
             when (state.videoPhoto) {
-                null -> unavailable("Den Foto-Knopf gibt es nur während einer Videoaufnahme (nicht Zeitlupe, Zeitraffer).")
+                null -> unavailable(
+                    "Den Foto-Knopf gibt es nur während einer Video- oder Dual-Video-Aufnahme, und nur wo die Linse das Foto neben dem Video kann.",
+                )
                 false -> unavailable("Der Foto-Knopf ist gerade gesperrt (Kamera bindet oder die Aufnahme endet).")
                 true -> done { viewModel.onVideoPhoto() }
             }

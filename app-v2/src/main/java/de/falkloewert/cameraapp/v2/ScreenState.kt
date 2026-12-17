@@ -117,8 +117,6 @@ enum class LightKind { FLASH, TORCH, RING }
  * taking a night photo only the torch stays; a recording adds the lens switch above it and, paused, the pause timer below.
  */
 data class RailState(
-    /** Lens switch while recording (#195), top of the rail; the value says whether it can switch right now. */
-    val lensSwitch: Boolean? = null,
     val light: LightKind? = null,
     val lightOn: Boolean = false,
     /** Auto night wished; offered only with a light sensor and a lens that does night. Shares the wish with the flash. */
@@ -132,6 +130,8 @@ data class RailState(
     val pauseTimer: Int? = null,
     /** Buttons this mode rules out (#160): grey at their place, a tap says why; their own fields above stay null. */
     val locked: RailLock? = null,
+    /** Lens switch while recording (#195), top of the rail; the value says whether it can switch right now. */
+    val lensSwitch: Boolean? = null,
 ) {
     /** Timer and grid sit behind the arrow; without them there is no arrow. */
     val hasMore: Boolean get() = timer != null || grid != null

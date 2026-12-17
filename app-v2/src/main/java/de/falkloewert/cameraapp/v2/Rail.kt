@@ -137,11 +137,18 @@ internal fun Rail(
         // button: a button turning grey only dims, nothing below moves; one that goes closes its gap gliding (§7).
         RailPlace(rail.lensSwitch) { enabled ->
             RailRow(stringResource(R.string.switch_camera), open) {
+                // Grey as a whole while a photo or a stop holds it (like a locked button), the disc stays.
+                val alpha by animateFloatAsState(if (enabled) 1f else LOCKED_ALPHA, tween(FADE_MS), label = "lensSwitch")
                 IconButton(
                     onClick = onSwitchLens,
                     enabled = enabled,
-                    colors = railButtonColors(),
-                    modifier = Modifier.testTag(Control.RECORDING_LENS_SWITCH.name),
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = overlayContainer(),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        disabledContainerColor = overlayContainer(),
+                        disabledContentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    modifier = Modifier.testTag(Control.RECORDING_LENS_SWITCH.name).graphicsLayer { this.alpha = alpha },
                 ) { RailIcon(R.drawable.ic_flip_camera, stringResource(R.string.switch_camera), glyphAngle) }
             }
         }

@@ -447,7 +447,7 @@ class AgentControlTest {
     fun nothingRunsAndFreeWhenIdle() {
         val status = run("status").json
 
-        assertTrue(status, status.contains("\"pausiert\":false,\"beschaeftigt\":[],\"fortschritt\":null,\"frei\":true,\"bereit\":true"))
+        assertTrue(status, status.contains("\"pausiert\":false,\"foto\":null,\"beschaeftigt\":[],\"fortschritt\":null,\"frei\":true,\"bereit\":true"))
         assertTrue(await("frei", 5000).ok)
     }
 
