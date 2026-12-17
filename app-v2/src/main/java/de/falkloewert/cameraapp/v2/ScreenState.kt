@@ -114,9 +114,11 @@ enum class LightKind { FLASH, TORCH, RING }
 /**
  * The rail top right (#125) with the switches photo and video share; Filmchen sits there too ([CameraScreenState.showFilmchen]).
  * A button is null where [ControlMap] or the camera does not offer it right now. While recording, counting down or
- * taking a night photo only the torch stays.
+ * taking a night photo only the torch stays; a recording adds the lens switch above it and, paused, the pause timer below.
  */
 data class RailState(
+    /** Lens switch while recording (#195), top of the rail; the value says whether it can switch right now. */
+    val lensSwitch: Boolean? = null,
     val light: LightKind? = null,
     val lightOn: Boolean = false,
     /** Auto night wished; offered only with a light sensor and a lens that does night. Shares the wish with the flash. */
@@ -163,7 +165,13 @@ data class CameraScreenState(
     val bubbleLooks: Set<BubbleStyle> = BubbleStyle.entries.toSet(),
     /** Frame color of the bubble, also for the outline while it is dragged. */
     val bubbleBorderColor: BubbleBorderColor = BubbleBorderColor.WHITE,
+    /** A lens switch is possible now: the button right of the shutter, or while recording the rail's, and the double tap. */
     val canSwitchLens: Boolean = false,
+    /**
+     * Photo while recording (#195), in the lens switch's place right of the shutter; null where it does not show, the
+     * value says whether a tap takes one now.
+     */
+    val videoPhoto: Boolean? = null,
     val shutter: ShutterButtonState = ShutterButtonState.PhotoIdle,
     val shutterEnabled: Boolean = false,
     val isRecording: Boolean = false,
@@ -301,7 +309,6 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     val slowMotion = caps.forFacing(engine.lens)?.supportsSlowMotion == true
     val timeLapse = caps.forFacing(engine.lens)?.supportsTimeLapse == true
     val zoomRange = caps.forFacing(engine.lens)?.zoomRange ?: engine.zoomRange
-    val bothLenses = caps.forFacing(LensFacing.BACK) != null && caps.forFacing(LensFacing.FRONT) != null
     val modes = buildList {
         add(ScreenMode.PHOTO)
         if (caps.forFacing(engine.lens)?.supportsNight == true && engine.lens !in engine.nightRefused) add(ScreenMode.NIGHT)
@@ -327,13 +334,10 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         bubbleStyle = engine.bubbleStyle,
         bubbleLooks = engine.settings.bubbleLooks,
         bubbleBorderColor = engine.settings.bubbleBorderColor,
-        // A video recording continues with the other lens (dual: frame and bubble swap), slow motion and time lapse
-        // record on one lens only. A dual swap waits for the one before.
-        canSwitchLens = allows(Control.LENS_SWITCH) && caps.isScanned && bothLenses &&
-            !(engine.isRecording && (engine.mode != CaptureMode.VIDEO || engine.isStopping)) &&
-            !(engine.dual && engine.binding == BindingStatus.BINDING) &&
-            // A rebind would fail the pending capture (a night shot takes seconds).
-            engine.photosInProgress == 0,
+        canSwitchLens = canSwitchLens(engine, caps, screenMode),
+        // Shown wherever the session takes a photo while recording; grey while that waits (a lens switch binds, a stop).
+        videoPhoto = CameraStateReducer.videoPhotoReady(engine)
+            .takeIf { allows(Control.VIDEO_PHOTO) && engine.isRecording && (engine.dual || engine.boundVideoPhoto) },
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
         lens = engine.lens,
         nightPill = if (allows(Control.NIGHT_PILL)) nightPill(engine, screenMode) else null,
@@ -394,6 +398,20 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         dimmed = (local.countdown != null && !engine.isRecording) || engine.nightCaptureRunning,
     )
 }
+
+/**
+ * A video recording continues with the other lens (dual: frame and bubble swap), slow motion and time lapse record on
+ * one lens only: [ControlMap] gives the recording its own switch where the clip goes on (#195). A dual swap waits for
+ * the one before.
+ */
+private fun canSwitchLens(engine: CameraUiState, caps: CameraCapabilities, mode: ScreenMode): Boolean =
+    ControlMap.allows(mode, if (engine.isRecording) Control.RECORDING_LENS_SWITCH else Control.LENS_SWITCH) &&
+        caps.isScanned && bothLenses(caps) && !engine.isStopping &&
+        !(engine.dual && engine.binding == BindingStatus.BINDING) &&
+        // A rebind would fail the pending capture (a night shot takes seconds, a photo while recording less).
+        engine.photosInProgress == 0
+
+private fun bothLenses(caps: CameraCapabilities) = caps.forFacing(LensFacing.BACK) != null && caps.forFacing(LensFacing.FRONT) != null
 
 /** Recording, counting down or taking a night shot: the rail keeps only the torch, the „?“ leaves. */
 private fun busy(engine: CameraUiState, local: LocalState) = engine.isRecording || local.countdown != null || engine.nightCaptureRunning
@@ -458,6 +476,10 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
         }
     }
     return RailState(
+        // Recording is busy: like the pause timer it asks the map itself.
+        lensSwitch = canSwitchLens(engine, caps, mode).takeIf {
+            ControlMap.allows(mode, Control.RECORDING_LENS_SWITCH) && engine.isRecording && !engine.isStopping && caps.isScanned && bothLenses(caps)
+        },
         light = light,
         lightOn = when (light) {
             LightKind.FLASH -> engine.settings.light == LightMode.FLASH

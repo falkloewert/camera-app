@@ -42,6 +42,7 @@ import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.effects.OverlayEffect
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionSessionConfig
@@ -195,6 +196,9 @@ class CameraXEngine(
 
     /** Same for the night extension: such lenses take normal photos until the engine ends. */
     private val nightFailed = mutableSetOf<LensFacing>()
+
+    /** Lenses whose video session would not take the image capture for a photo while recording (#195). */
+    private val videoPhotoFailed = mutableSetOf<LensFacing>()
 
     /** The bound dual camera and the width to height of its upright frame, see [bindDual]. */
     private class DualBinding(val cameras: ConcurrentCamera, val viewfinderAspect: Float)
@@ -542,8 +546,17 @@ class CameraXEngine(
                     val quality = CameraStateReducer.videoQuality(current, caps.forFacing(current.lens))
                     val capture = (keptCapture ?: VideoCapture.withOutput(recorder(quality))).also { videoCapture = it }
                     capture.targetRotation = current.targetRotation
-                    val preview = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY, watchWhiteBalance)
-                    cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
+                    bindVideo(
+                        cameraProvider,
+                        target,
+                        selector,
+                        capture,
+                        watchWhiteBalance,
+                        photo = videoSnapshotCapture(quality, current.targetRotation).takeIf {
+                            caps.forFacing(current.lens)?.supportsVideoSnapshot == true && current.lens !in videoPhotoFailed
+                        },
+                        lens = current.lens,
+                    )
                 }
                 CaptureMode.SLOW_MOTION ->
                     bindSlowMotion(cameraProvider, target, selector, caps, current.lens, current.targetRotation, current.slowMotionFps)
@@ -598,6 +611,7 @@ class CameraXEngine(
                     ?.let(::aspectOf),
                 night = boundNight,
                 nightRefused = current.mode == CaptureMode.PHOTO && CameraStateReducer.nightActive(current, caps) && !boundNight,
+                videoPhoto = current.mode == CaptureMode.VIDEO && !current.dual && imageCapture != null,
             ),
         )
         bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
@@ -666,6 +680,61 @@ class CameraXEngine(
             cameraProvider.unbindAll()
             bindWith(false)
         }
+    }
+
+    /**
+     * Preview and video, plus [photo] for a photo while recording (#195) where the lens guarantees the three streams.
+     * A session that still refuses it binds without, and the lens stays without for this engine: inside this branch,
+     * so a clip carried over a lens switch goes on (the general catch in [bind] would end it).
+     */
+    private fun bindVideo(
+        cameraProvider: ProcessCameraProvider,
+        target: Attachment,
+        selector: CameraSelector,
+        capture: VideoCapture<Recorder>,
+        watchWhiteBalance: Boolean,
+        photo: ImageCapture?,
+        lens: LensFacing,
+    ): Camera {
+        fun preview() = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY, watchWhiteBalance)
+        if (photo != null) {
+            try {
+                return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview(), capture, photo).also {
+                    imageCapture = photo
+                    // ponytail: logged to measure that the video keeps its quality next to the photo (#195); a lens
+                    // that lowers it despite its hardware level needs a check here.
+                    Log.i(TAG, "Video photo bound for $lens: video ${capture.resolutionInfo?.resolution}, photo ${photo.resolutionInfo?.resolution}")
+                }
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Video photo bind failed for $lens, recording without", e)
+                videoPhotoFailed += lens
+                cameraProvider.unbindAll()
+            }
+        }
+        return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview(), capture)
+    }
+
+    /**
+     * A JPEG at most the size of the video [quality] (null: the highest, up to UHD): that size is what the guaranteed
+     * stream combination holds next to preview and video. Latency first, so the shot does not disturb the clip.
+     */
+    private fun videoSnapshotCapture(quality: VideoQuality?, rotation: Int): ImageCapture {
+        val bound = when (quality) {
+            VideoQuality.SD -> Size(720, 480)
+            VideoQuality.HD -> Size(1280, 720)
+            VideoQuality.FHD -> Size(1920, 1080)
+            VideoQuality.UHD, null -> Size(3840, 2160)
+        }
+        return ImageCapture.Builder()
+            .setTargetRotation(rotation)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(ResolutionStrategy(bound, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                    .build(),
+            )
+            .build()
     }
 
     /**
@@ -930,7 +999,8 @@ class CameraXEngine(
 
     private fun takePhoto() {
         if (_state.value.dual) return takeDualPhoto()
-        val capture = imageCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no image capture bound"))
+        // CAPTURE_FAILED marks it a photo result: while recording any other failure would read as the end of the clip.
+        val capture = imageCapture ?: return emit(failure(CameraErrorCode.CAPTURE_FAILED, "no image capture bound"))
         val night = boundNight
         val lens = _state.value.lens
         val folder = _state.value.captureFolder

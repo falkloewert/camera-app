@@ -7,6 +7,7 @@ import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
+import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
@@ -105,6 +106,25 @@ class AgentControlTest {
         assertFalse(vm.helpOpen.value)
         assertTrue("the recording must go on", engine.state.value.isRecording)
         assertFalse(engine.actions.contains(CameraAction.UnbindPreview))
+    }
+
+    @Test
+    fun fotoTakesAPhotoOnlyWhileFilmingAndTheClipGoesOn() {
+        // #195: not before the recording, there the button is the lens switch.
+        vm.selectWorld(CaptureWorld.VIDEO)
+        assertFalse(run("foto", null).ok)
+        vm.onShutter()
+
+        val photo = run("foto", null)
+
+        assertTrue(photo.json, photo.ok)
+        assertTrue("the recording must go on", engine.state.value.isRecording)
+        assertEquals(CaptureMode.PHOTO, (engine.state.value.lastResult as CameraResult.Saved).mode)
+        assertTrue(run("status", null).json.contains("\"foto\":true"))
+        // The lens switch moved into the rail, `kamera` still reaches it.
+        assertTrue(run("kamera", "vorne").ok)
+        assertEquals(LensFacing.FRONT, engine.state.value.lens)
+        assertTrue(engine.state.value.isRecording)
     }
 
     @Test

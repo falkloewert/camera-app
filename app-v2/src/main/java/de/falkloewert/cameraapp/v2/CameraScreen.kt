@@ -508,6 +508,7 @@ fun CameraScreen(
             onTimerPicking = { timerPicking = it },
             onGrid = viewModel::setGrid,
             onPauseTimer = viewModel::setPauseTimer,
+            onSwitchLens = viewModel::switchLens,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .navigationBarsPadding()
@@ -560,7 +561,8 @@ fun CameraScreen(
         )
         CaptureFlight(
             media = state.lastSaved,
-            galleryTarget = thumbnailBounds,
+            // While recording the pause button holds the thumbnail's place: a photo taken then (#195) does not fly.
+            galleryTarget = thumbnailBounds.takeIf { !state.isRecording },
             filmchenTarget = { filmchenBounds.takeIf { state.showFilmchen && filmchen?.loaded == true } },
             glyphAngle = glyphAngle,
         )
@@ -745,18 +747,24 @@ private fun Controls(
                 val countdownLength = remember(state.countdown == null) { state.countdown }
                 if (state.countdown != null && countdownLength != null) CountdownRing(countdownLength)
             }
-            // A slow-motion or time-lapse recording cannot switch, so the button leaves instead of sitting there grey.
-            Presence(fixed(!state.dimmed && !(state.isRecording && !state.canSwitchLens))) {
-                FilledTonalIconButton(
-                    onClick = viewModel::switchLens,
-                    enabled = state.canSwitchLens,
-                    modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_flip_camera),
-                        contentDescription = stringResource(R.string.switch_camera),
-                        modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
-                    )
+            // While recording the lens switch moves up into the rail and the photo button takes its place (#195); slow
+            // motion and time lapse have neither, the place stays empty. Like pause and thumbnail they cross-fade.
+            Box(contentAlignment = Alignment.Center) {
+                Presence(fixed(!state.dimmed && !state.isRecording)) {
+                    FilledTonalIconButton(
+                        onClick = viewModel::switchLens,
+                        enabled = state.canSwitchLens,
+                        modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_flip_camera),
+                            contentDescription = stringResource(R.string.switch_camera),
+                            modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+                        )
+                    }
+                }
+                Presence(if (state.videoPhoto != null) Presence.SHOWN else Presence.GONE) {
+                    VideoPhotoButton(enabled = state.videoPhoto == true, glyphAngle = glyphAngle, onClick = viewModel::onVideoPhoto)
                 }
             }
         }
@@ -950,6 +958,10 @@ private fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifier
 }
 
 private val SIDE_CONTROL_SIZE = 56.dp
+
+/** The white disc of the photo button while recording (#195) and its camera glyph. */
+private val VIDEO_PHOTO_DISC = 40.dp
+private val VIDEO_PHOTO_GLYPH = 22.dp
 private val RAIL_BOTTOM_CLEARANCE = 260.dp
 
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
@@ -1158,6 +1170,30 @@ private fun HoldStillHint() {
                 modifier = Modifier.size(FilterChipDefaults.IconSize),
             )
             Text(stringResource(R.string.night_hold_still), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/**
+ * A photo while recording (#195), in the lens switch's place right of the shutter: a white disc with the camera, so
+ * it reads as a small shutter from afar.
+ */
+@Composable
+private fun VideoPhotoButton(enabled: Boolean, glyphAngle: State<Float>, onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.VIDEO_PHOTO.name),
+    ) {
+        // White like a rail button that is on; grey like a disabled button while the photo waits (lens switch, stop).
+        val disc = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = LOCKED_ALPHA) }
+        Box(Modifier.size(VIDEO_PHOTO_DISC).background(disc, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(R.drawable.ic_mode_photo),
+                contentDescription = stringResource(R.string.video_photo),
+                tint = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.size(VIDEO_PHOTO_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
+            )
         }
     }
 }

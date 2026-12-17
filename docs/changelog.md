@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-17 (Foto beim Filmen, #195, wie Google Kamera):** Läuft eine Aufnahme in Video oder Dual-Video (auch pausiert), wird der Kamerawechsel rechts neben dem Auslöser zum Foto-Knopf (`Control.VIDEO_PHOTO`); der Kamerawechsel steht dann oben in der Leiste über der Lampe (`Control.RECORDING_LENS_SWITCH`, wie Snapchat). Video bindet ein Foto in Videogröße mit, nur ab Hardware-Level LIMITED (`supportsVideoSnapshot`), sonst ohne; Dual-Video speichert das Vorschaubild. Foto ohne Ton und Haptik, Ablage wie ein Foto. Agenten-Befehl `foto`. Zeitlupe/Zeitraffer unverändert.
 - **2026-12-17 (Pause-Timer, #197, Variante P1 aus dem Mockup):** In der Video-Pause (Video, Dual-Video) sitzt unter der Lampe ein eigener Pause-Timer, gleiche Kapsel wie der Timer (`Control.PAUSE_TIMER`, `Place.RAIL`). „Weiter“ startet bei gesetztem Wert den Countdown (Zahl, Ring, Kreuz weiß auf dem roten Stopp), Kreuz oder „Weiter“ brechen ab. Danach und beim Stopp wieder aus, nie gespeichert. Agenten-Befehl `pausetimer`. Countdown in der Pause blendet nichts blass zurück.
 - **2026-12-16 (Timer aus wieder hinter dem Pfeil, #136):** Falk: aus bleibt der Timer zugeklappt verborgen, nur gesetzt steht er mit Zahl in der Leiste. `Control.TIMER` wieder `RAIL_MORE`.
 - **2026-12-16 (Timer-Kapsel in der Leiste, #136, Variante A aus dem Mockup):**

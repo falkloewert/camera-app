@@ -1,6 +1,9 @@
 package de.falkloewert.cameraapp.v2
 
+import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraStateReducer
+import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import org.junit.Assert.assertEquals
@@ -74,6 +77,19 @@ class ControlMapTest {
         }
         // Every mode with a row can open the sheet; slow motion has none.
         assertEquals(ScreenMode.entries - ScreenMode.SLOW_MOTION, modesWith(Control.SETTINGS))
+        // While recording (#195): the photo and the lens switch in the rail only where the reducer takes them.
+        val caps = FakeCameraEngine.DEFAULT_CAPABILITIES
+        for (mode in ScreenMode.entries.filter { ControlMap.world(it) == CaptureWorld.VIDEO }) {
+            val filming = CameraUiState(binding = BindingStatus.BOUND, mode = mode.capture, dual = mode.dual, isRecording = true, boundVideoPhoto = true)
+            assertEquals("photo in $mode", CameraStateReducer.reduce(filming, CameraAction.CapturePhoto, caps).accepted, ControlMap.allows(mode, Control.VIDEO_PHOTO))
+            assertEquals(
+                "lens switch in $mode",
+                CameraStateReducer.reduce(filming, CameraAction.SelectLens(LensFacing.FRONT), caps).accepted,
+                ControlMap.allows(mode, Control.RECORDING_LENS_SWITCH),
+            )
+        }
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.VIDEO_PHOTO))
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.RECORDING_LENS_SWITCH))
     }
 
     @Test

@@ -211,6 +211,48 @@ class ScreenStateTest {
     }
 
     @Test
+    fun whileFilmingThePhotoTakesTheLensSwitchPlaceAndTheSwitchMovesUp() {
+        // #195: before the recording the switch sits right of the shutter, no photo button, nothing in the rail.
+        val before = buildScreenState(bound(CaptureMode.VIDEO).copy(boundVideoPhoto = true), caps, granted)
+        assertNull(before.videoPhoto)
+        assertNull(before.rail.lensSwitch)
+        assertTrue(before.canSwitchLens)
+        val filming = bound(CaptureMode.VIDEO, recording = true).copy(boundVideoPhoto = true)
+        for (state in listOf(filming, filming.copy(isPaused = true), filming.copy(dual = true, boundVideoPhoto = false))) {
+            val screen = buildScreenState(state, caps, granted)
+            assertEquals("$state", true, screen.videoPhoto)
+            // The rail's switch is the lens switch now, the one below never shows while recording (Controls in CameraScreen).
+            assertEquals("$state", true, screen.rail.lensSwitch)
+            assertTrue(screen.canSwitchLens)
+        }
+        // Above the light, the pause timer below: the rail lists them in that order (Rail.kt).
+        val paused = buildScreenState(filming.copy(isPaused = true), caps, granted)
+        assertTrue(paused.rail.light != null && paused.rail.pauseTimer != null)
+        // A running photo greys the switch (the rebind waits), a stop greys the photo and takes the switch.
+        assertEquals(false, buildScreenState(filming.copy(photosInProgress = 1), caps, granted).rail.lensSwitch)
+        val stopping = buildScreenState(filming.copy(isStopping = true), caps, granted)
+        assertEquals(false, stopping.videoPhoto)
+        assertNull(stopping.rail.lensSwitch)
+        // A lens switch binding: the photo waits.
+        assertEquals(false, buildScreenState(filming.copy(binding = BindingStatus.BINDING), caps, granted).videoPhoto)
+        // A session without the image capture shows no photo button; one lens alone no switch.
+        assertNull(buildScreenState(filming.copy(boundVideoPhoto = false), caps, granted).videoPhoto)
+        val backOnly = caps.copy(cameras = caps.cameras.filter { it.facing == LensFacing.BACK })
+        assertNull(buildScreenState(filming, backOnly, granted).rail.lensSwitch)
+        // Slow motion and time lapse: neither, as before.
+        for (mode in listOf(CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE)) {
+            val screen = buildScreenState(bound(mode, recording = true).copy(boundVideoPhoto = true), caps, granted)
+            assertNull("$mode", screen.videoPhoto)
+            assertNull("$mode", screen.rail.lensSwitch)
+            assertFalse("$mode", screen.canSwitchLens)
+        }
+        // Photo mode unchanged.
+        val photo = buildScreenState(bound(), caps, granted)
+        assertNull(photo.videoPhoto)
+        assertNull(photo.rail.lensSwitch)
+    }
+
+    @Test
     fun noLensSwitchWhileAPhotoIsProcessed() {
         val night = bound().copy(photosInProgress = 1, nightCaptureRunning = true)
         assertFalse(buildScreenState(night, caps, granted).canSwitchLens)
