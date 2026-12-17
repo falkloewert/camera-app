@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect as AndroidRect
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Log
 import android.util.Size
 import android.view.PixelCopy
 import android.view.SurfaceView
@@ -253,6 +254,7 @@ private suspend fun captureSurface(
  * ponytail: the raw capture ignores a preview crop rect; revisit if preview and viewfinder aspect ever differ.
  */
 private suspend fun PreviewView.captureFrame(): ImageBitmap? {
+    val started = android.os.SystemClock.elapsedRealtime()
     val surfaceView = getChildAt(0) as? SurfaceView
     val portrait = (display?.rotation ?: android.view.Surface.ROTATION_0) == android.view.Surface.ROTATION_0
     if (surfaceView != null && portrait && surfaceView.width > 0 && surfaceView.height > 0) {
@@ -261,10 +263,13 @@ private suspend fun PreviewView.captureFrame(): ImageBitmap? {
         val scale = minOf(1f, FROZEN_CAPTURE_MAX_EDGE.toFloat() / edge)
         val width = maxOf(1, (surfaceView.width * scale).roundToInt())
         val height = maxOf(1, (surfaceView.height * scale).roundToInt())
-        val bitmap = captureSurface(surfaceView, null, width, height) ?: return null
-        return bitmap.asImageBitmap()
+        val bitmap = captureSurface(surfaceView, null, width, height)
+        Log.d("CameraPreview", "capture async ${surfaceView.width}x${surfaceView.height} -> ${width}x$height ok=${bitmap != null} in ${android.os.SystemClock.elapsedRealtime() - started} ms")
+        return bitmap?.asImageBitmap()
     }
-    return safeBitmap()?.asImageBitmap()
+    val fallback = safeBitmap()
+    Log.d("CameraPreview", "capture fallback child=${getChildAt(0)?.javaClass?.simpleName} portrait=$portrait ok=${fallback != null} in ${android.os.SystemClock.elapsedRealtime() - started} ms")
+    return fallback?.asImageBitmap()
 }
 
 /** The camera picture is still black in the middle; false without a picture to check. Probes run off the UI thread. */
