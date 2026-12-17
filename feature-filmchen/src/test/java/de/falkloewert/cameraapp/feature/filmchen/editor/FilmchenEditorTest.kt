@@ -146,7 +146,7 @@ class FilmchenEditorTest {
         val fast = FilmchenEdit.setRate(film, "p1", 2.0)
         val fastLayout = TimelineLayout(fast.clips, emptySet(), pxPerMs = 0.01f, missingWidthPx = 50f)
         assertEquals(before.spans[0].endMs / 2, fastLayout.spans[0].endMs)
-        assertEquals(1.0, fastLayout.spans[0].piece.playbackRate, 0.0)
+        assertEquals(2.0, fastLayout.spans[0].piece.playbackRate, 0.0)
     }
 
     @Test fun steppingBackwardAtUntrimmedPieceStartCrossesIntoPreviousPiece() {
