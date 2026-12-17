@@ -182,7 +182,9 @@ class BindPlanTest {
         assertTrue(needsFirstFrameWait(streaming = null, error = false, sinceLastBindMs = 5))
         // A reported camera error skips the wait entirely.
         assertFalse(needsFirstFrameWait(streaming = false, error = true, sinceLastBindMs = 5))
-        assertTrue(freshBind(29))
-        assertFalse(freshBind(30))
+        // Fast taps: a stale STREAMING 100 ms after a bind (busy main thread) must not skip the poll (#185).
+        assertTrue(needsFirstFrameWait(streaming = true, error = false, sinceLastBindMs = 100))
+        assertTrue(freshBind(FRESH_BIND_MS - 1))
+        assertFalse(freshBind(FRESH_BIND_MS))
     }
 }

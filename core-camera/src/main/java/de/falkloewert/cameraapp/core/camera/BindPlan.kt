@@ -9,6 +9,9 @@ import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
  * mean the bound camera already runs that session: a queued request that adds nothing (an action that arrived
  * while another bind was running, e.g. a light reading) is skipped instead of tearing the session down and
  * opening it again.
+ *
+ * Every state that changes what [CameraXEngine] binds belongs in here; a field left out makes its change
+ * silently wait for the next real rebind (the request that should apply it is skipped as a duplicate).
  */
 internal data class BindPlan(
     val attachment: Int,
@@ -79,4 +82,11 @@ internal fun canSkipRebind(last: BindPlan?, next: BindPlan, cameraBound: Boolean
 internal fun needsFirstFrameWait(streaming: Boolean?, error: Boolean, sinceLastBindMs: Long): Boolean =
     !error && (freshBind(sinceLastBindMs) || streaming == false)
 
-internal fun freshBind(sinceLastBindMs: Long): Boolean = sinceLastBindMs < FIRST_FRAME_POLL_MS
+/**
+ * PreviewView learns of a new session through posts from CameraX threads; a busy main thread delays them, so
+ * a fresh bind is counted generously: within this window a rebind (fast taps) keeps its poll as before #199,
+ * at normal pace the old session's STREAMING is trusted. A torn-down session that was still opening is #185.
+ */
+internal const val FRESH_BIND_MS = 250L
+
+internal fun freshBind(sinceLastBindMs: Long): Boolean = sinceLastBindMs < FRESH_BIND_MS
