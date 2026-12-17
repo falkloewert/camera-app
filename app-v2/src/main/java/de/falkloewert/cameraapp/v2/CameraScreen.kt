@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Rect as AndroidRect
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.Log
 import android.util.Size
 import android.view.PixelCopy
 import android.view.SurfaceView
@@ -213,8 +212,9 @@ private fun PreviewView.streaming(): Boolean = previewStreamState.value == Previ
 
 /**
  * Copies a rectangle (or the whole surface) of a SurfaceView's preview buffer into a bitmap off the UI thread.
- * The callback runs on [previewCopyHandler]; cancellation drops the result (and recycles the bitmap) once the
- * copy has finished. Null if the surface is gone or the copy failed.
+ * Both the bitmap allocation and the PixelCopy request run on [previewCopyHandler] (the request call itself can
+ * take a while on the calling thread); cancellation drops the result and recycles the bitmap once the copy has
+ * finished. Null if the surface is gone or the copy failed.
  */
 private suspend fun captureSurface(
     surfaceView: SurfaceView,
@@ -222,28 +222,34 @@ private suspend fun captureSurface(
     width: Int,
     height: Int,
 ): Bitmap? {
-    if (!surfaceView.holder.surface.isValid) return null
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    val requested = android.os.SystemClock.elapsedRealtime()
+    val surface = surfaceView.holder.surface
+    if (!surface.isValid) return null
     return suspendCancellableCoroutine { cont ->
-        val callback = PixelCopy.OnPixelCopyFinishedListener { result ->
-            Log.d("CameraPreview", "pixelCopy result=$result after ${android.os.SystemClock.elapsedRealtime() - requested} ms")
-            if (result == PixelCopy.SUCCESS) {
-                if (cont.isActive) cont.resume(bitmap) else bitmap.recycle()
-            } else {
+        previewCopyHandler.post {
+            if (!surface.isValid) {
+                if (cont.isActive) cont.resume(null)
+                return@post
+            }
+            val bitmap = try {
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            } catch (t: Throwable) {
+                if (cont.isActive) cont.resume(null)
+                return@post
+            }
+            val callback = PixelCopy.OnPixelCopyFinishedListener { result ->
+                if (result == PixelCopy.SUCCESS) {
+                    if (cont.isActive) cont.resume(bitmap) else bitmap.recycle()
+                } else {
+                    bitmap.recycle()
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+            try {
+                PixelCopy.request(surface, source, bitmap, callback, previewCopyHandler)
+            } catch (t: Throwable) {
                 bitmap.recycle()
                 if (cont.isActive) cont.resume(null)
             }
-        }
-        try {
-            if (source == null) {
-                PixelCopy.request(surfaceView, bitmap, callback, previewCopyHandler)
-            } else {
-                PixelCopy.request(surfaceView, source, bitmap, callback, previewCopyHandler)
-            }
-        } catch (t: Throwable) {
-            bitmap.recycle()
-            if (cont.isActive) cont.resume(null)
         }
     }
 }
@@ -256,7 +262,6 @@ private suspend fun captureSurface(
  * ponytail: the raw capture ignores a preview crop rect; revisit if preview and viewfinder aspect ever differ.
  */
 private suspend fun PreviewView.captureFrame(): ImageBitmap? {
-    val started = android.os.SystemClock.elapsedRealtime()
     val surfaceView = getChildAt(0) as? SurfaceView
     val portrait = (display?.rotation ?: android.view.Surface.ROTATION_0) == android.view.Surface.ROTATION_0
     if (surfaceView != null && portrait && surfaceView.width > 0 && surfaceView.height > 0) {
@@ -265,13 +270,10 @@ private suspend fun PreviewView.captureFrame(): ImageBitmap? {
         val scale = minOf(1f, FROZEN_CAPTURE_MAX_EDGE.toFloat() / edge)
         val width = maxOf(1, (surfaceView.width * scale).roundToInt())
         val height = maxOf(1, (surfaceView.height * scale).roundToInt())
-        val bitmap = captureSurface(surfaceView, null, width, height)
-        Log.d("CameraPreview", "capture async ${surfaceView.width}x${surfaceView.height} -> ${width}x$height ok=${bitmap != null} in ${android.os.SystemClock.elapsedRealtime() - started} ms")
-        return bitmap?.asImageBitmap()
+        val bitmap = captureSurface(surfaceView, null, width, height) ?: return null
+        return bitmap.asImageBitmap()
     }
-    val fallback = safeBitmap()
-    Log.d("CameraPreview", "capture fallback child=${getChildAt(0)?.javaClass?.simpleName} portrait=$portrait ok=${fallback != null} in ${android.os.SystemClock.elapsedRealtime() - started} ms")
-    return fallback?.asImageBitmap()
+    return safeBitmap()?.asImageBitmap()
 }
 
 /** The camera picture is still black in the middle; false without a picture to check. Probes run off the UI thread. */
