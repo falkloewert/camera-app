@@ -159,12 +159,59 @@ class FilmchenStoreTest {
             """{"folder":"2026-12-01","createdAt":1,"updatedAt":2,"clips":[{"uri":"content://media/1","addedAt":1,"durationMs":4000,"id":"p1","muted":true}]}""",
         )
         val old = s.loadAll().single()
-        assertEquals(1, old.clips.single().speed)
+        assertEquals(1.0, old.clips.single().playbackRate, 0.0)
         assertEquals(4_000L, old.totalDurationMs)
-        val slow = FilmchenEdit.setSpeed(old, "p1", 2)
+        val slow = FilmchenEdit.setRate(old, "p1", 0.5)
         s.save(slow)
         assertEquals(slow, s.loadAll().single())
         assertEquals(8_000L, s.loadAll().single().totalDurationMs)
+        val fast = FilmchenEdit.setRate(old, "p1", 2.0)
+        s.save(fast)
+        assertEquals(2.0, s.loadAll().single().clips.single().playbackRate, 0.0)
+        assertEquals(2_000L, s.loadAll().single().totalDurationMs)
+    }
+
+    @Test fun oldWholeNumberSpeedsMigrateToRatesAndKeepTheirLengths() {
+        val dir = File(tmp.root, "filmchen").apply { mkdirs() }
+        File(dir, "2026-12-01.json").writeText(
+            """{"folder":"2026-12-01","createdAt":1,"updatedAt":2,"clips":[""" +
+                """{"uri":"content://media/1","addedAt":1,"durationMs":4000,"id":"p1","speed":1},""" +
+                """{"uri":"content://media/2","addedAt":1,"durationMs":4000,"id":"p2","speed":2},""" +
+                """{"uri":"content://media/3","addedAt":1,"durationMs":4000,"id":"p3","speed":3},""" +
+                """{"uri":"content://media/4","addedAt":1,"durationMs":4000,"id":"p4","speed":7},""" +
+                """{"uri":"content://media/5","addedAt":1,"durationMs":4000,"id":"p5","speed":0}""",
+        )
+        val f = store().loadAll().single()
+        assertEquals(listOf(1.0, 0.5, 1.0 / 3.0, 1.0 / 3.0, 1.0), f.clips.map { it.playbackRate })
+        // Old speed 2 = twice slower, 3 and 7 = three times slower (as the old clamp read them), 0 = 1x.
+        assertEquals(listOf(4_000L, 8_000L, 12_000L, 12_000L, 4_000L), f.clips.map { it.filmMs })
+        assertEquals(40_000L, f.totalDurationMs)
+        // Untouched old pieces keep their old fields on disk; a new rate is written with speed reset to 1.
+        store().save(f)
+        assertEquals(f, store().loadAll().single())
+        val changed = FilmchenEdit.setRate(f, "p2", 0.75)
+        store().save(changed)
+        val back = store().loadAll().single()
+        assertEquals(0.75, back.clips[1].playbackRate, 0.0)
+        assertEquals(1, back.clips[1].speed)
+        assertEquals(5_333L, back.clips[1].filmMs) // 4000 / 0.75
+    }
+
+    @Test fun unknownRatesInAManifestReadTolerantly() {
+        val dir = File(tmp.root, "filmchen").apply { mkdirs() }
+        File(dir, "2026-12-02.json").writeText(
+            """{"folder":"2026-12-02","createdAt":1,"updatedAt":2,"clips":[""" +
+                """{"uri":"content://media/1","addedAt":1,"durationMs":4000,"id":"p1","rate":0.75},""" +
+                """{"uri":"content://media/2","addedAt":1,"durationMs":4000,"id":"p2","rate":2},""" +
+                """{"uri":"content://media/3","addedAt":1,"durationMs":4000,"id":"p3","rate":0},""" +
+                """{"uri":"content://media/4","addedAt":1,"durationMs":4000,"id":"p4","rate":-3},""" +
+                """{"uri":"content://media/5","addedAt":1,"durationMs":4000,"id":"p5","rate":1000},""" +
+                """{"uri":"content://media/6","addedAt":1,"durationMs":4000,"id":"p6","rate":0.01},""" +
+                """{"uri":"content://media/7","addedAt":1,"durationMs":4000,"id":"p7","rate":0.33}""",
+        )
+        val f = store().loadAll().single()
+        assertEquals(listOf(0.75, 2.0, 1.0, 1.0, 20.0, 0.2, 0.33), f.clips.map { it.playbackRate })
+        assertEquals(listOf(5_333L, 2_000L, 4_000L, 4_000L, 200L, 20_000L, 12_121L), f.clips.map { it.filmMs })
     }
 
     @Test fun aPhotoPieceRoundTripsAndOldPiecesAreVideos() {

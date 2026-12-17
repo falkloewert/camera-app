@@ -54,11 +54,30 @@ class FilmchenExportKeyTest {
 
     @Test fun tempoCountsForTheKeyAndOneTimesLeavesItAsItWas() {
         val done = film.exported()
-        assertFalse(FilmchenEdit.setSpeed(done, "p1", 2).finished)
-        assertNotEquals(FilmchenEdit.setSpeed(done, "p1", 2).exportKey(), FilmchenEdit.setSpeed(done, "p1", 3).exportKey())
+        assertFalse(FilmchenEdit.setRate(done, "p1", 0.5).finished)
+        assertNotEquals(FilmchenEdit.setRate(done, "p1", 0.5).exportKey(), FilmchenEdit.setRate(done, "p1", 0.2).exportKey())
+        assertNotEquals(FilmchenEdit.setRate(done, "p1", 2.0).exportKey(), FilmchenEdit.setRate(done, "p1", 0.5).exportKey())
         // The automatic mute stays after going back to 1x (the user decides), so the key is the old one once sound is on again.
-        val back = FilmchenEdit.setSpeed(FilmchenEdit.setSpeed(done, "p1", 2), "p1", 1)
+        val back = FilmchenEdit.setRate(FilmchenEdit.setRate(done, "p1", 0.5), "p1", 1.0)
         assertTrue(FilmchenEdit.setMuted(back, "p1", false).finished)
+    }
+
+    @Test fun oldSlowTemposKeepTheirExportKeysAndNewRatesGetTheirOwn() {
+        fun legacyKeyWithTempo(token: String): String {
+            val text = "null\ncontent://media/p1 0 null false false $token\ncontent://media/p2 0 null false false\n"
+            return java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+        }
+        val old2 = film.copy(clips = listOf(piece("p1").copy(speed = 2), piece("p2")))
+        val old3 = film.copy(clips = listOf(piece("p1").copy(speed = 3), piece("p2")))
+        assertEquals(legacyKeyWithTempo("x2"), old2.exportKey())
+        assertEquals(legacyKeyWithTempo("x3"), old3.exportKey())
+        // The same rate picked on the new scale has the same key as the old 0.5x, so nothing looks changed.
+        val newHalf = film.copy(clips = listOf(FilmchenEdit.setRate(piece("p1"), "p1", 0.5), piece("p2")))
+        assertEquals(old2.exportKey(), newHalf.exportKey())
+        // Faster 2x must not collide with the old slow 2x token.
+        val newFast = film.copy(clips = listOf(FilmchenEdit.setRate(piece("p1"), "p1", 2.0), piece("p2")))
+        assertNotEquals(old2.exportKey(), newFast.exportKey())
+        assertNotEquals(legacyKeyWithTempo("x2"), newFast.exportKey())
     }
 
     @Test fun aPhotosHoldAndZoomCountKeysWithoutZoomStayAsTheyWere() {

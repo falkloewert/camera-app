@@ -5,11 +5,12 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.feature.filmchen.editor.ClipInfo
 import kotlin.math.max
+import kotlin.math.roundToLong
 
 /**
  * One piece as it goes into an export: a range of a readable clip. [endMs] null = to the clip's end. A [photo] stands
- * for [lengthMs], with [zoom] slowly zooming in. A video runs [speed] times slower in the film; [lengthMs] is then its
- * time in the film (clip range times [speed]), as the editor shows it.
+ * for [lengthMs], with [zoom] slowly zooming in. A video runs at [rate] in the film (1 for the clips for editing apps);
+ * [lengthMs] is then its time in the film (clip range divided by [rate]), as the editor shows it.
  */
 data class ExportPiece(
     val uri: String,
@@ -20,7 +21,7 @@ data class ExportPiece(
     val fit: Boolean,
     val photo: Boolean = false,
     val zoom: Boolean = false,
-    val speed: Int = 1,
+    val rate: Double = 1.0,
 )
 
 /**
@@ -98,10 +99,11 @@ data class ExportPlan(
                 val info = infos[p.uri] ?: return@mapNotNull null
                 if (p.photo) return@mapNotNull ExportPiece(p.uri, 0, null, p.lengthMs, muted = true, fit = p.fit, photo = true, zoom = p.zoom)
                 val duration = if (p.durationMs > 0) p.durationMs else info.durationMs
-                val length = (p.endMs ?: duration) - p.startMs
-                // The clips for editing apps keep the clip's own speed; the editing app slows it down itself.
-                val speed = if (cuts) 1 else p.tempo
-                if (length <= 0) null else ExportPiece(p.uri, p.startMs, p.endMs, length * speed, p.muted, p.fit, speed = speed)
+                val clipLength = (p.endMs ?: duration) - p.startMs
+                // The clips for editing apps keep the clip's own speed; the editing app slows it down or speeds it up itself.
+                val rate = if (cuts) 1.0 else p.playbackRate
+                val length = if (cuts) clipLength else (clipLength / rate).roundToLong()
+                if (clipLength <= 0 || length <= 0) null else ExportPiece(p.uri, p.startMs, p.endMs, length, p.muted, p.fit, rate = rate)
             }
             val format = FilmFormat.of(f.format) ?: FilmFormat.auto(pieces.firstOrNull()?.let { infos[it.uri]?.portrait })
             return ExportPlan(

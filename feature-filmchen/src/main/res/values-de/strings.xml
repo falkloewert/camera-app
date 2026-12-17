@@ -100,7 +100,12 @@
     <string name="filmchen_editor_photo_no_split">Ein Foto lässt sich nicht teilen</string>
     <string name="filmchen_editor_photo_no_sound">Fotos haben keinen Ton</string>
     <string name="filmchen_editor_photo_no_tempo">Fotos haben kein tempo, stell ihre Standzeit ein</string>
-    <string name="filmchen_editor_tempo">Tempo %1$dx</string>
+    <string name="filmchen_editor_tempo">Tempo %1$s</string>
+    <string name="filmchen_editor_tempo_slow">Zeitlupe</string>
+    <string name="filmchen_editor_tempo_normal">normal</string>
+    <string name="filmchen_editor_tempo_fast">Zeitraffer</string>
+    <string name="filmchen_editor_tempo_back">Zurück zu den Werkzeugen</string>
+    <string name="filmchen_editor_tempo_reset">Auf 1x zurücksetzen</string>
     <string name="filmchen_editor_photo_piece">Foto · %1$s</string>
     <string name="filmchen_editor_hold">Standzeit</string>
     <string name="filmchen_editor_hold_less">Kürzer</string>

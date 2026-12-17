@@ -16,12 +16,21 @@ class FilmchenBackupTest {
     fun aBackupReadsBackAsWritten() {
         val backup = FilmchenBackup(
             savedAt = now,
-            filmchen = listOf(filmchen("2026-12-06").copy(clips = listOf(FilmchenClip("content://media/1", now, 4000, id = "p1", startMs = 200, muted = true)))),
+            filmchen = listOf(
+                filmchen("2026-12-06").copy(
+                    clips = listOf(
+                        FilmchenClip("content://media/1", now, 4000, id = "p1", startMs = 200, muted = true, rate = 0.75),
+                        FilmchenClip("content://media/2", now, 4000, id = "p2", speed = 2),
+                    ),
+                ),
+            ),
             target = FilmchenTarget(enabled = true, folder = "2026-12-06"),
             settings = mapOf("timer_seconds" to "3"),
         )
 
         assertEquals(backup, FilmchenBackup.decode(backup.encode()))
+        val back = FilmchenBackup.decode(backup.encode())!!.filmchen.single().clips
+        assertEquals(listOf(0.75, 0.5), back.map { it.playbackRate })
     }
 
     @Test
