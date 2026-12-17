@@ -56,7 +56,7 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `nachtautomatik` | `an` `aus` `wechseln` | Mond mit A in der Leiste; teilt sich die Wahl mit dem Blitz | Knopf da (Lichtsensor, Linse kann Nacht); in Dual gesperrt |
 | `raster` | `an` `aus` `wechseln` | Raster hinter dem Pfeil der Leiste | kein Countdown/Aufnahme/Nachtfoto |
 | `zoom` | eine der `zoomstufen` aus dem Status, z. B. `0.5` `2.0` | Zoom-Stufe über dem Auslöser | Stufen da (nicht während eines Nachtfotos) |
-| `pause` | `an` `aus` `wechseln` | Pause-Knopf; `aus` mit gesetztem Pause-Timer startet dessen Countdown (`countdown` im Status, `pausiert` bleibt bis zum Ende `true`), im Countdown bricht jeder Tipp ab | laufende Aufnahme in Video oder Dual-Video |
+| `pause` | `an` `aus` `wechseln` | Pause-Knopf; `aus` mit gesetztem Pause-Timer startet dessen Countdown (`countdown` im Status, `pausiert` bleibt bis zum Ende `true`); im Countdown gilt die Pause als aus: `aus` lässt ihn laufen, `an` und `wechseln` brechen ab wie ein Tipp | laufende Aufnahme in Video oder Dual-Video |
 | `pausetimer` | `0` `3` `5` `10` | Pause-Timer der Leiste (#197) | pausierte Aufnahme, kein Countdown |
 | `staerke` | einer der `staerke.werte`, z. B. `4` `8` (Zeitlupe) oder `5` `10` `30` `120` (Zeitraffer) | Stärke-Knöpfe über dem Sucher | Zeitlupe/Zeitraffer, vor der Aufnahme, kein Countdown |
 | `helligkeit` | Stufe `helligkeit.min` bis `helligkeit.max`, `0` = neutral | Helligkeits-Schieber am Fokus-Ring (ohne Tipp in den Sucher) | Feld `helligkeit` nicht `null` (nicht in der Nacht-Sitzung) |

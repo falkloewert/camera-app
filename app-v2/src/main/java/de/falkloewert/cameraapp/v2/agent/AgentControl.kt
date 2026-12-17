@@ -91,7 +91,10 @@ class AgentControl(private val viewModel: CameraViewModel) {
         "licht" -> switch(cmd, value, Control.LIGHT, { it.rail.lightOn.takeIf { _ -> it.rail.light != null } }) { viewModel.toggleLight() }
         "nachtautomatik" -> switch(cmd, value, Control.NIGHT, { it.rail.night }) { viewModel.toggleNight() }
         "raster" -> switch(cmd, value, Control.GRID, { it.rail.grid }) { viewModel.setGrid(!it) }
-        "pause" -> switch(cmd, value, Control.PAUSE, { state -> state.isPaused.takeIf { state.showPause } }) { viewModel.onPauseResume() }
+        // Counting down to resume (#197) counts as going on: „aus“ lets it run, „an“ and „wechseln“ cancel it like a tap.
+        "pause" -> switch(cmd, value, Control.PAUSE, { state -> (state.isPaused && state.countdown == null).takeIf { state.showPause } }) {
+            viewModel.onPauseResume()
+        }
         "zoom" -> onCamera { state ->
             val stops = state.zoomChips.map { it.ratio }
             // Only the stops, like the buttons above the shutter; the agent reads them from `zoomstufen`.

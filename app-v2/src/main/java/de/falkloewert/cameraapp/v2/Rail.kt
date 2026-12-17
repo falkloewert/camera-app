@@ -100,9 +100,8 @@ internal fun Rail(
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(rail.hasMore) { if (!rail.hasMore) open = false }
-    // The timer capsule (#136) goes with its timer, e.g. when a recording starts or goes on.
-    val noTimer = rail.timer == null && rail.pauseTimer == null
-    LaunchedEffect(noTimer) { if (noTimer) onTimerPicking(false) }
+    // The capsule (#136) closes whenever the timer or the pause timer (#197) comes or goes: recording, resuming, a countdown.
+    LaunchedEffect(rail.timer == null, rail.pauseTimer == null) { onTimerPicking(false) }
     // A locked button (#160) explains itself for a while; gone with the lock, e.g. when a countdown starts.
     var hint by remember { mutableStateOf<Control?>(null) }
     // Each tap counts, so a second tap shows the reason for the full time again.

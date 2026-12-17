@@ -692,6 +692,7 @@ private fun Controls(
                 Presence(if (state.showPause) Presence.SHOWN else Presence.GONE) {
                     PauseButton(
                         paused = state.isPaused,
+                        counting = state.countdown != null,
                         enabled = !state.isStopping,
                         glyphAngle = glyphAngle,
                         onClick = viewModel::onPauseResume,
@@ -1163,7 +1164,7 @@ private fun HoldStillHint() {
 
 /** Pause or resume of a running video recording, in the thumbnail's place left of the shutter. */
 @Composable
-private fun PauseButton(paused: Boolean, enabled: Boolean, glyphAngle: State<Float>, onClick: () -> Unit) {
+private fun PauseButton(paused: Boolean, counting: Boolean, enabled: Boolean, glyphAngle: State<Float>, onClick: () -> Unit) {
     FilledTonalIconButton(
         onClick = onClick,
         enabled = enabled,
@@ -1171,7 +1172,14 @@ private fun PauseButton(paused: Boolean, enabled: Boolean, glyphAngle: State<Flo
     ) {
         Icon(
             painter = painterResource(if (paused) R.drawable.ic_resume else R.drawable.ic_pause),
-            contentDescription = stringResource(if (paused) R.string.resume_recording else R.string.pause_recording),
+            // In the countdown to resume (#197) a tap cancels it, like the cross.
+            contentDescription = stringResource(
+                when {
+                    counting -> R.string.shutter_cancel_countdown
+                    paused -> R.string.resume_recording
+                    else -> R.string.pause_recording
+                },
+            ),
             modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
         )
     }
