@@ -48,6 +48,7 @@ import androidx.camera.effects.OverlayEffect
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionSessionConfig
 import androidx.camera.extensions.ExtensionsManager
+import androidx.camera.core.processing.concurrent.DualEdgeAntialiasing
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.video.ExperimentalPersistentRecording
@@ -892,6 +893,7 @@ class CameraXEngine(
         val bubbleFrame = DualLayout.bubble(current.bubbleCorner, current.bubbleSize, viewfinderAspect)
         val (mainSettings, bubbleSettings) =
             composition(bubbleFrame, current.bubbleStyle, current.settings.bubbleBorderColor, swapped = false, swappedZoom = 1f)
+        DualEdgeAntialiasing.install()
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
                 ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
