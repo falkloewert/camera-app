@@ -212,10 +212,10 @@ class FilmchenEditTest {
         val odd = piece("p1").copy(rate = 0.33)
         assertEquals(0.33, odd.playbackRate, 0.0)
         assertEquals(30_303L, odd.filmMs)
-        val photo = FilmchenEdit.photoPiece("content://media/external/images/media/9", 2).copy(speed = 2, rate = 2.0)
+        val photo = FilmchenEdit.photoPiece("content://media/external/images/media/9", 2).copy(id = "p1", speed = 2, rate = 2.0)
         assertEquals(1.0, photo.playbackRate, 0.0)
         assertEquals(photo.lengthMs, photo.filmMs)
-        assertEquals(photo, FilmchenEdit.setRate(photo, photo.id, 0.5))
+        assertEquals(film(photo), FilmchenEdit.setRate(film(photo), "p1", 0.5))
     }
 
     @Test fun rateTextShowsTheScaleExactAndOtherValuesWithTwoDecimals() {

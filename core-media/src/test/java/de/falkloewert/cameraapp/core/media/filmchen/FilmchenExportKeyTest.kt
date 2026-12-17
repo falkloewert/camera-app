@@ -72,10 +72,10 @@ class FilmchenExportKeyTest {
         assertEquals(legacyKeyWithTempo("x2"), old2.exportKey())
         assertEquals(legacyKeyWithTempo("x3"), old3.exportKey())
         // The same rate picked on the new scale has the same key as the old 0.5x, so nothing looks changed.
-        val newHalf = film.copy(clips = listOf(FilmchenEdit.setRate(piece("p1"), "p1", 0.5), piece("p2")))
+        val newHalf = FilmchenEdit.setRate(film, "p1", 0.5)
         assertEquals(old2.exportKey(), newHalf.exportKey())
         // Faster 2x must not collide with the old slow 2x token.
-        val newFast = film.copy(clips = listOf(FilmchenEdit.setRate(piece("p1"), "p1", 2.0), piece("p2")))
+        val newFast = FilmchenEdit.setRate(film, "p1", 2.0)
         assertNotEquals(old2.exportKey(), newFast.exportKey())
         assertNotEquals(legacyKeyWithTempo("x2"), newFast.exportKey())
     }
