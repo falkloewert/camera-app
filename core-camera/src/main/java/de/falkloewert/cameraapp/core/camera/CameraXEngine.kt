@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Trace
 import android.provider.MediaStore
 import android.os.SystemClock
 import android.util.Log
@@ -157,11 +158,12 @@ class CameraXEngine(
      * recording ignores the lifecycle, so the stop ends it here instead of letting it run on without frames.
      */
     private inner class Attachment(
+        val id: Int,
         val surfaceProvider: Preview.SurfaceProvider,
         val lifecycleOwner: LifecycleOwner,
         val snapshot: (() -> PreviewSnapshot?)?,
         val streaming: (() -> Boolean)?,
-        val beforeRebind: (() -> Unit)?,
+        val beforeRebind: (suspend () -> Unit)?,
     ) {
         private val observer = LifecycleEventObserver { _, event ->
             if (attachment !== this) return@LifecycleEventObserver
@@ -183,6 +185,7 @@ class CameraXEngine(
     }
 
     private var attachment: Attachment? = null
+    private var nextAttachmentId = 0
     private var provider: ProcessCameraProvider? = null
     private var extensions: ExtensionsManager? = null
     private var camera: Camera? = null
@@ -199,6 +202,12 @@ class CameraXEngine(
 
     /** Lenses whose video session would not take the image capture for a photo while recording (#195). */
     private val videoPhotoFailed = mutableSetOf<LensFacing>()
+
+    /** Session that is bound right now, see [BindPlan] and [canSkipRebind]. */
+    private var boundPlan: BindPlan? = null
+
+    /** When the last bind finished; a fresh session needs one poll before PreviewView reports its frames honestly. */
+    private var lastBoundAt = 0L
 
     /** The bound dual camera and the width to height of its upright frame, see [bindDual]. */
     private class DualBinding(val cameras: ConcurrentCamera, val viewfinderAspect: Float)
@@ -335,6 +344,15 @@ class CameraXEngine(
 
     @MainThread
     override fun dispatch(action: CameraAction) {
+        Trace.beginSection("CameraXEngine.dispatch")
+        try {
+            dispatchInternal(action)
+        } finally {
+            Trace.endSection()
+        }
+    }
+
+    private fun dispatchInternal(action: CameraAction) {
         if (released) {
             val s = _state.value
             _state.value = s.copy(
@@ -363,7 +381,7 @@ class CameraXEngine(
                 if (action.lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
                     return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, "lifecycle owner already destroyed")))
                 }
-                attachment = Attachment(action.surfaceProvider, action.lifecycleOwner, action.snapshot, action.streaming, action.beforeRebind)
+                attachment = Attachment(nextAttachmentId++, action.surfaceProvider, action.lifecycleOwner, action.snapshot, action.streaming, action.beforeRebind)
                 bindRequests.trySend(Unit)
             }
             CameraAction.UnbindPreview -> {
@@ -444,10 +462,20 @@ class CameraXEngine(
     }
 
     /**
-     * Binds the use cases of the current mode. Everything that may suspend comes first; from the reads of
-     * state and attachment on, nothing suspends, so no action can change them in between.
+     * Binds the use cases of the current mode. Everything that may suspend (waits, the old preview's frozen
+     * frame, fetching the night extension) comes before the atomic part; from the reads of state and attachment
+     * on, nothing suspends, so no action can change them in between.
      */
     private suspend fun bind() {
+        Trace.beginSection("CameraXEngine.bind")
+        try {
+            bindInternal()
+        } finally {
+            Trace.endSection()
+        }
+    }
+
+    private suspend fun bindInternal() {
         var caps = _capabilities.first { it.isScanned }
         if (caps.scanError != null) {
             // A failed scan is not kept forever: every bind tries again.
@@ -456,6 +484,24 @@ class CameraXEngine(
         }
         // No back camera (front-only tablet): bind the one the device has, the screen follows the state.
         _state.value = CameraStateReducer.withExistingLens(_state.value, caps)
+        val attachmentBefore = attachment
+        if (attachmentBefore != null) {
+            val plan = bindPlan(
+                _state.value,
+                caps,
+                attachmentBefore.id,
+                extensions != null,
+                nightFailed,
+                ultraHdrFailed,
+                videoPhotoFailed,
+            )
+            // Only a session that is already bound can make this request a duplicate; a pending bind must never
+            // be skipped, or the state would stay BINDING.
+            if (canSkipRebind(boundPlan, plan, camera != null, _state.value.binding)) {
+                Log.d(TAG, "Rebind skipped: ${plan.mode} ${plan.lens} dual=${plan.dual} is already bound")
+                return
+            }
+        }
         val cameraProvider = try {
             provider ?: ProcessCameraProvider.awaitInstance(context).also { provider = it }
         } catch (e: CancellationException) {
@@ -467,43 +513,72 @@ class CameraXEngine(
         // (ExtensionSessionWrapper: no frame number yet), and sessions torn down while still opening broke the Pixel
         // camera service (Falk 2026-12-01: Foto/Dual switched fast, "Kamera nicht verfuegbar"; measured: dual cameras
         // closed 10 ms after opening). So a session that opens or runs gets its first frame before it goes; switches
-        // made meanwhile collapse into the one bind after. The first look comes after one poll, so the preview has
-        // taken in a bind just made (it reports the old session's frames until then).
+        // made meanwhile collapse into the one bind after. The first look right after a bind comes after one poll,
+        // so the preview has taken in a bind just made (it reports the old session's frames until then).
         // ponytail: leaving the app (unbind, lifecycle stop) closes without this wait; guard it too if that crash shows.
         // Right after a bind the camera state still reads CLOSED or PENDING_OPEN (posted later; measured), so only a
         // reported error skips the wait.
         // ponytail: a camera another app holds (PENDING_OPEN) costs each rebind the full timeout; skip it if that bites.
-        if (camera != null && camera?.cameraInfo?.cameraState?.value?.error == null) {
-            val start = SystemClock.elapsedRealtime()
-            val streamed = withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) {
-                do delay(FIRST_FRAME_POLL_MS) while (camera != null && attachment?.streaming?.invoke() == false)
-            } != null
-            Log.d(TAG, "Rebind waited ${SystemClock.elapsedRealtime() - start} ms for the first frame (streamed=$streamed)")
-        }
-        val heavy = dualBinding != null || boundNight
-        if (heavy || _state.value.dual) {
-            // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
-            // and retries for seconds (Pixel 9 Pro), so the old binding closes first. Dual and night sessions are
-            // heavy for the camera service: it still tears them down after CameraX reports them closed, and a new
-            // session built meanwhile made it abort (measured on the Pixel 9 Pro), so it gets a moment more.
-            // ponytail: a bind request arriving during the wait runs a second full cycle afterwards (one more black
-            // frame); drop it when nothing changed if quick double swaps ever bother.
-            if (camera != null) attachment?.beforeRebind?.invoke()
-            recording?.stop()
-            unbind()
-            val cameras = concurrentFrontBack(cameraProvider)?.toList().orEmpty()
-            withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) {
-                while (cameras.any { it.cameraState.value?.type != CameraState.Type.CLOSED }) delay(DUAL_CLOSE_POLL_MS)
+        if (camera != null) {
+            val now = SystemClock.elapsedRealtime()
+            val sinceBind = now - lastBoundAt
+            val error = camera?.cameraInfo?.cameraState?.value?.error != null
+            if (needsFirstFrameWait(attachment?.streaming?.invoke(), error, sinceBind)) {
+                Trace.beginSection("CameraXEngine.waitFirstFrame")
+                val streamed = try {
+                    withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) {
+                        if (freshBind(sinceBind)) delay(FIRST_FRAME_POLL_MS)
+                        while (camera != null && attachment?.streaming?.invoke() == false) delay(FIRST_FRAME_POLL_MS)
+                    } != null
+                } finally {
+                    Trace.endSection()
+                }
+                Log.d(TAG, "Rebind waited ${SystemClock.elapsedRealtime() - now} ms for the first frame (streamed=$streamed)")
             }
-            if (heavy) delay(HEAVY_SESSION_SETTLE_MS)
+        }
+        // Keep the old session's last frame before any session closes; the capture runs off the main thread and
+        // is bounded, so a slow copy cannot hold the switch. The state is read again afterwards.
+        if (camera != null) {
+            Trace.beginSection("CameraXEngine.freeze")
+            try {
+                try {
+                    withTimeoutOrNull(FREEZE_TIMEOUT_MS) { attachment?.beforeRebind?.invoke() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Log.w(TAG, "beforeRebind failed", t)
+                }
+            } finally {
+                Trace.endSection()
+            }
+        }
+        var current = _state.value
+        val heavy = dualBinding != null || boundNight
+        if (heavy || current.dual) {
+            Trace.beginSection("CameraXEngine.closeHeavy")
+            try {
+                // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
+                // and retries for seconds (Pixel 9 Pro), so the old binding closes first. Dual and night sessions are
+                // heavy for the camera service: it still tears them down after CameraX reports them closed, and a new
+                // session built meanwhile made it abort (measured on the Pixel 9 Pro), so it gets a moment more.
+                recording?.stop()
+                unbind()
+                val cameras = concurrentFrontBack(cameraProvider)?.toList().orEmpty()
+                withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) {
+                    while (cameras.any { it.cameraState.value?.type != CameraState.Type.CLOSED }) delay(DUAL_CLOSE_POLL_MS)
+                }
+                if (heavy) delay(HEAVY_SESSION_SETTLE_MS)
+            } finally {
+                Trace.endSection()
+            }
+            current = _state.value
         }
 
-        var current = _state.value
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             return bindFailed(CameraError(CameraErrorCode.PERMISSION_MISSING, "CAMERA not granted"))
         }
         caps.scanError?.let { return bindFailed(CameraError(CameraErrorCode.BIND_FAILED, it)) }
-        // Fetch extensions AFTER suspension waits (above) so turning on night during a settle never binds with null.
+        // Fetch extensions AFTER the waits above so turning on night during a settle never binds with null.
         if (CameraStateReducer.nightActive(current, caps) && extensions == null) {
             extensions = runCatching { ExtensionsManager.getInstance(context, cameraProvider) }
                 .onFailure { if (it is CancellationException) throw it }
@@ -511,12 +586,12 @@ class CameraXEngine(
             current = _state.value
         }
         val target = attachment ?: return
+        val plan = bindPlan(current, caps, target.id, extensions != null, nightFailed, ultraHdrFailed, videoPhotoFailed)
 
         // A running video recording moves on to the new binding (lens switch), anything else ends here.
         val kept = recording.takeIf { current.isRecording && current.mode == CaptureMode.VIDEO && !current.dual }
         val keptCapture = videoCapture.takeIf { kept != null }
-        // The running session closes here (or above), the preview turns black until the next one streams.
-        if (camera != null) target.beforeRebind?.invoke()
+        // The running session closes here (the frozen frame was taken above), the preview turns black until the next one streams.
         if (kept == null) recording?.stop()
         unbind()
         recording = kept
@@ -524,6 +599,7 @@ class CameraXEngine(
         if (current.isPaused) runCatching { kept?.pause() }
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
         val watchWhiteBalance = !current.dual && caps.forFacing(current.lens)?.supportsManualWhiteBalance == true
+        Trace.beginSection("CameraXEngine.bindUseCases")
         try {
             camera = if (current.dual) bindDual(cameraProvider, target, current) else when (current.mode) {
                 CaptureMode.PHOTO -> bindPhoto(
@@ -533,17 +609,14 @@ class CameraXEngine(
                     current.targetRotation,
                     current.lens,
                     current.settings.photoAspect,
-                    ultraHdr = caps.forFacing(current.lens)?.supportsUltraHdr == true && current.lens !in ultraHdrFailed,
-                    // Read from current, not from `night` above: an action may have changed it while suspended.
-                    night = extensions.takeIf {
-                        CameraStateReducer.nightActive(current, caps) && current.lens !in nightFailed
-                    },
+                    ultraHdr = plan.ultraHdr,
+                    night = extensions.takeIf { plan.night },
                     watchWhiteBalance = watchWhiteBalance,
                 )
                 CaptureMode.VIDEO -> {
                     // ponytail: the kept recorder keeps its first resolution; check other lenses with a
                     // different HIGHEST quality if a device ever stalls after a switch.
-                    val quality = CameraStateReducer.videoQuality(current, caps.forFacing(current.lens))
+                    val quality = plan.videoQuality
                     val capture = (keptCapture ?: VideoCapture.withOutput(recorder(quality))).also { videoCapture = it }
                     capture.targetRotation = current.targetRotation
                     bindVideo(
@@ -552,21 +625,19 @@ class CameraXEngine(
                         selector,
                         capture,
                         watchWhiteBalance,
-                        photo = videoSnapshotCapture(quality, current.targetRotation).takeIf {
-                            caps.forFacing(current.lens)?.supportsVideoSnapshot == true && current.lens !in videoPhotoFailed
-                        },
+                        photo = if (plan.videoPhoto) videoSnapshotCapture(quality, current.targetRotation) else null,
                         lens = current.lens,
                     )
                 }
                 CaptureMode.SLOW_MOTION ->
-                    bindSlowMotion(cameraProvider, target, selector, caps, current.lens, current.targetRotation, current.slowMotionFps)
+                    bindSlowMotion(cameraProvider, target, selector, caps, current.lens, current.targetRotation, plan.slowMotionFps)
                 CaptureMode.TIME_LAPSE ->
                     bindTimeLapse(
                         cameraProvider,
                         target,
                         selector,
                         current.targetRotation,
-                        CameraStateReducer.videoQuality(current, caps.forFacing(current.lens)),
+                        plan.videoQuality,
                         watchWhiteBalance,
                     )
             }
@@ -576,6 +647,8 @@ class CameraXEngine(
             recording?.stop()
             unbind()
             return fail(CameraErrorCode.BIND_FAILED, t)
+        } finally {
+            Trace.endSection()
         }
 
         val bound = camera ?: return
@@ -617,6 +690,9 @@ class CameraXEngine(
         bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
         appliedZoom = _state.value.zoomRatio
         if (boundNight) imageCapture?.let(::watchNightEstimate)
+        // What is actually bound (failed sets and fallbacks may have changed during the bind), for the next request.
+        boundPlan = bindPlan(_state.value, caps, target.id, extensions != null, nightFailed, ultraHdrFailed, videoPhotoFailed)
+        lastBoundAt = SystemClock.elapsedRealtime()
         // A bind can succeed and still end with a dead preview (camera in use, disabled, ...).
         cameraStateSource = bound.cameraInfo.cameraState.also { it.observeForever(cameraStateObserver) }
     }
@@ -974,6 +1050,16 @@ class CameraXEngine(
     /** Also drops a warmth shift: the same camera may come back in the next session with its options. */
     @OptIn(ExperimentalCamera2Interop::class)
     private fun unbind() {
+        Trace.beginSection("CameraXEngine.unbind")
+        try {
+            unbindInternal()
+        } finally {
+            Trace.endSection()
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun unbindInternal() {
         camera?.takeIf { appliedWarmth != 0f }?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
         appliedExposure = 0
         appliedWarmth = 0f
@@ -995,6 +1081,8 @@ class CameraXEngine(
         imageCapture = null
         videoCapture = null
         recording = null
+        boundPlan = null
+        lastBoundAt = 0L
     }
 
     private fun takePhoto() {
@@ -1304,11 +1392,15 @@ class CameraXEngine(
 
     /** Also ends a recording a lens switch wanted to carry over; its Finished follows the failed bind. */
     private fun bindFailed(error: CameraError) {
+        boundPlan = null
+        lastBoundAt = 0L
         recording?.stop()
         emit(CameraEvent.BindFailed(error))
     }
 
     private fun fail(code: CameraErrorCode, t: Throwable) {
+        boundPlan = null
+        lastBoundAt = 0L
         Log.w(TAG, "Bind failed ($code)", t)
         bindFailed(CameraError(code, "${t::class.simpleName}: ${t.message}"))
     }
@@ -1353,10 +1445,13 @@ private const val DUAL_CLOSE_POLL_MS = 30L
 
 /** How long a rebind waits for the first frame of the bound session, and how often it looks. */
 private const val FIRST_FRAME_TIMEOUT_MS = 1500L
-private const val FIRST_FRAME_POLL_MS = 30L
+internal const val FIRST_FRAME_POLL_MS = 30L
 
 /** Pause after a dual or night session closed, before the next session opens (see `bind`). */
 private const val HEAVY_SESSION_SETTLE_MS = 300L
+
+/** How long a rebind waits for the frozen preview frame; a slow copy must not hold the switch. */
+private const val FREEZE_TIMEOUT_MS = 150L
 
 private val staleClipsCleared = AtomicBoolean(false)
 
