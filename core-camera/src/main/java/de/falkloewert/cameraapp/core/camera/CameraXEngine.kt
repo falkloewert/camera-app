@@ -476,6 +476,12 @@ class CameraXEngine(
     }
 
     private suspend fun bindInternal() {
+        val bindStarted = SystemClock.elapsedRealtime()
+        var waitMs = 0L
+        var freezeMs = 0L
+        var heavyMs = 0L
+        var unbindMs = 0L
+        var useCasesMs = 0L
         var caps = _capabilities.first { it.isScanned }
         if (caps.scanError != null) {
             // A failed scan is not kept forever: every bind tries again.
@@ -531,14 +537,16 @@ class CameraXEngine(
                         while (camera != null && attachment?.streaming?.invoke() == false) delay(FIRST_FRAME_POLL_MS)
                     } != null
                 } finally {
+                    waitMs = SystemClock.elapsedRealtime() - now
                     Trace.endSection()
                 }
-                Log.d(TAG, "Rebind waited ${SystemClock.elapsedRealtime() - now} ms for the first frame (streamed=$streamed)")
+                Log.d(TAG, "Rebind waited $waitMs ms for the first frame (streamed=$streamed)")
             }
         }
         // Keep the old session's last frame before any session closes; the capture runs off the main thread and
         // is bounded, so a slow copy cannot hold the switch. The state is read again afterwards.
         if (camera != null) {
+            val freezeStarted = SystemClock.elapsedRealtime()
             Trace.beginSection("CameraXEngine.freeze")
             try {
                 try {
@@ -549,12 +557,14 @@ class CameraXEngine(
                     Log.w(TAG, "beforeRebind failed", t)
                 }
             } finally {
+                freezeMs = SystemClock.elapsedRealtime() - freezeStarted
                 Trace.endSection()
             }
         }
         var current = _state.value
         val heavy = dualBinding != null || boundNight
         if (heavy || current.dual) {
+            val heavyStarted = SystemClock.elapsedRealtime()
             Trace.beginSection("CameraXEngine.closeHeavy")
             try {
                 // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
@@ -569,6 +579,7 @@ class CameraXEngine(
                 }
                 if (heavy) delay(HEAVY_SESSION_SETTLE_MS)
             } finally {
+                heavyMs = SystemClock.elapsedRealtime() - heavyStarted
                 Trace.endSection()
             }
             current = _state.value
@@ -593,12 +604,15 @@ class CameraXEngine(
         val keptCapture = videoCapture.takeIf { kept != null }
         // The running session closes here (the frozen frame was taken above), the preview turns black until the next one streams.
         if (kept == null) recording?.stop()
+        val unbindStarted = SystemClock.elapsedRealtime()
         unbind()
+        unbindMs = SystemClock.elapsedRealtime() - unbindStarted
         recording = kept
         // A paused clip stays paused on the new lens, as the state says.
         if (current.isPaused) runCatching { kept?.pause() }
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
         val watchWhiteBalance = !current.dual && caps.forFacing(current.lens)?.supportsManualWhiteBalance == true
+        val useCasesStarted = SystemClock.elapsedRealtime()
         Trace.beginSection("CameraXEngine.bindUseCases")
         try {
             camera = if (current.dual) bindDual(cameraProvider, target, current) else when (current.mode) {
@@ -648,6 +662,7 @@ class CameraXEngine(
             unbind()
             return fail(CameraErrorCode.BIND_FAILED, t)
         } finally {
+            useCasesMs = SystemClock.elapsedRealtime() - useCasesStarted
             Trace.endSection()
         }
 
@@ -693,6 +708,11 @@ class CameraXEngine(
         // What is actually bound (failed sets and fallbacks may have changed during the bind), for the next request.
         boundPlan = bindPlan(_state.value, caps, target.id, extensions != null, nightFailed, ultraHdrFailed, videoPhotoFailed)
         lastBoundAt = SystemClock.elapsedRealtime()
+        Log.d(
+            TAG,
+            "Rebind ${plan.mode} ${plan.lens} dual=${plan.dual} took ${lastBoundAt - bindStarted} ms " +
+                "(wait=$waitMs freeze=$freezeMs heavy=$heavyMs unbind=$unbindMs use=$useCasesMs)",
+        )
         // A bind can succeed and still end with a dead preview (camera in use, disabled, ...).
         cameraStateSource = bound.cameraInfo.cameraState.also { it.observeForever(cameraStateObserver) }
     }
