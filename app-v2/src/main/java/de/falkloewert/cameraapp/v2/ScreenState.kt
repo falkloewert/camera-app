@@ -126,6 +126,8 @@ data class RailState(
     val timer: Int? = null,
     /** Grid over the viewfinder, behind the arrow. */
     val grid: Boolean? = null,
+    /** Pause timer (#197): only in a paused recording, under the light; not behind the arrow. */
+    val pauseTimer: Int? = null,
     /** Buttons this mode rules out (#160): grey at their place, a tap says why; their own fields above stay null. */
     val locked: RailLock? = null,
 ) {
@@ -260,6 +262,8 @@ internal data class LocalState(
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
     /** Self-timer setting, one of [TIMER_SECONDS]. */
     val timerSeconds: Int = 0,
+    /** Pause timer (#197): delays the next resume, one of [TIMER_SECONDS]; never stored, off again once it records or stops. */
+    val pauseTimerSeconds: Int = 0,
     /** Grid over the viewfinder wished. */
     val grid: Boolean = false,
     /** The device has an ambient light sensor, which auto night needs. */
@@ -386,7 +390,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         modeBarVisible = !busy(engine, local) && worldModes.size > 1,
         worldSwitchVisible = !busy(engine, local),
         showHelp = allows(Control.HELP) && !busy(engine, local),
-        dimmed = local.countdown != null || engine.nightCaptureRunning,
+        // A paused recording counting down to resume (#197) keeps what recording took away gone, nothing comes back dimmed.
+        dimmed = (local.countdown != null && !engine.isRecording) || engine.nightCaptureRunning,
     )
 }
 
@@ -463,6 +468,10 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
         dual = engine.dual.takeIf { allows(Control.DUAL) && dualSupported },
         timer = local.timerSeconds.takeIf { allows(Control.TIMER) },
         grid = local.grid.takeIf { allows(Control.GRID) },
+        // Recording is busy: the pause timer asks the map itself, like the light.
+        pauseTimer = local.pauseTimerSeconds.takeIf {
+            ControlMap.allows(mode, Control.PAUSE_TIMER) && engine.isPaused && !engine.isStopping && local.countdown == null
+        },
         locked = RailLock(mode, locked, lensLight.takeIf { Control.LIGHT in locked }).takeIf { locked.isNotEmpty() },
     )
 }

@@ -456,6 +456,72 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun thePauseTimerDelaysOneResumeAndIsOffAgainAfterwards() {
+        startSession()
+        vm.selectMode(ScreenMode.VIDEO)
+        vm.onShutter()
+        // Only a paused recording offers it.
+        vm.setPauseTimer(3)
+        assertNull(state.rail.pauseTimer)
+        vm.onPauseResume()
+        assertEquals(0, state.rail.pauseTimer)
+
+        vm.setPauseTimer(3)
+        assertEquals(3, state.rail.pauseTimer)
+        vm.onPauseResume()
+        assertEquals(3, state.countdown)
+        assertTrue(state.isPaused)
+        assertNull(state.rail.pauseTimer)
+        // What recording took away stays away, nothing comes back dimmed.
+        assertFalse(state.dimmed)
+        assertEquals(CameraAction.PauseRecording, engine.actions.last())
+
+        waitFor(3)
+        assertNull(state.countdown)
+        assertFalse(state.isPaused)
+        assertTrue(state.isRecording)
+        assertEquals(CameraAction.ResumeRecording, engine.actions.last())
+
+        // The next pause starts without it, the self-timer is untouched.
+        vm.onPauseResume()
+        assertEquals(0, state.rail.pauseTimer)
+        vm.onPauseResume()
+        assertFalse(state.isPaused)
+    }
+
+    @Test
+    fun crossOrPauseButtonCancelTheResumeCountdownAndStoppingTurnsThePauseTimerOff() {
+        startSession()
+        vm.selectMode(ScreenMode.VIDEO)
+        vm.onShutter()
+        vm.onPauseResume()
+        vm.setPauseTimer(5)
+
+        vm.onPauseResume()
+        waitFor(2)
+        vm.onShutter()
+        waitFor(10)
+        assertNull(state.countdown)
+        assertTrue(state.isRecording)
+        assertTrue(state.isPaused)
+        assertEquals(5, state.rail.pauseTimer)
+
+        vm.onPauseResume()
+        waitFor(1)
+        vm.onPauseResume()
+        waitFor(10)
+        assertNull(state.countdown)
+        assertTrue(state.isPaused)
+        assertFalse(engine.actions.contains(CameraAction.ResumeRecording))
+
+        vm.onShutter()
+        assertFalse(state.isRecording)
+        vm.onShutter()
+        vm.onPauseResume()
+        assertEquals(0, state.rail.pauseTimer)
+    }
+
+    @Test
     fun slowMotionAndTimeLapseShowNoPause() {
         startSession()
         for (mode in listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE)) {

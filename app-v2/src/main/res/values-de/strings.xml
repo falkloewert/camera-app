@@ -50,6 +50,7 @@
 
     <string name="settings">Einstellungen</string>
     <string name="setting_timer">Timer</string>
+    <string name="rail_pause_timer">Pause-Timer</string>
     <string name="setting_photo_aspect">Seitenverhältnis</string>
     <string name="setting_video_quality">Auflösung</string>
     <string name="setting_bubble_looks">Looks beim Durchschalten</string>

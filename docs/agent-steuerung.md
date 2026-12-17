@@ -56,7 +56,8 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `nachtautomatik` | `an` `aus` `wechseln` | Mond mit A in der Leiste; teilt sich die Wahl mit dem Blitz | Knopf da (Lichtsensor, Linse kann Nacht); in Dual gesperrt |
 | `raster` | `an` `aus` `wechseln` | Raster hinter dem Pfeil der Leiste | kein Countdown/Aufnahme/Nachtfoto |
 | `zoom` | eine der `zoomstufen` aus dem Status, z. B. `0.5` `2.0` | Zoom-Stufe über dem Auslöser | Stufen da (nicht während eines Nachtfotos) |
-| `pause` | `an` `aus` `wechseln` | Pause-Knopf | laufende Aufnahme in Video oder Dual-Video |
+| `pause` | `an` `aus` `wechseln` | Pause-Knopf; `aus` mit gesetztem Pause-Timer startet dessen Countdown (`countdown` im Status, `pausiert` bleibt bis zum Ende `true`), im Countdown bricht jeder Tipp ab | laufende Aufnahme in Video oder Dual-Video |
+| `pausetimer` | `0` `3` `5` `10` | Pause-Timer der Leiste (#197) | pausierte Aufnahme, kein Countdown |
 | `staerke` | einer der `staerke.werte`, z. B. `4` `8` (Zeitlupe) oder `5` `10` `30` `120` (Zeitraffer) | Stärke-Knöpfe über dem Sucher | Zeitlupe/Zeitraffer, vor der Aufnahme, kein Countdown |
 | `helligkeit` | Stufe `helligkeit.min` bis `helligkeit.max`, `0` = neutral | Helligkeits-Schieber am Fokus-Ring (ohne Tipp in den Sucher) | Feld `helligkeit` nicht `null` (nicht in der Nacht-Sitzung) |
 | `warm` | `-1` (kalt) bis `1` (warm) | Warm/Kalt-Schieber | Feld `warm` nicht `null` (nicht in Nacht, Dual, Zeitlupe) |
@@ -100,7 +101,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 ## Status
 
 ```json
-{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"licht":{"art":"blitz","an":false},"nachtautomatik":false,"raster":false,"zoom":1.0,"zoomstufen":[0.5,1.0,2.0,5.0,10.0],"staerke":null,"helligkeit":{"wert":0,"min":-12,"max":12},"warm":0.0,"einstellungen":{"seitenverhaeltnis":{"wert":"4:3","werte":["4:3","16:9"]}},"nachtaktiv":false,"nachtsekunden":null,"letztes":null,"countdown":null,"aufnahme":false,"pausiert":false,"beschaeftigt":[],"fortschritt":null,"frei":true,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
+{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"pausetimer":null,"licht":{"art":"blitz","an":false},"nachtautomatik":false,"raster":false,"zoom":1.0,"zoomstufen":[0.5,1.0,2.0,5.0,10.0],"staerke":null,"helligkeit":{"wert":0,"min":-12,"max":12},"warm":0.0,"einstellungen":{"seitenverhaeltnis":{"wert":"4:3","werte":["4:3","16:9"]}},"nachtaktiv":false,"nachtsekunden":null,"letztes":null,"countdown":null,"aufnahme":false,"pausiert":false,"beschaeftigt":[],"fortschritt":null,"frei":true,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
 ```
 
 | Feld | Werte |
@@ -111,6 +112,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 | `dual` | `true` `false` |
 | `kamera` | `hinten` `vorne` (in Dual die Kamera im großen Bild) |
 | `timer` | Sekunden, `0` = aus, `null`, solange der Timer-Knopf fehlt (Aufnahme, Countdown, Nachtfoto) |
+| `pausetimer` | Sekunden, `0` = aus, `null` außerhalb einer pausierten Aufnahme und im Countdown |
 | `licht` | `{"art":…,"an":…}` mit `art` `blitz`, `lampe` oder `ring`, `null`, solange der Knopf fehlt |
 | `nachtautomatik`, `raster` | `true` `false`, `null`, solange der Knopf fehlt (Nacht-Automatik: auch ohne Lichtsensor) |
 | `zoom` | Zoom der Kamera (zwei Nachkommastellen) |

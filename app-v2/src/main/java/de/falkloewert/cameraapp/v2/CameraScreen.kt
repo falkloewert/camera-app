@@ -507,6 +507,7 @@ fun CameraScreen(
             timerPicking = timerPicking,
             onTimerPicking = { timerPicking = it },
             onGrid = viewModel::setGrid,
+            onPauseTimer = viewModel::setPauseTimer,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .navigationBarsPadding()
@@ -709,8 +710,8 @@ private fun Controls(
                     // (#152); the moon wins, it warns of the wait.
                     centerOverlay = when {
                         state.countdown != null -> {
-                            // White on the red video shutter (#180).
-                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
+                            // White on the red video shutter (#180) and on the red stop of a paused recording (#197).
+                            val tint = if (state.shutter == ShutterButtonState.PhotoIdle) Color.Black else Color.White
                             { Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         state.nightShutter -> {

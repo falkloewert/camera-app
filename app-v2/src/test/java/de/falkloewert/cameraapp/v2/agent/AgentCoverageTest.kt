@@ -19,6 +19,7 @@ class AgentCoverageTest {
         Control.NIGHT_PILL to "modus",
         Control.LENS_SWITCH to "kamera",
         Control.PAUSE to "pause",
+        Control.PAUSE_TIMER to "pausetimer",
         Control.LIGHT to "licht",
         Control.NIGHT to "nachtautomatik",
         Control.DUAL to "dual",
