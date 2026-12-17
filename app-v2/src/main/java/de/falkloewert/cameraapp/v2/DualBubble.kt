@@ -217,7 +217,7 @@ internal fun DualBubble(
             .size(viewfinderWidth * size.scale, viewfinderHeight * size.scale)
             // The camera picture follows a frame or more late (camera pipeline); the outline shows at once where the
             // finger has the bubble.
-            .then(if (moving) Modifier.border(MovingOutline, Color(borderColor.argb), RoundedCornerShape(percent = (style.cornerRatio * 50).roundToInt())) else Modifier)
+            .then(if (moving && style.border) Modifier.border(MovingOutline, Color(borderColor.argb), RoundedCornerShape(percent = (style.cornerRatio * 50).roundToInt())) else Modifier)
             .testTag(DUAL_BUBBLE_TAG)
             .semantics {
                 contentDescription = description
