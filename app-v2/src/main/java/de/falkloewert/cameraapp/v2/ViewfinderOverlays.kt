@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.media.MediaActionSound
+import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
@@ -107,6 +108,8 @@ private val FOCUS_SLIDER_HALO = Color.Black.copy(alpha = FOCUS_HALO_ALPHA)
 private val FOCUS_SLIDER_HALO_WIDTH = 1.5.dp
 private val FOCUS_SLIDER_ICON_PAD = 6.dp
 
+private fun mustPlayShutterSound() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && MediaActionSound.mustPlayShutterSound()
+
 /** System shutter and recording sounds (they obey the system's camera sound policy). */
 internal class ShutterSounds {
     private val sound = MediaActionSound().apply {
@@ -117,7 +120,7 @@ internal class ShutterSounds {
 
     fun play(trigger: ShutterTrigger) = sound.play(
         when (trigger) {
-            ShutterTrigger.PHOTO -> MediaActionSound.SHUTTER_CLICK
+            ShutterTrigger.PHOTO, ShutterTrigger.VIDEO_PHOTO -> MediaActionSound.SHUTTER_CLICK
             ShutterTrigger.RECORDING_START -> MediaActionSound.START_VIDEO_RECORDING
             ShutterTrigger.RECORDING_STOP -> MediaActionSound.STOP_VIDEO_RECORDING
         },
@@ -144,9 +147,15 @@ internal fun rememberShutterFeedback(cue: ShutterCue?, onHandled: (Long) -> Unit
     LaunchedEffect(cue?.id) {
         val pending = cue ?: return@LaunchedEffect
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            sounds.play(pending.trigger)
-            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-            if (pending.trigger == ShutterTrigger.PHOTO) flashes++
+            // A photo while recording (#195) stays silent, the microphone would take click and buzz into the clip;
+            // only where the law asks for the shutter sound (MediaActionSound.mustPlayShutterSound) it plays.
+            if (pending.trigger != ShutterTrigger.VIDEO_PHOTO) {
+                sounds.play(pending.trigger)
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            } else if (mustPlayShutterSound()) {
+                sounds.play(pending.trigger)
+            }
+            if (pending.trigger == ShutterTrigger.PHOTO || pending.trigger == ShutterTrigger.VIDEO_PHOTO) flashes++
         }
         onHandled(pending.id)
     }

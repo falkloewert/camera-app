@@ -12,7 +12,8 @@ sealed interface CameraEvent {
     /**
      * [exposureRange] and [warmthAvailable] describe what the bound session takes, [photoAspect] the frame its
      * photo capture delivers (null outside photo mode), [night] whether it runs the night extension, and
-     * [nightRefused] whether night was wanted but the lens fell back to the normal session, see [CameraUiState].
+     * [nightRefused] whether night was wanted but the lens fell back to the normal session, [videoPhoto] whether
+     * the video session also takes photos, see [CameraUiState].
      */
     data class Bound(
         val zoomRange: ZoomRange,
@@ -21,6 +22,7 @@ sealed interface CameraEvent {
         val photoAspect: PhotoAspect? = null,
         val night: Boolean = false,
         val nightRefused: Boolean = false,
+        val videoPhoto: Boolean = false,
     ) : CameraEvent
     data class BindFailed(val error: CameraError) : CameraEvent
 
@@ -124,6 +126,15 @@ object CameraStateReducer {
         (state.nightMode || state.settings.light == LightMode.AUTO_NIGHT && state.sceneDark) &&
             state.mode == CaptureMode.PHOTO && !state.dual &&
             caps.forFacing(state.lens)?.supportsNight == true && state.lens !in state.nightRefused
+
+    /**
+     * A photo can be taken while recording (#195): a normal video recording, not stopping, on a bound session that
+     * binds an image capture next to the video; the dual camera saves the composited preview like its photos.
+     * Slow motion and time lapse never (their sessions take no third stream).
+     */
+    fun videoPhotoReady(state: CameraUiState): Boolean =
+        state.isRecording && state.mode == CaptureMode.VIDEO && !state.isStopping && state.binding == BindingStatus.BOUND &&
+            (state.dual || state.boundVideoPhoto)
 
     /**
      * Whether the photo capture of [state] fires the flash: chosen, photo mode, a lens with a flash unit. Never
@@ -448,7 +459,14 @@ object CameraStateReducer {
             }
 
             CameraAction.CapturePhoto -> when {
-                state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND || state.isRecording ->
+                // A photo while filming (#195), also paused; the clip goes on.
+                state.isRecording ->
+                    if (videoPhotoReady(state)) {
+                        accept(triggered(state, ShutterTrigger.VIDEO_PHOTO).copy(photosInProgress = state.photosInProgress + 1))
+                    } else {
+                        reject(state, CameraErrorCode.NOT_READY, "no photo while this recording")
+                    }
+                state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND ->
                     reject(state, CameraErrorCode.NOT_READY, "photo needs bound photo mode")
                 // The bound session decides, not the wish: a lens may have fallen back to normal photos.
                 state.boundNight -> accept(
@@ -529,6 +547,7 @@ object CameraStateReducer {
                 warmthAvailable = event.warmthAvailable,
                 boundPhotoAspect = event.photoAspect,
                 boundNight = event.night,
+                boundVideoPhoto = event.videoPhoto,
                 nightEstimateMs = null,
                 nightRefused = if (event.nightRefused) state.nightRefused + state.lens else state.nightRefused,
                 // The lens fell back to the normal session: night mode would only pretend.

@@ -373,6 +373,12 @@ class CameraViewModel(
     }
 
     /**
+     * The photo button while recording (#195): a photo now, the clip goes on. Never the self-timer, and a countdown
+     * to resume (#197) keeps running, unlike [onShutter].
+     */
+    fun onVideoPhoto() = engine.dispatch(CameraAction.CapturePhoto)
+
+    /**
      * Pauses the running video recording, or continues a paused one; with a pause timer (#197) after its countdown.
      * During that countdown the button cancels it, like the cross in the shutter.
      */

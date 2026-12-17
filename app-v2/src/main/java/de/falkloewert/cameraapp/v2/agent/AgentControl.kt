@@ -169,6 +169,16 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 }
             }
         } ?: unknownValue(cmd, value, LENSES.keys)
+        // Its own command (#195): `ausloesen` would stop the recording.
+        "foto" -> onCamera { state ->
+            when (state.videoPhoto) {
+                null -> unavailable(
+                    "Den Foto-Knopf gibt es nur während einer Video- oder Dual-Video-Aufnahme, und nur wo die Linse das Foto neben dem Video kann.",
+                )
+                false -> unavailable("Der Foto-Knopf ist gerade gesperrt (Kamera bindet oder die Aufnahme endet).")
+                true -> done { viewModel.onVideoPhoto() }
+            }
+        }
         "ausloesen" -> onCamera { state ->
             if (!state.shutterEnabled) unavailable("Der Auslöser ist gerade gesperrt (Kamera bindet oder speichert).") else done { viewModel.onShutter() }
         }
@@ -338,6 +348,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "countdown" to state.countdown,
             "aufnahme" to state.isRecording,
             "pausiert" to state.isPaused,
+            // #195: the photo button while recording, null while it is not there.
+            "foto" to state.videoPhoto,
             // #191: `bereit` stays true through a night photo, the other controls are gone until it is saved.
             "beschaeftigt" to busy(state),
             "fortschritt" to camera.captureProgress?.takeIf { camera.nightCaptureRunning },
@@ -410,7 +422,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
     companion object {
         val COMMANDS = listOf(
             "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
-            "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "ausloesen", "seite", "warte",
+            "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
         )
 
         // The receiver holds the broadcast open with goAsync meanwhile: `am broadcast` queues in the background (60 s

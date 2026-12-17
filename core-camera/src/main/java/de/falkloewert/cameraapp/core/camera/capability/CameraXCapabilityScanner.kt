@@ -100,6 +100,8 @@ object CameraXCapabilityScanner {
             supportsTimeLapse = videoQualities.isNotEmpty(),
             hasFlashUnit = info.hasFlashUnit(),
             videoQualities = videoQualities,
+            supportsVideoSnapshot = videoQualities.isNotEmpty() &&
+                chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL) in VIDEO_SNAPSHOT_LEVELS,
         )
     }
 
@@ -166,3 +168,10 @@ internal fun VideoQuality.toCameraXQuality(): Quality = when (this) {
     VideoQuality.FHD -> Quality.FHD
     VideoQuality.UHD -> Quality.UHD
 }
+
+/** Hardware levels whose guaranteed stream combinations hold preview + video + a JPEG of the video's size (#195). */
+private val VIDEO_SNAPSHOT_LEVELS = setOf(
+    CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED,
+    CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_FULL,
+    CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_3,
+)

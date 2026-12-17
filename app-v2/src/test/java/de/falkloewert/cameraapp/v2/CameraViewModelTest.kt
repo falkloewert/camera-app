@@ -490,6 +490,43 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun aPhotoWhileFilmingLeavesTheClipTheTimerAndAResumeCountdownRunning() {
+        startSession()
+        vm.selectMode(ScreenMode.VIDEO)
+        vm.setTimer(3)
+        vm.onShutter()
+        waitFor(3)
+        assertTrue(state.isRecording)
+        val startedAt = state.recordingStartedAt
+        assertEquals(true, state.videoPhoto)
+
+        // #195: no self-timer for it, the clip and its clock go on, the photo is saved like any photo.
+        vm.onVideoPhoto()
+        assertNull(state.countdown)
+        assertTrue(state.isRecording)
+        assertEquals(startedAt, state.recordingStartedAt)
+        assertEquals(CaptureMode.PHOTO, state.lastSaved?.mode)
+        assertEquals(ShutterTrigger.VIDEO_PHOTO, state.cue?.trigger)
+
+        // Paused too; a countdown to resume (#197) keeps running, unlike a tap on the shutter.
+        vm.onPauseResume()
+        vm.setPauseTimer(5)
+        vm.onPauseResume()
+        assertEquals(5, state.countdown)
+        val saved = state.lastSaved
+        vm.onVideoPhoto()
+        assertEquals(5, state.countdown)
+        assertTrue(state.isPaused)
+        assertNotEquals(saved, state.lastSaved)
+
+        vm.onShutter()
+        vm.onShutter()
+        assertFalse(state.isRecording)
+        assertEquals(CaptureMode.VIDEO, state.lastSaved?.mode)
+        assertNull(state.videoPhoto)
+    }
+
+    @Test
     fun crossOrPauseButtonCancelTheResumeCountdownAndStoppingTurnsThePauseTimerOff() {
         startSession()
         vm.selectMode(ScreenMode.VIDEO)

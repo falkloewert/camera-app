@@ -522,6 +522,52 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun aPhotoWhileFilmingKeepsTheRecordingAlsoPaused() {
+        // #195: the session binds an image capture next to the video (boundVideoPhoto), the clip goes on.
+        val running = bound(mode = CaptureMode.VIDEO, recording = true).copy(boundVideoPhoto = true)
+        val shot = reduce(running, CameraAction.CapturePhoto)
+        assertTrue(shot.accepted)
+        assertEquals(1, shot.state.photosInProgress)
+        assertTrue(shot.state.isRecording)
+        // Silent: a click or a buzz would end up in the clip.
+        assertEquals(ShutterTrigger.VIDEO_PHOTO, shot.state.lastTrigger)
+        // The lens switch waits for the photo, like a rebind in photo mode.
+        assertFalse(reduce(shot.state, CameraAction.SelectLens(LensFacing.FRONT)).accepted)
+        val saved = CameraStateReducer.reduce(shot.state, CameraEvent.Finished(CameraResult.Saved("content://x/1", CaptureMode.PHOTO)))
+        assertTrue(saved.isRecording)
+        assertEquals(0, saved.photosInProgress)
+        // A failed photo is a photo result too: the recording does not seem to end.
+        val failed = CameraStateReducer.reduce(
+            shot.state,
+            CameraEvent.Finished(CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED, "no image capture bound"))),
+        )
+        assertTrue(failed.isRecording)
+        assertEquals(0, failed.photosInProgress)
+
+        val paused = reduce(running, CameraAction.PauseRecording).state
+        assertTrue(reduce(paused, CameraAction.CapturePhoto).accepted)
+        // The dual camera saves its composited preview, no image capture needed.
+        assertTrue(reduce(bound(mode = CaptureMode.VIDEO, recording = true).copy(dual = true), CameraAction.CapturePhoto).accepted)
+
+        // Not: a session without the image capture, a stop on its way, a lens switch binding, slow motion, time lapse.
+        assertFalse(reduce(bound(mode = CaptureMode.VIDEO, recording = true), CameraAction.CapturePhoto).accepted)
+        assertFalse(reduce(reduce(running, CameraAction.StopRecording).state, CameraAction.CapturePhoto).accepted)
+        assertFalse(reduce(running.copy(binding = BindingStatus.BINDING), CameraAction.CapturePhoto).accepted)
+        for (mode in listOf(CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE)) {
+            val r = reduce(bound(mode = mode, recording = true).copy(boundVideoPhoto = true), CameraAction.CapturePhoto)
+            assertEquals("$mode", CameraErrorCode.NOT_READY, errorCode(r.state))
+        }
+    }
+
+    @Test
+    fun boundReportsWhetherTheVideoSessionTakesPhotos() {
+        val binding = CameraUiState(binding = BindingStatus.BINDING, mode = CaptureMode.VIDEO)
+        assertTrue(CameraStateReducer.reduce(binding, CameraEvent.Bound(ZoomRange.FIXED, videoPhoto = true)).boundVideoPhoto)
+        val with = binding.copy(boundVideoPhoto = true)
+        assertFalse(CameraStateReducer.reduce(with, CameraEvent.Bound(ZoomRange.FIXED)).boundVideoPhoto)
+    }
+
+    @Test
     fun stopKeepsRecordingFlagUntilFinished() {
         val running = bound(mode = CaptureMode.VIDEO, recording = true)
         val r = reduce(running, CameraAction.StopRecording)

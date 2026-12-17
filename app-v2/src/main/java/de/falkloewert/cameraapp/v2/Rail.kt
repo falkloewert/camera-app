@@ -77,8 +77,8 @@ import kotlinx.coroutines.delay
 
 /**
  * The rail top right (#125, like Snapchat): light, night, dual and Filmchen as symbols, the timer too while set
- * (#136), otherwise it and the grid sit behind the arrow; opened, every button carries its name. In a paused recording
- * the pause timer (#197) sits under the light. [timerPicking]: the capsule of the timer or the pause timer (never both
+ * (#136), otherwise it and the grid sit behind the arrow; opened, every button carries its name. While recording the
+ * lens switch (#195) sits above the light, in a paused recording the pause timer (#197) under it. [timerPicking]: the capsule of the timer or the pause timer (never both
  * in sight) is open; the screen closes it on a viewfinder tap. [filmchen] null hides the Filmchen button (recording, not loaded).
  */
 @Composable
@@ -96,6 +96,7 @@ internal fun Rail(
     onTimerPicking: (Boolean) -> Unit,
     onGrid: (Boolean) -> Unit,
     onPauseTimer: (Int) -> Unit,
+    onSwitchLens: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -134,6 +135,23 @@ internal fun Rail(
     Column(modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.End) {
         // Every button fades in and away (Presence.kt), also when a recording or countdown starts. One place per
         // button: a button turning grey only dims, nothing below moves; one that goes closes its gap gliding (§7).
+        RailPlace(rail.lensSwitch) { enabled ->
+            RailRow(stringResource(R.string.switch_camera), open) {
+                // Grey as a whole while a photo or a stop holds it (like a locked button), the disc stays.
+                val alpha by animateFloatAsState(if (enabled) 1f else LOCKED_ALPHA, tween(FADE_MS), label = "lensSwitch")
+                IconButton(
+                    onClick = onSwitchLens,
+                    enabled = enabled,
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = overlayContainer(),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        disabledContainerColor = overlayContainer(),
+                        disabledContentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    modifier = Modifier.testTag(Control.RECORDING_LENS_SWITCH.name).graphicsLayer { this.alpha = alpha },
+                ) { RailIcon(R.drawable.ic_flip_camera, stringResource(R.string.switch_camera), glyphAngle) }
+            }
+        }
         val lightKind = rail.light ?: lock?.light
         RailPlace(lightKind?.let { kind -> slot(Control.LIGHT, rail.lightOn.takeIf { rail.light != null })?.let { kind to it } }) { (kind, s) ->
             val (icon, label) = when (kind) {
