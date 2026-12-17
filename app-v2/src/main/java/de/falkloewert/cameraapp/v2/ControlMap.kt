@@ -58,9 +58,19 @@ enum class Control(val label: String, val place: Place) {
 
     /** Moon and the estimated seconds right of the Foto/Video switch (#142): in photo only while night runs, a tap picks night mode. */
     NIGHT_PILL("Nacht-Pille", Place.DOCK_RIGHT),
+    /** Right of the shutter, never while recording: there [VIDEO_PHOTO] takes the place and [RECORDING_LENS_SWITCH] moves up (#195). */
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
+
+    /** Only while recording (#195, like Google Camera), also paused: a photo, the clip goes on. In the lens switch's place. */
+    VIDEO_PHOTO("Foto beim Filmen", Place.SHUTTER_ROW),
     PAUSE("Pause", Place.SHUTTER_ROW),
     SETTINGS("Einstellungen", Place.DOCK),
+
+    /**
+     * The lens switch while recording and paused (#195, like Snapchat): top of the rail, above the light. Only where a
+     * clip goes on with the other lens; before and after the recording it is [LENS_SWITCH].
+     */
+    RECORDING_LENS_SWITCH("Kamera wechseln beim Filmen", Place.RAIL),
 
     /**
      * Flash for a photo, the torch for a recording, the screen in front as ring light (#123); one button, what
@@ -144,14 +154,17 @@ object ControlMap {
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
                 Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
-                Control.PAUSE_TIMER, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.VIDEO_QUALITY,
+                Control.VIDEO_PHOTO, Control.RECORDING_LENS_SWITCH, Control.PAUSE_TIMER, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN,
+                Control.TIMER, Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),
-        // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p).
+        // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p). The photo while
+        // recording saves that frame from the preview, like the dual photo; the lens switch swaps frame and bubble live.
         ModeEntry(
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
             setOf(
                 Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.PAUSE_TIMER,
+                Control.VIDEO_PHOTO, Control.RECORDING_LENS_SWITCH,
                 Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),

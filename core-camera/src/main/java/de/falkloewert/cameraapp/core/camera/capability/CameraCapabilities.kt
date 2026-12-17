@@ -69,6 +69,11 @@ data class CameraCapability(
     val hasFlashUnit: Boolean = false,
     /** Qualities the lens records as normal SDR video, ascending. */
     val videoQualities: List<VideoQuality> = emptyList(),
+    /**
+     * A photo while recording (#195): hardware level LIMITED or higher guarantees preview, video and a JPEG of the
+     * video's size at once (Camera2 stream combinations); LEGACY and external cameras would lower the video instead.
+     */
+    val supportsVideoSnapshot: Boolean = false,
 ) {
     /** Only with a frame rate to record at: a profile whose ranges could not be read binds no session. */
     val supportsSlowMotion: Boolean get() = slowMotionRates.isNotEmpty()

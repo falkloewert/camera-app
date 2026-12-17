@@ -53,6 +53,9 @@ enum class ShutterTrigger {
 
     /** A recording ended and its file is closed, so a sound can no longer end up in the clip. */
     RECORDING_STOP,
+
+    /** A photo while recording (#195): no sound and no haptic tick, both would end up in the clip. */
+    VIDEO_PHOTO,
 }
 
 /**
@@ -167,6 +170,11 @@ data class CameraUiState(
     val boundPhotoAspect: PhotoAspect? = null,
     /** The bound session runs the night extension; false where it fell back to a normal photo session. */
     val boundNight: Boolean = false,
+    /**
+     * The bound video session also takes a photo while recording (#195): an image capture bound next to the video,
+     * where the lens guarantees the stream combination and the bind took it. Dual photos come from the preview.
+     */
+    val boundVideoPhoto: Boolean = false,
     val isRecording: Boolean = false,
     /** A stop was accepted; the recording ends (and a time lapse is saved, which takes a while) with Finished. */
     val isStopping: Boolean = false,

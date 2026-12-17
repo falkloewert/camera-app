@@ -65,7 +65,8 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `seitenverhaeltnis` | `4:3` `16:9` | Zeile im Einstellungs-Blatt (ohne es zu öffnen) | Zeile in `einstellungen` |
 | `aufloesung` | z. B. `fhd` `uhd` | Zeile im Einstellungs-Blatt | Zeile in `einstellungen` (Video, Zeitraffer, nicht während der Aufnahme) |
 | `filmchen` | `aus` `neu` oder ein offenes Filmchen (Ordner) | Filmchen-Blatt: Ziel der nächsten Aufnahme | Filmchen-Knopf da. Umbenennen, Löschen, Editor bleiben bei Menschen |
-| `kamera` | `hinten` `vorne` | Kamera-wechseln-Knopf | Knopf aktiv (gleiche Linse: nichts zu tun, ok) |
+| `kamera` | `hinten` `vorne` | Kamera-wechseln-Knopf, beim Filmen der oben in der Leiste (#195) | Knopf aktiv (gleiche Linse: nichts zu tun, ok) |
+| `foto` | – | Foto-Knopf beim Filmen rechts neben dem Auslöser (#195); die Aufnahme läuft weiter, auch pausiert | `foto` im Status `true` (Video oder Dual-Video läuft) |
 | `ausloesen` | – | Auslöser (Foto, Video Start/Stopp, Countdown abbrechen) | Auslöser aktiv (`bereit`) |
 | `seite` | `hilfe` `filmchen-liste` `kamera` | „?“, „Alle Filmchen“ bzw. Zurück | von der Kamera-Seite, „?“ bzw. Filmchen-Knopf sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
 | `warte` | – | – | immer (App offen), siehe unten |
@@ -101,7 +102,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 ## Status
 
 ```json
-{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"pausetimer":null,"licht":{"art":"blitz","an":false},"nachtautomatik":false,"raster":false,"zoom":1.0,"zoomstufen":[0.5,1.0,2.0,5.0,10.0],"staerke":null,"helligkeit":{"wert":0,"min":-12,"max":12},"warm":0.0,"einstellungen":{"seitenverhaeltnis":{"wert":"4:3","werte":["4:3","16:9"]}},"nachtaktiv":false,"nachtsekunden":null,"letztes":null,"countdown":null,"aufnahme":false,"pausiert":false,"beschaeftigt":[],"fortschritt":null,"frei":true,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
+{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"pausetimer":null,"licht":{"art":"blitz","an":false},"nachtautomatik":false,"raster":false,"zoom":1.0,"zoomstufen":[0.5,1.0,2.0,5.0,10.0],"staerke":null,"helligkeit":{"wert":0,"min":-12,"max":12},"warm":0.0,"einstellungen":{"seitenverhaeltnis":{"wert":"4:3","werte":["4:3","16:9"]}},"nachtaktiv":false,"nachtsekunden":null,"letztes":null,"countdown":null,"aufnahme":false,"pausiert":false,"foto":null,"beschaeftigt":[],"fortschritt":null,"frei":true,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
 ```
 
 | Feld | Werte |
@@ -126,6 +127,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 | `letztes` | Ergebnis der letzten Aufnahme: `{"ok":true,"art":"foto","uri":"content://…","filmchen":…,"abbruch":null,"nr":4}` oder `{"ok":false,"fehler":{"code","text"},"nr":5}`; `nr` zählt hoch. `abbruch`: Video früh beendet, aber gespeichert |
 | `countdown` | Restsekunden oder `null` |
 | `aufnahme`, `pausiert` | laufende Video-Aufnahme |
+| `foto` | Foto-Knopf beim Filmen: `true` tippbar, `false` grau (Linsenwechsel bindet, Aufnahme endet), `null` nicht da |
 | `beschaeftigt` | was gerade läuft: `nachtfoto` `speichern` `countdown` `aufnahme`; `[]` = nichts |
 | `fortschritt` | Fortschritt des Nachtfotos in Prozent, `null`, solange die Kamera keinen meldet oder kein Nachtfoto läuft |
 | `frei` | nichts läuft, Bedienung wieder da (Ziel von `warte auf frei`) |

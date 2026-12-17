@@ -118,9 +118,10 @@ class SettingsSheetTest {
     }
 
     @Test
-    fun whileRecordingOnlyTheTorchStays() {
+    fun whileRecordingOnlyTheTorchStaysUnderTheLensSwitch() {
         assertNull(sheet(bound(CaptureMode.VIDEO, recording = true)))
-        assertEquals(RailState(LightKind.TORCH), rail(bound(CaptureMode.VIDEO, recording = true)))
+        // The lens switch moves up into the rail while filming (#195).
+        assertEquals(RailState(LightKind.TORCH, lensSwitch = true), rail(bound(CaptureMode.VIDEO, recording = true)))
         // A countdown or a night shot runs: nothing in the rail changes it.
         assertEquals(RailState(), rail(bound(), granted.copy(countdown = 3)))
         assertEquals(RailState(), rail(bound().copy(nightCaptureRunning = true, photosInProgress = 1)))
