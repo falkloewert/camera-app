@@ -21,8 +21,8 @@ class TimelineLayout(
         val endMs: Long get() = startMs + piece.filmMs
         val right: Float get() = x + width
 
-        /** Speed factor in the preview player: a missing placeholder already has [FilmchenClip.filmMs] as its item duration. */
-        val playbackTempo: Int get() = if (missing) 1 else piece.tempo
+        /** Playback rate in the preview player: a missing placeholder already has [FilmchenClip.filmMs] as its item duration. */
+        val playbackRate: Double get() = if (missing) 1.0 else piece.playbackRate
     }
 
     val spans: List<Span>

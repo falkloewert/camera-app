@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.core.media.filmchen
 
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
+import kotlin.math.roundToLong
 
 /**
  * One piece ("Stück") of the film: a range of a clip. [uri] is the clip's content URI (MediaStore, or the photo
@@ -10,8 +11,9 @@ import java.security.MessageDigest
  * the end. [id] is unique within its Filmchen, empty only until [Filmchen.withIds] runs (old manifests, the
  * reconciler). A [photo] stands still for its hold time, kept as [endMs] (from 0, [durationMs] stays 0), so the
  * range, the length and [Filmchen.exportKey] work as for a video; [zoom] = "Leichter Zoom", it slowly zooms in.
- * [speed] = "Tempo": a video piece runs that many times slower (1, 2 or 3, [FilmchenEdit.SPEEDS]); the range stays in
- * clip time, so [filmMs] is what the piece takes in the film. Manifests from before have none and read as 1.
+ * [rate] = "Tempo": the playback rate of a video piece (1 = normal, below = slower, above = faster, [FilmchenEdit.RATES]);
+ * the range stays in clip time, so [filmMs] is what the piece takes in the film. [speed] is the old whole-number
+ * slow-down (1, 2, 3 = so many times slower) from manifests before #158; it is only read, [rate] wins when set.
  */
 @Serializable
 data class FilmchenClip(
@@ -27,18 +29,19 @@ data class FilmchenClip(
     val photo: Boolean = false,
     val zoom: Boolean = false,
     val speed: Int = 1,
+    val rate: Double? = null,
 ) {
     val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)
 
     /**
-     * The one truth for the slow-down: [speed] within 1..3, a photo always 1 (a stored speed on a photo, or 0 from a
-     * hand-edited manifest, does nothing). Everything that divides or multiplies by the tempo uses this.
+     * The one truth for the tempo: the playback rate in the film (the X in "0.5x"), a photo always 1 (a stored rate on
+     * a photo does nothing). Everything that divides or multiplies by the tempo uses this.
      */
-    val tempo: Int get() = if (photo) 1 else speed.coerceIn(1, FilmchenEdit.SPEEDS.last())
+    val playbackRate: Double get() = if (photo) 1.0 else FilmchenEdit.effectiveRate(rate, speed)
 
-    /** Time in the film: [lengthMs] times [tempo]. */
-    val filmMs: Long get() = lengthMs * tempo
+    /** Time in the film: [lengthMs] divided by the playback rate [playbackRate], rounded to ms. */
+    val filmMs: Long get() = if (lengthMs == 0L) 0L else (lengthMs / playbackRate).roundToLong()
 }
 
 /** A piece taken out of the film; it goes back behind [afterId] if that piece is still there, else to the end. */
@@ -119,9 +122,10 @@ data class Filmchen(
     private fun withoutBookkeeping() = copy(updatedAt = 0, film = null, cuts = null)
 
     /**
-     * What an export is made of: format and each piece's clip, range, sound, fit and zoom. Not the ids, lengths or
-     * names, so filling in a length or renaming keeps a Filmchen finished. The zoom and the speed only where set,
-     * so keys of Filmchen from before photos and Tempo stay the same.
+     * What an export is made of: format and each piece's clip, range, sound, fit, zoom and tempo. Not the ids, lengths
+     * or names, so filling in a length or renaming keeps a Filmchen finished. The zoom and the tempo only where set,
+     * so keys of Filmchen from before photos and Tempo stay the same. The old slow tempos keep their tokens (" x2"
+     * for 0.5x, " x3" for 1/3x), new rates get " r<rate>", so an already exported Filmchen stays finished.
      */
     fun exportKey(): String {
         val text = buildString {
@@ -129,7 +133,14 @@ data class Filmchen(
             clips.forEach {
                 append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit)
                 if (it.zoom) append(" zoom")
-                if (it.tempo > 1) append(" x").append(it.tempo)
+                val rate = it.playbackRate
+                if (rate != 1.0) {
+                    when (rate) {
+                        FilmchenEdit.LEGACY_RATE_TWICE_SLOWER -> append(" x2")
+                        FilmchenEdit.LEGACY_RATE_THREE_TIMES_SLOWER -> append(" x3")
+                        else -> append(" r").append(rate)
+                    }
+                }
                 append('\n')
             }
         }

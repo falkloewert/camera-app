@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.feature.filmchen
 
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenReconciler
 import java.time.Instant
@@ -48,6 +49,9 @@ object FilmchenLabels {
 
     /** `3,0 s`, tenths, for a photo's hold time. */
     fun seconds(ms: Long): String = "%d,%d s".format(ms / 1000, ms % 1000 / 100)
+
+    /** Tempo as on the scale: `0.5x`, `1x`, old 1/3 as `0.33x`. */
+    fun tempo(rate: Double): String = FilmchenEdit.rateText(rate)
 
     /** "1,2 GB" from 1 GB on (decimal units as the system's storage page), "340 MB" below, "0 GB" for nothing. */
     fun size(bytes: Long, locale: Locale = Locale.getDefault()): String = when {

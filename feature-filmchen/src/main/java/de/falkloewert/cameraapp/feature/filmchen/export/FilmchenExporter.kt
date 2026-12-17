@@ -226,7 +226,7 @@ class FilmchenExporter private constructor(
                 EditedMediaItem.Builder(p.mediaItem(end))
                     .setRemoveAudio(p.muted)
                     .setEffects(Effects(listOf(stereo()), video))
-                    .withSpeed(p.speed)
+                    .withRate(p.rate)
                     .build()
             }
         }
@@ -325,12 +325,18 @@ class FilmchenExporter private constructor(
         }
     }
 
-    /** Slow motion: picture and sound of the piece run at 1/[speed], the sound keeps its pitch (as in the preview). */
-    private fun EditedMediaItem.Builder.withSpeed(speed: Int): EditedMediaItem.Builder =
-        if (speed <= 1) this else setSpeed(SpeedParameters(ConstantSpeed(1f / speed), /* shouldMaintainPitch= */ true))
+    /**
+     * Tempo: picture and sound of the piece run at [rate] (slower below 1, faster above), the sound keeps its pitch
+     * (as in the preview). Faster than real time caps the output frame rate, else 5x of 30 fps would export 150 fps.
+     */
+    private fun EditedMediaItem.Builder.withRate(rate: Double): EditedMediaItem.Builder {
+        if (kotlin.math.abs(rate - 1.0) < FilmchenEdit.RATE_TOLERANCE) return this
+        val builder = setSpeed(SpeedParameters(ConstantRate(rate.toFloat()), /* shouldMaintainPitch= */ true))
+        return if (rate > 1.0) builder.setFrameRate(FAST_MAX_FPS) else builder
+    }
 
-    private class ConstantSpeed(private val speed: Float) : SpeedProvider {
-        override fun getSpeed(timeUs: Long) = speed
+    private class ConstantRate(private val rate: Float) : SpeedProvider {
+        override fun getSpeed(timeUs: Long) = rate
 
         override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
     }
@@ -495,6 +501,7 @@ class FilmchenExporter private constructor(
         private const val PENDING_FILE = "filmchen-exports-pending.json"
         private const val PROGRESS_MS = 200L
         private const val PHOTO_FPS = 30
+        private const val FAST_MAX_FPS = 60
         private const val PREFS = "filmchen-export"
         private const val PREF_BEST = "best"
 

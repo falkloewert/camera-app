@@ -1,5 +1,8 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
+import java.util.Locale
+import kotlin.math.abs
+
 /** The film's frame. Automatic (null in the manifest) follows the first piece: portrait 9:16, else 16:9. */
 enum class FilmFormat(val key: String, val width: Int, val height: Int) {
     PORTRAIT("9:16", 9, 16),
@@ -90,19 +93,54 @@ object FilmchenEdit {
     /** A photo's hold time, rounded to [HOLD_STEP_MS] within [MIN_HOLD_MS]..[MAX_HOLD_MS]; videos stay as they are. */
     fun setHold(f: Filmchen, id: String, holdMs: Long): Filmchen = update(f, id) { if (it.photo) it.held(holdMs) else it }
 
-    /** Tempo of a video piece: 1x, or 2x / 3x slower. */
-    val SPEEDS = listOf(1, 2, 3)
+    /** Tempo scale of a video piece: the playback rate in the film (below 1 = slower, above 1 = faster). */
+    val RATES = listOf(0.2, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 20.0)
+
+    /** Tolerance for comparing rates picked from [RATES]. */
+    const val RATE_TOLERANCE = 1e-6
+
+    /** From this rate on the sound turns off automatically (10x, 20x). */
+    const val MUTE_FROM_RATE = 10.0
+
+    /** Old manifest `speed` values: 2 = twice slower (0.5x), 3 and above = three times slower (1/3x). */
+    const val LEGACY_RATE_TWICE_SLOWER = 0.5
+    val LEGACY_RATE_THREE_TIMES_SLOWER = 1.0 / 3.0
 
     /**
-     * Sets the piece's [speed] (not one of [SPEEDS] = unchanged; photos stay). Only the step from 1x to slower
-     * turns the sound off (it would sound wrong); from there the Sound button decides and a later change of speed
-     * leaves it as it is, so nobody's own choice is overwritten.
+     * The playback rate a stored piece uses: [rate] when set (sane and within 0.2..20, otherwise 1x), else derived
+     * from the old [speed] (1 = 1x, 2 = 0.5x, 3 and above = 1/3x, as the old clamp read them).
      */
-    fun setSpeed(f: Filmchen, id: String, speed: Int): Filmchen = update(f, id) { p ->
-        if (p.photo || speed !in SPEEDS || speed == p.tempo) {
+    fun effectiveRate(rate: Double?, speed: Int): Double = when {
+        rate != null -> if (!rate.isFinite() || rate <= 0.0) 1.0 else rate.coerceIn(RATES.first(), RATES.last())
+        speed <= 1 -> 1.0
+        speed == 2 -> LEGACY_RATE_TWICE_SLOWER
+        else -> LEGACY_RATE_THREE_TIMES_SLOWER
+    }
+
+    /** The rate as shown on the scale: [RATES] exact to two decimals, e.g. "0.5x", "1x", old 1/3 as "0.33x". */
+    fun rateText(rate: Double): String {
+        val number = String.format(Locale.US, "%.2f", rate).trimEnd('0').trimEnd('.')
+        return (number.ifEmpty { "0" }) + "x"
+    }
+
+    private fun crossedIntoSilentRegion(from: Double, to: Double): Boolean {
+        val intoSlow = from >= 1.0 - RATE_TOLERANCE && to < 1.0 - RATE_TOLERANCE
+        val intoHigh = from < MUTE_FROM_RATE - RATE_TOLERANCE && to >= MUTE_FROM_RATE - RATE_TOLERANCE
+        return intoSlow || intoHigh
+    }
+
+    /**
+     * Sets the piece's tempo, a rate from [RATES] ([rate] not on the scale = unchanged; photos stay; same effective
+     * rate = unchanged, so an old 0.5x stays as it is). Entering the slow region (from 1x or faster) or reaching
+     * [MUTE_FROM_RATE] turns the sound off (it would sound wrong); from there the Sound button decides and a later
+     * change of tempo leaves it as it is, so nobody's own choice is overwritten.
+     */
+    fun setRate(f: Filmchen, id: String, rate: Double): Filmchen = update(f, id) { p ->
+        val next = RATES.firstOrNull { abs(it - rate) < RATE_TOLERANCE }
+        if (p.photo || next == null || abs(p.playbackRate - next) < RATE_TOLERANCE) {
             p
         } else {
-            p.copy(speed = speed, muted = p.muted || (p.tempo == 1 && speed > 1))
+            p.copy(rate = next, speed = 1, muted = p.muted || crossedIntoSilentRegion(p.playbackRate, next))
         }
     }
 

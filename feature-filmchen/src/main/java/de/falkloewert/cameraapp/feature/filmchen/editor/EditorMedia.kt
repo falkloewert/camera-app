@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToLong
 
 /**
  * What the editor needs to know about a clip file; [portrait] after the rotation tag, [shortSide] in pixels (0 =
@@ -52,23 +53,26 @@ internal fun frameStep(sourceMs: Long, frameMs: Double, step: Int): Long =
 
 /**
  * The next film time [step] frames from [offsetMs] within a piece starting at [spanStartMs] on the timeline (source
- * start [pieceStartMs], timeline length [pieceFilmMs], slow-motion factor [speed]). Stepping past the start lands 1 ms
+ * start [pieceStartMs], timeline length [pieceFilmMs], playback rate [rate]). Stepping past the start lands 1 ms
  * inside the previous piece (or 0); stepping past the end lands at the next piece's first frame.
  */
 internal fun stepFilmTime(
     spanStartMs: Long,
     pieceStartMs: Long,
     pieceFilmMs: Long,
-    speed: Int,
+    rate: Double,
     offsetMs: Long,
     frameMs: Double,
     step: Int,
 ): Long {
     if (step < 0 && offsetMs <= 0L) return (spanStartMs - 1).coerceAtLeast(0)
-    val source = pieceStartMs + offsetMs / speed
-    val rawNext = ((kotlin.math.ceil((source - 1) / frameMs) + step) * frameMs).toLong()
+    // Film time is whole ms while a frame boundary lies between: at rate r the rounding of offsetMs moves the
+    // clip time by up to r/2 ms, so the 1 ms tolerance of the 1x case grows with the rate.
+    val source = pieceStartMs + offsetMs * rate
+    val tolerance = maxOf(1.0, rate)
+    val rawNext = ((kotlin.math.ceil((source - tolerance) / frameMs) + step) * frameMs).toLong()
     if (rawNext < pieceStartMs) return (spanStartMs - 1).coerceAtLeast(0)
-    val target = (rawNext - pieceStartMs) * speed
+    val target = ((rawNext - pieceStartMs) / rate).roundToLong()
     return when {
         target < 0 -> (spanStartMs - 1).coerceAtLeast(0)
         target >= pieceFilmMs -> spanStartMs + pieceFilmMs

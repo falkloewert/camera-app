@@ -21,16 +21,33 @@ class ExportPlanTest {
     private fun film(vararg pieces: FilmchenClip, name: String? = null, folder: String = "2026-12-07") =
         Filmchen(folder = folder, createdAt = 1, customName = name, clips = pieces.toList(), updatedAt = 5)
 
-    @Test fun tempoLengthensTheFilmPieceButNotTheCutsForEditingApps() {
+    @Test fun tempoLengthensOrShortensTheFilmPieceButNotTheCutsForEditingApps() {
+        // Old speed 2 is 0.5x: twice as long in the film, original length for editing apps.
         val f = film(piece("p1", end = 4_000).copy(speed = 2), piece("p2"))
         val infos = mapOf("content://media/p1" to landscape, "content://media/p2" to landscape)
         val filmPlan = ExportPlan.of(f, cuts = false, infos, listOf(f))
         assertEquals(listOf(8_000L, 10_000L), filmPlan.pieces.map { it.lengthMs })
-        assertEquals(listOf(2, 1), filmPlan.pieces.map { it.speed })
+        assertEquals(listOf(0.5, 1.0), filmPlan.pieces.map { it.rate })
         assertEquals(f.totalDurationMs, filmPlan.totalMs)
         val cutsPlan = ExportPlan.of(f, cuts = true, infos, listOf(f))
         assertEquals(listOf(4_000L, 10_000L), cutsPlan.pieces.map { it.lengthMs })
-        assertEquals(listOf(1, 1), cutsPlan.pieces.map { it.speed })
+        assertEquals(listOf(1.0, 1.0), cutsPlan.pieces.map { it.rate })
+    }
+
+    @Test fun fractionalAndFastRatesCountTheFilmLengthWithTheSameRoundingAsTheEditor() {
+        val p1 = piece("p1", dur = 10_000)
+        val f = listOf(0.75, 2.0, 20.0).fold(film(p1)) { acc, rate -> FilmchenEdit.setRate(acc, "p1", rate) }
+        val infos = mapOf("content://media/p1" to landscape)
+        val plan = ExportPlan.of(f, cuts = false, infos, listOf(f))
+        assertEquals(500L, plan.totalMs) // 10 s at 20x
+        assertEquals(20.0, plan.pieces.single().rate, 0.0)
+        val slower = FilmchenEdit.setRate(film(p1), "p1", 0.75)
+        assertEquals(13_333L, ExportPlan.of(slower, false, infos, listOf(slower)).totalMs)
+        assertEquals(13_333L, slower.totalDurationMs)
+        assertEquals(10_000L, ExportPlan.of(slower, true, infos, listOf(slower)).totalMs)
+        val faster = FilmchenEdit.setRate(film(p1), "p1", 2.0)
+        assertEquals(5_000L, ExportPlan.of(faster, false, infos, listOf(faster)).totalMs)
+        assertEquals(10_000L, ExportPlan.of(faster, true, infos, listOf(faster)).totalMs)
     }
 
     @Test fun theFilmFollowsThePiecesAndSkipsMissingClips() {
