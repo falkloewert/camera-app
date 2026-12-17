@@ -66,8 +66,11 @@ internal fun stepFilmTime(
     step: Int,
 ): Long {
     if (step < 0 && offsetMs <= 0L) return (spanStartMs - 1).coerceAtLeast(0)
-    val source = pieceStartMs + (offsetMs * rate).roundToLong()
-    val rawNext = ((kotlin.math.ceil((source - 1) / frameMs) + step) * frameMs).toLong()
+    // Film time is whole ms while a frame boundary lies between: at rate r the rounding of offsetMs moves the
+    // clip time by up to r/2 ms, so the 1 ms tolerance of the 1x case grows with the rate.
+    val source = pieceStartMs + offsetMs * rate
+    val tolerance = maxOf(1.0, rate)
+    val rawNext = ((kotlin.math.ceil((source - tolerance) / frameMs) + step) * frameMs).toLong()
     if (rawNext < pieceStartMs) return (spanStartMs - 1).coerceAtLeast(0)
     val target = ((rawNext - pieceStartMs) / rate).roundToLong()
     return when {

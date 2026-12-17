@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -27,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -93,9 +94,9 @@ private const val FLING_MIN_TICKS_PER_S = 1.5f
 
 /**
  * The tempo scale (#158, "Skala"): the ruler with a fixed needle, the value above it. Swiping snaps on release, each
- * crossed value vibrates, each value is tappable; the left button goes back to the tools, the right one resets to 1x.
- * [onRate] is called only when the scale has settled, never while dragging. A value not on the scale (old 1/3x) is
- * shown exactly until the user touches the scale.
+ * crossed value vibrates, each value is tappable (a tap anywhere on the ruler picks the tick under the finger); the
+ * left button goes back to the tools, the right one resets to 1x. [onRate] is called only when the scale has settled,
+ * never while dragging. A value not on the scale (old 1/3x) is shown exactly until the user touches the scale.
  */
 @Composable
 internal fun TempoScale(
@@ -115,6 +116,18 @@ internal fun TempoScale(
     var shownRate by remember { mutableStateOf(rate) }
     var lastTick by remember { mutableIntStateOf(tempoNearest(startPosition.toDouble())) }
     var settle by remember { mutableStateOf<Job?>(null) }
+    var pendingTarget by remember { mutableStateOf<Int?>(null) }
+    var active by remember { mutableStateOf(false) }
+
+    // A reload from outside (another editor saved over it) shows its new rate, unless the user is on the scale now.
+    LaunchedEffect(rate) {
+        if (!active && settle == null && abs(rate - shownRate) > FilmchenEdit.RATE_TOLERANCE) {
+            val position = tempoPosition(rate).toFloat()
+            index = position
+            shownRate = rate
+            lastTick = tempoNearest(position.toDouble())
+        }
+    }
 
     fun showTick(tick: Int) {
         if (tick != lastTick) {
@@ -127,6 +140,8 @@ internal fun TempoScale(
     fun settleTo(target: Int) {
         settle?.cancel()
         val goal = target.coerceIn(0, FilmchenEdit.RATES.lastIndex)
+        pendingTarget = goal
+        active = true
         settle = scope.launch {
             val start = index
             if (abs(start - goal) > 1e-4f) {
@@ -144,6 +159,8 @@ internal fun TempoScale(
             }
             index = goal.toFloat()
             showTick(goal)
+            pendingTarget = null
+            active = false
             currentOnRate(FilmchenEdit.RATES[goal])
         }
     }
@@ -166,7 +183,11 @@ internal fun TempoScale(
     ) {
         IconButton(
             onClick = {
+                // A settle still running was already released by the user: its value stands before the scale closes.
                 settle?.cancel()
+                pendingTarget?.let { currentOnRate(FilmchenEdit.RATES[it]) }
+                pendingTarget = null
+                active = false
                 onBack()
             },
             modifier = Modifier
@@ -202,13 +223,19 @@ internal fun TempoScale(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             settle?.cancel()
+                            active = true
                             val samples = ArrayDeque<Pair<Long, Float>>()
                             samples.addLast(down.uptimeMillis to down.position.x)
                             var dragging = false
                             var lastX = down.position.x
                             while (true) {
                                 val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    // The pointer vanished (gesture cancelled): settle where it is.
+                                    settleTo(tempoNearest(index.toDouble()))
+                                    break
+                                }
                                 samples.addLast(change.uptimeMillis to change.position.x)
                                 while (samples.size > 6) samples.removeFirst()
                                 if (!change.pressed) {
@@ -219,6 +246,10 @@ internal fun TempoScale(
                                         val velocityTicks = -(last.second - first.second) * 1000f / dt / stepPx
                                         val travel = if (abs(velocityTicks) > FLING_MIN_TICKS_PER_S) velocityTicks * FLING_PROJECTION_S else 0f
                                         settleTo(tempoNearest((index + travel).toDouble()))
+                                    } else {
+                                        // A tap anywhere on the ruler picks the tick under the finger (both ends clamp).
+                                        val centerX = size.width / 2f
+                                        settleTo(tempoNearest((index + (change.position.x - centerX) / stepPx).toDouble()))
                                     }
                                     break
                                 }
@@ -249,7 +280,7 @@ internal fun TempoScale(
                                 .offset { IntOffset((centerX + (i - index) * tickWidthPx - tickWidthPx / 2f).roundToInt(), 0) }
                                 .width(TICK_SPACING)
                                 .fillMaxHeight()
-                                .toggleable(value = isCurrent, role = Role.RadioButton, onValueChange = { settleTo(i) })
+                                .selectable(selected = isCurrent, role = Role.RadioButton, onClick = { settleTo(i) })
                                 .semantics { contentDescription = FilmchenEdit.rateText(value) },
                             contentAlignment = Alignment.BottomCenter,
                         ) {

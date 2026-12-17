@@ -440,6 +440,18 @@ fun FilmchenEditorScreen(
         player.volume = if (isMissing || currentId in mutedIds) 0f else 1f
     }
     LaunchedEffect(rates, currentId) { player.setPlaybackRate(rates[currentId] ?: 1.0) }
+    // ExoPlayer's audio sink caps the speed at 8x (DefaultAudioSink.MAX_PLAYBACK_SPEED). Faster pieces tenfold and
+    // more (10x/20x are muted anyway) run video-only in the preview, else the audio clock held picture and line at 8x.
+    var audioDisabled by remember { mutableStateOf(false) }
+    LaunchedEffect(rates, currentId) {
+        val off = (rates[currentId] ?: 1.0) > MAX_PLAYBACK_WITH_AUDIO
+        if (off != audioDisabled) {
+            audioDisabled = off
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, off)
+                .build()
+        }
+    }
     LaunchedEffect(playing) {
         while (playing) {
             withFrameNanos { frameNanos = it }
@@ -1499,3 +1511,4 @@ private const val PRELOAD_PIECES = 4 // the piece at the line and the next three
 private const val DELIVERED_FRESH_NANOS = 200_000_000L
 private const val REPEAT_START_MS = 400L
 private const val REPEAT_FAST_MS = 50L
+private const val MAX_PLAYBACK_WITH_AUDIO = 8.0

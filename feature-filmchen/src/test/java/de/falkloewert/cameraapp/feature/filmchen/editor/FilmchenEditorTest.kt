@@ -167,4 +167,27 @@ class FilmchenEditorTest {
         // Faster (2x): one frame of the clip is 1/2 frame of film time, 33 ms clip = 16.5 ms film.
         assertEquals(2_017L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 1_500, rate = 2.0, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = 1))
     }
+
+    @Test fun fastRatesStepEveryFrameForwardAndBackWithoutSticking() {
+        fun walk(rate: Double, filmMs: Long, frames: Int): Pair<List<Long>, List<Long>> {
+            val forward = mutableListOf(0L)
+            while (forward.size < frames) forward += stepFilmTime(2_000, 0, filmMs, rate, forward.last(), DEFAULT_FRAME_MS, 1) - 2_000
+            val backFrom = forward[3]
+            val back = mutableListOf(backFrom)
+            while (back.last() > 0L) back += stepFilmTime(2_000, 0, filmMs, rate, back.last(), DEFAULT_FRAME_MS, -1) - 2_000
+            return forward to back
+        }
+        // 30 fps clip: frame boundaries at film 0, 6.7, 13.3, 20 ... (5x), rounded to whole ms.
+        val (f5, b5) = walk(5.0, 600, 6)
+        assertEquals(listOf(0L, 7L, 13L, 20L, 27L, 33L), f5)
+        assertEquals(listOf(20L, 13L, 7L, 0L), b5)
+        val (f10, b10) = walk(10.0, 300, 6)
+        assertEquals(listOf(0L, 3L, 7L, 10L, 13L, 17L), f10)
+        assertEquals(listOf(10L, 7L, 3L, 0L), b10)
+        val (f20, b20) = walk(20.0, 150, 6)
+        assertEquals(listOf(0L, 2L, 3L, 5L, 7L, 8L), f20)
+        assertEquals(listOf(5L, 3L, 2L, 0L), b20)
+        // At the very start a step back still crosses into the previous piece.
+        assertEquals(1_999L, stepFilmTime(2_000, 0, 600, 5.0, 0L, DEFAULT_FRAME_MS, -1))
+    }
 }
