@@ -224,8 +224,10 @@ private suspend fun captureSurface(
 ): Bitmap? {
     if (!surfaceView.holder.surface.isValid) return null
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val requested = android.os.SystemClock.elapsedRealtime()
     return suspendCancellableCoroutine { cont ->
         val callback = PixelCopy.OnPixelCopyFinishedListener { result ->
+            Log.d("CameraPreview", "pixelCopy result=$result after ${android.os.SystemClock.elapsedRealtime() - requested} ms")
             if (result == PixelCopy.SUCCESS) {
                 if (cont.isActive) cont.resume(bitmap) else bitmap.recycle()
             } else {
