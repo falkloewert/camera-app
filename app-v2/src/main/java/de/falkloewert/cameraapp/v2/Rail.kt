@@ -187,8 +187,13 @@ internal fun Rail(
         }
         // Off, the timer waits behind the arrow; set, it stays in sight with its seconds (Falk 2026-12-16).
         RailPlace(rail.timer?.takeIf { open || it > 0 || timerPicking }) { seconds ->
-            RailRow(stringResource(R.string.setting_timer), open && !timerPicking) {
-                TimerCapsule(Control.TIMER, stringResource(R.string.setting_timer), seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
+            val label = stringResource(R.string.setting_timer)
+            Box(contentAlignment = Alignment.CenterEnd) {
+                RailLabel(
+                    label.takeIf { open && !timerPicking },
+                    Modifier.padding(end = RAIL_BUTTON_SIZE + CAPSULE_GAP * 2),
+                )
+                TimerCapsule(Control.TIMER, label, seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
                     onTimerPicking(false)
                     onTimer(it)
                 }
@@ -292,17 +297,22 @@ private fun RailRow(label: String, open: Boolean, hint: String? = null, button: 
             }
         }
         // The name glides in from the button and back, so a reason taking its place slides over instead of jumping.
-        FadeAway(label.takeIf { open && hint == null }, slide = Orientation.Horizontal) { name ->
-            Surface(shape = CircleShape, color = overlayContainer(), modifier = Modifier.padding(end = CameraSpacing.Sm)) {
-                Text(
-                    name,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs),
-                )
-            }
-        }
+        RailLabel(label.takeIf { open && hint == null })
         button()
+    }
+}
+
+@Composable
+private fun RailLabel(label: String?, modifier: Modifier = Modifier) {
+    FadeAway(label, modifier, slide = Orientation.Horizontal) { name ->
+        Surface(shape = CircleShape, color = overlayContainer(), modifier = Modifier.padding(end = CameraSpacing.Sm)) {
+            Text(
+                name,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs),
+            )
+        }
     }
 }
 
