@@ -72,6 +72,8 @@ enum class Control(val label: String, val place: Place) {
     NIGHT("Nacht", Place.RAIL),
     DUAL("Dual", Place.RAIL),
     FILMCHEN("Filmchen", Place.RAIL),
+    /** Only in a paused recording (#197): delays the next resume, for one resume only, never stored. */
+    PAUSE_TIMER("Pause-Timer", Place.RAIL),
     /** Self-timer for every mode (#180, one value for photo and video): the countdown ends in the photo or the start of the recording. */
     TIMER("Timer", Place.RAIL_MORE),
     GRID("Raster", Place.RAIL_MORE),
@@ -142,15 +144,15 @@ object ControlMap {
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
                 Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
-                Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.VIDEO_QUALITY,
+                Control.PAUSE_TIMER, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),
         // Records the composited frame in a fixed quality (two cameras at once stream at most 1440p).
         ModeEntry(
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.SETTINGS,
-                Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
+                Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.PAUSE_TIMER,
+                Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
         ),

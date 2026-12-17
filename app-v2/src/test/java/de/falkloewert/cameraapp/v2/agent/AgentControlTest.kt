@@ -396,6 +396,26 @@ class AgentControlTest {
     }
 
     @Test
+    fun thePauseTimerOnlyInAPauseAndItsCountdownCountsAsGoingOn() {
+        run("modus", "video")
+        run("ausloesen")
+        assertEquals("nicht-verfuegbar", run("pausetimer", "3").fehler)
+        run("pause", "an")
+        assertTrue(run("pausetimer", "3").ok)
+        assertTrue(run("status").json.contains("\"pausetimer\":3"))
+
+        // „aus“ starts the countdown, a second „aus“ lets it run, „an“ cancels it like a tap.
+        assertTrue(run("pause", "aus").ok)
+        assertEquals(3, vm.currentScreenState().countdown)
+        assertTrue(run("pause", "aus").ok)
+        assertEquals(3, vm.currentScreenState().countdown)
+        assertTrue(run("pause", "an").ok)
+        assertNull(vm.currentScreenState().countdown)
+        assertTrue(engine.state.value.isPaused)
+        assertEquals(3, vm.currentScreenState().rail.pauseTimer)
+    }
+
+    @Test
     fun aToggleSeriesOfAnotherSwitchCountsWhatTheScreenTook() {
         val answer = series("raster", "wechseln", times = 3)
 

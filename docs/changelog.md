@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-17 (Pause-Timer, #197, Variante P1 aus dem Mockup):** In der Video-Pause (Video, Dual-Video) sitzt unter der Lampe ein eigener Pause-Timer, gleiche Kapsel wie der Timer (`Control.PAUSE_TIMER`, `Place.RAIL`). „Weiter“ startet bei gesetztem Wert den Countdown (Zahl, Ring, Kreuz weiß auf dem roten Stopp), Kreuz oder „Weiter“ brechen ab. Danach und beim Stopp wieder aus, nie gespeichert. Agenten-Befehl `pausetimer`. Countdown in der Pause blendet nichts blass zurück.
 - **2026-12-16 (Timer aus wieder hinter dem Pfeil, #136):** Falk: aus bleibt der Timer zugeklappt verborgen, nur gesetzt steht er mit Zahl in der Leiste. `Control.TIMER` wieder `RAIL_MORE`.
 - **2026-12-16 (Timer-Kapsel in der Leiste, #136, Variante A aus dem Mockup):**
   Timer sitzt vor dem Pfeil (`Control.TIMER` jetzt `Place.RAIL`), der Pfeil trägt nur noch das Raster, Badge am Pfeil entfällt. Aus: normales Timer-Symbol. Tippen öffnet nach links eine Kapsel mit Stoppuhren 3/5/10 und ganz rechts der durchgestrichenen Stoppuhr (Aus), Google-Kamera-Stil; gesetzt zeigt der weiße Knopf die Sekunden fett in der Stoppuhr (immer 24 dp). `stepTimer` entfällt, Auswahl über `setTimer`. Mockup: `~/vorschau/timer-neu/` auf docker01.

@@ -494,6 +494,19 @@ class ScreenStateTest {
     }
 
     @Test
+    fun thePauseTimerShowsOnlyInAPauseWithoutCountdownAndItsCountdownDimsNothing() {
+        val paused = bound(CaptureMode.VIDEO, recording = true).copy(isPaused = true)
+        val timer = granted.copy(pauseTimerSeconds = 5)
+        assertEquals(5, buildScreenState(paused, caps, timer).rail.pauseTimer)
+        assertNull(buildScreenState(bound(CaptureMode.VIDEO, recording = true), caps, timer).rail.pauseTimer)
+        assertNull(buildScreenState(paused.copy(isStopping = true), caps, timer).rail.pauseTimer)
+        val counting = buildScreenState(paused, caps, timer.copy(countdown = 5))
+        assertNull(counting.rail.pauseTimer)
+        assertFalse(counting.dimmed)
+        assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, granted.copy(countdown = 3)).dimmed)
+    }
+
+    @Test
     fun theVideoCountdownTakesTheChipsAndTheMicHint() {
         val counting = granted.copy(countdown = 3)
         val noMic = granted.copy(micAccess = CameraAccess.ASK)

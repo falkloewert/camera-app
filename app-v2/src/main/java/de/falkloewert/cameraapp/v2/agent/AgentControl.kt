@@ -82,11 +82,19 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 if (state.rail.timer == null) unavailable("Der Timer ist während Aufnahme, Countdown und Nachtfoto weg.") else done { viewModel.setTimer(seconds) }
             }
         } ?: unknownValue(cmd, value, TIMER_SECONDS.map { it.toString() })
+        "pausetimer" -> value?.toIntOrNull()?.takeIf { it in TIMER_SECONDS }?.let { seconds ->
+            onCamera { state ->
+                if (state.rail.pauseTimer == null) unavailable("Den Pause-Timer gibt es nur in einer pausierten Aufnahme ohne Countdown.") else done { viewModel.setPauseTimer(seconds) }
+            }
+        } ?: unknownValue(cmd, value, TIMER_SECONDS.map { it.toString() })
         // #191: like the rail's buttons; a mode that locks one says so, as its grey button does.
         "licht" -> switch(cmd, value, Control.LIGHT, { it.rail.lightOn.takeIf { _ -> it.rail.light != null } }) { viewModel.toggleLight() }
         "nachtautomatik" -> switch(cmd, value, Control.NIGHT, { it.rail.night }) { viewModel.toggleNight() }
         "raster" -> switch(cmd, value, Control.GRID, { it.rail.grid }) { viewModel.setGrid(!it) }
-        "pause" -> switch(cmd, value, Control.PAUSE, { state -> state.isPaused.takeIf { state.showPause } }) { viewModel.onPauseResume() }
+        // Counting down to resume (#197) counts as going on: „aus“ lets it run, „an“ and „wechseln“ cancel it like a tap.
+        "pause" -> switch(cmd, value, Control.PAUSE, { state -> (state.isPaused && state.countdown == null).takeIf { state.showPause } }) {
+            viewModel.onPauseResume()
+        }
         "zoom" -> onCamera { state ->
             val stops = state.zoomChips.map { it.ratio }
             // Only the stops, like the buttons above the shutter; the agent reads them from `zoomstufen`.
@@ -306,6 +314,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "dual" to state.screenMode.dual,
             "kamera" to LENSES.entries.first { it.value == state.lens }.key,
             "timer" to state.rail.timer,
+            "pausetimer" to state.rail.pauseTimer,
             // #191: the rail's switches, null while the button is not there; the zoom the camera has and its stops.
             "licht" to state.rail.light?.let { mapOf("art" to LIGHT_KINDS.getValue(it), "an" to state.rail.lightOn) },
             "nachtautomatik" to state.rail.night,
@@ -400,7 +409,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     companion object {
         val COMMANDS = listOf(
-            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "staerke", "helligkeit", "warm",
+            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
             "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "ausloesen", "seite", "warte",
         )
 

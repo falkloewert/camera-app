@@ -77,8 +77,9 @@ import kotlinx.coroutines.delay
 
 /**
  * The rail top right (#125, like Snapchat): light, night, dual and Filmchen as symbols, the timer too while set
- * (#136), otherwise it and the grid sit behind the arrow; opened, every button carries its name. [timerPicking]: the timer capsule is open; the screen closes it on a
- * viewfinder tap. [filmchen] null hides the Filmchen button (recording, not loaded).
+ * (#136), otherwise it and the grid sit behind the arrow; opened, every button carries its name. In a paused recording
+ * the pause timer (#197) sits under the light. [timerPicking]: the capsule of the timer or the pause timer (never both
+ * in sight) is open; the screen closes it on a viewfinder tap. [filmchen] null hides the Filmchen button (recording, not loaded).
  */
 @Composable
 internal fun Rail(
@@ -94,12 +95,13 @@ internal fun Rail(
     timerPicking: Boolean,
     onTimerPicking: (Boolean) -> Unit,
     onGrid: (Boolean) -> Unit,
+    onPauseTimer: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(rail.hasMore) { if (!rail.hasMore) open = false }
-    // The timer capsule (#136) goes with the timer, e.g. when a recording starts.
-    LaunchedEffect(rail.timer == null) { if (rail.timer == null) onTimerPicking(false) }
+    // The capsule (#136) closes whenever the timer or the pause timer (#197) comes or goes: recording, resuming, a countdown.
+    LaunchedEffect(rail.timer == null, rail.pauseTimer == null) { onTimerPicking(false) }
     // A locked button (#160) explains itself for a while; gone with the lock, e.g. when a countdown starts.
     var hint by remember { mutableStateOf<Control?>(null) }
     // Each tap counts, so a second tap shows the reason for the full time again.
@@ -141,6 +143,12 @@ internal fun Rail(
             }
             toggle(Control.LIGHT, icon, stringResource(label), s, onLight)
         }
+        RailPlace(rail.pauseTimer) { seconds ->
+            TimerCapsule(Control.PAUSE_TIMER, stringResource(R.string.rail_pause_timer), seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
+                onTimerPicking(false)
+                onPauseTimer(it)
+            }
+        }
         // Moon with an A: auto night; whether night runs right now shows the moon in the shutter (#142).
         RailPlace(slot(Control.NIGHT, rail.night)) { s -> toggle(Control.NIGHT, R.drawable.ic_night_auto, stringResource(R.string.night_auto), s, onNight) }
         RailPlace(slot(Control.DUAL, rail.dual)) { s -> toggle(Control.DUAL, R.drawable.ic_dual, stringResource(R.string.mode_dual), s, onDual) }
@@ -162,7 +170,7 @@ internal fun Rail(
         // Off, the timer waits behind the arrow; set, it stays in sight with its seconds (Falk 2026-12-16).
         RailPlace(rail.timer?.takeIf { open || it > 0 || timerPicking }) { seconds ->
             RailRow(stringResource(R.string.setting_timer), open && !timerPicking) {
-                TimerCapsule(seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
+                TimerCapsule(Control.TIMER, stringResource(R.string.setting_timer), seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
                     onTimerPicking(false)
                     onTimer(it)
                 }
@@ -292,10 +300,19 @@ private fun railButtonColors() =
  * The timer in the rail (#136, Google camera style). Closed it is one rail button: off the plain timer symbol, set
  * filled white with the seconds in the stopwatch. A tap grows it left, at the same height, into a capsule of
  * stopwatches 3, 5 and 10 s and, at the button's own place, the struck-through stopwatch for off; the current value
- * is filled white, a tap picks and closes. Only the width moves, so nothing below the rail shifts.
+ * is filled white, a tap picks and closes. Only the width moves, so nothing below the rail shifts. The pause timer
+ * (#197) is the same capsule; [control] gives the test tags, [label] the name.
  */
 @Composable
-private fun TimerCapsule(seconds: Int, picking: Boolean, glyphAngle: State<Float>, onOpen: () -> Unit, onPick: (Int) -> Unit) {
+private fun TimerCapsule(
+    control: Control,
+    label: String,
+    seconds: Int,
+    picking: Boolean,
+    glyphAngle: State<Float>,
+    onOpen: () -> Unit,
+    onPick: (Int) -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val choices = TIMER_SECONDS.drop(1)
     val width by animateDpAsState(
@@ -319,22 +336,21 @@ private fun TimerCapsule(seconds: Int, picking: Boolean, glyphAngle: State<Float
         Row(Modifier.wrapContentWidth(Alignment.End, unbounded = true), horizontalArrangement = Arrangement.spacedBy(CAPSULE_GAP)) {
             if (picking || width > RAIL_BUTTON_SIZE) {
                 choices.forEach { choice ->
-                    val label = stringResource(R.string.timer_seconds, choice)
+                    val choiceLabel = stringResource(R.string.timer_seconds, choice)
                     val on = picking && choice == seconds
-                    Choice(on, "${Control.TIMER.name}_$choice", { onPick(choice) }) {
-                        TimerClock(choice, label, digits = if (on) scheme.onSurface else scheme.surface, glyphAngle)
+                    Choice(on, "${control.name}_$choice", { onPick(choice) }) {
+                        TimerClock(choice, choiceLabel, digits = if (on) scheme.onSurface else scheme.surface, glyphAngle)
                     }
                 }
             }
             if (picking) {
-                Choice(seconds == 0, "${Control.TIMER.name}_0", { onPick(0) }) {
+                Choice(seconds == 0, "${control.name}_0", { onPick(0) }) {
                     TimerIcon(R.drawable.ic_timer_off_filled, stringResource(R.string.timer_off), glyphAngle)
                 }
             } else {
-                val label = stringResource(R.string.setting_timer)
                 val state = if (seconds > 0) stringResource(R.string.timer_seconds, seconds) else stringResource(R.string.timer_off)
                 Box(Modifier.semantics { stateDescription = state }) {
-                    Choice(seconds > 0, Control.TIMER.name, onOpen) {
+                    Choice(seconds > 0, control.name, onOpen) {
                         if (seconds > 0) TimerClock(seconds, label, digits = scheme.onSurface, glyphAngle) else TimerIcon(R.drawable.ic_timer, label, glyphAngle)
                     }
                 }

@@ -123,10 +123,11 @@ class CameraViewModel(
 
     private val ambientLux = MutableSharedFlow<Float>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    /** The running self-timer and the mode and lens it was started on. */
+    /** The running self-timer, the mode and lens it was started on and what it does at the end. */
     private var countdownJob: Job? = null
     private var countdownMode: CaptureMode? = null
     private var countdownLens: LensFacing? = null
+    private var countdownAction: CameraAction? = null
 
     val uiState: StateFlow<CameraScreenState> =
         combine(engine.state, engine.capabilities, local, ::buildScreenState).stateIn(
@@ -217,6 +218,8 @@ class CameraViewModel(
             )
         }
         if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
+        // The pause timer holds for one resume only (#197): recording again or stopped, it is off.
+        if (!state.isPaused && s.pauseTimerSeconds != 0) next = next.copy(pauseTimerSeconds = 0)
         val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
         if (videoMode && state.mode != s.lastVideoMode) {
             next = next.copy(lastVideoMode = state.mode)
@@ -357,7 +360,9 @@ class CameraViewModel(
         val state = engine.state.value
         if (countdownJob != null) return cancelCountdown()
         val seconds = local.value.timerSeconds
-        if (seconds > 0 && !state.isRecording && uiState.value.shutterEnabled) return startCountdown(seconds, state.mode, state.lens)
+        if (seconds > 0 && !state.isRecording && uiState.value.shutterEnabled) {
+            return startCountdown(seconds, state.mode, state.lens, if (state.mode == CaptureMode.PHOTO) CameraAction.CapturePhoto else CameraAction.StartRecording)
+        }
         engine.dispatch(
             when {
                 state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
@@ -367,13 +372,22 @@ class CameraViewModel(
         )
     }
 
-    /** Pauses the running video recording, or continues a paused one. */
-    fun onPauseResume() =
-        engine.dispatch(if (engine.state.value.isPaused) CameraAction.ResumeRecording else CameraAction.PauseRecording)
+    /**
+     * Pauses the running video recording, or continues a paused one; with a pause timer (#197) after its countdown.
+     * During that countdown the button cancels it, like the cross in the shutter.
+     */
+    fun onPauseResume() {
+        val state = engine.state.value
+        if (countdownJob != null) return cancelCountdown()
+        val seconds = local.value.pauseTimerSeconds
+        if (state.isPaused && seconds > 0) return startCountdown(seconds, state.mode, state.lens, CameraAction.ResumeRecording)
+        engine.dispatch(if (state.isPaused) CameraAction.ResumeRecording else CameraAction.PauseRecording)
+    }
 
-    private fun startCountdown(seconds: Int, mode: CaptureMode, lens: LensFacing) {
+    private fun startCountdown(seconds: Int, mode: CaptureMode, lens: LensFacing, action: CameraAction) {
         countdownMode = mode
         countdownLens = lens
+        countdownAction = action
         countdownJob = viewModelScope.launch {
             for (left in seconds downTo 1) {
                 local.update { it.copy(countdown = left) }
@@ -382,7 +396,7 @@ class CameraViewModel(
             countdownJob = null
             // Capture first: with the countdown gone a waiting auto night switch rebinds at once, the photo
             // must be pending by then (the switch then waits for it). Any change of mode stopped the countdown.
-            engine.dispatch(if (mode == CaptureMode.PHOTO) CameraAction.CapturePhoto else CameraAction.StartRecording)
+            engine.dispatch(action)
             local.update { it.copy(countdown = null) }
         }
     }
@@ -396,17 +410,23 @@ class CameraViewModel(
 
     /**
      * Anything that rebinds or ends the session (mode, lens, double tap, night fallback, error) stops it;
-     * auto night waits for the countdown instead.
+     * auto night waits for the countdown instead. A countdown to resume (#197) also ends with the pause.
      */
     private fun stopCountdownIfInterrupted(state: CameraUiState) {
         if (countdownJob == null) return
-        if (state.mode != countdownMode || state.binding != BindingStatus.BOUND || state.lens != countdownLens) {
+        val resumeGone = countdownAction == CameraAction.ResumeRecording && (!state.isPaused || state.isStopping)
+        if (state.mode != countdownMode || state.binding != BindingStatus.BOUND || state.lens != countdownLens || resumeGone) {
             cancelCountdown()
         }
     }
 
     fun setTimer(seconds: Int) {
         if (seconds in TIMER_SECONDS) local.update { it.copy(timerSeconds = seconds) }
+    }
+
+    /** Only while paused: the reset when recording goes on lives in [onEngineState]. */
+    fun setPauseTimer(seconds: Int) {
+        if (seconds in TIMER_SECONDS && engine.state.value.isPaused) local.update { it.copy(pauseTimerSeconds = seconds) }
     }
 
     fun setGrid(on: Boolean) = local.update { it.copy(grid = on) }

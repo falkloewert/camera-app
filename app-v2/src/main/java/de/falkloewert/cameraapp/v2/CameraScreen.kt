@@ -507,6 +507,7 @@ fun CameraScreen(
             timerPicking = timerPicking,
             onTimerPicking = { timerPicking = it },
             onGrid = viewModel::setGrid,
+            onPauseTimer = viewModel::setPauseTimer,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .navigationBarsPadding()
@@ -691,6 +692,7 @@ private fun Controls(
                 Presence(if (state.showPause) Presence.SHOWN else Presence.GONE) {
                     PauseButton(
                         paused = state.isPaused,
+                        counting = state.countdown != null,
                         enabled = !state.isStopping,
                         glyphAngle = glyphAngle,
                         onClick = viewModel::onPauseResume,
@@ -709,8 +711,8 @@ private fun Controls(
                     // (#152); the moon wins, it warns of the wait.
                     centerOverlay = when {
                         state.countdown != null -> {
-                            // White on the red video shutter (#180).
-                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
+                            // White on the red video shutter (#180) and on the red stop of a paused recording (#197).
+                            val tint = if (state.shutter == ShutterButtonState.PhotoIdle) Color.Black else Color.White
                             { Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         state.nightShutter -> {
@@ -1162,7 +1164,7 @@ private fun HoldStillHint() {
 
 /** Pause or resume of a running video recording, in the thumbnail's place left of the shutter. */
 @Composable
-private fun PauseButton(paused: Boolean, enabled: Boolean, glyphAngle: State<Float>, onClick: () -> Unit) {
+private fun PauseButton(paused: Boolean, counting: Boolean, enabled: Boolean, glyphAngle: State<Float>, onClick: () -> Unit) {
     FilledTonalIconButton(
         onClick = onClick,
         enabled = enabled,
@@ -1170,7 +1172,14 @@ private fun PauseButton(paused: Boolean, enabled: Boolean, glyphAngle: State<Flo
     ) {
         Icon(
             painter = painterResource(if (paused) R.drawable.ic_resume else R.drawable.ic_pause),
-            contentDescription = stringResource(if (paused) R.string.resume_recording else R.string.pause_recording),
+            // In the countdown to resume (#197) a tap cancels it, like the cross.
+            contentDescription = stringResource(
+                when {
+                    counting -> R.string.shutter_cancel_countdown
+                    paused -> R.string.resume_recording
+                    else -> R.string.pause_recording
+                },
+            ),
             modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
         )
     }
