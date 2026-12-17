@@ -1,7 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.graphics.Bitmap
-import android.graphics.Rect
+import android.graphics.Rect as AndroidRect
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Size
@@ -213,7 +213,7 @@ private fun PreviewView.streaming(): Boolean = previewStreamState.value == Previ
  */
 private suspend fun captureSurface(
     surfaceView: SurfaceView,
-    source: Rect?,
+    source: AndroidRect?,
     width: Int,
     height: Int,
 ): Bitmap? {
@@ -270,7 +270,7 @@ private suspend fun PreviewView.showsBlack(): Boolean {
     for ((x, y) in BLACK_PROBES) {
         val left = ((x * (width - 1)).toInt() - BLACK_PROBE_SIZE / 2).coerceIn(0, width - BLACK_PROBE_SIZE)
         val top = ((y * (height - 1)).toInt() - BLACK_PROBE_SIZE / 2).coerceIn(0, height - BLACK_PROBE_SIZE)
-        val rect = Rect(left, top, left + BLACK_PROBE_SIZE, top + BLACK_PROBE_SIZE)
+        val rect = AndroidRect(left, top, left + BLACK_PROBE_SIZE, top + BLACK_PROBE_SIZE)
         val probe = captureSurface(surfaceView, rect, BLACK_PROBE_SIZE, BLACK_PROBE_SIZE) ?: return false
         val black = (0 until BLACK_PROBE_SIZE).all { px ->
             (0 until BLACK_PROBE_SIZE).all { py ->
