@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FrameStepTest {
+    private fun frameStep(sourceMs: Long, frameMs: Double, step: Int) = stepFilmTime(
+        spanStartMs = 0, pieceStartMs = 0, pieceFilmMs = 10_000, rate = 1.0,
+        offsetMs = sourceMs, frameMs = frameMs, step = step,
+    )
+
     // An exact seek shows the first frame starting at or after the time.
     private fun frameOf(sourceMs: Long, frameMs: Double) = kotlin.math.ceil(sourceMs / frameMs - 1e-9).toLong()
 

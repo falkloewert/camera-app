@@ -1,11 +1,8 @@
 package de.falkloewert.cameraapp.feature.filmchen
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,22 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-/** Reading the clips of an earlier install: photos and videos (Android 12: the whole shared storage, read only). */
-val MEDIA_READ_PERMISSIONS: Array<String> =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_IMAGES)
-    } else {
-        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
-
-/** All of them, not only "selected photos" (Android 14), which would leave most old clips unreadable. */
-fun Context.canReadAllMedia(): Boolean =
-    MEDIA_READ_PERMISSIONS.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+import de.falkloewert.cameraapp.core.media.filmchen.canReadAllMedia
+import de.falkloewert.cameraapp.core.media.filmchen.mediaReadPermissions
 
 /**
  * Above the Filmchen list after a reinstall: offers the backup of the earlier install ([BackupCard.OFFER]: asks for
@@ -93,7 +79,7 @@ fun FilmchenBackupCard(keeper: FilmchenBackupKeeper, pickerStart: Uri) {
             text = stringResource(R.string.filmchen_backup_offer_text),
             problem = problem?.let { stringResource(it) },
             secondary = stringResource(R.string.filmchen_backup_decline) to { declining = true },
-            primary = stringResource(R.string.filmchen_backup_take) to { forPicking.launch(MEDIA_READ_PERMISSIONS) },
+            primary = stringResource(R.string.filmchen_backup_take) to { forPicking.launch(mediaReadPermissions()) },
         )
         card == BackupCard.TAKEN && !canRead -> BackupCardFrame(
             title = stringResource(R.string.filmchen_backup_access_title),
@@ -102,7 +88,7 @@ fun FilmchenBackupCard(keeper: FilmchenBackupKeeper, pickerStart: Uri) {
             secondary = null,
             primary = stringResource(R.string.filmchen_backup_access_allow) to {
                 // Once refused for good, Android does not ask again: the app's settings page is the way.
-                if (askedOnce) context.startActivity(appSettings(context)) else forReading.launch(MEDIA_READ_PERMISSIONS)
+                if (askedOnce) context.startActivity(appSettings(context)) else forReading.launch(mediaReadPermissions())
             },
         )
     }

@@ -145,13 +145,7 @@ class FilmchenExporter private constructor(
     val albumName: String get() = albumPath.substringAfterLast('/')
 
     /** Which of [uris] (a last export) are still in the gallery, not deleted or trashed. */
-    suspend fun existing(uris: List<String>): List<String> = withContext(Dispatchers.IO) {
-        uris.filter { uri ->
-            runCatching {
-                app.contentResolver.query(uri.toUri(), arrayOf(MediaStore.MediaColumns._ID), null, null)?.use { it.moveToFirst() } == true
-            }.getOrDefault(false)
-        }
-    }
+    suspend fun existing(uris: List<String>): List<String> = media.existing(uris)
 
     fun start(plan: ExportPlan) {
         if (_job.value is ExportJob.Running || plan.pieces.isEmpty()) return

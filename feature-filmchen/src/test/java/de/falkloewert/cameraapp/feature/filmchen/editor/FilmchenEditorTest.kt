@@ -79,8 +79,7 @@ class FilmchenEditorTest {
         assertEquals(70f, layout.widthPx)
         assertEquals(7_000L, layout.totalMs)
         assertEquals(listOf("p1", "p2", "p3"), layout.timed.map { it.piece.id })
-        assertEquals(listOf("p1", "p3"), layout.playable.map { it.piece.id })
-        assertTrue(layout.spans[1].missing)
+        assertEquals(listOf(false, true, false), layout.spans.map { it.missing })
         assertEquals(2_000L to 5_000L, layout.spans[1].let { it.startMs to it.endMs })
 
         assertEquals(10f, layout.xOf(1_000))

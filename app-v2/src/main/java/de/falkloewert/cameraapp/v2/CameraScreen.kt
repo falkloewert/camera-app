@@ -147,7 +147,7 @@ import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
-import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
@@ -357,8 +357,7 @@ private class FrozenFrame(private val view: PreviewView) {
 private fun viewfinderWidth(maxWidth: Dp, maxHeight: Dp, aspect: Float): Dp = minOf(maxWidth, maxHeight * aspect)
 
 /** Container color of controls floating over the live viewfinder. */
-@Composable
-internal fun overlayContainer(): Color = CameraAppTheme.chromeColors.overlayContainer
+internal fun overlayContainer(): Color = CameraChromeColors.overlayContainer
 
 /**
  * The camera screen: viewfinder in the shape of the saved frame, top-aligned like Google Camera (3:4 photo,
@@ -428,7 +427,7 @@ fun CameraScreen(
 
     ImmersiveStatusBar()
     val glyphAngle = rememberAnimatedGlyphRotation(state.glyphRotation)
-    val chrome = CameraAppTheme.chromeColors
+    val chrome = CameraChromeColors
     // Height of the black band over the viewfinder, the status bar's space (see cameraTopInsets).
     val density = LocalDensity.current
     val band = with(density) { cameraTopInsets.getTop(density).toDp() }
@@ -599,10 +598,22 @@ fun CameraScreen(
                                 )
                             TopSlot.MIC_HINT -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
                             TopSlot.SLOW_MOTION -> Tagged(Control.SLOW_MOTION_RATE) {
-                                SlowMotionRates(shown.slowMotionRates, onRate = viewModel::setSlowMotionRate)
+                                SpeedRow {
+                                    shown.slowMotionRates.forEach { chip ->
+                                        SpeedChip("1/${chip.factor}", chip.active, stringResource(R.string.slow_motion_rate, chip.factor)) {
+                                            viewModel.setSlowMotionRate(chip.fps)
+                                        }
+                                    }
+                                }
                             }
                             TopSlot.TIME_LAPSE -> Tagged(Control.TIME_LAPSE_FACTOR) {
-                                TimeLapseFactors(shown.timeLapseFactors, onFactor = viewModel::setTimeLapseFactor)
+                                SpeedRow {
+                                    shown.timeLapseFactors.forEach { chip ->
+                                        SpeedChip(chip.factor.toString(), chip.active, stringResource(R.string.time_lapse_factor, chip.factor)) {
+                                            viewModel.setTimeLapseFactor(chip.factor)
+                                        }
+                                    }
+                                }
                             }
                             TopSlot.HOLD_STILL -> HoldStillHint()
                             TopSlot.NONE -> Unit
@@ -745,7 +756,7 @@ private fun Controls(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scrim = CameraAppTheme.chromeColors.shutterRowScrim
+    val scrim = CameraChromeColors.shutterRowScrim
     val photo = stringResource(R.string.mode_photo)
     val video = stringResource(R.string.mode_video)
     val slowMotion = stringResource(R.string.mode_slow_motion)
@@ -1159,33 +1170,15 @@ private fun WorldSwitch(
     }
 }
 
-/** Slow-motion speed as playback fraction (`1/4×`, `1/8×`), styled like the zoom buttons. */
 @Composable
-private fun SlowMotionRates(chips: List<SlowMotionRateChip>, onRate: (Int) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val colors = FilterChipDefaults.filterChipColors(
-        containerColor = overlayContainer(),
-        labelColor = scheme.onSurface,
-        selectedContainerColor = scheme.primary,
-        selectedLabelColor = scheme.onPrimary,
-    )
+private fun SpeedRow(content: @Composable () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
-        chips.forEach { chip ->
-            val description = stringResource(R.string.slow_motion_rate, chip.factor)
-            FilterChip(
-                selected = chip.active,
-                onClick = { onRate(chip.fps) },
-                label = { Text("1/${chip.factor}${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
-                colors = colors,
-                modifier = Modifier.semantics { contentDescription = description },
-            )
-        }
+        content()
     }
 }
 
-/** Time-lapse speed-up (`5×` … `120×`), styled like the slow-motion buttons. */
 @Composable
-private fun TimeLapseFactors(chips: List<TimeLapseChip>, onFactor: (Int) -> Unit) {
+private fun SpeedChip(speed: String, active: Boolean, description: String, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val colors = FilterChipDefaults.filterChipColors(
         containerColor = overlayContainer(),
@@ -1193,18 +1186,13 @@ private fun TimeLapseFactors(chips: List<TimeLapseChip>, onFactor: (Int) -> Unit
         selectedContainerColor = scheme.primary,
         selectedLabelColor = scheme.onPrimary,
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
-        chips.forEach { chip ->
-            val description = stringResource(R.string.time_lapse_factor, chip.factor)
-            FilterChip(
-                selected = chip.active,
-                onClick = { onFactor(chip.factor) },
-                label = { Text("${chip.factor}${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
-                colors = colors,
-                modifier = Modifier.semantics { contentDescription = description },
-            )
-        }
-    }
+    FilterChip(
+        selected = active,
+        onClick = onClick,
+        label = { Text("$speed${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
+        colors = colors,
+        modifier = Modifier.semantics { contentDescription = description },
+    )
 }
 
 /**
@@ -1423,7 +1411,7 @@ private fun RecordingTimer(
             horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val dot = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else CameraAppTheme.chromeColors.videoAccent
+            val dot = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else CameraChromeColors.videoAccent
             Box(Modifier.size(10.dp).background(dot, CircleShape))
             Text(
                 text = timeLapseFactor?.let { formatTimeLapse(elapsed, it) } ?: formatElapsed(elapsed),

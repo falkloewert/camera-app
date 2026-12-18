@@ -42,19 +42,11 @@ internal fun frameMsOf(durationMs: Long, frameCount: Int?): Double =
     if (frameCount != null && frameCount > 0 && durationMs > 0) durationMs.toDouble() / frameCount else DEFAULT_FRAME_MS
 
 /**
- * The source time [step] frames from [sourceMs] in a clip with frames [frameMs] long: the start of that frame on the
- * clip's grid, rounded down to the ms (an exact seek shows the first frame from there on), so a 60 fps clip steps one
- * frame, not two, and steps never drift. It counts from the frame shown at [sourceMs] (the first from there on; up
- * to 1 ms before a frame's start counts as that frame, the rounding).
- * ponytail: the grid is the clip's average frame length; a variable frame rate may step two frames now and then.
- */
-internal fun frameStep(sourceMs: Long, frameMs: Double, step: Int): Long =
-    ((kotlin.math.ceil((sourceMs - 1) / frameMs) + step) * frameMs).toLong().coerceAtLeast(0)
-
-/**
  * The next film time [step] frames from [offsetMs] within a piece starting at [spanStartMs] on the timeline (source
  * start [pieceStartMs], timeline length [pieceFilmMs], playback rate [rate]). Stepping past the start lands 1 ms
- * inside the previous piece (or 0); stepping past the end lands at the next piece's first frame.
+ * inside the previous piece (or 0). Stepping past the end lands at the next piece's first frame.
+ * Snap to the clip's frame grid before rounding down to milliseconds to avoid drift across repeated steps.
+ * The grid uses the average frame length, so variable frame rates can still skip a frame.
  */
 internal fun stepFilmTime(
     spanStartMs: Long,
@@ -160,9 +152,7 @@ class EditorMedia(context: Context) {
         val key = if (photo) "$uri/$sizePx" else "$uri@$timeMs/$sizePx"
         frames.get(key)?.let { return it }
         val frame = if (photo) {
-            withContext(Dispatchers.IO) {
-                runCatching { appContext.contentResolver.loadThumbnail(uri.toUri(), Size(sizePx, sizePx), null) }.getOrNull()
-            }
+            still(uri, sizePx)
         } else {
             read(uri) { r -> r.getScaledFrameAtTime(timeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, sizePx, sizePx) }
         }

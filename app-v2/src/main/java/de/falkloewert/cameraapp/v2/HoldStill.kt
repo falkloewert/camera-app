@@ -30,7 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.camera.NightTimes
-import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -87,7 +87,7 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
         val start = withFrameMillis { it }
         while (true) elapsedMs = withFrameMillis { it } - start
     }
-    val colors = CameraAppTheme.chromeColors
+    val colors = CameraChromeColors
     Box(modifier.size(HOLD_STILL_SIZE), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(HOLD_STILL_SIZE)) {
             val radius = HOLD_STILL_CIRCLE.toPx() / 2

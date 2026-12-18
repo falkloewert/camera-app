@@ -24,17 +24,9 @@ internal object SnapshotPhoto {
             Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, turn, true)
         }
         val resolver = context.contentResolver
-        val pending = ContentValues(values).apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, pending)
-            ?: error("MediaStore insert failed")
-        try {
+        return resolver.writePending(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) { uri ->
             val out = resolver.openOutputStream(uri) ?: error("cannot open $uri")
             out.use { check(upright.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it)) { "JPEG encoding failed" } }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-            return uri
-        } catch (t: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw t
         }
     }
 }

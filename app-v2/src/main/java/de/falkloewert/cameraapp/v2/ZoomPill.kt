@@ -20,7 +20,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
-import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import de.falkloewert.cameraapp.core.ui.theme.CameraTextStyles
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 
 /**
@@ -35,7 +36,7 @@ internal fun ZoomPill(chips: List<ZoomChip>, onZoom: (Float) -> Unit, modifier: 
             .width(CameraUiMetrics.zoomPillWidth(chips.size))
             .height(CameraUiMetrics.ZoomPillHeight)
             .clip(CircleShape)
-            .background(CameraAppTheme.chromeColors.overlayContainer)
+            .background(CameraChromeColors.overlayContainer)
             .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -45,7 +46,7 @@ internal fun ZoomPill(chips: List<ZoomChip>, onZoom: (Float) -> Unit, modifier: 
 
 @Composable
 private fun ZoomCell(chip: ZoomChip, onClick: () -> Unit) {
-    val colors = CameraAppTheme.chromeColors
+    val colors = CameraChromeColors
     val label = ZoomFormatter.format(chip.ratio, isActive = chip.active)
     val description = stringResource(R.string.zoom_to, ZoomFormatter.format(chip.ratio, isActive = true))
     Box(
@@ -60,7 +61,7 @@ private fun ZoomCell(chip: ZoomChip, onClick: () -> Unit) {
         }
         Text(
             text = label,
-            style = CameraAppTheme.textStyles.zoomStop,
+            style = CameraTextStyles.zoomStop,
             // Inactive stops white like Google Camera: grey dropped to about 3:1 over a bright viewfinder.
             color = if (chip.active) colors.cameraOnAccent else colors.primaryGlyph,
             textAlign = TextAlign.Center,

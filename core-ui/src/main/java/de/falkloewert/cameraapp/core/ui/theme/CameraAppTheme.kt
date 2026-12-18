@@ -2,8 +2,6 @@ package de.falkloewert.cameraapp.core.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.ReadOnlyComposable
 
 /**
  * Always-dark Material 3 theme for the camera application (`docs/DESIGN-SYSTEM.md` §1–§3).
@@ -14,35 +12,11 @@ import androidx.compose.runtime.ReadOnlyComposable
  * devices.
  */
 @Composable
-fun CameraAppTheme(
-    chromeColors: CameraChromeColors = DefaultCameraChromeColors,
-    textStyles: CameraTextStyles = DefaultCameraTextStyles,
-    content: @Composable () -> Unit,
-) {
-    CompositionLocalProvider(
-        LocalCameraChromeColors provides chromeColors,
-        LocalCameraTextStyles provides textStyles,
-    ) {
-        MaterialTheme(
-            colorScheme = CameraBrandDarkColorScheme,
-            typography = CameraAppTypography,
-            shapes = CameraAppShapes,
-            content = content,
-        )
-    }
-}
-
-/**
- * Convenience accessor for camera-specific design tokens inside [CameraAppTheme].
- */
-object CameraAppTheme {
-    val chromeColors: CameraChromeColors
-        @Composable
-        @ReadOnlyComposable
-        get() = LocalCameraChromeColors.current
-
-    val textStyles: CameraTextStyles
-        @Composable
-        @ReadOnlyComposable
-        get() = LocalCameraTextStyles.current
+fun CameraAppTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = CameraBrandDarkColorScheme,
+        typography = CameraAppTypography,
+        shapes = CameraAppShapes,
+        content = content,
+    )
 }

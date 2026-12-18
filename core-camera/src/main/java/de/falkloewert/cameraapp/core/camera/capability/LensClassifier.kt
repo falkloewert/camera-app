@@ -5,12 +5,9 @@ package de.falkloewert.cameraapp.core.camera.capability
  * SENSOR_INFO_PHYSICAL_SIZE) turns the focal length into a field of view: the Pixel 9 Pro's tele has
  * 2.6 times the main focal length but sits on a smaller sensor and zooms 5x.
  */
-data class RawLens(val physicalId: String, val focalLengthMm: Float, val sensorDiagonalMm: Float? = null) {
-    /** Focal length per sensor diagonal, proportional to the magnification; plain focal length without a size. */
-    val magnification: Float get() = sensorDiagonalMm?.takeIf { it > 0f }?.let { focalLengthMm / it } ?: focalLengthMm
-}
+data class RawLens(val physicalId: String, val focalLengthMm: Float, val sensorDiagonalMm: Float? = null)
 
-/** Lens classification from focal lengths only, taken over from the :spike scanner. */
+/** Uses focal length per sensor diagonal when all lenses report their size, otherwise just focal length. */
 object LensClassifier {
 
     fun relativeZoom(focalLengthMm: Float, referenceFocalMm: Float): Float {
@@ -25,7 +22,7 @@ object LensClassifier {
     }
 
     /**
-     * Sorts by [RawLens.magnification] and rates each lens against [reference], the logical camera at 1x
+     * Sorts by effective magnification and rates each lens against [reference], the logical camera at 1x
      * (the main lens): [PhysicalLens.relativeZoom] is the lens's own magnification. The kind belongs to the
      * sensor: the Pixel 9 Pro reports each sensor twice, full and as 2x in-sensor crop with the same focal
      * length, so the crop of the ultra wide (about 1x) is still an ultra wide. Without a reference it is the

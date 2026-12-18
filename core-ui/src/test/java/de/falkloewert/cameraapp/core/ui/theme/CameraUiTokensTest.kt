@@ -17,7 +17,7 @@ class CameraUiTokensTest {
 
     @Test
     fun cameraChromeColorsMatchDesignSystemSection2_1() {
-        val chrome = DefaultCameraChromeColors
+        val chrome = CameraChromeColors
 
         assertEquals(0xFF000000.toInt(), chrome.cameraChromeBackground.toArgb())
         assertEquals(0xB81F1F1F.toInt(), chrome.overlayContainer.toArgb())
@@ -95,7 +95,7 @@ class CameraUiTokensTest {
 
     @Test
     fun cameraSpecificTextStylesKeepTheirMeasuredSizes() {
-        val styles = DefaultCameraTextStyles
+        val styles = CameraTextStyles
 
         assertEquals(13.sp, styles.zoomStop.fontSize)
         assertEquals(FontWeight.SemiBold, styles.zoomStop.fontWeight)
@@ -133,21 +133,12 @@ class CameraUiTokensTest {
     }
 
     @Test
-    fun modeBarDefaultsAreNonEmptyUniqueAndContainCoreModes() {
+    fun modeBarPresetsHaveStableIdsAndLabels() {
         val photoModes = ModeBarDefaults.DefaultPhotoModes
         val videoModes = ModeBarDefaults.DefaultVideoModes
 
-        assertTrue(photoModes.isNotEmpty())
-        assertTrue(videoModes.isNotEmpty())
-
-        assertEquals(photoModes.size, photoModes.map { it.id }.toSet().size)
-        assertEquals(videoModes.size, videoModes.map { it.id }.toSet().size)
-
-        assertTrue(photoModes.all { it.id.isNotBlank() && it.label.isNotBlank() && it.enabled })
-        assertTrue(videoModes.all { it.id.isNotBlank() && it.label.isNotBlank() && it.enabled })
-
-        assertTrue(photoModes.any { it.id == ModeBarDefaults.MODE_PHOTO })
-        assertTrue(photoModes.any { it.id == ModeBarDefaults.MODE_NIGHT })
-        assertTrue(videoModes.any { it.id == ModeBarDefaults.MODE_VIDEO })
+        assertEquals(listOf("photo", "night"), photoModes.map { it.id })
+        assertEquals(listOf("video", "slow_motion", "time_lapse"), videoModes.map { it.id })
+        assertTrue((photoModes + videoModes).all { it.label.isNotBlank() })
     }
 }

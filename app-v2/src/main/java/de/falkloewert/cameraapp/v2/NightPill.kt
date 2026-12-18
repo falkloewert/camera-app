@@ -22,7 +22,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import de.falkloewert.cameraapp.core.ui.theme.CameraTextStyles
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 
 private val PILL_HEIGHT = 36.dp
@@ -34,7 +35,7 @@ private val PILL_GLYPH = 18.dp
  */
 @Composable
 internal fun NightPill(pill: NightPillState, onNightMode: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = CameraAppTheme.chromeColors
+    val colors = CameraChromeColors
     val night = stringResource(R.string.night_mode)
     val description = pill.seconds?.let { stringResource(R.string.night_pill_seconds, night, it) } ?: night
     Box(
@@ -62,7 +63,7 @@ internal fun NightPill(pill: NightPillState, onNightMode: () -> Unit, modifier: 
             pill.seconds?.let {
                 Text(
                     text = stringResource(R.string.night_pill_seconds_short, it),
-                    style = CameraAppTheme.textStyles.zoomStop,
+                    style = CameraTextStyles.zoomStop,
                     color = colors.primaryGlyph,
                     maxLines = 1,
                     softWrap = false,

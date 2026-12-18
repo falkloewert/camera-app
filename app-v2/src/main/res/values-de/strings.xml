@@ -140,7 +140,6 @@
         <item quantity="other">%d Meldungen</item>
     </plurals>
     <string name="help_report_delete">Löschen</string>
-    <string name="help_cancel">Abbrechen</string>
     <string name="help_close">Schließen</string>
     <string name="help_log">Protokoll</string>
     <string name="help_log_summary">Was die App die letzten 7 Tage aufgeschrieben hat, ansehen und teilen</string>

@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
-import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -241,7 +241,7 @@ internal fun FocusControls(
                 }
                 .border(FOCUS_RING_STROKE + FOCUS_SLIDER_HALO_WIDTH * 2, FOCUS_SLIDER_HALO, CircleShape)
                 .padding(FOCUS_SLIDER_HALO_WIDTH)
-                .border(FOCUS_RING_STROKE, CameraAppTheme.chromeColors.levelerFocusSignal, CircleShape),
+                .border(FOCUS_RING_STROKE, CameraChromeColors.levelerFocusSignal, CircleShape),
         )
         if (exposure == null && warmth == null) return@Box
         Column(

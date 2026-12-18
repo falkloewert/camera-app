@@ -19,6 +19,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Reading the clips of an earlier install: photos and videos (Android 12: the whole shared storage, read only). */
+fun mediaReadPermissions(): Array<String> =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_IMAGES)
+    } else {
+        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+
+/** All of them, not only "selected photos" (Android 14), which would leave most old clips unreadable. */
+fun Context.canReadAllMedia(): Boolean =
+    mediaReadPermissions().all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+
 /** Why a clip URI cannot be opened right now, for the editor's restore bar (#113). */
 enum class MissingClipCause {
     /** In the system MediaStore trash (`IS_TRASHED = 1`) — can be restored directly. */
@@ -105,23 +117,13 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     private val videoPrefix = prefixOf(videoAlbum)
     private val photoPrefix = prefixOf(photoAlbum)
 
-    /** As the Filmchen list asks for them (BackupCard.kt): all of them, not "selected photos". */
-    private val readPermissions: List<String> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            listOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_IMAGES)
-        } else {
-            listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-
     /** Videos and photos of the same folder name belong to the same Filmchen. */
     override suspend fun scan(): List<ScannedClip> = withContext(Dispatchers.IO) {
         scan(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix, photo = false) +
             scan(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix, photo = true)
     }
 
-    override fun canSeeEarlierInstalls(): Boolean = readPermissions.all {
-        ContextCompat.checkSelfPermission(appContext, it) == PackageManager.PERMISSION_GRANTED
-    }
+    override fun canSeeEarlierInstalls(): Boolean = appContext.canReadAllMedia()
 
     override fun canAskConsent(): Boolean = MediaConsent.canAsk()
 

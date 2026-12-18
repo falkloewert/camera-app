@@ -140,7 +140,6 @@
         <item quantity="other">%d reports</item>
     </plurals>
     <string name="help_report_delete">Delete</string>
-    <string name="help_cancel">Cancel</string>
     <string name="help_close">Close</string>
     <string name="help_log">Log</string>
     <string name="help_log_summary">What the app wrote down in the last 7 days, view and share</string>

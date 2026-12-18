@@ -13,6 +13,7 @@ import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraResult
+import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
@@ -320,13 +321,8 @@ class CameraViewModel(
             return selectMode(if (world == CaptureWorld.PHOTO) ScreenMode.DUAL_PHOTO else ScreenMode.DUAL_VIDEO)
         }
         // Straight from the engine: the screen state may lag one frame behind a lens switch.
-        val camera = engine.capabilities.value.forFacing(engine.state.value.lens)
         val last = local.value.lastVideoMode
-        val available = when (last) {
-            CaptureMode.SLOW_MOTION -> camera?.supportsSlowMotion == true
-            CaptureMode.TIME_LAPSE -> camera?.supportsTimeLapse == true
-            else -> true
-        }
+        val available = CameraStateReducer.supports(last, engine.state.value.lens, engine.capabilities.value)
         val target = when (world) {
             CaptureWorld.PHOTO -> CaptureMode.PHOTO
             CaptureWorld.VIDEO -> if (available) last else CaptureMode.VIDEO

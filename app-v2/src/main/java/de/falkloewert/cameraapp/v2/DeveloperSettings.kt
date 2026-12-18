@@ -15,33 +15,20 @@ data class DeveloperSettings(val unlocked: Boolean = false, val agentControl: Bo
  * Kept apart from [SettingsStore] on purpose: those settings go into the Filmchen-Sicherung and come back after a
  * reinstall, the agent control must not (after a reinstall it is back to the build's default).
  */
-interface DeveloperStore {
-    fun load(): DeveloperSettings
-    fun save(settings: DeveloperSettings)
-
-    class InMemory(private var settings: DeveloperSettings = DeveloperSettings()) : DeveloperStore {
-        override fun load() = settings
-        override fun save(settings: DeveloperSettings) {
-            this.settings = settings
-        }
-    }
-}
-
-/** [DeveloperStore] in its own SharedPreferences `developer`. */
-class PreferencesDeveloperStore(context: Context) : DeveloperStore {
+class DeveloperStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("developer", Context.MODE_PRIVATE)
 
     // #188: the debug build comes unlocked with the agent control on, the release build off (res/values/bools.xml and
     // its debug twin); once the user switches, the saved choice wins.
     private val onByDefault = context.resources.getBoolean(R.bool.agent_control_default)
 
-    override fun load() = DeveloperSettings(
+    fun load() = DeveloperSettings(
         unlocked = prefs.getBoolean(KEY_UNLOCKED, onByDefault),
         agentControl = prefs.getBoolean(KEY_AGENT_CONTROL, onByDefault),
     )
 
     // Synchronous: the agent control's receiver reads it in a fresh process right after a tap.
-    override fun save(settings: DeveloperSettings) = prefs.edit(commit = true) {
+    fun save(settings: DeveloperSettings) = prefs.edit(commit = true) {
         putBoolean(KEY_UNLOCKED, settings.unlocked)
         putBoolean(KEY_AGENT_CONTROL, settings.agentControl)
     }

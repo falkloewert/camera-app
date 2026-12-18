@@ -28,33 +28,10 @@ object ZoomFormatter {
         val oneDecimal = decimal.setScale(1, RoundingMode.HALF_UP)
         val decimalSeparator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
 
-        val formattedNumber = when {
-            oneDecimal >= BigDecimal.TEN -> {
-                decimal.setScale(0, RoundingMode.HALF_UP).toPlainString()
-            }
-
-            oneDecimal < BigDecimal.ONE -> {
-                val tenths = oneDecimal.movePointRight(1).intValueExact()
-                "$decimalSeparator$tenths"
-            }
-
-            else -> {
-                val tenthsTotal = oneDecimal.movePointRight(1).intValueExact()
-                val whole = tenthsTotal / 10
-                val fraction = tenthsTotal % 10
-                if (fraction == 0) {
-                    whole.toString()
-                } else {
-                    "$whole$decimalSeparator$fraction"
-                }
-            }
-        }
-
-        return if (isActive) {
-            "$formattedNumber$MULTIPLICATION_SIGN"
-        } else {
-            formattedNumber
-        }
+        // Round the original value at high zoom so 10.49 does not become 10.5 and then 11.
+        val rounded = if (oneDecimal >= BigDecimal.TEN) decimal.setScale(0, RoundingMode.HALF_UP) else oneDecimal
+        val number = rounded.stripTrailingZeros().toPlainString().removePrefix("0").replace('.', decimalSeparator)
+        return if (isActive) "$number$MULTIPLICATION_SIGN" else number
     }
 
     private fun clampZoom(zoomRatio: Float): Float = when {
