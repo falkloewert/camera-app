@@ -10,9 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,8 +25,6 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 data class CameraModeItem(
     val id: String,
     val label: String,
-    val enabled: Boolean = true,
-    val contentDescription: String = label,
 )
 
 /**
@@ -66,8 +62,6 @@ object ModeBarDefaults {
  *   stay readable over any viewfinder content; every segment is at least 48 dp high.
  * - Meant for two to four modes; more would need chips or a menu. The selected segment keeps the M3
  *   check icon: the container color alone measured only 1.1 to 1.6:1 against the other segments.
- * - Setting [visible] to `false` hides the bar while preserving its vertical space (no layout jump
- *   during active recording).
  */
 @Composable
 fun ModeBar(
@@ -75,8 +69,6 @@ fun ModeBar(
     selectedModeId: String,
     onModeSelected: (CameraModeItem) -> Unit,
     modifier: Modifier = Modifier,
-    visible: Boolean = true,
-    enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val colors = SegmentedButtonDefaults.colors(
@@ -86,24 +78,10 @@ fun ModeBar(
         inactiveContainerColor = scheme.surfaceContainer.copy(alpha = ModeBarDefaults.INACTIVE_CONTAINER_ALPHA),
         inactiveContentColor = scheme.onSurface,
         inactiveBorderColor = scheme.outline,
-        disabledActiveContainerColor = scheme.secondaryContainer.copy(alpha = DISABLED_CONTAINER_ALPHA),
-        disabledActiveContentColor = scheme.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA),
-        disabledActiveBorderColor = scheme.secondaryContainer.copy(alpha = DISABLED_CONTAINER_ALPHA),
-        disabledInactiveContainerColor = scheme.surfaceContainer.copy(alpha = DISABLED_CONTAINER_ALPHA),
-        disabledInactiveContentColor = scheme.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA),
-        disabledInactiveBorderColor = scheme.outline.copy(alpha = DISABLED_CONTAINER_ALPHA),
     )
 
     SingleChoiceSegmentedButtonRow(
-        modifier = modifier
-            .fillMaxWidth()
-            // Invisible but space-keeping: not placed, so it neither draws nor takes touches (the dual bubble
-            // below it stays draggable while recording); hidden from TalkBack as well.
-            .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) { if (visible) placeable.place(0, 0) }
-            }
-            .then(if (visible) Modifier else Modifier.clearAndSetSemantics {}),
+        modifier = modifier.fillMaxWidth(),
     ) {
         modes.forEachIndexed { index, mode ->
             SegmentedButton(
@@ -113,8 +91,7 @@ fun ModeBar(
                 modifier = Modifier
                     .heightIn(min = ModeBarDefaults.Height)
                     .testTag("mode_${mode.id}")
-                    .semantics { contentDescription = mode.contentDescription },
-                enabled = visible && enabled && mode.enabled,
+                    .semantics { contentDescription = mode.label },
                 colors = colors,
                 label = {
                     Text(
@@ -128,10 +105,6 @@ fun ModeBar(
         }
     }
 }
-
-/** M3 disabled state: content at 38 %, containers at 12 %. */
-private const val DISABLED_CONTENT_ALPHA = 0.38f
-private const val DISABLED_CONTAINER_ALPHA = 0.12f
 
 @Preview(showBackground = true, backgroundColor = 0xFF000000)
 @Composable

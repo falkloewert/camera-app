@@ -48,7 +48,7 @@ Ohne Backticks: Zielwerte ohne Code-Feld (nicht mehr in `CameraChromeColors`, se
 
 **Falks Entscheidung 2026-11-30:** Erst eine saubere, schlichte Basis in Schwarz-Weiß nach M3, kein eigenes Marken-Farbdesign. Der Salbei-Seed aus Issue #39 ist damit abgelöst.
 
-Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**, berechnet **einmalig** mit der Referenzimplementierung `@material/material-color-utilities` 0.4.0 (dunkel, Kontrast 0) und als Konstanten in `CameraBrandColors` hinterlegt, alle Rollen gesetzt. Kein Dynamic Color. Ein Test prüft für alle Vorder-/Hintergrund-Paare WCAG-AA (≥ 4,5:1). Eine spätere Markenfarbe tauscht nur diesen Konstantenblock (z. B. `SchemeTonalSpot(seed)`), sonst nichts.
+Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**, berechnet **einmalig** mit der Referenzimplementierung `@material/material-color-utilities` 0.4.0 (dunkel, Kontrast 0) und direkt in `CameraBrandDarkColorScheme` hinterlegt, alle Rollen gesetzt. Kein Dynamic Color. Ein Test prüft für alle Vorder-/Hintergrund-Paare WCAG-AA (≥ 4,5:1). Eine spätere Markenfarbe tauscht nur diesen Konstantenblock (z. B. `SchemeTonalSpot(seed)`), sonst nichts.
 
 | M3-Rolle | Hex | Verwendung |
 |---|---|---|

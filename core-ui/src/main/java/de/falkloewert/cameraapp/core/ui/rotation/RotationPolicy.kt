@@ -6,13 +6,10 @@ import kotlin.math.abs
  * Pure Kotlin orientation & shortest-path rotation policy for the portrait-locked Pixel glyph
  * rotation model (`docs/DESIGN-SYSTEM.md` §5).
  *
- * Cardinal display angles are snapped to `{0°, 90°, 180°, 270°}` with configurable hysteresis
- * around the 45° midpoints (`DEFAULT_HYSTERESIS_DEGREES = 15°` → 60° switching threshold from
- * the current cardinal angle, matching `docs/DESIGN-SYSTEM.md` §5).
+ * The display switches at 60° from the current cardinal angle (45° midpoint plus 15° hysteresis).
  */
 object RotationPolicy {
-    /** Half-band around 45° boundaries: 45° + 15° = 60° hysteresis threshold from current cardinal. */
-    const val DEFAULT_HYSTERESIS_DEGREES: Float = 15f
+    private const val SWITCH_THRESHOLD_DEGREES = 60f
     const val GLYPH_ROTATION_DURATION_MS: Int = 300
     const val ORIENTATION_UNKNOWN: Int = -1
 
@@ -59,27 +56,20 @@ object RotationPolicy {
      * Snaps a raw [sensorDegrees] angle to one of `{0f, 90f, 180f, 270f}`.
      *
      * When [currentSnappedDegrees] is provided, the current cardinal angle is retained until
-     * [sensorDegrees] moves at least `45f + hysteresisDegrees` away from it.
+     * [sensorDegrees] moves at least 60° away from it.
      */
     fun snapToCardinal(
         sensorDegrees: Float,
         currentSnappedDegrees: Float? = null,
-        hysteresisDegrees: Float = DEFAULT_HYSTERESIS_DEGREES,
     ): Float {
         if (!sensorDegrees.isFinite()) {
             return currentSnappedDegrees?.let { snapNearestCardinal(it) } ?: 0f
         }
         val normalized = normalizeDegrees(sensorDegrees)
-        val clampedHysteresis = if (hysteresisDegrees.isFinite()) {
-            hysteresisDegrees.coerceIn(0f, 44f)
-        } else {
-            DEFAULT_HYSTERESIS_DEGREES
-        }
-
         if (currentSnappedDegrees != null && currentSnappedDegrees.isFinite()) {
             val currentCardinal = snapNearestCardinal(currentSnappedDegrees)
             val distanceFromCurrent = abs(shortestAngleDelta(currentCardinal, normalized))
-            if (distanceFromCurrent < 45f + clampedHysteresis) {
+            if (distanceFromCurrent < SWITCH_THRESHOLD_DEGREES) {
                 return currentCardinal
             }
         }
@@ -94,14 +84,12 @@ object RotationPolicy {
     fun snapSensorOrientation(
         orientationDegrees: Int,
         currentSnappedDegrees: Float,
-        hysteresisDegrees: Float = DEFAULT_HYSTERESIS_DEGREES,
     ): Float {
         val currentCardinal = snapNearestCardinal(currentSnappedDegrees)
         if (orientationDegrees < 0) return currentCardinal
         return snapToCardinal(
             sensorDegrees = orientationDegrees.toFloat(),
             currentSnappedDegrees = currentCardinal,
-            hysteresisDegrees = hysteresisDegrees,
         )
     }
 

@@ -52,6 +52,13 @@ class ZoomFormatterTest {
     }
 
     @Test
+    fun highZoomRoundsOnlyOnceAndKeepsPlainDigits() {
+        assertEquals("10×", ZoomFormatter.format(10.49f, isActive = true, locale = Locale.GERMANY))
+        assertEquals("11", ZoomFormatter.format(10.5f, isActive = false, locale = Locale.US))
+        assertEquals("100×", ZoomFormatter.format(100f, isActive = true, locale = Locale.GERMANY))
+    }
+
+    @Test
     fun tenAndAboveFormatsAsRoundedInteger() {
         assertEquals("10×", ZoomFormatter.format(10.0f, isActive = true, locale = Locale.GERMANY))
         assertEquals("10", ZoomFormatter.format(10.0f, isActive = false, locale = Locale.US))

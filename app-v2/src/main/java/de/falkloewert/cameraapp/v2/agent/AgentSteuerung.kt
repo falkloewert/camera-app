@@ -8,7 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import de.falkloewert.cameraapp.v2.PreferencesDeveloperStore
+import de.falkloewert.cameraapp.v2.DeveloperStore
 
 /**
  * Receives the agent control's adb broadcasts (#151, docs/agent-steuerung.md). The manifest guards it with
@@ -23,7 +23,7 @@ class AgentSteuerung : BroadcastReceiver() {
         val series = intent.hasExtra("mal")
         val control = AgentBridge.target
         val answer = when {
-            !PreferencesDeveloperStore(context).load().agentControlOn -> AgentAnswer.developerOff
+            !DeveloperStore(context).load().agentControlOn -> AgentAnswer.developerOff
             control == null -> AgentAnswer.notOpen
             // Series and waiting (#188) run over several main-thread steps; the broadcast stays open until the answer.
             cmd == "warte" || series -> return later(control, cmd, value, intent)

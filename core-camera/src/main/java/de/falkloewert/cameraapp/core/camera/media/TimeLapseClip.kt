@@ -24,17 +24,9 @@ internal object TimeLapseClip {
     /** Writes the clip of [source] to a new MediaStore video described by [values]; blocking, call off the main thread. */
     fun save(context: Context, source: File, values: ContentValues): Uri {
         val resolver = context.contentResolver
-        val pending = ContentValues(values).apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }
-        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, pending)
-            ?: error("MediaStore insert failed")
-        try {
+        return resolver.writePending(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) { uri ->
             val target = resolver.openFileDescriptor(uri, "rw") ?: error("cannot open $uri")
             target.use { retime(source, it.fileDescriptor) }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-            return uri
-        } catch (t: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw t
         }
     }
 

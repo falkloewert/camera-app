@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.ui.R
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 
 /**
@@ -91,7 +92,7 @@ fun ShutterButton(
     glyphRotationDegrees: Float = 0f,
     centerOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
-    val chrome = CameraAppTheme.chromeColors
+    val chrome = CameraChromeColors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val isInteractive = enabled && state != ShutterButtonState.PhotoCapturing

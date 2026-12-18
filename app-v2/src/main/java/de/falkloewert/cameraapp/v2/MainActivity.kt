@@ -33,7 +33,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 class MainActivity : ComponentActivity() {
 
     private val viewModel: CameraViewModel by viewModels { cameraViewModelFactory }
-    private val developerStore by lazy { PreferencesDeveloperStore(this) }
+    private val developerStore by lazy { DeveloperStore(this) }
     private val agentControl by lazy { AgentControl(viewModel) }
     private val help by lazy {
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()

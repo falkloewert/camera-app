@@ -112,12 +112,12 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
+import de.falkloewert.cameraapp.core.media.filmchen.canReadAllMedia
+import de.falkloewert.cameraapp.core.media.filmchen.mediaReadPermissions
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
-import de.falkloewert.cameraapp.feature.filmchen.MEDIA_READ_PERMISSIONS
 import de.falkloewert.cameraapp.feature.filmchen.MissingRestoreResult
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.RenameFilmchenDialog
-import de.falkloewert.cameraapp.feature.filmchen.canReadAllMedia
 import de.falkloewert.cameraapp.feature.filmchen.export.Option
 import de.falkloewert.cameraapp.feature.filmchen.message
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
@@ -866,7 +866,7 @@ fun FilmchenEditorScreen(
                                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
                                 )
                             } else {
-                                forReading.launch(MEDIA_READ_PERMISSIONS)
+                                forReading.launch(mediaReadPermissions())
                             }
                         },
                         onRemove = { editor.apply { FilmchenEdit.remove(it, piece.id) } },

@@ -47,9 +47,6 @@ class TimelineLayout(
     /** Spans that have a positive duration in the film and form the preview player's 1:1 playlist. */
     val timed: List<Span> get() = spans.filter { it.piece.filmMs > 0L }
 
-    /** Playable (non-missing) spans. */
-    val playable: List<Span> get() = spans.filterNot { it.missing }
-
     /** The playhead's x for a film time; a boundary belongs to the next timed piece. */
     fun xOf(timeMs: Long): Float {
         val span = spans.firstOrNull { it.piece.filmMs > 0L && timeMs < it.endMs } ?: return widthPx

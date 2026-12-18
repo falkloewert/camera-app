@@ -109,7 +109,7 @@ object CameraStateReducer {
     }
 
     /** Video sub-modes that need a lens capability; elsewhere they fall back to normal video. */
-    private fun supports(mode: CaptureMode, lens: LensFacing, caps: CameraCapabilities): Boolean {
+    fun supports(mode: CaptureMode, lens: LensFacing, caps: CameraCapabilities): Boolean {
         val camera = caps.forFacing(lens)
         return when (mode) {
             CaptureMode.SLOW_MOTION -> camera?.supportsSlowMotion == true

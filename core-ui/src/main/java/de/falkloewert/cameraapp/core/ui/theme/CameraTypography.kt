@@ -1,8 +1,6 @@
 package de.falkloewert.cameraapp.core.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -12,61 +10,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.ui.R
 
+@OptIn(ExperimentalTextApi::class)
+private fun robotoFlex(weight: FontWeight) = Font(
+    resId = R.font.roboto_flex,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+)
+
 /**
  * Roboto Flex variable font family bundled under SIL Open Font License 1.1
  * (see `roboto_flex_OFL.txt` in repository root and `docs/DESIGN-SYSTEM.md` §3).
- *
- * Used by the Material 3 type scale [CameraAppTypography] and the camera-specific [CameraTextStyles].
  */
-@OptIn(ExperimentalTextApi::class)
 val RobotoFlexFontFamily: FontFamily = FontFamily(
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(FontWeight.Normal.weight),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.Medium,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(FontWeight.Medium.weight),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(FontWeight.SemiBold.weight),
-        ),
-    ),
-    Font(
-        resId = R.font.roboto_flex,
-        weight = FontWeight.Bold,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(FontWeight.Bold.weight),
-        ),
-    ),
+    robotoFlex(FontWeight.Normal),
+    robotoFlex(FontWeight.Medium),
+    robotoFlex(FontWeight.SemiBold),
+    robotoFlex(FontWeight.Bold),
 )
 
 /**
  * Camera-specific text styles that the Material 3 type scale does not cover
  * (`docs/DESIGN-SYSTEM.md` §3). Everything else uses `MaterialTheme.typography`.
  */
-@Immutable
-data class CameraTextStyles(
+object CameraTextStyles {
     val zoomStop: TextStyle = TextStyle(
         fontFamily = RobotoFlexFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 16.sp,
-    ),
-)
-
-val DefaultCameraTextStyles: CameraTextStyles = CameraTextStyles()
-
-val LocalCameraTextStyles = staticCompositionLocalOf { DefaultCameraTextStyles }
+    )
+}
 
 private fun m3(size: Int, line: Int, weight: FontWeight, tracking: Double) = TextStyle(
     fontFamily = RobotoFlexFontFamily,
