@@ -185,7 +185,7 @@ internal fun ProPanel(
                     val hint = stringResource(if (tile in entry.upcoming) R.string.pro_soon else R.string.pro_unsupported)
                     val current = active == tile
                     Column(
-                        Modifier.widthIn(min = 60.dp).clip(MaterialTheme.shapes.large)
+                        Modifier.widthIn(min = 60.dp)
                             .alpha(if (enabled) 1f else LOCKED_ALPHA).testTag(tile.name)
                             .semantics { selected = current; if (!enabled) stateDescription = hint }
                             .clickable(role = Role.Button) { if (enabled) panel.selected = tile else onHint(hint) },
