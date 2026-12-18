@@ -286,6 +286,9 @@ class CameraXEngine(
     /** Autofocus of the latest frame (CaptureResult AF mode and state, lens distance in diopters). */
     internal data class FocusReading(val afMode: Int?, val afState: Int?, val diopters: Float?)
 
+    private val readings = MutableStateFlow<PreviewReading?>(null)
+    override val previewReading: StateFlow<PreviewReading?> = readings
+
     private val _focus = MutableStateFlow<FocusReading?>(null)
 
     /** Diagnostics for the acceptance test like [activePhysicalCamera]: does the session focus at all. */
@@ -296,6 +299,8 @@ class CameraXEngine(
      * auto white balance (frames under a manual shift or while the camera still searches do not count).
      */
     private fun sessionWatcher(owner: Int, whiteBalance: Boolean) = object : CameraCaptureSession.CaptureCallback() {
+        private var nextReadingMs = 0L
+
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             if (owner != this@CameraXEngine.session) return
             result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)?.let { _activePhysicalCamera.value = it }
@@ -304,6 +309,27 @@ class CameraXEngine(
                 result.get(CaptureResult.CONTROL_AF_STATE),
                 result.get(CaptureResult.LENS_FOCUS_DISTANCE),
             )
+            // The panel alone subscribes. Keep per-frame traffic out of CameraUiState and the rest of the UI.
+            if (readings.subscriptionCount.value == 0) {
+                // Reopening the panel must not replay a measurement from a previous scene.
+                readings.value = null
+            } else {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now >= nextReadingMs) {
+                    nextReadingMs = now + 250
+                    val reading = PreviewReading(
+                        focalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH),
+                        aperture = result.get(CaptureResult.LENS_APERTURE),
+                        autofocus = result.get(CaptureResult.CONTROL_AF_MODE) in
+                            CaptureResult.CONTROL_AF_MODE_AUTO..CaptureResult.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+                        focusDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+                        exposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                        iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
+                        autoExposure = result.get(CaptureResult.CONTROL_AE_MODE)?.let { it != CaptureResult.CONTROL_AE_MODE_OFF } == true,
+                    )
+                    if (owner == this@CameraXEngine.session) readings.value = reading
+                }
+            }
             if (!whiteBalance) return
             if (result.get(CaptureResult.CONTROL_AWB_MODE) != CaptureResult.CONTROL_AWB_MODE_AUTO) return
             // Only a settled white balance is a base for the shift: not searching, not inactive, not missing.
@@ -1088,6 +1114,7 @@ class CameraXEngine(
         autoWhiteBalance = null
         _activePhysicalCamera.value = null
         _focus.value = null
+        readings.value = null
         cameraStateSource?.removeObserver(cameraStateObserver)
         cameraStateSource = null
         provider?.unbindAll()

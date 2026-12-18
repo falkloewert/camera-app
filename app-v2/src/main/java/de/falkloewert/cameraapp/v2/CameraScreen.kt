@@ -7,11 +7,13 @@ import android.os.HandlerThread
 import android.util.Size
 import android.view.PixelCopy
 import android.view.SurfaceView
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -24,6 +26,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +86,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -104,6 +108,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -158,6 +163,7 @@ import kotlin.math.roundToInt
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -197,7 +203,7 @@ private val previewCopyHandler: Handler by lazy {
 private const val MOVING_BUBBLE_CONTROLS_ALPHA = 0.3f
 
 /** A tap that started focusing, at [offset] in viewfinder pixels. Identity, not value, tells taps apart. */
-private class FocusTap(val offset: Offset)
+private class FocusTap(val offset: Offset, val showSliders: Boolean)
 
 /** What the preview shows now, for the dual camera's photo. */
 private fun PreviewView.snapshot(): PreviewSnapshot? =
@@ -448,6 +454,14 @@ fun CameraScreen(
     var filmchenBounds by remember { mutableStateOf<Rect?>(null) }
     // The rail's timer capsule (#136): a tap in the viewfinder closes it instead of focusing.
     var timerPicking by rememberSaveable { mutableStateOf(false) }
+    var panel by remember(state.canOpenPro) { mutableStateOf<ProPanelState?>(null) }
+    val proOpen by rememberUpdatedState(panel != null)
+    val scope = rememberCoroutineScope()
+    var infoHeight by remember { mutableStateOf(0.dp) }
+    var controlsHeight by remember { mutableStateOf(0.dp) }
+    BackHandler(enabled = panel != null) {
+        if (timerPicking) timerPicking = false else panel = null
+    }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     var bubbleMoving by remember { mutableStateOf(false) }
     // A tapped bubble shows its handle and arrows; a tap on the viewfinder then only lets go of it (Falk 2026-12-07:
@@ -460,7 +474,15 @@ fun CameraScreen(
     // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/). With the
     // ring light on, the bars around the viewfinder shine white; the picture itself stays whole (Falk 2026-12-11).
     val background = if (state.ringLight) Color.White else chrome.cameraChromeBackground
-    Box(Modifier.fillMaxSize().background(background).semantics { testTagsAsResourceId = true }) {
+    Box(
+        Modifier.fillMaxSize().background(background)
+            .semantics { testTagsAsResourceId = true }
+            .observeProReset(panel),
+    ) {
+        // Behind the preview and controls: only taps on unused chrome reach this layer.
+        panel?.let {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { panel = null } })
+        }
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
             val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
             val width = viewfinderWidth(maxWidth, maxHeight, aspect)
@@ -504,7 +526,7 @@ fun CameraScreen(
                                     } else if (dismisses) {
                                         bubbleSelection.select(false)
                                     } else if (currentState.canFocus) {
-                                        focusTap = FocusTap(offset)
+                                        focusTap = FocusTap(offset, showSliders = !proOpen)
                                         viewModel.focusAt(previewView.meteringPointFactory.createPoint(offset.x, offset.y))
                                     }
                                 },
@@ -541,7 +563,7 @@ fun CameraScreen(
                 // Top left, below a bubble that sits there (it would cover the badge).
                 val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
                 FadeAway(
-                    state.adjustmentBadge,
+                    state.adjustmentBadge.takeIf { panel == null },
                     Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop.dp).graphicsLayer { alpha = controlsAlpha },
                 ) { badge ->
                     Tagged(Control.ADJUSTMENTS) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
@@ -551,14 +573,21 @@ fun CameraScreen(
                         FocusControls(
                             band = sliderBand(state.bubbleCorner, state.warmth != null),
                             center = tap.offset,
-                            exposure = state.exposure,
-                            warmth = state.warmth,
+                            exposure = state.exposure.takeIf { tap.showSliders },
+                            warmth = state.warmth.takeIf { tap.showSliders },
                             onExposure = viewModel::setExposure,
                             onWarmth = viewModel::setWarmth,
                             onReset = viewModel::resetAdjustments,
                             onGone = { if (focusTap === tap) focusTap = null },
                         )
                     }
+                }
+                Box(
+                    Modifier.align(Alignment.TopCenter)
+                        .padding(top = (railTop(band) - band - CameraSpacing.Sm).coerceAtLeast(0.dp))
+                        .onSizeChanged { infoHeight = with(density) { it.height.toDp() } },
+                ) {
+                    FadeAway(panel, slide = Orientation.Vertical) { ProInfo(viewModel) }
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 FadeAway(state.countdown, Modifier.align(Alignment.Center)) { Countdown(it, glyphAngle) }
@@ -642,7 +671,11 @@ fun CameraScreen(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .navigationBarsPadding()
-                .padding(top = railTop(band), end = CameraSpacing.Sm, bottom = RAIL_BOTTOM_CLEARANCE)
+                .padding(
+                    top = railTop(band) + infoHeight,
+                    end = CameraSpacing.Sm,
+                    bottom = if (panel != null) controlsHeight else RAIL_BOTTOM_CLEARANCE,
+                )
                 .graphicsLayer { alpha = controlsAlpha },
         )
 
@@ -685,6 +718,19 @@ fun CameraScreen(
             state = state,
             glyphAngle = glyphAngle,
             onOpenSettings = { settingsOpen = true },
+            panel = panel,
+            onPanel = {
+                timerPicking = false
+                focusTap = null
+                panel = it
+            },
+            onPanelHint = { message ->
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(message)
+                }
+            },
+            onControlsHeight = { controlsHeight = with(density) { it.toDp() } },
             onThumbnailBounds = { thumbnailBounds = it },
             filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
@@ -751,6 +797,10 @@ private fun Controls(
     state: CameraScreenState,
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
+    panel: ProPanelState?,
+    onPanel: (ProPanelState?) -> Unit,
+    onPanelHint: (String) -> Unit,
+    onControlsHeight: (Int) -> Unit,
     onThumbnailBounds: (Rect) -> Unit,
     filmchenOn: Boolean,
     modifier: Modifier = Modifier,
@@ -774,32 +824,40 @@ private fun Controls(
         }
     }
 
+    val ruler = panel?.let { state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler) }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, scrim)))
             .navigationBarsPadding()
+            .onSizeChanged { onControlsHeight(it.height) }
             .padding(top = CameraSpacing.Xl, bottom = CameraSpacing.Md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        FadeAway(state.zoomChips.takeIf { it.isNotEmpty() }) { chips -> Tagged(Control.ZOOM) { ZoomPill(chips, onZoom = viewModel::setZoom) } }
-        Spacer(Modifier.height(CameraSpacing.Sm))
-        // The fixed controls at the bottom: dimmed in a short wait, faded away while recording (Presence.kt).
-        fun fixed(shown: Boolean, exists: Boolean = true) = when {
-            shown -> Presence.SHOWN
-            state.dimmed && exists -> Presence.DIMMED
-            else -> Presence.GONE
-        }
-        // Space kept also for a single mode, so the shutter does not jump when the world changes.
-        Presence(fixed(state.modeBarVisible, exists = state.worldModes.size > 1)) {
-            ModeBar(
-                modes = modeItems,
-                selectedModeId = state.screenMode.modeBarId(),
-                onModeSelected = { item ->
-                    state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
-                },
-                modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
-            )
+        Box(contentAlignment = Alignment.Center) {
+            FadeAway(true.takeIf { panel == null }, slide = Orientation.Vertical) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    FadeAway(state.zoomChips.takeIf { it.isNotEmpty() }) { chips -> Tagged(Control.ZOOM) { ZoomPill(chips, onZoom = viewModel::setZoom) } }
+                    Spacer(Modifier.height(CameraSpacing.Sm))
+                    // Space kept also for a single mode, so the shutter does not jump when the world changes.
+                    Presence(state.fixed(state.modeBarVisible, exists = state.worldModes.size > 1)) {
+                        ModeBar(
+                            modes = modeItems,
+                            selectedModeId = state.screenMode.modeBarId(),
+                            onModeSelected = { item ->
+                                state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
+                            },
+                            modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
+                        )
+                    }
+                }
+            }
+            FadeAway(ruler, slide = Orientation.Vertical) { value ->
+                ProRuler(value, state.adjustmentBadge) { step ->
+                    if (value.control == Control.PRO_BRIGHTNESS) viewModel.setExposure(step)
+                    else viewModel.setWarmth(step.toFloat() / WARMTH_STEPS)
+                }
+            }
         }
         Spacer(Modifier.height(CameraSpacing.Md))
         Row(
@@ -810,7 +868,7 @@ private fun Controls(
             // Like the lens switch: what a recording cannot use leaves, the space stays.
             // Pause and thumbnail share the place and cross-fade; the one on its way out is locked.
             Box(contentAlignment = Alignment.Center) {
-                Presence(fixed(!state.isRecording && !state.dimmed)) {
+                Presence(state.fixed(!state.isRecording && !state.dimmed)) {
                     LastCaptureThumbnail(
                         media = state.lastSaved,
                         glyphAngle = glyphAngle,
@@ -880,7 +938,7 @@ private fun Controls(
             // While recording the lens switch moves up into the rail and the photo button takes its place (#195); slow
             // motion and time lapse have neither, the place stays empty. Like pause and thumbnail they cross-fade.
             Box(contentAlignment = Alignment.Center) {
-                Presence(fixed(!state.dimmed && !state.isRecording)) {
+                Presence(state.fixed(!state.dimmed && !state.isRecording)) {
                     FilledTonalIconButton(
                         onClick = viewModel::switchLens,
                         enabled = state.canSwitchLens,
@@ -899,21 +957,73 @@ private fun Controls(
             }
         }
         Spacer(Modifier.height(CameraSpacing.Sm))
-        // Settings left of the switch, the night pill right of it (#142); two equal slots keep the switch centered.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                // Invisible with its space kept (like the mode bar) where nothing can be set.
-                Presence(fixed(state.canOpenSettings, exists = state.settings != null)) {
-                    SettingsButton(glyphAngle = glyphAngle, onClick = onOpenSettings)
+        // A single size transition keeps the shutter moving continuously between the two heights.
+        AnimatedContent(
+            targetState = panel,
+            contentAlignment = Alignment.BottomCenter,
+            transitionSpec = {
+                (fadeIn(tween(FADE_MS)) togetherWith fadeOut(tween(FADE_MS)))
+                    .using(SizeTransform { _, _ -> tween(FADE_MS) })
+            },
+            label = "photoDock",
+        ) { shown ->
+            Locked(transition.targetState == EnterExitState.PostExit) {
+                if (shown != null) {
+                    ProPanel(shown, state, ruler?.control, glyphAngle, { onPanel(null) }, viewModel::resetAdjustments, onPanelHint)
+                } else {
+                    Dock(state, glyphAngle, onOpenSettings, onPanel, viewModel)
                 }
             }
-            Spacer(Modifier.size(CameraSpacing.Lg))
-            Presence(fixed(state.worldSwitchVisible)) {
-                WorldSwitch(world = state.world, onSelect = viewModel::selectWorld, glyphAngle = glyphAngle)
+        }
+    }
+}
+
+/** Fixed bottom controls keep their space even when temporarily unavailable. */
+private fun CameraScreenState.fixed(shown: Boolean, exists: Boolean = true) = when {
+    shown -> Presence.SHOWN
+    dimmed && exists -> Presence.DIMMED
+    else -> Presence.GONE
+}
+
+@Composable
+private fun Dock(
+    state: CameraScreenState,
+    glyphAngle: State<Float>,
+    onOpenSettings: () -> Unit,
+    onPanel: (ProPanelState) -> Unit,
+    viewModel: CameraViewModel,
+) {
+    // Settings left of the switch, the night pill right of it (#142); two equal slots keep the switch centered.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            // Invisible with its space kept (like the mode bar) where nothing can be set.
+            Presence(state.fixed(state.canOpenSettings, exists = state.settings != null)) {
+                SettingsButton(glyphAngle = glyphAngle, onClick = onOpenSettings)
             }
-            Spacer(Modifier.size(CameraSpacing.Lg))
-            Box(Modifier.weight(1f).heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.CenterStart) {
-                FadeAway(state.nightPill) { pill ->
+        }
+        Spacer(Modifier.size(CameraSpacing.Lg))
+        Presence(state.fixed(state.worldSwitchVisible)) {
+            WorldSwitch(world = state.world, onSelect = viewModel::selectWorld, glyphAngle = glyphAngle)
+        }
+        Spacer(Modifier.size(CameraSpacing.Lg))
+        Box(Modifier.weight(1f).heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.CenterStart) {
+            // Binding may take longer than the fade. Keep the last symbol until its replacement is ready.
+            var lastPro by remember(state.screenMode) { mutableStateOf(false) }
+            var lastMoon by remember(state.screenMode) { mutableStateOf<NightPillState?>(null) }
+            if (!state.photoDockBinding) {
+                lastPro = state.canOpenPro
+                lastMoon = state.nightPill
+            }
+            Locked(state.photoDockBinding) {
+                FadeAway(true.takeIf { lastPro }) {
+                    IconButton(onClick = { onPanel(ProPanelState()) }, modifier = Modifier.testTag(Control.PRO.name)) {
+                        Icon(
+                            painterResource(R.drawable.ic_settings), stringResource(R.string.pro_open),
+                            Modifier.graphicsLayer { rotationZ = glyphAngle.value }, tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                FadeAway(lastMoon) { pill ->
                     Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }
                 }
             }
@@ -949,7 +1059,7 @@ private fun SettingsButton(glyphAngle: State<Float>, onClick: () -> Unit) {
             // Hidden or dimmed, Presence clears the test tag: the UI walk must not count it as shown.
             modifier = Modifier.testTag(Control.SETTINGS.name),
         ) {
-            Icon(painter = painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
+            Icon(painter = painterResource(R.drawable.ic_gear), contentDescription = stringResource(R.string.settings))
         }
     }
 }

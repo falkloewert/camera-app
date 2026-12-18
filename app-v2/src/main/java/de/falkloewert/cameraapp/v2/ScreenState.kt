@@ -236,6 +236,9 @@ data class CameraScreenState(
     val settings: SettingsSheetState? = null,
     /** The settings button can open the sheet; not during a countdown or a night shot. */
     val canOpenSettings: Boolean = false,
+    /** Keep the previous dock symbol (locked) during the auto-night rebind, then crossfade. */
+    val photoDockBinding: Boolean = false,
+    val canOpenPro: Boolean = false,
     /** Seconds left until the self-timer takes the photo or starts the recording; null while no countdown runs. */
     val countdown: Int? = null,
     /**
@@ -340,7 +343,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             .takeIf { allows(Control.VIDEO_PHOTO) && engine.isRecording && (engine.dual || engine.boundVideoPhoto) },
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
         lens = engine.lens,
-        nightPill = if (allows(Control.NIGHT_PILL)) nightPill(engine, screenMode) else null,
+        nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode) else null,
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
         shutterEnabled = local.access == CameraAccess.GRANTED && !engine.isStopping &&
@@ -389,6 +392,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
         settings = settings,
+        photoDockBinding = allows(Control.PRO) && !busy(engine, local) && engine.binding == BindingStatus.BINDING,
+        canOpenPro = allows(Control.PRO) && !busy(engine, local) && !engine.boundNight && engine.binding == BindingStatus.BOUND,
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning,
         countdown = local.countdown,
         modeBarVisible = !busy(engine, local) && worldModes.size > 1,

@@ -1,0 +1,84 @@
+package de.falkloewert.cameraapp.v2
+
+import de.falkloewert.cameraapp.core.camera.BindingStatus
+import de.falkloewert.cameraapp.core.camera.CameraUiState
+import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.camera.PreviewReading
+import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProAdjustmentsTest {
+    private val photo = CameraUiState(binding = BindingStatus.BOUND)
+    private fun screen(engine: CameraUiState = photo, countdown: Int? = null) =
+        buildScreenState(engine, FakeCameraEngine.DEFAULT_CAPABILITIES, LocalState(countdown = countdown))
+
+    @Test fun onlyPlainPhotoGetsTheSlotAndNightWins() {
+        assertTrue(screen().canOpenPro)
+        assertNull(screen().nightPill)
+        assertFalse(screen(countdown = 2).canOpenPro)
+        assertFalse(screen(photo.copy(nightCaptureRunning = true)).canOpenPro)
+        val switching = screen(photo.copy(binding = BindingStatus.BINDING))
+        assertTrue(switching.photoDockBinding)
+        assertFalse(switching.canOpenPro)
+        assertNull(screen(photo.copy(boundNight = true), countdown = 2).nightPill)
+        assertFalse(screen(photo.copy(dual = true)).canOpenPro)
+        assertFalse(screen(photo.copy(nightMode = true)).canOpenPro)
+        val dark = screen(photo.copy(boundNight = true))
+        assertNotNull(dark.nightPill)
+        assertFalse(dark.canOpenPro)
+        for (mode in CaptureMode.entries - CaptureMode.PHOTO) assertFalse(screen(photo.copy(mode = mode)).canOpenPro)
+    }
+
+    @Test fun tilesUseOnlyTheBoundCamerasValues() {
+        val camera = photo.copy(exposureRange = ExposureRange(-6, 3, 0.5f), exposureEv = -1f, warmthAvailable = true, warmth = 0.25f)
+        val state = screen(camera)
+        assertEquals(listOf(Control.PRO_BRIGHTNESS, Control.PRO_WARMTH), proTiles.filter { state.ruler(it) != null })
+        assertEquals(RulerValue(Control.PRO_BRIGHTNESS, -2, -4, 3), state.ruler(Control.PRO_BRIGHTNESS))
+        assertEquals(RulerValue(Control.PRO_WARMTH, 5, -20, 20), state.ruler(Control.PRO_WARMTH))
+        assertNull(screen(camera.copy(warmthAvailable = false)).ruler(Control.PRO_WARMTH))
+        assertNull(screen(camera.copy(exposureRange = null)).ruler(Control.PRO_BRIGHTNESS))
+        assertNull(screen(camera, countdown = 1).ruler(Control.PRO_BRIGHTNESS))
+        assertEquals(5, ControlMap.entry(ScreenMode.PHOTO).upcoming.size)
+    }
+
+    @Test fun dragResumesWithoutJumpAndSnapsToZeroEvenOnAsymmetricRanges() {
+        val ruler = RulerValue(Control.PRO_BRIGHTNESS, 0, -12, 6)
+        for (step in ruler.min..ruler.max) {
+            val current = ruler.copy(step = step)
+            assertEquals(step, current.drag(0f))
+            assertEquals(-12, current.drag(-100f))
+            assertEquals(6, current.drag(100f))
+        }
+        assertEquals(0, ruler.drag(-1.3f))
+        assertEquals(0, ruler.drag(0.7f))
+    }
+
+    @Test fun resetNeedsTwoTapsAndCanBeCancelled() {
+        val panel = ProPanelState()
+        var resets = 0
+        panel.tapReset { resets++ }
+        assertTrue(panel.confirming)
+        panel.confirming = false
+        panel.tapReset { resets++ }
+        assertEquals(0, resets)
+        panel.tapReset { resets++ }
+        assertEquals(1, resets)
+        assertFalse(panel.confirming)
+    }
+
+    @Test fun previewOnlyDisplaysRealSegmentsAndMarksAutomaticExposure() {
+        assertEquals("", PreviewReading().infoLine())
+        assertEquals("", PreviewReading(aperture = Float.NaN, exposureNs = 0, iso = -1).infoLine())
+        assertEquals("ISO 160", PreviewReading(iso = 160).infoLine())
+        val frame = PreviewReading(6.9f, 1.68f, true, 0f, 26_315_789L, 2264, true)
+        assertEquals("6,9 mm ƒ/1,68  ·  AF  ·  1/38 s A  ·  ISO 2264 A", frame.infoLine(Locale.GERMANY))
+        assertEquals("∞  ·  1,5 s", PreviewReading(focusDiopters = 0f, exposureNs = 1_500_000_000L).infoLine(Locale.GERMANY))
+    }
+}

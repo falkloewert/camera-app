@@ -36,6 +36,7 @@ enum class Place(val label: String) {
     SHUTTER_ROW("Auslöser-Zeile"),
     DOCK("Dock links"),
     DOCK_RIGHT("Dock rechts"),
+    PRO_PANEL("Regler-Blatt"),
     RAIL("Leiste oben rechts"),
     RAIL_MORE("Leiste, aufgeklappt"),
     SETTINGS_SHEET("Einstellungs-Blatt"),
@@ -58,6 +59,17 @@ enum class Control(val label: String, val place: Place) {
 
     /** Moon and the estimated seconds right of the Foto/Video switch (#142): in photo only while night runs, a tap picks night mode. */
     NIGHT_PILL("Nacht-Pille", Place.DOCK_RIGHT),
+    PRO("Regler öffnen", Place.DOCK_RIGHT),
+    PRO_BRIGHTNESS("Helligkeit", Place.PRO_PANEL),
+    PRO_SHADOWS("Schatten", Place.PRO_PANEL),
+    PRO_WARMTH("Weißabgleich", Place.PRO_PANEL),
+    PRO_FOCUS("Fokus", Place.PRO_PANEL),
+    PRO_EXPOSURE("Belichtung", Place.PRO_PANEL),
+    PRO_ISO("ISO", Place.PRO_PANEL),
+    PRO_SHUTTER("Verschlusszeit", Place.PRO_PANEL),
+    PRO_RESET("Alle zurücksetzen", Place.PRO_PANEL),
+    PRO_RULER("Maßband", Place.ABOVE_SHUTTER),
+
     /** Right of the shutter, never while recording: there [VIDEO_PHOTO] takes the place and [RECORDING_LENS_SWITCH] moves up (#195). */
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
 
@@ -106,6 +118,7 @@ data class ModeEntry(
     val world: CaptureWorld,
     val controls: Set<Control>,
     val locked: Set<Control> = emptySet(),
+    val upcoming: Set<Control> = emptySet(),
 )
 
 /**
@@ -121,9 +134,10 @@ object ControlMap {
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
                 Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH,
-                Control.SETTINGS,
+                Control.SETTINGS, Control.PRO, Control.PRO_BRIGHTNESS, Control.PRO_WARMTH, Control.PRO_RESET, Control.PRO_RULER,
                 Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
+            upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
         ),
         // A snapshot of the composited preview: no night, no flash, no manual white balance; light is the ring light
         // plus the torch for the frame (#123). The lens button swaps frame and bubble; zoom, focus and brightness act
@@ -194,6 +208,7 @@ object ControlMap {
         // ponytail: only the rail's visible buttons lock; the hint would cover the name pills behind the arrow.
         // Lock RAIL_MORE too once timer or grid can be ruled out by a mode.
         entries.forEach { e ->
+            require(e.upcoming.all { it.place == Place.PRO_PANEL && it !in e.controls })
             require(e.locked.none { it in e.controls || it.place != Place.RAIL }) { "${e.mode}: locked controls are rail buttons it does not offer" }
         }
     }
@@ -218,7 +233,7 @@ object ControlMap {
                     entries.joinToString(" | ") {
                         when (control) {
                             in it.controls -> "✓"
-                            in it.locked -> "grau"
+                            in it.locked, in it.upcoming -> "grau"
                             else -> "–"
                         }
                     } + " |",
