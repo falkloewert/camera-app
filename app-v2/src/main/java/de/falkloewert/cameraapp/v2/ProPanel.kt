@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -159,7 +160,7 @@ internal fun ProPanel(
     val entry = ControlMap.entry(state.screenMode)
     val inset by animateDpAsState(if (changed) 72.dp else CameraSpacing.Md, tween(FADE_MS), label = "resetInset")
     Column(
-        Modifier.fillMaxWidth().background(CameraChromeColors.cameraChromeBackground)
+        Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground)
             .pointerInput(Unit) { detectTapGestures { onClose() } },
     ) {
         val close = stringResource(R.string.pro_close)

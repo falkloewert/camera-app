@@ -162,6 +162,13 @@ class ScreenStateTest {
     }
 
     @Test
+    fun aLensWithoutNightStillShowsTheCenteredPhotoLabel() {
+        val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
+        assertEquals(listOf(ScreenMode.PHOTO), front.worldModes)
+        assertTrue(front.modeBarVisible)
+    }
+
+    @Test
     fun modeBarAndWorldSwitchLeaveDuringTheCountdown() {
         val idle = buildScreenState(bound(), caps, granted)
         assertTrue(idle.modeBarVisible)

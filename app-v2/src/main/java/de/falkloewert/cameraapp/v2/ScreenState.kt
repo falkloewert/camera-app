@@ -242,7 +242,7 @@ data class CameraScreenState(
     /** Seconds left until the self-timer takes the photo or starts the recording; null while no countdown runs. */
     val countdown: Int? = null,
     /**
-     * The mode bar can be tapped; its space stays also with a single mode. Not while recording, counting down (#159) or
+     * A lone mode remains visible as a centered label. Not while recording, counting down (#159) or
      * during a night shot (a mode change would rebind and fail it). The agent control (#151) asks the same.
      */
     val modeBarVisible: Boolean = false,
@@ -396,7 +396,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         canOpenPro = allows(Control.PRO) && !busy(engine, local) && !engine.boundNight && engine.binding == BindingStatus.BOUND,
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning,
         countdown = local.countdown,
-        modeBarVisible = !busy(engine, local) && worldModes.size > 1,
+        modeBarVisible = !busy(engine, local) && worldModes.isNotEmpty(),
         worldSwitchVisible = !busy(engine, local),
         showHelp = allows(Control.HELP) && !busy(engine, local),
         // A paused recording counting down to resume (#197) keeps what recording took away gone, nothing comes back dimmed.
