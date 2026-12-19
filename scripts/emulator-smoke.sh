@@ -96,6 +96,65 @@ tap_ui() {
   adb shell input tap $coords
 }
 
+# Taps a mode/world switch while raw screen captures are sampled and fails when the middle of the viewfinder
+# turns black (#238: a mode switch must keep the frozen frame up until the new session shows a picture). The
+# background sampler uses `adb exec-out screencap` (raw RGBA, no PNG decoder) and checks a 5x5 grid in the
+# viewfinder centre; the emulated camera shows a bright test picture there.
+switch_without_black() {
+  local name="$1" labels="$2" wait_s="${3:-4}" coords
+  coords="$(find_ui "$labels")" || return 1
+  local report="${OUT_DIR}/black-watch-${name}.txt"
+  python3 -I - "$report" "$wait_s" <<'PY' &
+import struct, subprocess, sys, time
+
+report, seconds = sys.argv[1], float(sys.argv[2])
+end = time.monotonic() + seconds
+frames = black = 0
+worst = []
+while time.monotonic() < end:
+    try:
+        raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=30).stdout
+    except Exception:
+        continue
+    if len(raw) < 16:
+        continue
+    w, h, fmt = struct.unpack("<III", raw[:12])
+    if w <= 0 or h <= 0 or fmt not in (1, 2, 5) or len(raw) < 12 + w * h * 4:
+        continue
+    header = len(raw) - w * h * 4
+    if header not in (12, 16):
+        continue
+    levels = []
+    for fy in (0.22, 0.28, 0.34, 0.40, 0.46):
+        for fx in (0.35, 0.425, 0.5, 0.575, 0.65):
+            o = header + (int(h * fy) * w + int(w * fx)) * 4
+            levels.append(max(raw[o], raw[o + 1], raw[o + 2]))
+    level = max(levels)
+    frames += 1
+    if level <= 8:
+        black += 1
+        worst.append(f"frame {frames}: max {level}")
+with open(report, "w") as f:
+    f.write(f"frames={frames} black={black}\n")
+    for line in worst[:5]:
+        f.write(line + "\n")
+sys.exit(1 if frames == 0 or black > 0 else 0)
+PY
+  local watcher=$!
+  sleep 0.4
+  echo "[smoke] Switching to '${labels}' at (${coords}) (black-frame watch running)..."
+  # shellcheck disable=SC2086
+  adb shell input tap $coords
+  local status=0
+  wait "$watcher" || status=$?
+  cat "${report}" 2>/dev/null || true
+  if ((status != 0)); then
+    echo "[smoke] ERROR: black viewfinder frame during switch to '${labels}' (see ${report})" >&2
+    return 1
+  fi
+  echo "[smoke] No black viewfinder frame during switch to '${labels}'"
+}
+
 capture_shot() {
   local name="$1"
   local target="${OUT_DIR}/screenshots/${name}.png"
@@ -166,9 +225,8 @@ capture_shot "02-photo-taken"
 adb shell input keyevent KEYCODE_BACK
 find_ui "Open adjustments|Regler öffnen" >/dev/null
 
-# Step 3: video start / stop
-tap_ui "Video" # photo world: only the world switch carries this label
-sleep 4
+# Step 3: video start / stop (the world switch is also a mode-switch transition check)
+switch_without_black "photo-video" "Video" 4 # photo world: only the world switch carries this label
 videos_before="$(media_count "$MOVIE_DIR")"
 tap_ui "Start video recording|Videoaufnahme starten"
 sleep 5
@@ -188,10 +246,13 @@ assert_alive "switch_camera"
 capture_shot "05-camera-switched"
 
 # Step 5: switch mode (time lapse works on front and back camera)
-tap_ui "Time lapse|Zeitraffer"
-sleep 4
+switch_without_black "video-timelapse" "Time lapse|Zeitraffer" 4
 assert_alive "time_lapse_mode"
 capture_shot "06-time-lapse-mode"
+
+# Step 6: back to the photo world (crosses the world switch and the mode change)
+switch_without_black "timelapse-photo" "Photo|Foto" 4
+assert_alive "photo_mode_again"
 
 # Final UI hierarchy dump
 dump_ui "${OUT_DIR}/ui-hierarchy-final.xml" || true

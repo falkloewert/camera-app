@@ -88,6 +88,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -163,6 +164,7 @@ import kotlin.math.roundToInt
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -172,7 +174,7 @@ private const val THUMBNAIL_REQUEST_PX = 256
 private const val TIMER_TICK_MS = 250L
 
 /** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
-private const val FROZEN_FRAME_MAX_MS = 4_000L
+private const val FROZEN_FRAME_MAX_MS = 8_000L
 
 /** The frozen frame is slightly blurred and fades into the new session's first frames (#142, like Google Camera). */
 private val FROZEN_FRAME_BLUR = 8.dp
@@ -320,41 +322,43 @@ private fun PreviewView.showsBlackSync(): Boolean {
 }
 
 /**
- * The preview's last frame over a rebind until the new session streams, see `CameraAction.BindPreview`. A rebind
- * during a rebind keeps the first frame and restarts the timeout. The bookkeeping happens synchronously before
- * the old session closes; only the PixelCopy runs asynchronously, and a late result of an outdated rebind is
- * dropped by [generation].
+ * The preview's last frame over a rebind until the new session streams, see `CameraAction.BindPreview`. One
+ * transition path for every mode, lens, dual and night switch; the decisions live in [ViewfinderTransition]
+ * (JVM-tested). The bookkeeping happens synchronously before the old session closes; only the PixelCopy runs
+ * asynchronously, and a late result of an outdated rebind is dropped by the transition.
  */
 private class FrozenFrame(private val view: PreviewView) {
     var image by mutableStateOf<ImageBitmap?>(null)
         private set
 
-    /** Counts the rebinds; [streamed] is the one whose new session streams. */
+    /** Counts the rebinds; a change restarts the overlay effect for the new session. */
     var rebinds by mutableIntStateOf(0)
         private set
+
+    /** The rebind whose new session streams, see [ViewfinderTransition]. */
     var streamed by mutableIntStateOf(0)
         private set
 
-    // The old session's frames stopped since the last rebind; read at once, a change may come before any effect runs.
-    private var left = false
-    private var generation = 0
+    private val transition = ViewfinderTransition()
 
     val observer = Observer<PreviewView.StreamState> {
-        if (it != PreviewView.StreamState.STREAMING) left = true else if (left) streamed = rebinds
+        val wasStreaming = transition.streaming
+        transition.streamState(it == PreviewView.StreamState.STREAMING)
+        if (!wasStreaming && transition.streaming) streamed = transition.cycle
     }
 
     suspend fun freeze() {
-        val current = ++generation
-        left = view.previewStreamState.value != PreviewView.StreamState.STREAMING
-        rebinds++
-        if (image == null) {
+        val capture = transition.begin(view.previewStreamState.value == PreviewView.StreamState.STREAMING)
+        val cycle = transition.cycle
+        rebinds = cycle
+        if (capture) {
             val frame = view.captureFrame()
-            if (current == generation && frame != null) image = frame
+            if (frame != null && transition.frameArrived(cycle)) image = frame
         }
     }
 
     fun clear() {
-        generation++
+        transition.clear()
         image = null
     }
 }
@@ -403,23 +407,29 @@ fun CameraScreen(
         previewView.previewStreamState.observeForever(frozen.observer)
         onDispose { previewView.previewStreamState.removeObserver(frozen.observer) }
     }
-    LaunchedEffect(frozen.rebinds, frozen.streamed) {
-        if (frozen.image == null) return@LaunchedEffect
-        // A rebind during the fade shows the frame whole again.
+    val notice by rememberUpdatedState(state.notice)
+    LaunchedEffect(frozen.rebinds) {
+        val cycle = frozen.rebinds
+        if (cycle == 0) return@LaunchedEffect
+        // A rebind during a rebind or fade shows the held frame whole again; alpha must never stay at 0 from a
+        // past fade while the new frame is still being copied (Falk 2026-12-19, #238).
         frozenAlpha.snapTo(1f)
-        if (frozen.streamed == frozen.rebinds) {
-            // A dual session streams with the bubble camera's frames, the frame camera's part stays black a while
-            // longer (measured up to 300 ms on the Pixel 9 Pro after a swap).
-            // ponytail: each probe is a full PixelCopy on the main thread; copy a small center rect if dual swaps jank.
-            if (state.bubbleCorner != null) {
-                withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) }
-            }
-            // STREAMING comes with the first capture result, the first frame shows a little later.
-            repeat(2) { withFrameNanos { } }
-            frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
-        } else {
-            delay(FROZEN_FRAME_MAX_MS)
+        val streamed = withTimeoutOrNull(FROZEN_FRAME_MAX_MS) {
+            snapshotFlow { frozen.streamed == cycle || notice != null }.first { it }
+            frozen.streamed == cycle
+        } ?: false
+        if (!streamed || frozen.image == null) {
+            frozen.clear()
+            return@LaunchedEffect
         }
+        // Every session (also dual, night, slow motion and time lapse) may report STREAMING while its surface is
+        // still black for a moment (dual bubble up to 300 ms on the Pixel 9 Pro after a swap): wait bounded for a
+        // picture before fading, so the frozen frame never hands over to a black frame.
+        // ponytail: probes are small PixelCopy rects on the copy thread; a cheaper surface callback can replace them.
+        withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) }
+        // STREAMING comes with the first capture result, the first frame shows a little later.
+        repeat(2) { withFrameNanos { } }
+        frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
         frozen.clear()
     }
 

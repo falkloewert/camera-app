@@ -748,6 +748,10 @@ class CameraXEngine(
      * container, so MediaStore keeps image/jpeg). Not every stream combination takes it, so a rejected bind
      * falls back to a plain JPEG instead of a dead viewfinder. With [night] (its manager) the session runs
      * the NIGHT extension, as plain JPEG; a rejected night bind falls back to the normal photo session.
+     * CameraX fixes the extension mode per binding (ExtensionSessionConfig), so turning the night extension on
+     * or off (Max <-> Auto in a bright scene, Aus <-> Auto in the dark) cannot switch a running session; it needs
+     * this rebind, covered by the frozen frame (`ViewfinderTransition`, #238). Auto <-> Max in a dark scene stays
+     * on one session because nightActive is true for both.
      */
     private fun bindPhoto(
         cameraProvider: ProcessCameraProvider,
