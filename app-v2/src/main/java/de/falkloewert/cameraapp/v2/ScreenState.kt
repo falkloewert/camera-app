@@ -688,10 +688,16 @@ fun formatElapsed(elapsedMs: Long): String {
     }
 }
 
+/** Astro flow before the exposure starts (#224): waiting for stillness, or the 3 s countdown. */
+enum class AstroStage { IDLE, WAITING, COUNTDOWN }
+
+/** Short hint above the shutter during the astro exposure (#224). */
+enum class AstroNotice { SHAKE, WAIT_LONGER }
+
 /**
  * Night choice of the night tile (#218): Aus (auto night off), Auto (auto night in the dark, normal photo), Max (night
- * mode, always night) and the later Astro mode (#224, grey placeholder). Derived from light wish and night mode, not
- * a stored setting of its own.
+ * mode, always night) and Astro (#224, the long-exposure astro mode). Derived from light wish and night mode, not a
+ * stored setting of its own.
  */
 enum class NightSetting { OFF, AUTO, MAX, ASTRO }
 
