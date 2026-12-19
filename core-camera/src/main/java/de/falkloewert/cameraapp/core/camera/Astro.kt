@@ -4,7 +4,11 @@ import android.graphics.Bitmap
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-/** Longest total exposure of one astro shot (#224): 4 minutes. */
+/**
+ * Longest total exposure of one astro shot (#224): 4 minutes. Like Google's astro cap a product limit, not physics:
+ * stacking gain grows only with sqrt(time), while heat, battery use and drift grow, so four minutes (~200 frames)
+ * is the pragmatic sweet spot.
+ */
 const val ASTRO_MAX_DURATION_MS = 240_000L
 
 /** Shortest total exposure: a bright scene does not need to hold the user longer. */
@@ -19,7 +23,7 @@ private const val ASTRO_TARGET_LUMA = 32f
 /** Smallest luma the duration formula divides by, so a black frame gives the maximum duration, not infinity. */
 private const val ASTRO_MIN_LUMA = 0.5f
 
-/** A luma of 32 at 10 s: darker scenes wait proportionally longer, up to [ASTRO_MAX_DURATION_MS]. */
+/** A luma of 32 at 10 s; darker scenes wait with the square of the darkness, up to [ASTRO_MAX_DURATION_MS]. */
 private const val ASTRO_BASE_DURATION_MS = 10_000L
 
 /** One stacked frame aims at this exposure time; the ISO follows the auto exposure so every frame is exposed alike. */
@@ -50,10 +54,17 @@ data class AstroPlan(
     val frameCount: Int,
 )
 
-/** Total exposure in ms for a frame with [meanLuma] (0..255): darker rest light, longer exposure, at most 4 min. */
+/**
+ * Total exposure in ms for a frame with [meanLuma] (0..255): darker rest light, longer exposure, at most 4 min.
+ * The curve is calibrated on the Pixel 9 Pro (#224, log `Astro plan: luma=… total=…ms`): a lit room (luma ~45-78)
+ * stays at [ASTRO_MIN_DURATION_MS], a dark desk (luma ~4.4) reaches [ASTRO_MAX_DURATION_MS]. It rises with the
+ * square of the darkness because noise falls only with the square root of the stacked frames; a purely linear
+ * curve left a covered lens at ~1 min instead of using the budget.
+ */
 fun astroDurationMs(meanLuma: Float): Long {
     val luma = meanLuma.takeIf { it.isFinite() }?.coerceAtLeast(ASTRO_MIN_LUMA) ?: ASTRO_MIN_LUMA
-    val raw = ASTRO_BASE_DURATION_MS * (ASTRO_TARGET_LUMA / luma)
+    val ratio = ASTRO_TARGET_LUMA / luma
+    val raw = ASTRO_BASE_DURATION_MS * ratio * ratio
     return raw.toLong().coerceIn(ASTRO_MIN_DURATION_MS, ASTRO_MAX_DURATION_MS)
 }
 

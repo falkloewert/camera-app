@@ -30,8 +30,12 @@ class AstroTest {
 
     @Test
     fun astroDurationDarkensLongerAndCapsAtFourMinutes() {
+        // Pixel calibration points: lit room (45-78) -> 10 s; covered lens/dark desk (4.4) -> 4 min.
         assertEquals(ASTRO_MIN_DURATION_MS, astroDurationMs(200f))
-        assertEquals(40_000L, astroDurationMs(8f))
+        assertEquals(ASTRO_MIN_DURATION_MS, astroDurationMs(78f))
+        assertEquals(ASTRO_MIN_DURATION_MS, astroDurationMs(45f))
+        assertEquals(160_000L, astroDurationMs(8f))
+        assertEquals(ASTRO_MAX_DURATION_MS, astroDurationMs(4.38f))
         assertEquals(ASTRO_MAX_DURATION_MS, astroDurationMs(0f))
         assertEquals(ASTRO_MAX_DURATION_MS, astroDurationMs(Float.NaN))
         assertTrue(astroDurationMs(4f) > astroDurationMs(16f))
@@ -46,11 +50,11 @@ class AstroTest {
             maxExposureNs = 16_000_000_000L,
             sensitivityRange = 50..3200,
         )
-        assertEquals(40_000L, plan.totalMs)
+        assertEquals(160_000L, plan.totalMs)
         assertEquals(1_000_000_000L, plan.frameExposureNs)
         assertEquals(640, plan.iso)
         assertEquals(1_200L, plan.frameIntervalMs)
-        assertEquals(34, plan.frameCount)
+        assertEquals(134, plan.frameCount)
         assertTrue(plan.frameCount >= 1)
     }
 
@@ -80,7 +84,7 @@ class AstroTest {
         assertEquals(500_000_000L, plan.frameExposureNs)
         assertEquals(1_280, plan.iso)
         assertEquals(1_000L, plan.frameIntervalMs)
-        assertEquals(40, plan.frameCount)
+        assertEquals(160, plan.frameCount)
     }
 
     @Test
