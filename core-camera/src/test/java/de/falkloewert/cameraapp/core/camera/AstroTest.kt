@@ -233,10 +233,10 @@ class AstroTest {
 
     @Test
     fun liftBringsADarkStackToReadableBrightnessButNeverDarkens() {
-        val dark = AstroYuv(2, 2, ByteArray(4) { 10 }, ByteArray(1) { 118 }, ByteArray(1) { 138 })
+        val dark = AstroYuv(2, 2, ByteArray(4) { 10 }, ByteArray(1) { 118.toByte() }, ByteArray(1) { 138.toByte() })
         val lifted = liftAstroExposure(dark, targetLuma = 72f, maxGain = 12f)
         assertEquals(72, meanLuma(lifted.y, 2, 2).roundToInt())
-        assertEquals(84, lifted.u[0].toInt() and 0xFF) // 128 + (-10) * 7.2 -> clamped/rounded
+        assertEquals(56, lifted.u[0].toInt() and 0xFF) // 128 + (-10) * 7.2 -> clamped/rounded
         assertEquals(200, lifted.v[0].toInt() and 0xFF)
         val bright = AstroYuv(2, 2, ByteArray(4) { 120.toByte() }, ByteArray(1) { 128.toByte() }, ByteArray(1) { 128.toByte() })
         val same = liftAstroExposure(bright, targetLuma = 72f, maxGain = 12f)
