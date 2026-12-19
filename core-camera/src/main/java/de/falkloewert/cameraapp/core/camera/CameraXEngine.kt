@@ -1501,8 +1501,12 @@ internal const val FIRST_FRAME_POLL_MS = 30L
 /** Pause after a dual or night session closed, before the next session opens (see `bind`). */
 private const val HEAVY_SESSION_SETTLE_MS = 300L
 
-/** How long a rebind waits for the frozen preview frame; a slow copy must not hold the switch. */
-private const val FREEZE_TIMEOUT_MS = 150L
+/**
+ * How long a rebind waits for the frozen preview frame. The old session keeps streaming meanwhile, so waiting
+ * longer costs no black frame; a too short limit (150 ms until #238) dropped the frame under load and made the
+ * switch black instead. Bounded so a hung copy cannot hold the switch forever.
+ */
+private const val FREEZE_TIMEOUT_MS = 1500L
 
 private val staleClipsCleared = AtomicBoolean(false)
 

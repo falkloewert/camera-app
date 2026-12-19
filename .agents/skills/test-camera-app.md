@@ -72,7 +72,7 @@ Der Lauf prüft den Debug-Build **`de.falkloewert.cameraapp.v2.debug`** (`:app-v
    - `04-video-stopped.png` („Stop video recording“; neue Datei in `Movies/Falks Kamera` ist Pflicht)
    - `05-camera-switched.png` („Switch camera“)
    - `06-time-lapse-mode.png` (Modus „Time lapse“)
-   - Beim Wechsel Foto→Video, Video→Zeitraffer und Zeitraffer→Foto läuft parallel ein Schwarz-Sucher-Wächter (`switch_without_black`, rohe `screencap`-Proben der Suchermitte, Bericht `black-watch-*.txt` im Artefakt): ein schwarzer Zwischenframe bricht den Lauf ab (#238).
+   - Foto→Video, Video→Zeitraffer und Zeitraffer→Foto werden nach der Aufnahme im `screenrecord`-Video geprüft (`switch_without_black` merkt die Tipp-Zeit, `check_black_frames` misst die Suchermitte per ffmpeg, `YAVG < 20` gilt als schwarzer Zwischenframe; Bericht `black-frames.txt` im Artefakt): ein solcher Frame bricht den Lauf ab (#238).
 4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps, alles im Artefakt `ui-evidence-bundle`
 
 Neue Kern-Knöpfe oder umbenannte Beschriftungen: Labels in `scripts/emulator-smoke.sh` mitziehen. Die Alt-App (`:app`) hat keinen Emulator-Lauf mehr.
