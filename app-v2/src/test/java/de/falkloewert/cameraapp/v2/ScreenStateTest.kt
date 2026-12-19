@@ -512,14 +512,14 @@ class ScreenStateTest {
     fun theNightPillShowsInAutoNightOnlyInTheDarkAndAlwaysInNightMode() {
         fun pill(engine: CameraUiState) = buildScreenState(engine, caps, granted).nightPill
         val autoNight = bound().copy(boundNight = true, nightEstimateMs = 2_600)
-        assertEquals(NightPillState(seconds = 3, toNightMode = true), pill(autoNight))
+        assertEquals(NightPillState(seconds = 3, tap = NightPillTap.TO_NIGHT_MODE), pill(autoNight))
         // Bright: the photo session runs normal, no pill.
         assertNull(pill(bound()))
-        // Night mode shows it also before the night session is bound, then without seconds.
-        assertEquals(NightPillState(seconds = 3, toNightMode = false), pill(autoNight.copy(nightMode = true)))
-        assertEquals(NightPillState(seconds = null, toNightMode = false), pill(autoNight.copy(nightMode = true, binding = BindingStatus.BINDING)))
+        // Night mode shows it also before the night session is bound, then without seconds; once bound it opens the sheet.
+        assertEquals(NightPillState(seconds = 3, tap = NightPillTap.OPEN_PANEL), pill(autoNight.copy(nightMode = true)))
+        assertEquals(NightPillState(seconds = null, tap = NightPillTap.NONE), pill(autoNight.copy(nightMode = true, binding = BindingStatus.BINDING)))
         // Without an estimate only the moon; at least 1 s.
-        assertEquals(NightPillState(seconds = null, toNightMode = true), pill(autoNight.copy(nightEstimateMs = null)))
+        assertEquals(NightPillState(seconds = null, tap = NightPillTap.TO_NIGHT_MODE), pill(autoNight.copy(nightEstimateMs = null)))
         assertEquals(1, pill(autoNight.copy(nightEstimateMs = 200))?.seconds)
         // During the shot it leaves (its tap would change the mode); video and dual have none.
         assertNull(pill(autoNight.copy(nightCaptureRunning = true, photosInProgress = 1)))

@@ -59,6 +59,8 @@ enum class Control(val label: String, val place: Place) {
 
     /** Moon and the estimated seconds right of the Foto/Video switch (#142): in photo only while night runs, a tap picks night mode. */
     NIGHT_PILL("Nacht-Pille", Place.DOCK_RIGHT),
+    /** Auto/Max/Astro choice of the night sheet (#218), in the zoom pill's place above the shutter while the night tile is open. */
+    NIGHT_SETTING("Nacht-Stufen", Place.ABOVE_SHUTTER),
     PRO("Regler öffnen", Place.DOCK_RIGHT),
     PRO_BRIGHTNESS("Helligkeit", Place.PRO_PANEL),
     PRO_SHADOWS("Schatten", Place.PRO_PANEL),
@@ -69,6 +71,8 @@ enum class Control(val label: String, val place: Place) {
     PRO_SHUTTER("Verschlusszeit", Place.PRO_PANEL),
     PRO_RESET("Alle zurücksetzen", Place.PRO_PANEL),
     PRO_RULER("Maßband", Place.ABOVE_SHUTTER),
+    /** The night tile of the Regler-Blatt (#218): only in night mode, the tile row has no other entry there. */
+    PRO_NIGHT("Nacht", Place.PRO_PANEL),
 
     /** Right of the shutter, never while recording: there [VIDEO_PHOTO] takes the place and [RECORDING_LENS_SWITCH] moves up (#195). */
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
@@ -158,8 +162,8 @@ object ControlMap {
         ModeEntry(
             ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH, Control.SETTINGS,
-                Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
+                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.PRO_NIGHT, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
             locked = setOf(Control.LIGHT, Control.DUAL),
         ),

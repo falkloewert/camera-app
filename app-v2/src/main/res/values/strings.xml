@@ -46,6 +46,10 @@
 
     <string name="night_pill_seconds">%1$s, about %2$d s</string>
     <string name="night_pill_seconds_short">%1$d s</string>
+    <string name="night_setting_auto">Auto</string>
+    <string name="night_setting_max">Max</string>
+    <string name="night_setting_astro">Astro</string>
+    <string name="night_limit">Up to %1$d s</string>
     <string name="focus_brightness">Brightness</string>
     <string name="focus_warmth">Warm or cold</string>
 

@@ -8,6 +8,7 @@ import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.MAX_EXPOSURE_EV
+import de.falkloewert.cameraapp.core.camera.NightSetting
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 
@@ -58,6 +59,7 @@ private const val KEY_EXPOSURE = "exposure_ev"
 private const val KEY_WARMTH = "warmth"
 private const val KEY_ASPECT = "photo_aspect"
 private const val KEY_LIGHT = "light"
+private const val KEY_NIGHT_SETTING = "night_setting"
 private const val KEY_VIDEO_QUALITY = "video_quality"
 private const val KEY_BUBBLE_SIZE = "bubble_size"
 private const val KEY_BUBBLE_STYLE = "bubble_style"
@@ -72,6 +74,7 @@ internal fun encode(settings: StoredSettings): Map<String, String> = mapOf(
     KEY_WARMTH to settings.warmth.toString(),
     KEY_ASPECT to settings.camera.photoAspect.name,
     KEY_LIGHT to settings.camera.light.name,
+    KEY_NIGHT_SETTING to settings.camera.nightSetting.name,
     KEY_VIDEO_QUALITY to settings.camera.videoQuality?.name.orEmpty(),
     KEY_BUBBLE_SIZE to settings.camera.bubbleSize.name,
     KEY_BUBBLE_STYLE to settings.camera.bubbleStyle.name,
@@ -92,6 +95,8 @@ internal fun decode(read: (String) -> String?): StoredSettings {
         camera = CaptureSettings(
             photoAspect = read(KEY_ASPECT).toEnum<PhotoAspect>() ?: defaults.camera.photoAspect,
             light = read(KEY_LIGHT).toEnum<LightMode>() ?: defaults.camera.light,
+            nightSetting = read(KEY_NIGHT_SETTING).toEnum<NightSetting>()
+                ?.takeIf { it != NightSetting.ASTRO } ?: defaults.camera.nightSetting,
             videoQuality = read(KEY_VIDEO_QUALITY).toEnum<VideoQuality>(),
             bubbleSize = read(KEY_BUBBLE_SIZE).toEnum<BubbleSize>() ?: defaults.camera.bubbleSize,
             bubbleStyle = style.takeIf { it in looks } ?: style.steppedIn(looks, 1),

@@ -459,7 +459,10 @@ fun CameraScreen(
         CameraFooter(WindowInsets.navigationBars.getBottom(density).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
     }
     val sheet = rememberProSheetMotion(footer.panelHeight)
-    val session = remember(sheet, sheet.visible) { if (sheet.visible) ProPanelState() else null }
+    // Night mode opens on its only tile (#218); photo on the sliders tile.
+    val session = remember(sheet, sheet.visible) {
+        if (sheet.visible) ProPanelState(if (state.screenMode == ScreenMode.NIGHT) Control.PRO_NIGHT else Control.PRO_BRIGHTNESS) else null
+    }
     val panel = session?.takeIf { state.canOpenPro && (sheet.dragging || sheet.position.targetValue) }
     val proOpen by rememberUpdatedState(panel != null)
     LaunchedEffect(sheet, state.canOpenPro) {
@@ -847,7 +850,12 @@ private fun Controls(
         }
     }
 
-    val ruler = session?.let { state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler) }
+    val nightTab = panel != null && session?.selected == Control.PRO_NIGHT &&
+        ControlMap.allows(state.screenMode, Control.NIGHT_SETTING)
+    val ruler = session?.let {
+        if (it.selected == Control.PRO_NIGHT) null else state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler)
+    }
+    val activeTile = if (session?.selected == Control.PRO_NIGHT) Control.PRO_NIGHT else ruler?.control
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -865,6 +873,11 @@ private fun Controls(
                 ProRuler(value, state.adjustmentBadge) { step ->
                     if (value.control == Control.PRO_BRIGHTNESS) viewModel.setExposure(step)
                     else viewModel.setWarmth(step.toFloat() / WARMTH_STEPS)
+                }
+            }
+            FadeAway(true.takeIf { nightTab }) {
+                Tagged(Control.NIGHT_SETTING) {
+                    NightSettingPill(state.nightSetting, onSelect = viewModel::setNightSetting, onHint = onPanelHint)
                 }
             }
         }
@@ -990,7 +1003,7 @@ private fun Controls(
                         .proSheetDrag(sheet, state.canOpenPro),
                 ) {
                     Locked(panel == null) {
-                        ProPanel(session, state, ruler?.control, glyphAngle, { sheet.moveTo(false) }, viewModel::resetAdjustments, onPanelHint)
+                        ProPanel(session, state, activeTile, glyphAngle, { sheet.moveTo(false) }, viewModel::resetAdjustments, onPanelHint)
                     }
                 }
             }
@@ -1030,7 +1043,7 @@ private fun Dock(
             var lastPro by remember(state.screenMode) { mutableStateOf(false) }
             var lastMoon by remember(state.screenMode) { mutableStateOf<NightPillState?>(null) }
             if (!state.photoDockBinding) {
-                lastPro = state.canOpenPro
+                lastPro = state.canOpenPro && state.nightPill == null
                 lastMoon = state.nightPill
             }
             Locked(state.photoDockBinding) {
@@ -1040,7 +1053,12 @@ private fun Dock(
                     }
                 }
                 FadeAway(lastMoon) { pill ->
-                    Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }
+                    Tagged(Control.NIGHT_PILL) {
+                        NightPill(pill, onTap = {
+                            if (pill.tap == NightPillTap.OPEN_PANEL) sheet.moveTo(true)
+                            else viewModel.selectBarMode(ScreenMode.NIGHT)
+                        })
+                    }
                 }
             }
         }

@@ -52,6 +52,9 @@ class ControlMapTest {
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
         // The pill shows what night does: auto night in photo, night mode always (#142).
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT), modesWith(Control.NIGHT_PILL))
+        // The night tile and its Auto/Max/Astro choice live only in the night sheet (#218).
+        assertEquals(listOf(ScreenMode.NIGHT), modesWith(Control.PRO_NIGHT))
+        assertEquals(listOf(ScreenMode.NIGHT), modesWith(Control.NIGHT_SETTING))
         assertEquals(nightAlways, modesWith(Control.LIGHT))
         assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))

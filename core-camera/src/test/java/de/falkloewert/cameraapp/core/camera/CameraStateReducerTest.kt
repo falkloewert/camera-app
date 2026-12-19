@@ -1140,4 +1140,23 @@ class CameraStateReducerTest {
         assertFalse(r.accepted)
         assertEquals(2f, r.state.zoomRatio, 0f)
     }
+
+    @Test
+    fun nightSettingTakesAutoAndMaxWithoutRebindAndRejectsAstro() {
+        val night = bound().copy(nightMode = true, boundNight = true)
+        val max = reduce(night, CameraAction.SetNightSetting(NightSetting.MAX))
+        assertTrue(max.accepted)
+        assertEquals(NightSetting.MAX, max.state.settings.nightSetting)
+        assertEquals(BindingStatus.BOUND, max.state.binding)
+        assertFalse(reduce(max.state, CameraAction.SetNightSetting(NightSetting.MAX)).accepted)
+        val astro = reduce(night, CameraAction.SetNightSetting(NightSetting.ASTRO))
+        assertFalse(astro.accepted)
+        assertEquals(CameraErrorCode.UNSUPPORTED, errorCode(astro.state))
+        assertEquals(NightSetting.AUTO, astro.state.settings.nightSetting)
+        val early = CameraUiState()
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(CameraStateReducer.reduce(early, CameraAction.SetNightSetting(NightSetting.MAX), CameraCapabilities.NOT_SCANNED).state))
+        // Backup restore carries the wish along with light and video quality.
+        val restored = reduce(bound(), CameraAction.RestoreSettings(LightMode.OFF, null, NightSetting.MAX))
+        assertEquals(NightSetting.MAX, restored.state.settings.nightSetting)
+    }
 }

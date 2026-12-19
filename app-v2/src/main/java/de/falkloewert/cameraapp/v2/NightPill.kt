@@ -30,11 +30,11 @@ private val PILL_HEIGHT = 36.dp
 private val PILL_GLYPH = 18.dp
 
 /**
- * Moon (with an A for auto night) and the seconds a night shot takes now, in the zoom pill's look (#142). With
- * [NightPillState.toNightMode] a tap calls [onNightMode]; in night mode it only shows.
+ * Moon (with an A for auto night) and the seconds a night shot takes now, in the zoom pill's look (#142). Auto night
+ * in photo taps into night mode; in night mode it opens the night sheet (#218); with [NightPillTap.NONE] it only shows.
  */
 @Composable
-internal fun NightPill(pill: NightPillState, onNightMode: () -> Unit, modifier: Modifier = Modifier) {
+internal fun NightPill(pill: NightPillState, onTap: () -> Unit, modifier: Modifier = Modifier) {
     val colors = CameraChromeColors
     val night = stringResource(R.string.night_mode)
     val description = pill.seconds?.let { stringResource(R.string.night_pill_seconds, night, it) } ?: night
@@ -42,7 +42,7 @@ internal fun NightPill(pill: NightPillState, onNightMode: () -> Unit, modifier: 
         modifier = modifier
             .heightIn(min = CameraSpacing.MinTouchTarget)
             .clip(CircleShape)
-            .then(if (pill.toNightMode) Modifier.clickable(role = Role.Button, onClick = onNightMode) else Modifier)
+            .then(if (pill.tap != NightPillTap.NONE) Modifier.clickable(role = Role.Button, onClick = onTap) else Modifier)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {

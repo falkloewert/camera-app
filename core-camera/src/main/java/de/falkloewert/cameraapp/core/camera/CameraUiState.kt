@@ -23,6 +23,13 @@ enum class PhotoAspect(val long: Int, val short: Int) { RATIO_4_3(4, 3), RATIO_1
 enum class LightMode { OFF, AUTO_NIGHT, FLASH }
 
 /**
+ * Night exposure choice of the night sheet (#218): [AUTO] the night extension's own timing, [MAX] the longest
+ * exposure the session allows. [ASTRO] is the later astro mode (#224), shown greyed ("Kommt bald") and not accepted
+ * by the reducer yet.
+ */
+enum class NightSetting { AUTO, MAX, ASTRO }
+
+/**
  * The user's lasting choices from the settings sheet, kept across app starts by the host app. They are wishes:
  * each applies only where the lens and mode can (see [CameraStateReducer.nightActive],
  * [CameraStateReducer.flashActive], [CameraStateReducer.videoQuality]), so a detour to the other lens does not
@@ -41,6 +48,8 @@ data class CaptureSettings(
     val bubbleLooks: Set<BubbleStyle> = BubbleStyle.entries.toSet(),
     /** Border color of the looks with a border. */
     val bubbleBorderColor: BubbleBorderColor = BubbleBorderColor.WHITE,
+    /** Night exposure choice (Auto/Max); kept across app starts, applies wherever the night session runs (#218). */
+    val nightSetting: NightSetting = NightSetting.AUTO,
 )
 
 /** What the user just triggered, for instant feedback (sound, flash, haptic) before any result exists. */

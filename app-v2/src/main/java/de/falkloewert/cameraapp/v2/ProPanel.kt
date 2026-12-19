@@ -80,8 +80,8 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
 
-internal class ProPanelState {
-    var selected by mutableStateOf(Control.PRO_BRIGHTNESS)
+internal class ProPanelState(initial: Control = Control.PRO_BRIGHTNESS) {
+    var selected by mutableStateOf(initial)
     var confirming by mutableStateOf(false)
     var resetBounds = Rect.Zero
 
@@ -140,6 +140,7 @@ private fun Control.tileLabel() = when (this) {
     Control.PRO_EXPOSURE -> R.string.pro_exposure
     Control.PRO_ISO -> R.string.pro_iso
     Control.PRO_SHUTTER -> R.string.pro_time
+    Control.PRO_NIGHT -> R.string.night_mode
     else -> error("No tile for $this")
 }
 
@@ -153,6 +154,7 @@ private fun TileIcon(tile: Control, active: Boolean, angle: State<Float>) {
         Control.PRO_EXPOSURE -> R.drawable.ic_exposure
         Control.PRO_ISO -> null
         Control.PRO_SHUTTER -> R.drawable.ic_shutter_speed
+        Control.PRO_NIGHT -> R.drawable.ic_night
         else -> error("No tile for $tile")
     }
     val colors = MaterialTheme.colorScheme
@@ -218,8 +220,8 @@ internal fun ProPanel(
                 Modifier.horizontalScroll(rememberScrollState()).padding(start = inset, end = CameraSpacing.Md),
                 horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Md),
             ) {
-                proTiles.filter { it in entry.controls || it in entry.upcoming }.forEach { tile ->
-                    val enabled = state.ruler(tile) != null
+                (listOf(Control.PRO_NIGHT) + proTiles).filter { it in entry.controls || it in entry.upcoming }.forEach { tile ->
+                    val enabled = tile == Control.PRO_NIGHT || state.ruler(tile) != null
                     val hint = stringResource(if (tile in entry.upcoming) R.string.pro_soon else R.string.pro_unsupported)
                     val current = active == tile
                     Column(

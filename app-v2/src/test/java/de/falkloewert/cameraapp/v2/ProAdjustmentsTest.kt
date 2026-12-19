@@ -3,7 +3,9 @@ package de.falkloewert.cameraapp.v2
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.camera.NightSetting
 import de.falkloewert.cameraapp.core.camera.PreviewReading
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import java.util.Locale
@@ -29,11 +31,23 @@ class ProAdjustmentsTest {
         assertFalse(switching.canOpenPro)
         assertNull(screen(photo.copy(boundNight = true), countdown = 2).nightPill)
         assertFalse(screen(photo.copy(dual = true)).canOpenPro)
-        assertFalse(screen(photo.copy(nightMode = true)).canOpenPro)
+        // Night mode opens the sheet from the night pill (#218); still not during binding or a running shot.
+        val night = screen(photo.copy(nightMode = true, boundNight = true))
+        assertTrue(night.canOpenPro)
+        assertEquals(NightPillTap.OPEN_PANEL, night.nightPill?.tap)
+        assertFalse(screen(photo.copy(nightMode = true, binding = BindingStatus.BINDING)).canOpenPro)
+        assertFalse(screen(photo.copy(nightMode = true, nightCaptureRunning = true, photosInProgress = 1)).canOpenPro)
         val dark = screen(photo.copy(boundNight = true))
         assertNotNull(dark.nightPill)
         assertFalse(dark.canOpenPro)
         for (mode in CaptureMode.entries - CaptureMode.PHOTO) assertFalse(screen(photo.copy(mode = mode)).canOpenPro)
+    }
+
+    @Test fun nightSettingComesFromTheSettingsAndThePanelStartsOnTheRequestedTile() {
+        assertEquals(NightSetting.AUTO, screen().nightSetting)
+        assertEquals(NightSetting.MAX, screen(photo.copy(settings = CaptureSettings(nightSetting = NightSetting.MAX))).nightSetting)
+        assertEquals(Control.PRO_BRIGHTNESS, ProPanelState().selected)
+        assertEquals(Control.PRO_NIGHT, ProPanelState(Control.PRO_NIGHT).selected)
     }
 
     @Test fun tilesUseOnlyTheBoundCamerasValues() {

@@ -181,7 +181,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Unterstes Dock:** Mitte **85 dp** von unten:
   - **Links:** Zahnrad im grauen Kreis (48 dp, `surfaceContainerHighest`, 16 dp zum Rand) öffnet das Einstellungs-Blatt.
   - **Mitte:** Foto/Video-Umschalter — Pille **96 × 40 dp** (zwei 48-dp-Touchziele) `#333333`, weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
-  - **Rechts:** **Nacht-Pille** (`NightPill`, #142, wie Google Kamera), rechtsbündig anstelle des grauen Regler-Kreises (48 dp, 16 dp zum Rand, Umschalter immer mittig): Kapsel 36 dp hoch in 48 dp Touch-Fläche, `overlayContainer`, Mond 18 dp plus Sekunden („3 s“, `zoomStop`). Foto: nur, solange Auto-Nacht läuft (dunkel, Mond mit „A“), Tipp wechselt in den Modus Nacht. Modus Nacht: immer da, Mond ohne „A“, kein Tipp. Sekunden = Schätzung der Nacht-Extension (Aufnahme + Verarbeitung ohne Speichern, jede Sekunde neu gelesen, nur im Vordergrund), ohne Schätzung nur der Mond. Während des Nachtfotos weg. Im normalen Foto-Modus bei Helligkeit oder ausgeschalteter Auto-Nacht öffnet das Regler-Symbol hier das Blatt (§6.7). Beim Kamera-Neuaufbau bleibt das alte Symbol gesperrt stehen, danach blenden Mond und Regler in 250 ms ineinander über. Bei Countdown bleibt der Platz frei. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
+  - **Rechts:** **Nacht-Pille** (`NightPill`, #142, wie Google Kamera), rechtsbündig anstelle des grauen Regler-Kreises (48 dp, 16 dp zum Rand, Umschalter immer mittig): Kapsel 36 dp hoch in 48 dp Touch-Fläche, `overlayContainer`, Mond 18 dp plus Sekunden („3 s“, `zoomStop`). Foto: nur, solange Auto-Nacht läuft (dunkel, Mond mit „A“), Tipp wechselt in den Modus Nacht. Modus Nacht: immer da, Mond ohne „A“, Tipp öffnet das Regler-Blatt auf dem Nacht-Reiter (§6.7). Sekunden = Schätzung der Nacht-Extension (Aufnahme + Verarbeitung ohne Speichern, jede Sekunde neu gelesen, nur im Vordergrund), ohne Schätzung nur der Mond. Während des Nachtfotos weg. Im normalen Foto-Modus bei Helligkeit oder ausgeschalteter Auto-Nacht öffnet das Regler-Symbol hier das Blatt (§6.7). Beim Kamera-Neuaufbau bleibt das alte Symbol gesperrt stehen, danach blenden Mond und Regler in 250 ms ineinander über. Bei Countdown bleibt der Platz frei. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
 
 ### 6.5b Leiste oben rechts (`Rail`, seit #125)
 Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11). Senkrecht oben rechts im Sucher (8 dp Rand unter der Statusleiste), Knöpfe ⌀ **48 dp**, 4 dp Abstand, Fläche `surfaceContainer` 72 %; an = weiß gefüllt mit dunkler Glyphe. Zugeklappt nur Symbole, der Pfeil unten klappt auf, dann steht links neben jedem Knopf sein Name als Pille.
@@ -207,6 +207,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | – | – | – | – |
+| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | – | – | ✓ | – | – | – | – |
 | Regler öffnen `PRO` | Dock rechts | ✓ | – | – | – | – | – | – |
 | Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | – | – | – | – | – | – |
 | Schatten `PRO_SHADOWS` | Regler-Blatt | grau | – | – | – | – | – | – |
@@ -217,6 +218,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | – | – | – | – | – | – |
 | Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | – | – | – | – | – | – |
 | Maßband `PRO_RULER` | über dem Auslöser | ✓ | – | – | – | – | – | – |
+| Nacht `PRO_NIGHT` | Regler-Blatt | – | – | ✓ | – | – | – | – |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | ✓ | ✓ | – | – |
 | Pause `PAUSE` | Auslöser-Zeile | – | – | – | ✓ | ✓ | – | – |
@@ -257,6 +259,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 - **Kacheln** unter dem Griff horizontal scrollbar, Symbolfläche 56 × 56 dp mit 16 dp Radius, aktiv weiß mit dunklem Symbol, darunter Label. Helligkeit und Weißabgleich verwenden dieselben Werte wie die Randregler. Schatten, Fokus, Belichtung, ISO und Verschlusszeit stehen auf 38 % mit „Kommt bald“. Fehlende Gerätefähigkeiten erklärt ein eigener Hinweis.
 - **Maßband** statt Zoom-Pille, 288 × 48 dp, Striche alle 8 dp, jeder vierte lang, Mittelstrich 4 × 16 dp. Ziehen mit magnetischer Null, −/+ für einzelne Schritte. Die 48 dp hohe Wert-Pille darüber wächst seitlich um den Einzel-Reset. Zwischen Wert und Pfeil liegt nur der Innenabstand der 48-dp-Tippfläche.
 - **Gesamt-Reset** nur bei verstellten Werten. Der rote Kreis bleibt links über der Kachelreihe. Erst ein zweiter Tipp auf „Alle zurücksetzen?“ stellt beide Werte auf neutral. Das Blatt bleibt offen, der Zoom bleibt gleich. Nach 3 s oder bei Berührung außerhalb klappt die Bestätigung zu.
+- **Nacht-Reiter (#218, nur Modus Nacht):** Ein Tipp auf die Nacht-Pille im Dock öffnet das Blatt auf der Kachel „Nacht“ (weiß, dunkler Mond); sie hat keine Ziehgeste. Im normalen Foto-Modus gibt es keine Nacht-Kachel. Über dem Auslöser teilen sich Info-Pille („Bis 3 s“ / „Bis 6 s“ als Richtwert, `NIGHT_SETTING_INFO`) und 3-fach-Pille **Auto · Max · Astro** (`NIGHT_SETTING`, im Look der Zoom-Pille) den Platz des Maßbands. Ziehen über die Pille wechselt beim Überschreiten der Zellgrenzen die aktive Zelle mit Haptik-Tick, die Pille selbst bleibt starr; **Astro** ist grau (38 %) und ein Tipp zeigt „Kommt bald“ (später #224). Auto/Max liegt als Wunsch in `CaptureSettings.nightSetting`, gespeichert; die CameraX-Nacht-Extension nimmt noch keine längere Belichtung an (Grenze dokumentiert, #135).
 - **Ziehen** am Griff (36 × 3 dp, Touchhöhe 48 dp) oder über den Kacheln bewegt das Blatt direkt mit dem Finger. Auch unterhalb der Schwelle und am unteren Ende bleibt es am Finger, bis dieser loslässt. Beim Loslassen entscheidet die Position, bei einem schnellen Wisch die Richtung: oben geht es zurück nach oben, unten fährt es nach unten. Die Kachelreihe scrollt weiterhin horizontal. Android-Zurück oder ein Tipp auf leere schwarze Fläche außerhalb des Bildes schließen das Blatt ebenfalls. Keine Schließen-Taste.
 
 ---
