@@ -113,15 +113,6 @@ internal class AstroCameraSession(
     private var framesDone = 0
 
     @Volatile
-    private var autoExposureNs = 0L
-
-    @Volatile
-    private var autoIso = 0
-
-    @Volatile
-    private var autoConverged = false
-
-    @Volatile
     private var autoResult: TotalCaptureResult? = null
 
     private val autoStartedAtMs = SystemClock.elapsedRealtime()
@@ -193,12 +184,12 @@ internal class AstroCameraSession(
 
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close()
-                    if (!cancelled.get() && !saving.get()) fail(CameraErrorCode.CAPTURE_FAILED, "astro camera disconnected")
+                    streamLost("camera disconnected")
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
                     camera.close()
-                    if (!cancelled.get() && !saving.get()) fail(CameraErrorCode.CAPTURE_FAILED, "astro camera error $error")
+                    streamLost("camera error $error")
                 }
             }, cameraHandler)
         } catch (t: Throwable) {
@@ -256,9 +247,6 @@ internal class AstroCameraSession(
                     val exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 0L
                     val iso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: 0
                     if (exposure > 0L && iso > 0) {
-                        autoExposureNs = exposure
-                        autoIso = iso
-                        autoConverged = result.get(CaptureResult.CONTROL_AE_STATE) == CaptureResult.CONTROL_AE_STATE_CONVERGED
                         autoResult = result
                     }
                 }
@@ -303,7 +291,10 @@ internal class AstroCameraSession(
         autoFrames++
         val result = autoResult
         val now = SystemClock.elapsedRealtime()
-        if (result == null) return
+        // Keep exposure, sensitivity and AE state from one result even if the next callback is concurrent.
+        val autoExposureNs = result?.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: return
+        val autoIso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: return
+        val autoConverged = result.get(CaptureResult.CONTROL_AE_STATE) == CaptureResult.CONTROL_AE_STATE_CONVERGED
         val waited = now - autoStartedAtMs
         if (autoFrames < 3 || !(autoConverged || waited >= 1_200L)) {
             if (waited < 2_000L) return
@@ -367,7 +358,7 @@ internal class AstroCameraSession(
             val current = plan ?: return
             val elapsed = elapsedMs()
             if (subject != null && elapsed - lastFrameAt > 15_000L) {
-                fail(CameraErrorCode.CAPTURE_FAILED, "manual stream stalled")
+                streamLost("manual stream stalled")
             } else if (current.expired(elapsed)) {
                 requestStop(manual = false)
             } else {
@@ -401,7 +392,19 @@ internal class AstroCameraSession(
         requestStop(manual)
     }
 
-    private fun requestStop(manual: Boolean) {
+    /** Salvage a long stack if the device disappears. A processing failure could have left a partial row
+     * and must go through fail() instead. Both rendering and saving stay serialized on the worker. */
+    private fun streamLost(reason: String) {
+        if (cancelled.get() || released.get() || saving.get()) return
+        if (subject != null && hasFrames()) {
+            Log.w(TAG, "Saving interrupted stack: $reason")
+            requestStop(manual = true, interrupted = CameraError(CameraErrorCode.CAMERA_ERROR, reason))
+        } else {
+            fail(CameraErrorCode.CAPTURE_FAILED, reason)
+        }
+    }
+
+    private fun requestStop(manual: Boolean, interrupted: CameraError? = null) {
         val current = plan ?: return
         if (!saving.compareAndSet(false, true)) return
         val stopElapsed = if (manual) elapsedMs() else current.totalMs
@@ -423,7 +426,7 @@ internal class AstroCameraSession(
                 val uri = save(render(), rotationDegrees, metadata)
                 val warning = shakeWarning(manual && subject == null, stopElapsed)
                 Log.i(TAG, "Astro saved $uri shakeWarning=$warning")
-                finish(CameraResult.Saved(uri, CaptureMode.PHOTO, subfolder = subfolder, shakeWarning = warning))
+                finish(CameraResult.Saved(uri, CaptureMode.PHOTO, endReason = interrupted, subfolder = subfolder, shakeWarning = warning))
             } catch (t: Throwable) {
                 Log.w(TAG, "Astro save failed", t)
                 finish(CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED, "${t::class.simpleName}: ${t.message}")))

@@ -137,6 +137,7 @@
     <string name="long_stop">Stop and save long exposure</string>
     <string name="long_hot">Device getting hot</string>
     <string name="long_low">Low battery</string>
+    <string name="long_interrupted">Camera interrupted. Photo saved from completed frames.</string>
     <string name="long_wake">Wake viewfinder</string>
     <string name="night_setting_off">Off</string>
     <string name="night_setting_auto">Auto</string>

@@ -63,7 +63,7 @@ enum class ViewfinderNotice { CAMERA_IN_USE, CAMERA_DISABLED, DO_NOT_DISTURB, CA
 
 /** Short feedback for failures and rejected actions, shown as a snackbar. Successes show nothing. */
 enum class MessageKind {
-    PHOTO_FAILED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, UNSUPPORTED, NO_VIEWER, GENERIC, ASTRO_SHAKE
+    PHOTO_FAILED, STACK_INTERRUPTED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, UNSUPPORTED, NO_VIEWER, GENERIC, ASTRO_SHAKE
 }
 
 /** [id] is unique per message, so the same kind twice in a row still shows twice. */
@@ -649,7 +649,11 @@ internal fun noticeFor(engine: CameraUiState): ViewfinderNotice? = when (engine.
 
 /** Snackbar for a finished capture or recording; null for successes and for bind failures (see [noticeFor]). */
 internal fun messageFor(result: CameraResult): MessageKind? = when (result) {
-    is CameraResult.Saved -> if (result.endReason != null) MessageKind.RECORDING_INTERRUPTED else null
+    is CameraResult.Saved -> when {
+        result.endReason == null -> null
+        result.mode == CaptureMode.PHOTO -> MessageKind.STACK_INTERRUPTED
+        else -> MessageKind.RECORDING_INTERRUPTED
+    }
     is CameraResult.Failed -> when (result.error.code) {
         CameraErrorCode.CAPTURE_FAILED -> MessageKind.PHOTO_FAILED
         CameraErrorCode.RECORDING_FAILED -> MessageKind.RECORDING_FAILED

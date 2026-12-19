@@ -35,7 +35,7 @@ class LongExposureTest {
             moved.y[(row - 3) * w + col + 4] = ref.y[row * w + col]
         }
         moved.y.fill(255.toByte(), 0, 2 * w)
-        assertEquals(Shift(4, -3), align(ref, moved, trails = true))
+        assertEquals(Shift(4, -3), FrameRegistration(ref, trails = true).align(moved))
         val stack = LongExposureStack(w, h, LongExposure.STARS)
         stack.add(ref)
         stack.add(moved)
@@ -43,7 +43,28 @@ class LongExposureTest {
         for (row in 6 until h) for (col in 0 until w - 4) {
             assertEquals(ref.y[row * w + col], output.y[row * w + col])
         }
-        assertEquals(Shift(), align(frame(ByteArray(w * h)), moved, trails = false))
+        assertEquals(Shift(), FrameRegistration(frame(ByteArray(w * h)), trails = false).align(moved))
+    }
+
+    @Test
+    fun sparseStarsAlignInTheMeanButKeepMovingForTrails() {
+        val w = 256
+        val h = 192
+        fun sky(dx: Int, dy: Int): AstroYuv {
+            val y = ByteArray(w * h)
+            for ((x, row) in listOf(28 to 29, 89 to 148, 176 to 96, 227 to 62)) {
+                y[(row + dy) * w + x + dx] = 220.toByte()
+            }
+            return AstroYuv(w, h, y, ByteArray(y.size / 4), ByteArray(y.size / 4))
+        }
+        val stars = sky(0, 0)
+        val moved = sky(-7, 5)
+        assertEquals(Shift(-7, 5), FrameRegistration(stars, trails = false).align(moved))
+        assertEquals(Shift(), FrameRegistration(stars, trails = true).align(moved))
+        val stack = LongExposureStack(w, h, LongExposure.STAR_TRAILS)
+        stack.add(stars)
+        stack.add(moved)
+        assertEquals(8, stack.result().y.count { it != 0.toByte() })
     }
 
     @Test

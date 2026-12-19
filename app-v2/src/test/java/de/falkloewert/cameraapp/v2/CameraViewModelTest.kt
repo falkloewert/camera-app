@@ -13,6 +13,7 @@ import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
+import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
@@ -1078,6 +1079,14 @@ class CameraViewModelTest {
         vm.setLongExposure(null)
         assertTrue(engine.state.value.boundNight)
         assertFalse(state.nightPill!!.unlimited)
+    }
+
+    @Test
+    fun interruptedStackReportsTheSavedPhoto() {
+        val lost = CameraError(CameraErrorCode.CAMERA_ERROR)
+        val saved = CameraResult.Saved("content://fake/photo/1", CaptureMode.PHOTO, endReason = lost)
+        assertEquals(MessageKind.STACK_INTERRUPTED, messageFor(saved))
+        assertEquals(MessageKind.RECORDING_INTERRUPTED, messageFor(saved.copy(mode = CaptureMode.VIDEO)))
     }
 
     @Test

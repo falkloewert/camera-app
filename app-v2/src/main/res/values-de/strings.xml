@@ -137,6 +137,7 @@
     <string name="long_stop">Langzeitbelichtung stoppen und speichern</string>
     <string name="long_hot">Gerät wird heiß</string>
     <string name="long_low">Akku niedrig</string>
+    <string name="long_interrupted">Kamera unterbrochen. Foto aus den fertigen Bildern gespeichert.</string>
     <string name="long_wake">Sucher aufwecken</string>
     <string name="night_setting_off">Aus</string>
     <string name="night_setting_auto">Auto</string>

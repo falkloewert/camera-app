@@ -42,28 +42,61 @@ internal data class Shift(val x: Int = 0, val y: Int = 0)
  * For trails require texture across the patch (ignore isolated stars). Without consensus leave the frame
  * stationary, particularly useful on a tripod facing an otherwise empty sky.
  */
-internal fun align(reference: AstroYuv, frame: AstroYuv, trails: Boolean): Shift {
-    val w = reference.width
-    val h = reference.height
-    val radius = minOf(12, minOf(w, h) / 6)
-    if (radius < 2) return Shift()
-    val edge = radius + 2
-    val stride = 2 * radius + 1
-    val votes = IntArray(stride * stride)
-    var valid = 0
-    for (y in edge until h - edge step maxOf(5, h / 6)) {
-        for (x in edge until w - edge step maxOf(5, w / 8)) {
-            val center = y * w + x
-            var min = 255
-            var max = 0
-            var sum = 0
-            for (dy in -2..2) for (dx in -2..2) {
-                val v = reference.y[center + dy * w + dx].unsigned()
-                min = minOf(min, v)
-                max = maxOf(max, v)
-                sum += v
+internal class FrameRegistration(private val reference: AstroYuv, trails: Boolean) {
+    private val w = reference.width
+    private val h = reference.height
+    private val radius = minOf(12, minOf(w, h) / 6)
+    private val centers = if (radius < 2) emptyList() else findPatches(trails)
+
+    // Pick a well-defined feature in each tile once. Sampling just its center misses sparse stars.
+    private fun findPatches(trails: Boolean): List<Int> = buildList {
+        val edge = radius + 2
+        val rows = maxOf(5, h / 6)
+        val columns = maxOf(5, w / 8)
+        val luma = reference.y
+        for (top in edge until h - edge step rows) {
+            for (left in edge until w - edge step columns) {
+                var center = 0
+                var contrast = 15
+                for (y in top until minOf(h - edge, top + rows) step 2) {
+                    for (x in left until minOf(w - edge, left + columns) step 2) {
+                        val i = y * w + x
+                        val a = luma[i].unsigned()
+                        val b = luma[i + 1].unsigned()
+                        val c = luma[i + w].unsigned()
+                        val d = luma[i + w + 1].unsigned()
+                        val range = maxOf(maxOf(a, b), maxOf(c, d)) - minOf(minOf(a, b), minOf(c, d))
+                        if (range > contrast) {
+                            center = i
+                            contrast = range
+                        }
+                    }
+                }
+                if (center == 0) continue
+                if (trails) {
+                    var min = 255
+                    var max = 0
+                    var sum = 0
+                    for (dy in -2..2) for (dx in -2..2) {
+                        val v = luma[center + dy * w + dx].unsigned()
+                        min = minOf(min, v)
+                        max = maxOf(max, v)
+                        sum += v
+                    }
+                    if (sum - 25 * min < 5 * (max - min)) continue
+                }
+                add(center)
             }
-            if (max - min < 16 || (trails && sum - 25 * min < 5 * (max - min))) continue
+        }
+    }
+
+    fun align(frame: AstroYuv): Shift {
+        require(frame.width == w && frame.height == h)
+        if (centers.size < 3) return Shift()
+        val stride = 2 * radius + 1
+        val votes = IntArray(stride * stride)
+        var valid = 0
+        for (center in centers) {
             var best = Int.MAX_VALUE
             var second = Int.MAX_VALUE
             var index = 0
@@ -88,11 +121,11 @@ internal fun align(reference: AstroYuv, frame: AstroYuv, trails: Boolean): Shift
                 valid++
             }
         }
+        val winner = votes.indices.maxBy { votes[it] }
+        return if (votes[winner] >= 3 && votes[winner] * 2 > valid) {
+            Shift(winner % stride - radius, winner / stride - radius)
+        } else Shift()
     }
-    val winner = votes.indices.maxBy { votes[it] }
-    return if (votes[winner] >= 3 && votes[winner] * 2 > valid) {
-        Shift(winner % stride - radius, winner / stride - radius)
-    } else Shift()
 }
 
 private fun Byte.unsigned() = toInt() and 255
@@ -114,7 +147,7 @@ internal class LongExposureStack(
     }
 
     private val mean = subject == LongExposure.STARS
-    private var reference: AstroYuv? = null
+    private var registration: FrameRegistration? = null
     private val y = IntArray(width * height)
     private val u = IntArray(width * height / 4)
     private val v = IntArray(u.size)
@@ -124,8 +157,8 @@ internal class LongExposureStack(
 
     fun add(frame: AstroYuv): Int {
         require(frame.width == width && frame.height == height)
-        val shift = reference?.let { align(it, frame, !mean) } ?: Shift()
-        if (reference == null) reference = frame
+        val shift = registration?.align(frame) ?: Shift()
+        if (registration == null) registration = FrameRegistration(frame, trails = !mean)
         if (mean && weight == weightLimit) {
             for (plane in arrayOf(y, u, v)) for (i in plane.indices) plane[i] = (plane[i] + 1) / 2
             weight /= 2

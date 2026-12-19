@@ -97,7 +97,7 @@ Statische HAL-Angaben per `adb shell dumpsys media.camera -v 2` für die logisch
 | 0 hinten | 26 345 – 16 000 001 084 | 16 000 001 084 | 22–11277 | 0–3 |
 | 1 vorn | 68 360 – 1 000 000 628 | 1 000 000 628 | 54–19393 | 0–1 |
 
-Das sind gemeldete Grenzen. Welche davon die Dritt-App erreicht, zeigen erst CameraCharacteristics und CaptureResult in der jeweiligen Sitzung. Kein Grenzwert aus der Tabelle steht im Code. Für Mittelwert und Aufhellen im verarbeiteten Bild reicht YUV_420_888 wie bei Astro. RAW wäre für lineare Sensordaten interessant und würde einen eigenen Entwicklungsweg erfordern.
+Die Dev-App liest hinten ebenfalls 16 000 001 084 ns als Obergrenze. Gemessen per `CaptureResult` im Test am 19.12. wurden 999 971 248 ns bei ISO 94 für Sterne und Sternspuren sowie 249 992 812 ns bei ISO 376 und 2× für Lichtspuren. Die vollen 16 Sekunden sind als Einzelbelichtung nicht erprobt. Die App zielt auf höchstens 1 s bzw. ¼ s pro Bild, um Bewegung und den Bildaufbau zeitnah zu zeigen. Kein Grenzwert aus der Tabelle steht im Code. Für Mittelwert und Aufhellen im verarbeiteten Bild reicht YUV_420_888 wie bei Astro. RAW wäre für lineare Sensordaten interessant und würde einen eigenen Entwicklungsweg erfordern.
 
 ### 3.2 Rust-Stitching-Vertrag (`:feature-panorama360` ↔ `rust/panorama-stitcher/`)
 

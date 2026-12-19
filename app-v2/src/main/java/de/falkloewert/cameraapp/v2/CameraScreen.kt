@@ -1669,6 +1669,7 @@ private fun NoticeCard(notice: ViewfinderNotice, onRetry: () -> Unit, modifier: 
 private fun MessageKind.textRes(): Int = when (this) {
     MessageKind.PHOTO_FAILED -> R.string.message_photo_failed
     MessageKind.RECORDING_FAILED -> R.string.message_recording_failed
+    MessageKind.STACK_INTERRUPTED -> R.string.long_interrupted
     MessageKind.RECORDING_INTERRUPTED -> R.string.message_recording_interrupted
     MessageKind.NOT_READY -> R.string.message_not_ready
     MessageKind.UNSUPPORTED -> R.string.message_unsupported
