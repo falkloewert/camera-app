@@ -1042,6 +1042,14 @@ private fun Dock(
             // Binding may take longer than the fade. Keep the last symbol until its replacement is ready.
             var lastPro by remember(state.screenMode) { mutableStateOf(false) }
             var lastMoon by remember(state.screenMode) { mutableStateOf<NightPillState?>(null) }
+            // A tap on the auto-night pill switches into night mode and opens the night sheet once the session is bound (#218).
+            var openNightSheet by remember { mutableStateOf(false) }
+            LaunchedEffect(state.screenMode, state.canOpenPro, openNightSheet) {
+                if (openNightSheet && state.screenMode == ScreenMode.NIGHT && state.canOpenPro) {
+                    openNightSheet = false
+                    sheet.moveTo(true)
+                }
+            }
             if (!state.photoDockBinding) {
                 lastPro = state.canOpenPro && state.nightPill == null
                 lastMoon = state.nightPill
@@ -1055,8 +1063,12 @@ private fun Dock(
                 FadeAway(lastMoon) { pill ->
                     Tagged(Control.NIGHT_PILL) {
                         NightPill(pill, onTap = {
-                            if (pill.tap == NightPillTap.OPEN_PANEL) sheet.moveTo(true)
-                            else viewModel.selectBarMode(ScreenMode.NIGHT)
+                            if (pill.tap == NightPillTap.OPEN_PANEL) {
+                                sheet.moveTo(true)
+                            } else {
+                                openNightSheet = true
+                                viewModel.selectBarMode(ScreenMode.NIGHT)
+                            }
                         })
                     }
                 }

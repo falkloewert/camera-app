@@ -5,7 +5,7 @@
 
 ## Einträge
 
-- **2026-12-19 (Nacht-Einstellung im Regler-Blatt #218)** Nur im Modus Nacht öffnet ein Tipp auf die Nacht-Pille das Regler-Blatt (gleitet wie das Foto-Blatt) mit der Kachel „Nacht“; über dem Auslöser stehen Info-Pille („Bis 3 s“ / „Bis 6 s“) und die 3-fach-Pille Auto · Max · Astro (Astro grau, „Kommt bald“). Ziehen über die Pille wechselt die Zelle wie ein Tipp, die Pille bleibt starr. Auto/Max liegt als gespeicherter Wunsch in `CaptureSettings.nightSetting`; die Engine nutzt die Stufe noch nicht (CameraX-Nacht-Extension ohne Belichtungsgrenze, #135), Astro folgt in #224.
+- **2026-12-19 (Nacht-Einstellung im Regler-Blatt #218)** Die Nacht-Pille sieht aus wie der Regler-Knopf (gleiche Form/Farben, breiter mit Sekunden) und öffnet per Tipp das Regler-Blatt (gleitet wie das Foto-Blatt) mit der Kachel „Nacht“; im dunklen Foto-Modus wechselt der Tipp in den Modus Nacht und öffnet dort das Blatt; über dem Auslöser stehen Info-Pille („Bis 3 s“ / „Bis 6 s“) und die 3-fach-Pille Auto · Max · Astro (Astro grau, „Kommt bald“). Ziehen über die Pille wechselt die Zelle wie ein Tipp, die Pille bleibt starr. Auto/Max liegt als gespeicherter Wunsch in `CaptureSettings.nightSetting`; die Engine nutzt die Stufe noch nicht (CameraX-Nacht-Extension ohne Belichtungsgrenze, #135), Astro folgt in #224.
 
 - **2026-12-19 (Regler-Blatt Feinschliff #216, #223)** Das Blatt bleibt beim Ziehen bis zum Loslassen am Finger, auch unterhalb der Schwelle und am unteren Ende; die Entscheidung oben/unten fällt erst beim Loslassen. Der Reset-Pfeil und der Kamera-Wechsel-Pfeil nutzen neue Material-Symbole mit klaren Pfeilen am offenen Kreis, überall in der App.
 
