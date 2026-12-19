@@ -138,7 +138,6 @@ class CameraViewModel(
     private var astroCountdownJob: Job? = null
     private var astroShakeSent = false
     private var astroExposureActive = false
-    private var astroDimDismissed = false
 
     val previewReading = engine.previewReading
 
@@ -225,23 +224,18 @@ class CameraViewModel(
                 astroExposureActive = true
                 astroCountdownJob?.cancel()
                 astroCountdownJob = null
-                astroDimDismissed = false
                 astroShakeSent = false
                 next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
             }
-            if (capture.framesDone > 0 && !astroDimDismissed && !capture.saving && !next.astroDimmed) {
-                next = next.copy(astroDimmed = true)
-            }
         } else if (astroExposureActive) {
             astroExposureActive = false
-            astroDimDismissed = false
             astroShakeSent = false
             astroMotion.reset()
-            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null, astroDimmed = false)
+            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
         } else if (next.astroStage != AstroStage.IDLE && (!state.astroMode || state.mode != CaptureMode.PHOTO || state.dual)) {
             cancelAstroCountdown()
             astroMotion.reset()
-            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null, astroDimmed = false)
+            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
         }
         if (state.isRecording && s.recordingStartedAt == null) next = next.copy(recordingStartedAt = clock())
         if (!state.isRecording && s.recordingStartedAt != null) {
@@ -462,7 +456,7 @@ class CameraViewModel(
         if (localState.astroStage != AstroStage.IDLE || localState.astroCountdown != null) {
             cancelAstroCountdown()
             astroMotion.reset()
-            local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null, astroDimmed = false) }
+            local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null) }
             return
         }
         val capture = engine.state.value.astroCapture
@@ -474,8 +468,7 @@ class CameraViewModel(
         if (engine.state.value.binding != BindingStatus.BOUND || !uiState.value.shutterEnabled) return
         astroMotion.reset()
         astroShakeSent = false
-        astroDimDismissed = false
-        local.update { it.copy(astroStage = AstroStage.WAITING, astroCountdown = null, astroDimmed = false) }
+        local.update { it.copy(astroStage = AstroStage.WAITING, astroCountdown = null) }
     }
 
     private fun cancelAstroCountdown() {
@@ -526,13 +519,6 @@ class CameraViewModel(
         local.update { it.copy(astroStage = AstroStage.WAITING, astroCountdown = null) }
     }
 
-    /** A tap on the dimmed astro screen wakes it without touching the running exposure (#224). */
-    fun wakeAstro() {
-        if (!local.value.astroDimmed) return
-        astroDimDismissed = true
-        local.update { it.copy(astroDimmed = false) }
-    }
-
     /** The app went to the background or left astro: drop a running wait/countdown without touching the camera. */
     fun cancelAstroFlow() {
         cancelAstroCountdown()
@@ -540,7 +526,7 @@ class CameraViewModel(
         astroShakeSent = false
         val capture = engine.state.value.astroCapture
         if (capture != null && !capture.saving) engine.dispatch(CameraAction.CancelAstro)
-        local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null, astroDimmed = false) }
+        local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null) }
     }
 
     /**

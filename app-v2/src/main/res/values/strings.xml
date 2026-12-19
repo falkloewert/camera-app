@@ -47,7 +47,6 @@
     <string name="astro_cancel">Cancel astro</string>
     <string name="astro_stop_save">Stop astro and save</string>
     <string name="astro_start">Start astro photo</string>
-    <string name="astro_dimmed">Screen dimmed. Tap to brighten.</string>
     <string name="astro_saved_shake">Saved · shake detected</string>
     <string name="night_mode">Night</string>
     <string name="night_auto">Auto night</string>

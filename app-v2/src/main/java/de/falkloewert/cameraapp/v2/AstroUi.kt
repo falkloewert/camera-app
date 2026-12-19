@@ -10,12 +10,9 @@ import android.media.ToneGenerator
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -36,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -260,21 +256,3 @@ internal fun AstroCaptureRing(progress: Float) {
         strokeWidth = 4.dp,
     )
 }
-
-/** Soft black veil after the first astro frame; a tap anywhere wakes the screen without stopping the capture. */
-@Composable
-internal fun AstroDimOverlay(dimmed: Boolean, onWake: () -> Unit) {
-    val alpha by animateFloatAsState(if (dimmed) ASTRO_DIM_ALPHA else 0f, tween(600), label = "astroDim")
-    if (!dimmed && alpha == 0f) return
-    val description = stringResource(R.string.astro_dimmed)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer { this.alpha = alpha }
-            .background(Color.Black)
-            .then(if (dimmed) Modifier.pointerInput(Unit) { detectTapGestures { onWake() } } else Modifier)
-            .semantics { contentDescription = description },
-    )
-}
-
-private const val ASTRO_DIM_ALPHA = 0.72f

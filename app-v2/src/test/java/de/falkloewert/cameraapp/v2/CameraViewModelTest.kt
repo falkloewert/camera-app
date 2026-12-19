@@ -1121,16 +1121,12 @@ class CameraViewModelTest {
         val progress = 60_000L
         engine.simulateAstroProgress(elapsedMs = 1_000, totalMs = progress, framesDone = 1)
         assertEquals(1, state.astroCapture?.framesDone)
-        assertTrue(state.astroDimmed)
         assertEquals(AstroNotice.WAIT_LONGER, state.astroNotice)
         assertEquals(ShutterButtonState.PhotoStop, state.shutter)
         assertEquals(1f / 60f, state.astroCapture!!.progress, 0.001f)
 
-        // A tap wakes the dimmed screen without stopping the exposure.
-        vm.wakeAstro()
-        assertFalse(state.astroDimmed)
         engine.simulateAstroProgress(elapsedMs = 2_000, totalMs = progress, framesDone = 2)
-        assertFalse(state.astroDimmed)
+        assertEquals(2, state.astroCapture?.framesDone)
 
         // The stop square ends the exposure and saves the stack.
         vm.onShutter()

@@ -47,7 +47,6 @@
     <string name="astro_cancel">Astro abbrechen</string>
     <string name="astro_stop_save">Astro beenden und speichern</string>
     <string name="astro_start">Astro-Foto starten</string>
-    <string name="astro_dimmed">Bildschirm abgedimmt. Tippen zum Aufhellen.</string>
     <string name="astro_saved_shake">Gespeichert · Wackler erkannt</string>
     <string name="night_mode">Nacht</string>
     <string name="night_auto">Nacht automatisch</string>

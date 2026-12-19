@@ -724,8 +724,6 @@ fun CameraScreen(
             filmchenTarget = { filmchenBounds.takeIf { state.showFilmchen && filmchen?.loaded == true } },
             glyphAngle = glyphAngle,
         )
-        // Astro: soft dimming after the first frame; a tap wakes the screen without stopping the capture (#224).
-        AstroDimOverlay(dimmed = state.astroDimmed, onWake = viewModel::wakeAstro)
 
         // Over the controls: a bubble in a bottom corner shows its handle where the zoom chips are.
         state.bubbleCorner?.takeIf { bubbleSelection.selected && !bubbleMoving }?.let { corner ->

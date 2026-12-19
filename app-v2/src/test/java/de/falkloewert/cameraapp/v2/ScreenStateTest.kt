@@ -599,11 +599,10 @@ class ScreenStateTest {
         val exposing = buildScreenState(
             bound().copy(astroMode = true, astroCapture = AstroCapture(elapsedMs = 1_000, totalMs = 60_000, framesDone = 1)),
             caps,
-            granted.copy(astroDimmed = true),
+            granted,
         )
         assertEquals(ShutterButtonState.PhotoStop, exposing.shutter)
         assertTrue(exposing.astroRunning)
-        assertTrue(exposing.astroDimmed)
         assertEquals(AstroNotice.WAIT_LONGER, exposing.astroNotice)
         assertFalse(exposing.worldSwitchVisible)
         assertFalse(exposing.showFilmchen)

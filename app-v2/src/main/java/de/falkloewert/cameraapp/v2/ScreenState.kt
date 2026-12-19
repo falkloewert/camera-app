@@ -270,8 +270,6 @@ data class CameraScreenState(
     val astroCountdown: Int? = null,
     /** Running astro exposure (#224): timer, progress ring, preview and shake warning; null outside the exposure. */
     val astroCapture: AstroCapture? = null,
-    /** The astro screen is dimmed after the first frame; a tap wakes it without stopping the capture. */
-    val astroDimmed: Boolean = false,
     /** Short hint above the shutter during the astro exposure (#224); null while none applies. */
     val astroNotice: AstroNotice? = null,
 ) {
@@ -307,8 +305,6 @@ internal data class LocalState(
     val astroStage: AstroStage = AstroStage.IDLE,
     /** Seconds left of the astro countdown (3..1), null while none runs. */
     val astroCountdown: Int? = null,
-    /** The astro screen is dimmed after the first frame until a tap wakes it. */
-    val astroDimmed: Boolean = false,
     val lastSaved: SavedMedia? = null,
     val message: UiMessage? = null,
     val messageCount: Long = 0,
@@ -461,7 +457,6 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         astroWaiting = local.astroStage == AstroStage.WAITING,
         astroCountdown = local.astroCountdown,
         astroCapture = astroCapture,
-        astroDimmed = local.astroDimmed && (astroCapture?.framesDone ?: 0) > 0,
         astroNotice = when {
             astroCapture == null || astroCapture.saving || astroCapture.framesDone == 0 -> null
             astroCapture.shaking -> AstroNotice.SHAKE
