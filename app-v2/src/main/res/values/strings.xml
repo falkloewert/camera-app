@@ -36,8 +36,6 @@
     <string name="world_video">Video</string>
     <string name="open_last_capture">Open last capture</string>
     <string name="no_capture_yet">No capture yet</string>
-    <string name="slow_motion_rate">%1$dx slower</string>
-    <string name="time_lapse_factor">%1$dx faster</string>
     <string name="mode_astro">Astro</string>
     <string name="astro_waiting_hint">Put the phone down or prop it up</string>
     <string name="astro_waiting_description">Movement detected. Put the phone down or prop it up until the countdown starts.</string>
