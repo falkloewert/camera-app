@@ -39,8 +39,11 @@ adb shell rm -f "$VIDEO_REMOTE" /sdcard/ui-dump.xml || true
 
 # Start screen recording in the background (max 90s)
 echo "[smoke] Starting screen recording..."
-adb shell screenrecord --size 720x1280 --bit-rate 2000000 --time-limit 90 "$VIDEO_REMOTE" &
+RECORD_START_MS="$(date +%s%3N)"
+adb shell screenrecord --size 720x1280 --bit-rate 2000000 --time-limit 180 "$VIDEO_REMOTE" &
 RECORD_PID=$!
+printf '%s\n' "$RECORD_START_MS" > "${OUT_DIR}/record-start-ms.txt"
+: > "${OUT_DIR}/black-switches.txt"
 
 cleanup() {
   if kill -0 "$RECORD_PID" 2>/dev/null; then
@@ -94,6 +97,71 @@ tap_ui() {
   echo "[smoke] Tapping '$1' at (${coords})..."
   # shellcheck disable=SC2086
   adb shell input tap $coords
+}
+
+# Taps a mode/world switch and notes the wall-clock time; `check_black_frames` later analyses the recorded
+# video around each tap (#238: a mode switch must keep the frozen frame up until the new session shows a
+# picture). The video covers 30 fps between raw `screencap` calls, which take seconds on the emulator.
+switch_without_black() {
+  local name="$1" labels="$2" coords
+  coords="$(find_ui "$labels")" || return 1
+  echo "[smoke] Switching to '${labels}' at (${coords})..."
+  # shellcheck disable=SC2086
+  adb shell input tap $coords
+  printf '%s %s\n' "$name" "$(date +%s%3N)" >> "${OUT_DIR}/black-switches.txt"
+}
+
+# Checks the centre of the viewfinder in the screen recording around every mode-switch tap: the emulated
+# camera shows a bright picture, so any frame with YAVG < 20 there is a black intermediate frame (#238).
+check_black_frames() {
+  local video="$1" report="${OUT_DIR}/black-frames.txt"
+  if ! command -v ffmpeg >/dev/null 2>&1; then
+    echo "[smoke] ERROR: ffmpeg needed for the black-frame check (#238)" >&2
+    return 1
+  fi
+  python3 -I - "$video" "${OUT_DIR}/record-start-ms.txt" "${OUT_DIR}/black-switches.txt" "$report" <<'PY'
+import re, subprocess, sys
+video, starts, switches, report = sys.argv[1:5]
+record_start = int(open(starts).read().strip())
+checks = []
+for line in open(switches):
+    parts = line.split()
+    if len(parts) == 2:
+        checks.append((parts[0], int(parts[1])))
+if not checks:
+    print("ERROR: no mode switches recorded for the black-frame check", file=sys.stderr)
+    sys.exit(1)
+lines, bad = [], []
+for name, tap_ms in checks:
+    rel = (tap_ms - record_start) / 1000.0
+    start = max(0.0, rel - 1.5)
+    res = subprocess.run([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", "8.000",
+        "-i", video, "-vf",
+        "crop=iw*0.3:ih*0.25:iw*0.35:ih*0.22,signalstats,metadata=mode=print:file=-:key=lavfi.signalstats.YAVG",
+        "-an", "-f", "null", "-",
+    ], capture_output=True, text=True, timeout=120)
+    pts, ys = None, []
+    for line in res.stdout.splitlines():
+        m = re.search(r"pts_time:([0-9.]+)", line)
+        if m:
+            pts = float(m.group(1))
+        m = re.search(r"YAVG=([0-9.]+)", line)
+        if m and pts is not None:
+            ys.append((pts, float(m.group(1))))
+    if not ys:
+        print(f"ERROR: no video frames in switch window '{name}' at {start:.1f}s: {res.stderr.strip()[:200]}", file=sys.stderr)
+        sys.exit(1)
+    dark = [(t, y) for t, y in ys if y < 20.0]
+    lines.append(f"{name}: frames={len(ys)} minY={min(y for _, y in ys):.1f} black={len(dark)}")
+    for t, y in dark[:5]:
+        bad.append(f"{name} at video {start + t:.2f}s (Y={y:.1f})")
+open(report, "w").write("\n".join(lines + bad) + "\n")
+print("\n".join(lines))
+if bad:
+    print("ERROR: black viewfinder frame(s) during mode switch:\n  " + "\n  ".join(bad), file=sys.stderr)
+    sys.exit(1)
+PY
 }
 
 capture_shot() {
@@ -166,8 +234,8 @@ capture_shot "02-photo-taken"
 adb shell input keyevent KEYCODE_BACK
 find_ui "Open adjustments|Regler öffnen" >/dev/null
 
-# Step 3: video start / stop
-tap_ui "Video" # photo world: only the world switch carries this label
+# Step 3: video start / stop (the world switch is also a mode-switch transition check)
+switch_without_black "photo-video" "Video" # photo world: only the world switch carries this label
 sleep 4
 videos_before="$(media_count "$MOVIE_DIR")"
 tap_ui "Start video recording|Videoaufnahme starten"
@@ -188,10 +256,15 @@ assert_alive "switch_camera"
 capture_shot "05-camera-switched"
 
 # Step 5: switch mode (time lapse works on front and back camera)
-tap_ui "Time lapse|Zeitraffer"
+switch_without_black "video-timelapse" "Time lapse|Zeitraffer"
 sleep 4
 assert_alive "time_lapse_mode"
 capture_shot "06-time-lapse-mode"
+
+# Step 6: back to the photo world (crosses the world switch and the mode change)
+switch_without_black "timelapse-photo" "Photo|Foto"
+sleep 3
+assert_alive "photo_mode_again"
 
 # Final UI hierarchy dump
 dump_ui "${OUT_DIR}/ui-hierarchy-final.xml" || true
@@ -204,6 +277,11 @@ sleep 2
 if adb shell test -f "$VIDEO_REMOTE" 2>/dev/null; then
   adb pull "$VIDEO_REMOTE" "${OUT_DIR}/camera-app-smoke.mp4" >/dev/null
   echo "[smoke] Saved video: ${OUT_DIR}/camera-app-smoke.mp4 ($(du -h "${OUT_DIR}/camera-app-smoke.mp4" | cut -f1))"
+  echo "[smoke] Checking recorded mode switches for black viewfinder frames..."
+  check_black_frames "${OUT_DIR}/camera-app-smoke.mp4"
+else
+  echo "[smoke] ERROR: no screen recording to check mode switches for black frames (#238)" >&2
+  exit 1
 fi
 
 # Collect logcat and verify no fatal crash in our app (the line after FATAL EXCEPTION names the process)
