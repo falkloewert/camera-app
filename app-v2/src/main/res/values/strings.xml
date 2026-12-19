@@ -43,7 +43,6 @@
     <string name="astro_countdown_description">Astro starts in %1$d seconds</string>
     <string name="astro_shake_hint">Shake detected – hold still</string>
     <string name="astro_wait_longer">Wait longer for better photos</string>
-    <string name="astro_timer_total">of %1$s</string>
     <string name="astro_cancel">Cancel astro</string>
     <string name="astro_stop_save">Stop astro and save</string>
     <string name="astro_start">Start astro photo</string>

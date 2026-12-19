@@ -43,7 +43,6 @@
     <string name="astro_countdown_description">Astro startet in %1$d Sekunden</string>
     <string name="astro_shake_hint">Wackler erkannt – ruhig halten</string>
     <string name="astro_wait_longer">Für bessere Fotos länger warten</string>
-    <string name="astro_timer_total">von %1$s</string>
     <string name="astro_cancel">Astro abbrechen</string>
     <string name="astro_stop_save">Astro beenden und speichern</string>
     <string name="astro_start">Astro-Foto starten</string>

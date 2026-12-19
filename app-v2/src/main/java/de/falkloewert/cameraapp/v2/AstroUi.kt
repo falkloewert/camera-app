@@ -7,8 +7,15 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioManager
 import android.media.ToneGenerator
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,11 +45,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
@@ -159,62 +169,81 @@ internal fun AstroWaitingHint(modifier: Modifier = Modifier) {
     }
 }
 
-/** The 3 s countdown before the astro exposure starts, in the self-timer's circular look. */
+/**
+ * The 3 s countdown before the astro exposure starts (#224): a huge bright number without a container. Each second
+ * pops in small and grows into place while the previous one grows larger and fades out (like Google Camera's
+ * countdown, reference clip in #224).
+ */
 @Composable
 internal fun AstroCountdownOverlay(seconds: Int, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.astro_countdown_description, seconds)
-    Surface(
-        shape = CircleShape,
-        color = overlayContainer(),
-        modifier = modifier
-            .graphicsLayer { rotationZ = glyphAngle.value }
-            .semantics {
-                liveRegion = LiveRegionMode.Polite
-                contentDescription = description
-            },
+    Box(
+        modifier = modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = description
+        },
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "$seconds",
-            style = MaterialTheme.typography.displayLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = CameraSpacing.Xl, vertical = CameraSpacing.Md),
-        )
+        AnimatedContent(
+            targetState = seconds,
+            transitionSpec = {
+                (fadeIn(tween(160)) +
+                    scaleIn(initialScale = 0.32f, animationSpec = tween(420, easing = FastOutSlowInEasing))) togetherWith
+                    (fadeOut(tween(300)) +
+                        scaleOut(targetScale = 1.72f, animationSpec = tween(420, easing = FastOutSlowInEasing)))
+            },
+            contentAlignment = Alignment.Center,
+            label = "astroCountdown",
+        ) { value ->
+            Text(
+                text = "$value",
+                style = ASTRO_COUNTDOWN_TEXT,
+                color = Color.White,
+                modifier = Modifier
+                    .clearAndSetSemantics {}
+                    .graphicsLayer { rotationZ = glyphAngle.value },
+            )
+        }
     }
 }
 
-/** Large elapsed timer of the astro exposure with the planned total underneath (#224). */
+private val ASTRO_COUNTDOWN_TEXT = TextStyle(
+    fontSize = 172.sp,
+    lineHeight = 176.sp,
+    fontWeight = FontWeight.Medium,
+    fontFeatureSettings = "tnum",
+)
+
+private val ASTRO_TIMER_TEXT = TextStyle(
+    fontSize = 148.sp,
+    lineHeight = 152.sp,
+    fontWeight = FontWeight.Light,
+    fontFeatureSettings = "tnum",
+)
+
+/**
+ * Large remaining timer of the astro exposure (#224): counts down from the planned total to `0:00`, without a
+ * container, in the size of the reference screenshot. Hidden until the first frame gave the plan.
+ */
 @Composable
 internal fun AstroTimerOverlay(elapsedMs: Long, totalMs: Long, modifier: Modifier = Modifier) {
-    val elapsed = formatElapsed(elapsedMs)
-    val total = formatElapsed(totalMs)
-    val totalText = stringResource(R.string.astro_timer_total, total)
-    Column(
+    if (totalMs <= 0L) return
+    val remaining = formatAstroRemaining(elapsedMs, totalMs)
+    Box(
         modifier = modifier.semantics {
             liveRegion = LiveRegionMode.Polite
-            contentDescription = if (totalMs > 0) "$elapsed $totalText" else elapsed
+            contentDescription = remaining
         },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = elapsed,
-            style = MaterialTheme.typography.displayMedium.copy(
-                fontFeatureSettings = "tnum",
-                fontWeight = FontWeight.Medium,
-            ),
-            color = Color.White,
-            modifier = Modifier
-                .background(CameraChromeColors.overlayContainer, RoundedCornerShape(18.dp))
-                .padding(horizontal = CameraSpacing.Lg, vertical = CameraSpacing.Sm),
+            text = remaining,
+            style = ASTRO_TIMER_TEXT,
+            color = Color.White.copy(alpha = 0.82f),
+            modifier = Modifier.clearAndSetSemantics {},
+            maxLines = 1,
+            softWrap = false,
         )
-        if (totalMs > 0) {
-            Text(
-                totalText,
-                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                color = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.padding(top = CameraSpacing.Xs),
-            )
-        }
     }
 }
 

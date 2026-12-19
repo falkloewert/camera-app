@@ -618,4 +618,16 @@ class ScreenStateTest {
         assertNull(firstFramePending.astroNotice)
         assertNull(buildScreenState(bound().copy(astroMode = true), caps, granted.copy(astroStage = AstroStage.WAITING)).astroNotice)
     }
+
+    @Test
+    fun astroTimerCountsDownAsMinutesAndSeconds() {
+        assertEquals("4:00", formatAstroRemaining(0, 240_000))
+        assertEquals("3:59", formatAstroRemaining(1_001, 240_000))
+        assertEquals("0:10", formatAstroRemaining(0, 10_000))
+        assertEquals("0:09", formatAstroRemaining(1_000, 10_000))
+        assertEquals("0:01", formatAstroRemaining(9_001, 10_000))
+        assertEquals("0:00", formatAstroRemaining(10_000, 10_000))
+        assertEquals("0:00", formatAstroRemaining(60_000, 10_000))
+        assertEquals("00:00", formatElapsed(0))
+    }
 }

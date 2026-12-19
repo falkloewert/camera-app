@@ -670,6 +670,16 @@ fun modeBarItems(modes: List<ScreenMode>, label: (ScreenMode) -> String): List<C
 fun formatTimeLapse(elapsedMs: Long, factor: Int): String =
     "${formatElapsed(elapsedMs)} \u2192 ${formatElapsed(TimeLapse.clipDurationMs(elapsedMs, factor))}"
 
+/**
+ * Remaining time of an astro exposure as `m:ss` (e.g. `4:00`, `3:59`, `0:09`), rounded up to the next second so the
+ * timer starts at the planned total and reaches `0:00` at the end (#224).
+ */
+fun formatAstroRemaining(elapsedMs: Long, totalMs: Long): String {
+    val remain = (totalMs - elapsedMs).coerceAtLeast(0L)
+    val seconds = (remain + 999L) / 1_000L
+    return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
+}
+
 /** `mm:ss`, or `h:mm:ss` from one hour on. */
 fun formatElapsed(elapsedMs: Long): String {
     val total = elapsedMs.coerceAtLeast(0) / 1000
