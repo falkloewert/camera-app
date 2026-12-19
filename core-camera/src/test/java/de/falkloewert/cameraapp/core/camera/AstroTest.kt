@@ -78,8 +78,8 @@ class AstroTest {
         )
         assertEquals(500_000_000L, plan.frameExposureNs)
         assertEquals(1_280, plan.iso)
-        assertEquals(700L, plan.frameIntervalMs)
-        assertEquals(58, plan.frameCount)
+        assertEquals(1_000L, plan.frameIntervalMs)
+        assertEquals(40, plan.frameCount)
     }
 
     @Test
@@ -114,7 +114,7 @@ class AstroTest {
         assertEquals(1, stack.discardRecent(5_100, 1_500))
         assertEquals(2, stack.count)
         assertEquals(15, stack.average().y[0].toInt() and 0xFF)
-        assertArrayEquals(ByteArray(4), stack.average().u)
+        assertArrayEquals(ByteArray(4) { 15 }, stack.average().u)
     }
 
     @Test
@@ -152,7 +152,8 @@ class AstroTest {
     fun rotationFollowsSensorOrientationLensAndTargetRotation() {
         assertEquals(90, astroRotationDegrees(90, LensFacing.BACK, 0))
         assertEquals(0, astroRotationDegrees(90, LensFacing.BACK, 1))
-        assertEquals(270, astroRotationDegrees(90, LensFacing.FRONT, 0))
+        assertEquals(270, astroRotationDegrees(270, LensFacing.FRONT, 0))
+        assertEquals(0, astroRotationDegrees(270, LensFacing.FRONT, 1))
     }
 
     @Test
