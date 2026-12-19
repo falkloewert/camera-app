@@ -151,13 +151,20 @@ assert_alive "launch"
 sleep 5 # let the emulated camera deliver frames
 capture_shot "01-viewfinder"
 
-# Step 2: photo
+# Step 2: a normal photo must leave the adjustment panel open (#216). The AVD may
+# lack exposure compensation and manual white balance, but always has the tiles.
+tap_ui "Open adjustments|Regler öffnen"
+find_ui "Brightness|Helligkeit" >/dev/null
+capture_shot "01b-photo-adjustments"
 photos_before="$(media_count "$PHOTO_DIR")"
 tap_ui "Take photo|Foto aufnehmen"
 sleep 3
 assert_alive "photo"
 assert_new_media "$PHOTO_DIR" "$photos_before" "photo"
+find_ui "Shadows|Schatten" >/dev/null
 capture_shot "02-photo-taken"
+adb shell input keyevent KEYCODE_BACK
+find_ui "Open adjustments|Regler öffnen" >/dev/null
 
 # Step 3: video start / stop
 tap_ui "Video" # photo world: only the world switch carries this label

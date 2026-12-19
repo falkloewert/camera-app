@@ -130,6 +130,8 @@ class CameraViewModel(
     private var countdownLens: LensFacing? = null
     private var countdownAction: CameraAction? = null
 
+    val previewReading = engine.previewReading
+
     val uiState: StateFlow<CameraScreenState> =
         combine(engine.state, engine.capabilities, local, ::buildScreenState).stateIn(
             scope = viewModelScope,

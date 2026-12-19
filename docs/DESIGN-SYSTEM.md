@@ -40,7 +40,7 @@
 | sheetButtonInactive | `#1F1F1F` | Inaktive Options-Quadrate im Blatt & Pro-Panel-Kacheln (Glyph `#E2E2E2`) |
 | sheetTabActive / Inactive | `#FFFFFF` (`#1B1B1B`) / `#2A2A2A` (`#E2E2E2`) | Reiter-Umschalter im Blatt (weiß wie `cameraAccent`) |
 | sheetHandleOutline | `#919191` | Ziehgriff & Kontur des „…“-Buttons |
-| proDivider | `#575757` | Trennstrich im Pro-Panel hinter „Alle zurücksetzen“ |
+| M3 `error` auf `onError` | `#FFB4AB` auf `#690005` | Gesamt-Reset im Regler-Blatt, zuerst Kreis, dann Bestätigungs-Pille |
 
 Ohne Backticks: Zielwerte ohne Code-Feld (nicht mehr in `CameraChromeColors`, seit #110 entfernt, da nichts sie las). Die Oberfläche nimmt dafür heute `MaterialTheme.colorScheme`.
 
@@ -74,7 +74,7 @@ Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**,
   - Blatt-Titel: `24 sp`, Gewicht 600 *(Container-Höhe flexibel statt starrer 32-dp-Box, damit Unterlängen wie „g“ nicht abschneiden!)*
   - Blatt-Wertzeile: `18 sp` *(bewusst 18 statt 20 sp, damit System-`fontScale = 1,15` sauber ins 56-dp-Raster passt)*
   - Blatt-Reiter: `16 sp`, Gewicht 500
-  - Modus-Karussell & Blatt-Label: `14 sp` (inaktiv 500 / aktiv 600)
+  - Modus-Karussell `16 sp` (Gewicht 500), Blatt-Label `14 sp`
   - Zoom-Stufen & Zoom-Badge: `13 sp`, Gewicht 600
   - Zoom-Rad-Zahlen: `12 sp`, 60 % Weiß (`#99FFFFFF`)
   - Kopfzeilen-Chips: `9 dp` (zweizeilig z. B. `12 MP`, Zeilenabstand `0.7`)
@@ -152,7 +152,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.3 Zoom-Pille & Feinjustier-Rad (`ZoomStepper` / `ZoomWheel`)
 - **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#B81F1F1F`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
-  - **Umsetzung v2 (`ZoomPill`, seit #63):** eine gemeinsame Kapsel statt einzelner Kästchen, je Stufe eine **48 × 48 dp** Zelle (zugleich Touch-Fläche, Breite = 48 dp × Anzahl, bei vier Stufen 192 dp; ein Pinch-Zwischenwert oder eine fehlende Stufe ändert die Breite um eine Zelle, `CameraUiMetrics.zoomPillWidth`). Aktive Stufe: weißer Kreis ⌀ 44 dp mit schwarzem Text und `×`, inaktive Stufen nur Text in `primaryGlyph` Weiß wie bei Google (Grau kam über hellem Sucher nur auf etwa 3:1), kein Rand, keine Animation. Text `13 sp`, Gewicht 600 (`CameraTextStyles.zoomStop`). Die Stufen und welche aktiv ist liefert wie vorher `ZoomStops`. Die Kapsel liegt im Fluss über der Moduszeile (Abstand 8 dp), nicht fest bei 344 dp von unten.
+  - **Umsetzung v2 (`ZoomPill`, seit #63):** eine gemeinsame Kapsel statt einzelner Kästchen, je Stufe eine **48 × 48 dp** Zelle (zugleich Touch-Fläche, Breite = 48 dp × Anzahl, bei vier Stufen 192 dp; ein Pinch-Zwischenwert oder eine fehlende Stufe ändert die Breite um eine Zelle, `CameraUiMetrics.zoomPillWidth`). Aktive Stufe: weißer Kreis ⌀ 44 dp mit schwarzem Text und `×`, inaktive Stufen nur Text in `primaryGlyph` Weiß wie bei Google (Grau kam über hellem Sucher nur auf etwa 3:1), kein Rand, keine Animation. Text `13 sp`, Gewicht 600 (`CameraTextStyles.zoomStop`). Die Stufen und welche aktiv ist liefert wie vorher `ZoomStops`. Die Mitte liegt 344 dp von unten. Beim Öffnen und Schließen des Regler-Blatts blenden Zoom und Maßband in 250 ms auf derselben Höhe ineinander über.
 - **Neuaufbau des Suchers (`FrozenFrame`, #142, wie Google Kamera):** Bei Modus-, Linsen-, Dual- und Nacht-Wechsel bleibt das letzte Bild stehen, 8 dp unscharf, bis die neue Sitzung Bilder liefert (höchstens 4 s), dann blendet es in 250 ms aus.
 - **Stillhalte-Zeichen (`HoldStillTarget`, #142, wie Google Kamera):** das ganze Nachtfoto lang mitten im Sucher (nur das Belichten braucht Ruhe, im Hellen 0,3–1,2 s, aber der Auslöser wartet bis zum Speichern): Kreis ⌀ 24 dp (1,5 dp Linie, `primaryGlyph`), Punkt ⌀ 14 dp, Maße von Google Kamera. Den Punkt bewegt das Gyroskop: Drehung seit dem Auslösen, Kreisrand bei 1,5°, höchstens 3 Radien weit. Man schwenkt ihm nach (Handy nach rechts, Punkt nach links; hoch/runter am Pixel nach Gefühl eingestellt). Geglättet (0,15 s), eine gehaltene Drehung läuft langsam zur Mitte zurück (4 s). Im Kreis weiß, draußen Signal-Gelb `levelerFocusSignal`. 36 dp unter der Mitte die Sekunden bis gespeichert (Schätzung wie der Ring, `titleLarge`, dreht mit), danach ohne Zahl. Gespeichert: kurzes Vibrieren.
 - **Stufen:**
@@ -177,11 +177,11 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
   - Foto-Welt: `Foto`, `Nacht` (gebaut, #142) *(Ziel: + `Panorama`, `360°`)*
   - Video-Welt: `Video · Zeitlupe · Zeitraffer`. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
-  - Umschalten erst beim Einrasten; während Aufnahme unsichtbar (`INVISIBLE`, Platz bleibt).
+  - Antippen oder wischen. Erst beim Einrasten wechselt die Kamera. Die hellgraue Pille bleibt in der Mitte. Ihre Breite folgt beim Gleiten dem Abstand zwischen den Modi und den gemessenen Textbreiten. Die Schrift ist genau innerhalb der Pille dunkel (`onSecondary` auf `secondary`), außerhalb weiß. Kein rechteckiger Tipp-Effekt. Jede Touchfläche ist 48 dp hoch. Ein einzelner Modus bleibt als mittige Beschriftung sichtbar. Während der Aufnahme bleibt der Platz frei.
 - **Unterstes Dock:** Mitte **85 dp** von unten:
-  - **Links:** Settings-Button ⌀ **48 dp** `#333333` (`settings_photo_camera`) → öffnet Einstellungs-Blatt.
+  - **Links:** Zahnrad im grauen Kreis (48 dp, `surfaceContainerHighest`, 16 dp zum Rand) öffnet das Einstellungs-Blatt.
   - **Mitte:** Foto/Video-Umschalter — Pille **96 × 40 dp** (zwei 48-dp-Touchziele) `#333333`, weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
-  - **Rechts:** **Nacht-Pille** (`NightPill`, #142, wie Google Kamera), links bündig im Platz rechts vom Umschalter (Einstellungen und Pille sitzen in zwei gleich breiten Feldern, der Umschalter bleibt mittig): Kapsel 36 dp hoch in 48 dp Touch-Fläche, `overlayContainer`, Mond 18 dp plus Sekunden („3 s“, `zoomStop`). Foto: nur, solange Auto-Nacht läuft (dunkel, Mond mit „A“), Tipp wechselt in den Modus Nacht. Modus Nacht: immer da, Mond ohne „A“, kein Tipp. Sekunden = Schätzung der Nacht-Extension (Aufnahme + Verarbeitung ohne Speichern, jede Sekunde neu gelesen, nur im Vordergrund), ohne Schätzung nur der Mond. Während des Nachtfotos weg. Sonst frei. Der Filmchen-Knopf sitzt seit #125 in der Leiste (§6.5b). Der früher vorgesehene Pro-Panel-Button (`ms_tune`) braucht einen neuen Platz, sobald die Pro-Steuerung kommt. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
+  - **Rechts:** **Nacht-Pille** (`NightPill`, #142, wie Google Kamera), rechtsbündig anstelle des grauen Regler-Kreises (48 dp, 16 dp zum Rand, Umschalter immer mittig): Kapsel 36 dp hoch in 48 dp Touch-Fläche, `overlayContainer`, Mond 18 dp plus Sekunden („3 s“, `zoomStop`). Foto: nur, solange Auto-Nacht läuft (dunkel, Mond mit „A“), Tipp wechselt in den Modus Nacht. Modus Nacht: immer da, Mond ohne „A“, kein Tipp. Sekunden = Schätzung der Nacht-Extension (Aufnahme + Verarbeitung ohne Speichern, jede Sekunde neu gelesen, nur im Vordergrund), ohne Schätzung nur der Mond. Während des Nachtfotos weg. Im normalen Foto-Modus bei Helligkeit oder ausgeschalteter Auto-Nacht öffnet das Regler-Symbol hier das Blatt (§6.7). Beim Kamera-Neuaufbau bleibt das alte Symbol gesperrt stehen, danach blenden Mond und Regler in 250 ms ineinander über. Bei Countdown bleibt der Platz frei. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
 
 ### 6.5b Leiste oben rechts (`Rail`, seit #125)
 Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11). Senkrecht oben rechts im Sucher (8 dp Rand unter der Statusleiste), Knöpfe ⌀ **48 dp**, 4 dp Abstand, Fläche `surfaceContainer` 72 %; an = weiß gefüllt mit dunkler Glyphe. Zugeklappt nur Symbole, der Pfeil unten klappt auf, dann steht links neben jedem Knopf sein Name als Pille.
@@ -207,6 +207,16 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | – | – | – | – |
+| Regler öffnen `PRO` | Dock rechts | ✓ | – | – | – | – | – | – |
+| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | – | – | – | – | – | – |
+| Schatten `PRO_SHADOWS` | Regler-Blatt | grau | – | – | – | – | – | – |
+| Weißabgleich `PRO_WARMTH` | Regler-Blatt | ✓ | – | – | – | – | – | – |
+| Fokus `PRO_FOCUS` | Regler-Blatt | grau | – | – | – | – | – | – |
+| Belichtung `PRO_EXPOSURE` | Regler-Blatt | grau | – | – | – | – | – | – |
+| ISO `PRO_ISO` | Regler-Blatt | grau | – | – | – | – | – | – |
+| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | – | – | – | – | – | – |
+| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | – | – | – | – | – | – |
+| Maßband `PRO_RULER` | über dem Auslöser | ✓ | – | – | – | – | – | – |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | ✓ | ✓ | – | – |
 | Pause `PAUSE` | Auslöser-Zeile | – | – | – | ✓ | ✓ | – | – |
@@ -241,13 +251,13 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
   - *Dual (Foto und Video, Issue #70):* **Looks beim Durchschalten** (fünf Chips Kapsel · Kapsel ohne Rand · Abgerundet · Abgerundet ohne Rand · Eckig, mindestens einer bleibt an, der letzte ist gesperrt; ist der gezeigte Look abgewählt, springt die Blase auf den nächsten angekreuzten, bei nur einem Look entfallen die Pfeile an der Blase) · **Randfarbe** (`Weiß · Blau · Grün · Violett`, wirkt auf alle Looks mit Rand, live auch beim Filmen). Beides, Größe und Look der Blase werden gespeichert.
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
 
-### 6.7 Pro-Panel (`ProPanel` & `RulerSlider`)
-- **Regler-Pille (über Auslöser):** **288 × 48 dp**, Radius 24 dp, `#B81F1F1F`, fester weißer Mittelbalken (4,4 × 16 dp), Teilstriche im 8-dp-Abstand (jeder 4. hoch), Endsymbole 19 dp (links `−`, rechts `+`), **Reset-Rundknopf ⌀ 48 dp** (`ms_restart_alt`, Zurück-Pfeil statt „Auto“) rechts daneben.
-- **Wert-Blase:** **36 dp** hoch, erscheint nur beim Verstellen über dem Regler *(in Compose vertikal sauber so positionieren, dass die `0°`-Wasserwaage im Sucher nie überlappt wird!)*.
-- **Tab-Reihe (unten, auf 174-dp-Dunkelfläche):** Ziehgriff `36 × 3 dp` zum Wischen-Schließen, Kacheln **56 × 56 dp** (Abstand 20 dp, Radius 16 dp, aktiver Kreis ⌀ **55 dp**), Trennstrich `2 × 28 dp` `#575757` hinter „Alle zurücksetzen“:
-  - *Foto:* `[Alle zurücksetzen] | [Belichtung] [Weißabgleich] [Fokus (+Peaking)] [ISO] [Verschlusszeit]`
-  - *Video:* `[Alle zurücksetzen] | [Belichtung] [Weißabgleich]`
-  - *Zeitlupe/Zeitraffer:* `[Alle zurücksetzen] [Geschwindigkeit] | [Belichtung] [Weißabgleich]` (auf „Geschwindigkeit“ stehen die Raten-Chips über dem Auslöser statt der Regler-Pille).
+### 6.7 Regler-Blatt im Foto-Modus (#216)
+- **Öffnen** durch Tippen oder Hochziehen am Reglerknopf rechts im Dock. Die Nacht-Pille hat keine Ziehgeste. Die oberen Ecken sind mit 24 dp abgerundet. Eine 1 dp feine weiße Linie mit 15 % Deckkraft folgt nur der Oberkante und den beiden Rundungen. Das schwarze Blatt gleitet von unten über Dock und Moduswahl (125 + 48 dp) und beim Schließen wieder nach unten. Der Auslöser bleibt stehen. Bei großer Schrift und hoher Systemnavigation reservieren beide Zustände vorab denselben Mehrbedarf. Miniatur, Auslöser, Kameratausch und Pinch-Zoom bleiben bedienbar. Ein normales Foto lässt das Blatt offen. Countdown, Kamera-Neuaufbau, aktive Nacht und Moduswechsel schließen es.
+- **Sucher** mit vollbreiter Info-Zeile auf `overlayContainer`. Bei der ersten Messung gleitet sie von der oberen Sucherkante herunter und beim Schließen wieder hinauf. Die Leiste folgt darunter. Die Vorschau liefert bis zu viermal pro Sekunde Brennweite, Blende, AF bzw. Fokusdistanz, Zeit und ISO. „A“ steht für Belichtungsautomatik. Fehlende Angaben entfallen. Tipp ins Bild fokussiert mit Ring. Randregler und Verstellt-Chip erscheinen nur bei geschlossenem Blatt.
+- **Kacheln** unter dem Griff horizontal scrollbar, Symbolfläche 56 × 56 dp mit 16 dp Radius, aktiv weiß mit dunklem Symbol, darunter Label. Helligkeit und Weißabgleich verwenden dieselben Werte wie die Randregler. Schatten, Fokus, Belichtung, ISO und Verschlusszeit stehen auf 38 % mit „Kommt bald“. Fehlende Gerätefähigkeiten erklärt ein eigener Hinweis.
+- **Maßband** statt Zoom-Pille, 288 × 48 dp, Striche alle 8 dp, jeder vierte lang, Mittelstrich 4 × 16 dp. Ziehen mit magnetischer Null, −/+ für einzelne Schritte. Die 48 dp hohe Wert-Pille darüber wächst seitlich um den Einzel-Reset. Zwischen Wert und Pfeil liegt nur der Innenabstand der 48-dp-Tippfläche.
+- **Gesamt-Reset** nur bei verstellten Werten. Der rote Kreis bleibt links über der Kachelreihe. Erst ein zweiter Tipp auf „Alle zurücksetzen?“ stellt beide Werte auf neutral. Das Blatt bleibt offen, der Zoom bleibt gleich. Nach 3 s oder bei Berührung außerhalb klappt die Bestätigung zu.
+- **Ziehen** am Griff (36 × 3 dp, Touchhöhe 48 dp) oder über den Kacheln bewegt das Blatt direkt mit dem Finger. Auch unterhalb der Schwelle und am unteren Ende bleibt es am Finger, bis dieser loslässt. Beim Loslassen entscheidet die Position, bei einem schnellen Wisch die Richtung: oben geht es zurück nach oben, unten fährt es nach unten. Die Kachelreihe scrollt weiterhin horizontal. Android-Zurück oder ein Tipp auf leere schwarze Fläche außerhalb des Bildes schließen das Blatt ebenfalls. Keine Schließen-Taste.
 
 ---
 
@@ -255,7 +265,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 
 | Bereich | Verbindliche Regel |
 |---|---|
-| **Gesten** | **Pinch** → zoomt direkt (Zoom-Rad, Swipe-Down aufs Blatt und Pro-Panel-Griff sind Ziel, nicht gebaut; das Blatt öffnet nur per Knopf, §6.6) · **Doppeltipp Sucher** → Kamera wechseln (Feature 8 / Issue #11) · **Tippen Sucher** → Fokus-Ring (+ Feature 10 Regler). |
+| **Gesten** | **Pinch** → zoomt direkt (Zoom-Rad bleibt Ziel, Regler-Blatt siehe §6.7) · **Doppeltipp Sucher** → Kamera wechseln (Feature 8 / Issue #11) · **Tippen Sucher** → Fokus-Ring (+ Feature 10 Regler). |
 | **Erlaubte Animationen** | 1. Auslöser-Tap-Feder (`scale 0.92`, Stiffness 300, Dämpfung 0,58) + Foto/Video-Aufnahme-Morph · 2. Glyphen-Drehung (300 ms, `cubic-bezier(0.2, 0, 0, 1)`) · 3. Zoom-Pille ↔ Rad (120 ms + 100 ms Button-Fade) · 4. Einstellungs-Blatt Gleiten (250 ms auf / 200 ms zu) · 5. Modus-Karussell-Snap (300 ms) & Umschalter-Knopf-Feder. 6. Aufnahme-Flug des Vorschaubilds in den Filmchen-Knopf bzw. die Galerie-Vorschau (`CaptureFlight.kt`, SPEC §4.2). **Keine** Kamera-Flip-180°-Rotation. |
 | **Kommen und Gehen** (verbindlich, Falk 2026-12-16, #159) | Nichts springt: jedes Bedienelement blendet in **250 ms** ein, aus oder ab (`Presence.kt`, `FADE_MS`). **Blass** (30 %, gesperrt, TalkBack überspringt): feste Knöpfe der unteren Leiste (Moduswahl, Vorschaubild, Kamera-Wechsel, Zahnrad, Foto/Video) während eines **kurzen Wartens, das von selbst endet** (Countdown, Nachtfoto): man sieht, was gleich wiederkommt. **Weg** (ausblenden, unten bleibt der Platz): dieselben Knöpfe während einer **Aufnahme** (dauert, Sucher frei, die Dual-Blase bleibt darunter ziehbar) und alles, was **über dem Sucher schwebt** (Leiste, „?“, Zoom-Pille, Tempo-/Faktor-Chips, Mikro-Hinweis, Nacht-Pille, Anpassungs-Abzeichen, Countdown-Zahl, Ruhig-halten-Ziel). Neue Modi und Knöpfe nutzen `Presence` (fester Platz) bzw. `FadeAway` (schwebend), nie ein nacktes `if`. **Grau** (38 %, `LOCKED_ALPHA`, #160) ist kein Blass: ein Knopf der Leiste, den der Modus ausschließt, bleibt antippbar, TalkBack liest „nicht verfügbar“, der Tipp erklärt (§6.5b). Wechselt ein Knopf zwischen an/aus und grau, ändert sich nur die Deckkraft (250 ms), sein Platz bleibt. **Gleiten** (Falk 2026-12-16): Geht ein Knopf der Leiste ganz (Moduswechsel, Pfeil zu, Aufnahme), schließt sich seine Lücke in denselben 250 ms, die Knöpfe darunter gleiten nach (`FadeAway(slide = …)`, Kurve wie Material „emphasized decelerate“); der Pfeil dreht sich, die Namen gleiten aus dem Knopf. Auch an/aus (Füllung) und ein Symbolwechsel (Blitz zu Taschenlampe) blenden in 250 ms über. |
 | **Haptik** | **`CONFIRM`** bei jedem Auslösen (Foto/Video/Panorama) sowie beim Einrasten von Horizont/Fadenkreuz · **`CLOCK_TICK`** bei Zoom-Stufen, Ruler-Strichen und Karussell-Snap. **Während aktiver Videoaufnahme keine Zoom-Haptik** (Mikrofon-Schutz). |

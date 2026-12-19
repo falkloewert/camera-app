@@ -29,6 +29,9 @@ class AgentCoverageTest {
         Control.GRID to "raster",
         Control.SLOW_MOTION_RATE to "staerke",
         Control.TIME_LAPSE_FACTOR to "staerke",
+        Control.PRO_BRIGHTNESS to "helligkeit",
+        Control.PRO_WARMTH to "warm",
+        Control.PRO_RESET to "zuruecksetzen",
         Control.BRIGHTNESS to "helligkeit",
         Control.WARMTH to "warm",
         Control.ADJUSTMENTS to "zuruecksetzen",
@@ -39,6 +42,13 @@ class AgentCoverageTest {
 
     /** No command of its own, with why. */
     private val withoutCommand = mapOf(
+        Control.PRO to "öffnet nur das Blatt, die Werte haben Befehle",
+        Control.PRO_RULER to "steuert den gewählten Wert über helligkeit oder warm",
+        Control.PRO_SHADOWS to "noch nicht implementiert, nur Vorschau",
+        Control.PRO_FOCUS to "noch nicht implementiert, nur Vorschau",
+        Control.PRO_EXPOSURE to "noch nicht implementiert, nur Vorschau",
+        Control.PRO_ISO to "noch nicht implementiert, nur Vorschau",
+        Control.PRO_SHUTTER to "noch nicht implementiert, nur Vorschau",
         Control.MIC_HINT to "nur ein Hinweis; sein Tipp öffnet die Rechte-Abfrage, Agenten geben das Recht per pm grant",
         Control.SETTINGS to "öffnet nur das Blatt; seine Zeilen haben eigene Befehle, die kein Öffnen brauchen",
         Control.BUBBLE_SIZE to "Blase: Aussehen, das prüft ein Screenshot besser als ein Befehl",

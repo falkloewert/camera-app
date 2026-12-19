@@ -7,6 +7,7 @@ import android.os.HandlerThread
 import android.util.Size
 import android.view.PixelCopy
 import android.view.SurfaceView
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
@@ -33,13 +34,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,6 +84,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -93,6 +95,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -122,6 +125,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.blue
 import androidx.core.graphics.get
@@ -149,6 +153,7 @@ import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
@@ -158,6 +163,7 @@ import kotlin.math.roundToInt
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -197,7 +203,7 @@ private val previewCopyHandler: Handler by lazy {
 private const val MOVING_BUBBLE_CONTROLS_ALPHA = 0.3f
 
 /** A tap that started focusing, at [offset] in viewfinder pixels. Identity, not value, tells taps apart. */
-private class FocusTap(val offset: Offset)
+private class FocusTap(val offset: Offset, val showSliders: Boolean)
 
 /** What the preview shows now, for the dual camera's photo. */
 private fun PreviewView.snapshot(): PreviewSnapshot? =
@@ -448,6 +454,33 @@ fun CameraScreen(
     var filmchenBounds by remember { mutableStateOf<Rect?>(null) }
     // The rail's timer capsule (#136): a tap in the viewfinder closes it instead of focusing.
     var timerPicking by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val footer = with(density) {
+        CameraFooter(WindowInsets.navigationBars.getBottom(density).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
+    }
+    val sheet = rememberProSheetMotion(footer.panelHeight)
+    val session = remember(sheet, sheet.visible) { if (sheet.visible) ProPanelState() else null }
+    val panel = session?.takeIf { state.canOpenPro && (sheet.dragging || sheet.position.targetValue) }
+    val proOpen by rememberUpdatedState(panel != null)
+    LaunchedEffect(sheet, state.canOpenPro) {
+        if (!state.canOpenPro && sheet.visible) sheet.moveTo(false)
+    }
+    LaunchedEffect(panel) {
+        if (panel != null) {
+            timerPicking = false
+            focusTap = null
+        }
+    }
+    var hasInfo by remember { mutableStateOf(false) }
+    val infoProgress = animateFloatAsState(
+        targetValue = if (panel != null && hasInfo) 1f else 0f,
+        animationSpec = tween(FADE_MS, easing = SLIDE_EASING),
+        label = "proInfo",
+    )
+    val infoBarHeight = with(density) { MaterialTheme.typography.labelSmall.lineHeight.toDp() } + CameraSpacing.Sm * 2
+    BackHandler(enabled = sheet.visible) {
+        if (timerPicking) timerPicking = false else sheet.moveTo(false)
+    }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     var bubbleMoving by remember { mutableStateOf(false) }
     // A tapped bubble shows its handle and arrows; a tap on the viewfinder then only lets go of it (Falk 2026-12-07:
@@ -460,10 +493,18 @@ fun CameraScreen(
     // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/). With the
     // ring light on, the bars around the viewfinder shine white; the picture itself stays whole (Falk 2026-12-11).
     val background = if (state.ringLight) Color.White else chrome.cameraChromeBackground
-    Box(Modifier.fillMaxSize().background(background).semantics { testTagsAsResourceId = true }) {
+    Box(
+        Modifier.fillMaxSize().background(background)
+            .semantics { testTagsAsResourceId = true }
+            .observeProReset(panel),
+    ) {
+        // Behind the preview and controls: only taps on unused chrome reach this layer.
+        panel?.let {
+            Box(Modifier.fillMaxSize().pointerInput(sheet) { detectTapGestures { sheet.moveTo(false) } })
+        }
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
             val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
-            val width = viewfinderWidth(maxWidth, maxHeight, aspect)
+            val width = viewfinderWidth(maxWidth, (maxHeight - footer.dockHeight).coerceAtLeast(0.dp), aspect)
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -504,7 +545,7 @@ fun CameraScreen(
                                     } else if (dismisses) {
                                         bubbleSelection.select(false)
                                     } else if (currentState.canFocus) {
-                                        focusTap = FocusTap(offset)
+                                        focusTap = FocusTap(offset, showSliders = !proOpen)
                                         viewModel.focusAt(previewView.meteringPointFactory.createPoint(offset.x, offset.y))
                                     }
                                 },
@@ -541,7 +582,7 @@ fun CameraScreen(
                 // Top left, below a bubble that sits there (it would cover the badge).
                 val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
                 FadeAway(
-                    state.adjustmentBadge,
+                    state.adjustmentBadge.takeIf { panel == null },
                     Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop.dp).graphicsLayer { alpha = controlsAlpha },
                 ) { badge ->
                     Tagged(Control.ADJUSTMENTS) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
@@ -551,14 +592,28 @@ fun CameraScreen(
                         FocusControls(
                             band = sliderBand(state.bubbleCorner, state.warmth != null),
                             center = tap.offset,
-                            exposure = state.exposure,
-                            warmth = state.warmth,
+                            exposure = state.exposure.takeIf { tap.showSliders },
+                            warmth = state.warmth.takeIf { tap.showSliders },
                             onExposure = viewModel::setExposure,
                             onWarmth = viewModel::setWarmth,
                             onReset = viewModel::resetAdjustments,
                             onGone = { if (focusTap === tap) focusTap = null },
                         )
                     }
+                }
+                TopSlideBar(
+                    progress = infoProgress,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .padding(top = (railTop(band) - band - CameraSpacing.Sm).coerceAtLeast(0.dp))
+                        .fillMaxWidth(),
+                ) {
+                    ProInfo(
+                        viewModel = viewModel,
+                        open = panel != null,
+                        progress = infoProgress,
+                        barHeight = infoBarHeight,
+                        onLine = { hasInfo = it },
+                    )
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 FadeAway(state.countdown, Modifier.align(Alignment.Center)) { Countdown(it, glyphAngle) }
@@ -641,8 +696,11 @@ fun CameraScreen(
             onSwitchLens = viewModel::switchLens,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .navigationBarsPadding()
-                .padding(top = railTop(band), end = CameraSpacing.Sm, bottom = RAIL_BOTTOM_CLEARANCE)
+                .padding(
+                    top = railTop(band) + infoBarHeight * infoProgress.value,
+                    end = CameraSpacing.Sm,
+                    bottom = footer.zoomTop + CameraSpacing.Sm,
+                )
                 .graphicsLayer { alpha = controlsAlpha },
         )
 
@@ -685,6 +743,16 @@ fun CameraScreen(
             state = state,
             glyphAngle = glyphAngle,
             onOpenSettings = { settingsOpen = true },
+            panel = panel,
+            sheet = sheet,
+            session = session,
+            onPanelHint = { message ->
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(message)
+                }
+            },
+            footer = footer,
             onThumbnailBounds = { thumbnailBounds = it },
             filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
@@ -701,7 +769,7 @@ fun CameraScreen(
         state.bubbleCorner?.takeIf { bubbleSelection.selected && !bubbleMoving }?.let { corner ->
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
                 val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
-                val width = viewfinderWidth(maxWidth, maxHeight, aspect)
+                val width = viewfinderWidth(maxWidth, (maxHeight - footer.dockHeight).coerceAtLeast(0.dp), aspect)
                 Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
                     BubbleControls(
                         corner = corner,
@@ -751,6 +819,11 @@ private fun Controls(
     state: CameraScreenState,
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
+    panel: ProPanelState?,
+    sheet: ProSheetMotion,
+    session: ProPanelState?,
+    onPanelHint: (String) -> Unit,
+    footer: CameraFooter,
     onThumbnailBounds: (Rect) -> Unit,
     filmchenOn: Boolean,
     modifier: Modifier = Modifier,
@@ -774,43 +847,36 @@ private fun Controls(
         }
     }
 
-    Column(
+    val ruler = session?.let { state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler) }
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, scrim)))
-            .navigationBarsPadding()
-            .padding(top = CameraSpacing.Xl, bottom = CameraSpacing.Md),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .height(footer.zoomTop + CameraSpacing.MinTouchTarget + CameraSpacing.Sm + CameraSpacing.Xl)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, scrim))),
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        FadeAway(state.zoomChips.takeIf { it.isNotEmpty() }) { chips -> Tagged(Control.ZOOM) { ZoomPill(chips, onZoom = viewModel::setZoom) } }
-        Spacer(Modifier.height(CameraSpacing.Sm))
-        // The fixed controls at the bottom: dimmed in a short wait, faded away while recording (Presence.kt).
-        fun fixed(shown: Boolean, exists: Boolean = true) = when {
-            shown -> Presence.SHOWN
-            state.dimmed && exists -> Presence.DIMMED
-            else -> Presence.GONE
+        // Both pills end at the same baseline. The value grows above it. Keep the incoming touch target on top.
+        Box(Modifier.padding(bottom = footer.zoomBottom), contentAlignment = Alignment.BottomCenter) {
+            FadeAway(
+                state.zoomChips.takeIf { panel == null && it.isNotEmpty() },
+                Modifier.zIndex(if (panel == null) 1f else 0f),
+            ) { chips -> Tagged(Control.ZOOM) { ZoomPill(chips, onZoom = viewModel::setZoom) } }
+            FadeAway(ruler.takeIf { panel != null }) { value ->
+                ProRuler(value, state.adjustmentBadge) { step ->
+                    if (value.control == Control.PRO_BRIGHTNESS) viewModel.setExposure(step)
+                    else viewModel.setWarmth(step.toFloat() / WARMTH_STEPS)
+                }
+            }
         }
-        // Space kept also for a single mode, so the shutter does not jump when the world changes.
-        Presence(fixed(state.modeBarVisible, exists = state.worldModes.size > 1)) {
-            ModeBar(
-                modes = modeItems,
-                selectedModeId = state.screenMode.modeBarId(),
-                onModeSelected = { item ->
-                    state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
-                },
-                modifier = Modifier.padding(horizontal = CameraSpacing.Lg),
-            )
-        }
-        Spacer(Modifier.height(CameraSpacing.Md))
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = CameraSpacing.Md),
+            modifier = Modifier.fillMaxWidth().padding(bottom = footer.shutterBottom).padding(horizontal = CameraSpacing.Md),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Like the lens switch: what a recording cannot use leaves, the space stays.
             // Pause and thumbnail share the place and cross-fade; the one on its way out is locked.
             Box(contentAlignment = Alignment.Center) {
-                Presence(fixed(!state.isRecording && !state.dimmed)) {
+                Presence(state.fixed(!state.isRecording && !state.dimmed)) {
                     LastCaptureThumbnail(
                         media = state.lastSaved,
                         glyphAngle = glyphAngle,
@@ -880,7 +946,7 @@ private fun Controls(
             // While recording the lens switch moves up into the rail and the photo button takes its place (#195); slow
             // motion and time lapse have neither, the place stays empty. Like pause and thumbnail they cross-fade.
             Box(contentAlignment = Alignment.Center) {
-                Presence(fixed(!state.dimmed && !state.isRecording)) {
+                Presence(state.fixed(!state.dimmed && !state.isRecording)) {
                     FilledTonalIconButton(
                         onClick = viewModel::switchLens,
                         enabled = state.canSwitchLens,
@@ -898,22 +964,82 @@ private fun Controls(
                 }
             }
         }
-        Spacer(Modifier.height(CameraSpacing.Sm))
-        // Settings left of the switch, the night pill right of it (#142); two equal slots keep the switch centered.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                // Invisible with its space kept (like the mode bar) where nothing can be set.
-                Presence(fixed(state.canOpenSettings, exists = state.settings != null)) {
-                    SettingsButton(glyphAngle = glyphAngle, onClick = onOpenSettings)
+        Box(Modifier.fillMaxWidth().height(footer.panelHeight).clipToBounds()) {
+            // The opener stays attached throughout an upward drag. The revealed dock cannot receive stray taps.
+            Locked(sheet.visible) {
+                Column(Modifier.fillMaxSize().graphicsLayer {
+                    alpha = (sheet.position.requireOffset() / sheet.heightPx).coerceIn(0f, 1f)
+                }) {
+                    Presence(state.fixed(state.modeBarVisible, exists = modeItems.isNotEmpty()), Modifier.height(CameraUiMetrics.ModeBarHeight)) {
+                        ModeBar(
+                            modes = modeItems,
+                            selectedModeId = state.screenMode.modeBarId(),
+                            onModeSelected = { item ->
+                                state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
+                            },
+                            enabled = state.modeBarVisible && panel == null,
+                        )
+                    }
+                    Dock(state, glyphAngle, onOpenSettings, sheet, viewModel)
                 }
             }
-            Spacer(Modifier.size(CameraSpacing.Lg))
-            Presence(fixed(state.worldSwitchVisible)) {
-                WorldSwitch(world = state.world, onSelect = viewModel::selectWorld, glyphAngle = glyphAngle)
+            if (session != null) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .offset { IntOffset(0, sheet.position.requireOffset().roundToInt()) }
+                        .proSheetDrag(sheet, state.canOpenPro),
+                ) {
+                    Locked(panel == null) {
+                        ProPanel(session, state, ruler?.control, glyphAngle, { sheet.moveTo(false) }, viewModel::resetAdjustments, onPanelHint)
+                    }
+                }
             }
-            Spacer(Modifier.size(CameraSpacing.Lg))
-            Box(Modifier.weight(1f).heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.CenterStart) {
-                FadeAway(state.nightPill) { pill ->
+        }
+    }
+}
+
+/** Fixed bottom controls keep their space even when temporarily unavailable. */
+private fun CameraScreenState.fixed(shown: Boolean, exists: Boolean = true) = when {
+    shown -> Presence.SHOWN
+    dimmed && exists -> Presence.DIMMED
+    else -> Presence.GONE
+}
+
+@Composable
+private fun Dock(
+    state: CameraScreenState,
+    glyphAngle: State<Float>,
+    onOpenSettings: () -> Unit,
+    sheet: ProSheetMotion,
+    viewModel: CameraViewModel,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = CameraSpacing.Md).padding(top = CameraSpacing.Md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Presence(state.fixed(state.canOpenSettings, exists = state.settings != null)) {
+                DockButton(Control.SETTINGS, R.drawable.ic_gear, R.string.settings, glyphAngle, onOpenSettings)
+            }
+        }
+        Presence(state.fixed(state.worldSwitchVisible)) {
+            WorldSwitch(world = state.world, onSelect = viewModel::selectWorld, glyphAngle = glyphAngle)
+        }
+        Box(Modifier.weight(1f).heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.CenterEnd) {
+            // Binding may take longer than the fade. Keep the last symbol until its replacement is ready.
+            var lastPro by remember(state.screenMode) { mutableStateOf(false) }
+            var lastMoon by remember(state.screenMode) { mutableStateOf<NightPillState?>(null) }
+            if (!state.photoDockBinding) {
+                lastPro = state.canOpenPro
+                lastMoon = state.nightPill
+            }
+            Locked(state.photoDockBinding) {
+                FadeAway(true.takeIf { lastPro }) {
+                    Box(Modifier.proSheetDrag(sheet, state.canOpenPro)) {
+                        DockButton(Control.PRO, R.drawable.ic_settings, R.string.pro_open, glyphAngle) { sheet.moveTo(true) }
+                    }
+                }
+                FadeAway(lastMoon) { pill ->
                     Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }
                 }
             }
@@ -938,19 +1064,17 @@ internal fun helpButtonTop(band: Dp): Dp = maxOf((band - CameraSpacing.MinTouchT
 internal fun railTop(band: Dp): Dp =
     maxOf(band + CameraSpacing.Sm, helpButtonTop(band) + CameraSpacing.MinTouchTarget + CameraSpacing.Xs)
 
-/** Opens the settings sheet. */
 @Composable
-private fun SettingsButton(glyphAngle: State<Float>, onClick: () -> Unit) {
-    Box(Modifier.graphicsLayer { rotationZ = glyphAngle.value }) {
-        IconButton(
-            onClick = onClick,
-            // The controls sit on no Surface, so the content color would default to black on the black scrim.
-            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-            // Hidden or dimmed, Presence clears the test tag: the UI walk must not count it as shown.
-            modifier = Modifier.testTag(Control.SETTINGS.name),
-        ) {
-            Icon(painter = painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings))
-        }
+private fun DockButton(control: Control, icon: Int, label: Int, glyphAngle: State<Float>, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    IconButton(
+        onClick = onClick,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = scheme.primary),
+        modifier = Modifier.size(CameraSpacing.MinTouchTarget)
+            .background(scheme.surfaceContainerHighest, CircleShape)
+            .testTag(control.name),
+    ) {
+        Icon(painterResource(icon), stringResource(label), Modifier.graphicsLayer { rotationZ = glyphAngle.value })
     }
 }
 
@@ -1092,7 +1216,6 @@ private val SIDE_CONTROL_SIZE = 56.dp
 /** The white disc of the photo button while recording (#195) and its camera glyph. */
 private val VIDEO_PHOTO_DISC = 40.dp
 private val VIDEO_PHOTO_GLYPH = 22.dp
-private val RAIL_BOTTOM_CLEARANCE = 260.dp
 
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
 @Composable
