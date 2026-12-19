@@ -439,6 +439,26 @@ class CameraViewModel(
 
     fun setLight(light: LightMode) = engine.dispatch(CameraAction.SetLight(light))
 
+    /**
+     * Night choice of the night tile (#218): Off turns auto night off, Auto turns it on (both leave night mode back to
+     * photo), Max selects night mode; Astro is a grey placeholder and changes nothing.
+     */
+    fun selectNightSetting(setting: NightSetting) {
+        val nightMode = engine.state.value.nightMode
+        when (setting) {
+            NightSetting.OFF -> {
+                engine.dispatch(CameraAction.SetLight(LightMode.OFF))
+                if (nightMode) engine.dispatch(CameraAction.SetNightMode(false))
+            }
+            NightSetting.AUTO -> {
+                engine.dispatch(CameraAction.SetLight(LightMode.AUTO_NIGHT))
+                if (nightMode) engine.dispatch(CameraAction.SetNightMode(false))
+            }
+            NightSetting.MAX -> engine.dispatch(CameraAction.SetNightMode(true))
+            NightSetting.ASTRO -> Unit
+        }
+    }
+
     fun setVideoQuality(quality: VideoQuality) = engine.dispatch(CameraAction.SetVideoQuality(quality))
 
     fun setTorch(enabled: Boolean) = engine.dispatch(CameraAction.SetTorch(enabled))

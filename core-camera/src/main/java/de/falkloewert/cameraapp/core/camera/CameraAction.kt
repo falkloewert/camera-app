@@ -51,6 +51,7 @@ sealed interface CameraAction {
     /** Night mode on (photo, dual off, see [CameraUiState.nightMode]) or off; any other mode turns it off too. */
     data class SetNightMode(val enabled: Boolean) : CameraAction
 
+
     /** Moves the dual bubble, also while recording; no rebind. */
     data class SetBubbleCorner(val corner: BubbleCorner) : CameraAction
 
