@@ -19,6 +19,8 @@ import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
+import de.falkloewert.cameraapp.core.camera.TimeLapseLength
+import de.falkloewert.cameraapp.core.camera.TimeLapseLengthMode
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
@@ -75,8 +77,39 @@ data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: Str
 /** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
 data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
 
-/** One slow-motion speed button: the clip plays [factor] times slower than real time. */
-data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean)
+/**
+ * One choice of the speed Einstell-Pille (#217): slow motion carries its capture [rateFps] and slower-by [factor];
+ * time lapse carries its speed-up [factor], or null with [auto].
+ */
+data class SpeedChoice(
+    val factor: Int?,
+    val active: Boolean,
+    val rateFps: Int? = null,
+    val auto: Boolean = false,
+)
+
+/** Strength pill in the dock's right context slot (#217): mode glyph and current value; [open] allows opening the sheet. */
+data class SpeedPillState(
+    val mode: ScreenMode,
+    /** Slower-by factor in slow motion (4/8), speed-up factor in time lapse (1..1800). */
+    val factor: Int,
+    val auto: Boolean = false,
+    val open: Boolean = false,
+)
+
+/**
+ * Time-lapse length state (#219): chosen target mode and both durations, plus the live converted target recording
+ * and clip lengths at the current [factor]. [locked] while recording or counting down: the target stays fixed.
+ */
+data class TimeLapseLengthState(
+    val mode: TimeLapseLengthMode,
+    val filmMs: Long,
+    val recordingMs: Long,
+    val factor: Int,
+    val targetRecordingMs: Long?,
+    val resultingClipMs: Long?,
+    val locked: Boolean = false,
+)
 
 /** Brightness slider at the focus ring: exposure compensation [index] in [min]..[max]; 0 is neutral. */
 data class ExposureSlider(val index: Int, val min: Int, val max: Int)
@@ -86,9 +119,6 @@ data class ExposureSlider(val index: Int, val min: Int, val max: Int)
  * from -1 to 1, each null while it is neutral or the bound session does not take it.
  */
 data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
-
-/** One time-lapse speed button: the clip plays [factor] times faster than real time. */
-data class TimeLapseChip(val factor: Int, val active: Boolean)
 
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
 data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boolean = true)
@@ -210,12 +240,14 @@ data class CameraScreenState(
     val ringLight: Boolean = false,
     /** Thirds over the viewfinder. */
     val showGrid: Boolean = false,
-    /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
-    val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
-    /** Speed choice in time lapse before recording, see [timeLapseChips]. */
-    val timeLapseFactors: List<TimeLapseChip> = emptyList(),
+    /** Strength pill in the dock's right slot (#217), slow motion and time lapse; also a read-only display while recording. */
+    val speedPill: SpeedPillState? = null,
+    /** Choices of the speed Einstell-Pille over the shutter while the speed tile is open (#217). */
+    val speedChoices: List<SpeedChoice> = emptyList(),
     /** Speed-up of a time lapse, for the expected clip length next to the recording time; null in other modes. */
     val timeLapseFactor: Int? = null,
+    /** Time-lapse length target and live conversion (#219), null outside time lapse. */
+    val timeLapseLength: TimeLapseLengthState? = null,
     /** Width to height of the viewfinder, see [viewfinderAspect]. */
     val viewfinderAspect: Float = PHOTO_VIEWFINDER_ASPECT,
     /** Taps may focus; false while no preview is bound. */
@@ -340,10 +372,40 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             NightSetting.AUTO
         else -> null
     }
-    val panelAllowed = allows(Control.PRO) || (screenMode == ScreenMode.NIGHT && allows(Control.PRO_NIGHT))
-    val canOpenPro = panelAllowed && !busy(engine, local) && engine.binding == BindingStatus.BOUND
-    val proSheetAllowed = panelAllowed && !busy(engine, local) &&
+    val panelAllowed = allows(Control.PRO) || (screenMode == ScreenMode.NIGHT && allows(Control.PRO_NIGHT)) || allows(Control.PRO_SPEED)
+    val busyNow = busy(engine, local)
+    val canOpenPro = panelAllowed && !busyNow && engine.binding == BindingStatus.BOUND
+    val proSheetAllowed = panelAllowed && !busyNow &&
         (engine.binding == BindingStatus.BOUND || engine.binding == BindingStatus.BINDING)
+    val slowerRates = caps.forFacing(engine.lens)?.slowMotionRates.orEmpty().filter { it >= 2 * SLOW_MOTION_PLAYBACK_FPS }
+    val activeSlowRate = engine.slowMotionFps?.takeIf { it in slowerRates } ?: slowerRates.lastOrNull()
+    val speedPill = when {
+        screenMode == ScreenMode.SLOW_MOTION && local.countdown == null && activeSlowRate != null ->
+            SpeedPillState(screenMode, activeSlowRate / SLOW_MOTION_PLAYBACK_FPS, auto = false, open = canOpenPro)
+        screenMode == ScreenMode.TIME_LAPSE && local.countdown == null ->
+            SpeedPillState(screenMode, engine.timeLapseFactor, auto = engine.timeLapseAuto, open = canOpenPro)
+        else -> null
+    }
+    val speedChoices = when {
+        !allows(Control.SPEED_SETTING) || busyNow || local.countdown != null -> emptyList()
+        screenMode == ScreenMode.SLOW_MOTION -> slowMotionChoices(engine, slowerRates)
+        screenMode == ScreenMode.TIME_LAPSE -> timeLapseChoices(engine)
+        else -> emptyList()
+    }
+    val timeLapseLength = if (screenMode == ScreenMode.TIME_LAPSE && allows(Control.LENGTH_SETTING)) {
+        val factor = engine.timeLapseFactor
+        TimeLapseLengthState(
+            mode = engine.timeLapseLengthMode,
+            filmMs = engine.timeLapseFilmMs,
+            recordingMs = engine.timeLapseRecordingMs,
+            factor = factor,
+            targetRecordingMs = TimeLapseLength.targetRecordingMs(engine.timeLapseLengthMode, engine.timeLapseFilmMs, engine.timeLapseRecordingMs, factor),
+            resultingClipMs = TimeLapseLength.resultingClipMs(engine.timeLapseLengthMode, engine.timeLapseFilmMs, engine.timeLapseRecordingMs, factor),
+            locked = busyNow,
+        )
+    } else {
+        null
+    }
     return CameraScreenState(
         access = local.access,
         micAccess = local.micAccess,
@@ -389,15 +451,11 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         rail = rail(engine, caps, local, screenMode),
         ringLight = CameraStateReducer.ringLightActive(engine),
         showGrid = allows(Control.GRID) && local.grid,
-        // The strengths and the mic hint float over the viewfinder: gone in the countdown (§7), so no tap rebinds or
-        // opens a dialog while a video waits to start (#180).
-        slowMotionRates = if (allows(Control.SLOW_MOTION_RATE) && local.countdown == null) {
-            slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
-        } else {
-            emptyList()
-        },
-        timeLapseFactors = if (allows(Control.TIME_LAPSE_FACTOR) && local.countdown == null) timeLapseChips(engine) else emptyList(),
+        // The speed pill stays in the dock as a read-only display while recording; its sheet cannot open then.
+        speedPill = speedPill,
+        speedChoices = speedChoices,
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
+        timeLapseLength = timeLapseLength,
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
         // After a live swap focus and brightness would reach the bubble camera.
@@ -526,20 +584,31 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
 }
 
 /**
- * Buttons only in slow motion before recording, and only when there is a choice. Without a choice yet the
- * highest rate is active, as the engine then binds the highest.
+ * Speed choices of the Einstell-Pille in slow motion: the stronger rate first (1/8x before 1/4x), only what the
+ * high-speed session reports. Without a choice yet the highest rate is active, as the engine then binds the highest.
  */
-internal fun slowMotionRateChips(engine: CameraUiState, rates: List<Int>): List<SlowMotionRateChip> {
+internal fun slowMotionChoices(engine: CameraUiState, rates: List<Int>): List<SpeedChoice> {
     val slower = rates.filter { it >= 2 * SLOW_MOTION_PLAYBACK_FPS }
-    if (engine.mode != CaptureMode.SLOW_MOTION || engine.isRecording || slower.size < 2) return emptyList()
+    if (engine.mode != CaptureMode.SLOW_MOTION || slower.isEmpty()) return emptyList()
     val active = engine.slowMotionFps?.takeIf { it in slower } ?: slower.last()
-    return slower.map { SlowMotionRateChip(it, it / SLOW_MOTION_PLAYBACK_FPS, active = it == active) }
+    return slower.sortedDescending().map { fps ->
+        val factor = fps / SLOW_MOTION_PLAYBACK_FPS
+        SpeedChoice(factor = factor, active = fps == active, rateFps = fps)
+    }
 }
 
-/** Buttons only in time lapse before recording; the speed is fixed for the whole clip. */
-internal fun timeLapseChips(engine: CameraUiState): List<TimeLapseChip> {
-    if (engine.mode != CaptureMode.TIME_LAPSE || engine.isRecording) return emptyList()
-    return TimeLapse.FACTORS.map { TimeLapseChip(it, active = it == engine.timeLapseFactor) }
+/**
+ * Speed choices of the Einstell-Pille in time lapse (#217): Auto, then the quick choices 5/10/30/120x; a factor set
+ * with the fine wheel between them is inserted as its own active choice so the pill never hides the value.
+ */
+internal fun timeLapseChoices(engine: CameraUiState): List<SpeedChoice> {
+    if (engine.mode != CaptureMode.TIME_LAPSE) return emptyList()
+    val auto = SpeedChoice(factor = null, active = engine.timeLapseAuto, auto = true)
+    val custom = engine.timeLapseFactor.takeIf { !engine.timeLapseAuto && it !in TimeLapse.FACTORS }
+    val factors = (TimeLapse.FACTORS + listOfNotNull(custom)).sorted()
+    return listOf(auto) + factors.map { factor ->
+        SpeedChoice(factor = factor, active = !engine.timeLapseAuto && factor == engine.timeLapseFactor)
+    }
 }
 
 /**
@@ -623,8 +692,23 @@ fun modeBarItems(modes: List<ScreenMode>, label: (ScreenMode) -> String): List<C
     modes.map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
 
 /** Recording time and the clip it gives so far, e.g. `02:30 → 00:30` at 5x. */
-fun formatTimeLapse(elapsedMs: Long, factor: Int): String =
-    "${formatElapsed(elapsedMs)} \u2192 ${formatElapsed(TimeLapse.clipDurationMs(elapsedMs, factor))}"
+fun formatTimeLapse(elapsedMs: Long, factor: Int, targetClipMs: Long? = null): String {
+    val base = "${formatElapsed(elapsedMs)} \u2192 ${formatElapsed(TimeLapse.clipDurationMs(elapsedMs, factor))}"
+    return if (targetClipMs != null) "$base / ${formatElapsed(targetClipMs)}" else base
+}
+
+/** Compact duration for the length pill and wheel, e.g. `10 s`, `5 min`, `1 h 30 min`. */
+fun formatDurationMs(durationMs: Long): String {
+    val totalSeconds = durationMs.coerceAtLeast(0) / 1000
+    val hours = totalSeconds / 3600
+    val minutes = totalSeconds % 3600 / 60
+    val seconds = totalSeconds % 60
+    return when {
+        hours > 0 -> if (minutes > 0) "$hours h $minutes min" else "$hours h"
+        minutes > 0 -> if (seconds > 0) "$minutes min $seconds s" else "$minutes min"
+        else -> "$seconds s"
+    }
+}
 
 /** `mm:ss`, or `h:mm:ss` from one hour on. */
 fun formatElapsed(elapsedMs: Long): String {

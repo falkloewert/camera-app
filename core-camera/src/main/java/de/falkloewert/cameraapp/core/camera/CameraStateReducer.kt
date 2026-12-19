@@ -403,11 +403,39 @@ object CameraStateReducer {
             }
 
             is CameraAction.SetTimeLapseFactor -> when {
-                action.factor == state.timeLapseFactor -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                action.factor !in TimeLapse.FACTORS ->
+                !TimeLapse.isSupported(action.factor) ->
                     reject(state, CameraErrorCode.INVALID_ARGUMENT, "no ${action.factor}x time lapse")
-                else -> accept(state.copy(timeLapseFactor = action.factor))
+                action.factor == state.timeLapseFactor && !state.timeLapseAuto -> ignore(state)
+                else -> accept(state.copy(timeLapseFactor = action.factor, timeLapseAuto = false))
+            }
+
+            CameraAction.SetTimeLapseAuto -> when {
+                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                state.timeLapseAuto && state.timeLapseFactor == TimeLapse.DEFAULT_FACTOR -> ignore(state)
+                else -> accept(state.copy(timeLapseFactor = TimeLapse.DEFAULT_FACTOR, timeLapseAuto = true))
+            }
+
+            is CameraAction.SetTimeLapseLengthMode -> when {
+                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                action.mode == state.timeLapseLengthMode -> ignore(state)
+                else -> accept(state.copy(timeLapseLengthMode = action.mode))
+            }
+
+            is CameraAction.SetTimeLapseLength -> when {
+                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                action.mode == TimeLapseLengthMode.UNLIMITED ->
+                    reject(state, CameraErrorCode.INVALID_ARGUMENT, "unlimited has no duration")
+                else -> {
+                    val duration = TimeLapseLength.clamp(action.mode, action.durationMs)
+                    when (action.mode) {
+                        TimeLapseLengthMode.FILM ->
+                            if (duration == state.timeLapseFilmMs) ignore(state) else accept(state.copy(timeLapseFilmMs = duration))
+                        TimeLapseLengthMode.RECORDING ->
+                            if (duration == state.timeLapseRecordingMs) ignore(state) else accept(state.copy(timeLapseRecordingMs = duration))
+                        TimeLapseLengthMode.UNLIMITED -> ignore(state)
+                    }
+                }
             }
 
             is CameraAction.SetPhotoAspect -> when {
@@ -526,7 +554,8 @@ object CameraStateReducer {
             // A recording that just ended on its own takes a late tap silently, like a late stop.
             CameraAction.PauseRecording -> when {
                 !state.isRecording || state.isStopping || state.isPaused -> ignore(state)
-                state.mode != CaptureMode.VIDEO -> reject(state, CameraErrorCode.NOT_READY, "${state.mode} does not pause")
+                state.mode != CaptureMode.VIDEO && state.mode != CaptureMode.TIME_LAPSE ->
+                    reject(state, CameraErrorCode.NOT_READY, "${state.mode} does not pause")
                 else -> accept(state.copy(isPaused = true))
             }
 

@@ -145,7 +145,6 @@ import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
-import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
@@ -585,27 +584,10 @@ fun CameraScreen(
                                     shown.isPaused,
                                     shown.mode,
                                     shown.timeLapseFactor,
+                                    shown.timeLapseLength?.resultingClipMs,
                                     filmchenName = filmchen?.let { recordingName(it) },
                                 )
                             TopSlot.MIC_HINT -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
-                            TopSlot.SLOW_MOTION -> Tagged(Control.SLOW_MOTION_RATE) {
-                                SpeedRow {
-                                    shown.slowMotionRates.forEach { chip ->
-                                        SpeedChip("1/${chip.factor}", chip.active, stringResource(R.string.slow_motion_rate, chip.factor)) {
-                                            viewModel.setSlowMotionRate(chip.fps)
-                                        }
-                                    }
-                                }
-                            }
-                            TopSlot.TIME_LAPSE -> Tagged(Control.TIME_LAPSE_FACTOR) {
-                                SpeedRow {
-                                    shown.timeLapseFactors.forEach { chip ->
-                                        SpeedChip(chip.factor.toString(), chip.active, stringResource(R.string.time_lapse_factor, chip.factor)) {
-                                            viewModel.setTimeLapseFactor(chip.factor)
-                                        }
-                                    }
-                                }
-                            }
                             TopSlot.HOLD_STILL -> HoldStillHint()
                             TopSlot.NONE -> Unit
                         }
@@ -785,12 +767,18 @@ private fun Controls(
         }
     }
 
-    val nightTab = panel != null && session?.selected == Control.PRO_NIGHT &&
+    val selectedTile = session?.selected
+    val nightTab = panel != null && selectedTile == Control.PRO_NIGHT &&
         ControlMap.allows(state.screenMode, Control.NIGHT_SETTING)
-    val ruler = session?.let {
-        if (it.selected == Control.PRO_NIGHT) null else state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler)
+    val speedTab = panel != null && selectedTile == Control.PRO_SPEED &&
+        ControlMap.allows(state.screenMode, Control.SPEED_SETTING)
+    val lengthTab = panel != null && selectedTile == Control.PRO_LENGTH &&
+        ControlMap.allows(state.screenMode, Control.LENGTH_SETTING)
+    val specialTile = selectedTile == Control.PRO_NIGHT || selectedTile == Control.PRO_SPEED || selectedTile == Control.PRO_LENGTH
+    val ruler = session?.takeIf { !specialTile }?.let {
+        state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler)
     }
-    val activeTile = if (session?.selected == Control.PRO_NIGHT) Control.PRO_NIGHT else ruler?.control
+    val activeTile = if (specialTile) selectedTile else ruler?.control
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -816,6 +804,34 @@ private fun Controls(
                         setting = state.nightChoice ?: NightSetting.OFF,
                         onSelect = viewModel::selectNightSetting,
                         onHint = onPanelHint,
+                    )
+                }
+            }
+            FadeAway(state.speedPill.takeIf { speedTab && state.speedChoices.isNotEmpty() }) { pill ->
+                Tagged(Control.SPEED_SETTING) {
+                    SpeedSettingControl(
+                        mode = state.screenMode,
+                        choices = state.speedChoices,
+                        activeFactor = pill.factor,
+                        enabled = !state.isRecording,
+                        onSelect = { choice ->
+                            when {
+                                choice.auto -> viewModel.setTimeLapseAuto()
+                                state.screenMode == ScreenMode.SLOW_MOTION -> choice.rateFps?.let(viewModel::setSlowMotionRate)
+                                else -> choice.factor?.let(viewModel::setTimeLapseFactor)
+                            }
+                        },
+                        onTimeLapseFactor = viewModel::setTimeLapseFactor,
+                    )
+                }
+            }
+            FadeAway(state.timeLapseLength.takeIf { lengthTab }) { length ->
+                Tagged(Control.LENGTH_SETTING) {
+                    LengthSettingControl(
+                        length = length,
+                        enabled = !length.locked && !state.isRecording,
+                        onMode = viewModel::setTimeLapseLengthMode,
+                        onDuration = { viewModel.setTimeLapseLength(length.mode, it) },
                     )
                 }
             }
@@ -982,9 +998,11 @@ private fun Dock(
             // Binding may take longer than the fade. Keep the last symbol until its replacement is ready.
             var lastPro by remember(state.screenMode) { mutableStateOf(false) }
             var lastMoon by remember(state.screenMode) { mutableStateOf<NightPillState?>(null) }
+            var lastSpeed by remember(state.screenMode) { mutableStateOf<SpeedPillState?>(null) }
             if (!state.photoDockBinding) {
-                lastPro = state.canOpenPro && state.nightPill == null
+                lastPro = state.canOpenPro && state.nightPill == null && state.speedPill == null
                 lastMoon = state.nightPill
+                lastSpeed = state.speedPill
             }
             Locked(state.photoDockBinding) {
                 FadeAway(true.takeIf { lastPro }) {
@@ -997,6 +1015,11 @@ private fun Dock(
                 FadeAway(lastMoon) { pill ->
                     Tagged(Control.NIGHT_PILL) {
                         NightPill(pill, onTap = { onOpenPanel(Control.PRO_NIGHT) })
+                    }
+                }
+                FadeAway(lastSpeed) { pill ->
+                    Tagged(if (pill.mode == ScreenMode.SLOW_MOTION) Control.SLOW_MOTION_RATE else Control.TIME_LAPSE_FACTOR) {
+                        SpeedPill(pill, onTap = { onOpenPanel(Control.PRO_SPEED) })
                     }
                 }
             }
@@ -1250,31 +1273,6 @@ private fun WorldSwitch(
     }
 }
 
-@Composable
-private fun SpeedRow(content: @Composable () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
-        content()
-    }
-}
-
-@Composable
-private fun SpeedChip(speed: String, active: Boolean, description: String, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val colors = FilterChipDefaults.filterChipColors(
-        containerColor = overlayContainer(),
-        labelColor = scheme.onSurface,
-        selectedContainerColor = scheme.primary,
-        selectedLabelColor = scheme.onPrimary,
-    )
-    FilterChip(
-        selected = active,
-        onClick = onClick,
-        label = { Text("$speed${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
-        colors = colors,
-        modifier = Modifier.semantics { contentDescription = description },
-    )
-}
-
 /**
  * Ring on the shutter's outer edge during a night shot: one part per step (exposing, processing, saving), see
  * [NightRingClock]. Once [saved] it fills up quickly, then [onFull].
@@ -1299,13 +1297,11 @@ private fun NightCaptureRing(progress: Float?, times: NightTimes?, saved: Boolea
 }
 
 /** What the slot over the viewfinder shows; one at a time, the first that applies. */
-private enum class TopSlot { RECORDING, MIC_HINT, SLOW_MOTION, TIME_LAPSE, HOLD_STILL, NONE }
+private enum class TopSlot { RECORDING, MIC_HINT, HOLD_STILL, NONE }
 
 private fun topSlot(state: CameraScreenState) = when {
     state.isRecording -> TopSlot.RECORDING
     state.showMicHint -> TopSlot.MIC_HINT
-    state.slowMotionRates.isNotEmpty() -> TopSlot.SLOW_MOTION
-    state.timeLapseFactors.isNotEmpty() -> TopSlot.TIME_LAPSE
     state.holdStill -> TopSlot.HOLD_STILL
     else -> TopSlot.NONE
 }
@@ -1476,6 +1472,7 @@ private fun RecordingTimer(
     paused: Boolean,
     mode: CaptureMode,
     timeLapseFactor: Int?,
+    timeLapseTargetClipMs: Long? = null,
     filmchenName: String? = null,
 ) {
     val elapsed by produceState(initialValue = 0L, startedAt, stoppedAt) {
@@ -1494,7 +1491,7 @@ private fun RecordingTimer(
             val dot = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else CameraChromeColors.videoAccent
             Box(Modifier.size(10.dp).background(dot, CircleShape))
             Text(
-                text = timeLapseFactor?.let { formatTimeLapse(elapsed, it) } ?: formatElapsed(elapsed),
+                text = timeLapseFactor?.let { formatTimeLapse(elapsed, it, timeLapseTargetClipMs) } ?: formatElapsed(elapsed),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
             )

@@ -17,6 +17,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
+import de.falkloewert.cameraapp.core.camera.TimeLapseLengthMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import kotlinx.coroutines.Dispatchers
@@ -559,15 +560,21 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun slowMotionAndTimeLapseShowNoPause() {
+    fun slowMotionShowsNoPauseButTimeLapseDoes() {
         startSession()
-        for (mode in listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE)) {
-            vm.selectMode(mode)
-            vm.onShutter()
-            assertTrue("$mode", state.isRecording)
-            assertFalse("$mode", state.showPause)
-            vm.onShutter()
-        }
+        vm.selectMode(ScreenMode.SLOW_MOTION)
+        vm.onShutter()
+        assertTrue(state.isRecording)
+        assertFalse(state.showPause)
+        vm.onShutter()
+
+        vm.selectMode(ScreenMode.TIME_LAPSE)
+        vm.onShutter()
+        assertTrue(state.isRecording)
+        assertTrue(state.showPause)
+        vm.onPauseResume()
+        assertTrue(state.isPaused)
+        vm.onShutter()
     }
 
     @Test
@@ -1000,6 +1007,63 @@ class CameraViewModelTest {
         assertNull(model.uiState.value.recordingStoppedAt)
         assertNull(model.uiState.value.recordingStartedAt)
         assertTrue(model.uiState.value.shutterEnabled)
+    }
+
+    // Time-lapse length (#219)
+
+    @Test
+    fun timeLapseStopsItselfWhenTheLengthTargetIsReached() {
+        startSession()
+        vm.selectMode(ScreenMode.TIME_LAPSE)
+        vm.setTimeLapseFactor(5)
+        vm.setTimeLapseLength(TimeLapseLengthMode.FILM, 5_000) // 5 s film at 5x = 25 s recording
+        vm.setTimeLapseLengthMode(TimeLapseLengthMode.FILM)
+
+        vm.onShutter()
+        assertTrue(state.isRecording)
+        now = 30_000L // 20 s active: not yet
+        waitFor(1)
+        assertTrue(state.isRecording)
+
+        now = 35_000L // 25 s active: the target is reached
+        scheduler.advanceTimeBy(300)
+        scheduler.runCurrent()
+        assertEquals(CameraAction.StopRecording, engine.actions.last())
+        assertFalse(state.isRecording)
+        assertEquals(SavedMedia("content://fake/video/1", CaptureMode.TIME_LAPSE), state.lastSaved)
+    }
+
+    @Test
+    fun timeLapseAutoStopCountsActiveTimeOnlyDuringPause() {
+        startSession()
+        vm.selectMode(ScreenMode.TIME_LAPSE)
+        vm.setTimeLapseFactor(5)
+        vm.setTimeLapseLength(TimeLapseLengthMode.FILM, 5_000) // 25 s active target
+        vm.setTimeLapseLengthMode(TimeLapseLengthMode.FILM)
+        vm.onShutter()
+
+        now = 20_000L // 10 s active
+        vm.onPauseResume()
+        assertTrue(state.isPaused)
+        now = 50_000L // 30 s paused: still only 10 s active
+        scheduler.advanceTimeBy(30_000)
+        scheduler.runCurrent()
+        assertTrue(state.isRecording)
+        assertTrue(state.isPaused)
+
+        vm.onPauseResume() // resume: the start shifts by the 30 s pause
+        assertFalse(state.isPaused)
+        now = 64_000L // 24 s active: not yet
+        scheduler.advanceTimeBy(300)
+        scheduler.runCurrent()
+        assertTrue(state.isRecording)
+
+        now = 65_000L // 25 s active: stops
+        scheduler.advanceTimeBy(300)
+        scheduler.runCurrent()
+        assertFalse(state.isRecording)
+        assertEquals(CameraAction.StopRecording, engine.actions.last())
+        assertEquals(CaptureMode.TIME_LAPSE, state.lastSaved?.mode)
     }
 
     // Foto/Video switch
