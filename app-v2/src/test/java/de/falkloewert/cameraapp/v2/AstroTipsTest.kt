@@ -54,6 +54,6 @@ class AstroTipsTest {
         assertTrue("humor $humor", humor in 1_250..1_550)
         assertTrue("fact $fact", fact in 380..600)
         assertTrue("egg $egg", egg in 60..200)
-        assertNull(picker.tipForSlot(0, 240_000, AstroTipCounts()))
+        assertNull(AstroTipPicker(Random(1)).tipForSlot(0, 240_000, AstroTipCounts()))
     }
 }
