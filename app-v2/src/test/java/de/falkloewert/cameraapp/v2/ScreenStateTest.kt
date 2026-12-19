@@ -67,6 +67,20 @@ class ScreenStateTest {
         assertFalse(opensSettingsAfterRequest(false, PermissionCheck(false, false)))
     }
 
+    @Test fun guidedRequiresRotationAndOpticsAndNeverBypassesFilmchenOrDual() {
+        val calibrated = caps.copy(cameras = caps.cameras.map { it.copy(shortTangent = .5) })
+        val rotation = granted.copy(hasRotationVector = true)
+        fun guided(engine: CameraUiState, sensors: LocalState = rotation, cameras: CameraCapabilities = calibrated) =
+            buildScreenState(engine, cameras, sensors).worldModes.filter { it.guided }
+        assertEquals(listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE), guided(bound()))
+        assertTrue(guided(bound(), granted).isEmpty())
+        assertTrue(guided(bound(), cameras = caps).isEmpty())
+        assertTrue(guided(bound().copy(dual = true)).isEmpty())
+        assertTrue(guided(bound().copy(captureFolder = "Filmchen/1")).isEmpty())
+        assertTrue(guided(bound(CaptureMode.VIDEO)).isEmpty())
+        assertEquals(ScreenMode.PHOTO, ScreenMode.of(CaptureMode.PHOTO, dual = false))
+    }
+
     // Derived screen state
 
     @Test

@@ -602,6 +602,8 @@ class CameraXEngine(
             }
         }
         var current = _state.value
+        // An independent guided session may now own the provider. A stale queued bind must not unbind it.
+        if (attachment == null) return
         val heavy = dualBinding != null || boundNight
         if (heavy || current.dual) {
             val heavyStarted = SystemClock.elapsedRealtime()

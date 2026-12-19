@@ -49,6 +49,7 @@ interface AgentTicker {
 /** The page the app shows, as the agent control names it. */
 enum class AgentPage(val id: String) {
     CAMERA("kamera"),
+    GUIDED("serie"),
     HELP("hilfe"),
     FILMCHEN_LIST("filmchen-liste"),
     FILMCHEN_EDITOR("filmchen-editor"),
@@ -188,7 +189,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 !viewModel.currentScreenState().showHelp -> unavailable("Das ? ist während Aufnahme, Countdown und Nachtfoto weg.")
                 else -> done { viewModel.openHelp() }
             }
-            AgentPage.CAMERA.id -> done {
+            AgentPage.CAMERA.id -> if (page() == AgentPage.GUIDED) unavailable("Eine geführte Serie am Gerät beenden.") else done {
                 viewModel.closeHelp()
                 viewModel.closeFilmchenList()
             }
@@ -307,6 +308,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             list?.editing != null -> AgentPage.FILMCHEN_EDITOR
             list != null -> AgentPage.FILMCHEN_LIST
             viewModel.helpOpen.value -> AgentPage.HELP
+            viewModel.guided.value != null -> AgentPage.GUIDED
             else -> AgentPage.CAMERA
         }
     }
@@ -317,6 +319,9 @@ class AgentControl(private val viewModel: CameraViewModel) {
     private fun statusFields(): List<Pair<String, Any?>> {
         val state = viewModel.currentScreenState()
         val camera = viewModel.cameraState()
+        viewModel.guided.value?.takeIf { page() == AgentPage.GUIDED }?.let {
+            return listOf("seite" to page().id, "modus" to it.modeBarId(), "bereit" to false, "frei" to false)
+        }
         return listOf(
             "seite" to page().id,
             "modus" to MODES.entries.first { it.value.modeBarId() == state.screenMode.modeBarId() }.key,

@@ -73,6 +73,7 @@ class CameraViewModel(
     val exporter: FilmchenExporter? = null,
     val backup: FilmchenBackupKeeper? = null,
     val backupPickerStart: Uri? = null,
+    hasRotationVector: Boolean = false,
 ) : ViewModel() {
 
     val filmchen: FilmchenController? = filmchenFactory?.invoke(viewModelScope)?.also { it.start() }
@@ -122,6 +123,7 @@ class CameraViewModel(
             timerSeconds = settingsStore.load().timerSeconds,
             grid = settingsStore.load().grid,
             hasLightSensor = hasLightSensor,
+            hasRotationVector = hasRotationVector,
         ),
     )
 
@@ -323,7 +325,26 @@ class CameraViewModel(
      * Night mode is a photo of its own: it turns dual off itself, so a rejection leaves dual on; any other mode ends
      * it (CameraStateReducer: SelectMode).
      */
+    private val _guided = MutableStateFlow<ScreenMode?>(null)
+    val guided: StateFlow<ScreenMode?> = _guided
+    val capabilities get() = engine.capabilities
+
+    fun closeGuided() { _guided.value = null }
+
+    fun panoramaSaved(uri: String, sphere: Boolean) = local.update {
+        it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO, sphere = sphere))
+    }
+
     fun selectMode(mode: ScreenMode) {
+        if (mode.guided) {
+            val camera = engine.state.value
+            val state = currentScreenState()
+            if (state.modeBarVisible && mode in state.worldModes && camera.photosInProgress == 0 &&
+                (_guided.value != null || camera.binding == BindingStatus.BOUND)
+            ) _guided.value = mode
+            return
+        }
+        closeGuided()
         if (mode.astro) return engine.dispatch(CameraAction.SetAstroMode(true))
         if (mode.night) return engine.dispatch(CameraAction.SetNightMode(true))
         engine.dispatch(CameraAction.SetDual(mode.dual))
@@ -335,6 +356,7 @@ class CameraViewModel(
      * turn it off.
      */
     fun selectBarMode(mode: ScreenMode) {
+        if (mode.guided) return selectMode(mode)
         val dual = engine.state.value.dual
         selectMode(
             ScreenMode.entries.firstOrNull {

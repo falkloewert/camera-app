@@ -265,4 +265,5 @@
     <string name="pro_info_night">Nacht · Werte stellt die Kamera selbst ein</string>
     <string name="pro_more">Erhöhen</string>
     <string name="pro_less">Verringern</string>
+    <string name="rail_locked_guided">%1$s geht bei geführten Serien nicht.</string>
 </resources>

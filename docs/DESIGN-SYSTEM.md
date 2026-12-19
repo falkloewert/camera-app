@@ -175,7 +175,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.5 Modus-Karussell & Unterstes Dock
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
-  - Foto-Welt: `Foto`, `Nacht` (gebaut, #142), `Astro` (#224, nur wo die Linse manuellen Sensor mit Langzeitbelichtung kann) *(Ziel: + `Panorama`, `360°`)*
+  - Foto-Welt: `Foto`, `Nacht` (gebaut, #142), `Astro` (#224, nur wo die Linse manuellen Sensor mit Langzeitbelichtung kann) · `Panorama` · `360°` (#244, mit Rotation-Vector und bekanntem Sichtwinkel, außerhalb von Dual und Filmchen)
   - Video-Welt: `Video · Zeitlupe · Zeitraffer`. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
   - Antippen oder wischen. Erst beim Einrasten wechselt die Kamera. Die hellgraue Pille bleibt in der Mitte. Ihre Breite folgt beim Gleiten dem Abstand zwischen den Modi und den gemessenen Textbreiten. Die Schrift ist genau innerhalb der Pille dunkel (`onSecondary` auf `secondary`), außerhalb weiß. Kein rechteckiger Tipp-Effekt. Jede Touchfläche ist 48 dp hoch. Ein einzelner Modus bleibt als mittige Beschriftung sichtbar. Während der Aufnahme bleibt der Platz frei.
 - **Unterstes Dock:** Mitte **85 dp** von unten:
@@ -195,48 +195,54 @@ Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11)
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
 
+**Geführte Serien (#244)** verwenden den Foto-Modusstreifen und das Dock. Die Kamera bindet separat mit 4:3. Vor dem Start gibt es nur feste Linsenstufen (kein Pinch), Licht und Dual bleiben grau. Rechts bleibt bei 360° der Platz des Kamerawechsels frei, links öffnet der Bildwähler eine Kugel. Bei der Aufnahme weichen Leiste, Stufen und Moduswahl der Führung. Abbruch links oder Android-Zurück verwirft die Serie. Das Stopp-Viereck speichert auch einen ausreichend langen Teilschwenk. Für eine Kugel sind alle Ziele nötig. Beim Zusammenfügen bleiben Fortschritt und Abbruch sichtbar.
+
 <!-- control-map:start -->
-| Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Nacht (Foto) `NIGHT` | Astro (Foto) `ASTRO` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
-|---|---|---|---|---|---|---|---|---|---|
-| Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | – | ✓ | – |
-| Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | – | ✓ |
-| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | ✓ | ✓ | – | – |
-| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | – | ✓ | – | – | ✓ |
-| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Regler öffnen `PRO` | Dock rechts | ✓ | – | – | – | – | – | – | – |
-| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Schatten `PRO_SHADOWS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Weißabgleich `PRO_WARMTH` | Regler-Blatt | ✓ | – | grau | grau | – | – | – | – |
-| Fokus `PRO_FOCUS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Belichtung `PRO_EXPOSURE` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| ISO `PRO_ISO` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Maßband `PRO_RULER` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – |
-| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – |
-| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | ✓ | ✓ | – | – |
-| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | grau | grau | ✓ | ✓ | ✓ | ✓ |
-| Nacht `NIGHT` | Leiste oben rechts | ✓ | grau | – | – | – | – | – | – |
-| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | grau | grau | ✓ | ✓ | ✓ | ✓ |
-| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Pause-Timer `PAUSE_TIMER` | Leiste oben rechts | – | – | – | – | ✓ | ✓ | – | – |
-| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
-| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – |
-| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | ✓ | – | – | ✓ |
-| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | – | – | ✓ | – | – |
-| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | – | – | ✓ | – | – |
-| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | – | – | ✓ | – | – |
-| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | – | – | ✓ | – | – |
+| Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Nacht (Foto) `NIGHT` | Astro (Foto) `ASTRO` | Panorama (Foto) `PANORAMA` | 360° (Foto) `SPHERE` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ziel und Fortschritt `GUIDE` | Sucher | – | – | – | – | ✓ | ✓ | – | – | – | – |
+| Feste Linsenstufen `PANO_LENS` | über dem Auslöser | – | – | – | – | ✓ | ✓ | – | – | – | – |
+| Serie abbrechen `PANO_CANCEL` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – | – | – |
+| Kugel öffnen `SPHERE_VIEWER` | Auslöser-Zeile | – | – | – | – | – | ✓ | – | – | – | – |
+| Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | – | – | – | ✓ | – |
+| Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | – | – | – | ✓ |
+| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | – | – | – | ✓ | – | – | ✓ |
+| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Regler öffnen `PRO` | Dock rechts | ✓ | – | – | – | – | – | – | – | – | – |
+| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Schatten `PRO_SHADOWS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| Weißabgleich `PRO_WARMTH` | Regler-Blatt | ✓ | – | grau | grau | – | – | – | – | – | – |
+| Fokus `PRO_FOCUS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| Belichtung `PRO_EXPOSURE` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| ISO `PRO_ISO` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Maßband `PRO_RULER` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
+| Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | – | ✓ |
+| Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | grau | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Nacht `NIGHT` | Leiste oben rechts | ✓ | grau | – | – | – | – | – | – | – | – |
+| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | grau | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Pause-Timer `PAUSE_TIMER` | Leiste oben rechts | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – |
+| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | – | – | ✓ | – | – | ✓ |
+| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | – | – | – | – | ✓ | – | – |
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
@@ -248,7 +254,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 - **Zeilen:** 56-dp-Raster, links Label (`14 sp`, `#E2E2E2`) + Wert (`18 sp`, `#FFFFFF`), rechts **40 × 40 dp** Options-Knöpfe im 48-dp-Raster (20 dp zum rechten Rand): aktiv = `#FFFFFF`-Kreis mit `#000000`-Glyph, inaktiv = `#1F1F1F`-Quadrat (Radius 12 dp) mit `#E2E2E2`-Glyph.
 - **Inhalte:**
   - *Foto → Allgemein:* **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama). Licht, Nacht und Timer: Leiste (§6.5b).
-  - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, im Panorama `Automatisch · Weitwinkel`).
+  - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, bei geführten Serien entfällt das Blatt).
   - *Video → Allgemein:* **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability). Taschenlampe: Licht in der Leiste (§6.5b), im Dunkeln die einzige Hilfe, kein Nacht-Video (Changelog 2026-12-11, Issue #126).
   - *Dual (Foto und Video, Issue #70):* **Looks beim Durchschalten** (fünf Chips Kapsel · Kapsel ohne Rand · Abgerundet · Abgerundet ohne Rand · Eckig, mindestens einer bleibt an, der letzte ist gesperrt; ist der gezeigte Look abgewählt, springt die Blase auf den nächsten angekreuzten, bei nur einem Look entfallen die Pfeile an der Blase) · **Randfarbe** (`Weiß · Blau · Grün · Violett`, wirkt auf alle Looks mit Rand, live auch beim Filmen). Beides, Größe und Look der Blase werden gespeichert.
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).

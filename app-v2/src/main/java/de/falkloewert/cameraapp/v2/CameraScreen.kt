@@ -794,6 +794,15 @@ private fun Controls(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    var sphereUri by remember { mutableStateOf<String?>(null) }
+    sphereUri?.let { uri ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { sphereUri = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            de.falkloewert.cameraapp.feature.panorama.SphereViewer(android.net.Uri.parse(uri)) { sphereUri = null }
+        }
+    }
     val scrim = CameraChromeColors.shutterRowScrim
     val photo = stringResource(R.string.mode_photo)
     val video = stringResource(R.string.mode_video)
@@ -807,6 +816,7 @@ private fun Controls(
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
                 ScreenMode.NIGHT -> night
                 ScreenMode.ASTRO -> astro
+                ScreenMode.PANORAMA, ScreenMode.SPHERE -> ControlMap.entry(it).label
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse
@@ -865,7 +875,8 @@ private fun Controls(
                         media = state.lastSaved,
                         glyphAngle = glyphAngle,
                         onClick = { media ->
-                            if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
+                            if (media.sphere) sphereUri = media.uri
+                            else if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
                         },
                         onMissing = viewModel::onThumbnailMissing,
                         modifier = Modifier.onGloballyPositioned { onThumbnailBounds(it.boundsInRoot()) },
@@ -1243,7 +1254,7 @@ private val WORLD_SWITCH_GLYPH = 20.dp
  * its world. Placed in a [Presence] like the mode bar.
  */
 @Composable
-private fun WorldSwitch(
+internal fun WorldSwitch(
     world: CaptureWorld,
     onSelect: (CaptureWorld) -> Unit,
     glyphAngle: State<Float>,
@@ -1463,7 +1474,7 @@ private fun PauseButton(paused: Boolean, counting: Boolean, enabled: Boolean, gl
 
 /** Thumbnail of the last capture; tap opens it in the gallery. Counter-rotates with the glyphs. */
 @Composable
-private fun LastCaptureThumbnail(
+internal fun LastCaptureThumbnail(
     media: SavedMedia?,
     glyphAngle: State<Float>,
     onClick: (SavedMedia) -> Unit,

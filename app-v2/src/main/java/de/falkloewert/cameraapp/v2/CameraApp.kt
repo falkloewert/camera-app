@@ -60,6 +60,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val activity = LocalActivity.current ?: return
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filmchenList by viewModel.filmchenList.collectAsStateWithLifecycle()
+    val guided by viewModel.guided.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
     val controller = viewModel.filmchen
@@ -231,6 +232,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         } else if (helpOpen) {
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
+        } else if (guided != null) {
+            GuidedCamera(viewModel, state, checkNotNull(guided))
         } else {
             CameraScreen(
                 viewModel = viewModel,

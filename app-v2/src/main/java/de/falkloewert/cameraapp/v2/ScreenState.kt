@@ -71,7 +71,7 @@ data class UiMessage(val id: Long, val kind: MessageKind)
  * Last saved capture, for the thumbnail and the gallery link. [uri] is the MediaStore content URI, [subfolder] set =
  * it went into a Filmchen (see CameraResult.Saved.subfolder).
  */
-data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null)
+data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null, val sphere: Boolean = false)
 
 /** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
 data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
@@ -299,6 +299,7 @@ internal data class LocalState(
     val grid: Boolean = false,
     /** The device has an ambient light sensor, which auto night needs. */
     val hasLightSensor: Boolean = true,
+    val hasRotationVector: Boolean = false,
     /** Seconds left of the running self-timer, null while none runs. */
     val countdown: Int? = null,
     /** Astro flow before the exposure (#224): waiting for rest or counting down; IDLE once the engine captures. */
@@ -340,6 +341,10 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         add(ScreenMode.PHOTO)
         if (caps.forFacing(engine.lens)?.supportsNight == true && engine.lens !in engine.nightRefused) add(ScreenMode.NIGHT)
         if (caps.forFacing(engine.lens)?.supportsAstro == true) add(ScreenMode.ASTRO)
+        if (local.hasRotationVector && !engine.dual && engine.captureFolder == null) {
+            if (caps.forFacing(engine.lens)?.shortTangent != null) add(ScreenMode.PANORAMA)
+            if (caps.forFacing(LensFacing.BACK)?.shortTangent != null) add(ScreenMode.SPHERE)
+        }
         add(ScreenMode.VIDEO)
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
@@ -658,6 +663,8 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> ModeBarDefaults.MODE_PHOTO
     ScreenMode.NIGHT -> ModeBarDefaults.MODE_NIGHT
     ScreenMode.ASTRO -> ModeBarDefaults.MODE_ASTRO
+    ScreenMode.PANORAMA -> "panorama"
+    ScreenMode.SPHERE -> "sphere"
     ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> ModeBarDefaults.MODE_VIDEO
     ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE

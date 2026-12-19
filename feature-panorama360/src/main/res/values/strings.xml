@@ -1,0 +1,25 @@
+<resources>
+    <string name="start">Start guided capture</string>
+    <string name="finish">Save panorama</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="open">Open 360°</string>
+    <string name="retry">Retry</string>
+    <string name="sensor_failed">Motion sensor unavailable</string>
+    <string name="camera_failed">Cannot open the camera</string>
+    <string name="series_failed">Could not save. Check free space and try again.</string>
+    <string name="viewer_failed">Choose a 2:1 equirectangular image.</string>
+    <string name="hold">Hold still</string>
+    <string name="aim">Move the dot into the ring</string>
+    <string name="straight">Keep the line level</string>
+    <string name="level">Aim at the horizon first</string>
+    <string name="horizontal">Pan right · up to 360°</string>
+    <string name="vertical">Tilt down, then up · up to 180°</string>
+    <string name="sphere">360° · follow the targets around you, above and below</string>
+    <string name="waiting">Getting ready…</string>
+    <string name="stitching">Stitching · %1$d%%</string>
+    <string name="targets">%1$d / %2$d</string>
+    <string name="zoom">%1$.1f×</string>
+    <string name="saved">Panorama saved</string>
+    <string name="discarded">Capture discarded</string>
+</resources>

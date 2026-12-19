@@ -78,11 +78,13 @@ class MainActivity : ComponentActivity() {
  * editing apps in `Movies/Falks Kamera/Schnitt-Apps/<name>`), released with the ViewModel; the
  * settings sheet's choices come back from the last start. Without a light sensor there is no auto night.
  */
+internal val cameraMedia = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
+
 private val cameraViewModelFactory = viewModelFactory {
     initializer {
         val application = checkNotNull(this[APPLICATION_KEY]) as Application
         val store = PreferencesSettingsStore(application)
-        val media = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
+        val media = cameraMedia
         val stored = store.load()
         val engine = CameraXEngine(
             application, media, initialSettings = stored.camera, initialExposureEv = stored.exposureEv, initialWarmth = stored.warmth,
@@ -101,6 +103,8 @@ private val cameraViewModelFactory = viewModelFactory {
             onRelease = engine::release,
             settingsStore = store,
             hasLightSensor = lightSensor != null,
+            hasRotationVector = application.getSystemService(SensorManager::class.java)
+                ?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null,
             filmchenFactory = { scope ->
                 FilmchenController(engine, filmchenStore, filmchenMedia, scope, adoptNewFolders = backup::adoptNewFolders)
             },

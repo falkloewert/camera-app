@@ -5,6 +5,8 @@ on:
     branches: [master]
     paths:
       - 'app-v2/**'
+      - 'feature-panorama360/**'
+      - 'rust/panorama-stitcher/**'
       - 'core-camera/**'
       - 'core-ui/**'
       - 'scripts/emulator-smoke.sh'
@@ -33,6 +35,9 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android Rust targets and cargo-ndk
+        run: ./scripts/setup-panorama.sh
 
       - name: Build Debug APK (app-v2)
         run: |
