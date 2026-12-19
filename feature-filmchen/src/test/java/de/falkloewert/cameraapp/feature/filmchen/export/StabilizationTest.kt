@@ -35,7 +35,7 @@ class StabilizationTest {
 
     @Test fun croppedPaddedLumaReadsUnsignedBytesAndRespectsPixelStride() {
         val stride = 2 * w + 23
-        val buf = ByteBuffer.allocate(stride * (h + 3)).position(7)
+        val buf = ByteBuffer.allocate(stride * (h + 3)).apply { position(7) }
         for (y in 0 until h) for (x in 0 until w) {
             buf.put(7 + stride * (1 + y) + 2 * (x + 2), (x + y).toByte())
         }
