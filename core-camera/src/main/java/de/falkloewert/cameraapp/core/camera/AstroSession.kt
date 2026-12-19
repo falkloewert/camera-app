@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
+import android.graphics.Matrix
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -108,6 +109,7 @@ internal class AstroCameraSession(
     private var autoFrames = 0
 
     private var sensorOrientation = 0
+    private var rotationDegrees = 0
     private var maxExposureNs = 1_000_000_000L
     private var sensitivityRange = 100..3200
     private var size = Size(1280, 960)
@@ -123,6 +125,7 @@ internal class AstroCameraSession(
             try {
                 val chars = cameraManager.getCameraCharacteristics(cameraId)
                 sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+                rotationDegrees = astroRotationDegrees(sensorOrientation, lensFacing, targetRotation)
                 maxExposureNs = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.upper ?: 1_000_000_000L
                 sensitivityRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
                     ?.let { it.lower..it.upper } ?: (100..3200)
@@ -315,7 +318,7 @@ internal class AstroCameraSession(
             val stack = stacker ?: return
             count = stack.add(frame, elapsedMs)
             framesDone = count
-            preview = runCatching { previewBitmap(stack.average(), ASTRO_PREVIEW_EDGE) }.getOrNull()
+            preview = runCatching { previewBitmap(liftAstroExposure(stack.average()), ASTRO_PREVIEW_EDGE, rotationDegrees) }.getOrNull()
         }
         emitProgress(elapsedMs(), plan?.totalMs ?: 0L, count, preview, false)
     }
@@ -342,8 +345,7 @@ internal class AstroCameraSession(
                     return@execute
                 }
                 val average = synchronized(lock) { stacker?.average() } ?: return@execute
-                val degrees = astroRotationDegrees(sensorOrientation, lensFacing, targetRotation)
-                val uri = save(average, degrees)
+                val uri = save(liftAstroExposure(average), rotationDegrees)
                 val warning = shakeWarning(manual, stopElapsed)
                 Log.i(TAG, "Astro saved $uri shakeWarning=$warning")
                 finish(CameraResult.Saved(uri, CaptureMode.PHOTO, subfolder = subfolder, shakeWarning = warning))
@@ -484,8 +486,8 @@ private fun meanLumaPlane(plane: android.media.Image.Plane, width: Int, height: 
     return if (n > 0) sum.toFloat() / n else 0f
 }
 
-/** Downscaled RGB preview from a stacked YUV frame (nearest sampling, enough for the progressive preview). */
-internal fun previewBitmap(frame: AstroYuv, maxEdge: Int): Bitmap {
+/** Downscaled RGB preview from a stacked YUV frame (nearest sampling), turned upright by [rotationDegrees]. */
+internal fun previewBitmap(frame: AstroYuv, maxEdge: Int, rotationDegrees: Int = 0): Bitmap {
     val scale = max(frame.width, frame.height).toFloat() / maxEdge
     val pw = max(1, (frame.width / scale).roundToInt())
     val ph = max(1, (frame.height / scale).roundToInt())
@@ -506,7 +508,11 @@ internal fun previewBitmap(frame: AstroYuv, maxEdge: Int): Bitmap {
             pixels[y * pw + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
     }
-    return Bitmap.createBitmap(pixels, pw, ph, Bitmap.Config.ARGB_8888)
+    val raw = Bitmap.createBitmap(pixels, pw, ph, Bitmap.Config.ARGB_8888)
+    if (rotationDegrees % 360 == 0) return raw
+    val turned = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(rotationDegrees.toFloat()) }, true)
+    if (turned !== raw) raw.recycle()
+    return turned
 }
 
 /** Clockwise rotation that turns the sensor's landscape frame upright for [targetRotation]. */

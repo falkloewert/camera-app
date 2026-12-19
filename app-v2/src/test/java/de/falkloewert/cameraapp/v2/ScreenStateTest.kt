@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import de.falkloewert.cameraapp.core.camera.AstroCapture
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.CameraError
@@ -568,5 +569,54 @@ class ScreenStateTest {
         assertTrue(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, counting).timeLapseFactors.isEmpty())
         assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, noMic).showMicHint)
         assertFalse(buildScreenState(bound(CaptureMode.VIDEO), caps, noMic.copy(countdown = 3)).showMicHint)
+    }
+
+    @Test
+    fun astroModeHidesTheControlsAndShowsTheStopShutterAfterTheFirstFrame() {
+        val idle = buildScreenState(bound().copy(astroMode = true), caps, granted)
+        assertEquals(ScreenMode.ASTRO, idle.screenMode)
+        assertEquals(NightSetting.ASTRO, idle.nightChoice)
+        assertEquals(true, idle.nightPill?.astro)
+        assertFalse(idle.canFocus)
+        assertTrue(idle.nightPill != null)
+        assertEquals(NightSetting.ASTRO, idle.nightChoice)
+
+        val waiting = buildScreenState(bound().copy(astroMode = true), caps, granted.copy(astroStage = AstroStage.WAITING))
+        assertTrue(waiting.astroWaiting)
+        assertFalse(waiting.worldSwitchVisible)
+        assertFalse(waiting.modeBarVisible)
+        assertTrue(waiting.zoomChips.isEmpty())
+        assertTrue(waiting.shutterEnabled)
+
+        val countdown = buildScreenState(
+            bound().copy(astroMode = true),
+            caps,
+            granted.copy(astroStage = AstroStage.COUNTDOWN, astroCountdown = 2),
+        )
+        assertEquals(2, countdown.astroCountdown)
+        assertTrue(countdown.astroRunning)
+
+        val exposing = buildScreenState(
+            bound().copy(astroMode = true, astroCapture = AstroCapture(elapsedMs = 1_000, totalMs = 60_000, framesDone = 1)),
+            caps,
+            granted.copy(astroDimmed = true),
+        )
+        assertEquals(ShutterButtonState.PhotoStop, exposing.shutter)
+        assertTrue(exposing.astroRunning)
+        assertTrue(exposing.astroDimmed)
+        assertEquals(AstroNotice.WAIT_LONGER, exposing.astroNotice)
+        assertFalse(exposing.worldSwitchVisible)
+        assertFalse(exposing.showFilmchen)
+        assertNull(exposing.nightPill)
+        assertEquals(1f / 60f, exposing.astroCapture!!.progress, 0.001f)
+
+        val firstFramePending = buildScreenState(
+            bound().copy(astroMode = true, astroCapture = AstroCapture(elapsedMs = 500, totalMs = 60_000, framesDone = 0)),
+            caps,
+            granted,
+        )
+        assertEquals(ShutterButtonState.PhotoIdle, firstFramePending.shutter)
+        assertNull(firstFramePending.astroNotice)
+        assertNull(buildScreenState(bound().copy(astroMode = true), caps, granted.copy(astroStage = AstroStage.WAITING)).astroNotice)
     }
 }

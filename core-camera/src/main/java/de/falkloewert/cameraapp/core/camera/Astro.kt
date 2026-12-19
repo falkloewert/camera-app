@@ -170,6 +170,32 @@ class AstroStacker(val width: Int, val height: Int, private val maxBufferedFrame
 fun astroShakeWarning(lastShakeAtMs: Long?, stopElapsedMs: Long, manualStop: Boolean): Boolean =
     lastShakeAtMs != null && (!manualStop || lastShakeAtMs < stopElapsedMs - ASTRO_STOP_BUFFER_MS)
 
+/** Mean luma the progressive preview and the saved stack aim for after lifting a dark exposure. */
+private const val ASTRO_OUTPUT_TARGET_LUMA = 72f
+
+/** Largest digital lift of the stacked mean: noise is already reduced by the stack, but stays visible beyond this. */
+private const val ASTRO_OUTPUT_MAX_GAIN = 12f
+
+/**
+ * Lifts a dark stacked mean towards a readable brightness (#224): the mean exposure of many frames keeps their
+ * brightness, so a dark night frame would stay nearly black. Scales luma and chroma around neutral by the same
+ * gain (at most [maxGain], never darkens); a bright stack is returned unchanged.
+ */
+fun liftAstroExposure(
+    frame: AstroYuv,
+    targetLuma: Float = ASTRO_OUTPUT_TARGET_LUMA,
+    maxGain: Float = ASTRO_OUTPUT_MAX_GAIN,
+): AstroYuv {
+    val luma = meanLuma(frame.y, frame.width, frame.height)
+    if (luma <= 0.01f) return frame
+    val gain = (targetLuma / luma).coerceIn(1f, maxGain.coerceAtLeast(1f))
+    if (gain <= 1.001f) return frame
+    val y = ByteArray(frame.y.size) { (((frame.y[it].toInt() and 0xFF) * gain).roundToInt()).coerceIn(0, 255).toByte() }
+    val u = ByteArray(frame.u.size) { (128f + ((frame.u[it].toInt() and 0xFF) - 128f) * gain).roundToInt().coerceIn(0, 255).toByte() }
+    val v = ByteArray(frame.v.size) { (128f + ((frame.v[it].toInt() and 0xFF) - 128f) * gain).roundToInt().coerceIn(0, 255).toByte() }
+    return AstroYuv(frame.width, frame.height, y, u, v)
+}
+
 /** Packs the planes as NV21 (`Y` then interleaved `VU`), the format `YuvImage` compresses. */
 fun AstroYuv.toNv21(): ByteArray {
     val luma = width * height

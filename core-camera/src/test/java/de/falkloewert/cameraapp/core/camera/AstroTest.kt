@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.core.camera
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import org.junit.Assert.assertArrayEquals
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -228,5 +229,21 @@ class AstroTest {
         assertEquals(0, done.photosInProgress)
         assertEquals(ShutterTrigger.PHOTO, done.lastTrigger)
         assertEquals(true, (done.lastResult as CameraResult.Saved).shakeWarning)
+    }
+
+    @Test
+    fun liftBringsADarkStackToReadableBrightnessButNeverDarkens() {
+        val dark = AstroYuv(2, 2, ByteArray(4) { 10 }, ByteArray(1) { 118 }, ByteArray(1) { 138 })
+        val lifted = liftAstroExposure(dark, targetLuma = 72f, maxGain = 12f)
+        assertEquals(72, meanLuma(lifted.y, 2, 2).roundToInt())
+        assertEquals(84, lifted.u[0].toInt() and 0xFF) // 128 + (-10) * 7.2 -> clamped/rounded
+        assertEquals(200, lifted.v[0].toInt() and 0xFF)
+        val bright = AstroYuv(2, 2, ByteArray(4) { 120.toByte() }, ByteArray(1) { 128.toByte() }, ByteArray(1) { 128.toByte() })
+        val same = liftAstroExposure(bright, targetLuma = 72f, maxGain = 12f)
+        assertTrue(same === bright)
+        // Very dark frames hit the gain cap instead of lifting without limit.
+        val nearBlack = AstroYuv(2, 2, ByteArray(4) { 1 }, ByteArray(1) { 128.toByte() }, ByteArray(1) { 128.toByte() })
+        assertEquals(12, liftAstroExposure(nearBlack, targetLuma = 72f, maxGain = 12f).y[0].toInt())
+        assertEquals(0f, meanLuma(AstroYuv(2, 2, ByteArray(4), ByteArray(1), ByteArray(1)).y, 2, 2), 0f)
     }
 }
