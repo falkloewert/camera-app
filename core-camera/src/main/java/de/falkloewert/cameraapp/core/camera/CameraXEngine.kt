@@ -457,8 +457,6 @@ class CameraXEngine(
             is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch, CameraAction.ResetAdjustments -> Unit
             // Read when the next recording starts.
             is CameraAction.SetCaptureFolder -> Unit
-            // A wish for the night session; the night extension takes no exposure limit yet (#135).
-            is CameraAction.SetNightSetting -> Unit
             CameraAction.StartRecording -> startRecording()
             CameraAction.StopRecording -> recording?.stop()
             // An interrupted recording is stopped but kept until its finalize; CameraX throws on it then.

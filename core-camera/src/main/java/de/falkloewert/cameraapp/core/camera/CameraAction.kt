@@ -51,8 +51,6 @@ sealed interface CameraAction {
     /** Night mode on (photo, dual off, see [CameraUiState.nightMode]) or off; any other mode turns it off too. */
     data class SetNightMode(val enabled: Boolean) : CameraAction
 
-    /** Night exposure choice (#218): Auto or Max; Astro is a placeholder and rejected. A wish, no rebind yet. */
-    data class SetNightSetting(val setting: NightSetting) : CameraAction
 
     /** Moves the dual bubble, also while recording; no rebind. */
     data class SetBubbleCorner(val corner: BubbleCorner) : CameraAction
@@ -108,11 +106,7 @@ sealed interface CameraAction {
      * Light and video quality taken over from a backup (#110): stored as wishes whatever the current lens offers, the
      * way settings loaded at the start are, where [SetLight] and [SetVideoQuality] refuse what this lens lacks.
      */
-    data class RestoreSettings(
-        val light: LightMode,
-        val videoQuality: VideoQuality?,
-        val nightSetting: NightSetting = NightSetting.AUTO,
-    ) : CameraAction
+    data class RestoreSettings(val light: LightMode, val videoQuality: VideoQuality?) : CameraAction
 
     /** Video torch on or off, also while recording; needs a lens with a flash unit, see [CameraUiState.torch]. */
     data class SetTorch(val enabled: Boolean) : CameraAction

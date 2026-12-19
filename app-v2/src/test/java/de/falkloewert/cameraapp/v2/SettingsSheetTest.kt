@@ -13,7 +13,6 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
-import de.falkloewert.cameraapp.core.camera.NightSetting
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -347,16 +346,6 @@ class SettingsSheetTest {
         val broken = mapOf("timer_seconds" to "7", "photo_aspect" to "RATIO_1_1", "flash" to "ON", "light" to "FLASH", "video_quality" to "", "grid" to "yes")
         assertEquals(StoredSettings(CaptureSettings(light = LightMode.FLASH)), decode { broken[it] })
         assertEquals(LightMode.AUTO_NIGHT, decode { mapOf("flash" to "ON")[it] }.camera.light)
-    }
-
-    @Test
-    fun nightSettingRoundTripsAndAstroFallsBackToAuto() {
-        val max = StoredSettings(CaptureSettings(nightSetting = NightSetting.MAX))
-        val encoded = encode(max)
-        assertEquals(max, decode { encoded[it] })
-        // Astro is a placeholder, not a stored choice: an old or hand-edited value falls back to Auto.
-        assertEquals(NightSetting.AUTO, decode { mapOf("night_setting" to "ASTRO")[it] }.camera.nightSetting)
-        assertEquals(NightSetting.AUTO, decode { null }.camera.nightSetting)
     }
 
     @Test

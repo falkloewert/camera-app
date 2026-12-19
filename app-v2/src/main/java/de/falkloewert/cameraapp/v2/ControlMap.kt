@@ -123,6 +123,8 @@ data class ModeEntry(
     val controls: Set<Control>,
     val locked: Set<Control> = emptySet(),
     val upcoming: Set<Control> = emptySet(),
+    /** Controls of the mode's sheet that stay grey with a mode-specific reason (in place, like [upcoming]). */
+    val unavailable: Set<Control> = emptySet(),
 )
 
 /**
@@ -137,8 +139,9 @@ object ControlMap {
         ModeEntry(
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.PRO, Control.PRO_BRIGHTNESS, Control.PRO_WARMTH, Control.PRO_RESET, Control.PRO_RULER,
+                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.LENS_SWITCH, Control.SETTINGS, Control.PRO, Control.PRO_BRIGHTNESS, Control.PRO_WARMTH, Control.PRO_RESET,
+                Control.PRO_RULER, Control.PRO_NIGHT,
                 Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
             upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
@@ -163,9 +166,12 @@ object ControlMap {
             ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
             setOf(
                 Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
-                Control.PRO_NIGHT, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
+                Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
+                Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
             locked = setOf(Control.LIGHT, Control.DUAL),
+            upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
+            unavailable = setOf(Control.PRO_WARMTH),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).
         ModeEntry(
@@ -213,6 +219,7 @@ object ControlMap {
         // Lock RAIL_MORE too once timer or grid can be ruled out by a mode.
         entries.forEach { e ->
             require(e.upcoming.all { it.place == Place.PRO_PANEL && it !in e.controls })
+            require(e.unavailable.all { it.place == Place.PRO_PANEL && it !in e.controls && it !in e.upcoming })
             require(e.locked.none { it in e.controls || it.place != Place.RAIL }) { "${e.mode}: locked controls are rail buttons it does not offer" }
         }
     }
@@ -237,7 +244,7 @@ object ControlMap {
                     entries.joinToString(" | ") {
                         when (control) {
                             in it.controls -> "✓"
-                            in it.locked, in it.upcoming -> "grau"
+                            in it.locked, in it.upcoming, in it.unavailable -> "grau"
                             else -> "–"
                         }
                     } + " |",

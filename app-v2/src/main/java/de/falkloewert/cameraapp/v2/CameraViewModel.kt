@@ -17,7 +17,6 @@ import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
-import de.falkloewert.cameraapp.core.camera.NightSetting
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -166,7 +165,7 @@ class CameraViewModel(
     private fun applySettings(settings: StoredSettings) {
         val camera = settings.camera
         engine.dispatch(CameraAction.SetPhotoAspect(camera.photoAspect))
-        engine.dispatch(CameraAction.RestoreSettings(camera.light, camera.videoQuality, camera.nightSetting))
+        engine.dispatch(CameraAction.RestoreSettings(camera.light, camera.videoQuality))
         engine.dispatch(CameraAction.SetBubbleSize(camera.bubbleSize))
         // The looks first: a style that is not among them would be stepped past.
         engine.dispatch(CameraAction.SetBubbleLooks(camera.bubbleLooks))
@@ -440,8 +439,25 @@ class CameraViewModel(
 
     fun setLight(light: LightMode) = engine.dispatch(CameraAction.SetLight(light))
 
-    /** Night exposure choice of the night sheet (#218): Auto or Max; Astro is a placeholder and rejected. */
-    fun setNightSetting(setting: NightSetting) = engine.dispatch(CameraAction.SetNightSetting(setting))
+    /**
+     * Night choice of the night tile (#218): Off turns auto night off, Auto turns it on (both leave night mode back to
+     * photo), Max selects night mode; Astro is a grey placeholder and changes nothing.
+     */
+    fun selectNightSetting(setting: NightSetting) {
+        val nightMode = engine.state.value.nightMode
+        when (setting) {
+            NightSetting.OFF -> {
+                engine.dispatch(CameraAction.SetLight(LightMode.OFF))
+                if (nightMode) engine.dispatch(CameraAction.SetNightMode(false))
+            }
+            NightSetting.AUTO -> {
+                engine.dispatch(CameraAction.SetLight(LightMode.AUTO_NIGHT))
+                if (nightMode) engine.dispatch(CameraAction.SetNightMode(false))
+            }
+            NightSetting.MAX -> engine.dispatch(CameraAction.SetNightMode(true))
+            NightSetting.ASTRO -> Unit
+        }
+    }
 
     fun setVideoQuality(quality: VideoQuality) = engine.dispatch(CameraAction.SetVideoQuality(quality))
 

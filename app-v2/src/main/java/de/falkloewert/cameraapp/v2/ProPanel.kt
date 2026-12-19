@@ -204,6 +204,12 @@ internal fun ProPanel(
     val colors = MaterialTheme.colorScheme
     val changed = state.adjustmentBadge != null
     val entry = ControlMap.entry(state.screenMode)
+    val nightSession = state.screenMode == ScreenMode.NIGHT || state.nightShutter
+    // The night tile appears while auto night is on, in night mode, and stays while it is the open tile (#218).
+    val nightTile = state.nightChoice != null || panel.selected == Control.PRO_NIGHT
+    val tiles = (listOf(Control.PRO_NIGHT) + proTiles).filter {
+        (it in entry.controls || it in entry.upcoming || it in entry.unavailable) && (it != Control.PRO_NIGHT || nightTile)
+    }
     val inset by animateDpAsState(if (changed) 72.dp else CameraSpacing.Md, tween(FADE_MS), label = "resetInset")
     Column(
         Modifier.fillMaxSize().sheetSurface()
@@ -220,9 +226,16 @@ internal fun ProPanel(
                 Modifier.horizontalScroll(rememberScrollState()).padding(start = inset, end = CameraSpacing.Md),
                 horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Md),
             ) {
-                (listOf(Control.PRO_NIGHT) + proTiles).filter { it in entry.controls || it in entry.upcoming }.forEach { tile ->
-                    val enabled = tile == Control.PRO_NIGHT || state.ruler(tile) != null
-                    val hint = stringResource(if (tile in entry.upcoming) R.string.pro_soon else R.string.pro_unsupported)
+                tiles.forEach { tile ->
+                    val unavailable = tile in entry.unavailable || (tile == Control.PRO_WARMTH && nightSession)
+                    val enabled = tile == Control.PRO_NIGHT || (!unavailable && state.ruler(tile) != null)
+                    val hint = stringResource(
+                        when {
+                            unavailable -> R.string.pro_night_unavailable
+                            tile in entry.upcoming -> R.string.pro_soon
+                            else -> R.string.pro_unsupported
+                        },
+                    )
                     val current = active == tile
                     Column(
                         Modifier.widthIn(min = 60.dp)

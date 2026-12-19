@@ -32,13 +32,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import de.falkloewert.cameraapp.core.camera.NightSetting
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.core.ui.theme.CameraTextStyles
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 
-internal val NIGHT_CHOICES = listOf(NightSetting.AUTO, NightSetting.MAX, NightSetting.ASTRO)
+internal val NIGHT_CHOICES = listOf(NightSetting.OFF, NightSetting.AUTO, NightSetting.MAX, NightSetting.ASTRO)
 
 /** Reference limit the info pill names for Auto and Max (#218); the extension has no exact limit yet (#135). */
 internal const val NIGHT_LIMIT_AUTO_SECONDS = 3
@@ -47,14 +46,15 @@ internal const val NIGHT_LIMIT_MAX_SECONDS = 6
 internal fun nightLimitSeconds(setting: NightSetting): Int =
     if (setting == NightSetting.MAX) NIGHT_LIMIT_MAX_SECONDS else NIGHT_LIMIT_AUTO_SECONDS
 
-/** Cell under [x] in the night choice pill, clamped to the three cells. */
+/** Cell under [x] in the night choice pill, clamped to its cells. */
 internal fun nightCellIndex(x: Float, cellWidth: Float): Int =
     if (cellWidth <= 0f) 0 else (x / cellWidth).toInt().coerceIn(0, NIGHT_CHOICES.lastIndex)
 
 /**
- * Night exposure choice of the night sheet (#218): the small limit pill above and the 3-way pill Auto/Max/Astro in
- * the zoom pill's look. Dragging across the pill switches cells like a tap; the pill itself stays still (Falk
- * 2026-12-19). Astro is a greyed placeholder ("Kommt bald"), a drag skips it.
+ * Night choice of the night tile (#218): the small limit pill above and the pill Aus/Auto/Max/Astro in the zoom
+ * pill's look. Dragging across the pill switches cells like a tap; the pill itself stays still (Falk 2026-12-19).
+ * The limit pill shows the reference for Auto and Max and leaves while Off. Astro is a greyed placeholder
+ * ("Kommt bald"), a drag skips it.
  */
 @Composable
 internal fun NightSettingPill(
@@ -75,19 +75,21 @@ internal fun NightSettingPill(
         select(choice)
     }
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = stringResource(R.string.night_limit, nightLimitSeconds(setting)),
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(colors.overlayContainer)
-                .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
-                .testTag("NIGHT_SETTING_INFO"),
-            style = CameraTextStyles.zoomStop,
-            color = colors.primaryGlyph,
-            maxLines = 1,
-            softWrap = false,
-        )
-        Spacer(Modifier.height(CameraSpacing.Sm))
+        if (setting == NightSetting.AUTO || setting == NightSetting.MAX) {
+            Text(
+                text = stringResource(R.string.night_limit, nightLimitSeconds(setting)),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.overlayContainer)
+                    .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
+                    .testTag("NIGHT_SETTING_INFO"),
+                style = CameraTextStyles.zoomStop,
+                color = colors.primaryGlyph,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Spacer(Modifier.height(CameraSpacing.Sm))
+        }
         Row(
             modifier = Modifier
                 .width(CameraUiMetrics.zoomPillWidth(NIGHT_CHOICES.size))
@@ -172,6 +174,7 @@ internal fun NightSettingPill(
 }
 
 private fun NightSetting.labelRes(): Int = when (this) {
+    NightSetting.OFF -> R.string.night_setting_off
     NightSetting.AUTO -> R.string.night_setting_auto
     NightSetting.MAX -> R.string.night_setting_max
     NightSetting.ASTRO -> R.string.night_setting_astro

@@ -31,9 +31,8 @@ private val NIGHT_PILL_GLYPH = 24.dp
 
 /**
  * Moon (with an A for auto night) and the seconds a night shot takes now (#142). Same shape and colors as the
- * Regler button in the dock, only the glyph changes and the pill widens with the seconds (#218). Auto night in photo
- * taps into night mode (and opens the sheet once night is bound); in night mode it opens the night sheet; with
- * [NightPillTap.NONE] it only shows.
+ * Regler button in the dock, only the glyph changes and the pill widens with the seconds (#218). A tap always opens
+ * the night sheet on its night tile; with [NightPillTap.NONE] it only shows.
  */
 @Composable
 internal fun NightPill(pill: NightPillState, onTap: () -> Unit, modifier: Modifier = Modifier) {
@@ -58,7 +57,7 @@ internal fun NightPill(pill: NightPillState, onTap: () -> Unit, modifier: Modifi
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painter = painterResource(if (pill.toNightMode) R.drawable.ic_night_auto else R.drawable.ic_night),
+                painter = painterResource(if (pill.auto) R.drawable.ic_night_auto else R.drawable.ic_night),
                 contentDescription = null,
                 tint = scheme.primary,
                 modifier = Modifier.size(NIGHT_PILL_GLYPH),

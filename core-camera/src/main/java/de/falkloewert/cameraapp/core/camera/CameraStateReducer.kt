@@ -287,13 +287,6 @@ object CameraStateReducer {
                 )
             }
 
-            is CameraAction.SetNightSetting -> when {
-                action.setting == state.settings.nightSetting -> ignore(state)
-                action.setting == NightSetting.ASTRO -> reject(state, CameraErrorCode.UNSUPPORTED, "astro comes later")
-                !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
-                else -> accept(state.withSettings { copy(nightSetting = action.setting) })
-            }
-
             is CameraAction.SetNightMode -> when {
                 action.enabled == state.nightMode -> ignore(state)
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
@@ -385,9 +378,7 @@ object CameraStateReducer {
 
             is CameraAction.RestoreSettings -> {
                 val camera = caps.forFacing(state.lens)
-                val next = state.copy(
-                    settings = state.settings.copy(light = action.light, videoQuality = action.videoQuality, nightSetting = action.nightSetting),
-                )
+                val next = state.copy(settings = state.settings.copy(light = action.light, videoQuality = action.videoQuality))
                 val nightChanges = nightActive(next, caps) != nightActive(state, caps)
                 when {
                     next.settings == state.settings -> ignore(state)
