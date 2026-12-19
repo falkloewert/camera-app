@@ -8,8 +8,6 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.gestures.Orientation
@@ -27,7 +25,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
 
@@ -129,24 +126,6 @@ internal fun <T : Any> FadeAway(
             Orientation.Horizontal -> fadeOut(fade) + shrinkHorizontally(size, shrinkTowards = Alignment.End)
             null -> fadeOut(fade)
         },
-    ) { Locked(value == null) { last?.let { content(it) } } }
-}
-
-/** Slide over the dock, retaining the last panel with input locked until it leaves the screen. */
-@Composable
-internal fun <T : Any> SlideUp(
-    value: T?,
-    modifier: Modifier = Modifier,
-    content: @Composable (T) -> Unit,
-) {
-    var last by remember { mutableStateOf(value) }
-    if (value != null) last = value
-    val motion = tween<IntOffset>(FADE_MS, easing = SLIDE_EASING)
-    AnimatedVisibility(
-        visible = value != null,
-        modifier = modifier,
-        enter = slideInVertically(motion) { it },
-        exit = slideOutVertically(motion) { it },
     ) { Locked(value == null) { last?.let { content(it) } } }
 }
 

@@ -454,11 +454,22 @@ fun CameraScreen(
     var filmchenBounds by remember { mutableStateOf<Rect?>(null) }
     // The rail's timer capsule (#136): a tap in the viewfinder closes it instead of focusing.
     var timerPicking by rememberSaveable { mutableStateOf(false) }
-    var panel by remember(state.canOpenPro) { mutableStateOf<ProPanelState?>(null) }
-    val proOpen by rememberUpdatedState(panel != null)
     val scope = rememberCoroutineScope()
     val footer = with(density) {
         CameraFooter(WindowInsets.navigationBars.getBottom(density).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
+    }
+    val sheet = rememberProSheetMotion(footer.panelHeight)
+    val session = remember(sheet, sheet.visible) { if (sheet.visible) ProPanelState() else null }
+    val panel = session?.takeIf { state.canOpenPro && sheet.position.targetValue }
+    val proOpen by rememberUpdatedState(panel != null)
+    LaunchedEffect(sheet, state.canOpenPro) {
+        if (!state.canOpenPro && sheet.visible) sheet.moveTo(false)
+    }
+    LaunchedEffect(panel) {
+        if (panel != null) {
+            timerPicking = false
+            focusTap = null
+        }
     }
     var hasInfo by remember { mutableStateOf(false) }
     val infoProgress = animateFloatAsState(
@@ -467,8 +478,8 @@ fun CameraScreen(
         label = "proInfo",
     )
     val infoBarHeight = with(density) { MaterialTheme.typography.labelSmall.lineHeight.toDp() } + CameraSpacing.Sm * 2
-    BackHandler(enabled = panel != null) {
-        if (timerPicking) timerPicking = false else panel = null
+    BackHandler(enabled = sheet.visible) {
+        if (timerPicking) timerPicking = false else sheet.moveTo(false)
     }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     var bubbleMoving by remember { mutableStateOf(false) }
@@ -489,7 +500,7 @@ fun CameraScreen(
     ) {
         // Behind the preview and controls: only taps on unused chrome reach this layer.
         panel?.let {
-            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { panel = null } })
+            Box(Modifier.fillMaxSize().pointerInput(sheet) { detectTapGestures { sheet.moveTo(false) } })
         }
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
             val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
@@ -733,11 +744,8 @@ fun CameraScreen(
             glyphAngle = glyphAngle,
             onOpenSettings = { settingsOpen = true },
             panel = panel,
-            onPanel = {
-                timerPicking = false
-                focusTap = null
-                panel = it
-            },
+            sheet = sheet,
+            session = session,
             onPanelHint = { message ->
                 scope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
@@ -812,7 +820,8 @@ private fun Controls(
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
     panel: ProPanelState?,
-    onPanel: (ProPanelState?) -> Unit,
+    sheet: ProSheetMotion,
+    session: ProPanelState?,
     onPanelHint: (String) -> Unit,
     footer: CameraFooter,
     onThumbnailBounds: (Rect) -> Unit,
@@ -838,7 +847,7 @@ private fun Controls(
         }
     }
 
-    val ruler = panel?.let { state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler) }
+    val ruler = session?.let { state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -852,7 +861,7 @@ private fun Controls(
                 state.zoomChips.takeIf { panel == null && it.isNotEmpty() },
                 Modifier.zIndex(if (panel == null) 1f else 0f),
             ) { chips -> Tagged(Control.ZOOM) { ZoomPill(chips, onZoom = viewModel::setZoom) } }
-            FadeAway(ruler) { value ->
+            FadeAway(ruler.takeIf { panel != null }) { value ->
                 ProRuler(value, state.adjustmentBadge) { step ->
                     if (value.control == Control.PRO_BRIGHTNESS) viewModel.setExposure(step)
                     else viewModel.setWarmth(step.toFloat() / WARMTH_STEPS)
@@ -956,8 +965,11 @@ private fun Controls(
             }
         }
         Box(Modifier.fillMaxWidth().height(footer.panelHeight).clipToBounds()) {
-            FadeAway(true.takeIf { panel == null }) {
-                Column(Modifier.fillMaxSize()) {
+            // The opener stays attached throughout an upward drag. The revealed dock cannot receive stray taps.
+            Locked(sheet.visible) {
+                Column(Modifier.fillMaxSize().graphicsLayer {
+                    alpha = (sheet.position.requireOffset() / sheet.heightPx).coerceIn(0f, 1f)
+                }) {
                     Presence(state.fixed(state.modeBarVisible, exists = modeItems.isNotEmpty()), Modifier.height(CameraUiMetrics.ModeBarHeight)) {
                         ModeBar(
                             modes = modeItems,
@@ -968,11 +980,19 @@ private fun Controls(
                             enabled = state.modeBarVisible && panel == null,
                         )
                     }
-                    Dock(state, glyphAngle, onOpenSettings, onPanel, viewModel)
+                    Dock(state, glyphAngle, onOpenSettings, sheet, viewModel)
                 }
             }
-            SlideUp(panel, Modifier.fillMaxSize()) { shown ->
-                ProPanel(shown, state, ruler?.control, glyphAngle, { onPanel(null) }, viewModel::resetAdjustments, onPanelHint)
+            if (session != null) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .offset { IntOffset(0, sheet.position.requireOffset().roundToInt()) }
+                        .then(sheet.drag(state.canOpenPro)),
+                ) {
+                    Locked(panel == null) {
+                        ProPanel(session, state, ruler?.control, glyphAngle, { sheet.moveTo(false) }, viewModel::resetAdjustments, onPanelHint)
+                    }
+                }
             }
         }
     }
@@ -990,7 +1010,7 @@ private fun Dock(
     state: CameraScreenState,
     glyphAngle: State<Float>,
     onOpenSettings: () -> Unit,
-    onPanel: (ProPanelState) -> Unit,
+    sheet: ProSheetMotion,
     viewModel: CameraViewModel,
 ) {
     Row(
@@ -1015,7 +1035,9 @@ private fun Dock(
             }
             Locked(state.photoDockBinding) {
                 FadeAway(true.takeIf { lastPro }) {
-                    DockButton(Control.PRO, R.drawable.ic_settings, R.string.pro_open, glyphAngle) { onPanel(ProPanelState()) }
+                    Box(sheet.drag(state.canOpenPro)) {
+                        DockButton(Control.PRO, R.drawable.ic_settings, R.string.pro_open, glyphAngle) { sheet.moveTo(true) }
+                    }
                 }
                 FadeAway(lastMoon) { pill ->
                     Tagged(Control.NIGHT_PILL) { NightPill(pill, onNightMode = { viewModel.selectBarMode(ScreenMode.NIGHT) }) }

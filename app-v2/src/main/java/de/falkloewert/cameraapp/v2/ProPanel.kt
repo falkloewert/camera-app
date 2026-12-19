@@ -11,7 +11,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,8 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -162,6 +167,28 @@ private fun TileIcon(tile: Control, active: Boolean, angle: State<Float>) {
     }
 }
 
+private val SheetCorner = 24.dp
+
+/** Stroke just the lip and its two arcs, leaving the sides and navigation area black. */
+private fun Modifier.sheetSurface() = clip(RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner))
+    .background(CameraChromeColors.cameraChromeBackground)
+    .drawWithCache {
+        val width = 1.dp.toPx()
+        val radius = SheetCorner.toPx()
+        val inset = width / 2
+        val stroke = Stroke(width)
+        val ink = CameraChromeColors.primaryGlyph.copy(alpha = 0.15f)
+        onDrawWithContent {
+            drawContent()
+            clipRect(bottom = radius) {
+                drawRoundRect(
+                    ink, Offset(inset, inset), Size(size.width - width, 2 * radius - width),
+                    CornerRadius(radius - inset), style = stroke,
+                )
+            }
+        }
+    }
+
 @Composable
 internal fun ProPanel(
     panel: ProPanelState,
@@ -177,20 +204,13 @@ internal fun ProPanel(
     val entry = ControlMap.entry(state.screenMode)
     val inset by animateDpAsState(if (changed) 72.dp else CameraSpacing.Md, tween(FADE_MS), label = "resetInset")
     Column(
-        Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground)
+        Modifier.fillMaxSize().sheetSurface()
             .pointerInput(Unit) { detectTapGestures { onClose() } },
     ) {
         val close = stringResource(R.string.pro_close)
         Box(
             Modifier.fillMaxWidth().height(CameraSpacing.MinTouchTarget).testTag("PRO_HANDLE")
-                .semantics { dismiss(close) { onClose(); true } }
-                .pointerInput(Unit) {
-                    var distance = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { distance = 0f },
-                        onDragEnd = { if (distance >= 24.dp.toPx()) onClose() },
-                    ) { _, dy -> distance += dy }
-                },
+                .semantics { dismiss(close) { onClose(); true } },
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.size(36.dp, 3.dp).background(colors.outline, CircleShape)) }
         Box(Modifier.fillMaxWidth()) {
