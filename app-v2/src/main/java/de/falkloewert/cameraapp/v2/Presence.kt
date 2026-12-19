@@ -98,8 +98,8 @@ internal fun Locked(locked: Boolean, content: @Composable () -> Unit) {
 /**
  * A control floating over the viewfinder: shown while [value] is not null, fades in and away; the last value stays on
  * screen, locked, while it fades out. Its space goes with it, at once, or along [slide] in the same time, so the
- * neighbours glide instead of jump (the rail, #160). Vertical keeps no clip: badges and the lock reason reach out of
- * their place on purpose, and the fade already hides what glides. Vertical holds the content to the right end: a label
+ * neighbours glide instead of jump (the rail, #160). The fade preserves rounded labels, and badges and lock reasons
+ * can extend beyond their bounds. Vertical holds the content to the right end: a label
  * shrinking at the same time leaves the place wider for a moment, centred the button would slip left (the rail's timer).
  */
 @Composable
@@ -118,12 +118,12 @@ internal fun <T : Any> FadeAway(
         modifier = modifier,
         enter = when (slide) {
             Orientation.Vertical -> fadeIn(fade) + expandIn(size, expandFrom = Alignment.TopEnd, clip = false) { IntSize(it.width, 0) }
-            Orientation.Horizontal -> fadeIn(fade) + expandHorizontally(size, expandFrom = Alignment.End)
+            Orientation.Horizontal -> fadeIn(fade) + expandHorizontally(size, expandFrom = Alignment.End, clip = false)
             null -> fadeIn(fade)
         },
         exit = when (slide) {
             Orientation.Vertical -> fadeOut(fade) + shrinkOut(size, shrinkTowards = Alignment.TopEnd, clip = false) { IntSize(it.width, 0) }
-            Orientation.Horizontal -> fadeOut(fade) + shrinkHorizontally(size, shrinkTowards = Alignment.End)
+            Orientation.Horizontal -> fadeOut(fade) + shrinkHorizontally(size, shrinkTowards = Alignment.End, clip = false)
             null -> fadeOut(fade)
         },
     ) { Locked(value == null) { last?.let { content(it) } } }
