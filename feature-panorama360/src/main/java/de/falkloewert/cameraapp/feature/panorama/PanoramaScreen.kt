@@ -208,7 +208,7 @@ fun PanoramaScreen(
         }
         val wide = lens.zoomRange.min
         AnimatedVisibility(
-            visible = !busy && wide in 0.25f..0.94f,
+            visible = !busy && wide < 0.95f && validOptics(checkNotNull(lens.shortTangent), wide),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = shutterBottom + 124.dp),
             enter = fadeIn(tween(250)), exit = fadeOut(tween(250)),
         ) {

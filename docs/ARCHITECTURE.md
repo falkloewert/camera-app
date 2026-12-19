@@ -11,7 +11,7 @@
 | Phase | Module im Repo | Rolle |
 |---|---|---|
 | **Übergang (heute)** | `:app` (Java, Open-Camera-Fork, GPLv3) · `:app-v2` (Kotlin/Compose, Issue #39) · `:spike` (Kotlin/Compose/CameraX, PR #21) · `:core-camera` (CameraX 1.7.0, speichert Fotos/Videos/Zeitraffer selbst per MediaStore) · `:core-ui` · `:core-media` (nur Filmchen-Datenmodell, Manifest, Papierkorb, Sicherung `FilmchenBackupFile`) · `:feature-filmchen` (Filmchen-Liste, Editor, Export) | `:app` bleibt als tägliche Referenz bis Meilenstein 1; `:app-v2` (`de.falkloewert.cameraapp.v2`, „Falks Kamera“, Material 3) ist die erste eigene Kamera-App auf `:core-camera`/`:core-ui` und wird zu Meilenstein 1 zum neuen `:app`; `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
-| **Vorarbeit (parallel)** | `rust/panorama-stitcher/` (Issue #23) | Eigenständiger, offline getesteter Rust-Stitching-Kern für Vollauflösungs-Panorama & 360°-Photo-Sphere. |
+| **Panorama (#244)** | `:feature-panorama360` · `rust/panorama-stitcher/` (Issue #23) | Eigenständiger, offline getesteter Rust-Stitching-Kern für Vollauflösungs-Panorama & 360°-Photo-Sphere. |
 | **v2-Neubau (Ziel)** | `:app`, `:feature-*`, `:core-*` + `rust/panorama-stitcher/` | Vor Ablösung von `:app` wird der Open-Camera-Stand als Git-Tag `v1-opencamera-archive` eingefroren. Ab v2 **100 % eigener Code**, `minSdk = 31`, Public-Ready. |
 
 ---
@@ -91,10 +91,11 @@ interface CameraEngine {
 ### 3.2 Rust-Stitching-Vertrag (`:feature-panorama360` ↔ `rust/panorama-stitcher/`)
 
 - **Prinzip „Disk first, RAM bounded“:** Kotlin speichert aufgenommene Vollauflösungs-Frames direkt als Dateien in einem Session-Arbeitsordner (inkl. Orientierungs-/FOV-Metadaten) — **niemals** als Liste voller `Bitmap`-Objekte im Java-Heap.
+- **Build (#244)** Gradle startet CMake 3.22.1 mit NDK 29.0.14206865. `cargo-ndk` erzeugt pro ABI eine optimierte statische Bibliothek. `bridge.c` bindet den bestehenden C-Vertrag aus `panorama_stitcher.h` in `libpanorama.so` ein. Die reguläre Kamera gibt die Vorschau frei, dann bindet `PanoramaCamera` in `:core-camera` Preview und ImageCapture mit maximaler verfügbarer 4:3-Auflösung. Die Ausgabegröße bleibt unbeschränkt bis zur JPEG-Formatgrenze.
 - **FFI-/JNI-Grenze:**
-  - **Eingabe:** `StitchRequest` (Pfad-Liste der Eingabe-Frames + Sensor-Pose/FOV, Modus `Horizontal360 | Vertical180 | Sphere360`, Zielpfad, maximales RAM-Budget).
-  - **Fortschritt/Abbruch:** Leichtgewichtiger Progress-Callback (`0..100 %`, Phase) + Cancellation-Token.
-  - **Ausgabe:** Fertiges Vollauflösungs-JPEG auf Disk mit eingebettetem, Immich-konformem **GPano-XMP** (`ProjectionType="equirectangular"`, `UsePanoramaViewer="True"`, exakte `FullPano*`/`CroppedArea*`-Dimensionen) und strukturierter Ergebnis-Diagnose (Breite, Höhe, Nahtfehler, Laufzeit, Peak-RAM).
+  - **Eingabe:** `StitchRequest` (Pfad-Liste der Eingabe-Frames + Sensor-Pose/FOV, Modus `HORIZONTAL | VERTICAL | SPHERE`, Zielpfad, maximales RAM-Budget).
+  - **Fortschritt/Abbruch:** Synchroner Fortschritts-Callback auf dem Worker. Abbruch signalisiert das atomare Session-Token. Nur Abbruch und Freigabe teilen eine Sperre.
+  - **Ausgabe:** Vollauflösungs-JPEG auf Disk. Kugel und horizontale Projektion erhalten **GPano-XMP** (`ProjectionType="equirectangular"`, `UsePanoramaViewer="True"`, exakte `FullPano*`/`CroppedArea*`-Dimensionen) aus dem Rust-Kern. Die transversale Vertikalprojektion bleibt ein gewöhnliches Hochformat. Die Diagnose enthält Breite, Höhe, Laufzeit, geschätzten Speicherbedarf, Paarzahl und Status des Nahtausgleichs.
 - **Offline-Qualitätssicherung:** Der gesamte Rust-Kern wird über `cargo fmt --check`, `cargo clippy -- -D warnings` und `cargo test` mit synthetischen Testbildern (horizontal, vertikal, 360°-Sphäre, XMP-Roundtrip, RAM-Budget) getestet — ohne Android-Gerät.
 
 ### 3.3 Medien- & Filmchen-Vertrag (`:core-media`)

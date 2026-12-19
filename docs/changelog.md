@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-19 (Panorama und 360°, #244)** Die Foto-Welt führt durch Schwenks und mehrreihige Kugelaufnahmen. CameraX schreibt Einzelbilder in voller Auflösung auf Disk. Rust fügt sie lokal zusammen. Kugeln öffnen sich direkt zum Drehen und Zoomen. Pixel- und Immich-Abnahme stehen aus.
+
 - **2026-12-19 (Astro-Modus #224)** Nacht-Blatt/Modus-Leiste bieten jetzt **Astro** (vorher grauer Platzhalter): Auslöser mit Sternen, Start ohne Stativ, Warten auf Ruhe („Handy ablegen / hinstellen“, X bricht ab), 3-s-Countdown mit Ton (Lautlos-Modus bleibt stumm), Fokus ∞. Eigene Camera2-Pipeline (AE aus, manuelle Zeit/ISO, YUV-Frames) plant die Dauer aus dem Anfangsbild (am Pixel kalibrierte Kurve, max. 4 min) und stapelt die Frames als Mittelwert mit progressiver Vorschau; großer Timer + echter Fortschrittsring, X → Stopp-Viereck nach dem ersten Frame, „Für bessere Fotos länger warten“/Wackel-Warnung über dem Auslöser, 1,5-s-Aufhebe-Puffer und einmaliger Hinweis „Gespeichert · Wackler erkannt“. Stack in 1920×1440-Klasse ohne Subpixel-Registrierung (Begründung im PR).
 
 - **2026-12-19 (Leiste oben rechts: Einklappen ohne Mitrutschen)** Auf- und Zuklappen: Timer und Raster blenden an ihrem Platz, nur der Pfeil gleitet über sie (`RailFold`). Die Leiste scrollt nur noch, wenn sie nicht passt; vorher schnitt der Scroll-Container die Namens-Pillen beim Ein- und Ausblenden links ab (z. B. „Nacht automatisch“) und den Pfeil unten. Außerdem blendet `FadeAway` jetzt ohne Offscreen-Ebene (`fadeAlpha`, `CompositingStrategy.ModulateAlpha`): `fadeIn`/`fadeOut` schnitten eine schrumpfende Namens-Pille links ab („imer“ statt „Timer“).

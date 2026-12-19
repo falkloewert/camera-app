@@ -72,14 +72,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal val cameraMedia = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
+
 /**
  * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera` (Filmchen clips in `Movies/Falks
  * Kamera/Filmchen/<folder>`, their manifests in the app's files with a backup in `Documents/Falks Kamera`; exported films next to the videos, clips for
  * editing apps in `Movies/Falks Kamera/Schnitt-Apps/<name>`), released with the ViewModel; the
  * settings sheet's choices come back from the last start. Without a light sensor there is no auto night.
  */
-internal val cameraMedia = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
-
 private val cameraViewModelFactory = viewModelFactory {
     initializer {
         val application = checkNotNull(this[APPLICATION_KEY]) as Application

@@ -43,6 +43,14 @@ Docker-Image neu bauen (z. B. nach Änderungen an `docker/android-builder.Docker
 - **Muster:** Hardware-unabhängige Berechnungen als `public static` (oder package-private static) Hilfsmethoden auslagern und ohne Android-Device-Abhängigkeit testen.
 - **Achtung:** `MyDebug.LOG` muss `false` bleiben (Android `Log.d` ist in reinen JVM-Tests nicht gemockt).
 
+## 2a. Geführte Serie und Kugel (#244)
+
+- Auf dem Build-PC einmal mit Rust ab 1.88 und `rustup` die Android-Ziele einrichten (`./scripts/setup-panorama.sh`). Den gepushten Branch mit `./scripts/pc-check.sh <branch>` prüfen. Auf docker01 kein Gradle, auch keine lokalen Build-Schritte der übrigen Abschnitte.
+- Für den JNI-Test zusätzlich `./scripts/pc-check.sh <branch> :feature-panorama360:assembleDebugAndroidTest` ausführen. Die Test-APK vom PC auf den Emulator installieren und `adb -s emulator-5560 shell am instrument -w de.falkloewert.cameraapp.feature.panorama.test/androidx.test.runner.AndroidJUnitRunner` ausführen. Prüft echte JPEGs auf Disk, JNI, Fortschritt, 2:1, GPano und Abbruch.
+- Foto-Welt ohne Dual oder Filmchen, Rotation-Vector und kalibrierte Linse. Bei „Panorama“ beide verfügbaren Linsenstufen und die Frontkamera vor dem Start testen. Hochkant am Horizont beginnen, mehrere Ziele halten und mit dem Viereck früh speichern. Dann den Kreis vollenden. Quer am Horizont starten, nach unten und dann bis oben führen. In der Galerie Hochformat, gerade Kanten und Endnaht prüfen.
+- In „360°“ alle Ziele am Horizont und darüber und darunter halten, die Fortschrittsanzeige beobachten. Nach dem Speichern im Viewer drehen und zoomen, schließen, über „360° öffnen“ wieder aufrufen. Original-JPEG in Immich Web öffnen und interaktiv drehen. Vollbildmaße im XMP müssen den JPEG-Maßen entsprechen, beide Versätze null.
+- Bei Aufnahme und beim Zusammenfügen abbrechen. Keine neue Albumdatei, keine Serienreste unter `cache/panoramas`, danach normale Fotoaufnahme möglich. Beim Wechsel aus Nacht und zurück Kamera und Anzeige prüfen. Ein Emulator ohne geeignete Sensoren kann keine echte Kameraführung belegen.
+
 ## 2b. Rust-Stitching-Kern (`rust/panorama-stitcher/`)
 
 Offline-Check für Formatierung, Clippy-Lints (`-D warnings`) sowie synthetische Panorama-/360°- und FFI-Tests (nutzt lokales `cargo` oder fällt automatisch auf die Docker-Sandbox `camera-app-rust-builder:local` zurück):

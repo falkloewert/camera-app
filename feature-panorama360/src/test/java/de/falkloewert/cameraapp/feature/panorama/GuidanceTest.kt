@@ -29,6 +29,9 @@ class GuidanceTest {
     }
 
     @Test fun sweepsUseThePhysicalOrientationAndCalibratedFieldOfView() {
+        assertFalse(validOptics(1.9, .4f))
+        assertFalse(validOptics(.5, 0f))
+        assertTrue(validOptics(.5, .5f))
         val horizontal = planSweep(false, 0, false, 178.0, .5, 1f)
         val vertical = planSweep(false, 1, false, 0.0, .5, 1f)
         assertEquals(Projection.HORIZONTAL, horizontal.projection)

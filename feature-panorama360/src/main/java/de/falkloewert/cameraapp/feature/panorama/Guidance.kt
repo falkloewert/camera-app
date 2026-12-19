@@ -70,6 +70,10 @@ internal data class Sweep(
     }
 }
 
+/** Reject an impossible calibrated FOV before offering a zoom step. */
+internal fun validOptics(shortTangent: Double, zoom: Float): Boolean =
+    zoom.isFinite() && zoom > 0 && shortTangent / zoom in 0.18..1.9
+
 /** Short-side tangent of the 4:3 half-angle comes from the main sensor width and focal length. */
 internal fun planSweep(
     sphere: Boolean,
@@ -79,13 +83,12 @@ internal fun planSweep(
     shortTangent: Double,
     zoom: Float,
 ): Sweep {
-    require(rotation in 0..3 && startYaw.isFinite() && shortTangent > 0 && zoom > 0)
+    require(rotation in 0..3 && startYaw.isFinite() && validOptics(shortTangent, zoom))
     val portrait = (rotation % 2 == 0) != naturalLandscape
     val short = 2 * atan(shortTangent / zoom).deg()
     val long = 2 * atan(shortTangent * 4 / 3 / zoom).deg()
     val h = if (portrait) short else long
     val v = if (portrait) long else short
-    require(short in 20.0..125.0 && long <= 150.0)
     val projection = when {
         sphere -> Projection.SPHERE
         portrait -> Projection.HORIZONTAL

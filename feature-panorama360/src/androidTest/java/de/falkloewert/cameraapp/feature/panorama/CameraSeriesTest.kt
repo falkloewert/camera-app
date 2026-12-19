@@ -1,0 +1,91 @@
+package de.falkloewert.cameraapp.feature.panorama
+
+import android.Manifest
+import android.graphics.BitmapFactory
+import android.graphics.SurfaceTexture
+import android.provider.MediaStore.Images.Media
+import android.view.Surface
+import androidx.camera.core.Preview
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.testing.TestLifecycleOwner
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import de.falkloewert.cameraapp.core.camera.PanoramaCamera
+import de.falkloewert.cameraapp.core.camera.capability.CameraXCapabilityScanner
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.media.MediaConfig
+import java.io.File
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+/** Two real CameraX captures. Only the device motion is synthetic, so no claim about seam quality. */
+class CameraSeriesTest {
+    @get:Rule val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA)
+
+    @Test fun guidedPartialSweepPublishesOneJpegAndClearsFrames() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver = context.contentResolver
+        val surface = Preview.SurfaceProvider { request ->
+            val texture = SurfaceTexture(false)
+            texture.setDefaultBufferSize(request.resolution.width, request.resolution.height)
+            val target = Surface(texture)
+            request.provideSurface(target, context.mainExecutor) {
+                target.release()
+                texture.release()
+            }
+        }
+        val uri = withContext(Dispatchers.Main) {
+            val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
+            val caps = CameraXCapabilityScanner.scan(context)
+            val optics = checkNotNull(caps.forFacing(LensFacing.BACK)?.shortTangent)
+            val plan = planSweep(false, 0, false, 0.0, optics, 1f)
+            val series = Series(plan, false)
+            val sensor = mutableStateOf<Attitude?>(null)
+            val camera = PanoramaCamera.open(context, owner, surface, LensFacing.BACK, 1f)
+            try {
+                withTimeout(120_000L) {
+                    val motion = launch {
+                        while (series.count < 2) {
+                            val yaw = Math.toRadians(plan.targets[series.count].yaw)
+                            val s = sin(yaw).toFloat()
+                            val c = cos(yaw).toFloat()
+                            sensor.value = Attitude(floatArrayOf(c, 0f, -s, -s, 0f, -c, 0f, 1f, 0f), System.nanoTime())
+                            delay(40)
+                        }
+                        series.finish()
+                    }
+                    val result = series.record(context, camera, MediaConfig("PanoramaTest"), { sensor.value }) {}
+                    motion.join()
+                    assertEquals(2, series.count)
+                    result
+                }
+            } finally {
+                camera.close()
+                owner.currentState = Lifecycle.State.DESTROYED
+            }
+        }
+        try {
+            val info = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, info) }
+            assertTrue(info.outWidth > 0 && info.outHeight > 0)
+            resolver.query(uri, arrayOf(Media.IS_PENDING, Media.MIME_TYPE), null, null, null)!!.use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+                assertEquals("image/jpeg", it.getString(1))
+            }
+            val header = resolver.openInputStream(uri)!!.buffered().use { stream ->
+                val bytes = ByteArray(4096)
+                String(bytes, 0, stream.read(bytes), Charsets.ISO_8859_1)
+            }
+            assertTrue(header.contains("GPano:CroppedAreaImageWidthPixels=\"${info.outWidth}\""))
+            assertTrue(File(context.cacheDir, "panoramas").listFiles().isNullOrEmpty())
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
+}

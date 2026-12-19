@@ -90,7 +90,7 @@ object CameraXCapabilityScanner {
             facing = facing,
             zoomRange = zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
             physicalLenses = lenses,
-            shortTangent = if (sensor != null && main != null) {
+            shortTangent = if (sensor != null) {
                 val short = minOf(sensor.width, sensor.height, maxOf(sensor.width, sensor.height) * 0.75f)
                 (short / (2.0 * main.focalLengthMm)).takeIf { it in 0.18..1.9 }
             } else null,

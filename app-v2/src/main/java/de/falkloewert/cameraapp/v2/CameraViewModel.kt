@@ -318,13 +318,7 @@ class CameraViewModel(
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
-    /**
-     * Dual camera on or off first: it may change the capture mode (from slow motion to video). Where that is
-     * rejected (recording, photo in progress) or waits for a running bind, the mode stays too, so the screen never
-     * lands in a mix of both.
-     * Night mode is a photo of its own: it turns dual off itself, so a rejection leaves dual on; any other mode ends
-     * it (CameraStateReducer: SelectMode).
-     */
+    /** The regular session remains detached until the guided screen leaves composition. */
     private val _guided = MutableStateFlow<ScreenMode?>(null)
     val guided: StateFlow<ScreenMode?> = _guided
     val capabilities get() = engine.capabilities
@@ -335,6 +329,13 @@ class CameraViewModel(
         it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO, sphere = sphere))
     }
 
+    /**
+     * Dual camera on or off first: it may change the capture mode (from slow motion to video). Where that is
+     * rejected (recording, photo in progress) or waits for a running bind, the mode stays too, so the screen never
+     * lands in a mix of both.
+     * Night mode is a photo of its own: it turns dual off itself, so a rejection leaves dual on; any other mode ends
+     * it (CameraStateReducer: SelectMode).
+     */
     fun selectMode(mode: ScreenMode) {
         if (mode.guided) {
             val camera = engine.state.value
