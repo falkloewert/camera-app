@@ -987,7 +987,7 @@ private fun Controls(
                 Box(
                     Modifier.fillMaxSize()
                         .offset { IntOffset(0, sheet.position.requireOffset().roundToInt()) }
-                        .then(sheet.drag(state.canOpenPro)),
+                        .proSheetDrag(sheet, state.canOpenPro),
                 ) {
                     Locked(panel == null) {
                         ProPanel(session, state, ruler?.control, glyphAngle, { sheet.moveTo(false) }, viewModel::resetAdjustments, onPanelHint)
@@ -1035,7 +1035,7 @@ private fun Dock(
             }
             Locked(state.photoDockBinding) {
                 FadeAway(true.takeIf { lastPro }) {
-                    Box(sheet.drag(state.canOpenPro)) {
+                    Box(Modifier.proSheetDrag(sheet, state.canOpenPro)) {
                         DockButton(Control.PRO, R.drawable.ic_settings, R.string.pro_open, glyphAngle) { sheet.moveTo(true) }
                     }
                 }

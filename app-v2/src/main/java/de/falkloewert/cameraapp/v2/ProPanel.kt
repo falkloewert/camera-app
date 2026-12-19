@@ -290,12 +290,21 @@ internal fun ProRuler(value: RulerValue, badge: AdjustmentBadge?, onStep: (Int) 
         change(step.coerceIn(latest.min, latest.max))
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
+    // The reset button already supplies the trailing space around its glyph.
+    val valueEnd by animateDpAsState(
+        if (value.step == 0) CameraSpacing.Md else 0.dp,
+        tween(FADE_MS, easing = SLIDE_EASING),
+        label = "valueEnd",
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             Modifier.height(CameraSpacing.MinTouchTarget).clip(CircleShape).background(overlayContainer()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(shown, Modifier.padding(horizontal = CameraSpacing.Md), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+            Text(
+                shown, Modifier.padding(start = CameraSpacing.Md, end = valueEnd),
+                style = MaterialTheme.typography.labelLarge, color = colors.primary,
+            )
             FadeAway(true.takeIf { value.step != 0 }, slide = Orientation.Horizontal) {
                 IconButton(onClick = { set(0) }, modifier = Modifier.testTag("PRO_RESET_ONE")) {
                     Icon(painterResource(R.drawable.ic_reset), stringResource(R.string.pro_reset), tint = colors.primary)

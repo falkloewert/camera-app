@@ -35,9 +35,10 @@ internal class ProSheetMotion(val heightPx: Float, private val scope: CoroutineS
     fun moveTo(open: Boolean) {
         scope.launch { position.animateTo(open, tween(FADE_MS, easing = SLIDE_EASING)) }
     }
-
-    fun drag(enabled: Boolean) = Modifier.anchoredDraggable(position, Orientation.Vertical, enabled = enabled)
 }
+
+internal fun Modifier.proSheetDrag(sheet: ProSheetMotion, enabled: Boolean) =
+    anchoredDraggable(sheet.position, Orientation.Vertical, enabled = enabled)
 
 @Composable
 internal fun rememberProSheetMotion(height: Dp): ProSheetMotion {
