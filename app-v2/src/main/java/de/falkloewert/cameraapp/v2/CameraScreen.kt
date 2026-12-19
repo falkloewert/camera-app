@@ -843,7 +843,10 @@ private fun Controls(
                     )
                 }
             }
-            FadeAway(state.astroNotice) { notice -> AstroNoticePill(notice) }
+            FadeAway(
+                state.astroNotice,
+                durationMs = if (state.astroNotice == AstroNotice.SHAKE) FADE_MS else ASTRO_TIP_FADE_MS,
+            ) { notice -> AstroNoticePill(notice) }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = footer.shutterBottom).padding(horizontal = CameraSpacing.Md),

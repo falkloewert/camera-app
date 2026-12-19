@@ -110,11 +110,12 @@ internal fun <T : Any> FadeAway(
     value: T?,
     modifier: Modifier = Modifier,
     slide: Orientation? = null,
+    durationMs: Int = FADE_MS,
     content: @Composable (T) -> Unit,
 ) {
     var last by remember { mutableStateOf(value) }
     if (value != null) last = value
-    val size = tween<IntSize>(FADE_MS, easing = SLIDE_EASING)
+    val size = tween<IntSize>(durationMs, easing = SLIDE_EASING)
     AnimatedVisibility(
         visible = value != null,
         modifier = modifier,
@@ -131,7 +132,7 @@ internal fun <T : Any> FadeAway(
     ) {
         // Not fadeIn/fadeOut: their layer draws offscreen at the shrinking size and cut off the left end of a name
         // pill while it faded (Falk 2026-12-19). Alpha per draw call needs no layer bounds.
-        val alpha by transition.animateFloat({ tween(FADE_MS) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
+        val alpha by transition.animateFloat({ tween(durationMs) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
         Box(Modifier.fadeAlpha { alpha }) { Locked(value == null) { last?.let { content(it) } } }
     }
 }

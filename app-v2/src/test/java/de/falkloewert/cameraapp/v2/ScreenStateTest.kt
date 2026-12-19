@@ -634,14 +634,14 @@ class ScreenStateTest {
     @Test
     fun astroTipsRotateWithPauses() {
         assertEquals(0, astroTipIndex(0))
-        assertEquals(0, astroTipIndex(3_999))
-        assertNull(astroTipIndex(4_000))
-        assertNull(astroTipIndex(5_999))
-        assertEquals(1, astroTipIndex(6_000))
-        assertEquals(2, astroTipIndex(12_000))
-        assertEquals(5, astroTipIndex(30_000))
-        assertEquals(0, astroTipIndex(36_000))
-        assertNull(astroTipIndex(10_000))
+        assertEquals(0, astroTipIndex(4_999))
+        assertNull(astroTipIndex(5_000))
+        assertNull(astroTipIndex(6_999))
+        assertEquals(1, astroTipIndex(7_000))
+        assertEquals(2, astroTipIndex(14_000))
+        assertEquals(5, astroTipIndex(35_000))
+        assertEquals(0, astroTipIndex(42_000))
+        assertNull(astroTipIndex(12_000))
         assertNull(astroTipIndex(1_000, tipCount = 0))
     }
 }

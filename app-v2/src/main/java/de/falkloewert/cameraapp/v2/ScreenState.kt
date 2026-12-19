@@ -707,12 +707,16 @@ sealed interface AstroNotice {
 internal const val ASTRO_TIP_COUNT = 6
 
 /** How long one tip stays and how long the place stays empty before the next one (#224). */
-internal const val ASTRO_TIP_SHOW_MS = 4_000L
+internal const val ASTRO_TIP_SHOW_MS = 5_000L
 internal const val ASTRO_TIP_HIDE_MS = 2_000L
 
+/** Tips fade in and out slowly, unlike the 250 ms controls (#224). */
+internal const val ASTRO_TIP_FADE_MS = 700
+
 /**
- * Which astro tip is shown at [elapsedMs], or null during the pause between tips: every 6 s the next tip name shows
- * for 4 s, then the place is empty for 2 s, so the hints do not sit there all the time (#224).
+ * Which astro tip is shown at [elapsedMs], or null during the pause between tips: every 7 s the next tip shows for
+ * 5 s (with a slow 700 ms fade in and out), then the place is empty for 2 s, so the hints do not sit there all the
+ * time (#224).
  */
 internal fun astroTipIndex(elapsedMs: Long, tipCount: Int = ASTRO_TIP_COUNT): Int? {
     if (tipCount <= 0) return null

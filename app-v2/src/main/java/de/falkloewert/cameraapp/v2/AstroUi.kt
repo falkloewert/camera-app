@@ -39,7 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -53,6 +55,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
@@ -251,16 +254,27 @@ internal fun AstroTimerOverlay(elapsedMs: Long, totalMs: Long, modifier: Modifie
     }
 }
 
-/** Hint pill above the shutter, in the zoom pill's place (#224): shake warning or a rotating tip. */
+/**
+ * Hint above the shutter, in the zoom pill's place (#224): the shake warning in its dark pill with the red-white
+ * icon, or one rotating tip as plain white text without a background box (slowly faded by the caller).
+ */
 @Composable
 internal fun AstroNoticePill(notice: AstroNotice, modifier: Modifier = Modifier) {
     val colors = CameraChromeColors
-    val shake = notice == AstroNotice.SHAKE
-    val tips = stringArrayResource(R.array.astro_tips)
-    val text = if (shake) {
-        stringResource(R.string.astro_shake_hint)
-    } else {
-        tips.getOrElse((notice as AstroNotice.Tip).index) { tips.firstOrNull().orEmpty() }
+    if (notice != AstroNotice.SHAKE) {
+        val tips = stringArrayResource(R.array.astro_tips)
+        val text = tips.getOrElse((notice as AstroNotice.Tip).index) { tips.firstOrNull().orEmpty() }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium.copy(
+                shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset.Zero, blurRadius = 8f),
+            ),
+            color = Color.White.copy(alpha = 0.92f),
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = modifier.testTag("ASTRO_NOTICE"),
+        )
+        return
     }
     Surface(
         shape = CircleShape,
@@ -272,11 +286,9 @@ internal fun AstroNoticePill(notice: AstroNotice, modifier: Modifier = Modifier)
             horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (shake) {
-                Icon(painterResource(R.drawable.ic_astro_shake), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(22.dp))
-            }
+            Icon(painterResource(R.drawable.ic_astro_shake), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(22.dp))
             Text(
-                text,
+                stringResource(R.string.astro_shake_hint),
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.primaryGlyph,
                 maxLines = 1,
