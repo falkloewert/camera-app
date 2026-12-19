@@ -22,6 +22,8 @@ internal data class BindPlan(
     val recording: Boolean,
     /** The night extension session is bound. */
     val night: Boolean,
+    /** The photo session belongs to astro mode (#224): fixed infinity focus, no Ultra HDR. */
+    val astro: Boolean,
     /** The photo capture is bound as Ultra HDR. */
     val ultraHdr: Boolean,
     /** Frame of the photo capture; null outside photo mode. */
@@ -56,7 +58,8 @@ internal fun bindPlan(
         dual = state.dual,
         recording = state.isRecording && videoMode && !state.dual,
         night = extensionsAvailable && CameraStateReducer.nightActive(state, caps) && lens !in nightFailed,
-        ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual &&
+        astro = CameraStateReducer.astroActive(state, caps),
+        ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode &&
             camera?.supportsUltraHdr == true && lens !in ultraHdrFailed,
         photoAspect = state.settings.photoAspect.takeIf { state.mode == CaptureMode.PHOTO },
         videoQuality = if (videoOrLapse) CameraStateReducer.videoQuality(state, camera) else null,

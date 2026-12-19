@@ -16,6 +16,7 @@ import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
@@ -30,6 +31,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -1008,7 +1010,7 @@ class CameraViewModelTest {
     fun worldSwitchReturnsToTheLastVideoMode() {
         startSession()
         assertEquals(CaptureWorld.PHOTO, state.world)
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT), state.worldModes)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), state.worldModes)
 
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)
@@ -1031,5 +1033,161 @@ class CameraViewModelTest {
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)
         assertNull(state.message)
+    }
+
+    // Astro mode (#224)
+
+    private fun selectAstro() {
+        startSession()
+        vm.selectMode(ScreenMode.ASTRO)
+        assertEquals(ScreenMode.ASTRO, state.screenMode)
+    }
+
+    /** Feeds quiet samples until the motion filter has decayed and confirmed rest, starting the countdown. */
+    private fun restIntoCountdown() {
+        repeat(30) {
+            now += 50
+            vm.onAstroMotion(0f, 0f)
+        }
+        assertEquals(ASTRO_COUNTDOWN_SECONDS, state.astroCountdown)
+    }
+
+    /** Rests until the countdown starts and runs it so the astro exposure starts. */
+    private fun startAstroExposure() {
+        vm.onShutter()
+        assertTrue(state.astroWaiting)
+        restIntoCountdown()
+        waitFor(ASTRO_COUNTDOWN_SECONDS)
+        assertNotNull(state.astroCapture)
+        assertTrue(engine.actions.contains(CameraAction.StartAstro))
+    }
+
+    @Test
+    fun astroIsChosenFromTheNightSettingAndLeavesBackToPhoto() {
+        startSession()
+        vm.selectNightSetting(NightSetting.ASTRO)
+
+        assertEquals(ScreenMode.ASTRO, state.screenMode)
+        assertEquals(NightSetting.ASTRO, state.nightChoice)
+        assertEquals(true, state.nightPill?.astro)
+        assertEquals(NightSetting.ASTRO, state.nightChoice)
+
+        vm.selectNightSetting(NightSetting.AUTO)
+        assertEquals(ScreenMode.PHOTO, state.screenMode)
+        assertFalse(engine.state.value.astroMode)
+        assertEquals(LightMode.AUTO_NIGHT, engine.state.value.settings.light)
+    }
+
+    @Test
+    fun astroWaitsForRestAndResetsTheCountdownOnMovement() {
+        selectAstro()
+        vm.onShutter()
+        assertTrue(state.astroWaiting)
+        assertFalse(state.worldSwitchVisible)
+        assertFalse(state.modeBarVisible)
+        assertTrue(state.zoomChips.isEmpty())
+        assertTrue(state.shutterEnabled)
+
+        // Still resting: the countdown starts after the confirm time.
+        restIntoCountdown()
+        assertFalse(state.astroWaiting)
+
+        // Moving during the countdown sends it back to waiting, nothing starts.
+        now += 100
+        vm.onAstroMotion(0.8f, 0f)
+        assertNull(state.astroCountdown)
+        assertTrue(state.astroWaiting)
+        waitFor(3)
+        assertFalse(engine.actions.contains(CameraAction.StartAstro))
+
+        // Resting again restarts the countdown and then starts the exposure.
+        restIntoCountdown()
+        waitFor(ASTRO_COUNTDOWN_SECONDS)
+        assertNotNull(state.astroCapture)
+        assertTrue(state.astroCapture!!.preview == null)
+        assertFalse(state.astroRunning && state.astroWaiting)
+    }
+
+    @Test
+    fun astroShutterCancelsTheWaitAndTheFirstFrameTurnsXIntoStop() {
+        selectAstro()
+        vm.onShutter()
+        assertTrue(state.astroWaiting)
+        // A second tap while waiting cancels the whole flow without touching the camera.
+        vm.onShutter()
+        assertFalse(state.astroWaiting)
+
+        startAstroExposure()
+        val progress = 60_000L
+        engine.simulateAstroProgress(elapsedMs = 1_000, totalMs = progress, framesDone = 1)
+        assertEquals(1, state.astroCapture?.framesDone)
+        assertTrue(state.astroDimmed)
+        assertEquals(AstroNotice.WAIT_LONGER, state.astroNotice)
+        assertEquals(ShutterButtonState.PhotoStop, state.shutter)
+        assertEquals(1f / 60f, state.astroCapture!!.progress, 0.001f)
+
+        // A tap wakes the dimmed screen without stopping the exposure.
+        vm.wakeAstro()
+        assertFalse(state.astroDimmed)
+        engine.simulateAstroProgress(elapsedMs = 2_000, totalMs = progress, framesDone = 2)
+        assertFalse(state.astroDimmed)
+
+        // The stop square ends the exposure and saves the stack.
+        vm.onShutter()
+        assertEquals(CameraAction.StopAstro, engine.actions.last())
+        assertNull(state.astroCapture)
+        assertEquals("content://fake/photo/1", state.lastSaved?.uri)
+        assertEquals(ShutterTrigger.PHOTO, state.cue?.trigger)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun xBeforeTheFirstFrameAbortsWithoutSaving() {
+        selectAstro()
+        startAstroExposure()
+        assertEquals(0, state.astroCapture?.framesDone)
+
+        vm.onShutter()
+
+        assertEquals(CameraAction.StopAstro, engine.actions.last())
+        assertNull(state.astroCapture)
+        assertNull(state.lastSaved)
+        assertEquals(0, engine.state.value.photosInProgress)
+        assertTrue(state.shutterEnabled)
+    }
+
+    @Test
+    fun astroShakeShowsTheWarningAndOneSavedHint() {
+        selectAstro()
+        startAstroExposure()
+        engine.simulateAstroProgress(elapsedMs = 1_000, totalMs = 60_000, framesDone = 1)
+
+        // A few strong samples cross the smoothed shake threshold.
+        repeat(6) {
+            now += 50
+            vm.onAstroMotion(1.2f, 0f)
+        }
+        assertEquals(true, engine.state.value.astroCapture?.shaking)
+        assertEquals(AstroNotice.SHAKE, state.astroNotice)
+
+        engine.simulateAstroFinish(shakeWarning = true)
+        assertEquals(MessageKind.ASTRO_SHAKE, state.message?.kind)
+        assertNull(state.astroCapture)
+        val id = state.message!!.id
+        vm.onMessageShown(id)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun leavingAstroDropsTheStillnessWait() {
+        selectAstro()
+        vm.onShutter()
+        assertTrue(state.astroWaiting)
+
+        vm.selectNightSetting(NightSetting.AUTO)
+
+        assertEquals(ScreenMode.PHOTO, state.screenMode)
+        assertFalse(state.astroWaiting)
+        assertFalse(engine.actions.contains(CameraAction.StartAstro))
     }
 }

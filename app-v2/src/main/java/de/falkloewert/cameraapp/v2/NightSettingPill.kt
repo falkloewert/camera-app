@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
@@ -53,21 +52,18 @@ internal fun nightCellIndex(x: Float, cellWidth: Float): Int =
 /**
  * Night choice of the night tile (#218): the small limit pill above and the pill Aus/Auto/Max/Astro in the zoom
  * pill's look. Dragging across the pill switches cells like a tap; the pill itself stays still (Falk 2026-12-19).
- * The limit pill shows the reference for Auto and Max and leaves while Off. Astro is a greyed placeholder
- * ("Kommt bald"), a drag skips it.
+ * The limit pill shows the reference for Auto and Max and leaves while Off. Astro is the long-exposure astro mode
+ * of #224 and switches straight into it.
  */
 @Composable
 internal fun NightSettingPill(
     setting: NightSetting,
     onSelect: (NightSetting) -> Unit,
-    onHint: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = CameraChromeColors
-    val soon = stringResource(R.string.pro_soon)
     val current by rememberUpdatedState(setting)
     val select by rememberUpdatedState(onSelect)
-    val hint by rememberUpdatedState(onHint)
     val view = LocalView.current
     fun pick(choice: NightSetting, tick: Boolean) {
         if (choice == current) return
@@ -111,8 +107,7 @@ internal fun NightSettingPill(
                             if (!change.pressed) {
                                 change.consume()
                                 if (!dragged) {
-                                    val choice = NIGHT_CHOICES[nightCellIndex(position.x, cell)]
-                                    if (choice == NightSetting.ASTRO) hint(soon) else pick(choice, tick = true)
+                                    pick(NIGHT_CHOICES[nightCellIndex(position.x, cell)], tick = true)
                                 }
                                 break
                             }
@@ -123,8 +118,7 @@ internal fun NightSettingPill(
                                 val index = nightCellIndex(position.x, cell)
                                 if (index != lastIndex) {
                                     lastIndex = index
-                                    val choice = NIGHT_CHOICES[index]
-                                    if (choice != NightSetting.ASTRO) pick(choice, tick = true)
+                                    pick(NIGHT_CHOICES[index], tick = true)
                                 }
                                 change.consume()
                             }
@@ -135,7 +129,6 @@ internal fun NightSettingPill(
         ) {
             NIGHT_CHOICES.forEach { choice ->
                 val active = choice == setting
-                val enabled = choice != NightSetting.ASTRO
                 val label = stringResource(choice.labelRes())
                 Box(
                     modifier = Modifier
@@ -144,9 +137,8 @@ internal fun NightSettingPill(
                         .semantics {
                             selected = active
                             contentDescription = label
-                            if (!enabled) stateDescription = soon
                             onClick {
-                                if (enabled) pick(choice, tick = true) else hint(soon)
+                                pick(choice, tick = true)
                                 true
                             }
                         },
@@ -158,11 +150,7 @@ internal fun NightSettingPill(
                     Text(
                         text = label,
                         style = CameraTextStyles.zoomStop,
-                        color = when {
-                            active -> colors.cameraOnAccent
-                            enabled -> colors.primaryGlyph
-                            else -> colors.primaryGlyph.copy(alpha = LOCKED_ALPHA)
-                        },
+                        color = if (active) colors.cameraOnAccent else colors.primaryGlyph,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,

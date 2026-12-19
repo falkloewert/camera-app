@@ -4,5 +4,6 @@
     <string name="core_ui_shutter_take_photo">Foto aufnehmen</string>
     <string name="core_ui_shutter_capturing_photo">Foto wird aufgenommen</string>
     <string name="core_ui_shutter_start_video">Videoaufnahme starten</string>
+    <string name="core_ui_shutter_stop_photo">Astro-Aufnahme beenden</string>
     <string name="core_ui_shutter_stop_video">Videoaufnahme stoppen</string>
 </resources>

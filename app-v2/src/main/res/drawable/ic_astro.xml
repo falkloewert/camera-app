@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stars of the astro mode (#224): own drawing, three four-point sparkles, tinted by the Icon composable. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9.5,3 L11.4,7.1 L15.5,9 L11.4,10.9 L9.5,15 L7.6,10.9 L3.5,9 L7.6,7.1 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18,2 L18.9,4.1 L21,5 L18.9,5.9 L18,8 L17.1,5.9 L15,5 L17.1,4.1 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17.5,13 L18.8,15.7 L21.5,17 L18.8,18.3 L17.5,21 L16.2,18.3 L13.5,17 L16.2,15.7 Z" />
+</vector>

@@ -4,5 +4,6 @@
     <string name="core_ui_shutter_take_photo">Take photo</string>
     <string name="core_ui_shutter_capturing_photo">Capturing photo</string>
     <string name="core_ui_shutter_start_video">Start video recording</string>
+    <string name="core_ui_shutter_stop_photo">Stop astro capture</string>
     <string name="core_ui_shutter_stop_video">Stop video recording</string>
 </resources>

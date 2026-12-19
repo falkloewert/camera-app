@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
 import android.view.Surface
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -108,6 +109,8 @@ sealed interface CameraResult {
         val mode: CaptureMode,
         val endReason: CameraError? = null,
         val subfolder: String? = null,
+        /** An astro shot (#224) saw a real shake during exposure outside the pickup buffer. */
+        val shakeWarning: Boolean = false,
     ) : CameraResult
     data class Failed(val error: CameraError) : CameraResult
 }
@@ -128,6 +131,16 @@ data class CameraUiState(
      * in a dark scene; no flash. Ends with any other mode, with dual or on a lens without night. Not kept across starts.
      */
     val nightMode: Boolean = false,
+    /**
+     * Astro mode of the night choice (#224): long multi-frame photo with manual exposure and fixed infinity focus;
+     * needs a lens with [CameraCapability.supportsAstro]. Exclusive with [nightMode] and [dual], not kept across starts.
+     */
+    val astroMode: Boolean = false,
+    /**
+     * A running astro exposure (#224): elapsed and planned time, completed frames, latest preview and shake warning.
+     * Null outside an astro capture. While it is set the pending photo counts in [photosInProgress].
+     */
+    val astroCapture: AstroCapture? = null,
     /**
      * Where the dual bubble sits; kept when dual ends, so it comes back in the same corner. It starts top left, the
      * app's switches sit top right (#125).

@@ -445,6 +445,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
         private val MODES = linkedMapOf(
             "foto" to ScreenMode.PHOTO,
             "nacht" to ScreenMode.NIGHT,
+            "astro" to ScreenMode.ASTRO,
             "video" to ScreenMode.VIDEO,
             "zeitlupe" to ScreenMode.SLOW_MOTION,
             "zeitraffer" to ScreenMode.TIME_LAPSE,

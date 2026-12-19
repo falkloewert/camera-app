@@ -54,6 +54,7 @@ class ProAdjustmentsTest {
         // Default light wish is auto night: the night tile shows with Auto, also in a bright scene.
         assertEquals(NightSetting.AUTO, screen().nightChoice)
         assertEquals(NightSetting.MAX, screen(photo.copy(nightMode = true)).nightChoice)
+        assertEquals(NightSetting.ASTRO, screen(photo.copy(astroMode = true)).nightChoice)
         assertNull(screen(photo.copy(settings = CaptureSettings(light = LightMode.OFF))).nightChoice)
         assertNull(screen(photo.copy(dual = true)).nightChoice)
         assertEquals(Control.PRO_BRIGHTNESS, ProPanelState().selected)

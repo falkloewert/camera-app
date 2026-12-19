@@ -42,6 +42,7 @@ class FakeCameraEngine(
     override fun dispatch(action: CameraAction) {
         _actions += action
         val wasRecording = _state.value.isRecording
+        val astroBefore = _state.value.astroCapture
         val reduction = CameraStateReducer.reduce(_state.value, action, _capabilities.value)
         _state.value = reduction.state
         if (!reduction.accepted) return
@@ -58,6 +59,12 @@ class FakeCameraEngine(
             CameraAction.CapturePhoto -> finish(CaptureMode.PHOTO, "content://fake/photo/${++photoCount}")
             CameraAction.StopRecording ->
                 finish(_state.value.mode, "content://fake/video/${++videoCount}")
+            CameraAction.StopAstro ->
+                if (astroBefore?.framesDone == 0) {
+                    // X before the first frame: aborted without a result (the reducer already cleared it).
+                } else {
+                    finishAstro(shakeWarning = false)
+                }
             else -> Unit
         }
     }
@@ -112,6 +119,28 @@ class FakeCameraEngine(
         _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(saved))
     }
 
+    /** Simulates an astro capture frame/progress update (#224). */
+    fun simulateAstroProgress(elapsedMs: Long, totalMs: Long, framesDone: Int, preview: android.graphics.Bitmap? = null) {
+        if (_state.value.astroCapture == null) return
+        _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.AstroProgress(elapsedMs, totalMs, framesDone, preview))
+    }
+
+    /** Simulates the end of the astro capture that is running: saved, with the shake flag if given. */
+    fun simulateAstroFinish(shakeWarning: Boolean = false) = finishAstro(shakeWarning)
+
+    /** Simulates an astro capture that fails while starting or stacking. */
+    fun simulateAstroFailure(error: CameraError = CameraError(CameraErrorCode.CAPTURE_FAILED, "astro failed")) {
+        if (_state.value.astroCapture == null) return
+        _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(CameraResult.Failed(error)))
+    }
+
+    private fun finishAstro(shakeWarning: Boolean) {
+        if (_state.value.astroCapture == null) return
+        val folder = _state.value.captureFolder
+        val result = CameraResult.Saved("content://fake/photo/${++photoCount}", CaptureMode.PHOTO, subfolder = folder, shakeWarning = shakeWarning)
+        _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(result))
+    }
+
     /** The bound camera reports an error, e.g. [CameraErrorCode.CAMERA_IN_USE]. */
     fun simulateCameraUnavailable(code: CameraErrorCode) {
         _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.CameraUnavailable(CameraError(code)))
@@ -139,6 +168,7 @@ class FakeCameraEngine(
                     facing = LensFacing.BACK,
                     zoomRange = ZoomRange(0.5f, 30f),
                     supportsNight = true,
+                    supportsAstro = true,
                     supportsManualWhiteBalance = true,
                     supportsTimeLapse = true,
                     hasFlashUnit = true,
