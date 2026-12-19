@@ -17,6 +17,7 @@ import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.LongExposure
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -392,17 +393,18 @@ class CameraViewModel(
         val state = engine.state.value
         if (state.mode == CaptureMode.PHOTO && state.astroMode && !state.dual) return onAstroShutter()
         if (countdownJob != null) return cancelCountdown()
+        if (state.astroCapture != null) return engine.dispatch(CameraAction.StopAstro)
+        val action = when {
+            state.longExposure != null -> CameraAction.StartAstro
+            state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
+            state.isRecording -> CameraAction.StopRecording
+            else -> CameraAction.StartRecording
+        }
         val seconds = local.value.timerSeconds
         if (seconds > 0 && !state.isRecording && uiState.value.shutterEnabled) {
-            return startCountdown(seconds, state.mode, state.lens, if (state.mode == CaptureMode.PHOTO) CameraAction.CapturePhoto else CameraAction.StartRecording)
+            return startCountdown(seconds, state.mode, state.lens, action)
         }
-        engine.dispatch(
-            when {
-                state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
-                state.isRecording -> CameraAction.StopRecording
-                else -> CameraAction.StartRecording
-            },
-        )
+        engine.dispatch(action)
     }
 
     /**
@@ -483,6 +485,8 @@ class CameraViewModel(
     fun onAstroMotion(omega: Float, accel: Float) {
         val now = clock()
         val reading = astroMotion.update(omega, accel, now)
+        val steady = reading.stillForMs >= 1_000L && !reading.shaking
+        if (local.value.steady != steady) local.update { it.copy(steady = steady) }
         when (local.value.astroStage) {
             AstroStage.WAITING -> if (astroMotion.ready(reading)) startAstroCountdown()
             AstroStage.COUNTDOWN -> if (reading.moving) backToAstroWaiting()
@@ -525,7 +529,9 @@ class CameraViewModel(
         astroMotion.reset()
         astroShakeSent = false
         val capture = engine.state.value.astroCapture
-        if (capture != null && !capture.saving) engine.dispatch(CameraAction.CancelAstro)
+        if (capture != null && !capture.saving) {
+            engine.dispatch(if (engine.state.value.longExposure != null) CameraAction.StopAstro else CameraAction.CancelAstro)
+        }
         local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null) }
     }
 
@@ -554,11 +560,17 @@ class CameraViewModel(
 
     fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))
 
+    fun setLongExposure(subject: LongExposure?) {
+        if (countdownJob == null) engine.dispatch(CameraAction.SetLongExposure(subject))
+    }
+
+    fun wakeLongExposure() = engine.dispatch(CameraAction.WakeLongExposure)
+
     fun setLight(light: LightMode) = engine.dispatch(CameraAction.SetLight(light))
 
     /**
      * Night choice of the night tile (#218): Off turns auto night off, Auto turns it on (both leave night mode back to
-     * photo), Max selects night mode; Astro is a grey placeholder and changes nothing.
+     * photo), Max selects night mode, Astro selects the timed stack.
      */
     fun selectNightSetting(setting: NightSetting) {
         val state = engine.state.value

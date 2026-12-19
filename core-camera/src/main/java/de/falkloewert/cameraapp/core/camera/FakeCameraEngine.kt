@@ -84,7 +84,7 @@ class FakeCameraEngine(
                 exposureRange = EXPOSURE_RANGE,
                 warmthAvailable = !_state.value.dual && CameraStateReducer.warmthSupported(
                     _state.value.mode,
-                    CameraStateReducer.nightActive(_state.value, caps),
+                    CameraStateReducer.nightActive(_state.value, caps) || _state.value.longExposure != null,
                     camera,
                 ),
                 photoAspect = _state.value.settings.photoAspect.takeIf { _state.value.mode == CaptureMode.PHOTO },
@@ -169,6 +169,7 @@ class FakeCameraEngine(
                     zoomRange = ZoomRange(0.5f, 30f),
                     supportsNight = true,
                     supportsAstro = true,
+                    supportsLongExposure = true,
                     supportsManualWhiteBalance = true,
                     supportsTimeLapse = true,
                     hasFlashUnit = true,

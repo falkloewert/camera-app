@@ -111,6 +111,7 @@ object CameraStateReducer {
         val lens = LensFacing.entries.firstOrNull { caps.forFacing(it) != null } ?: return state
         return state.copy(
             lens = lens,
+            longExposure = null,
             zoomRatio = 1f,
             mode = if (supports(state.mode, lens, caps)) state.mode else CaptureMode.VIDEO,
             nightMode = state.nightMode && caps.forFacing(lens)?.supportsNight == true,
@@ -133,8 +134,12 @@ object CameraStateReducer {
      */
     fun nightActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
         (state.nightMode || state.settings.light == LightMode.AUTO_NIGHT && state.sceneDark) &&
-            state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode &&
+            state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode && state.longExposure == null &&
             caps.forFacing(state.lens)?.supportsNight == true && state.lens !in state.nightRefused
+
+    fun supportsLongExposure(state: CameraUiState, caps: CameraCapabilities): Boolean =
+        state.nightMode && state.lens !in state.nightRefused &&
+            caps.forFacing(state.lens)?.let { it.supportsNight && it.supportsLongExposure } == true
 
     /** The astro mode of [state] runs a photo capture on a lens that supports it (#224). */
     fun astroActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
@@ -236,6 +241,7 @@ object CameraStateReducer {
                     rebinding(
                         state.copy(
                             lens = action.facing,
+                            longExposure = null,
                             zoomRatio = state.zoomRange.clamp(1f),
                             // Slow motion and time lapse are not offered by every lens, fall back to normal video.
                             mode = if (supports(state.mode, action.facing, caps)) state.mode else CaptureMode.VIDEO,
@@ -256,9 +262,9 @@ object CameraStateReducer {
                 // A rebind or switch to video would fail or race with the pending photo capture.
                 state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 // Night or astro mode back to photo: the same session where auto night runs anyway (a dark scene).
-                action.mode == state.mode -> state.copy(nightMode = false, astroMode = false).let {
+                action.mode == state.mode -> state.copy(nightMode = false, astroMode = false, longExposure = null).let {
                     accept(
-                        if (nightActive(it, caps) != nightActive(state, caps) || it.astroMode != state.astroMode) rebinding(it) else it,
+                        if (state.longExposure != null || nightActive(it, caps) != nightActive(state, caps) || it.astroMode != state.astroMode) rebinding(it) else it,
                     )
                 }
                 !supports(action.mode, state.lens, caps) && !caps.isScanned ->
@@ -274,6 +280,7 @@ object CameraStateReducer {
                                 mode = action.mode,
                                 dual = state.dual && action.mode in DUAL_MODES,
                                 nightMode = false,
+                                longExposure = null,
                                 astroMode = false,
                                 zoomRange = range,
                                 zoomRatio = range.clamp(state.zoomRatio),
@@ -300,6 +307,7 @@ object CameraStateReducer {
                             dual = action.enabled,
                             mode = if (action.enabled && state.mode !in DUAL_MODES) CaptureMode.VIDEO else state.mode,
                             nightMode = state.nightMode && !action.enabled,
+                            longExposure = null,
                             astroMode = state.astroMode && !action.enabled,
                         ),
                     ),
@@ -319,15 +327,35 @@ object CameraStateReducer {
                     val range = usefulZoom(limits(CaptureMode.PHOTO, state.zoomRange), CaptureMode.PHOTO, caps.forFacing(state.lens))
                     val next = state.copy(
                         nightMode = action.enabled,
+                        longExposure = null,
                         astroMode = false,
                         mode = CaptureMode.PHOTO,
                         dual = false,
                         zoomRange = range,
                         zoomRatio = range.clamp(state.zoomRatio),
                     )
-                    val changes = nightActive(next, caps) != nightActive(state, caps) || next.mode != state.mode ||
+                    val changes = state.longExposure != null || nightActive(next, caps) != nightActive(state, caps) || next.mode != state.mode ||
                         next.dual != state.dual || next.astroMode != state.astroMode
                     accept(if (changes) rebinding(next) else next)
+                }
+            }
+
+            CameraAction.WakeLongExposure -> {
+                val capture = state.astroCapture
+                if (state.stackScreenSaver && capture != null) {
+                    accept(state.copy(astroCapture = capture.copy(lastWakeMs = capture.elapsedMs)))
+                } else ignore(state)
+            }
+
+            is CameraAction.SetLongExposure -> when {
+                action.subject == state.longExposure -> ignore(state)
+                !state.nightMode || state.dual || state.astroMode || state.mode != CaptureMode.PHOTO ||
+                    state.photosInProgress > 0 || state.isRecording || state.binding != BindingStatus.BOUND -> ignore(state)
+                action.subject != null && !supportsLongExposure(state, caps) ->
+                    reject(state, CameraErrorCode.UNSUPPORTED, "no manual night stack on ${state.lens}")
+                else -> {
+                    val next = state.copy(longExposure = action.subject)
+                    accept(if (state.longExposure?.infinity == action.subject?.infinity) next else rebinding(next))
                 }
             }
 
@@ -342,6 +370,7 @@ object CameraStateReducer {
                     val range = usefulZoom(limits(CaptureMode.PHOTO, state.zoomRange), CaptureMode.PHOTO, caps.forFacing(state.lens))
                     val next = state.copy(
                         astroMode = action.enabled,
+                        longExposure = null,
                         nightMode = false,
                         mode = CaptureMode.PHOTO,
                         dual = false,
@@ -510,7 +539,7 @@ object CameraStateReducer {
                     } else {
                         reject(state, CameraErrorCode.NOT_READY, "no photo while this recording")
                     }
-                state.astroMode -> reject(state, CameraErrorCode.NOT_READY, "astro needs its own capture action")
+                state.astroMode || state.longExposure != null -> reject(state, CameraErrorCode.NOT_READY, "stack needs its own capture action")
                 state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND ->
                     reject(state, CameraErrorCode.NOT_READY, "photo needs bound photo mode")
                 // The bound session decides, not the wish: a lens may have fallen back to normal photos.
@@ -526,7 +555,9 @@ object CameraStateReducer {
             }
 
             CameraAction.StartAstro -> when {
-                !astroActive(state, caps) -> reject(state, CameraErrorCode.NOT_READY, "astro needs astro mode on a capable lens")
+                !astroActive(state, caps) && !(state.longExposure != null && supportsLongExposure(state, caps) &&
+                    state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode) ->
+                    reject(state, CameraErrorCode.NOT_READY, "stack needs a capable lens and mode")
                 state.binding != BindingStatus.BOUND || state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "camera not ready for astro")
                 state.astroCapture != null || state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 else -> accept(state.copy(photosInProgress = state.photosInProgress + 1, astroCapture = AstroCapture()))
@@ -560,7 +591,7 @@ object CameraStateReducer {
             // Exposure and warmth last across taps (#112, before 2026-12-11 a tap reset them).
             // After a live swap the control reaches the camera in the bubble, not the one tapped.
             is CameraAction.FocusAt ->
-                if (state.binding == BindingStatus.BOUND && !state.liveSwapped) accept(state) else ignore(state)
+                if (state.binding == BindingStatus.BOUND && !state.liveSwapped && state.longExposure == null) accept(state) else ignore(state)
 
             // Like the sliders: after a live swap it would reach the bubble camera mid-clip.
             CameraAction.ResetAdjustments ->
@@ -628,6 +659,7 @@ object CameraStateReducer {
                 nightRefused = if (event.nightRefused) state.nightRefused + state.lens else state.nightRefused,
                 // The lens fell back to the normal session: night mode would only pretend.
                 nightMode = state.nightMode && !event.nightRefused,
+                longExposure = state.longExposure.takeUnless { event.nightRefused },
             )
         }
         // A running recording stays until its Finished: the engine stops it, the clip is still saved. A failed dual

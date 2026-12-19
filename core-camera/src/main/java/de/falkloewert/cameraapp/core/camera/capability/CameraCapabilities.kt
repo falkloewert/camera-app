@@ -66,6 +66,8 @@ data class CameraCapability(
      * the Camera2 pipeline can capture several stacked frames with manual exposure.
      */
     val supportsAstro: Boolean = false,
+    /** Manual YUV capture for repeated exposures, even on sensors whose maximum is below one second. */
+    val supportsLongExposure: Boolean = false,
     /** Auto white balance can be switched off for manual color gains (Camera2 MANUAL_POST_PROCESSING). */
     val supportsManualWhiteBalance: Boolean = false,
     /** The lens records normal video, which time lapse builds on (frame selection in an effect). */

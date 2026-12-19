@@ -110,6 +110,10 @@
 - **Feature 9 – Serienbilder als Stapel:** Serienbilder sollen in Android-Galerie & Immich als zusammengehöriger Stapel erscheinen (z. B. über Google-Burst-Dateinamen/XMP-Konvention — vor Umsetzung kurz gegen Immich/Galerie verifizieren).
 - **Feature 10 (PM-19) – Fokus-Tippen mit Helligkeit & Warm/Kalt:** Nach Tippen auf eine Sucher-Stelle erscheinen links übereinander am Sucher-Rand (damit rechts die aufklappbare Leiste frei bleibt; im Dual-Modus weicht Helligkeit einer Blase links in die freie Hälfte aus) zwei vertikale Regler für **Helligkeit (Belichtungskompensation)** und **Warm/Kalt (Weißabgleich)** samt Reset-Pfeil (`↺`). Geltungsdauer (Falks Wunsch 2026-12-11, #112, löst die Entscheidung vom 2026-11-30 ab): die Werte bleiben über Tippen, Modus-, Kamerawechsel und App-Neustart, global für alle Kameras und Modi; ein Abzeichen oben links zeigt, solange etwas verstellt wirkt, Tippen darauf setzt beide auf neutral; nahe 0 rastet der Regler mit Haptik auf 0 ein; Helligkeit wird in EV gespeichert, höchstens ±2 EV. Foto und Video gleich. Zeitlupe, Dual und Nacht-Foto nur Helligkeit (die Session nimmt keinen manuellen Weißabgleich; im Dual-Modus wirkt Helligkeit auf das große Bild). Jeder Regler nur, wenn die Kamera ihn meldet. Das Pro-Panel gibt es in v2 noch nicht.
 
+### Langzeitbelichtung (#135)
+
+Im Modus Nacht bietet Max auf geeigneten Kameras zusätzlich „Langzeit ∞“. Sterne und Dunkelheit werden aus vielen Einzelbildern gemittelt, Lichtspuren und Sternspuren durch Aufhellen gesammelt. Der Auslöser startet und stoppt ohne festes Zeitlimit. Zielkreis, laufende Zeit, Zwischenbild und Akku-/Wärmewarnung begleiten die Aufnahme. Der Schoner nach 30 s lässt sich antippen. Gespeichert wird ein JPEG im Album oder Filmchen. Ein zusätzliches Zeitraffer-Video bleibt offen.
+
 ### 4.7 Abgeblasene & gemerkte Punkte (für v2 im Hinterkopf)
 
 | Punkt | Thema | Stand / Behandlung in v2 |

@@ -67,6 +67,7 @@ enum class Control(val label: String, val place: Place) {
     NIGHT_PILL("Nacht-Pille", Place.DOCK_RIGHT),
     /** Auto/Max/Astro choice of the night sheet (#218), in the zoom pill's place above the shutter while the night tile is open. */
     NIGHT_SETTING("Nacht-Stufen", Place.ABOVE_SHUTTER),
+    LONG_EXPOSURE("Langzeit", Place.ABOVE_SHUTTER),
     PRO("Regler öffnen", Place.DOCK_RIGHT),
     PRO_BRIGHTNESS("Helligkeit", Place.PRO_PANEL),
     PRO_SHADOWS("Schatten", Place.PRO_PANEL),
@@ -171,6 +172,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
             setOf(
+                Control.LONG_EXPOSURE,
                 Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
                 Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
                 Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,

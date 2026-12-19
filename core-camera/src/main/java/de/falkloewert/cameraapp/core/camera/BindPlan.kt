@@ -58,8 +58,8 @@ internal fun bindPlan(
         dual = state.dual,
         recording = state.isRecording && videoMode && !state.dual,
         night = extensionsAvailable && CameraStateReducer.nightActive(state, caps) && lens !in nightFailed,
-        astro = CameraStateReducer.astroActive(state, caps),
-        ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode &&
+        astro = CameraStateReducer.astroActive(state, caps) || state.longExposure?.infinity == true,
+        ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode && state.longExposure == null &&
             camera?.supportsUltraHdr == true && lens !in ultraHdrFailed,
         photoAspect = state.settings.photoAspect.takeIf { state.mode == CaptureMode.PHOTO },
         videoQuality = if (videoOrLapse) CameraStateReducer.videoQuality(state, camera) else null,

@@ -57,6 +57,10 @@ sealed interface CameraAction {
      */
     data class SetAstroMode(val enabled: Boolean) : CameraAction
 
+    /** A manual stack under Nacht → Max. Null returns to the ordinary Night extension. */
+    data class SetLongExposure(val subject: LongExposure?) : CameraAction
+    data object WakeLongExposure : CameraAction
+
 
     /** Moves the dual bubble, also while recording; no rebind. */
     data class SetBubbleCorner(val corner: BubbleCorner) : CameraAction

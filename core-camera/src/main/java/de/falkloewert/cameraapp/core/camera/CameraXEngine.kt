@@ -230,7 +230,7 @@ class CameraXEngine(
     /** Running astro capture (#224) and the short settle job before it opens its own Camera2 session. */
     private var astroSession: AstroCameraSession? = null
     private var astroStartJob: Job? = null
-    private var lastAstroShakeElapsedMs: Long? = null
+    @Volatile private var lastAstroShakeElapsedMs: Long? = null
 
     /** Read on [effectThread] for every camera frame, replaced (not changed) from the main thread. */
     @Volatile
@@ -436,7 +436,7 @@ class CameraXEngine(
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
-            is CameraAction.SetAstroMode, is CameraAction.RestoreSettings,
+            is CameraAction.SetAstroMode, is CameraAction.SetLongExposure, is CameraAction.RestoreSettings,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
@@ -459,6 +459,7 @@ class CameraXEngine(
             }
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
+            CameraAction.WakeLongExposure -> Unit
             CameraAction.StartAstro -> startAstroCapture()
             CameraAction.StopAstro -> stopAstroCapture()
             CameraAction.CancelAstro -> cancelAstroCapture()
@@ -516,6 +517,7 @@ class CameraXEngine(
     }
 
     private suspend fun bindInternal() {
+        if (_state.value.astroCapture != null) return
         val bindStarted = SystemClock.elapsedRealtime()
         var waitMs = 0L
         var freezeMs = 0L
@@ -734,7 +736,7 @@ class CameraXEngine(
                 ),
                 exposureRange = exposure,
                 warmthAvailable = watchWhiteBalance &&
-                    CameraStateReducer.warmthSupported(current.mode, boundNight || plan.astro, caps.forFacing(current.lens)),
+                    CameraStateReducer.warmthSupported(current.mode, boundNight || plan.astro || current.longExposure != null, caps.forFacing(current.lens)),
                 photoAspect = (imageCapture?.resolutionInfo?.resolution ?: videoCapture?.resolutionInfo?.resolution)
                     ?.takeIf { current.mode == CaptureMode.PHOTO }
                     ?.let(::aspectOf),
@@ -1196,8 +1198,17 @@ class CameraXEngine(
                 aspect = aspect,
                 subfolder = folder,
                 mainExecutor = mainExecutor,
-                save = { frame, degrees ->
-                    AstroPhoto.save(context, frame, degrees, contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder))
+                subject = current.longExposure,
+                previewEnabled = { !_state.value.stackScreenSaver },
+                zoom = current.zoomRatio,
+                compensation = current.effectiveExposure,
+                save = { frame, degrees, metadata ->
+                    val values = contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder)
+                    if (metadata != null) {
+                        values.put(MediaStore.MediaColumns.DISPLAY_NAME, MediaNaming.fileName(mediaConfig, CaptureMode.PHOTO, metadata.started))
+                        values.put(MediaStore.MediaColumns.DATE_TAKEN, metadata.started.toEpochMilli())
+                    }
+                    AstroPhoto.save(context, frame, degrees, values, metadata)
                 },
                 shakeWarning = { manual, elapsed -> astroShakeWarning(lastAstroShakeElapsedMs, elapsed, manual) },
                 onProgress = { elapsedMs, totalMs, frames, preview, saving ->
@@ -1257,6 +1268,11 @@ class CameraXEngine(
 
     /** The app left the foreground with an astro capture pending: drop it and clear the pending photo. */
     private fun interruptAstro() {
+        val state = _state.value
+        if (state.longExposure != null && state.astroCapture != null) {
+            if (!state.astroCapture.saving) dispatch(CameraAction.StopAstro)
+            return
+        }
         if (astroSession == null && astroStartJob?.isActive != true && _state.value.astroCapture == null) return
         astroStartJob?.cancel()
         astroStartJob = null
@@ -1562,7 +1578,7 @@ class CameraXEngine(
     private fun emit(event: CameraEvent) {
         val before = _state.value
         val wasBinding = before.binding == BindingStatus.BINDING
-        if (event !is CameraEvent.CaptureProgress && event !is CameraEvent.NightEstimate) Log.i(TAG, "Event $event")
+        if (event !is CameraEvent.CaptureProgress && event !is CameraEvent.NightEstimate && event !is CameraEvent.AstroProgress) Log.i(TAG, "Event $event")
         _state.value = CameraStateReducer.reduce(before, event)
         logTransition(before, _state.value)
         // The end of a live-swapped recording rebinds (see CameraUiState.liveSwapped).

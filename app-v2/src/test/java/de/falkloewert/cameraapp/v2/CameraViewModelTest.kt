@@ -17,6 +17,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.LongExposure
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
@@ -1033,6 +1034,65 @@ class CameraViewModelTest {
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)
         assertNull(state.message)
+    }
+
+    @Test
+    fun longExposureUsesTheRegularTimerThenSavesOnTheNextPress() {
+        startSession()
+        vm.selectMode(ScreenMode.NIGHT)
+        assertTrue(state.offersLongExposure)
+        vm.setLongExposure(LongExposure.STAR_TRAILS)
+        assertEquals(NightSetting.MAX, state.nightChoice)
+        assertTrue(state.nightPill!!.unlimited)
+        assertFalse(state.canFocus)
+        assertFalse(engine.state.value.boundNight)
+        vm.setTimer(3)
+        vm.onShutter()
+        assertEquals(3, state.countdown)
+        waitFor(3)
+        assertNotNull(state.astroCapture)
+        assertFalse(state.astroWaiting)
+        assertFalse(state.worldSwitchVisible)
+        vm.onShutter()
+        assertNull(state.astroCapture)
+        assertNull(state.lastSaved)
+        vm.onShutter()
+        waitFor(3)
+        engine.simulateAstroProgress(29_999, 0, 20)
+        assertFalse(state.stackScreenSaver)
+        engine.simulateAstroProgress(30_000, 0, 21)
+        assertTrue(state.stackScreenSaver)
+        vm.wakeLongExposure()
+        assertFalse(state.stackScreenSaver)
+        engine.simulateAstroProgress(28_800_000L, 0, 20_000)
+        assertTrue(state.stackScreenSaver)
+        assertEquals("8:00:00", formatStackTime(state.astroCapture!!.elapsedMs))
+        assertEquals("103:04:05", formatStackTime(371_045_000L))
+        vm.wakeLongExposure()
+        assertEquals(ShutterButtonState.PhotoStop, state.shutter)
+        vm.onShutter()
+        assertNull(state.countdown)
+        assertNull(state.astroCapture)
+        assertNotNull(state.lastSaved)
+        assertTrue(state.nightPill!!.unlimited)
+        vm.setLongExposure(null)
+        assertTrue(engine.state.value.boundNight)
+        assertFalse(state.nightPill!!.unlimited)
+    }
+
+    @Test
+    fun leavingAnUnlimitedStackKeepsCompletedFrames() {
+        startSession()
+        vm.selectMode(ScreenMode.NIGHT)
+        vm.setLongExposure(LongExposure.LIGHT_TRAILS)
+        vm.onShutter()
+        engine.simulateAstroProgress(1_000, 0, 1)
+        vm.cancelAstroFlow()
+        assertNull(state.astroCapture)
+        assertNotNull(state.lastSaved)
+        vm.selectMode(ScreenMode.ASTRO)
+        assertNull(state.longExposure)
+        assertFalse(state.offersLongExposure)
     }
 
     // Astro mode (#224)

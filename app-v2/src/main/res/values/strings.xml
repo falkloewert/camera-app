@@ -127,6 +127,17 @@
 
     <string name="night_pill_seconds">%1$s, about %2$d s</string>
     <string name="night_pill_seconds_short">%1$d s</string>
+    <string name="long_exposure">Long exposure</string>
+    <string name="long_stars">Stars</string>
+    <string name="long_lights">Light trails</string>
+    <string name="long_trails">Star trails</string>
+    <string name="long_tripod">Tripod</string>
+    <string name="long_start">Start long exposure</string>
+    <string name="long_cancel">Cancel long exposure</string>
+    <string name="long_stop">Stop and save long exposure</string>
+    <string name="long_hot">Device getting hot</string>
+    <string name="long_low">Low battery</string>
+    <string name="long_wake">Wake viewfinder</string>
     <string name="night_setting_off">Off</string>
     <string name="night_setting_auto">Auto</string>
     <string name="night_setting_max">Max</string>

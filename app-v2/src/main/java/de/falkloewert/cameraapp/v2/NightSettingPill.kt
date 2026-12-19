@@ -1,6 +1,8 @@
 package de.falkloewert.cameraapp.v2
 
 import android.view.HapticFeedbackConstants
+import de.falkloewert.cameraapp.core.camera.LongExposure
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -59,6 +61,8 @@ internal fun nightCellIndex(x: Float, cellWidth: Float): Int =
 internal fun NightSettingPill(
     setting: NightSetting,
     onSelect: (NightSetting) -> Unit,
+    state: CameraScreenState,
+    onLongExposure: (LongExposure?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = CameraChromeColors
@@ -71,21 +75,27 @@ internal fun NightSettingPill(
         select(choice)
     }
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (setting == NightSetting.AUTO || setting == NightSetting.MAX) {
-            Text(
-                text = stringResource(R.string.night_limit, nightLimitSeconds(setting)),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.overlayContainer)
-                    .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
-                    .testTag("NIGHT_SETTING_INFO"),
-                style = CameraTextStyles.zoomStop,
-                color = colors.primaryGlyph,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Spacer(Modifier.height(CameraSpacing.Sm))
+        Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
+            val showLimit = setting == NightSetting.AUTO || (setting == NightSetting.MAX && state.longExposure == null)
+            FadeAway(setting.takeIf { showLimit }) { choice ->
+                Text(
+                    text = stringResource(R.string.night_limit, nightLimitSeconds(choice)),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.overlayContainer)
+                        .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
+                        .testTag("NIGHT_SETTING_INFO"),
+                    style = CameraTextStyles.zoomStop,
+                    color = colors.primaryGlyph,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            FadeAway(true.takeIf { state.offersLongExposure && setting == NightSetting.MAX }) {
+                LongExposureChoice(state.longExposure, state.canOpenPro, state.steady, onLongExposure)
+            }
         }
+        Spacer(Modifier.height(CameraSpacing.Sm))
         Row(
             modifier = Modifier
                 .width(CameraUiMetrics.zoomPillWidth(NIGHT_CHOICES.size))
