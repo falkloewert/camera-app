@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-19 (Leiste oben rechts: Einklappen ohne Mitrutschen)** Auf- und Zuklappen: Timer und Raster blenden an ihrem Platz, nur der Pfeil gleitet über sie (`RailFold`). Die Leiste scrollt nur noch, wenn sie nicht passt; vorher schnitt der Scroll-Container die Namens-Pillen beim Ein- und Ausblenden links ab (z. B. „Nacht automatisch“) und den Pfeil unten.
+
 - **2026-12-19 (Kein schwarzer Sucher bei Moduswechseln #238):** Ursache am Pixel gemessen: Der rohe SurfaceView-PixelCopy aus #199 schlug bei jedem Rebind mit `ERROR_SOURCE_INVALID` (3) fehl, es gab also nie ein eingefrorenes Bild; zusätzlich blieb `frozenAlpha` nach dem ersten Fade auf 0 stehen. Jetzt friert `PreviewView.bitmap` das letzte Bild ein (verkleinert im Hintergrund), `ViewfinderTransition` (JVM-getestet) führt alle Modus-, Linsen-, Dual- und Nacht-Wechsel über denselben Pfad, setzt Alpha bei jedem Rebind auf 1, wartet maximal 8 s (Freeze-Limit 1,5 s, alte Sitzung streamt weiter) und blendet erst nach einem nicht-schwarzen Vorschaubild aus (max. 0,6 s Probe). Der Emulator-Smoke prüft drei Moduswechsel im Screenrecord-Video auf schwarze Zwischenframes (`check_black_frames`, ffmpeg-YAVG der Suchermitte). Nacht-Extension bleibt ein eigener Bind (CameraX bindet `ExtensionMode` pro Sitzung; Auto ↔ Max im Hellen / Aus ↔ Auto im Dunkeln brauchen den Rebind, im Dunkeln Auto ↔ Max nicht); Doku/Skill aktualisiert.
 
 - **2026-12-19 (Regler-Blatt Feinschliff #216, #223)** Das Blatt bleibt beim Ziehen bis zum Loslassen am Finger, auch unterhalb der Schwelle und am unteren Ende; die Entscheidung oben/unten fällt erst beim Loslassen. Der Reset-Pfeil und der Kamera-Wechsel-Pfeil nutzen neue Material-Symbole mit klaren Pfeilen am offenen Kreis, überall in der App.
