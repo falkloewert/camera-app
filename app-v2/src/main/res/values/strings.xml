@@ -181,6 +181,7 @@
     <string name="pro_soon">Coming soon</string>
     <string name="pro_unsupported">Unavailable on this camera</string>
     <string name="pro_night_unavailable">Not available in Night mode</string>
+    <string name="pro_info_night">Night · the camera sets the values itself</string>
     <string name="pro_more">Increase</string>
     <string name="pro_less">Decrease</string>
 </resources>

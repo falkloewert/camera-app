@@ -106,12 +106,17 @@ internal fun Modifier.observeProReset(panel: ProPanelState?): Modifier {
 internal fun ProInfo(
     viewModel: CameraViewModel,
     open: Boolean,
+    nightSession: Boolean,
     progress: State<Float>,
     barHeight: Dp,
     onLine: (Boolean) -> Unit,
 ) {
     val reading = if (open) viewModel.previewReading.collectAsStateWithLifecycle(initialValue = null).value else null
-    val line = remember(reading) { reading?.infoLine()?.takeIf(String::isNotBlank) }
+    // The night extension reports no frame values; the line stays and says so instead of vanishing (Falk 2026-12-19).
+    val nightNote = stringResource(R.string.pro_info_night)
+    val line = remember(reading, open && nightSession) {
+        reading?.infoLine()?.takeIf(String::isNotBlank) ?: nightNote.takeIf { open && nightSession }
+    }
     var last by remember { mutableStateOf(line) }
     if (line != null) last = line
     val latestOnLine by rememberUpdatedState(onLine)

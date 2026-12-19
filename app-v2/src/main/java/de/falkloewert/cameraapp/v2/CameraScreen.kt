@@ -545,6 +545,7 @@ fun CameraScreen(
                     ProInfo(
                         viewModel = viewModel,
                         open = panel != null,
+                        nightSession = state.nightShutter,
                         progress = infoProgress,
                         barHeight = infoBarHeight,
                         onLine = { hasInfo = it },
