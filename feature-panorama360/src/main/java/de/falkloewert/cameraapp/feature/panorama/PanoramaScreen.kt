@@ -82,7 +82,7 @@ fun PanoramaScreen(
         return
     }
 
-    LifecycleStartEffect(owner) {
+    LifecycleStartEffect(Unit) {
         started = true
         val sensors = context.getSystemService(SensorManager::class.java)
         val vector = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)

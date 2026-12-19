@@ -91,7 +91,7 @@ internal fun planSweep(
         portrait -> Projection.HORIZONTAL
         else -> Projection.VERTICAL
     }
-    val targets = buildList {
+    val targets = buildList<Pose> {
         fun ring(pitch: Double, reverse: Boolean = false) {
             // Smaller circles towards the poles. Use the wider edge of each latitude band
             // to keep neighboring photos overlapping there as well as along the equator.
