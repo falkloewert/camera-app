@@ -278,45 +278,14 @@ private suspend fun captureSurface(
  * ponytail: the raw capture ignores a preview crop rect; revisit if preview and viewfinder aspect ever differ.
  */
 private suspend fun PreviewView.captureFrame(): ImageBitmap? {
-    val surfaceView = getChildAt(0) as? SurfaceView
-    val portrait = (display?.rotation ?: android.view.Surface.ROTATION_0) == android.view.Surface.ROTATION_0
-    if (surfaceView != null && portrait && surfaceView.width > 0 && surfaceView.height > 0) {
-        // PixelCopy scales the whole surface into the destination bitmap; a small copy is much faster than full size.
-        val edge = maxOf(surfaceView.width, surfaceView.height)
-        val scale = minOf(1f, FROZEN_CAPTURE_MAX_EDGE.toFloat() / edge)
-        val width = maxOf(1, (surfaceView.width * scale).roundToInt())
-        val height = maxOf(1, (surfaceView.height * scale).roundToInt())
-        val bitmap = captureSurface(surfaceView, null, width, height) ?: return null
-        return bitmap.asImageBitmap()
-    }
-    return safeBitmap()?.asImageBitmap()
+    val t0 = android.os.SystemClock.elapsedRealtime()
+    val picture = safeBitmap()
+    Log.d("FrozenFrame", "previewView.bitmap ${picture?.width}x${picture?.height} took=${android.os.SystemClock.elapsedRealtime() - t0}ms")
+    return picture?.asImageBitmap()
 }
 
 /** The camera picture is still black in the middle; false without a picture to check. Probes run off the UI thread. */
-private suspend fun PreviewView.showsBlack(): Boolean {
-    val surfaceView = getChildAt(0) as? SurfaceView
-    val portrait = (display?.rotation ?: android.view.Surface.ROTATION_0) == android.view.Surface.ROTATION_0
-    val width = surfaceView?.width ?: 0
-    val height = surfaceView?.height ?: 0
-    if (surfaceView == null || !portrait || width < BLACK_PROBE_SIZE || height < BLACK_PROBE_SIZE) {
-        return showsBlackSync()
-    }
-    for ((x, y) in BLACK_PROBES) {
-        val left = ((x * (width - 1)).toInt() - BLACK_PROBE_SIZE / 2).coerceIn(0, width - BLACK_PROBE_SIZE)
-        val top = ((y * (height - 1)).toInt() - BLACK_PROBE_SIZE / 2).coerceIn(0, height - BLACK_PROBE_SIZE)
-        val rect = AndroidRect(left, top, left + BLACK_PROBE_SIZE, top + BLACK_PROBE_SIZE)
-        val probe = captureSurface(surfaceView, rect, BLACK_PROBE_SIZE, BLACK_PROBE_SIZE) ?: return false
-        val black = (0 until BLACK_PROBE_SIZE).all { px ->
-            (0 until BLACK_PROBE_SIZE).all { py ->
-                val pixel = probe.getPixel(px, py)
-                maxOf(pixel.red, pixel.green, pixel.blue) <= BLACK_LEVEL
-            }
-        }
-        probe.recycle()
-        if (!black) return false
-    }
-    return true
-}
+private suspend fun PreviewView.showsBlack(): Boolean = showsBlackSync()
 
 /** Fallback for a rotated window or a preview without SurfaceView child (synchronous, as before). */
 private fun PreviewView.showsBlackSync(): Boolean {
