@@ -46,13 +46,77 @@
     <string name="astro_stop_save">Astro beenden und speichern</string>
     <string name="astro_start">Astro-Foto starten</string>
     <string name="astro_saved_shake">Gespeichert · Wackler erkannt</string>
-    <string-array name="astro_tips">
+    <string-array name="astro_tips_info">
+        <item>Photonen werden einzeln eingesammelt …</item>
+        <item>Bildrauschen wird gerade rausgerechnet.</item>
+        <item>Erdrotation wird im Hintergrund kompensiert.</item>
+        <item>Mehr Bilder = weniger Rauschen, mehr Sterne.</item>
+        <item>Der Sensor saugt gerade jedes bisschen Restlicht auf.</item>
+        <item>Stacking läuft – aus vielen dunklen Bildern wird ein helles.</item>
+        <item>Schwache Sterne werden langsam sichtbar.</item>
+        <item>Belichtung läuft. Bitte nicht ans Stativ stoßen.</item>
+        <item>Aus Lichtpunkten wird langsam die Milchstraße.</item>
         <item>Für bessere Fotos länger warten</item>
         <item>Es wird mehr Licht eingefangen</item>
-        <item>Mehr Frames beruhigen das Bild</item>
+        <item>Mehr Bilder beruhigen das Ergebnis</item>
         <item>Sterne werden mit der Zeit klarer</item>
         <item>Je länger, desto mehr Details im Dunkeln</item>
-        <item>Das Bild entwickelt sich Frame für Frame</item>
+        <item>Das Bild entwickelt sich Bild für Bild</item>
+    </string-array>
+    <string-array name="astro_tips_atmosphere">
+        <item>Schau in der Zwischenzeit einfach mal nach oben.</item>
+        <item>Das Licht, das gerade auf den Sensor trifft, war Jahrtausende unterwegs.</item>
+        <item>Kurz durchatmen. Der Himmel läuft nicht weg.</item>
+        <item>Nachtmodus für den Kopf.</item>
+        <item>Manche Sterne auf diesem Bild gibt es vielleicht gar nicht mehr.</item>
+        <item>Einfach mal vier Minuten nicht aufs Handy schauen.</item>
+        <item>Dunkelheit ist auch nur Licht, das noch nicht da ist.</item>
+    </string-array>
+    <string-array name="astro_tips_humor">
+        <item>Noch da?</item>
+        <item>Das dauert noch …</item>
+        <item>Geduld ist eine Tugend. Sagt man.</item>
+        <item>Ja, die App hängt nicht. Versprochen.</item>
+        <item>Kaffee holen? Jetzt wäre ein guter Moment.</item>
+        <item>Nicht bewegen. Also wirklich gar nicht.</item>
+        <item>Dein Handy arbeitet gerade härter als du.</item>
+        <item>Atmen ist erlaubt. Stativ berühren nicht.</item>
+        <item>Wird schon. Hoffentlich zieht keine Wolke durch.</item>
+        <item>Gute Dinge brauchen Zeit. Gute Astrofotos noch mehr.</item>
+        <item>Falls dir kalt ist: Sterne gucken wärmt die Seele. Angeblich.</item>
+    </string-array>
+    <string-array name="astro_tips_fact">
+        <item>Lichtgeschwindigkeit: 300.000 km/s. Trotzdem braucht dieses Foto 4 Minuten.</item>
+        <item>Die Erde dreht sich gerade mit ca. 1.000 km/h unter deinem Stativ weg.</item>
+        <item>Andromeda ist 2,5 Millionen Lichtjahre entfernt. Dein Foto braucht zum Glück kürzer.</item>
+        <item>Pro Tipp: Rote Taschenlampe zerstört deine Nachtsicht nicht.</item>
+        <item>Kein Blitz nötig. Der reicht eh nicht bis zum Orion.</item>
+        <item>Sterne funkeln nicht wirklich – das ist nur unsere unruhige Atmosphäre.</item>
+    </string-array>
+    <string-array name="astro_tips_time_start">
+        <item>Los geht’s. Sensor ist wach.</item>
+        <item>Hände weg vom Handy – ab jetzt übernimmt die Physik.</item>
+    </string-array>
+    <string-array name="astro_tips_time_mid">
+        <item>Halbzeit. Die ersten Details kommen durch.</item>
+        <item>Immer noch dabei? Stark.</item>
+        <item>Sieht im Speicher schon ganz ordentlich aus …</item>
+    </string-array>
+    <string-array name="astro_tips_time_end">
+        <item>Fast geschafft. Letzte Photonen werden eingesammelt.</item>
+        <item>Gleich fertig – mach dich bereit fürs Ergebnis.</item>
+        <item>Die letzten Bilder laufen durch.</item>
+    </string-array>
+    <string-array name="astro_tips_egg">
+        <item>👽 Nachricht von Kepler-186f: ⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
+        <item>🛸 [SIGNAL EMPFANGEN] ... übersetze ... "Schöne Kamera."</item>
+        <item>⚠️ Warnung: Zu viele Sterne gefunden. Spaß, weiter geht's.</item>
+        <item>👀 Moment… hat sich dieser Punkt gerade bewegt?</item>
+        <item>404: Wolken nicht gefunden. (Zum Glück.)</item>
+        <item>🌌 Antwort auf das Universum wird berechnet … (42 %)</item>
+        <item>✨ Fun Fact: Das wird das beste Foto heute Nacht.</item>
+        <item>🛰️ Starlink-Zug erfolgreich ignoriert. (Hoffentlich.)</item>
+        <item>⏳ Du fotografierst gerade die Vergangenheit.</item>
     </string-array>
     <string name="night_mode">Nacht</string>
     <string name="night_auto">Nacht automatisch</string>
@@ -148,7 +212,7 @@
     <string name="help_section_help">Hilfe</string>
     <string name="help_modes">Modi erklärt</string>
     <string name="help_modes_summary">Foto, Nacht, Video, Zeitlupe, Zeitraffer, Dual, Filmchen</string>
-    <string name="help_modes_text">Foto: normale Fotos. Ist „Nacht automatisch“ in der Leiste an, wird im Dunkeln von selbst ein Nachtfoto (Mond im Auslöser).\n\nNacht: jedes Foto als Nachtfoto. Es belichtet länger, also ruhig halten, bis es gespeichert ist; der Punkt im Kreis zeigt, ob du wackelst.\n\nAstro: Langzeitbelichtung für Sterne und Dunkelheit. Starten, Handy ablegen oder hinstellen; nach kurzer Ruhe und 3-Sekunden-Countdown stapelt die Kamera bis zu 4 Minuten lang Frames. X bricht ab, das Stopp-Viereck speichert, was schon da ist.\n\nVideo: normale Videos mit Ton.\n\nZeitlupe: das Video läuft langsamer, die Stärke wählst du oben. Ohne Ton, nur mit der Hauptkamera, bis 2× Zoom.\n\nZeitraffer: das Video läuft schneller, die Stärke wählst du oben. Ohne Ton.\n\nDual (Schalter in der Leiste): vordere und hintere Kamera zugleich, die Selfie-Blase lässt sich verschieben und in der Größe ändern.\n\nFilmchen (Schalter in der Leiste): kein Modus, sondern ein Ziel. Fotos und Videos sammeln sich über Tage in einem Filmchen, daraus wird später ein Film.</string>
+    <string name="help_modes_text">Foto: normale Fotos. Ist „Nacht automatisch“ in der Leiste an, wird im Dunkeln von selbst ein Nachtfoto (Mond im Auslöser).\n\nNacht: jedes Foto als Nachtfoto. Es belichtet länger, also ruhig halten, bis es gespeichert ist; der Punkt im Kreis zeigt, ob du wackelst.\n\nAstro: Langzeitbelichtung für Sterne und Dunkelheit. Starten, Handy ablegen oder hinstellen; nach kurzer Ruhe und 3-Sekunden-Countdown stapelt die Kamera bis zu 4 Minuten lang Bilder. X bricht ab, das Stopp-Viereck speichert, was schon da ist.\n\nVideo: normale Videos mit Ton.\n\nZeitlupe: das Video läuft langsamer, die Stärke wählst du oben. Ohne Ton, nur mit der Hauptkamera, bis 2× Zoom.\n\nZeitraffer: das Video läuft schneller, die Stärke wählst du oben. Ohne Ton.\n\nDual (Schalter in der Leiste): vordere und hintere Kamera zugleich, die Selfie-Blase lässt sich verschieben und in der Größe ändern.\n\nFilmchen (Schalter in der Leiste): kein Modus, sondern ein Ziel. Fotos und Videos sammeln sich über Tage in einem Filmchen, daraus wird später ein Film.</string>
     <string name="help_report">Fehler melden</string>
     <string name="help_report_summary">Mit Zeitpunkt, damit es im Protokoll zu finden ist</string>
     <string name="help_report_hint">Was ist passiert?</string>

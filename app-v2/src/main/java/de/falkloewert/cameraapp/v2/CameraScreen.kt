@@ -361,6 +361,8 @@ fun CameraScreen(
     val band = with(density) { cameraTopInsets.getTop(density).toDp() }
     val flashAlpha = rememberShutterFeedback(state.cue, viewModel::onCueHandled)
     val currentState by rememberUpdatedState(state)
+    val tipPicker = remember { AstroTipPicker() }
+    LaunchedEffect(state.astroCapture == null) { if (state.astroCapture == null) tipPicker.reset() }
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
     var focusTap by remember { mutableStateOf<FocusTap?>(null) }
     // A rebind (mode or lens change) cancels the focus, so the ring goes too; brightness and warmth stay (#112).
@@ -715,6 +717,7 @@ fun CameraScreen(
             footer = footer,
             onThumbnailBounds = { thumbnailBounds = it },
             filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
+            tipPicker = tipPicker,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
         )
         CaptureFlight(
@@ -787,6 +790,7 @@ private fun Controls(
     footer: CameraFooter,
     onThumbnailBounds: (Rect) -> Unit,
     filmchenOn: Boolean,
+    tipPicker: AstroTipPicker,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -846,7 +850,7 @@ private fun Controls(
             FadeAway(
                 state.astroNotice,
                 durationMs = if (state.astroNotice == AstroNotice.SHAKE) FADE_MS else ASTRO_TIP_FADE_MS,
-            ) { notice -> AstroNoticePill(notice) }
+            ) { notice -> AstroNoticePill(notice, state.astroCapture?.totalMs ?: 0L, tipPicker) }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = footer.shutterBottom).padding(horizontal = CameraSpacing.Md),

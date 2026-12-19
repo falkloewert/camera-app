@@ -461,7 +461,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             astroCapture == null || astroCapture.saving || astroCapture.framesDone == 0 -> null
             astroCapture.shaking -> AstroNotice.SHAKE
             astroCapture.totalMs > 0 && astroCapture.elapsedMs < astroCapture.totalMs ->
-                astroTipIndex(astroCapture.elapsedMs)?.let(AstroNotice::Tip)
+                astroTipSlot(astroCapture.elapsedMs)?.let(AstroNotice::Tip)
             else -> null
         },
     )
@@ -697,14 +697,13 @@ fun formatElapsed(elapsedMs: Long): String {
 /** Astro flow before the exposure starts (#224): waiting for stillness, or the 3 s countdown. */
 enum class AstroStage { IDLE, WAITING, COUNTDOWN }
 
-/** Short hint above the shutter during the astro exposure (#224): a shake warning or a rotating tip. */
+/** Short hint above the shutter during the astro exposure (#224): a shake warning or a rotating tip slot. */
 sealed interface AstroNotice {
     data object SHAKE : AstroNotice
-    data class Tip(val index: Int) : AstroNotice
-}
 
-/** Tips shown one after another above the shutter during the exposure; matches `R.array.astro_tips`. */
-internal const val ASTRO_TIP_COUNT = 6
+    /** [slot] is the 7 s cycle index; the UI picks the actual saying once per slot from the weighted pools. */
+    data class Tip(val slot: Int) : AstroNotice
+}
 
 /** How long one tip stays and how long the place stays empty before the next one (#224). */
 internal const val ASTRO_TIP_SHOW_MS = 5_000L
@@ -714,16 +713,14 @@ internal const val ASTRO_TIP_HIDE_MS = 2_000L
 internal const val ASTRO_TIP_FADE_MS = 700
 
 /**
- * Which astro tip is shown at [elapsedMs], or null during the pause between tips: every 7 s the next tip shows for
- * 5 s (with a slow 700 ms fade in and out), then the place is empty for 2 s, so the hints do not sit there all the
- * time (#224).
+ * The tip slot visible at [elapsedMs], or null during the pause between tips: every 7 s a slot shows for 5 s
+ * (with a slow 700 ms fade in and out), then the place is empty for 2 s (#224).
  */
-internal fun astroTipIndex(elapsedMs: Long, tipCount: Int = ASTRO_TIP_COUNT): Int? {
-    if (tipCount <= 0) return null
+internal fun astroTipSlot(elapsedMs: Long): Int? {
     val t = elapsedMs.coerceAtLeast(0L)
     val cycle = ASTRO_TIP_SHOW_MS + ASTRO_TIP_HIDE_MS
     if (t % cycle >= ASTRO_TIP_SHOW_MS) return null
-    return ((t / cycle) % tipCount).toInt()
+    return (t / cycle).toInt()
 }
 
 /**

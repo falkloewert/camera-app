@@ -8,7 +8,10 @@ import android.hardware.SensorManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,8 +23,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -176,14 +183,14 @@ internal fun AstroWaitingHint(modifier: Modifier = Modifier) {
 
 /**
  * The 3 s countdown before the astro exposure starts (#224): a huge bright number without a container. Each second
- * pops in small and grows into place while the previous one grows larger and fades out (like Google Camera's
- * countdown, reference clip in #224).
+ * pops in small and grows into place while the previous one leaves quickly. A fixed, generous box and a
+ * non-clipping size transform keep the scaled number from being cut off at an invisible edge.
  */
 @Composable
 internal fun AstroCountdownOverlay(seconds: Int, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.astro_countdown_description, seconds)
     Box(
-        modifier = modifier.semantics {
+        modifier = modifier.fillMaxWidth().height(360.dp).semantics {
             liveRegion = LiveRegionMode.Polite
             contentDescription = description
         },
@@ -191,13 +198,13 @@ internal fun AstroCountdownOverlay(seconds: Int, glyphAngle: State<Float>, modif
     ) {
         AnimatedContent(
             targetState = seconds,
+            modifier = Modifier.fillMaxSize(),
             transitionSpec = {
-                // The old number leaves quickly (alpha gone in 140 ms) while the next one grows into place, so they
-                // barely overlap for the full second (#224).
-                (fadeIn(tween(120)) +
+                ((fadeIn(tween(120)) +
                     scaleIn(initialScale = 0.38f, animationSpec = tween(360, easing = FastOutSlowInEasing))) togetherWith
                     (fadeOut(tween(140)) +
-                        scaleOut(targetScale = 1.5f, animationSpec = tween(220, easing = FastOutSlowInEasing)))
+                        scaleOut(targetScale = 1.5f, animationSpec = tween(220, easing = FastOutSlowInEasing))))
+                    .using(SizeTransform(clip = false))
             },
             contentAlignment = Alignment.Center,
             label = "astroCountdown",
@@ -215,8 +222,8 @@ internal fun AstroCountdownOverlay(seconds: Int, glyphAngle: State<Float>, modif
 }
 
 private val ASTRO_COUNTDOWN_TEXT = TextStyle(
-    fontSize = 172.sp,
-    lineHeight = 176.sp,
+    fontSize = 224.sp,
+    lineHeight = 228.sp,
     fontWeight = FontWeight.Medium,
     fontFeatureSettings = "tnum",
 )
@@ -256,24 +263,48 @@ internal fun AstroTimerOverlay(elapsedMs: Long, totalMs: Long, modifier: Modifie
 
 /**
  * Hint above the shutter, in the zoom pill's place (#224): the shake warning in its dark pill with the red-white
- * icon, or one rotating tip as plain white text without a background box (slowly faded by the caller).
+ * icon, or one rotating tip as plain white text without a background box. Tips are picked from weighted pools
+ * (time stages, rare easter eggs) and enter with a category-specific motion; the caller fades them slowly.
  */
 @Composable
-internal fun AstroNoticePill(notice: AstroNotice, modifier: Modifier = Modifier) {
+internal fun AstroNoticePill(
+    notice: AstroNotice,
+    totalMs: Long,
+    picker: AstroTipPicker,
+    modifier: Modifier = Modifier,
+) {
     val colors = CameraChromeColors
     if (notice != AstroNotice.SHAKE) {
-        val tips = stringArrayResource(R.array.astro_tips)
-        val text = tips.getOrElse((notice as AstroNotice.Tip).index) { tips.firstOrNull().orEmpty() }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium.copy(
-                shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset.Zero, blurRadius = 8f),
-            ),
-            color = Color.White.copy(alpha = 0.92f),
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-            modifier = modifier.testTag("ASTRO_NOTICE"),
+        val info = stringArrayResource(R.array.astro_tips_info)
+        val atmosphere = stringArrayResource(R.array.astro_tips_atmosphere)
+        val humor = stringArrayResource(R.array.astro_tips_humor)
+        val fact = stringArrayResource(R.array.astro_tips_fact)
+        val timeStart = stringArrayResource(R.array.astro_tips_time_start)
+        val timeMid = stringArrayResource(R.array.astro_tips_time_mid)
+        val timeEnd = stringArrayResource(R.array.astro_tips_time_end)
+        val egg = stringArrayResource(R.array.astro_tips_egg)
+        val counts = AstroTipCounts(
+            info = info.size,
+            atmosphere = atmosphere.size,
+            humor = humor.size,
+            fact = fact.size,
+            timeStart = timeStart.size,
+            timeMid = timeMid.size,
+            timeEnd = timeEnd.size,
+            egg = egg.size,
         )
+        val tip = picker.tipForSlot((notice as AstroNotice.Tip).slot, totalMs, counts) ?: return
+        val text = when (tip.category) {
+            AstroTipCategory.INFO -> info
+            AstroTipCategory.ATMOSPHERE -> atmosphere
+            AstroTipCategory.HUMOR -> humor
+            AstroTipCategory.FACT -> fact
+            AstroTipCategory.TIME_START -> timeStart
+            AstroTipCategory.TIME_MID -> timeMid
+            AstroTipCategory.TIME_END -> timeEnd
+            AstroTipCategory.EGG -> egg
+        }.getOrElse(tip.index) { "" }
+        AstroTipText(text, tip.category, modifier.testTag("ASTRO_NOTICE"))
         return
     }
     Surface(
@@ -295,6 +326,59 @@ internal fun AstroNoticePill(notice: AstroNotice, modifier: Modifier = Modifier)
             )
         }
     }
+}
+
+/** One tip as plain white text with a soft shadow, entering with a motion that fits its category. */
+@Composable
+private fun AstroTipText(text: String, category: AstroTipCategory, modifier: Modifier = Modifier) {
+    val progress = remember(category, text) { Animatable(0f) }
+    LaunchedEffect(category, text) {
+        progress.animateTo(
+            1f,
+            when (category) {
+                AstroTipCategory.ATMOSPHERE -> tween(1_100, easing = FastOutSlowInEasing)
+                AstroTipCategory.HUMOR -> spring(dampingRatio = 0.45f, stiffness = 260f)
+                AstroTipCategory.EGG -> tween(720, easing = FastOutSlowInEasing)
+                else -> tween(650, easing = FastOutSlowInEasing)
+            },
+        )
+    }
+    val v = progress.value
+    val density = LocalDensity.current
+    val d6 = with(density) { 6.dp.toPx() }
+    val d10 = with(density) { 10.dp.toPx() }
+    val d14 = with(density) { 14.dp.toPx() }
+    val d18 = with(density) { 18.dp.toPx() }
+    val tx: Float
+    val ty: Float
+    val scale: Float
+    val rotation: Float
+    when (category) {
+        AstroTipCategory.INFO -> { tx = 0f; ty = (1f - v) * d10; scale = 1f; rotation = 0f }
+        AstroTipCategory.ATMOSPHERE -> { tx = 0f; ty = (1f - v) * d6; scale = 0.94f + 0.06f * v; rotation = 0f }
+        AstroTipCategory.HUMOR -> { tx = 0f; ty = 0f; scale = 0.85f + 0.15f * v; rotation = (1f - v) * -2f }
+        AstroTipCategory.FACT -> { tx = (1f - v) * d18; ty = 0f; scale = 1f; rotation = 0f }
+        AstroTipCategory.TIME_START -> { tx = 0f; ty = (1f - v) * d14; scale = 1f; rotation = 0f }
+        AstroTipCategory.TIME_MID -> { tx = 0f; ty = 0f; scale = 0.90f + 0.10f * v; rotation = 0f }
+        AstroTipCategory.TIME_END -> { tx = 0f; ty = (1f - v) * d14; scale = 0.96f + 0.04f * v; rotation = 0f }
+        AstroTipCategory.EGG -> { tx = (1f - v) * d10; ty = 0f; scale = 0.70f + 0.30f * v; rotation = (1f - v) * -5f }
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium.copy(
+            shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset.Zero, blurRadius = 8f),
+        ),
+        color = Color.White.copy(alpha = 0.92f),
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+        modifier = modifier.graphicsLayer {
+            translationX = tx
+            translationY = ty
+            scaleX = scale
+            scaleY = scale
+            rotationZ = rotation
+        },
+    )
 }
 
 /** Real progress ring around the shutter while the astro exposure runs; never an endless spinner. */
