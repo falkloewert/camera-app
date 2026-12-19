@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,9 +53,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -73,6 +78,7 @@ import androidx.compose.ui.unit.em
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenButton
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -132,7 +138,7 @@ internal fun Rail(
     }
     // The arrow turns like the buttons fade, it does not flip.
     val arrowAngle by animateFloatAsState(if (open) 180f else 0f, tween(FADE_MS), label = "arrow")
-    Column(modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.End) {
+    RailColumn(modifier) {
         // Every button fades in and away (Presence.kt), also when a recording or countdown starts. One place per
         // button: a button turning grey only dims, nothing below moves; one that goes closes its gap gliding (§7).
         RailPlace(rail.lensSwitch) { enabled ->
@@ -186,29 +192,107 @@ internal fun Rail(
             }
         }
         // Off, the timer waits behind the arrow; set, it stays in sight with its seconds (Falk 2026-12-16).
-        RailPlace(rail.timer?.takeIf { open || it > 0 || timerPicking }) { seconds ->
-            val label = stringResource(R.string.setting_timer)
-            Box(contentAlignment = Alignment.CenterEnd) {
-                RailLabel(
-                    label.takeIf { open && !timerPicking },
-                    Modifier.padding(end = RAIL_BUTTON_SIZE + CAPSULE_GAP * 2),
-                )
-                TimerCapsule(Control.TIMER, label, seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
-                    onTimerPicking(false)
-                    onTimer(it)
+        RailFold(
+            timer = rail.timer?.takeIf { open || it > 0 || timerPicking },
+            grid = rail.grid?.takeIf { open },
+            arrow = rail.hasMore,
+            timerContent = { seconds ->
+                val label = stringResource(R.string.setting_timer)
+                Box(contentAlignment = Alignment.CenterEnd) {
+                    RailLabel(
+                        label.takeIf { open && !timerPicking },
+                        Modifier.padding(end = RAIL_BUTTON_SIZE + CAPSULE_GAP * 2),
+                    )
+                    TimerCapsule(Control.TIMER, label, seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
+                        onTimerPicking(false)
+                        onTimer(it)
+                    }
                 }
-            }
+            },
+            gridContent = { on ->
+                RailToggle(Control.GRID, R.drawable.ic_grid, stringResource(R.string.rail_grid), RailSlot(on), open = true, glyphAngle, onClick = { onGrid(!on) })
+            },
+            arrowContent = {
+                IconButton(onClick = { open = !open }, colors = railButtonColors()) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_expand_more),
+                        contentDescription = stringResource(if (open) R.string.rail_less else R.string.rail_more),
+                        modifier = Modifier.graphicsLayer { rotationZ = arrowAngle },
+                    )
+                }
+            },
+        )
+    }
+}
+
+/**
+ * The rail's column. It scrolls only when its buttons do not fit: a scroll container clips, and the names and lock
+ * reasons, which reach left past the narrower rows while they fade, would lose their left end (Falk 2026-12-19).
+ */
+@Composable
+private fun RailColumn(modifier: Modifier, content: @Composable () -> Unit) {
+    BoxWithConstraints(modifier) {
+        var contentHeight by remember { mutableIntStateOf(0) }
+        val scrolls = contentHeight > constraints.maxHeight
+        Box(if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier.wrapContentHeight(Alignment.Top, unbounded = true)) {
+            Column(Modifier.onSizeChanged { contentHeight = it.height }, horizontalAlignment = Alignment.End) { content() }
         }
-        RailPlace(rail.grid?.takeIf { open }) { on ->
-            RailToggle(Control.GRID, R.drawable.ic_grid, stringResource(R.string.rail_grid), RailSlot(on), open = true, glyphAngle, onClick = { onGrid(!on) })
+    }
+}
+
+/**
+ * The places behind the arrow (timer, grid) and the arrow itself. Opening and closing, they fade where they stand
+ * and only the arrow glides over them to its new place (Falk 2026-12-19); nothing above or below moves. A set timer
+ * stays in sight and the arrow sits under it.
+ */
+@Composable
+private fun RailFold(
+    timer: Int?,
+    grid: Boolean?,
+    arrow: Boolean,
+    timerContent: @Composable (Int) -> Unit,
+    gridContent: @Composable (Boolean) -> Unit,
+    arrowContent: @Composable () -> Unit,
+) {
+    val places = listOf(
+        foldPlace(timer) { timerContent(it) },
+        foldPlace(grid) { gridContent(it) },
+        foldPlace(arrow.takeIf { it }) { arrowContent() },
+    )
+    Layout(contents = places.map { it.content }) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = measurables.map { it.firstOrNull()?.measure(loose) }
+        val width = placeables.maxOf { it?.width ?: 0 }
+        // Every place keeps its own spot; the arrow, last, goes below what is (still) shown.
+        var top = 0
+        var shown = 0f
+        val tops = placeables.mapIndexed { i, p ->
+            val h = p?.height ?: 0
+            val y = if (i == placeables.lastIndex) shown.roundToInt() else top
+            top += h
+            shown += h * places[i].presence.value
+            y
         }
-        RailPlace(rail.hasMore.takeIf { it }) {
-            IconButton(onClick = { open = !open }, colors = railButtonColors()) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_expand_more),
-                    contentDescription = stringResource(if (open) R.string.rail_less else R.string.rail_more),
-                    modifier = Modifier.graphicsLayer { rotationZ = arrowAngle },
-                )
+        layout(width, shown.roundToInt()) {
+            placeables.forEachIndexed { i, p -> p?.place(width - p.width, tops[i]) }
+        }
+    }
+}
+
+private class FoldPlace(val presence: State<Float>, val content: @Composable () -> Unit)
+
+/** A place of [RailFold]: fades in and out with [value], the last value stays while it fades; gone, it is not composed. */
+@Composable
+private fun <T : Any> foldPlace(value: T?, content: @Composable (T) -> Unit): FoldPlace {
+    var last by remember { mutableStateOf(value) }
+    if (value != null) last = value
+    val presence = animateFloatAsState(if (value != null) 1f else 0f, tween(FADE_MS, easing = SLIDE_EASING), label = "fold")
+    val composed by remember { derivedStateOf { presence.value > 0f } }
+    return FoldPlace(presence) {
+        val shown = last
+        if (shown != null && (value != null || composed)) {
+            Box(Modifier.padding(bottom = CameraSpacing.Xs).fadeAlpha { presence.value }) {
+                Locked(value == null) { content(shown) }
             }
         }
     }
