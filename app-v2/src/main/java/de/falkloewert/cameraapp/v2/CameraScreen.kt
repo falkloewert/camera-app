@@ -460,7 +460,7 @@ fun CameraScreen(
     }
     val sheet = rememberProSheetMotion(footer.panelHeight)
     val session = remember(sheet, sheet.visible) { if (sheet.visible) ProPanelState() else null }
-    val panel = session?.takeIf { state.canOpenPro && sheet.position.targetValue }
+    val panel = session?.takeIf { state.canOpenPro && (sheet.dragging || sheet.position.targetValue) }
     val proOpen by rememberUpdatedState(panel != null)
     LaunchedEffect(sheet, state.canOpenPro) {
         if (!state.canOpenPro && sheet.visible) sheet.moveTo(false)

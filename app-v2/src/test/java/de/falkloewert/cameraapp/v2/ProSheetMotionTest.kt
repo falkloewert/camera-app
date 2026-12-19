@@ -35,4 +35,23 @@ class ProSheetMotionTest {
         sheet.position.snapTo(false)
         assertFalse(sheet.visible)
     }
+
+    @Test
+    fun heldSheetStaysOnTheFingerPastTheThresholdAndAtTheBottom() = runTest {
+        val sheet = ProSheetMotion(500f, this)
+        sheet.position.snapTo(true)
+        sheet.dragStarted()
+        sheet.position.dispatchRawDelta(350f)
+        assertEquals(350f, sheet.position.requireOffset(), 0f)
+        assertTrue(sheet.visible)
+        sheet.position.dispatchRawDelta(300f)
+        assertEquals(500f, sheet.position.requireOffset(), 0f)
+        assertTrue(sheet.visible)
+        sheet.position.dispatchRawDelta(-200f)
+        assertEquals(300f, sheet.position.requireOffset(), 0f)
+        assertTrue(sheet.visible)
+        sheet.position.snapTo(false)
+        sheet.dragEnded()
+        assertFalse(sheet.visible)
+    }
 }
