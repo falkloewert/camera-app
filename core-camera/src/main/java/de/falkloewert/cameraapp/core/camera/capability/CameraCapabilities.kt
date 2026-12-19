@@ -61,6 +61,11 @@ data class CameraCapability(
     val supportsRaw: Boolean = false,
     /** The vendor's night photo processing, offered as CameraX extension NIGHT. */
     val supportsNight: Boolean = false,
+    /**
+     * Long astro exposure (#224): manual sensor control with an exposure range that reaches at least one second, so
+     * the Camera2 pipeline can capture several stacked frames with manual exposure.
+     */
+    val supportsAstro: Boolean = false,
     /** Auto white balance can be switched off for manual color gains (Camera2 MANUAL_POST_PROCESSING). */
     val supportsManualWhiteBalance: Boolean = false,
     /** The lens records normal video, which time lapse builds on (frame selection in an effect). */

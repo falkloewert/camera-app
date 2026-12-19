@@ -57,7 +57,13 @@ internal fun NightPill(pill: NightPillState, onTap: () -> Unit, modifier: Modifi
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painter = painterResource(if (pill.auto) R.drawable.ic_night_auto else R.drawable.ic_night),
+                painter = painterResource(
+                    when {
+                        pill.astro -> R.drawable.ic_astro
+                        pill.auto -> R.drawable.ic_night_auto
+                        else -> R.drawable.ic_night
+                    },
+                ),
                 contentDescription = null,
                 tint = scheme.primary,
                 modifier = Modifier.size(NIGHT_PILL_GLYPH),

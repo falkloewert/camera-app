@@ -9,12 +9,14 @@ enum class CaptureWorld { PHOTO, VIDEO }
  * One mode the screen can be in: the engine's [capture] mode, with [dual] the dual camera (selfie bubble) on top. The
  * mode bar shows only the capture modes; dual is a switch in the rail (#125), so DUAL_PHOTO and DUAL_VIDEO are the
  * combinations, kept here because they offer other controls. [night] is the engine's night mode (#142), a photo that
- * always runs night; unlike dual it has its own place in the mode bar.
+ * always runs night; [astro] is the long-exposure astro mode (#224) on top of it, with its own controls. Unlike dual
+ * both have their own place in the mode bar.
  */
-enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val night: Boolean = false) {
+enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val night: Boolean = false, val astro: Boolean = false) {
     PHOTO(CaptureMode.PHOTO),
     DUAL_PHOTO(CaptureMode.PHOTO, dual = true),
     NIGHT(CaptureMode.PHOTO, night = true),
+    ASTRO(CaptureMode.PHOTO, astro = true),
     VIDEO(CaptureMode.VIDEO),
     DUAL_VIDEO(CaptureMode.VIDEO, dual = true),
     SLOW_MOTION(CaptureMode.SLOW_MOTION),
@@ -22,8 +24,12 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     ;
 
     companion object {
-        fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false): ScreenMode =
-            entries.first { it.capture == capture && it.dual == dual && it.night == (night && !dual && capture == CaptureMode.PHOTO) }
+        fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false, astro: Boolean = false): ScreenMode =
+            entries.first {
+                it.capture == capture && it.dual == dual &&
+                    it.night == (night && !dual && !astro && capture == CaptureMode.PHOTO) &&
+                    it.astro == (astro && !dual && !night && capture == CaptureMode.PHOTO)
+            }
     }
 }
 
@@ -168,6 +174,19 @@ object ControlMap {
                 Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
                 Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
                 Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
+            ),
+            locked = setOf(Control.LIGHT, Control.DUAL),
+            upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
+            unavailable = setOf(Control.PRO_WARMTH),
+        ),
+        // Astro (#224): a night photo with long multi-frame exposure, its own countdown instead of the self-timer, no
+        // light, no dual, no manual white balance; the night choice pill (Aus/Auto/Max/Astro) shows Astro active.
+        ModeEntry(
+            ScreenMode.ASTRO, "Astro", CaptureWorld.PHOTO,
+            setOf(
+                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
+                Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.GRID, Control.PHOTO_ASPECT,
             ),
             locked = setOf(Control.LIGHT, Control.DUAL),
             upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),

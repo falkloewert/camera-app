@@ -45,6 +45,8 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 enum class ShutterButtonState {
     PhotoIdle,
     PhotoCapturing,
+    /** Astro exposure with at least one frame in the stack: circle morphed to the rounded stop square (#224). */
+    PhotoStop,
     VideoIdle,
     VideoRecording,
 }
@@ -100,6 +102,7 @@ fun ShutterButton(
     val resolvedDescription = contentDescription ?: when (state) {
         ShutterButtonState.PhotoIdle -> stringResource(R.string.core_ui_shutter_take_photo)
         ShutterButtonState.PhotoCapturing -> stringResource(R.string.core_ui_shutter_capturing_photo)
+        ShutterButtonState.PhotoStop -> stringResource(R.string.core_ui_shutter_stop_photo)
         ShutterButtonState.VideoIdle -> stringResource(R.string.core_ui_shutter_start_video)
         ShutterButtonState.VideoRecording -> stringResource(R.string.core_ui_shutter_stop_video)
     }
@@ -122,6 +125,7 @@ fun ShutterButton(
         ShutterButtonState.PhotoCapturing,
         -> ShutterButtonDefaults.PhotoCoreDiameter
 
+        ShutterButtonState.PhotoStop -> ShutterButtonDefaults.RecordingStopSize
         ShutterButtonState.VideoIdle -> ShutterButtonDefaults.VideoCoreDiameter
         ShutterButtonState.VideoRecording -> ShutterButtonDefaults.RecordingStopSize
     }
@@ -132,7 +136,7 @@ fun ShutterButton(
     )
 
     val targetCornerRadius = when (state) {
-        ShutterButtonState.VideoRecording -> ShutterButtonDefaults.RecordingStopCornerRadius
+        ShutterButtonState.PhotoStop, ShutterButtonState.VideoRecording -> ShutterButtonDefaults.RecordingStopCornerRadius
         else -> targetCoreSize / 2
     }
     val cornerRadius by animateDpAsState(
@@ -145,6 +149,7 @@ fun ShutterButton(
         targetValue = when (state) {
             ShutterButtonState.PhotoIdle,
             ShutterButtonState.PhotoCapturing,
+            ShutterButtonState.PhotoStop,
             -> chrome.primaryGlyph
 
             ShutterButtonState.VideoIdle,

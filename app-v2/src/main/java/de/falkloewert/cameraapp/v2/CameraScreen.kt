@@ -361,13 +361,23 @@ fun CameraScreen(
     val band = with(density) { cameraTopInsets.getTop(density).toDp() }
     val flashAlpha = rememberShutterFeedback(state.cue, viewModel::onCueHandled)
     val currentState by rememberUpdatedState(state)
+    val tipPicker = remember { AstroTipPicker() }
+    LaunchedEffect(state.astroCapture == null) { if (state.astroCapture == null) tipPicker.reset() }
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
     var focusTap by remember { mutableStateOf<FocusTap?>(null) }
     // A rebind (mode or lens change) cancels the focus, so the ring goes too; brightness and warmth stay (#112).
     LaunchedEffect(state.mode) { focusTap = null }
     LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
     // The camera stays bound in the background, so the self-timer would shoot on return.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.cancelCountdown() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.cancelCountdown()
+        viewModel.cancelAstroFlow()
+    }
+    AstroMotionSource(
+        active = state.screenMode == ScreenMode.ASTRO || state.astroRunning,
+        onMotion = viewModel::onAstroMotion,
+    )
+    AstroCountdownTone(state.astroCountdown)
     var settingsOpen by remember { mutableStateOf(false) }
     var filmchenSheetOpen by remember { mutableStateOf(false) }
     val filmchen = viewModel.filmchen?.state?.collectAsStateWithLifecycle()?.value
@@ -545,7 +555,7 @@ fun CameraScreen(
                     ProInfo(
                         viewModel = viewModel,
                         open = panel != null,
-                        nightSession = state.nightShutter,
+                        nightSession = state.nightShutter || state.screenMode == ScreenMode.ASTRO,
                         progress = infoProgress,
                         barHeight = infoBarHeight,
                         onLine = { hasInfo = it },
@@ -556,6 +566,21 @@ fun CameraScreen(
                 // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
                 FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) { HoldStillTarget(state.nightTimes, glyphAngle) }
                 HoldStillDoneHaptic(state.holdStill)
+                // Astro (#224): progressive preview of the latest stacked frame, waiting hint, countdown and big timer.
+                state.astroCapture?.preview?.let { frame ->
+                    val image = remember(frame) { frame.asImageBitmap() }
+                    Image(
+                        bitmap = image,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+                FadeAway(state.astroWaiting.takeIf { it }, Modifier.align(Alignment.Center)) { AstroWaitingHint() }
+                FadeAway(state.astroCountdown, Modifier.align(Alignment.Center)) { AstroCountdownOverlay(it, glyphAngle) }
+                state.astroCapture?.let { capture ->
+                    AstroTimerOverlay(capture.elapsedMs, capture.totalMs, Modifier.align(Alignment.Center))
+                }
             }
         }
 
@@ -692,6 +717,7 @@ fun CameraScreen(
             footer = footer,
             onThumbnailBounds = { thumbnailBounds = it },
             filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
+            tipPicker = tipPicker,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
         )
         CaptureFlight(
@@ -764,6 +790,7 @@ private fun Controls(
     footer: CameraFooter,
     onThumbnailBounds: (Rect) -> Unit,
     filmchenOn: Boolean,
+    tipPicker: AstroTipPicker,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -773,11 +800,13 @@ private fun Controls(
     val slowMotion = stringResource(R.string.mode_slow_motion)
     val timeLapse = stringResource(R.string.mode_time_lapse)
     val night = stringResource(R.string.night_mode)
-    val modeItems = remember(state.worldModes, photo, night, video, slowMotion, timeLapse) {
+    val astro = stringResource(R.string.mode_astro)
+    val modeItems = remember(state.worldModes, photo, night, astro, video, slowMotion, timeLapse) {
         modeBarItems(state.worldModes) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
                 ScreenMode.NIGHT -> night
+                ScreenMode.ASTRO -> astro
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse
@@ -815,10 +844,13 @@ private fun Controls(
                     NightSettingPill(
                         setting = state.nightChoice ?: NightSetting.OFF,
                         onSelect = viewModel::selectNightSetting,
-                        onHint = onPanelHint,
                     )
                 }
             }
+            FadeAway(
+                state.astroNotice,
+                durationMs = if (state.astroNotice == AstroNotice.SHAKE) FADE_MS else ASTRO_TIP_FADE_MS,
+            ) { notice -> AstroNoticePill(notice, state.astroCapture?.totalMs ?: 0L, tipPicker) }
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = footer.shutterBottom).padding(horizontal = CameraSpacing.Md),
@@ -828,7 +860,7 @@ private fun Controls(
             // Like the lens switch: what a recording cannot use leaves, the space stays.
             // Pause and thumbnail share the place and cross-fade; the one on its way out is locked.
             Box(contentAlignment = Alignment.Center) {
-                Presence(state.fixed(!state.isRecording && !state.dimmed)) {
+                Presence(state.fixed(!state.isRecording && !state.dimmed && !state.astroRunning)) {
                     LastCaptureThumbnail(
                         media = state.lastSaved,
                         glyphAngle = glyphAngle,
@@ -850,25 +882,43 @@ private fun Controls(
                 }
             }
             Box(contentAlignment = Alignment.Center) {
+                val astroCapture = state.astroCapture
+                val astroAbortX = state.astroWaiting || state.astroCountdown != null ||
+                    (astroCapture != null && astroCapture.framesDone == 0 && !astroCapture.saving)
+                val astroStop = astroCapture != null && astroCapture.framesDone > 0 && !astroCapture.saving
+                val astroIdle = state.screenMode == ScreenMode.ASTRO && astroCapture == null && !astroAbortX
+                val astroDescription = when {
+                    astroAbortX -> R.string.astro_cancel
+                    astroStop -> R.string.astro_stop_save
+                    astroIdle -> R.string.astro_start
+                    else -> null
+                }
                 ShutterButton(
                     state = state.shutter,
                     onClick = viewModel::onShutter,
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
-                    contentDescription = state.countdown?.let { stringResource(R.string.shutter_cancel_countdown) },
-                    // The cross: a tap cancels the running self-timer (#159). The moon: this photo runs night and takes
-                    // seconds (like Google Camera, #142). Otherwise the film mark while the capture goes into a Filmchen
-                    // (#152); the moon wins, it warns of the wait.
+                    contentDescription = when {
+                        astroDescription != null -> stringResource(astroDescription)
+                        state.countdown != null -> stringResource(R.string.shutter_cancel_countdown)
+                        else -> null
+                    },
+                    // The cross: a tap cancels the running self-timer (#159) or the astro wait (#224). The moon: this
+                    // photo runs night and takes seconds (like Google Camera, #142). The stars: astro mode is ready;
+                    // otherwise the film mark while the capture goes into a Filmchen (#152); the moon wins.
                     centerOverlay = when {
-                        state.countdown != null -> {
+                        state.countdown != null || astroAbortX -> {
                             // White on the red video shutter (#180) and on the red stop of a paused recording (#197).
                             val tint = if (state.shutter == ShutterButtonState.PhotoIdle) Color.Black else Color.White
                             { Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
+                        astroIdle -> {
+                            { Icon(painterResource(R.drawable.ic_astro), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
                         state.nightShutter -> {
                             { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
-                        filmchenOn && state.shutter != ShutterButtonState.VideoRecording -> {
+                        filmchenOn && state.shutter != ShutterButtonState.VideoRecording && state.shutter != ShutterButtonState.PhotoStop -> {
                             val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
                             { Icon(painterResource(R.drawable.ic_filmchen), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
@@ -890,6 +940,9 @@ private fun Controls(
                         NightCaptureRing(state.captureProgress, state.nightTimes, saved = !state.holdStill) { nightRingFilling = false }
                     }
                 }
+                state.astroCapture?.let { capture ->
+                    AstroCaptureRing(if (capture.saving) 1f else capture.progress)
+                }
                 if (state.isStopping) StoppingRing()
                 // The first value of a countdown is its length; kept until the countdown ends.
                 val countdownLength = remember(state.countdown == null) { state.countdown }
@@ -898,7 +951,7 @@ private fun Controls(
             // While recording the lens switch moves up into the rail and the photo button takes its place (#195); slow
             // motion and time lapse have neither, the place stays empty. Like pause and thumbnail they cross-fade.
             Box(contentAlignment = Alignment.Center) {
-                Presence(state.fixed(!state.dimmed && !state.isRecording)) {
+                Presence(state.fixed(!state.dimmed && !state.isRecording && !state.astroRunning)) {
                     FilledTonalIconButton(
                         onClick = viewModel::switchLens,
                         enabled = state.canSwitchLens,
@@ -1607,6 +1660,7 @@ private fun MessageKind.textRes(): Int = when (this) {
     MessageKind.UNSUPPORTED -> R.string.message_unsupported
     MessageKind.NO_VIEWER -> R.string.message_no_viewer
     MessageKind.GENERIC -> R.string.message_generic
+    MessageKind.ASTRO_SHAKE -> R.string.astro_saved_shake
 }
 
 /** Title and body string resources of a notice. */

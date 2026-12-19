@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import de.falkloewert.cameraapp.core.camera.AstroCapture
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.CameraError
@@ -73,7 +74,7 @@ class ScreenStateTest {
         val back = buildScreenState(bound(), caps, granted)
         val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
 
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), back.modes)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO, ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), back.modes)
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), front.modes)
     }
 
@@ -568,5 +569,78 @@ class ScreenStateTest {
         assertTrue(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, counting).timeLapseFactors.isEmpty())
         assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, noMic).showMicHint)
         assertFalse(buildScreenState(bound(CaptureMode.VIDEO), caps, noMic.copy(countdown = 3)).showMicHint)
+    }
+
+    @Test
+    fun astroModeHidesTheControlsAndShowsTheStopShutterAfterTheFirstFrame() {
+        val idle = buildScreenState(bound().copy(astroMode = true), caps, granted)
+        assertEquals(ScreenMode.ASTRO, idle.screenMode)
+        assertEquals(NightSetting.ASTRO, idle.nightChoice)
+        assertEquals(true, idle.nightPill?.astro)
+        assertFalse(idle.canFocus)
+        assertTrue(idle.nightPill != null)
+        assertEquals(NightSetting.ASTRO, idle.nightChoice)
+
+        val waiting = buildScreenState(bound().copy(astroMode = true), caps, granted.copy(astroStage = AstroStage.WAITING))
+        assertTrue(waiting.astroWaiting)
+        assertFalse(waiting.worldSwitchVisible)
+        assertFalse(waiting.modeBarVisible)
+        assertTrue(waiting.zoomChips.isEmpty())
+        assertTrue(waiting.shutterEnabled)
+
+        val countdown = buildScreenState(
+            bound().copy(astroMode = true),
+            caps,
+            granted.copy(astroStage = AstroStage.COUNTDOWN, astroCountdown = 2),
+        )
+        assertEquals(2, countdown.astroCountdown)
+        assertTrue(countdown.astroRunning)
+
+        val exposing = buildScreenState(
+            bound().copy(astroMode = true, astroCapture = AstroCapture(elapsedMs = 1_000, totalMs = 60_000, framesDone = 1)),
+            caps,
+            granted,
+        )
+        assertEquals(ShutterButtonState.PhotoStop, exposing.shutter)
+        assertTrue(exposing.astroRunning)
+        assertEquals(AstroNotice.Tip(0), exposing.astroNotice)
+        assertFalse(exposing.worldSwitchVisible)
+        assertFalse(exposing.showFilmchen)
+        assertNull(exposing.nightPill)
+        assertEquals(1f / 60f, exposing.astroCapture!!.progress, 0.001f)
+
+        val firstFramePending = buildScreenState(
+            bound().copy(astroMode = true, astroCapture = AstroCapture(elapsedMs = 500, totalMs = 60_000, framesDone = 0)),
+            caps,
+            granted,
+        )
+        assertEquals(ShutterButtonState.PhotoIdle, firstFramePending.shutter)
+        assertNull(firstFramePending.astroNotice)
+        assertNull(buildScreenState(bound().copy(astroMode = true), caps, granted.copy(astroStage = AstroStage.WAITING)).astroNotice)
+    }
+
+    @Test
+    fun astroTimerCountsDownAsMinutesAndSeconds() {
+        assertEquals("4:00", formatAstroRemaining(0, 240_000))
+        assertEquals("3:59", formatAstroRemaining(1_001, 240_000))
+        assertEquals("0:10", formatAstroRemaining(0, 10_000))
+        assertEquals("0:09", formatAstroRemaining(1_000, 10_000))
+        assertEquals("0:01", formatAstroRemaining(9_001, 10_000))
+        assertEquals("0:00", formatAstroRemaining(10_000, 10_000))
+        assertEquals("0:00", formatAstroRemaining(60_000, 10_000))
+        assertEquals("00:00", formatElapsed(0))
+    }
+
+    @Test
+    fun astroTipsRotateWithPauses() {
+        assertEquals(0, astroTipSlot(0))
+        assertEquals(0, astroTipSlot(4_999))
+        assertNull(astroTipSlot(5_000))
+        assertNull(astroTipSlot(6_999))
+        assertEquals(1, astroTipSlot(7_000))
+        assertEquals(2, astroTipSlot(14_000))
+        assertEquals(5, astroTipSlot(35_000))
+        assertEquals(6, astroTipSlot(42_000))
+        assertNull(astroTipSlot(12_000))
     }
 }

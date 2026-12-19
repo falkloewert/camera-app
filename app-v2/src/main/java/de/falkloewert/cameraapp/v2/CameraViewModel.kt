@@ -49,6 +49,9 @@ internal const val WARMTH_STEPS = 20
 
 private const val COUNTDOWN_TICK_MS = 1000L
 
+/** Seconds of the astro countdown before the exposure starts (#224). */
+internal const val ASTRO_COUNTDOWN_SECONDS = 3
+
 /**
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
  * [onRelease] runs once in [onCleared] (the production factory passes `CameraXEngine::release`).
@@ -130,6 +133,12 @@ class CameraViewModel(
     private var countdownLens: LensFacing? = null
     private var countdownAction: CameraAction? = null
 
+    /** Astro flow before the exposure (#224): stillness filter and the countdown job. */
+    private val astroMotion = AstroMotionFilter()
+    private var astroCountdownJob: Job? = null
+    private var astroShakeSent = false
+    private var astroExposureActive = false
+
     val previewReading = engine.previewReading
 
     val uiState: StateFlow<CameraScreenState> =
@@ -209,6 +218,25 @@ class CameraViewModel(
     /** Derives feedback from the engine's counters; successes only update the thumbnail. */
     private fun onEngineState(state: CameraUiState) = local.update { s ->
         var next = s
+        val capture = state.astroCapture
+        if (capture != null) {
+            if (!astroExposureActive) {
+                astroExposureActive = true
+                astroCountdownJob?.cancel()
+                astroCountdownJob = null
+                astroShakeSent = false
+                next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
+            }
+        } else if (astroExposureActive) {
+            astroExposureActive = false
+            astroShakeSent = false
+            astroMotion.reset()
+            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
+        } else if (next.astroStage != AstroStage.IDLE && (!state.astroMode || state.mode != CaptureMode.PHOTO || state.dual)) {
+            cancelAstroCountdown()
+            astroMotion.reset()
+            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
+        }
         if (state.isRecording && s.recordingStartedAt == null) next = next.copy(recordingStartedAt = clock())
         if (!state.isRecording && s.recordingStartedAt != null) {
             next = next.copy(recordingStartedAt = null, recordingStoppedAt = null, recordingPausedAt = null)
@@ -232,6 +260,7 @@ class CameraViewModel(
             next = next.copy(seenResultSeq = state.resultSeq)
             val result = state.lastResult
             if (result is CameraResult.Saved) next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder))
+            if (result is CameraResult.Saved && result.shakeWarning) next = next.withMessage(MessageKind.ASTRO_SHAKE)
             if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
         }
         if (state.triggerSeq != s.seenTriggerSeq) {
@@ -295,6 +324,7 @@ class CameraViewModel(
      * it (CameraStateReducer: SelectMode).
      */
     fun selectMode(mode: ScreenMode) {
+        if (mode.astro) return engine.dispatch(CameraAction.SetAstroMode(true))
         if (mode.night) return engine.dispatch(CameraAction.SetNightMode(true))
         engine.dispatch(CameraAction.SetDual(mode.dual))
         if (engine.state.value.dual == mode.dual) engine.dispatch(CameraAction.SelectMode(mode.capture))
@@ -306,7 +336,11 @@ class CameraViewModel(
      */
     fun selectBarMode(mode: ScreenMode) {
         val dual = engine.state.value.dual
-        selectMode(ScreenMode.entries.firstOrNull { it.capture == mode.capture && it.dual == dual && it.night == mode.night } ?: mode)
+        selectMode(
+            ScreenMode.entries.firstOrNull {
+                it.capture == mode.capture && it.dual == dual && it.night == mode.night && it.astro == mode.astro
+            } ?: mode,
+        )
     }
 
     /** Dual switch in the rail: photo and video stay what they are, slow motion and time lapse go to video. */
@@ -356,6 +390,7 @@ class CameraViewModel(
      */
     fun onShutter() {
         val state = engine.state.value
+        if (state.mode == CaptureMode.PHOTO && state.astroMode && !state.dual) return onAstroShutter()
         if (countdownJob != null) return cancelCountdown()
         val seconds = local.value.timerSeconds
         if (seconds > 0 && !state.isRecording && uiState.value.shutterEnabled) {
@@ -413,6 +448,88 @@ class CameraViewModel(
     }
 
     /**
+     * Shutter in astro mode (#224): starts the stillness wait, cancels it during wait/countdown, or stops a running
+     * exposure (the X before the first frame aborts without saving, the stop square after it saves).
+     */
+    private fun onAstroShutter() {
+        val localState = local.value
+        if (localState.astroStage != AstroStage.IDLE || localState.astroCountdown != null) {
+            cancelAstroCountdown()
+            astroMotion.reset()
+            local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null) }
+            return
+        }
+        val capture = engine.state.value.astroCapture
+        if (capture != null) {
+            if (capture.saving) return
+            engine.dispatch(CameraAction.StopAstro)
+            return
+        }
+        if (engine.state.value.binding != BindingStatus.BOUND || !uiState.value.shutterEnabled) return
+        astroMotion.reset()
+        astroShakeSent = false
+        local.update { it.copy(astroStage = AstroStage.WAITING, astroCountdown = null) }
+    }
+
+    private fun cancelAstroCountdown() {
+        astroCountdownJob?.cancel()
+        astroCountdownJob = null
+    }
+
+    /**
+     * Sensor reading for the astro mode (#224): [omega] is the gyroscope magnitude in rad/s, [accel] the deviation
+     * of the accelerometer magnitude from 1 g. Drives the stillness wait, the countdown reset and the shake warning.
+     */
+    fun onAstroMotion(omega: Float, accel: Float) {
+        val now = clock()
+        val reading = astroMotion.update(omega, accel, now)
+        when (local.value.astroStage) {
+            AstroStage.WAITING -> if (astroMotion.ready(reading)) startAstroCountdown()
+            AstroStage.COUNTDOWN -> if (reading.moving) backToAstroWaiting()
+            AstroStage.IDLE -> {
+                val capture = engine.state.value.astroCapture
+                if (capture != null && !capture.saving && reading.shaking != astroShakeSent) {
+                    astroShakeSent = reading.shaking
+                    engine.dispatch(CameraAction.AstroShake(reading.shaking))
+                }
+            }
+        }
+    }
+
+    private fun startAstroCountdown() {
+        if (local.value.astroStage != AstroStage.WAITING) return
+        cancelAstroCountdown()
+        local.update { it.copy(astroStage = AstroStage.COUNTDOWN, astroCountdown = ASTRO_COUNTDOWN_SECONDS) }
+        astroCountdownJob = viewModelScope.launch {
+            for (left in ASTRO_COUNTDOWN_SECONDS downTo 1) {
+                if (left != ASTRO_COUNTDOWN_SECONDS) local.update { it.copy(astroCountdown = left) }
+                delay(COUNTDOWN_TICK_MS)
+            }
+            astroCountdownJob = null
+            if (local.value.astroStage == AstroStage.COUNTDOWN) {
+                local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null) }
+                engine.dispatch(CameraAction.StartAstro)
+            }
+        }
+    }
+
+    private fun backToAstroWaiting() {
+        cancelAstroCountdown()
+        if (local.value.astroStage != AstroStage.COUNTDOWN) return
+        local.update { it.copy(astroStage = AstroStage.WAITING, astroCountdown = null) }
+    }
+
+    /** The app went to the background or left astro: drop a running wait/countdown without touching the camera. */
+    fun cancelAstroFlow() {
+        cancelAstroCountdown()
+        astroMotion.reset()
+        astroShakeSent = false
+        val capture = engine.state.value.astroCapture
+        if (capture != null && !capture.saving) engine.dispatch(CameraAction.CancelAstro)
+        local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null) }
+    }
+
+    /**
      * Anything that rebinds or ends the session (mode, lens, double tap, night fallback, error) stops it;
      * auto night waits for the countdown instead. A countdown to resume (#197) also ends with the pause.
      */
@@ -444,18 +561,22 @@ class CameraViewModel(
      * photo), Max selects night mode; Astro is a grey placeholder and changes nothing.
      */
     fun selectNightSetting(setting: NightSetting) {
-        val nightMode = engine.state.value.nightMode
+        val state = engine.state.value
+        val nightMode = state.nightMode
+        val astroMode = state.astroMode
         when (setting) {
             NightSetting.OFF -> {
+                if (astroMode) engine.dispatch(CameraAction.SetAstroMode(false))
                 engine.dispatch(CameraAction.SetLight(LightMode.OFF))
                 if (nightMode) engine.dispatch(CameraAction.SetNightMode(false))
             }
             NightSetting.AUTO -> {
+                if (astroMode) engine.dispatch(CameraAction.SetAstroMode(false))
                 engine.dispatch(CameraAction.SetLight(LightMode.AUTO_NIGHT))
                 if (nightMode) engine.dispatch(CameraAction.SetNightMode(false))
             }
             NightSetting.MAX -> engine.dispatch(CameraAction.SetNightMode(true))
-            NightSetting.ASTRO -> Unit
+            NightSetting.ASTRO -> if (!astroMode) engine.dispatch(CameraAction.SetAstroMode(true))
         }
     }
 
