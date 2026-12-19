@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect as AndroidRect
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Log
 import android.util.Size
 import android.view.PixelCopy
 import android.view.SurfaceView
@@ -246,8 +247,14 @@ private suspend fun captureSurface(
             }
             val callback = PixelCopy.OnPixelCopyFinishedListener { result ->
                 if (result == PixelCopy.SUCCESS) {
+                    val b = bitmap
+                    var r = 0L; var g = 0L; var bl = 0L; var n = 0
+                    var y = 0
+                    while (y < b.height) { var x = 0; while (x < b.width) { val c = b.getPixel(x, y); r += (c shr 16) and 255; g += (c shr 8) and 255; bl += c and 255; n++; x += 8 }; y += 8 }
+                    Log.d("FrozenFrame", "copy ok ${b.width}x${b.height} avg=${r / n}/${g / n}/${bl / n}")
                     if (cont.isActive) cont.resume(bitmap) else bitmap.recycle()
                 } else {
+                    Log.d("FrozenFrame", "copy failed result=$result ${width}x${height} view=${surfaceView.width}x${surfaceView.height}")
                     bitmap.recycle()
                     if (cont.isActive) cont.resume(null)
                 }
@@ -255,6 +262,7 @@ private suspend fun captureSurface(
             try {
                 PixelCopy.request(surface, source, bitmap, callback, previewCopyHandler)
             } catch (t: Throwable) {
+                Log.d("FrozenFrame", "copy threw $t")
                 bitmap.recycle()
                 if (cont.isActive) cont.resume(null)
             }
@@ -344,20 +352,25 @@ private class FrozenFrame(private val view: PreviewView) {
     val observer = Observer<PreviewView.StreamState> {
         val wasStreaming = transition.streaming
         transition.streamState(it == PreviewView.StreamState.STREAMING)
+        Log.d("FrozenFrame", "stream=$it was=$wasStreaming cycle=${transition.cycle} phase=${transition.phase} left?? -> streamed=${transition.streaming}")
         if (!wasStreaming && transition.streaming) streamed = transition.cycle
     }
 
     suspend fun freeze() {
-        val capture = transition.begin(view.previewStreamState.value == PreviewView.StreamState.STREAMING)
+        val oldStreaming = view.previewStreamState.value == PreviewView.StreamState.STREAMING
+        val capture = transition.begin(oldStreaming)
         val cycle = transition.cycle
         rebinds = cycle
+        Log.d("FrozenFrame", "freeze cycle=$cycle oldStreaming=$oldStreaming capture=$capture view=${view.width}x${view.height}")
         if (capture) {
             val frame = view.captureFrame()
+            Log.d("FrozenFrame", "freeze cycle=$cycle frame=${frame?.width}x${frame?.height}")
             if (frame != null && transition.frameArrived(cycle)) image = frame
         }
     }
 
     fun clear() {
+        Log.d("FrozenFrame", "clear cycle=${transition.cycle} phase=${transition.phase}")
         transition.clear()
         image = null
     }
@@ -414,10 +427,12 @@ fun CameraScreen(
         // A rebind during a rebind or fade shows the held frame whole again; alpha must never stay at 0 from a
         // past fade while the new frame is still being copied (Falk 2026-12-19, #238).
         frozenAlpha.snapTo(1f)
+        Log.d("FrozenFrame", "effect start cycle=$cycle image=${frozen.image?.width}x${frozen.image?.height}")
         val streamed = withTimeoutOrNull(FROZEN_FRAME_MAX_MS) {
             snapshotFlow { frozen.streamed == cycle || notice != null }.first { it }
             frozen.streamed == cycle
         } ?: false
+        Log.d("FrozenFrame", "effect cycle=$cycle streamed=$streamed image=${frozen.image?.width}x${frozen.image?.height}")
         if (!streamed || frozen.image == null) {
             frozen.clear()
             return@LaunchedEffect
@@ -426,10 +441,13 @@ fun CameraScreen(
         // still black for a moment (dual bubble up to 300 ms on the Pixel 9 Pro after a swap): wait bounded for a
         // picture before fading, so the frozen frame never hands over to a black frame.
         // ponytail: probes are small PixelCopy rects on the copy thread; a cheaper surface callback can replace them.
-        withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) }
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val stillBlack = withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) } == null
+        Log.d("FrozenFrame", "effect cycle=$cycle blackProbeMs=${android.os.SystemClock.elapsedRealtime() - t0} timedOut=$stillBlack")
         // STREAMING comes with the first capture result, the first frame shows a little later.
         repeat(2) { withFrameNanos { } }
         frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
+        Log.d("FrozenFrame", "effect cycle=$cycle fade done")
         frozen.clear()
     }
 
