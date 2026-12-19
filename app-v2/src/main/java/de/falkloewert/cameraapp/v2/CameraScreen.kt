@@ -1,13 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.graphics.Bitmap
-import android.graphics.Rect as AndroidRect
-import android.os.Handler
-import android.os.HandlerThread
-import android.util.Log
 import android.util.Size
-import android.view.PixelCopy
-import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -162,12 +156,10 @@ import de.falkloewert.cameraapp.feature.filmchen.recordingName
 import java.io.FileNotFoundException
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -181,7 +173,7 @@ private const val FROZEN_FRAME_MAX_MS = 8_000L
 private val FROZEN_FRAME_BLUR = 8.dp
 private const val FROZEN_FRAME_FADE_MS = 250
 
-/** After a new dual session streams, the frozen frame waits at most this long for the frame camera's picture. */
+/** After a new session streams, the frozen frame waits at most this long for a non-black preview picture. */
 private const val BLACK_FRAME_MAX_MS = 600L
 private const val BLACK_FRAME_POLL_MS = 40L
 
@@ -191,16 +183,8 @@ private val BLACK_PROBES = listOf(0.5f to 0.5f, 0.4f to 0.4f, 0.65f to 0.6f, 0.4
 /** Channel value up to which a pixel counts as black. */
 private const val BLACK_LEVEL = 4
 
-/** Edge length of one small PixelCopy probe for the black check. */
-private const val BLACK_PROBE_SIZE = 4
-
 /** Longest edge of the frozen preview frame: it is blurred and only shown for a moment, so a small copy is enough. */
 private const val FROZEN_CAPTURE_MAX_EDGE = 480
-
-/** One thread for all preview copies: PixelCopy callbacks, never the UI thread. */
-private val previewCopyHandler: Handler by lazy {
-    Handler(HandlerThread("PreviewCopy").apply { start() }.looper)
-}
 
 /** The controls fade to this while the dual bubble moves, so its landing spot behind them shows. */
 private const val MOVING_BUBBLE_CONTROLS_ALPHA = 0.3f
@@ -220,75 +204,27 @@ private fun PreviewView.safeBitmap(): Bitmap? =
 private fun PreviewView.streaming(): Boolean = previewStreamState.value == PreviewView.StreamState.STREAMING
 
 /**
- * Copies a rectangle (or the whole surface) of a SurfaceView's preview buffer into a bitmap off the UI thread.
- * Both the bitmap allocation and the PixelCopy request run on [previewCopyHandler] (the request call itself can
- * take a while on the calling thread); cancellation drops the result and recycles the bitmap once the copy has
- * finished. Null if the surface is gone or the copy failed.
+ * The preview picture as it is on screen, via [PreviewView.getBitmap] which handles the view transform and
+ * orientation. The raw SurfaceView PixelCopy used before failed on the Pixel 9 Pro every time (PixelCopy
+ * ERROR_SOURCE_INVALID, #238), so no frozen frame ever appeared. Scaling the blurred copy down runs off the UI
+ * thread.
  */
-private suspend fun captureSurface(
-    surfaceView: SurfaceView,
-    source: AndroidRect?,
-    width: Int,
-    height: Int,
-): Bitmap? {
-    val surface = surfaceView.holder.surface
-    if (!surface.isValid) return null
-    return suspendCancellableCoroutine { cont ->
-        previewCopyHandler.post {
-            if (!surface.isValid) {
-                if (cont.isActive) cont.resume(null)
-                return@post
-            }
-            val bitmap = try {
-                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            } catch (t: Throwable) {
-                if (cont.isActive) cont.resume(null)
-                return@post
-            }
-            val callback = PixelCopy.OnPixelCopyFinishedListener { result ->
-                if (result == PixelCopy.SUCCESS) {
-                    val b = bitmap
-                    var r = 0L; var g = 0L; var bl = 0L; var n = 0
-                    var y = 0
-                    while (y < b.height) { var x = 0; while (x < b.width) { val c = b.getPixel(x, y); r += (c shr 16) and 255; g += (c shr 8) and 255; bl += c and 255; n++; x += 8 }; y += 8 }
-                    Log.d("FrozenFrame", "copy ok ${b.width}x${b.height} avg=${r / n}/${g / n}/${bl / n}")
-                    if (cont.isActive) cont.resume(bitmap) else bitmap.recycle()
-                } else {
-                    Log.d("FrozenFrame", "copy failed result=$result ${width}x${height} view=${surfaceView.width}x${surfaceView.height}")
-                    bitmap.recycle()
-                    if (cont.isActive) cont.resume(null)
-                }
-            }
-            try {
-                PixelCopy.request(surface, source, bitmap, callback, previewCopyHandler)
-            } catch (t: Throwable) {
-                Log.d("FrozenFrame", "copy threw $t")
-                bitmap.recycle()
-                if (cont.isActive) cont.resume(null)
-            }
-        }
+private suspend fun PreviewView.captureFrame(): ImageBitmap? {
+    val picture = safeBitmap() ?: return null
+    val edge = maxOf(picture.width, picture.height)
+    if (edge <= FROZEN_CAPTURE_MAX_EDGE) return picture.asImageBitmap()
+    val scale = FROZEN_CAPTURE_MAX_EDGE.toFloat() / edge
+    val width = maxOf(1, (picture.width * scale).roundToInt())
+    val height = maxOf(1, (picture.height * scale).roundToInt())
+    return withContext(Dispatchers.Default) {
+        val scaled = Bitmap.createScaledBitmap(picture, width, height, true)
+        if (scaled !== picture) picture.recycle()
+        scaled.asImageBitmap()
     }
 }
 
-/**
- * The preview picture as it is on screen, captured without blocking the UI thread where possible. In the
- * portrait window the raw SurfaceView frame is already upright and scaled by ContentScale.Fit like PreviewView
- * (`PreviewView.bitmap` only scales and translates it in PERFORMANCE mode); in a rotated window or without a
- * SurfaceView child the synchronous PreviewView.bitmap path is kept, which handles the transform.
- * ponytail: the raw capture ignores a preview crop rect; revisit if preview and viewfinder aspect ever differ.
- */
-private suspend fun PreviewView.captureFrame(): ImageBitmap? {
-    val t0 = android.os.SystemClock.elapsedRealtime()
-    val picture = safeBitmap()
-    Log.d("FrozenFrame", "previewView.bitmap ${picture?.width}x${picture?.height} took=${android.os.SystemClock.elapsedRealtime() - t0}ms")
-    return picture?.asImageBitmap()
-}
-
-/** The camera picture is still black in the middle; false without a picture to check. Probes run off the UI thread. */
-private suspend fun PreviewView.showsBlack(): Boolean = showsBlackSync()
-
-/** Fallback for a rotated window or a preview without SurfaceView child (synchronous, as before). */
-private fun PreviewView.showsBlackSync(): Boolean {
+/** The camera picture is still black in the middle; false without a picture to check. */
+private fun PreviewView.showsBlack(): Boolean {
     val picture = safeBitmap() ?: return false
     val black = BLACK_PROBES.all { (x, y) ->
         val pixel = picture[(x * (picture.width - 1)).toInt(), (y * (picture.height - 1)).toInt()]
@@ -301,8 +237,8 @@ private fun PreviewView.showsBlackSync(): Boolean {
 /**
  * The preview's last frame over a rebind until the new session streams, see `CameraAction.BindPreview`. One
  * transition path for every mode, lens, dual and night switch; the decisions live in [ViewfinderTransition]
- * (JVM-tested). The bookkeeping happens synchronously before the old session closes; only the PixelCopy runs
- * asynchronously, and a late result of an outdated rebind is dropped by the transition.
+ * (JVM-tested). The bookkeeping happens before the old session closes; a late result of an outdated rebind is
+ * dropped by the transition.
  */
 private class FrozenFrame(private val view: PreviewView) {
     var image by mutableStateOf<ImageBitmap?>(null)
@@ -321,25 +257,20 @@ private class FrozenFrame(private val view: PreviewView) {
     val observer = Observer<PreviewView.StreamState> {
         val wasStreaming = transition.streaming
         transition.streamState(it == PreviewView.StreamState.STREAMING)
-        Log.d("FrozenFrame", "stream=$it was=$wasStreaming cycle=${transition.cycle} phase=${transition.phase} left?? -> streamed=${transition.streaming}")
         if (!wasStreaming && transition.streaming) streamed = transition.cycle
     }
 
     suspend fun freeze() {
-        val oldStreaming = view.previewStreamState.value == PreviewView.StreamState.STREAMING
-        val capture = transition.begin(oldStreaming)
+        val capture = transition.begin(view.previewStreamState.value == PreviewView.StreamState.STREAMING)
         val cycle = transition.cycle
         rebinds = cycle
-        Log.d("FrozenFrame", "freeze cycle=$cycle oldStreaming=$oldStreaming capture=$capture view=${view.width}x${view.height}")
         if (capture) {
             val frame = view.captureFrame()
-            Log.d("FrozenFrame", "freeze cycle=$cycle frame=${frame?.width}x${frame?.height}")
             if (frame != null && transition.frameArrived(cycle)) image = frame
         }
     }
 
     fun clear() {
-        Log.d("FrozenFrame", "clear cycle=${transition.cycle} phase=${transition.phase}")
         transition.clear()
         image = null
     }
@@ -396,12 +327,10 @@ fun CameraScreen(
         // A rebind during a rebind or fade shows the held frame whole again; alpha must never stay at 0 from a
         // past fade while the new frame is still being copied (Falk 2026-12-19, #238).
         frozenAlpha.snapTo(1f)
-        Log.d("FrozenFrame", "effect start cycle=$cycle image=${frozen.image?.width}x${frozen.image?.height}")
         val streamed = withTimeoutOrNull(FROZEN_FRAME_MAX_MS) {
             snapshotFlow { frozen.streamed == cycle || notice != null }.first { it }
             frozen.streamed == cycle
         } ?: false
-        Log.d("FrozenFrame", "effect cycle=$cycle streamed=$streamed image=${frozen.image?.width}x${frozen.image?.height}")
         if (!streamed || frozen.image == null) {
             frozen.clear()
             return@LaunchedEffect
@@ -409,14 +338,10 @@ fun CameraScreen(
         // Every session (also dual, night, slow motion and time lapse) may report STREAMING while its surface is
         // still black for a moment (dual bubble up to 300 ms on the Pixel 9 Pro after a swap): wait bounded for a
         // picture before fading, so the frozen frame never hands over to a black frame.
-        // ponytail: probes are small PixelCopy rects on the copy thread; a cheaper surface callback can replace them.
-        val t0 = android.os.SystemClock.elapsedRealtime()
-        val stillBlack = withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) } == null
-        Log.d("FrozenFrame", "effect cycle=$cycle blackProbeMs=${android.os.SystemClock.elapsedRealtime() - t0} timedOut=$stillBlack")
+        withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) }
         // STREAMING comes with the first capture result, the first frame shows a little later.
         repeat(2) { withFrameNanos { } }
         frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
-        Log.d("FrozenFrame", "effect cycle=$cycle fade done")
         frozen.clear()
     }
 
