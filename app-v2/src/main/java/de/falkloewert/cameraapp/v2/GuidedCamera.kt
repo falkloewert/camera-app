@@ -37,7 +37,7 @@ internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: S
     }
     val entry = ControlMap.entry(mode)
     val sphere = mode == ScreenMode.SPHERE
-    val items = modeBarItems(state.worldModes) { ControlMap.entry(it).label }
+    val items = cameraModeItems(state.worldModes)
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         key(mode) {
             PanoramaScreen(

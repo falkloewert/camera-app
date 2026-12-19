@@ -141,6 +141,7 @@ import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
+import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
@@ -775,6 +776,29 @@ fun CameraScreen(
     }
 }
 
+@Composable
+internal fun cameraModeItems(modes: List<ScreenMode>): List<CameraModeItem> {
+    val photo = stringResource(R.string.mode_photo)
+    val video = stringResource(R.string.mode_video)
+    val slowMotion = stringResource(R.string.mode_slow_motion)
+    val timeLapse = stringResource(R.string.mode_time_lapse)
+    val night = stringResource(R.string.night_mode)
+    val astro = stringResource(R.string.mode_astro)
+    return remember(modes, photo, night, astro, video, slowMotion, timeLapse) {
+        modeBarItems(modes) {
+            when (it) {
+                ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
+                ScreenMode.NIGHT -> night
+                ScreenMode.ASTRO -> astro
+                ScreenMode.PANORAMA, ScreenMode.SPHERE -> ControlMap.entry(it).label
+                ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
+                ScreenMode.SLOW_MOTION -> slowMotion
+                ScreenMode.TIME_LAPSE -> timeLapse
+            }
+        }
+    }
+}
+
 /** Zoom buttons, mode selector and the shutter row on a bottom scrim. */
 @Composable
 private fun Controls(
@@ -804,25 +828,7 @@ private fun Controls(
         }
     }
     val scrim = CameraChromeColors.shutterRowScrim
-    val photo = stringResource(R.string.mode_photo)
-    val video = stringResource(R.string.mode_video)
-    val slowMotion = stringResource(R.string.mode_slow_motion)
-    val timeLapse = stringResource(R.string.mode_time_lapse)
-    val night = stringResource(R.string.night_mode)
-    val astro = stringResource(R.string.mode_astro)
-    val modeItems = remember(state.worldModes, photo, night, astro, video, slowMotion, timeLapse) {
-        modeBarItems(state.worldModes) {
-            when (it) {
-                ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
-                ScreenMode.NIGHT -> night
-                ScreenMode.ASTRO -> astro
-                ScreenMode.PANORAMA, ScreenMode.SPHERE -> ControlMap.entry(it).label
-                ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
-                ScreenMode.SLOW_MOTION -> slowMotion
-                ScreenMode.TIME_LAPSE -> timeLapse
-            }
-        }
-    }
+    val modeItems = cameraModeItems(state.worldModes)
 
     val nightTab = panel != null && session?.selected == Control.PRO_NIGHT &&
         ControlMap.allows(state.screenMode, Control.NIGHT_SETTING)

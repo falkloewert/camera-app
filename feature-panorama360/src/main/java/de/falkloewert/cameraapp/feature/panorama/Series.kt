@@ -24,6 +24,8 @@ internal class Series(val plan: Sweep, val front: Boolean) {
         private set
     var progress by mutableStateOf<Float?>(null)
         private set
+    var saving by mutableStateOf(false)
+        private set
     var finishing by mutableStateOf(false)
         private set
     val canFinish get() = !finishing && !capturing && progress == null && plan.canFinish(count)
@@ -76,6 +78,7 @@ internal class Series(val plan: Sweep, val front: Boolean) {
             val started = System.nanoTime()
             val result = NativeStitcher { progress = it }.run(request)
             Log.i("Panorama", "${plan.projection} frames=$count ms=${(System.nanoTime() - started) / 1_000_000} $result")
+            saving = true
             return withContext(Dispatchers.IO) {
                 publish(context, media, request.output, taken, plan.projection == Projection.SPHERE)
             }

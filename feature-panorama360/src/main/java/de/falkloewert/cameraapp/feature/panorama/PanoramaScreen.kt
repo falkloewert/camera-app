@@ -123,7 +123,11 @@ fun PanoramaScreen(
         preview.keepScreenOn = busy
         onDispose { preview.keepScreenOn = false }
     }
-    BackHandler { if (busy) task?.cancel() else onClose() }
+    fun cancelSeries() {
+        // Once the JPEG is about to be published, don't report an already visible photo as discarded.
+        if (series?.saving == false) task?.cancel()
+    }
+    BackHandler { if (busy) cancelSeries() else onClose() }
 
     val sample = attitude
     val display = preview.display?.rotation ?: 0
@@ -135,6 +139,7 @@ fun PanoramaScreen(
     val error = active?.target?.let { pose?.errorTo(it) }
     val hint = when {
         message != null -> stringResource(checkNotNull(message))
+        active?.saving == true -> stringResource(R.string.pano_saving)
         stitching -> stringResource(R.string.stitching, (checkNotNull(active?.progress) * 100).roundToInt())
         active != null -> stringResource(R.string.targets, active.count, active.plan.targets.size) + "  " +
             stringResource(when {
@@ -228,7 +233,7 @@ fun PanoramaScreen(
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = shutterBottom, start = 28.dp, end = 28.dp)) {
             Box(Modifier.align(Alignment.CenterStart)) {
                 when {
-                    busy -> TextButton(onClick = { task?.cancel() }, modifier = Modifier.testTag("PANO_CANCEL")) {
+                    busy -> TextButton(onClick = ::cancelSeries, enabled = active?.saving == false, modifier = Modifier.testTag("PANO_CANCEL")) {
                         Text(stringResource(R.string.cancel))
                     }
                     sphere -> TextButton(onClick = { open.launch("image/*") }, modifier = Modifier.testTag("SPHERE_VIEWER")) {

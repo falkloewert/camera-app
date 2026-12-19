@@ -22,4 +22,5 @@
     <string name="zoom">%1$.1f×</string>
     <string name="saved">Panorama saved</string>
     <string name="discarded">Capture discarded</string>
+    <string name="pano_saving">Saving panorama…</string>
 </resources>

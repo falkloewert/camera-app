@@ -1,12 +1,14 @@
 package de.falkloewert.cameraapp.feature.panorama
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
 import android.provider.MediaStore.Images.Media
 import android.view.Surface
 import androidx.camera.core.Preview
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.platform.app.InstrumentationRegistry
@@ -22,10 +24,15 @@ import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 
 /** Two real CameraX captures. Only the device motion is synthetic, so no claim about seam quality. */
 class CameraSeriesTest {
-    @get:Rule val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA)
+    // With install -g the permission is already set. Don't take over another UiAutomation session.
+    @get:Rule val permission: TestRule = if (
+        InstrumentationRegistry.getInstrumentation().targetContext.checkSelfPermission(Manifest.permission.CAMERA) ==
+        PackageManager.PERMISSION_GRANTED
+    ) TestRule { base, _ -> base } else GrantPermissionRule.grant(Manifest.permission.CAMERA)
 
     @Test fun guidedPartialSweepPublishesOneJpegAndClearsFrames() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -55,9 +62,11 @@ class CameraSeriesTest {
                             val s = sin(yaw).toFloat()
                             val c = cos(yaw).toFloat()
                             sensor.value = Attitude(floatArrayOf(c, 0f, -s, -s, 0f, -c, 0f, 1f, 0f), System.nanoTime())
+                            Snapshot.sendApplyNotifications() // no Compose frame clock in this test
                             delay(40)
                         }
                         series.finish()
+                        Snapshot.sendApplyNotifications()
                     }
                     val result = series.record(context, camera, MediaConfig("PanoramaTest"), { sensor.value }) {}
                     motion.join()
