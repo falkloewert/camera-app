@@ -49,7 +49,7 @@
     <string-array name="astro_tips_info">
         <item>Collecting photons one at a time …</item>
         <item>Image noise is being averaged away.</item>
-        <item>Earth's rotation is being compensated in the background.</item>
+        <item>Earth\'s rotation is being compensated in the background.</item>
         <item>More pictures = less noise, more stars.</item>
         <item>The sensor is soaking up every bit of remaining light.</item>
         <item>Stacking in progress – many dark pictures become one bright one.</item>
@@ -69,8 +69,8 @@
         <item>Take a breath. The sky is not going anywhere.</item>
         <item>Night mode for your head.</item>
         <item>Some stars in this picture may no longer exist.</item>
-        <item>Just don't look at your phone for four minutes.</item>
-        <item>Darkness is just light that hasn't arrived yet.</item>
+        <item>Just don\'t look at your phone for four minutes.</item>
+        <item>Darkness is just light that hasn\'t arrived yet.</item>
     </string-array>
     <string-array name="astro_tips_humor">
         <item>Still there?</item>
@@ -78,20 +78,20 @@
         <item>Patience is a virtue. Supposedly.</item>
         <item>Yes, the app is not frozen. Promise.</item>
         <item>Time for a coffee? Now would be a good moment.</item>
-        <item>Don't move. Like, really not at all.</item>
+        <item>Don\'t move. Like, really not at all.</item>
         <item>Your phone is working harder than you right now.</item>
         <item>Breathing is allowed. Touching the tripod is not.</item>
-        <item>It'll work out. Hopefully no cloud drifts by.</item>
+        <item>It\'ll work out. Hopefully no cloud drifts by.</item>
         <item>Good things take time. Great astro photos take longer.</item>
-        <item>If you're cold: stargazing warms the soul. Allegedly.</item>
+        <item>If you\'re cold: stargazing warms the soul. Allegedly.</item>
     </string-array>
     <string-array name="astro_tips_fact">
         <item>Speed of light: 300,000 km/s. This photo still takes a while.</item>
         <item>The Earth is turning away beneath your tripod at about 1,000 km/h.</item>
         <item>Andromeda is 2.5 million light-years away. Your photo thankfully takes less.</item>
         <item>Pro tip: a red torch preserves your night vision.</item>
-        <item>No flash needed. It wouldn't reach Orion anyway.</item>
-        <item>Stars don't really twinkle – that's just our restless atmosphere.</item>
+        <item>No flash needed. It wouldn\'t reach Orion anyway.</item>
+        <item>Stars don\'t really twinkle – that\'s just our restless atmosphere.</item>
     </string-array>
     <string-array name="astro_tips_time_start">
         <item>Here we go. Sensor is awake.</item>
@@ -109,12 +109,12 @@
     </string-array>
     <string-array name="astro_tips_egg">
         <item>👽 Message from Kepler-186f: ⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
-        <item>🛸 [SIGNAL RECEIVED] ... translating ... "Nice camera."</item>
+        <item>🛸 [SIGNAL RECEIVED] ... translating ... \"Nice camera.\"</item>
         <item>⚠️ Warning: too many stars found. Just kidding, carry on.</item>
         <item>👀 Wait… did that dot just move?</item>
         <item>404: Clouds not found. (Thankfully.)</item>
         <item>🌌 Calculating the answer to the universe … (42 %)</item>
-        <item>✨ Fun fact: this will be tonight's best photo.</item>
+        <item>✨ Fun fact: this will be tonight\'s best photo.</item>
         <item>🛰️ Starlink train successfully ignored. (Hopefully.)</item>
         <item>⏳ You are photographing the past right now.</item>
     </string-array>

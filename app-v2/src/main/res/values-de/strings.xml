@@ -109,8 +109,8 @@
     </string-array>
     <string-array name="astro_tips_egg">
         <item>👽 Nachricht von Kepler-186f: ⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
-        <item>🛸 [SIGNAL EMPFANGEN] ... übersetze ... "Schöne Kamera."</item>
-        <item>⚠️ Warnung: Zu viele Sterne gefunden. Spaß, weiter geht's.</item>
+        <item>🛸 [SIGNAL EMPFANGEN] ... übersetze ... \"Schöne Kamera.\"</item>
+        <item>⚠️ Warnung: Zu viele Sterne gefunden. Spaß, weiter geht\'s.</item>
         <item>👀 Moment… hat sich dieser Punkt gerade bewegt?</item>
         <item>404: Wolken nicht gefunden. (Zum Glück.)</item>
         <item>🌌 Antwort auf das Universum wird berechnet … (42 %)</item>
