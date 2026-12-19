@@ -44,12 +44,15 @@ import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.writeAtomically
+import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.editor.mimeTypeOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,8 +74,13 @@ sealed interface ExportJob {
     /** The sheet offers "Film" and "Für Schnitt-Apps". */
     data class Choosing(override val folder: String) : ExportJob
 
-    /** [fraction] of the film's time written so far. */
-    data class Running(val plan: ExportPlan, val fraction: Float = 0f) : ExportJob {
+    /** [fraction] includes analysis. [analyzing] is the 1-based piece during that pass only. */
+    data class Running(
+        val plan: ExportPlan,
+        val fraction: Float = 0f,
+        val analyzing: Int? = null,
+        val piece: Int = 1,
+    ) : ExportJob {
         override val folder get() = plan.folder
     }
 
@@ -81,8 +89,15 @@ sealed interface ExportJob {
         override val folder get() = plan.folder
     }
 
-    data class Failed(override val folder: String, val noSpace: Boolean) : ExportJob
+    data class Failed(override val folder: String, val noSpace: Boolean, val analysisFailed: Boolean = false) : ExportJob
 }
+
+internal val ExportJob.Running.titleRes: Int
+    get() = when {
+        analyzing != null -> R.string.filmchen_export_analyzing
+        plan.cuts -> R.string.filmchen_export_running_cuts
+        else -> R.string.filmchen_export_running_film
+    }
 
 /** A written export the Filmchen's manifest does not know yet, see [FilmchenExporter.results]. */
 data class ExportOutcome(val folder: String, val cuts: Boolean, val record: ExportRecord, val deleteClips: Boolean = false)
@@ -171,6 +186,7 @@ class FilmchenExporter private constructor(
                     return@launch
                 }
                 val files = if (plan.cuts) writeCuts(plan, dir) else listOf(writeFilm(plan, dir))
+                currentCoroutineContext().ensureActive()
                 // Half a publish would leave a pending file or trash the old film without a new one.
                 val published = withContext(NonCancellable) {
                     publish(plan, files).also { (uris, _) ->
@@ -185,7 +201,9 @@ class FilmchenExporter private constructor(
             } catch (e: Exception) {
                 // Only the kind: messages can name paths.
                 Log.w(TAG, "Export failed: ${e.javaClass.simpleName}" + ((e as? ExportException)?.errorCodeName?.let { " $it" } ?: ""))
-                outcome = ExportJob.Failed(plan.folder, noSpace = e.isNoSpace())
+                outcome = ExportJob.Failed(
+                    plan.folder, noSpace = e.isNoSpace(), analysisFailed = (_job.value as? ExportJob.Running)?.analyzing != null,
+                )
             } finally {
                 // Clean cache before leaving Running so a subsequent export cannot race with this cleanup. Both inside
                 // NonCancellable: after a cancel, coming back from Dispatchers.IO into the cancelled job throws at once,
@@ -210,9 +228,23 @@ class FilmchenExporter private constructor(
             val mimes = plan.pieces.filter { it.photo }.map { it.uri }.distinct().associateWith { mimeTypeOf(app, it) }
             ends to mimes
         }
-        val items = plan.pieces.map { p ->
+        val work = Stabilization(plan)
+        val tracks = withContext(Dispatchers.Default) {
+            work.analyze({ index, fraction ->
+                progress(plan, fraction, index, analyzing = true)
+            }) { p, report ->
+                analyzeVideo(app, p, clipEndMs(p.startMs, p.endMs, pictureEnds[p.uri]), report)
+            }
+        }
+        progress(plan, work.renderProgress(0f), 1)
+        val items = plan.pieces.mapIndexed { i, p ->
             val layout = if (p.fit) Presentation.LAYOUT_SCALE_TO_FIT else Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-            val video = listOfNotNull(Presentation.createForWidthAndHeight(plan.width, plan.height, layout), p.zoomEffect())
+            // Correct inside the source frame, then fit/crop that frame. Letterbox bars must stay put.
+            val video = listOfNotNull(
+                tracks[i]?.effect(p.rate),
+                Presentation.createForWidthAndHeight(plan.width, plan.height, layout),
+                p.zoomEffect(),
+            )
             if (p.photo) {
                 photoItem(p, video, photoMimes[p.uri])
             } else {
@@ -231,9 +263,21 @@ class FilmchenExporter private constructor(
         val out = File(dir, "film.mp4")
         // H.264 for messengers and older players, whatever the clips were.
         transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264), out, { it.start(composition, out.path) }) {
-            progress(plan, it)
+            progress(plan, work.renderProgress(it), plan.pieceAt(it))
         }
         return out
+    }
+
+    private fun CorrectionTrack.effect(rate: Double): MatrixTransformation {
+        var firstUs: Long? = null
+        return MatrixTransformation { us ->
+            val start = firstUs ?: us.also { firstUs = it }
+            val warp = warp(us - start, rate)
+            Matrix().apply {
+                setScale(warp.scale, warp.scale)
+                postTranslate(warp.x, warp.y)
+            }
+        }
     }
 
     /** Mixes 1..8 channels (mono, stereo, surround gallery videos like 5.1/7.1) down to stereo without clipping. */
@@ -289,9 +333,13 @@ class FilmchenExporter private constructor(
         }
     }
 
-    private fun progress(plan: ExportPlan, fraction: Float) {
+    private fun progress(plan: ExportPlan, fraction: Float, piece: Int = plan.pieceAt(fraction), analyzing: Boolean = false) {
         val current = _job.value
-        if (current is ExportJob.Running && current.plan == plan) _job.value = current.copy(fraction = fraction)
+        if (current is ExportJob.Running && current.plan === plan) {
+            _job.value = current.copy(
+                fraction = maxOf(current.fraction, fraction), analyzing = piece.takeIf { analyzing }, piece = piece,
+            )
+        }
     }
 
     /**

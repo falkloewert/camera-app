@@ -82,6 +82,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -822,6 +823,11 @@ fun FilmchenEditorScreen(
                     onZoom = { on -> editor.apply { FilmchenEdit.setZoom(it, selected.id, on) } },
                 )
             }
+            if (!readOnly && !tempoOpen && selected != null && !selected.photo && !selectedMissing && infos[selected.uri] != null) {
+                StabilizeRow(selected.stabilize) { on ->
+                    editor.apply { FilmchenEdit.setStabilize(it, selected.id, on) }
+                }
+            }
             when {
                 readOnly -> {
                     val daysLeft = FilmchenLabels.daysLeft(f.clipsTrashedAt ?: 0L, now())
@@ -1180,6 +1186,27 @@ private fun PhotoRow(holdMs: Long, zoom: Boolean, onHold: (Long) -> Unit, onZoom
             Text(stringResource(R.string.filmchen_editor_zoom), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 8.dp))
             Switch(checked = zoom, onCheckedChange = null)
         }
+    }
+}
+
+@Composable
+private fun StabilizeRow(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .testTag(VideoTool.EDITOR_STABILIZE.name)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(stringResource(R.string.filmchen_editor_stabilize), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                stringResource(R.string.filmchen_editor_stabilize_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

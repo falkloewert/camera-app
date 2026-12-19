@@ -237,7 +237,13 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | – | – | ✓ | – | – |
 | Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | – | – | ✓ | – | – |
 | Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | – | – | ✓ | – | – |
+
+| Filmchen-Editor | Ort | Sichtbar |
+|---|---|---|
+| Stabilisieren `EDITOR_STABILIZE` | Über den Werkzeugen | Gewähltes, lesbares Video außerhalb der Tempo-Skala |
 <!-- control-map:end -->
+
+Im schreibgeschützten Editor entfällt der Schalter. Die ganze Zeile schaltet um. Sie nennt den Randbeschnitt und die Wirkung erst im exportierten Film (1080p).
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
 > **Stand Meilenstein 1 (2026-12-01):** Logik fertig, Oberfläche bewusst schlicht mit M3-Standardteilen (`ModalBottomSheet` ohne Abdunklung, `SegmentedButton`-Zeilen, kein Reiter, kein „…“), Öffnen nur per Knopf links neben dem Foto/Video-Umschalter. Inhalt seit #125: Foto Seitenverhältnis, Video Auflösung, Dual Looks und Randfarbe (siehe §6.5a); Licht, Nacht, Timer und Taschenlampe sitzen in der Leiste (§6.5b). Die Zeitlupe hat keine Zeile, dort fehlt der Knopf. Maße unten gelten, sobald die Designsprache steht.

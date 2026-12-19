@@ -5,6 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 
+/** Video-only switches above the toolbar, outside the capture screen's mode map. */
+enum class VideoTool(val label: String) {
+    EDITOR_STABILIZE("Stabilisieren"),
+}
+
 /**
  * The open editor: the Filmchen as edited, the selected piece and the undo/redo history. Every change is saved
  * right away through [save] (expected = the state it was made from, see FilmchenController.replace); there is

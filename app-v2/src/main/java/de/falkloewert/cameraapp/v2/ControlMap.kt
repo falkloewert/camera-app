@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.feature.filmchen.editor.VideoTool
 
 /** The half of the camera a mode belongs to; the Foto/Video switch picks one (docs/DESIGN-SYSTEM.md §6.5). */
 enum class CaptureWorld { PHOTO, VIDEO }
@@ -269,6 +270,11 @@ object ControlMap {
                     } + " |",
             )
         }
+        // Editor tools have no camera mode. Keep them out of ScreenMode and camera capability checks.
+        appendLine()
+        appendLine("| Filmchen-Editor | Ort | Sichtbar |")
+        appendLine("|---|---|---|")
+        VideoTool.entries.forEach { appendLine("| ${it.label} `${it.name}` | Über den Werkzeugen | Gewähltes, lesbares Video außerhalb der Tempo-Skala |") }
     }
 
     private fun worldLabel(world: CaptureWorld) = when (world) {
