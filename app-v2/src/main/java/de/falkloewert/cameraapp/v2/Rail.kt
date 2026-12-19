@@ -291,7 +291,7 @@ private fun <T : Any> foldPlace(value: T?, content: @Composable (T) -> Unit): Fo
     return FoldPlace(presence) {
         val shown = last
         if (shown != null && (value != null || composed)) {
-            Box(Modifier.padding(bottom = CameraSpacing.Xs).graphicsLayer { alpha = presence.value }) {
+            Box(Modifier.padding(bottom = CameraSpacing.Xs).fadeAlpha { presence.value }) {
                 Locked(value == null) { content(shown) }
             }
         }

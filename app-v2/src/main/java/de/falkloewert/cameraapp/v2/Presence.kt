@@ -1,13 +1,15 @@
 package de.falkloewert.cameraapp.v2
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandIn
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.gestures.Orientation
@@ -21,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -111,22 +114,32 @@ internal fun <T : Any> FadeAway(
 ) {
     var last by remember { mutableStateOf(value) }
     if (value != null) last = value
-    val fade = tween<Float>(FADE_MS)
     val size = tween<IntSize>(FADE_MS, easing = SLIDE_EASING)
     AnimatedVisibility(
         visible = value != null,
         modifier = modifier,
         enter = when (slide) {
-            Orientation.Vertical -> fadeIn(fade) + expandIn(size, expandFrom = Alignment.TopEnd, clip = false) { IntSize(it.width, 0) }
-            Orientation.Horizontal -> fadeIn(fade) + expandHorizontally(size, expandFrom = Alignment.End, clip = false)
-            null -> fadeIn(fade)
+            Orientation.Vertical -> expandIn(size, expandFrom = Alignment.TopEnd, clip = false) { IntSize(it.width, 0) }
+            Orientation.Horizontal -> expandHorizontally(size, expandFrom = Alignment.End, clip = false)
+            null -> EnterTransition.None
         },
         exit = when (slide) {
-            Orientation.Vertical -> fadeOut(fade) + shrinkOut(size, shrinkTowards = Alignment.TopEnd, clip = false) { IntSize(it.width, 0) }
-            Orientation.Horizontal -> fadeOut(fade) + shrinkHorizontally(size, shrinkTowards = Alignment.End, clip = false)
-            null -> fadeOut(fade)
+            Orientation.Vertical -> shrinkOut(size, shrinkTowards = Alignment.TopEnd, clip = false) { IntSize(it.width, 0) }
+            Orientation.Horizontal -> shrinkHorizontally(size, shrinkTowards = Alignment.End, clip = false)
+            null -> ExitTransition.None
         },
-    ) { Locked(value == null) { last?.let { content(it) } } }
+    ) {
+        // Not fadeIn/fadeOut: their layer draws offscreen at the shrinking size and cut off the left end of a name
+        // pill while it faded (Falk 2026-12-19). Alpha per draw call needs no layer bounds.
+        val alpha by transition.animateFloat({ tween(FADE_MS) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
+        Box(Modifier.fadeAlpha { alpha }) { Locked(value == null) { last?.let { content(it) } } }
+    }
+}
+
+/** Alpha without an offscreen layer, so content reaching past its bounds (labels, badges, reasons) is never cut off. */
+internal fun Modifier.fadeAlpha(alpha: () -> Float) = graphicsLayer {
+    this.alpha = alpha()
+    compositingStrategy = CompositingStrategy.ModulateAlpha
 }
 
 /**
