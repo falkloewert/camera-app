@@ -7,18 +7,11 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioManager
 import android.media.ToneGenerator
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +33,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -186,12 +182,34 @@ internal fun AstroWaitingHint(modifier: Modifier = Modifier) {
 
 /**
  * The 3 s countdown before the astro exposure starts (#224): a huge bright number without a container. Each second
- * pops in small and grows into place while the previous one leaves quickly. A fixed, generous box and a
- * non-clipping size transform keep the scaled number from being cut off at an invisible edge.
+ * pops in small and grows into place while the previous one fades out quickly and grows a little. Both numbers are
+ * plain children of one fixed 360-dp box, centered and scaled around their own center, so nothing can slip to the
+ * edge or be cut off by a layout transform.
  */
 @Composable
 internal fun AstroCountdownOverlay(seconds: Int, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.astro_countdown_description, seconds)
+    var current by remember { mutableIntStateOf(seconds) }
+    var previous by remember { mutableStateOf<Int?>(null) }
+    var epoch by remember { mutableIntStateOf(0) }
+    LaunchedEffect(seconds) {
+        if (seconds != current) {
+            previous = current
+            current = seconds
+            epoch++
+        }
+    }
+    val enter = remember(epoch) { Animatable(0f) }
+    val exit = remember(epoch) { Animatable(0f) }
+    LaunchedEffect(epoch) {
+        enter.snapTo(0f)
+        exit.snapTo(0f)
+        if (previous != null) {
+            exit.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+            previous = null
+        }
+        enter.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+    }
     Box(
         modifier = modifier.size(360.dp).semantics {
             liveRegion = LiveRegionMode.Polite
@@ -199,29 +217,32 @@ internal fun AstroCountdownOverlay(seconds: Int, glyphAngle: State<Float>, modif
         },
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(
-            targetState = seconds,
-            modifier = Modifier.fillMaxSize(),
-            transitionSpec = {
-                ((fadeIn(tween(120)) +
-                    scaleIn(initialScale = 0.38f, animationSpec = tween(360, easing = FastOutSlowInEasing))) togetherWith
-                    (fadeOut(tween(140)) +
-                        scaleOut(targetScale = 1.5f, animationSpec = tween(220, easing = FastOutSlowInEasing))))
-                    .using(SizeTransform(clip = false))
-            },
-            contentAlignment = Alignment.Center,
-            label = "astroCountdown",
-        ) { value ->
-            Text(
-                text = "$value",
-                style = ASTRO_COUNTDOWN_TEXT,
-                color = Color.White,
-                modifier = Modifier
-                    .clearAndSetSemantics {}
-                    .graphicsLayer { rotationZ = glyphAngle.value },
-            )
+        previous?.let { value ->
+            val p = exit.value
+            val alpha = (1f - p).coerceIn(0f, 1f)
+            val scale = 1f + 0.4f * p
+            CountdownNumber(value, alpha, scale, glyphAngle)
         }
+        val p = enter.value
+        CountdownNumber(current, (p / 0.35f).coerceIn(0f, 1f), 0.38f + 0.62f * p, glyphAngle)
     }
+}
+
+@Composable
+private fun CountdownNumber(value: Int, alpha: Float, scale: Float, glyphAngle: State<Float>) {
+    Text(
+        text = "$value",
+        style = ASTRO_COUNTDOWN_TEXT,
+        color = Color.White,
+        modifier = Modifier
+            .clearAndSetSemantics {}
+            .graphicsLayer {
+                this.alpha = alpha
+                scaleX = scale
+                scaleY = scale
+                rotationZ = glyphAngle.value
+            },
+    )
 }
 
 private val ASTRO_COUNTDOWN_TEXT = TextStyle(
