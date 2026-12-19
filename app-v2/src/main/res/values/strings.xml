@@ -47,76 +47,76 @@
     <string name="astro_start">Start astro photo</string>
     <string name="astro_saved_shake">Saved · shake detected</string>
     <string-array name="astro_tips_info">
-        <item>Collecting photons one at a time …</item>
-        <item>Image noise is being averaged away.</item>
-        <item>Earth\'s rotation is being compensated in the background.</item>
-        <item>More pictures = less noise, more stars.</item>
-        <item>The sensor is soaking up every bit of remaining light.</item>
-        <item>Stacking in progress – many dark pictures become one bright one.</item>
-        <item>Faint stars are slowly becoming visible.</item>
-        <item>Exposure running. Please do not bump the tripod.</item>
-        <item>Points of light are slowly becoming the Milky Way.</item>
-        <item>Wait longer for better photos</item>
-        <item>More light is being captured</item>
-        <item>More pictures calm the result</item>
-        <item>Stars get clearer over time</item>
-        <item>The longer you wait, the more detail in the dark</item>
-        <item>The image develops picture by picture</item>
+        <item>Collecting photons\none at a time …</item>
+        <item>Image noise is being\naveraged away.</item>
+        <item>Earth\'s rotation is being\ncompensated in the background.</item>
+        <item>**More pictures = less noise**,\nmore stars.</item>
+        <item>The sensor is soaking up every\nbit of remaining light.</item>
+        <item>**Stacking in progress** – many dark\npictures become one bright one.</item>
+        <item>Faint stars are slowly\nbecoming visible.</item>
+        <item>Exposure running.\n**Please do not bump the tripod.**</item>
+        <item>Points of light are slowly\nbecoming the Milky Way.</item>
+        <item>Wait longer for\n**better photos**</item>
+        <item>**More light** is being captured</item>
+        <item>More pictures **calm** the result</item>
+        <item>Stars get **clearer** over time</item>
+        <item>The longer you wait, the more **detail**\nin the dark</item>
+        <item>The image develops\n**picture by picture**</item>
     </string-array>
     <string-array name="astro_tips_atmosphere">
-        <item>Take a moment to look up while you wait.</item>
-        <item>The light hitting the sensor right now has been travelling for millennia.</item>
-        <item>Take a breath. The sky is not going anywhere.</item>
-        <item>Night mode for your head.</item>
-        <item>Some stars in this picture may no longer exist.</item>
-        <item>Just don\'t look at your phone for four minutes.</item>
-        <item>Darkness is just light that hasn\'t arrived yet.</item>
+        <item>Take a moment to look up\nwhile you wait.</item>
+        <item>The light hitting the sensor right now\nhas been travelling for millennia.</item>
+        <item>Take a breath.\nThe sky is not going anywhere.</item>
+        <item>**Night mode** for your head.</item>
+        <item>Some stars in this picture\nmay no longer exist.</item>
+        <item>Just don\'t look at your phone\nfor four minutes.</item>
+        <item>Darkness is just light\nthat hasn\'t arrived yet.</item>
     </string-array>
     <string-array name="astro_tips_humor">
-        <item>Still there?</item>
+        <item>**Still there?**</item>
         <item>This is taking a while …</item>
-        <item>Patience is a virtue. Supposedly.</item>
-        <item>Yes, the app is not frozen. Promise.</item>
-        <item>Time for a coffee? Now would be a good moment.</item>
-        <item>Don\'t move. Like, really not at all.</item>
-        <item>Your phone is working harder than you right now.</item>
-        <item>Breathing is allowed. Touching the tripod is not.</item>
-        <item>It\'ll work out. Hopefully no cloud drifts by.</item>
-        <item>Good things take time. Great astro photos take longer.</item>
-        <item>If you\'re cold: stargazing warms the soul. Allegedly.</item>
+        <item>Patience is a virtue.\nSupposedly.</item>
+        <item>Yes, the app is not frozen.\n**Promise.**</item>
+        <item>Time for a coffee?\nNow would be a good moment.</item>
+        <item>**Don\'t move.**\nLike, really not at all.</item>
+        <item>Your phone is working harder\nthan you right now.</item>
+        <item>Breathing is allowed.\n**Touching the tripod is not.**</item>
+        <item>It\'ll work out. Hopefully\nno cloud drifts by.</item>
+        <item>Good things take time.\nGreat astro photos take longer.</item>
+        <item>If you\'re cold: stargazing warms\nthe soul. Allegedly.</item>
     </string-array>
     <string-array name="astro_tips_fact">
-        <item>Speed of light: 300,000 km/s. This photo still takes a while.</item>
-        <item>The Earth is turning away beneath your tripod at about 1,000 km/h.</item>
-        <item>Andromeda is 2.5 million light-years away. Your photo thankfully takes less.</item>
-        <item>Pro tip: a red torch preserves your night vision.</item>
-        <item>No flash needed. It wouldn\'t reach Orion anyway.</item>
-        <item>Stars don\'t really twinkle – that\'s just our restless atmosphere.</item>
+        <item>Speed of light: 300,000 km/s.\nThis photo still takes a while.</item>
+        <item>The Earth is turning away beneath\nyour tripod at about 1,000 km/h.</item>
+        <item>Andromeda is 2.5 million light-years\naway. Your photo takes less.</item>
+        <item>**Pro tip:** A red torch\npreserves your night vision.</item>
+        <item>No flash needed.\nIt wouldn\'t reach Orion anyway.</item>
+        <item>Stars don\'t really twinkle –\nthat\'s just our restless atmosphere.</item>
     </string-array>
     <string-array name="astro_tips_time_start">
-        <item>Here we go. Sensor is awake.</item>
-        <item>Hands off the phone – physics takes over from here.</item>
+        <item>**Here we go.** Sensor is awake.</item>
+        <item>Hands off the phone –\nphysics takes over from here.</item>
     </string-array>
     <string-array name="astro_tips_time_mid">
-        <item>Halfway there. The first details are coming through.</item>
-        <item>Still here? Strong.</item>
-        <item>Looks quite decent in memory already …</item>
+        <item>**Halfway there.** The first details\nare coming through.</item>
+        <item>Still here? **Strong.**</item>
+        <item>Looks quite decent in memory\nalready …</item>
     </string-array>
     <string-array name="astro_tips_time_end">
-        <item>Almost done. Collecting the last photons.</item>
-        <item>Nearly finished – get ready for the result.</item>
+        <item>**Almost done.**\nCollecting the last photons.</item>
+        <item>**Nearly finished** – get ready\nfor the result.</item>
         <item>Final pictures are running through.</item>
     </string-array>
     <string-array name="astro_tips_egg">
-        <item>👽 Message from Kepler-186f: ⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
-        <item>🛸 [SIGNAL RECEIVED] ... translating ... \"Nice camera.\"</item>
-        <item>⚠️ Warning: too many stars found. Just kidding, carry on.</item>
-        <item>👀 Wait… did that dot just move?</item>
-        <item>404: Clouds not found. (Thankfully.)</item>
-        <item>🌌 Calculating the answer to the universe … (42 %)</item>
-        <item>✨ Fun fact: this will be tonight\'s best photo.</item>
-        <item>🛰️ Starlink train successfully ignored. (Hopefully.)</item>
-        <item>⏳ You are photographing the past right now.</item>
+        <item>👽 Message from Kepler-186f:\n⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
+        <item>🛸 **[SIGNAL RECEIVED]**\n... translating ... \"Nice camera.\"</item>
+        <item>⚠️ **Warning:** Too many stars found.\nJust kidding, carry on.</item>
+        <item>👀 Wait… did that dot\njust move?</item>
+        <item>**404:** Clouds not found.\n(Thankfully.)</item>
+        <item>🌌 Calculating the answer to the universe …\n**(42 %)**</item>
+        <item>✨ Fun fact: tonight\'s **best photo**.</item>
+        <item>🛰️ Starlink train successfully ignored.\n(Hopefully.)</item>
+        <item>⏳ You are photographing\nthe past right now.</item>
     </string-array>
     <string name="night_mode">Night</string>
     <string name="night_auto">Auto night</string>

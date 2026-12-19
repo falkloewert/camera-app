@@ -47,76 +47,76 @@
     <string name="astro_start">Astro-Foto starten</string>
     <string name="astro_saved_shake">Gespeichert · Wackler erkannt</string>
     <string-array name="astro_tips_info">
-        <item>Photonen werden einzeln eingesammelt …</item>
-        <item>Bildrauschen wird gerade rausgerechnet.</item>
-        <item>Erdrotation wird im Hintergrund kompensiert.</item>
-        <item>Mehr Bilder = weniger Rauschen, mehr Sterne.</item>
-        <item>Der Sensor saugt gerade jedes bisschen Restlicht auf.</item>
-        <item>Stacking läuft – aus vielen dunklen Bildern wird ein helles.</item>
-        <item>Schwache Sterne werden langsam sichtbar.</item>
-        <item>Belichtung läuft. Bitte nicht ans Stativ stoßen.</item>
-        <item>Aus Lichtpunkten wird langsam die Milchstraße.</item>
-        <item>Für bessere Fotos länger warten</item>
-        <item>Es wird mehr Licht eingefangen</item>
-        <item>Mehr Bilder beruhigen das Ergebnis</item>
-        <item>Sterne werden mit der Zeit klarer</item>
-        <item>Je länger, desto mehr Details im Dunkeln</item>
-        <item>Das Bild entwickelt sich Bild für Bild</item>
+        <item>Photonen werden\neinzeln eingesammelt …</item>
+        <item>Bildrauschen wird gerade\nrausgerechnet.</item>
+        <item>Erdrotation wird im Hintergrund\nkompensiert.</item>
+        <item>**Mehr Bilder = weniger Rauschen**,\nmehr Sterne.</item>
+        <item>Der Sensor saugt gerade jedes\nbisschen Restlicht auf.</item>
+        <item>**Stacking läuft** – aus vielen dunklen\nBildern wird ein helles.</item>
+        <item>Schwache Sterne werden langsam\nsichtbar.</item>
+        <item>Belichtung läuft.\n**Bitte nicht ans Stativ stoßen.**</item>
+        <item>Aus Lichtpunkten wird langsam\ndie Milchstraße.</item>
+        <item>Für bessere Fotos\n**länger warten**</item>
+        <item>Es wird **mehr Licht** eingefangen</item>
+        <item>Mehr Bilder **beruhigen** das Ergebnis</item>
+        <item>Sterne werden mit der Zeit **klarer**</item>
+        <item>Je länger, desto mehr **Details**\nim Dunkeln</item>
+        <item>Das Bild entwickelt sich\n**Bild für Bild**</item>
     </string-array>
     <string-array name="astro_tips_atmosphere">
-        <item>Schau in der Zwischenzeit einfach mal nach oben.</item>
-        <item>Das Licht, das gerade auf den Sensor trifft, war Jahrtausende unterwegs.</item>
-        <item>Kurz durchatmen. Der Himmel läuft nicht weg.</item>
-        <item>Nachtmodus für den Kopf.</item>
-        <item>Manche Sterne auf diesem Bild gibt es vielleicht gar nicht mehr.</item>
-        <item>Einfach mal vier Minuten nicht aufs Handy schauen.</item>
-        <item>Dunkelheit ist auch nur Licht, das noch nicht da ist.</item>
+        <item>Schau in der Zwischenzeit\neinfach mal nach oben.</item>
+        <item>Das Licht, das gerade auf den Sensor trifft,\nwar Jahrtausende unterwegs.</item>
+        <item>Kurz durchatmen.\nDer Himmel läuft nicht weg.</item>
+        <item>**Nachtmodus** für den Kopf.</item>
+        <item>Manche Sterne auf diesem Bild\ngibt es vielleicht gar nicht mehr.</item>
+        <item>Einfach mal vier Minuten\nnicht aufs Handy schauen.</item>
+        <item>Dunkelheit ist auch nur Licht,\ndas noch nicht da ist.</item>
     </string-array>
     <string-array name="astro_tips_humor">
-        <item>Noch da?</item>
+        <item>**Noch da?**</item>
         <item>Das dauert noch …</item>
-        <item>Geduld ist eine Tugend. Sagt man.</item>
-        <item>Ja, die App hängt nicht. Versprochen.</item>
-        <item>Kaffee holen? Jetzt wäre ein guter Moment.</item>
-        <item>Nicht bewegen. Also wirklich gar nicht.</item>
-        <item>Dein Handy arbeitet gerade härter als du.</item>
-        <item>Atmen ist erlaubt. Stativ berühren nicht.</item>
-        <item>Wird schon. Hoffentlich zieht keine Wolke durch.</item>
-        <item>Gute Dinge brauchen Zeit. Gute Astrofotos noch mehr.</item>
-        <item>Falls dir kalt ist: Sterne gucken wärmt die Seele. Angeblich.</item>
+        <item>Geduld ist eine Tugend.\nSagt man.</item>
+        <item>Ja, die App hängt nicht.\n**Versprochen.**</item>
+        <item>Kaffee holen?\nJetzt wäre ein guter Moment.</item>
+        <item>**Nicht bewegen.**\nAlso wirklich gar nicht.</item>
+        <item>Dein Handy arbeitet gerade\nhärter als du.</item>
+        <item>Atmen ist erlaubt.\n**Stativ berühren nicht.**</item>
+        <item>Wird schon. Hoffentlich zieht\nkeine Wolke durch.</item>
+        <item>Gute Dinge brauchen Zeit.\nGute Astrofotos noch mehr.</item>
+        <item>Falls dir kalt ist: Sterne gucken\nwärmt die Seele. Angeblich.</item>
     </string-array>
     <string-array name="astro_tips_fact">
-        <item>Lichtgeschwindigkeit: 300.000 km/s. Trotzdem braucht dieses Foto 4 Minuten.</item>
-        <item>Die Erde dreht sich gerade mit ca. 1.000 km/h unter deinem Stativ weg.</item>
-        <item>Andromeda ist 2,5 Millionen Lichtjahre entfernt. Dein Foto braucht zum Glück kürzer.</item>
-        <item>Pro Tipp: Rote Taschenlampe zerstört deine Nachtsicht nicht.</item>
-        <item>Kein Blitz nötig. Der reicht eh nicht bis zum Orion.</item>
-        <item>Sterne funkeln nicht wirklich – das ist nur unsere unruhige Atmosphäre.</item>
+        <item>Lichtgeschwindigkeit: 300.000 km/s.\nTrotzdem braucht dieses Foto 4 Minuten.</item>
+        <item>Die Erde dreht sich gerade mit\nca. 1.000 km/h unter deinem Stativ weg.</item>
+        <item>Andromeda ist 2,5 Millionen Lichtjahre entfernt.\nDein Foto braucht zum Glück kürzer.</item>
+        <item>**Pro Tipp:** Rote Taschenlampe\nzerstört deine Nachtsicht nicht.</item>
+        <item>Kein Blitz nötig.\nDer reicht eh nicht bis zum Orion.</item>
+        <item>Sterne funkeln nicht wirklich –\ndas ist nur unsere unruhige Atmosphäre.</item>
     </string-array>
     <string-array name="astro_tips_time_start">
-        <item>Los geht’s. Sensor ist wach.</item>
-        <item>Hände weg vom Handy – ab jetzt übernimmt die Physik.</item>
+        <item>**Los geht’s.** Sensor ist wach.</item>
+        <item>Hände weg vom Handy –\nab jetzt übernimmt die Physik.</item>
     </string-array>
     <string-array name="astro_tips_time_mid">
-        <item>Halbzeit. Die ersten Details kommen durch.</item>
-        <item>Immer noch dabei? Stark.</item>
-        <item>Sieht im Speicher schon ganz ordentlich aus …</item>
+        <item>**Halbzeit.** Die ersten Details\nkommen durch.</item>
+        <item>Immer noch dabei? **Stark.**</item>
+        <item>Sieht im Speicher schon\nganz ordentlich aus …</item>
     </string-array>
     <string-array name="astro_tips_time_end">
-        <item>Fast geschafft. Letzte Photonen werden eingesammelt.</item>
-        <item>Gleich fertig – mach dich bereit fürs Ergebnis.</item>
+        <item>**Fast geschafft.**\nLetzte Photonen werden eingesammelt.</item>
+        <item>**Gleich fertig** – mach dich bereit\nfürs Ergebnis.</item>
         <item>Die letzten Bilder laufen durch.</item>
     </string-array>
     <string-array name="astro_tips_egg">
-        <item>👽 Nachricht von Kepler-186f: ⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
-        <item>🛸 [SIGNAL EMPFANGEN] ... übersetze ... \"Schöne Kamera.\"</item>
-        <item>⚠️ Warnung: Zu viele Sterne gefunden. Spaß, weiter geht\'s.</item>
-        <item>👀 Moment… hat sich dieser Punkt gerade bewegt?</item>
-        <item>404: Wolken nicht gefunden. (Zum Glück.)</item>
-        <item>🌌 Antwort auf das Universum wird berechnet … (42 %)</item>
-        <item>✨ Fun Fact: Das wird das beste Foto heute Nacht.</item>
-        <item>🛰️ Starlink-Zug erfolgreich ignoriert. (Hoffentlich.)</item>
-        <item>⏳ Du fotografierst gerade die Vergangenheit.</item>
+        <item>👽 Nachricht von Kepler-186f:\n⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
+        <item>🛸 **[SIGNAL EMPFANGEN]**\n... übersetze ... \"Schöne Kamera.\"</item>
+        <item>⚠️ **Warnung:** Zu viele Sterne gefunden.\nSpaß, weiter geht\'s.</item>
+        <item>👀 Moment… hat sich dieser Punkt\ngerade bewegt?</item>
+        <item>**404:** Wolken nicht gefunden.\n(Zum Glück.)</item>
+        <item>🌌 Antwort auf das Universum wird berechnet …\n**(42 %)**</item>
+        <item>✨ Fun Fact: Das wird das\n**beste Foto heute Nacht**.</item>
+        <item>🛰️ Starlink-Zug erfolgreich ignoriert.\n(Hoffentlich.)</item>
+        <item>⏳ Du fotografierst gerade\ndie Vergangenheit.</item>
     </string-array>
     <string name="night_mode">Nacht</string>
     <string name="night_auto">Nacht automatisch</string>

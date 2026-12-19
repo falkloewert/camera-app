@@ -56,4 +56,15 @@ class AstroTipsTest {
         assertTrue("egg $egg", egg in 60..200)
         assertNull(AstroTipPicker(Random(1)).tipForSlot(0, 240_000, AstroTipCounts()))
     }
+
+    @Test
+    fun boldMarkupBecomesStyledTextAndKeepsLineBreaks() {
+        val parsed = astroTipAnnotated("Mehr **Licht**\nim Dunkeln")
+        assertEquals("Mehr Licht\nim Dunkeln", parsed.text)
+        val bold = parsed.spanStyles.filter { it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold }
+        assertEquals(1, bold.size)
+        assertEquals(5, bold[0].start)
+        assertEquals(10, bold[0].end)
+        assertEquals("ohne **Markierung", astroTipAnnotated("ohne **Markierung").text)
+    }
 }

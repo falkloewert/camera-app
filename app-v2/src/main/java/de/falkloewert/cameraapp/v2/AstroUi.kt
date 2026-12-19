@@ -24,11 +24,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,7 +59,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -190,7 +193,7 @@ internal fun AstroWaitingHint(modifier: Modifier = Modifier) {
 internal fun AstroCountdownOverlay(seconds: Int, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
     val description = stringResource(R.string.astro_countdown_description, seconds)
     Box(
-        modifier = modifier.fillMaxWidth().height(360.dp).semantics {
+        modifier = modifier.size(360.dp).semantics {
             liveRegion = LiveRegionMode.Polite
             contentDescription = description
         },
@@ -364,14 +367,16 @@ private fun AstroTipText(text: String, category: AstroTipCategory, modifier: Mod
         AstroTipCategory.EGG -> { tx = (1f - v) * d10; ty = 0f; scale = 0.70f + 0.30f * v; rotation = (1f - v) * -5f }
     }
     Text(
-        text = text,
+        text = astroTipAnnotated(text),
         style = MaterialTheme.typography.titleMedium.copy(
+            lineHeight = 22.sp,
             shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset.Zero, blurRadius = 8f),
         ),
         color = Color.White.copy(alpha = 0.92f),
-        maxLines = 1,
+        maxLines = 3,
+        softWrap = true,
         textAlign = TextAlign.Center,
-        modifier = modifier.graphicsLayer {
+        modifier = modifier.widthIn(max = 330.dp).graphicsLayer {
             translationX = tx
             translationY = ty
             scaleX = scale
@@ -379,6 +384,28 @@ private fun AstroTipText(text: String, category: AstroTipCategory, modifier: Mod
             rotationZ = rotation
         },
     )
+}
+
+/** Turns the `**bold**` markers of the tip resources into styled spans, leaving line breaks intact. */
+internal fun astroTipAnnotated(text: String): AnnotatedString = buildAnnotatedString {
+    var i = 0
+    while (i < text.length) {
+        val start = text.indexOf("**", i)
+        if (start < 0) {
+            append(text.substring(i))
+            break
+        }
+        if (start > i) append(text.substring(i, start))
+        val end = text.indexOf("**", start + 2)
+        if (end < 0) {
+            append(text.substring(start))
+            break
+        }
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+            append(text.substring(start + 2, end))
+        }
+        i = end + 2
+    }
 }
 
 /** Real progress ring around the shutter while the astro exposure runs; never an endless spinner. */
