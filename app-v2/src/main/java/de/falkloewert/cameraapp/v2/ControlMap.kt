@@ -59,6 +59,8 @@ enum class Control(val label: String, val place: Place) {
 
     /** Moon and the estimated seconds right of the Foto/Video switch (#142): in photo only while night runs, a tap picks night mode. */
     NIGHT_PILL("Nacht-Pille", Place.DOCK_RIGHT),
+    /** Auto/Max/Astro choice of the night sheet (#218), in the zoom pill's place above the shutter while the night tile is open. */
+    NIGHT_SETTING("Nacht-Stufen", Place.ABOVE_SHUTTER),
     PRO("Regler öffnen", Place.DOCK_RIGHT),
     PRO_BRIGHTNESS("Helligkeit", Place.PRO_PANEL),
     PRO_SHADOWS("Schatten", Place.PRO_PANEL),
@@ -69,6 +71,8 @@ enum class Control(val label: String, val place: Place) {
     PRO_SHUTTER("Verschlusszeit", Place.PRO_PANEL),
     PRO_RESET("Alle zurücksetzen", Place.PRO_PANEL),
     PRO_RULER("Maßband", Place.ABOVE_SHUTTER),
+    /** The night tile of the Regler-Blatt (#218): only in night mode, the tile row has no other entry there. */
+    PRO_NIGHT("Nacht", Place.PRO_PANEL),
 
     /** Right of the shutter, never while recording: there [VIDEO_PHOTO] takes the place and [RECORDING_LENS_SWITCH] moves up (#195). */
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
@@ -119,6 +123,8 @@ data class ModeEntry(
     val controls: Set<Control>,
     val locked: Set<Control> = emptySet(),
     val upcoming: Set<Control> = emptySet(),
+    /** Controls of the mode's sheet that stay grey with a mode-specific reason (in place, like [upcoming]). */
+    val unavailable: Set<Control> = emptySet(),
 )
 
 /**
@@ -133,8 +139,9 @@ object ControlMap {
         ModeEntry(
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.PRO, Control.PRO_BRIGHTNESS, Control.PRO_WARMTH, Control.PRO_RESET, Control.PRO_RULER,
+                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.LENS_SWITCH, Control.SETTINGS, Control.PRO, Control.PRO_BRIGHTNESS, Control.PRO_WARMTH, Control.PRO_RESET,
+                Control.PRO_RULER, Control.PRO_NIGHT,
                 Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
             upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
@@ -158,10 +165,13 @@ object ControlMap {
         ModeEntry(
             ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.LENS_SWITCH, Control.SETTINGS,
-                Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
+                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
+                Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
             locked = setOf(Control.LIGHT, Control.DUAL),
+            upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
+            unavailable = setOf(Control.PRO_WARMTH),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).
         ModeEntry(
@@ -209,6 +219,7 @@ object ControlMap {
         // Lock RAIL_MORE too once timer or grid can be ruled out by a mode.
         entries.forEach { e ->
             require(e.upcoming.all { it.place == Place.PRO_PANEL && it !in e.controls })
+            require(e.unavailable.all { it.place == Place.PRO_PANEL && it !in e.controls && it !in e.upcoming })
             require(e.locked.none { it in e.controls || it.place != Place.RAIL }) { "${e.mode}: locked controls are rail buttons it does not offer" }
         }
     }
@@ -233,7 +244,7 @@ object ControlMap {
                     entries.joinToString(" | ") {
                         when (control) {
                             in it.controls -> "✓"
-                            in it.locked, in it.upcoming -> "grau"
+                            in it.locked, in it.upcoming, in it.unavailable -> "grau"
                             else -> "–"
                         }
                     } + " |",

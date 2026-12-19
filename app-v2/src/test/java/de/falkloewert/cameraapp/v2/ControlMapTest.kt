@@ -52,6 +52,14 @@ class ControlMapTest {
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
         // The pill shows what night does: auto night in photo, night mode always (#142).
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT), modesWith(Control.NIGHT_PILL))
+        // The night tile and its Aus/Auto/Max/Astro choice live in the photo and night sheets (#218).
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT), modesWith(Control.PRO_NIGHT))
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT), modesWith(Control.NIGHT_SETTING))
+        // The night sheet keeps brightness, reset and ruler; warm/cold is grey there with its own reason.
+        for (control in listOf(Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER)) {
+            assertEquals("$control", listOf(ScreenMode.PHOTO, ScreenMode.NIGHT), modesWith(control))
+        }
+        assertEquals(setOf(Control.PRO_WARMTH), ControlMap.entry(ScreenMode.NIGHT).unavailable)
         assertEquals(nightAlways, modesWith(Control.LIGHT))
         assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))

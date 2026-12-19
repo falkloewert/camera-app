@@ -80,8 +80,8 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
 
-internal class ProPanelState {
-    var selected by mutableStateOf(Control.PRO_BRIGHTNESS)
+internal class ProPanelState(initial: Control = Control.PRO_BRIGHTNESS) {
+    var selected by mutableStateOf(initial)
     var confirming by mutableStateOf(false)
     var resetBounds = Rect.Zero
 
@@ -106,12 +106,17 @@ internal fun Modifier.observeProReset(panel: ProPanelState?): Modifier {
 internal fun ProInfo(
     viewModel: CameraViewModel,
     open: Boolean,
+    nightSession: Boolean,
     progress: State<Float>,
     barHeight: Dp,
     onLine: (Boolean) -> Unit,
 ) {
     val reading = if (open) viewModel.previewReading.collectAsStateWithLifecycle(initialValue = null).value else null
-    val line = remember(reading) { reading?.infoLine()?.takeIf(String::isNotBlank) }
+    // The night extension reports no frame values; the line stays and says so instead of vanishing (Falk 2026-12-19).
+    val nightNote = stringResource(R.string.pro_info_night)
+    val line = remember(reading, open && nightSession) {
+        reading?.infoLine()?.takeIf(String::isNotBlank) ?: nightNote.takeIf { open && nightSession }
+    }
     var last by remember { mutableStateOf(line) }
     if (line != null) last = line
     val latestOnLine by rememberUpdatedState(onLine)
@@ -140,6 +145,7 @@ private fun Control.tileLabel() = when (this) {
     Control.PRO_EXPOSURE -> R.string.pro_exposure
     Control.PRO_ISO -> R.string.pro_iso
     Control.PRO_SHUTTER -> R.string.pro_time
+    Control.PRO_NIGHT -> R.string.night_mode
     else -> error("No tile for $this")
 }
 
@@ -153,6 +159,7 @@ private fun TileIcon(tile: Control, active: Boolean, angle: State<Float>) {
         Control.PRO_EXPOSURE -> R.drawable.ic_exposure
         Control.PRO_ISO -> null
         Control.PRO_SHUTTER -> R.drawable.ic_shutter_speed
+        Control.PRO_NIGHT -> R.drawable.ic_night
         else -> error("No tile for $tile")
     }
     val colors = MaterialTheme.colorScheme
@@ -202,6 +209,12 @@ internal fun ProPanel(
     val colors = MaterialTheme.colorScheme
     val changed = state.adjustmentBadge != null
     val entry = ControlMap.entry(state.screenMode)
+    val nightSession = state.screenMode == ScreenMode.NIGHT || state.nightShutter
+    // The night tile appears while auto night is on, in night mode, and stays while it is the open tile (#218).
+    val nightTile = state.nightChoice != null || panel.selected == Control.PRO_NIGHT
+    val tiles = (listOf(Control.PRO_NIGHT) + proTiles).filter {
+        (it in entry.controls || it in entry.upcoming || it in entry.unavailable) && (it != Control.PRO_NIGHT || nightTile)
+    }
     val inset by animateDpAsState(if (changed) 72.dp else CameraSpacing.Md, tween(FADE_MS), label = "resetInset")
     Column(
         Modifier.fillMaxSize().sheetSurface()
@@ -218,9 +231,16 @@ internal fun ProPanel(
                 Modifier.horizontalScroll(rememberScrollState()).padding(start = inset, end = CameraSpacing.Md),
                 horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Md),
             ) {
-                proTiles.filter { it in entry.controls || it in entry.upcoming }.forEach { tile ->
-                    val enabled = state.ruler(tile) != null
-                    val hint = stringResource(if (tile in entry.upcoming) R.string.pro_soon else R.string.pro_unsupported)
+                tiles.forEach { tile ->
+                    val unavailable = tile in entry.unavailable || (tile == Control.PRO_WARMTH && nightSession)
+                    val enabled = tile == Control.PRO_NIGHT || (!unavailable && state.ruler(tile) != null)
+                    val hint = stringResource(
+                        when {
+                            unavailable -> R.string.pro_night_unavailable
+                            tile in entry.upcoming -> R.string.pro_soon
+                            else -> R.string.pro_unsupported
+                        },
+                    )
                     val current = active == tile
                     Column(
                         Modifier.widthIn(min = 60.dp)

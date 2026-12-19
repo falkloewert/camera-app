@@ -3,7 +3,9 @@ package de.falkloewert.cameraapp.v2
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
+import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PreviewReading
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import java.util.Locale
@@ -27,13 +29,35 @@ class ProAdjustmentsTest {
         val switching = screen(photo.copy(binding = BindingStatus.BINDING))
         assertTrue(switching.photoDockBinding)
         assertFalse(switching.canOpenPro)
+        assertTrue(switching.proSheetAllowed)
         assertNull(screen(photo.copy(boundNight = true), countdown = 2).nightPill)
         assertFalse(screen(photo.copy(dual = true)).canOpenPro)
-        assertFalse(screen(photo.copy(nightMode = true)).canOpenPro)
+        // Night mode opens the sheet from the night pill (#218); still not during binding or a running shot, but it stays open.
+        val night = screen(photo.copy(nightMode = true, boundNight = true))
+        assertTrue(night.canOpenPro)
+        assertEquals(NightPillTap.OPEN_PANEL, night.nightPill?.tap)
+        assertFalse(night.nightPill!!.auto)
+        assertFalse(screen(photo.copy(nightMode = true, binding = BindingStatus.BINDING)).canOpenPro)
+        assertTrue(screen(photo.copy(nightMode = true, binding = BindingStatus.BINDING)).proSheetAllowed)
+        assertFalse(screen(photo.copy(nightMode = true, nightCaptureRunning = true, photosInProgress = 1)).canOpenPro)
+        // Auto night in the dark: the moon+A pill opens the night sheet too, also the sliders sheet opens now.
         val dark = screen(photo.copy(boundNight = true))
         assertNotNull(dark.nightPill)
-        assertFalse(dark.canOpenPro)
+        assertTrue(dark.nightPill!!.auto)
+        assertEquals(NightPillTap.OPEN_PANEL, dark.nightPill?.tap)
+        assertTrue(dark.canOpenPro)
+        assertTrue(dark.proSheetAllowed)
         for (mode in CaptureMode.entries - CaptureMode.PHOTO) assertFalse(screen(photo.copy(mode = mode)).canOpenPro)
+    }
+
+    @Test fun nightChoiceFollowsAutoNightAndNightModeAndPanelStartsOnTheRequestedTile() {
+        // Default light wish is auto night: the night tile shows with Auto, also in a bright scene.
+        assertEquals(NightSetting.AUTO, screen().nightChoice)
+        assertEquals(NightSetting.MAX, screen(photo.copy(nightMode = true)).nightChoice)
+        assertNull(screen(photo.copy(settings = CaptureSettings(light = LightMode.OFF))).nightChoice)
+        assertNull(screen(photo.copy(dual = true)).nightChoice)
+        assertEquals(Control.PRO_BRIGHTNESS, ProPanelState().selected)
+        assertEquals(Control.PRO_NIGHT, ProPanelState(Control.PRO_NIGHT).selected)
     }
 
     @Test fun tilesUseOnlyTheBoundCamerasValues() {

@@ -46,6 +46,11 @@
 
     <string name="night_pill_seconds">%1$s, etwa %2$d s</string>
     <string name="night_pill_seconds_short">%1$d s</string>
+    <string name="night_setting_off">Aus</string>
+    <string name="night_setting_auto">Auto</string>
+    <string name="night_setting_max">Max</string>
+    <string name="night_setting_astro">Astro</string>
+    <string name="night_limit">Bis %1$d s</string>
     <string name="focus_brightness">Helligkeit</string>
     <string name="focus_warmth">Warm oder kalt</string>
 
@@ -175,6 +180,8 @@
     <string name="pro_confirm">Alle zurücksetzen?</string>
     <string name="pro_soon">Kommt bald</string>
     <string name="pro_unsupported">Bei dieser Kamera nicht verfügbar</string>
+    <string name="pro_night_unavailable">Im Nachtmodus nicht verfügbar</string>
+    <string name="pro_info_night">Nacht · Werte stellt die Kamera selbst ein</string>
     <string name="pro_more">Erhöhen</string>
     <string name="pro_less">Verringern</string>
 </resources>

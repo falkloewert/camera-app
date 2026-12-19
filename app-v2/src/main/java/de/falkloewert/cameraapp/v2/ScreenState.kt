@@ -200,6 +200,11 @@ data class CameraScreenState(
     val lens: LensFacing = LensFacing.BACK,
     /** The pill right of the Foto/Video switch, see [nightPill]; null where it does not show. */
     val nightPill: NightPillState? = null,
+    /**
+     * Active night setting of the night tile (#218): [NightSetting.AUTO] in photo while auto night is on,
+     * [NightSetting.MAX] in night mode, null where the night tile does not show (auto night off in photo).
+     */
+    val nightChoice: NightSetting? = null,
     val rail: RailState = RailState(),
     /** The screen shines as ring light around the viewfinder, at full brightness (#123). */
     val ringLight: Boolean = false,
@@ -238,7 +243,10 @@ data class CameraScreenState(
     val canOpenSettings: Boolean = false,
     /** Keep the previous dock symbol (locked) during the auto-night rebind, then crossfade. */
     val photoDockBinding: Boolean = false,
+    /** The Regler-Blatt can open: in photo via the Regler button (also in auto-night dark via the night pill), in night mode via the night pill; only while bound and not busy (#218). */
     val canOpenPro: Boolean = false,
+    /** The Regler-Blatt may stay open through a rebind (bright/dark switch of auto night keeps it open, #218); closes on busy states or modes without it. */
+    val proSheetAllowed: Boolean = false,
     /** Seconds left until the self-timer takes the photo or starts the recording; null while no countdown runs. */
     val countdown: Int? = null,
     /**
@@ -324,6 +332,18 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     fun allows(control: Control) = ControlMap.allows(screenMode, control)
     val settings = settingsSheet(engine, caps)
     val worldModes = ControlMap.modes(world).filter { it in modes }
+    val camera = caps.forFacing(engine.lens)
+    val nightCapable = local.hasLightSensor && camera?.supportsNight == true && engine.lens !in engine.nightRefused
+    val nightChoice = when {
+        screenMode == ScreenMode.NIGHT && allows(Control.PRO_NIGHT) -> NightSetting.MAX
+        screenMode == ScreenMode.PHOTO && allows(Control.PRO_NIGHT) && nightCapable && engine.settings.light == LightMode.AUTO_NIGHT ->
+            NightSetting.AUTO
+        else -> null
+    }
+    val panelAllowed = allows(Control.PRO) || (screenMode == ScreenMode.NIGHT && allows(Control.PRO_NIGHT))
+    val canOpenPro = panelAllowed && !busy(engine, local) && engine.binding == BindingStatus.BOUND
+    val proSheetAllowed = panelAllowed && !busy(engine, local) &&
+        (engine.binding == BindingStatus.BOUND || engine.binding == BindingStatus.BINDING)
     return CameraScreenState(
         access = local.access,
         micAccess = local.micAccess,
@@ -343,7 +363,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             .takeIf { allows(Control.VIDEO_PHOTO) && engine.isRecording && (engine.dual || engine.boundVideoPhoto) },
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
         lens = engine.lens,
-        nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode) else null,
+        nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode, nightChoice, openPanel = canOpenPro) else null,
+        nightChoice = nightChoice,
         shutter = if (engine.nightCaptureRunning) ShutterButtonState.PhotoCapturing else shutterState(engine.mode, engine.isRecording),
         // A running recording stays stoppable when the camera dies under it (UNAVAILABLE).
         shutterEnabled = local.access == CameraAccess.GRANTED && !engine.isStopping &&
@@ -393,7 +414,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
         settings = settings,
         photoDockBinding = allows(Control.PRO) && !busy(engine, local) && engine.binding == BindingStatus.BINDING,
-        canOpenPro = allows(Control.PRO) && !busy(engine, local) && !engine.boundNight && engine.binding == BindingStatus.BOUND,
+        canOpenPro = canOpenPro,
+        proSheetAllowed = proSheetAllowed,
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning,
         countdown = local.countdown,
         modeBarVisible = !busy(engine, local) && worldModes.isNotEmpty(),
@@ -618,24 +640,45 @@ fun formatElapsed(elapsedMs: Long): String {
 }
 
 /**
- * Night pill (#142, like Google Camera): moon and the seconds a night shot takes now. [seconds] is null where the
- * camera gives no estimate (then only the moon). [toNightMode]: auto night runs in the dark, a tap picks night mode.
+ * Night choice of the night tile (#218): Aus (auto night off), Auto (auto night in the dark, normal photo), Max (night
+ * mode, always night) and the later Astro mode (#224, grey placeholder). Derived from light wish and night mode, not
+ * a stored setting of its own.
  */
-data class NightPillState(val seconds: Int?, val toNightMode: Boolean)
+enum class NightSetting { OFF, AUTO, MAX, ASTRO }
+
+/** What a tap on the night pill does: nothing yet, or open the night sheet on its night tile (#218). */
+enum class NightPillTap { NONE, OPEN_PANEL }
+
+/**
+ * Night pill (#142, like Google Camera): moon and the seconds a night shot takes now. [seconds] is null where the
+ * camera gives no estimate (then only the moon). [auto] draws the moon with an A while auto night runs in photo; a
+ * tap always opens the night sheet (#218), never switches the mode by itself.
+ */
+data class NightPillState(
+    val seconds: Int?,
+    val tap: NightPillTap = NightPillTap.NONE,
+    val auto: Boolean = false,
+)
 
 /**
  * Night mode shows the pill always, photo only while auto night runs (a dark scene). It leaves during a night shot:
- * its tap would change the mode and fail the shot.
+ * its tap would open the sheet while the shot runs.
  * ponytail: the seconds are the extension's estimate (capture and processing), not checked against a stopwatch on the
  * Pixel yet; calibrate with the "Night shot" log once a dark evening allows (#142).
  */
-internal fun nightPill(engine: CameraUiState, screenMode: ScreenMode): NightPillState? {
+internal fun nightPill(
+    engine: CameraUiState,
+    screenMode: ScreenMode,
+    nightChoice: NightSetting?,
+    openPanel: Boolean = false,
+): NightPillState? {
     if (engine.nightCaptureRunning) return null
     val running = engine.binding == BindingStatus.BOUND && engine.boundNight
     val seconds = engine.nightEstimateMs?.takeIf { running }?.let { ((it + 500) / 1000).toInt().coerceAtLeast(1) }
+    val tap = if (openPanel) NightPillTap.OPEN_PANEL else NightPillTap.NONE
     return when {
-        screenMode.night -> NightPillState(seconds, toNightMode = false)
-        running -> NightPillState(seconds, toNightMode = true)
+        screenMode.night -> NightPillState(seconds, tap, auto = false)
+        running && nightChoice == NightSetting.AUTO -> NightPillState(seconds, tap, auto = true)
         else -> null
     }
 }

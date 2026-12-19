@@ -49,6 +49,8 @@ class AgentCoverageTest {
         Control.PRO_EXPOSURE to "noch nicht implementiert, nur Vorschau",
         Control.PRO_ISO to "noch nicht implementiert, nur Vorschau",
         Control.PRO_SHUTTER to "noch nicht implementiert, nur Vorschau",
+        Control.PRO_NIGHT to "Nacht-Reiter im Regler-Blatt; den Modus schaltet der Befehl modus",
+        Control.NIGHT_SETTING to "Auswahl im Nacht-Blatt; die Stufe wirkt noch nicht auf die Kamera (#135)",
         Control.MIC_HINT to "nur ein Hinweis; sein Tipp öffnet die Rechte-Abfrage, Agenten geben das Recht per pm grant",
         Control.SETTINGS to "öffnet nur das Blatt; seine Zeilen haben eigene Befehle, die kein Öffnen brauchen",
         Control.BUBBLE_SIZE to "Blase: Aussehen, das prüft ein Screenshot besser als ein Befehl",
