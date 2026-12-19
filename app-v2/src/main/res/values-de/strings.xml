@@ -215,7 +215,7 @@
     <string name="help_section_help">Hilfe</string>
     <string name="help_modes">Modi erklärt</string>
     <string name="help_modes_summary">Foto, Nacht, Video, Zeitlupe, Zeitraffer, Dual, Filmchen</string>
-    <string name="help_modes_text">Foto: normale Fotos. Ist „Nacht automatisch“ in der Leiste an, wird im Dunkeln von selbst ein Nachtfoto (Mond im Auslöser).\n\nNacht: jedes Foto als Nachtfoto. Es belichtet länger, also ruhig halten, bis es gespeichert ist; der Punkt im Kreis zeigt, ob du wackelst. X bricht ab, ohne zu speichern.\n\nAstro: Langzeitbelichtung für Sterne und Dunkelheit. Starten, Handy ablegen oder hinstellen; nach kurzer Ruhe und 3-Sekunden-Countdown stapelt die Kamera bis zu 4 Minuten lang Bilder. X bricht ab, das Stopp-Viereck speichert, was schon da ist.\n\nVideo: normale Videos mit Ton.\n\nZeitlupe: das Video läuft langsamer, die Stärke wählst du oben. Ohne Ton, nur mit der Hauptkamera, bis 2× Zoom.\n\nZeitraffer: das Video läuft schneller, die Stärke wählst du oben. Ohne Ton.\n\nDual (Schalter in der Leiste): vordere und hintere Kamera zugleich, die Selfie-Blase lässt sich verschieben und in der Größe ändern.\n\nFilmchen (Schalter in der Leiste): kein Modus, sondern ein Ziel. Fotos und Videos sammeln sich über Tage in einem Filmchen, daraus wird später ein Film.</string>
+    <string name="help_modes_text">Foto: normale Fotos. Ist „Nacht automatisch“ in der Leiste an, wird im Dunkeln von selbst ein Nachtfoto (Mond im Auslöser).\n\nNacht: jedes Foto als Nachtfoto. Es belichtet länger, also ruhig halten, bis es gespeichert ist; der Punkt im Kreis zeigt, ob du wackelst. X bricht ab, ohne zu speichern.\n\nAstro: Langzeitbelichtung für Sterne und Dunkelheit. Starten, Handy ablegen oder hinstellen; nach kurzer Ruhe und 3-Sekunden-Countdown stapelt die Kamera bis zu 4 Minuten lang Bilder. X bricht ab, das Stopp-Viereck speichert, was schon da ist.\n\nVideo: normale Videos mit Ton.\n\nZeitlupe: das Video läuft langsamer, die Stärke wählst du unten rechts im Regler-Blatt unter Geschwindigkeit. Ohne Ton, nur mit der Hauptkamera, bis 2× Zoom.\n\nZeitraffer: das Video läuft schneller, Stärke und Länge wählst du unten rechts im Regler-Blatt. Ohne Ton.\n\nDual (Schalter in der Leiste): vordere und hintere Kamera zugleich, die Selfie-Blase lässt sich verschieben und in der Größe ändern.\n\nFilmchen (Schalter in der Leiste): kein Modus, sondern ein Ziel. Fotos und Videos sammeln sich über Tage in einem Filmchen, daraus wird später ein Film.</string>
     <string name="help_report">Fehler melden</string>
     <string name="help_report_summary">Mit Zeitpunkt, damit es im Protokoll zu finden ist</string>
     <string name="help_report_hint">Was ist passiert?</string>
@@ -267,4 +267,21 @@
     <string name="pro_more">Erhöhen</string>
     <string name="pro_less">Verringern</string>
     <string name="rail_locked_guided">%1$s geht bei geführten Serien nicht.</string>
+    <string name="pro_speed">Geschwindigkeit</string>
+    <string name="pro_length">Länge</string>
+    <string name="speed_auto">Auto</string>
+    <string name="speed_slow_motion_short">1/%1$d×</string>
+    <string name="speed_factor_short">%1$d×</string>
+    <string name="speed_pill_slow_motion">Zeitlupe %1$s</string>
+    <string name="speed_pill_time_lapse">Zeitraffer %1$s</string>
+    <string name="speed_choice_slow_motion">1/%1$d× langsamer</string>
+    <string name="speed_choice_factor">%1$d× schneller</string>
+    <string name="speed_choice_auto">Automatische Geschwindigkeit</string>
+    <string name="speed_wheel_description">Geschwindigkeit %1$s</string>
+    <string name="length_unlimited">Unendlich</string>
+    <string name="length_film">Film</string>
+    <string name="length_recording">Aufnahme</string>
+    <string name="length_info_film">Film %1$s → Aufnahme %2$s</string>
+    <string name="length_info_recording">Aufnahme %1$s → Clip %2$s</string>
+    <string name="length_wheel_description">Länge %1$s</string>
 </resources>

@@ -144,6 +144,8 @@ private fun Control.tileLabel() = when (this) {
     Control.PRO_ISO -> R.string.pro_iso
     Control.PRO_SHUTTER -> R.string.pro_time
     Control.PRO_NIGHT -> R.string.night_mode
+    Control.PRO_SPEED -> R.string.pro_speed
+    Control.PRO_LENGTH -> R.string.pro_length
     else -> error("No tile for $this")
 }
 
@@ -156,6 +158,8 @@ private fun TileIcon(tile: Control, active: Boolean, angle: State<Float>) {
         Control.PRO_ISO -> null
         Control.PRO_SHUTTER -> R.drawable.ic_shutter_speed
         Control.PRO_NIGHT -> R.drawable.ic_night
+        Control.PRO_SPEED -> R.drawable.ic_shutter_speed
+        Control.PRO_LENGTH -> R.drawable.ic_length
         else -> error("No tile for $tile")
     }
     val colors = MaterialTheme.colorScheme
@@ -203,12 +207,12 @@ internal fun ProPanel(
     onHint: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val changed = state.adjustmentBadge != null
     val entry = ControlMap.entry(state.screenMode)
+    val changed = state.adjustmentBadge != null && Control.PRO_RESET in entry.controls
     val nightSession = state.screenMode == ScreenMode.NIGHT || state.screenMode == ScreenMode.ASTRO || state.nightShutter
     // The night tile appears while auto night is on, in night mode, and stays while it is the open tile (#218).
     val nightTile = state.nightChoice != null || panel.selected == Control.PRO_NIGHT
-    val tiles = (listOf(Control.PRO_NIGHT) + proTiles).filter {
+    val tiles = (listOf(Control.PRO_NIGHT, Control.PRO_SPEED, Control.PRO_LENGTH) + proTiles).filter {
         (it in entry.controls || it in entry.upcoming || it in entry.unavailable) && (it != Control.PRO_NIGHT || nightTile)
     }
     val inset by animateDpAsState(if (changed) 72.dp else CameraSpacing.Md, tween(FADE_MS), label = "resetInset")
@@ -229,7 +233,8 @@ internal fun ProPanel(
             ) {
                 tiles.forEach { tile ->
                     val unavailable = tile in entry.unavailable || (tile == Control.PRO_WARMTH && nightSession)
-                    val enabled = tile == Control.PRO_NIGHT || (!unavailable && state.ruler(tile) != null)
+                    val enabled = tile == Control.PRO_NIGHT || tile == Control.PRO_SPEED || tile == Control.PRO_LENGTH ||
+                        (!unavailable && state.ruler(tile) != null)
                     val hint = stringResource(
                         when {
                             unavailable -> R.string.pro_night_unavailable

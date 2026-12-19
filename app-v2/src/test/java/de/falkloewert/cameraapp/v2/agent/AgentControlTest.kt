@@ -486,20 +486,26 @@ class AgentControlTest {
     }
 
     @Test
-    fun theStrengthTakesTheChipsOfSlowMotionAndTimeLapse() {
+    fun theStrengthTakesSlowMotionAndTimeLapseSpeed() {
         assertEquals("nicht-verfuegbar", run("staerke", "8").fehler)
 
         run("modus", "zeitlupe")
-        assertTrue(run("status").json, run("status").json.contains("\"staerke\":{\"wert\":8,\"werte\":[4,8]}"))
+        assertTrue(run("status").json, run("status").json.contains("\"staerke\":{\"wert\":8,\"werte\":[8,4]}"))
         assertTrue(run("staerke", "4").ok)
         assertEquals(120, engine.state.value.slowMotionFps)
+        assertEquals("unbekannt", run("staerke", "auto").fehler)
 
         run("modus", "zeitraffer")
         val factor = engine.state.value.timeLapseFactor
-        val other = vm.currentScreenState().timeLapseFactors.first { it.factor != factor }.factor
+        val other = vm.currentScreenState().speedChoices.mapNotNull { it.factor }.first { it != factor }
         assertTrue(run("staerke", other.toString()).ok)
         assertEquals(other, engine.state.value.timeLapseFactor)
-        assertEquals("unbekannt", run("staerke", "7").fehler)
+        assertTrue(run("staerke", "7").ok)
+        assertEquals(7, engine.state.value.timeLapseFactor)
+        assertTrue(run("staerke", "auto").ok)
+        assertTrue(engine.state.value.timeLapseAuto)
+        assertEquals(5, engine.state.value.timeLapseFactor)
+        assertEquals("unbekannt", run("staerke", "1801").fehler)
     }
 
     @Test

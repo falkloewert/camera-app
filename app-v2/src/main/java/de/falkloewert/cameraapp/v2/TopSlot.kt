@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +28,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.camera.CaptureMode
-import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
@@ -37,39 +35,12 @@ import kotlinx.coroutines.delay
 
 private const val TIMER_TICK_MS = 250L
 
-@Composable
-internal fun SpeedRow(content: @Composable () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
-        content()
-    }
-}
-
-@Composable
-internal fun SpeedChip(speed: String, active: Boolean, description: String, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val colors = FilterChipDefaults.filterChipColors(
-        containerColor = overlayContainer(),
-        labelColor = scheme.onSurface,
-        selectedContainerColor = scheme.primary,
-        selectedLabelColor = scheme.onPrimary,
-    )
-    FilterChip(
-        selected = active,
-        onClick = onClick,
-        label = { Text("$speed${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
-        colors = colors,
-        modifier = Modifier.semantics { contentDescription = description },
-    )
-}
-
 /** What the slot over the viewfinder shows; one at a time, the first that applies. */
-internal enum class TopSlot { RECORDING, MIC_HINT, SLOW_MOTION, TIME_LAPSE, HOLD_STILL, NONE }
+internal enum class TopSlot { RECORDING, MIC_HINT, HOLD_STILL, NONE }
 
 internal fun topSlot(state: CameraScreenState) = when {
     state.isRecording -> TopSlot.RECORDING
     state.showMicHint -> TopSlot.MIC_HINT
-    state.slowMotionRates.isNotEmpty() -> TopSlot.SLOW_MOTION
-    state.timeLapseFactors.isNotEmpty() -> TopSlot.TIME_LAPSE
     state.holdStill -> TopSlot.HOLD_STILL
     else -> TopSlot.NONE
 }
@@ -111,6 +82,7 @@ internal fun RecordingTimer(
     paused: Boolean,
     mode: CaptureMode,
     timeLapseFactor: Int?,
+    timeLapseTargetClipMs: Long? = null,
     filmchenName: String? = null,
 ) {
     val elapsed by produceState(initialValue = 0L, startedAt, stoppedAt) {
@@ -129,7 +101,7 @@ internal fun RecordingTimer(
             val dot = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else CameraChromeColors.videoAccent
             Box(Modifier.size(10.dp).background(dot, CircleShape))
             Text(
-                text = timeLapseFactor?.let { formatTimeLapse(elapsed, it) } ?: formatElapsed(elapsed),
+                text = timeLapseFactor?.let { formatTimeLapse(elapsed, it, timeLapseTargetClipMs) } ?: formatElapsed(elapsed),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
             )

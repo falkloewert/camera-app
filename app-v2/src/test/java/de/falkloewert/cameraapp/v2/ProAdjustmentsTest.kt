@@ -47,7 +47,15 @@ class ProAdjustmentsTest {
         assertEquals(NightPillTap.OPEN_PANEL, dark.nightPill?.tap)
         assertTrue(dark.canOpenPro)
         assertTrue(dark.proSheetAllowed)
-        for (mode in CaptureMode.entries - CaptureMode.PHOTO) assertFalse(screen(photo.copy(mode = mode)).canOpenPro)
+        assertFalse(screen(photo.copy(mode = CaptureMode.VIDEO)).canOpenPro)
+        // Slow motion and time lapse open the sheet from the strength pill (#217); the regler button stays photo-only.
+        for (mode in listOf(CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE)) {
+            val state = screen(photo.copy(mode = mode))
+            assertTrue("$mode", state.canOpenPro)
+            assertTrue("$mode", state.proSheetAllowed)
+            assertNotNull("$mode", state.speedPill)
+            assertNull("$mode", state.nightPill)
+        }
     }
 
     @Test fun nightChoiceFollowsAutoNightAndNightModeAndPanelStartsOnTheRequestedTile() {
@@ -59,6 +67,8 @@ class ProAdjustmentsTest {
         assertNull(screen(photo.copy(dual = true)).nightChoice)
         assertEquals(Control.PRO_BRIGHTNESS, ProPanelState().selected)
         assertEquals(Control.PRO_NIGHT, ProPanelState(Control.PRO_NIGHT).selected)
+        assertEquals(Control.PRO_SPEED, ProPanelState(Control.PRO_SPEED).selected)
+        assertEquals(Control.PRO_LENGTH, ProPanelState(Control.PRO_LENGTH).selected)
     }
 
     @Test fun tilesUseOnlyTheBoundCamerasValues() {

@@ -103,12 +103,18 @@ internal fun Controls(
     val scrim = CameraChromeColors.shutterRowScrim
     val modeItems = cameraModeItems(state.worldModes)
 
-    val nightTab = panel != null && session?.selected == Control.PRO_NIGHT &&
+    val selectedTile = session?.selected
+    val nightTab = panel != null && selectedTile == Control.PRO_NIGHT &&
         ControlMap.allows(state.screenMode, Control.NIGHT_SETTING)
-    val ruler = session?.let {
-        if (it.selected == Control.PRO_NIGHT) null else state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler)
+    val speedTab = panel != null && selectedTile == Control.PRO_SPEED &&
+        ControlMap.allows(state.screenMode, Control.SPEED_SETTING)
+    val lengthTab = panel != null && selectedTile == Control.PRO_LENGTH &&
+        ControlMap.allows(state.screenMode, Control.LENGTH_SETTING)
+    val specialTile = selectedTile == Control.PRO_NIGHT || selectedTile == Control.PRO_SPEED || selectedTile == Control.PRO_LENGTH
+    val ruler = session?.takeIf { !specialTile }?.let {
+        state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler)
     }
-    val activeTile = if (session?.selected == Control.PRO_NIGHT) Control.PRO_NIGHT else ruler?.control
+    val activeTile = if (specialTile) selectedTile else ruler?.control
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -145,6 +151,34 @@ internal fun Controls(
                     NightSettingPill(
                         setting = state.nightChoice ?: NightSetting.OFF,
                         onSelect = viewModel::selectNightSetting,
+                    )
+                }
+            }
+            FadeAway(state.speedPill.takeIf { speedTab && state.speedChoices.isNotEmpty() }) { pill ->
+                Tagged(Control.SPEED_SETTING) {
+                    SpeedSettingControl(
+                        mode = state.screenMode,
+                        choices = state.speedChoices,
+                        activeFactor = pill.factor,
+                        enabled = !state.isRecording,
+                        onSelect = { choice ->
+                            when {
+                                choice.auto -> viewModel.setTimeLapseAuto()
+                                state.screenMode == ScreenMode.SLOW_MOTION -> choice.rateFps?.let(viewModel::setSlowMotionRate)
+                                else -> choice.factor?.let(viewModel::setTimeLapseFactor)
+                            }
+                        },
+                        onTimeLapseFactor = viewModel::setTimeLapseFactor,
+                    )
+                }
+            }
+            FadeAway(state.timeLapseLength.takeIf { lengthTab }) { length ->
+                Tagged(Control.LENGTH_SETTING) {
+                    LengthSettingControl(
+                        length = length,
+                        enabled = !length.locked && !state.isRecording,
+                        onMode = viewModel::setTimeLapseLengthMode,
+                        onDuration = { viewModel.setTimeLapseLength(length.mode, it) },
                     )
                 }
             }

@@ -19,6 +19,8 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
+import de.falkloewert.cameraapp.core.camera.TimeLapseLength
+import de.falkloewert.cameraapp.core.camera.TimeLapseLengthMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import android.net.Uri
@@ -57,6 +59,9 @@ internal const val NIGHT_CANCEL_LOCK_MS = 500L
 
 /** Debounce window for continuous exposure/warmth slider writes to [SettingsStore]. */
 internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
+
+/** How often the time-lapse auto-stop checks the active recording time, so pause/resume is noticed at once. */
+private const val AUTO_STOP_POLL_MS = 250L
 
 /**
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
@@ -151,6 +156,9 @@ class CameraViewModel(
 
     /** Start of the running night photo, for the short lock that swallows a double tap. */
     private var nightStartedAt: Long? = null
+
+    /** Runs while a time-lapse recording with a length target is active; stops it when the target is reached. */
+    private var timeLapseStopJob: Job? = null
 
     val previewReading = engine.previewReading
 
@@ -257,67 +265,108 @@ class CameraViewModel(
     }
 
     /** Derives feedback from the engine's counters; successes only update the thumbnail. */
-    private fun onEngineState(state: CameraUiState) = local.update { s ->
-        var next = s
-        val capture = state.astroCapture
-        if (capture != null) {
-            if (!astroExposureActive) {
-                astroExposureActive = true
-                astroCountdownJob?.cancel()
-                astroCountdownJob = null
+    private fun onEngineState(state: CameraUiState) {
+        local.update { s ->
+            var next = s
+            val capture = state.astroCapture
+            if (capture != null) {
+                if (!astroExposureActive) {
+                    astroExposureActive = true
+                    astroCountdownJob?.cancel()
+                    astroCountdownJob = null
+                    astroShakeSent = false
+                    next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
+                }
+            } else if (astroExposureActive) {
+                astroExposureActive = false
                 astroShakeSent = false
+                astroMotion.reset()
+                next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
+            } else if (next.astroStage != AstroStage.IDLE && (!state.astroMode || state.mode != CaptureMode.PHOTO || state.dual)) {
+                cancelAstroCountdown()
+                astroMotion.reset()
                 next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
             }
-        } else if (astroExposureActive) {
-            astroExposureActive = false
-            astroShakeSent = false
-            astroMotion.reset()
-            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
-        } else if (next.astroStage != AstroStage.IDLE && (!state.astroMode || state.mode != CaptureMode.PHOTO || state.dual)) {
-            cancelAstroCountdown()
-            astroMotion.reset()
-            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
-        }
-        if (state.isRecording && s.recordingStartedAt == null) next = next.copy(recordingStartedAt = clock())
-        if (!state.isRecording && s.recordingStartedAt != null) {
-            next = next.copy(recordingStartedAt = null, recordingStoppedAt = null, recordingPausedAt = null)
-        }
-        if (state.isRecording && state.isPaused && s.recordingPausedAt == null) next = next.copy(recordingPausedAt = clock())
-        if (state.isRecording && !state.isPaused && s.recordingPausedAt != null) {
-            next = next.copy(
-                recordingStartedAt = next.recordingStartedAt?.plus(clock() - s.recordingPausedAt),
-                recordingPausedAt = null,
-            )
-        }
-        if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
-        if (!state.nightCaptureRunning) nightStartedAt = null
-        // The pause timer holds for one resume only (#197): recording again or stopped, it is off.
-        if (!state.isPaused && s.pauseTimerSeconds != 0) next = next.copy(pauseTimerSeconds = 0)
-        val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
-        if (videoMode && state.mode != s.lastVideoMode) {
-            next = next.copy(lastVideoMode = state.mode)
-        }
-
-        if (state.resultSeq != s.seenResultSeq) {
-            next = next.copy(seenResultSeq = state.resultSeq)
-            val result = state.lastResult
-            if (result is CameraResult.Saved) {
-                next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder), lastSavedAt = wallClock())
+            if (state.isRecording && s.recordingStartedAt == null) next = next.copy(recordingStartedAt = clock())
+            if (!state.isRecording && s.recordingStartedAt != null) {
+                next = next.copy(recordingStartedAt = null, recordingStoppedAt = null, recordingPausedAt = null)
             }
-            if (result is CameraResult.Saved && result.shakeWarning) next = next.withMessage(MessageKind.ASTRO_SHAKE)
-            if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
+            if (state.isRecording && state.isPaused && s.recordingPausedAt == null) next = next.copy(recordingPausedAt = clock())
+            if (state.isRecording && !state.isPaused && s.recordingPausedAt != null) {
+                next = next.copy(
+                    recordingStartedAt = next.recordingStartedAt?.plus(clock() - s.recordingPausedAt),
+                    recordingPausedAt = null,
+                )
+            }
+            if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
+            if (!state.nightCaptureRunning) nightStartedAt = null
+            // The pause timer holds for one resume only (#197): recording again or stopped, it is off.
+            if (!state.isPaused && s.pauseTimerSeconds != 0) next = next.copy(pauseTimerSeconds = 0)
+            val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
+            if (videoMode && state.mode != s.lastVideoMode) {
+                next = next.copy(lastVideoMode = state.mode)
+            }
+
+            if (state.resultSeq != s.seenResultSeq) {
+                next = next.copy(seenResultSeq = state.resultSeq)
+                val result = state.lastResult
+                if (result is CameraResult.Saved) {
+                    next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder), lastSavedAt = wallClock())
+                }
+                if (result is CameraResult.Saved && result.shakeWarning) next = next.withMessage(MessageKind.ASTRO_SHAKE)
+                if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
+            }
+            if (state.triggerSeq != s.seenTriggerSeq) {
+                next = next.copy(
+                    seenTriggerSeq = state.triggerSeq,
+                    cue = state.lastTrigger?.let { ShutterCue(state.triggerSeq, it) },
+                )
+            }
+            if (state.rejectionSeq != s.seenRejectionSeq) {
+                next = next.copy(seenRejectionSeq = state.rejectionSeq)
+                state.lastRejection?.let { next = next.withMessage(messageFor(it)) }
+            }
+            next
         }
-        if (state.triggerSeq != s.seenTriggerSeq) {
-            next = next.copy(
-                seenTriggerSeq = state.triggerSeq,
-                cue = state.lastTrigger?.let { ShutterCue(state.triggerSeq, it) },
-            )
+        updateTimeLapseAutoStop(state)
+    }
+
+    /** Stops a time-lapse recording when the chosen length target is reached; only active recording time counts. */
+    private fun updateTimeLapseAutoStop(state: CameraUiState) {
+        val target = TimeLapseLength.targetRecordingMs(
+            state.timeLapseLengthMode, state.timeLapseFilmMs, state.timeLapseRecordingMs, state.timeLapseFactor,
+        )
+        val active = state.mode == CaptureMode.TIME_LAPSE && state.isRecording && !state.isStopping && target != null
+        if (!active) {
+            timeLapseStopJob?.cancel()
+            timeLapseStopJob = null
+            return
         }
-        if (state.rejectionSeq != s.seenRejectionSeq) {
-            next = next.copy(seenRejectionSeq = state.rejectionSeq)
-            state.lastRejection?.let { next = next.withMessage(messageFor(it)) }
+        if (timeLapseStopJob?.isActive == true) return
+        timeLapseStopJob = viewModelScope.launch {
+            while (true) {
+                val camera = engine.state.value
+                val goal = TimeLapseLength.targetRecordingMs(
+                    camera.timeLapseLengthMode, camera.timeLapseFilmMs, camera.timeLapseRecordingMs, camera.timeLapseFactor,
+                )
+                if (camera.mode != CaptureMode.TIME_LAPSE || !camera.isRecording || camera.isStopping || goal == null) break
+                val elapsed = activeRecordingMs(camera, local.value)
+                if (elapsed >= goal) {
+                    engine.dispatch(CameraAction.StopRecording)
+                    break
+                }
+                // Short ticks so a pause, resume or stop is noticed at once; pause freezes elapsed, never counts.
+                val waitMs = if (camera.isPaused) AUTO_STOP_POLL_MS else (goal - elapsed).coerceIn(1L, AUTO_STOP_POLL_MS)
+                delay(waitMs)
+            }
         }
-        next
+    }
+
+    /** Active recording time: starts at the first frame and stands still from pause until resume shifts the start. */
+    private fun activeRecordingMs(state: CameraUiState, localState: LocalState): Long {
+        val started = localState.recordingStartedAt ?: return 0L
+        val running = if (state.isPaused) localState.recordingPausedAt ?: clock() else clock()
+        return (running - started).coerceAtLeast(0L)
     }
 
     private fun LocalState.withMessage(kind: MessageKind) =
@@ -733,6 +782,13 @@ class CameraViewModel(
     fun setSlowMotionRate(fps: Int) = engine.dispatch(CameraAction.SetSlowMotionRate(fps))
 
     fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
+
+    fun setTimeLapseAuto() = engine.dispatch(CameraAction.SetTimeLapseAuto)
+
+    fun setTimeLapseLengthMode(mode: TimeLapseLengthMode) = engine.dispatch(CameraAction.SetTimeLapseLengthMode(mode))
+
+    fun setTimeLapseLength(mode: TimeLapseLengthMode, durationMs: Long) =
+        engine.dispatch(CameraAction.SetTimeLapseLength(mode, durationMs))
 
     /** Zoom when the running pinch started, null without one. */
     private var pinchStart: Float? = null

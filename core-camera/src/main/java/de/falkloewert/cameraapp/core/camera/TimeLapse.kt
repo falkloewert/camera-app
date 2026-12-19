@@ -7,14 +7,20 @@ package de.falkloewert.cameraapp.core.camera
  */
 object TimeLapse {
 
-    /** Speed-ups offered, fixed when the recording starts. */
+    /** Quick choices of the speed pill, fixed when the recording starts. */
     val FACTORS = listOf(5, 10, 30, 120)
+
+    /** The fine wheel covers every integer speed-up from 1x to 1800x (1800x = one frame per minute). */
+    const val MIN_FACTOR = 1
+    const val MAX_FACTOR = 1800
 
     const val DEFAULT_FACTOR = 5
 
     const val PLAYBACK_FPS = 30
 
-    /** Real time between two kept frames: 5x keeps 6 frames per second, 120x one every 4 s. */
+    fun isSupported(factor: Int): Boolean = factor in MIN_FACTOR..MAX_FACTOR
+
+    /** Real time between two kept frames: 5x keeps 6 frames per second, 1800x one every 60 s. */
     fun frameIntervalNanos(factor: Int): Long = factor * 1_000_000_000L / PLAYBACK_FPS
 
     /** Expected clip length of a recording that ran [recordingMs]. */

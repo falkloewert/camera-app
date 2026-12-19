@@ -530,27 +530,10 @@ fun CameraScreen(
                                     shown.isPaused,
                                     shown.mode,
                                     shown.timeLapseFactor,
+                                    shown.timeLapseLength?.resultingClipMs,
                                     filmchenName = filmchen?.let { recordingName(it) },
                                 )
                             TopSlot.MIC_HINT -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
-                            TopSlot.SLOW_MOTION -> Tagged(Control.SLOW_MOTION_RATE) {
-                                SpeedRow {
-                                    shown.slowMotionRates.forEach { chip ->
-                                        SpeedChip("1/${chip.factor}", chip.active, stringResource(R.string.slow_motion_rate, chip.factor)) {
-                                            viewModel.setSlowMotionRate(chip.fps)
-                                        }
-                                    }
-                                }
-                            }
-                            TopSlot.TIME_LAPSE -> Tagged(Control.TIME_LAPSE_FACTOR) {
-                                SpeedRow {
-                                    shown.timeLapseFactors.forEach { chip ->
-                                        SpeedChip(chip.factor.toString(), chip.active, stringResource(R.string.time_lapse_factor, chip.factor)) {
-                                            viewModel.setTimeLapseFactor(chip.factor)
-                                        }
-                                    }
-                                }
-                            }
                             TopSlot.HOLD_STILL -> HoldStillHint()
                             TopSlot.NONE -> Unit
                         }

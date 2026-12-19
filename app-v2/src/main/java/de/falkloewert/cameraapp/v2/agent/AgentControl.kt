@@ -4,6 +4,7 @@ import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraAccess
@@ -106,17 +107,23 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 else -> done { viewModel.setZoom(stop) }
             }
         }
-        // The strength chips over the viewfinder: slow motion's slower-by, time lapse's faster-by, whichever shows.
+        // The speed pill (#217): slow motion's slower-by factor, time lapse's faster-by (1..1800) or `auto`.
         "staerke" -> onCamera { state ->
-            val rates = state.slowMotionRates.associate { it.factor to it.fps }
-            val factors = state.timeLapseFactors.map { it.factor }
-            val wanted = value?.toIntOrNull() ?: -1
-            val fps = rates[wanted]
+            val choices = state.speedChoices
+            val timeLapse = state.screenMode == ScreenMode.TIME_LAPSE
+            val wanted = value?.toIntOrNull()
             when {
-                rates.isEmpty() && factors.isEmpty() -> unavailable("Die Stärke gibt es nur in Zeitlupe und Zeitraffer vor der Aufnahme, ohne Countdown.")
-                fps != null -> done { viewModel.setSlowMotionRate(fps) }
-                wanted in factors -> done { viewModel.setTimeLapseFactor(wanted) }
-                else -> unknownValue(cmd, value, (rates.keys + factors).map(Int::toString))
+                choices.isEmpty() -> unavailable("Die Stärke gibt es nur in Zeitlupe und Zeitraffer vor der Aufnahme, ohne Countdown.")
+                timeLapse && value == "auto" -> done { viewModel.setTimeLapseAuto() }
+                timeLapse && wanted != null && TimeLapse.isSupported(wanted) -> done { viewModel.setTimeLapseFactor(wanted) }
+                !timeLapse && wanted != null -> {
+                    val fps = choices.firstOrNull { it.factor == wanted }?.rateFps
+                    if (fps != null) done { viewModel.setSlowMotionRate(fps) } else unknownValue(cmd, value, choices.mapNotNull { it.factor }.map(Int::toString))
+                }
+                else -> unknownValue(
+                    cmd, value,
+                    if (timeLapse) listOf("auto") + TimeLapse.FACTORS.map(Int::toString) else choices.mapNotNull { it.factor }.map(Int::toString),
+                )
             }
         }
         // The focus ring's sliders (they show after a tap on the viewfinder; the agent needs no tap first).
@@ -370,10 +377,18 @@ class AgentControl(private val viewModel: CameraViewModel) {
     }
 
     private fun strength(state: CameraScreenState): Map<String, Any?>? = when {
-        state.slowMotionRates.isNotEmpty() ->
-            mapOf("wert" to state.slowMotionRates.firstOrNull { it.active }?.factor, "werte" to state.slowMotionRates.map { it.factor })
-        state.timeLapseFactors.isNotEmpty() ->
-            mapOf("wert" to state.timeLapseFactors.firstOrNull { it.active }?.factor, "werte" to state.timeLapseFactors.map { it.factor })
+        state.speedChoices.isEmpty() -> null
+        state.screenMode == ScreenMode.SLOW_MOTION ->
+            mapOf(
+                "wert" to state.speedChoices.firstOrNull { it.active }?.factor,
+                "werte" to state.speedChoices.mapNotNull { it.factor },
+            )
+        state.screenMode == ScreenMode.TIME_LAPSE ->
+            mapOf(
+                "wert" to state.timeLapseFactor,
+                "auto" to (state.speedPill?.auto ?: false),
+                "werte" to TimeLapse.FACTORS,
+            )
         else -> null
     }
 

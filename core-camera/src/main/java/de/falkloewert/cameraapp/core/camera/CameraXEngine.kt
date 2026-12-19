@@ -326,8 +326,10 @@ class CameraXEngine(
             is CameraAction.SetAstroMode, is CameraAction.RestoreSettings,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
-            // The factor is read when the recording starts.
-            is CameraAction.SetTimeLapseFactor -> Unit
+            // The factor is read when the recording starts; length/auto only steer the state and the auto-stop.
+            is CameraAction.SetTimeLapseFactor, CameraAction.SetTimeLapseAuto,
+            is CameraAction.SetTimeLapseLengthMode, is CameraAction.SetTimeLapseLength,
+            -> Unit
             is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleSize, is CameraAction.SetBubbleStyle,
             is CameraAction.SetBubbleLooks, is CameraAction.SetBubbleBorderColor,
             ->

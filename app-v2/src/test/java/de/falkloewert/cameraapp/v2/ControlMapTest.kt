@@ -74,12 +74,17 @@ class ControlMapTest {
         assertEquals(nightAlways, modesWith(Control.LIGHT))
         assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
+        // The speed and length controls live in the sheets of slow motion and time lapse (#217/#219).
+        assertEquals(listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), modesWith(Control.PRO_SPEED))
+        assertEquals(listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), modesWith(Control.SPEED_SETTING))
+        assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.PRO_LENGTH))
+        assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.LENGTH_SETTING))
         // High-speed and time-lapse clips carry no sound.
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.MIC_HINT))
         // Every standard capture can go into a Filmchen, the engine's capture folder applies to photos and recordings alike.
         assertEquals(standard, modesWith(Control.FILMCHEN))
-        // Only the engine's VIDEO recording pauses (CameraStateReducer: PauseRecording).
-        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.PAUSE))
+        // VIDEO recordings pause, and time lapse pauses too so its length target counts active time only (#219).
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO, ScreenMode.TIME_LAPSE), modesWith(Control.PAUSE))
         // The frame belongs to the photo world; slow motion and the dual camera record their own quality.
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.PHOTO_ASPECT))
         // The self-timer is in every mode, one value for photo and video (#180); astro has its own countdown (#224).

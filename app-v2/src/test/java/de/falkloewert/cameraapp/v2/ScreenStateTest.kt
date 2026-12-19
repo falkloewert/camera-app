@@ -10,6 +10,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.TimeLapseLengthMode
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
@@ -110,26 +111,77 @@ class ScreenStateTest {
     }
 
     @Test
-    fun timeLapseChipsOnlyBeforeRecording() {
-        val idle = buildScreenState(bound(CaptureMode.TIME_LAPSE).copy(timeLapseFactor = 30), caps, granted)
+    fun timeLapseSpeedChoicesAndPillOnlyBeforeRecording() {
+        val idle = buildScreenState(
+            bound(CaptureMode.TIME_LAPSE).copy(timeLapseFactor = 30, timeLapseAuto = false), caps, granted,
+        )
         assertEquals(
-            listOf(TimeLapseChip(5, false), TimeLapseChip(10, false), TimeLapseChip(30, true), TimeLapseChip(120, false)),
-            idle.timeLapseFactors,
+            listOf(
+                SpeedChoice(null, active = false, auto = true),
+                SpeedChoice(5, active = false),
+                SpeedChoice(10, active = false),
+                SpeedChoice(30, active = true),
+                SpeedChoice(120, active = false),
+            ),
+            idle.speedChoices,
         )
         assertEquals(30, idle.timeLapseFactor)
+        assertEquals(SpeedPillState(ScreenMode.TIME_LAPSE, 30, auto = false, open = true), idle.speedPill)
+        // Auto is the default chooser; the resolved engine factor stays 5x and the pill shows it.
+        val auto = buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, granted)
+        assertTrue(auto.speedChoices.first().active)
+        assertTrue(auto.speedChoices.first().auto)
+        assertEquals(SpeedPillState(ScreenMode.TIME_LAPSE, 5, auto = true, open = true), auto.speedPill)
+        // A fine-wheel value between the fixed choices appears as its own active cell.
+        val fine = buildScreenState(bound(CaptureMode.TIME_LAPSE).copy(timeLapseFactor = 47, timeLapseAuto = false), caps, granted)
+        assertEquals(listOf(null, 5, 10, 30, 47, 120), fine.speedChoices.map { it.factor })
+        assertEquals(listOf(false, false, false, false, true, false), fine.speedChoices.map { it.active })
+
         val recording = buildScreenState(bound(CaptureMode.TIME_LAPSE, recording = true), caps, granted)
-        assertTrue(recording.timeLapseFactors.isEmpty())
+        assertTrue(recording.speedChoices.isEmpty())
+        // During recording the pill stays as a read-only display (no sheet).
+        assertEquals(SpeedPillState(ScreenMode.TIME_LAPSE, 5, auto = true, open = false), recording.speedPill)
         assertEquals(5, recording.timeLapseFactor)
         val video = buildScreenState(bound(CaptureMode.VIDEO), caps, granted)
-        assertTrue(video.timeLapseFactors.isEmpty())
+        assertTrue(video.speedChoices.isEmpty())
+        assertNull(video.speedPill)
         assertNull(video.timeLapseFactor)
         assertFalse(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, granted).showMicHint)
+    }
+
+    @Test
+    fun timeLapseLengthConvertsLiveAndLocksWhileRecording() {
+        val film = bound(CaptureMode.TIME_LAPSE).copy(
+            timeLapseFactor = 10, timeLapseAuto = false,
+            timeLapseLengthMode = TimeLapseLengthMode.FILM, timeLapseFilmMs = 15_000,
+        )
+        val filmState = buildScreenState(film, caps, granted).timeLapseLength!!
+        assertEquals(TimeLapseLengthMode.FILM, filmState.mode)
+        assertEquals(150_000L, filmState.targetRecordingMs)
+        assertEquals(15_000L, filmState.resultingClipMs)
+        assertFalse(filmState.locked)
+
+        val recording = bound(CaptureMode.TIME_LAPSE).copy(
+            timeLapseFactor = 30, timeLapseAuto = false,
+            timeLapseLengthMode = TimeLapseLengthMode.RECORDING, timeLapseRecordingMs = 1_800_000,
+        )
+        val recState = buildScreenState(recording, caps, granted).timeLapseLength!!
+        assertEquals(1_800_000L, recState.targetRecordingMs)
+        assertEquals(60_000L, recState.resultingClipMs)
+
+        val running = buildScreenState(recording.copy(isRecording = true), caps, granted).timeLapseLength!!
+        assertTrue(running.locked)
+        assertNull(buildScreenState(bound(CaptureMode.VIDEO), caps, granted).timeLapseLength)
     }
 
     @Test
     fun timeLapseTimerShowsTheClipLength() {
         assertEquals("02:30 \u2192 00:30", formatTimeLapse(150_000, 5))
         assertEquals("1:00:00 \u2192 00:30", formatTimeLapse(3_600_000, 120))
+        assertEquals("02:30 \u2192 00:30 / 00:10", formatTimeLapse(150_000, 5, 10_000))
+        assertEquals("10 s", formatDurationMs(10_000))
+        assertEquals("5 min", formatDurationMs(300_000))
+        assertEquals("1 h 30 min", formatDurationMs(5_400_000))
     }
 
     @Test
@@ -493,18 +545,24 @@ class ScreenStateTest {
     fun slowMotionRatesOnlyInSlowMotionBeforeRecording() {
         val slow = buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted)
         assertEquals(
-            listOf(SlowMotionRateChip(120, 4, active = false), SlowMotionRateChip(240, 8, active = true)),
-            slow.slowMotionRates,
+            listOf(
+                SpeedChoice(8, active = true, rateFps = 240),
+                SpeedChoice(4, active = false, rateFps = 120),
+            ),
+            slow.speedChoices,
         )
-        assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, granted).slowMotionRates.isEmpty())
-        assertTrue(buildScreenState(bound(CaptureMode.SLOW_MOTION, recording = true), caps, granted).slowMotionRates.isEmpty())
+        assertEquals(SpeedPillState(ScreenMode.SLOW_MOTION, 8, open = true), slow.speedPill)
+        assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, granted).speedChoices.isEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.SLOW_MOTION, recording = true), caps, granted).speedChoices.isEmpty())
     }
 
     @Test
-    fun chosenSlowMotionRateIsActiveAndASingleRateIsNoChoice() {
+    fun chosenSlowMotionRateIsActive() {
         val chosen = bound(CaptureMode.SLOW_MOTION).copy(slowMotionFps = 120)
-        assertEquals(listOf(true, false), slowMotionRateChips(chosen, listOf(120, 240)).map { it.active })
-        assertTrue(slowMotionRateChips(bound(CaptureMode.SLOW_MOTION), listOf(30, 240)).isEmpty())
+        assertEquals(listOf(false, true), slowMotionChoices(chosen, listOf(120, 240)).map { it.active })
+        assertEquals(listOf(8, 4), slowMotionChoices(bound(CaptureMode.SLOW_MOTION), listOf(120, 240)).map { it.factor })
+        // A single rate stays as one choice showing the active value.
+        assertEquals(listOf(SpeedChoice(8, active = true, rateFps = 240)), slowMotionChoices(bound(CaptureMode.SLOW_MOTION), listOf(30, 240)))
     }
 
     @Test
@@ -590,13 +648,14 @@ class ScreenStateTest {
     }
 
     @Test
-    fun theVideoCountdownTakesTheChipsAndTheMicHint() {
+    fun theVideoCountdownTakesTheChoicesAndTheMicHint() {
         val counting = granted.copy(countdown = 3)
         val noMic = granted.copy(micAccess = CameraAccess.ASK)
-        assertTrue(buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted).slowMotionRates.isNotEmpty())
-        assertTrue(buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, counting).slowMotionRates.isEmpty())
-        assertTrue(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, granted).timeLapseFactors.isNotEmpty())
-        assertTrue(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, counting).timeLapseFactors.isEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted).speedChoices.isNotEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, counting).speedChoices.isEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, granted).speedChoices.isNotEmpty())
+        assertTrue(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, counting).speedChoices.isEmpty())
+        assertNull(buildScreenState(bound(CaptureMode.TIME_LAPSE), caps, counting).speedPill)
         assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, noMic).showMicHint)
         assertFalse(buildScreenState(bound(CaptureMode.VIDEO), caps, noMic.copy(countdown = 3)).showMicHint)
     }

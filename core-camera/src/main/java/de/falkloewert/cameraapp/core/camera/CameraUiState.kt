@@ -152,8 +152,14 @@ data class CameraUiState(
     val zoomRange: ZoomRange = ZoomRange.FIXED,
     /** Chosen slow-motion capture rate in fps; null takes the highest the camera offers. */
     val slowMotionFps: Int? = null,
-    /** Chosen time-lapse speed-up, one of [TimeLapse.FACTORS]. */
+    /** Resolved time-lapse speed-up (1..1800); the engine, timer and length target all read this single value. */
     val timeLapseFactor: Int = TimeLapse.DEFAULT_FACTOR,
+    /** Automatic speed chosen: the speed pill marks Auto, the resolved factor is [TimeLapse.DEFAULT_FACTOR] for now. */
+    val timeLapseAuto: Boolean = true,
+    /** Time-lapse length target (#219); the chosen film/recording durations are wishes kept per mode. */
+    val timeLapseLengthMode: TimeLapseLengthMode = TimeLapseLengthMode.UNLIMITED,
+    val timeLapseFilmMs: Long = TimeLapseLength.DEFAULT_FILM_MS,
+    val timeLapseRecordingMs: Long = TimeLapseLength.DEFAULT_RECORDING_MS,
     /** The host measures a dark scene; with [LightMode.AUTO_NIGHT] the photo session then runs night. */
     val sceneDark: Boolean = false,
     /** Lenses whose night session failed (bind, stream or capture); they take normal photos from then on. */
@@ -187,8 +193,8 @@ data class CameraUiState(
     /** A stop was accepted; the recording ends (and a time lapse is saved, which takes a while) with Finished. */
     val isStopping: Boolean = false,
     /**
-     * The running video recording is paused: the clip gets no frames until resumed and goes on without a gap.
-     * Slow motion and time lapse do not pause (high-speed session, retimed clip).
+     * The running video or time-lapse recording is paused: the clip gets no frames until resumed and goes on
+     * without a gap. Slow motion does not pause (high-speed session).
      */
     val isPaused: Boolean = false,
     /** Accepted photo captures whose result is still pending (a night shot takes seconds). */

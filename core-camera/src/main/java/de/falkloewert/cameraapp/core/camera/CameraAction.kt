@@ -102,8 +102,17 @@ sealed interface CameraAction {
     /** Slow-motion capture rate in fps, one of the lens's `slowMotionRates`; rebinds in slow motion. */
     data class SetSlowMotionRate(val fps: Int) : CameraAction
 
-    /** Time-lapse speed-up, one of [TimeLapse.FACTORS]; applies from the next recording, no rebind. */
+    /** Time-lapse speed-up, an integer in [TimeLapse.MIN_FACTOR]..[TimeLapse.MAX_FACTOR]; applies from the next recording, no rebind. */
     data class SetTimeLapseFactor(val factor: Int) : CameraAction
+
+    /** Automatic time-lapse speed: resolves to [TimeLapse.DEFAULT_FACTOR] for now (dynamic speed follows in #220). */
+    data object SetTimeLapseAuto : CameraAction
+
+    /** Time-lapse length target: unlimited, finished clip (Film) or camera run (Recording). */
+    data class SetTimeLapseLengthMode(val mode: TimeLapseLengthMode) : CameraAction
+
+    /** Chosen film or recording duration in ms for [mode] (clamped to the wheel range). */
+    data class SetTimeLapseLength(val mode: TimeLapseLengthMode, val durationMs: Long) : CameraAction
 
     /** Photo frame; rebinds in photo mode, not while a photo is still processed. */
     data class SetPhotoAspect(val aspect: PhotoAspect) : CameraAction
