@@ -5,7 +5,7 @@
 
 ## Einträge
 
-- **2026-12-19 (Kamera-Fußzeilen #63, #216)** Auslöser und Zoom behalten beim Öffnen des Regler-Blatts ihre Höhe. Zoom und Maßband blenden ineinander über. Über dem Dock lässt sich der Modus durch Tippen oder Wischen wählen. Zahnrad und Regler sitzen in grauen Kreisen am Rand.
+- **2026-12-19 (Kamera-Fußzeilen #63, #216)** Auslöser und Zoom behalten beim Öffnen des Regler-Blatts ihre Höhe. Zoom und Maßband blenden ineinander über. Über dem Dock lässt sich der Modus durch Tippen oder Wischen wählen. Zahnrad und Regler sitzen in grauen Kreisen am Rand. Blatt und Messwerte gleiten von unten bzw. oben ins Bild. Die Modusnamen gleiten durch eine mittige Pille mit variabler Breite.
 
 - **2026-12-18 (Foto-Regler #216)** Rechts im Dock wechseln Regler und Auto-Nacht-Mond. Im Blatt teilen sich Helligkeit und Weißabgleich die Werte mit den Randreglern. Das Maßband bietet Einzel-Reset, der Gesamt-Reset fragt nach. Der Suchertipp fokussiert, die Info-Zeile zeigt gemeldete Vorschauwerte.
 

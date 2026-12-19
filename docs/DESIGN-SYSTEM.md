@@ -74,7 +74,7 @@ Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**,
   - Blatt-Titel: `24 sp`, Gewicht 600 *(Container-Höhe flexibel statt starrer 32-dp-Box, damit Unterlängen wie „g“ nicht abschneiden!)*
   - Blatt-Wertzeile: `18 sp` *(bewusst 18 statt 20 sp, damit System-`fontScale = 1,15` sauber ins 56-dp-Raster passt)*
   - Blatt-Reiter: `16 sp`, Gewicht 500
-  - Modus-Karussell `16 sp` (inaktiv 500 / aktiv 600), Blatt-Label `14 sp`
+  - Modus-Karussell `16 sp` (Gewicht 500), Blatt-Label `14 sp`
   - Zoom-Stufen & Zoom-Badge: `13 sp`, Gewicht 600
   - Zoom-Rad-Zahlen: `12 sp`, 60 % Weiß (`#99FFFFFF`)
   - Kopfzeilen-Chips: `9 dp` (zweizeilig z. B. `12 MP`, Zeilenabstand `0.7`)
@@ -177,7 +177,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
   - Foto-Welt: `Foto`, `Nacht` (gebaut, #142) *(Ziel: + `Panorama`, `360°`)*
   - Video-Welt: `Video · Zeitlupe · Zeitraffer`. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
-  - Antippen oder wischen. Erst beim Einrasten wechselt die Kamera. Aktiver Text dunkel auf hellgrauer Pille (`onSecondary` auf `secondary`), Nachbarn weiß ohne Rahmen, je 48 dp hohe Touchfläche. Ein einzelner Modus bleibt als mittige Beschriftung sichtbar. Während der Aufnahme bleibt der Platz frei.
+  - Antippen oder wischen. Erst beim Einrasten wechselt die Kamera. Die hellgraue Pille bleibt in der Mitte. Ihre Breite folgt beim Gleiten dem Abstand zwischen den Modi und den gemessenen Textbreiten. Die Schrift ist genau innerhalb der Pille dunkel (`onSecondary` auf `secondary`), außerhalb weiß. Kein rechteckiger Tipp-Effekt. Jede Touchfläche ist 48 dp hoch. Ein einzelner Modus bleibt als mittige Beschriftung sichtbar. Während der Aufnahme bleibt der Platz frei.
 - **Unterstes Dock:** Mitte **85 dp** von unten:
   - **Links:** Zahnrad im grauen Kreis (48 dp, `surfaceContainerHighest`, 16 dp zum Rand) öffnet das Einstellungs-Blatt.
   - **Mitte:** Foto/Video-Umschalter — Pille **96 × 40 dp** (zwei 48-dp-Touchziele) `#333333`, weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
@@ -252,8 +252,8 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
 
 ### 6.7 Regler-Blatt im Foto-Modus (#216)
-- **Öffnen** über die drei Schieberegler rechts im Dock. Das schwarze Blatt ersetzt genau Dock und Moduswahl (125 + 48 dp). Der Auslöser bleibt stehen. Bei großer Schrift und hoher Systemnavigation reservieren beide Zustände vorab denselben Mehrbedarf. Miniatur, Auslöser, Kameratausch und Pinch-Zoom bleiben bedienbar. Ein normales Foto lässt das Blatt offen. Countdown, Kamera-Neuaufbau, aktive Nacht und Moduswechsel schließen es.
-- **Sucher** mit vollbreiter Info-Zeile auf `overlayContainer`, Leiste darunter. Die Vorschau liefert bis zu viermal pro Sekunde Brennweite, Blende, AF bzw. Fokusdistanz, Zeit und ISO. „A“ steht für Belichtungsautomatik. Fehlende Angaben entfallen. Tipp ins Bild fokussiert mit Ring. Randregler und Verstellt-Chip erscheinen nur bei geschlossenem Blatt.
+- **Öffnen** über die drei Schieberegler rechts im Dock. Das schwarze Blatt gleitet von unten über Dock und Moduswahl (125 + 48 dp) und beim Schließen wieder nach unten. Der Auslöser bleibt stehen. Bei großer Schrift und hoher Systemnavigation reservieren beide Zustände vorab denselben Mehrbedarf. Miniatur, Auslöser, Kameratausch und Pinch-Zoom bleiben bedienbar. Ein normales Foto lässt das Blatt offen. Countdown, Kamera-Neuaufbau, aktive Nacht und Moduswechsel schließen es.
+- **Sucher** mit vollbreiter Info-Zeile auf `overlayContainer`. Bei der ersten Messung gleitet sie von der oberen Sucherkante herunter und beim Schließen wieder hinauf. Die Leiste folgt darunter. Die Vorschau liefert bis zu viermal pro Sekunde Brennweite, Blende, AF bzw. Fokusdistanz, Zeit und ISO. „A“ steht für Belichtungsautomatik. Fehlende Angaben entfallen. Tipp ins Bild fokussiert mit Ring. Randregler und Verstellt-Chip erscheinen nur bei geschlossenem Blatt.
 - **Kacheln** unter dem Griff horizontal scrollbar, Symbolfläche 56 × 56 dp mit 16 dp Radius, aktiv weiß mit dunklem Symbol, darunter Label. Helligkeit und Weißabgleich verwenden dieselben Werte wie die Randregler. Schatten, Fokus, Belichtung, ISO und Verschlusszeit stehen auf 38 % mit „Kommt bald“. Fehlende Gerätefähigkeiten erklärt ein eigener Hinweis.
 - **Maßband** statt Zoom-Pille, 288 × 48 dp, Striche alle 8 dp, jeder vierte lang, Mittelstrich 4 × 16 dp. Ziehen mit magnetischer Null, −/+ für einzelne Schritte. Die 48 dp hohe Wert-Pille darüber wächst seitlich um den Einzel-Reset.
 - **Gesamt-Reset** nur bei verstellten Werten. Der rote Kreis bleibt links über der Kachelreihe. Erst ein zweiter Tipp auf „Alle zurücksetzen?“ stellt beide Werte auf neutral. Das Blatt bleibt offen, der Zoom bleibt gleich. Nach 3 s oder bei Berührung außerhalb klappt die Bestätigung zu.

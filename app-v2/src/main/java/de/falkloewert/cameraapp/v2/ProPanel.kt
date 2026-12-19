@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
@@ -97,16 +98,32 @@ internal fun Modifier.observeProReset(panel: ProPanelState?): Modifier {
 }
 
 @Composable
-internal fun ProInfo(viewModel: CameraViewModel) {
-    val reading by viewModel.previewReading.collectAsStateWithLifecycle(initialValue = null)
+internal fun ProInfo(
+    viewModel: CameraViewModel,
+    open: Boolean,
+    progress: State<Float>,
+    barHeight: Dp,
+    onLine: (Boolean) -> Unit,
+) {
+    val reading = if (open) viewModel.previewReading.collectAsStateWithLifecycle(initialValue = null).value else null
     val line = remember(reading) { reading?.infoLine()?.takeIf(String::isNotBlank) }
-    FadeAway(line) {
-        Text(
-            it, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.fillMaxWidth().background(overlayContainer()).padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Sm),
-            textAlign = TextAlign.Center,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+    var last by remember { mutableStateOf(line) }
+    if (line != null) last = line
+    val latestOnLine by rememberUpdatedState(onLine)
+    LaunchedEffect(line != null) { latestOnLine(line != null) }
+    val shown = last ?: return
+    if (line != null || progress.value > 0f) {
+        Box(
+            Modifier.fillMaxWidth().height(barHeight).background(overlayContainer()),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                shown, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = CameraSpacing.Md),
+                textAlign = TextAlign.Center,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

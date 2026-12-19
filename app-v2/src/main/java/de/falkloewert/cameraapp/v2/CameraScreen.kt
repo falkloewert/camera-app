@@ -25,7 +25,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -96,6 +95,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -107,7 +107,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -458,10 +457,16 @@ fun CameraScreen(
     var panel by remember(state.canOpenPro) { mutableStateOf<ProPanelState?>(null) }
     val proOpen by rememberUpdatedState(panel != null)
     val scope = rememberCoroutineScope()
-    var infoHeight by remember { mutableStateOf(0.dp) }
     val footer = with(density) {
         CameraFooter(WindowInsets.navigationBars.getBottom(density).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
     }
+    var hasInfo by remember { mutableStateOf(false) }
+    val infoProgress = animateFloatAsState(
+        targetValue = if (panel != null && hasInfo) 1f else 0f,
+        animationSpec = tween(FADE_MS, easing = SLIDE_EASING),
+        label = "proInfo",
+    )
+    val infoBarHeight = with(density) { MaterialTheme.typography.labelSmall.lineHeight.toDp() } + CameraSpacing.Sm * 2
     BackHandler(enabled = panel != null) {
         if (timerPicking) timerPicking = false else panel = null
     }
@@ -585,12 +590,19 @@ fun CameraScreen(
                         )
                     }
                 }
-                Box(
-                    Modifier.align(Alignment.TopCenter)
+                TopSlideBar(
+                    progress = infoProgress,
+                    modifier = Modifier.align(Alignment.TopCenter)
                         .padding(top = (railTop(band) - band - CameraSpacing.Sm).coerceAtLeast(0.dp))
-                        .onSizeChanged { infoHeight = with(density) { it.height.toDp() } },
+                        .fillMaxWidth(),
                 ) {
-                    FadeAway(panel, slide = Orientation.Vertical) { ProInfo(viewModel) }
+                    ProInfo(
+                        viewModel = viewModel,
+                        open = panel != null,
+                        progress = infoProgress,
+                        barHeight = infoBarHeight,
+                        onLine = { hasInfo = it },
+                    )
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 FadeAway(state.countdown, Modifier.align(Alignment.Center)) { Countdown(it, glyphAngle) }
@@ -674,7 +686,7 @@ fun CameraScreen(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(
-                    top = railTop(band) + infoHeight,
+                    top = railTop(band) + infoBarHeight * infoProgress.value,
                     end = CameraSpacing.Sm,
                     bottom = footer.zoomTop + CameraSpacing.Sm,
                 )
@@ -943,8 +955,8 @@ private fun Controls(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(footer.panelHeight)) {
-            FadeAway(true.takeIf { panel == null }, Modifier.zIndex(if (panel == null) 1f else 0f)) {
+        Box(Modifier.fillMaxWidth().height(footer.panelHeight).clipToBounds()) {
+            FadeAway(true.takeIf { panel == null }) {
                 Column(Modifier.fillMaxSize()) {
                     Presence(state.fixed(state.modeBarVisible, exists = modeItems.isNotEmpty()), Modifier.height(CameraUiMetrics.ModeBarHeight)) {
                         ModeBar(
@@ -959,7 +971,7 @@ private fun Controls(
                     Dock(state, glyphAngle, onOpenSettings, onPanel, viewModel)
                 }
             }
-            FadeAway(panel) { shown ->
+            SlideUp(panel, Modifier.fillMaxSize()) { shown ->
                 ProPanel(shown, state, ruler?.control, glyphAngle, { onPanel(null) }, viewModel::resetAdjustments, onPanelHint)
             }
         }

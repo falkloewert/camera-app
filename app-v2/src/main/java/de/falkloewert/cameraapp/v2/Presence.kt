@@ -8,22 +8,28 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 
 /*
  * One rule for controls that come and go (docs/DESIGN-SYSTEM.md §7 „Kommen und Gehen“, Falk 2026-12-16): nothing pops, every change
@@ -36,7 +42,7 @@ import androidx.compose.ui.unit.IntSize
 internal const val FADE_MS = 250
 
 /** How a control's space opens and closes: fast off, soft landing, like the demo in #160 (Falk 2026-12-16). */
-private val SLIDE_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+internal val SLIDE_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** Alpha of a dimmed control: still to be made out, clearly not tappable. */
 internal const val DIMMED_ALPHA = 0.3f
@@ -124,4 +130,41 @@ internal fun <T : Any> FadeAway(
             null -> fadeOut(fade)
         },
     ) { Locked(value == null) { last?.let { content(it) } } }
+}
+
+/** Slide over the dock, retaining the last panel with input locked until it leaves the screen. */
+@Composable
+internal fun <T : Any> SlideUp(
+    value: T?,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    var last by remember { mutableStateOf(value) }
+    if (value != null) last = value
+    val motion = tween<IntOffset>(FADE_MS, easing = SLIDE_EASING)
+    AnimatedVisibility(
+        visible = value != null,
+        modifier = modifier,
+        enter = slideInVertically(motion) { it },
+        exit = slideOutVertically(motion) { it },
+    ) { Locked(value == null) { last?.let { content(it) } } }
+}
+
+/**
+ * A full-width bar that glides down from behind its top edge as [progress] runs from 0 to 1, and back up again.
+ * Its slot grows with the bar, so anything offset by the same [progress] stays in step.
+ */
+@Composable
+internal fun TopSlideBar(progress: State<Float>, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier
+            .clipToBounds()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints.copy(minHeight = 0))
+                val shown = (placeable.height * progress.value).roundToInt().coerceIn(0, placeable.height)
+                layout(placeable.width, shown) {
+                    placeable.place(0, shown - placeable.height)
+                }
+            },
+    ) { content() }
 }
