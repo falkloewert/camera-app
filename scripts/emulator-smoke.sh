@@ -40,7 +40,7 @@ adb shell rm -f "$VIDEO_REMOTE" /sdcard/ui-dump.xml || true
 # Start screen recording in the background (max 90s)
 echo "[smoke] Starting screen recording..."
 RECORD_START_MS="$(date +%s%3N)"
-adb shell screenrecord --size 720x1280 --bit-rate 2000000 --time-limit 150 "$VIDEO_REMOTE" &
+adb shell screenrecord --size 720x1280 --bit-rate 2000000 --time-limit 180 "$VIDEO_REMOTE" &
 RECORD_PID=$!
 printf '%s\n' "$RECORD_START_MS" > "${OUT_DIR}/record-start-ms.txt"
 : > "${OUT_DIR}/black-switches.txt"
