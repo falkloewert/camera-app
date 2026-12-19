@@ -47,7 +47,8 @@ class AstroMotionTest {
             reading = filter.update(ASTRO_SHAKE_OMEGA * 2, 0f, 100L + i * 10)
         }
         assertTrue(reading.shaking)
-        reading = filter.update(0f, 0f, 500)
+        // Quiet samples let the smoothed rate fall; the warning still holds for its window.
+        repeat(3) { reading = filter.update(0f, 0f, 500) }
         assertTrue(reading.shaking)
         reading = filter.update(0f, 0f, 100 + 40 + ASTRO_SHAKE_HOLD_MS + 100)
         assertFalse(reading.shaking)
