@@ -24,6 +24,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -37,15 +38,15 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlinx.coroutines.flow.first
@@ -99,6 +100,13 @@ fun ModeBar(
     val active = modes.indexOfFirst { it.id == selectedModeId }
     if (active < 0) return
     val select by rememberUpdatedState(onModeSelected)
+    // Size every stop for the widest localized label in its selected weight, including pill padding.
+    val labelStyle = MaterialTheme.typography.titleMedium
+    val measurer = rememberTextMeasurer()
+    val widest = remember(modes, labelStyle, measurer) {
+        val style = labelStyle.copy(fontWeight = FontWeight.SemiBold)
+        modes.maxOf { measurer.measure(it.label, style, maxLines = 1).size.width }
+    }
     key(modes, active, enabled) {
         val pager = rememberPagerState(initialPage = active) { modes.size }
         val scope = rememberCoroutineScope()
@@ -110,7 +118,7 @@ fun ModeBar(
             }
         }
         BoxWithConstraints(modifier.fillMaxWidth().height(ModeBarDefaults.Height).selectableGroup()) {
-            val cell = with(LocalDensity.current) { (16.sp.toDp() * 6 + 16.dp).coerceAtMost(maxWidth) }
+            val cell = with(LocalDensity.current) { maxOf(96.dp, widest.toDp() + 40.dp).coerceAtMost(maxWidth) }
             HorizontalPager(
                 state = pager,
                 pageSize = PageSize.Fixed(cell),
@@ -150,7 +158,7 @@ fun ModeBar(
                     ) {
                         Text(
                             mode.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleMedium.copy(
+                            style = labelStyle.copy(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 shadow = if (selected) null else Shadow(Color.Black, blurRadius = 5f),
                             ),
