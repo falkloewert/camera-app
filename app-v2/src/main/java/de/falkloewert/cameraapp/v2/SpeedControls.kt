@@ -181,7 +181,8 @@ internal fun SpeedSettingControl(
             ValueBadge(speedValueLabel(mode, shown))
             Spacer(Modifier.height(CameraSpacing.Sm))
         }
-        Box(gesture) {
+        // Fixed wheel width so the pointer coordinates do not jump when the pill morphs into the wider wheel.
+        Box(gesture.width(WHEEL_WIDTH).height(CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
             Crossfade(targetState = wheel, animationSpec = tween(120), label = "speedMorph") { isWheel ->
                 if (isWheel) {
                     val marks = if (mode == ScreenMode.SLOW_MOTION) {
@@ -350,7 +351,7 @@ internal fun LengthSettingControl(
             )
             Spacer(Modifier.height(CameraSpacing.Sm))
         }
-        Box(gesture) {
+        Box(gesture.width(WHEEL_WIDTH).height(CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
             Crossfade(targetState = wheel, animationSpec = tween(120), label = "lengthMorph") { isWheel ->
                 if (isWheel && mode != TimeLapseLengthMode.UNLIMITED) {
                     val marks = LengthScale.marksMs(mode).map { m ->
