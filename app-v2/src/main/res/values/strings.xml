@@ -37,6 +37,87 @@
     <string name="zoom_to">Zoom %1$s</string>
     <string name="slow_motion_rate">%1$dx slower</string>
     <string name="time_lapse_factor">%1$dx faster</string>
+    <string name="mode_astro">Astro</string>
+    <string name="astro_waiting_hint">Put the phone down or prop it up</string>
+    <string name="astro_waiting_description">Movement detected. Put the phone down or prop it up until the countdown starts.</string>
+    <string name="astro_countdown_description">Astro starts in %1$d seconds</string>
+    <string name="astro_shake_hint">Shake detected – hold still</string>
+    <string name="astro_cancel">Cancel astro</string>
+    <string name="astro_stop_save">Stop astro and save</string>
+    <string name="astro_start">Start astro photo</string>
+    <string name="astro_saved_shake">Saved · shake detected</string>
+    <string-array name="astro_tips_info">
+        <item>Collecting photons\none at a time …</item>
+        <item>Image noise is being\naveraged away.</item>
+        <item>Earth\'s rotation is being\ncompensated in the background.</item>
+        <item>**More pictures = less noise**,\nmore stars.</item>
+        <item>The sensor is soaking up every\nbit of remaining light.</item>
+        <item>**Stacking in progress** – many dark\npictures become one bright one.</item>
+        <item>Faint stars are slowly\nbecoming visible.</item>
+        <item>Exposure running.\n**Please do not bump the tripod.**</item>
+        <item>Points of light are slowly\nbecoming the Milky Way.</item>
+        <item>Wait longer for\n**better photos**</item>
+        <item>**More light** is being captured</item>
+        <item>More pictures **calm** the result</item>
+        <item>Stars get **clearer** over time</item>
+        <item>The longer you wait, the more **detail**\nin the dark</item>
+        <item>The image develops\n**picture by picture**</item>
+    </string-array>
+    <string-array name="astro_tips_atmosphere">
+        <item>Take a moment to look up\nwhile you wait.</item>
+        <item>The light hitting the sensor right now\nhas been travelling for millennia.</item>
+        <item>Take a breath.\nThe sky is not going anywhere.</item>
+        <item>**Night mode** for your head.</item>
+        <item>Some stars in this picture\nmay no longer exist.</item>
+        <item>Just don\'t look at your phone\nfor four minutes.</item>
+        <item>Darkness is just light\nthat hasn\'t arrived yet.</item>
+    </string-array>
+    <string-array name="astro_tips_humor">
+        <item>**Still there?**</item>
+        <item>This is taking a while …</item>
+        <item>Patience is a virtue.\nSupposedly.</item>
+        <item>Yes, the app is not frozen.\n**Promise.**</item>
+        <item>Time for a coffee?\nNow would be a good moment.</item>
+        <item>**Don\'t move.**\nLike, really not at all.</item>
+        <item>Your phone is working harder\nthan you right now.</item>
+        <item>Breathing is allowed.\n**Touching the tripod is not.**</item>
+        <item>It\'ll work out. Hopefully\nno cloud drifts by.</item>
+        <item>Good things take time.\nGreat astro photos take longer.</item>
+        <item>If you\'re cold: stargazing warms\nthe soul. Allegedly.</item>
+    </string-array>
+    <string-array name="astro_tips_fact">
+        <item>Speed of light: 300,000 km/s.\nThis photo still takes a while.</item>
+        <item>The Earth is turning away beneath\nyour tripod at about 1,000 km/h.</item>
+        <item>Andromeda is 2.5 million light-years\naway. Your photo takes less.</item>
+        <item>**Pro tip:** A red torch\npreserves your night vision.</item>
+        <item>No flash needed.\nIt wouldn\'t reach Orion anyway.</item>
+        <item>Stars don\'t really twinkle –\nthat\'s just our restless atmosphere.</item>
+    </string-array>
+    <string-array name="astro_tips_time_start">
+        <item>**Here we go.** Sensor is awake.</item>
+        <item>Hands off the phone –\nphysics takes over from here.</item>
+    </string-array>
+    <string-array name="astro_tips_time_mid">
+        <item>**Halfway there.** The first details\nare coming through.</item>
+        <item>Still here? **Strong.**</item>
+        <item>Looks quite decent in memory\nalready …</item>
+    </string-array>
+    <string-array name="astro_tips_time_end">
+        <item>**Almost done.**\nCollecting the last photons.</item>
+        <item>**Nearly finished** – get ready\nfor the result.</item>
+        <item>Final pictures are running through.</item>
+    </string-array>
+    <string-array name="astro_tips_egg">
+        <item>👽 Message from Kepler-186f:\n⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
+        <item>🛸 **[SIGNAL RECEIVED]**\n... translating ... \"Nice camera.\"</item>
+        <item>⚠️ **Warning:** Too many stars found.\nJust kidding, carry on.</item>
+        <item>👀 Wait… did that dot\njust move?</item>
+        <item>**404:** Clouds not found.\n(Thankfully.)</item>
+        <item>🌌 Calculating the answer to the universe …\n**(42 %)**</item>
+        <item>✨ Fun fact: tonight\'s **best photo**.</item>
+        <item>🛰️ Starlink train successfully ignored.\n(Hopefully.)</item>
+        <item>⏳ You are photographing\nthe past right now.</item>
+    </string-array>
     <string name="night_mode">Night</string>
     <string name="night_auto">Auto night</string>
     <string name="night_hold_still">Hold still</string>
@@ -131,7 +212,7 @@
     <string name="help_section_help">Help</string>
     <string name="help_modes">Modes explained</string>
     <string name="help_modes_summary">Photo, Night, Video, Slow motion, Time lapse, Dual, Filmchen</string>
-    <string name="help_modes_text">Photo: normal photos. With „Auto night“ on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake.\n\nVideo: normal videos with sound.\n\nSlow motion: the video plays slower, pick the strength at the top. No sound, main camera only, up to 2× zoom.\n\nTime lapse: the video plays faster, pick the strength at the top. No sound.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nFilmchen (switch in the rail): not a mode but a target. Photos and videos collect over days in a Filmchen that later becomes a film.</string>
+    <string name="help_modes_text">Photo: normal photos. With „Auto night“ on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake.\n\nAstro: long exposure for stars and darkness. Start it, put the phone down or prop it up; after a short wait and a 3-second countdown it stacks pictures for up to 4 minutes. Tap the X to cancel, the stop square to keep what is there.\n\nVideo: normal videos with sound.\n\nSlow motion: the video plays slower, pick the strength at the top. No sound, main camera only, up to 2× zoom.\n\nTime lapse: the video plays faster, pick the strength at the top. No sound.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nFilmchen (switch in the rail): not a mode but a target. Photos and videos collect over days in a Filmchen that later becomes a film.</string>
     <string name="help_report">Report a problem</string>
     <string name="help_report_summary">With the time, so it can be found in the log</string>
     <string name="help_report_hint">What happened?</string>

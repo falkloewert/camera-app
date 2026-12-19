@@ -51,6 +51,12 @@ sealed interface CameraAction {
     /** Night mode on (photo, dual off, see [CameraUiState.nightMode]) or off; any other mode turns it off too. */
     data class SetNightMode(val enabled: Boolean) : CameraAction
 
+    /**
+     * Astro mode on (photo, dual and night off, see [CameraUiState.astroMode], #224) or off; any other mode turns
+     * it off too.
+     */
+    data class SetAstroMode(val enabled: Boolean) : CameraAction
+
 
     /** Moves the dual bubble, also while recording; no rebind. */
     data class SetBubbleCorner(val corner: BubbleCorner) : CameraAction
@@ -120,6 +126,18 @@ sealed interface CameraAction {
      */
     data class SetTargetRotation(val rotation: Int) : CameraAction
     data object CapturePhoto : CameraAction
+
+    /** Starts the long astro exposure on the bound astro mode (#224), after the stillness wait and countdown. */
+    data object StartAstro : CameraAction
+
+    /** Stops a running astro capture (#224): before the first frame it discards without saving, after it saves. */
+    data object StopAstro : CameraAction
+
+    /** Discards a running astro capture without saving it (the X before the first frame, #224). */
+    data object CancelAstro : CameraAction
+
+    /** Motion sensor reports shaking during an astro exposure (#224); drives the warning and the save hint. */
+    data class AstroShake(val shaking: Boolean) : CameraAction
 
     /**
      * Focus and meter (AF + AE) on [point], e.g. from `PreviewView.meteringPointFactory`, which already

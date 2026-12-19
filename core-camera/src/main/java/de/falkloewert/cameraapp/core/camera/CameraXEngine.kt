@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
@@ -78,6 +79,7 @@ import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.camera.capability.concurrentFrontBack
 import de.falkloewert.cameraapp.core.camera.capability.toCameraXQuality
+import de.falkloewert.cameraapp.core.camera.media.AstroPhoto
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import de.falkloewert.cameraapp.core.camera.media.SnapshotPhoto
@@ -171,6 +173,7 @@ class CameraXEngine(
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
                     interruptRecording()
+                    interruptAstro()
                     emit(CameraEvent.Stopped)
                 }
                 Lifecycle.Event.ON_DESTROY -> dispatch(CameraAction.UnbindPreview)
@@ -223,6 +226,11 @@ class CameraXEngine(
 
     /** Frame dropping of the bound time-lapse session, closed on unbind. */
     private var timeLapseEffect: OverlayEffect? = null
+
+    /** Running astro capture (#224) and the short settle job before it opens its own Camera2 session. */
+    private var astroSession: AstroCameraSession? = null
+    private var astroStartJob: Job? = null
+    private var lastAstroShakeElapsedMs: Long? = null
 
     /** Read on [effectThread] for every camera frame, replaced (not changed) from the main thread. */
     @Volatile
@@ -428,7 +436,7 @@ class CameraXEngine(
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
-            is CameraAction.RestoreSettings,
+            is CameraAction.SetAstroMode, is CameraAction.RestoreSettings,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
@@ -451,6 +459,11 @@ class CameraXEngine(
             }
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
+            CameraAction.StartAstro -> startAstroCapture()
+            CameraAction.StopAstro -> stopAstroCapture()
+            CameraAction.CancelAstro -> cancelAstroCapture()
+            is CameraAction.AstroShake ->
+                if (action.shaking) astroSession?.let { lastAstroShakeElapsedMs = it.elapsedMs() }
             is CameraAction.FocusAt -> {
                 releaseWhiteBalance()
                 focusAt(action.point)
@@ -653,6 +666,7 @@ class CameraXEngine(
                     ultraHdr = plan.ultraHdr,
                     night = extensions.takeIf { plan.night },
                     watchWhiteBalance = watchWhiteBalance,
+                    astro = plan.astro,
                 )
                 CaptureMode.VIDEO -> {
                     // ponytail: the kept recorder keeps its first resolution; check other lenses with a
@@ -720,7 +734,7 @@ class CameraXEngine(
                 ),
                 exposureRange = exposure,
                 warmthAvailable = watchWhiteBalance &&
-                    CameraStateReducer.warmthSupported(current.mode, boundNight, caps.forFacing(current.lens)),
+                    CameraStateReducer.warmthSupported(current.mode, boundNight || plan.astro, caps.forFacing(current.lens)),
                 photoAspect = (imageCapture?.resolutionInfo?.resolution ?: videoCapture?.resolutionInfo?.resolution)
                     ?.takeIf { current.mode == CaptureMode.PHOTO }
                     ?.let(::aspectOf),
@@ -764,6 +778,7 @@ class CameraXEngine(
         ultraHdr: Boolean,
         night: ExtensionsManager?,
         watchWhiteBalance: Boolean,
+        astro: Boolean = false,
     ): Camera {
         // ponytail: a session without the wanted ratio falls back to another (reported in Bound, the viewfinder
         // follows); the preview may then keep the wanted ratio and show more than the file, check if it shows up.
@@ -794,7 +809,7 @@ class CameraXEngine(
         }
         fun bindWith(ultraHdr: Boolean): Camera {
             val capture = newCapture(ultraHdr)
-            val preview = newPreview(target, ratio, watchWhiteBalance)
+            val preview = newPreview(target, ratio, watchWhiteBalance, astro = astro)
             return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
                 .also { imageCapture = capture }
         }
@@ -1084,12 +1099,21 @@ class CameraXEngine(
         aspect: AspectRatioStrategy? = null,
         watchWhiteBalance: Boolean = false,
         watchSession: Boolean = true,
+        astro: Boolean = false,
     ) =
         Preview.Builder()
             .apply {
                 if (aspect != null) setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(aspect).build())
                 // Extensions take no Camera2 interop callback.
-                if (watchSession) Camera2Interop.Extender(this).setSessionCaptureCallback(sessionWatcher(session, watchWhiteBalance))
+                if (watchSession || astro) {
+                    val extender = Camera2Interop.Extender(this)
+                    if (watchSession) extender.setSessionCaptureCallback(sessionWatcher(session, watchWhiteBalance))
+                    if (astro) {
+                        // Astro (#224): focus at infinity by default, no autofocus hunting in the dark.
+                        extender.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                        extender.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, 0f)
+                    }
+                }
             }
             .build()
             .also { it.surfaceProvider = target.surfaceProvider }
@@ -1128,6 +1152,11 @@ class CameraXEngine(
         nightEstimateJob = null
         timeLapseEffect?.close()
         timeLapseEffect = null
+        astroStartJob?.cancel()
+        astroStartJob = null
+        astroSession?.cancel()
+        astroSession = null
+        lastAstroShakeElapsedMs = null
         dualBinding = null
         camera = null
         boundNight = false
@@ -1136,6 +1165,108 @@ class CameraXEngine(
         recording = null
         boundPlan = null
         lastBoundAt = 0L
+    }
+
+    /**
+     * Starts the astro capture (#224): closes the CameraX preview and opens the own Camera2 session after a short
+     * settle (the camera service needs the old session closed, as with dual and night sessions).
+     */
+    private fun startAstroCapture() {
+        if (astroSession != null || astroStartJob?.isActive == true) return
+        val current = _state.value
+        val cameraCaps = _capabilities.value.forFacing(current.lens)
+            ?: return emit(failure(CameraErrorCode.CAPTURE_FAILED, "no camera for astro"))
+        val cameraId = cameraCaps.cameraId
+        val lens = current.lens
+        val rotation = current.targetRotation
+        val aspect = current.settings.photoAspect
+        val folder = current.captureFolder
+        lastAstroShakeElapsedMs = null
+        recording?.stop()
+        unbind()
+        var sessionRef: AstroCameraSession? = null
+        astroStartJob = scope.launch {
+            delay(ASTRO_SESSION_SETTLE_MS)
+            if (_state.value.astroCapture == null) return@launch
+            val created = AstroCameraSession(
+                context = context,
+                cameraId = cameraId,
+                lensFacing = lens,
+                targetRotation = rotation,
+                aspect = aspect,
+                subfolder = folder,
+                mainExecutor = mainExecutor,
+                save = { frame, degrees ->
+                    AstroPhoto.save(context, frame, degrees, contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder))
+                },
+                shakeWarning = { manual, elapsed -> astroShakeWarning(lastAstroShakeElapsedMs, elapsed, manual) },
+                onProgress = { elapsedMs, totalMs, frames, preview, saving ->
+                    if (astroSession === sessionRef) emit(CameraEvent.AstroProgress(elapsedMs, totalMs, frames, preview, saving))
+                },
+                onFinished = { result ->
+                    if (astroSession === sessionRef) {
+                        astroSession = null
+                        lastAstroShakeElapsedMs = null
+                        emit(CameraEvent.Finished(result))
+                        if (attachment != null &&
+                            (_state.value.binding == BindingStatus.BOUND || _state.value.binding == BindingStatus.BINDING)
+                        ) {
+                            bindRequests.trySend(Unit)
+                        }
+                    }
+                },
+            )
+            sessionRef = created
+            astroSession = created
+            created.start()
+        }
+    }
+
+    private fun stopAstroCapture() {
+        val session = astroSession
+        if (_state.value.astroCapture == null) {
+            // The reducer already aborted the state (X before the first frame): drop the frames without saving.
+            astroStartJob?.cancel()
+            astroStartJob = null
+            astroSession = null
+            session?.cancel()
+            lastAstroShakeElapsedMs = null
+            if (_state.value.binding == BindingStatus.BOUND) bindRequests.trySend(Unit)
+        } else if (session != null && session.hasFrames()) {
+            session.stop(manual = true)
+        } else {
+            astroStartJob?.cancel()
+            astroStartJob = null
+            astroSession = null
+            session?.cancel()
+            lastAstroShakeElapsedMs = null
+            emit(failure(CameraErrorCode.CAPTURE_FAILED, "no astro frames"))
+            if (_state.value.binding == BindingStatus.BOUND) bindRequests.trySend(Unit)
+        }
+    }
+
+    private fun cancelAstroCapture() {
+        astroStartJob?.cancel()
+        astroStartJob = null
+        val session = astroSession
+        astroSession = null
+        session?.cancel()
+        lastAstroShakeElapsedMs = null
+        if (attachment != null && _state.value.binding == BindingStatus.BOUND) bindRequests.trySend(Unit)
+    }
+
+    /** The app left the foreground with an astro capture pending: drop it and clear the pending photo. */
+    private fun interruptAstro() {
+        if (astroSession == null && astroStartJob?.isActive != true && _state.value.astroCapture == null) return
+        astroStartJob?.cancel()
+        astroStartJob = null
+        val session = astroSession
+        astroSession = null
+        session?.cancel()
+        lastAstroShakeElapsedMs = null
+        if (_state.value.astroCapture != null) {
+            emit(failure(CameraErrorCode.CAPTURE_FAILED, "astro interrupted"))
+        }
     }
 
     private fun takePhoto() {
@@ -1502,6 +1633,9 @@ internal const val FIRST_FRAME_POLL_MS = 30L
 
 /** Pause after a dual or night session closed, before the next session opens (see `bind`). */
 private const val HEAVY_SESSION_SETTLE_MS = 300L
+
+/** Pause after the CameraX preview closed before astro opens its own Camera2 session (#224). */
+private const val ASTRO_SESSION_SETTLE_MS = 150L
 
 /**
  * How long a rebind waits for the frozen preview frame. The old session keeps streaming meanwhile, so waiting

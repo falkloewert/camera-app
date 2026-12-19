@@ -209,7 +209,7 @@ internal fun ProPanel(
     val colors = MaterialTheme.colorScheme
     val changed = state.adjustmentBadge != null
     val entry = ControlMap.entry(state.screenMode)
-    val nightSession = state.screenMode == ScreenMode.NIGHT || state.nightShutter
+    val nightSession = state.screenMode == ScreenMode.NIGHT || state.screenMode == ScreenMode.ASTRO || state.nightShutter
     // The night tile appears while auto night is on, in night mode, and stays while it is the open tile (#218).
     val nightTile = state.nightChoice != null || panel.selected == Control.PRO_NIGHT
     val tiles = (listOf(Control.PRO_NIGHT) + proTiles).filter {

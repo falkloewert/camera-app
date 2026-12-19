@@ -93,6 +93,8 @@ object CameraXCapabilityScanner {
                 .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),
             supportsRaw = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW),
             supportsNight = extensions?.isExtensionAvailable(info.cameraSelector, ExtensionMode.NIGHT) == true,
+            supportsAstro = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) &&
+                (chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.upper ?: 0L) >= ASTRO_MIN_MAX_EXPOSURE_NS,
             supportsManualWhiteBalance =
                 caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING) &&
                     chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
@@ -168,6 +170,9 @@ internal fun VideoQuality.toCameraXQuality(): Quality = when (this) {
     VideoQuality.FHD -> Quality.FHD
     VideoQuality.UHD -> Quality.UHD
 }
+
+/** A camera that can expose at least this long is suited to the astro pipeline (#224). */
+private const val ASTRO_MIN_MAX_EXPOSURE_NS = 1_000_000_000L
 
 /** Hardware levels whose guaranteed stream combinations hold preview + video + a JPEG of the video's size (#195). */
 private val VIDEO_SNAPSHOT_LEVELS = setOf(
