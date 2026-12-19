@@ -460,7 +460,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         astroNotice = when {
             astroCapture == null || astroCapture.saving || astroCapture.framesDone == 0 -> null
             astroCapture.shaking -> AstroNotice.SHAKE
-            astroCapture.totalMs > 0 && astroCapture.elapsedMs < astroCapture.totalMs -> AstroNotice.WAIT_LONGER
+            astroCapture.totalMs > 0 && astroCapture.elapsedMs < astroCapture.totalMs ->
+                astroTipIndex(astroCapture.elapsedMs)?.let(AstroNotice::Tip)
             else -> null
         },
     )
@@ -696,8 +697,30 @@ fun formatElapsed(elapsedMs: Long): String {
 /** Astro flow before the exposure starts (#224): waiting for stillness, or the 3 s countdown. */
 enum class AstroStage { IDLE, WAITING, COUNTDOWN }
 
-/** Short hint above the shutter during the astro exposure (#224). */
-enum class AstroNotice { SHAKE, WAIT_LONGER }
+/** Short hint above the shutter during the astro exposure (#224): a shake warning or a rotating tip. */
+sealed interface AstroNotice {
+    data object SHAKE : AstroNotice
+    data class Tip(val index: Int) : AstroNotice
+}
+
+/** Tips shown one after another above the shutter during the exposure; matches `R.array.astro_tips`. */
+internal const val ASTRO_TIP_COUNT = 6
+
+/** How long one tip stays and how long the place stays empty before the next one (#224). */
+internal const val ASTRO_TIP_SHOW_MS = 4_000L
+internal const val ASTRO_TIP_HIDE_MS = 2_000L
+
+/**
+ * Which astro tip is shown at [elapsedMs], or null during the pause between tips: every 6 s the next tip name shows
+ * for 4 s, then the place is empty for 2 s, so the hints do not sit there all the time (#224).
+ */
+internal fun astroTipIndex(elapsedMs: Long, tipCount: Int = ASTRO_TIP_COUNT): Int? {
+    if (tipCount <= 0) return null
+    val t = elapsedMs.coerceAtLeast(0L)
+    val cycle = ASTRO_TIP_SHOW_MS + ASTRO_TIP_HIDE_MS
+    if (t % cycle >= ASTRO_TIP_SHOW_MS) return null
+    return ((t / cycle) % tipCount).toInt()
+}
 
 /**
  * Night choice of the night tile (#218): Aus (auto night off), Auto (auto night in the dark, normal photo), Max (night

@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -188,10 +189,12 @@ internal fun AstroCountdownOverlay(seconds: Int, glyphAngle: State<Float>, modif
         AnimatedContent(
             targetState = seconds,
             transitionSpec = {
-                (fadeIn(tween(160)) +
-                    scaleIn(initialScale = 0.32f, animationSpec = tween(420, easing = FastOutSlowInEasing))) togetherWith
-                    (fadeOut(tween(300)) +
-                        scaleOut(targetScale = 1.72f, animationSpec = tween(420, easing = FastOutSlowInEasing)))
+                // The old number leaves quickly (alpha gone in 140 ms) while the next one grows into place, so they
+                // barely overlap for the full second (#224).
+                (fadeIn(tween(120)) +
+                    scaleIn(initialScale = 0.38f, animationSpec = tween(360, easing = FastOutSlowInEasing))) togetherWith
+                    (fadeOut(tween(140)) +
+                        scaleOut(targetScale = 1.5f, animationSpec = tween(220, easing = FastOutSlowInEasing)))
             },
             contentAlignment = Alignment.Center,
             label = "astroCountdown",
@@ -216,8 +219,8 @@ private val ASTRO_COUNTDOWN_TEXT = TextStyle(
 )
 
 private val ASTRO_TIMER_TEXT = TextStyle(
-    fontSize = 148.sp,
-    lineHeight = 152.sp,
+    fontSize = 176.sp,
+    lineHeight = 180.sp,
     fontWeight = FontWeight.Light,
     fontFeatureSettings = "tnum",
 )
@@ -248,10 +251,17 @@ internal fun AstroTimerOverlay(elapsedMs: Long, totalMs: Long, modifier: Modifie
     }
 }
 
-/** Hint pill above the shutter, in the zoom pill's place (#224): shake warning or the waiting advice. */
+/** Hint pill above the shutter, in the zoom pill's place (#224): shake warning or a rotating tip. */
 @Composable
 internal fun AstroNoticePill(notice: AstroNotice, modifier: Modifier = Modifier) {
     val colors = CameraChromeColors
+    val shake = notice == AstroNotice.SHAKE
+    val tips = stringArrayResource(R.array.astro_tips)
+    val text = if (shake) {
+        stringResource(R.string.astro_shake_hint)
+    } else {
+        tips.getOrElse((notice as AstroNotice.Tip).index) { tips.firstOrNull().orEmpty() }
+    }
     Surface(
         shape = CircleShape,
         color = colors.overlayContainer,
@@ -262,11 +272,11 @@ internal fun AstroNoticePill(notice: AstroNotice, modifier: Modifier = Modifier)
             horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (notice == AstroNotice.SHAKE) {
+            if (shake) {
                 Icon(painterResource(R.drawable.ic_astro_shake), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(22.dp))
             }
             Text(
-                stringResource(if (notice == AstroNotice.SHAKE) R.string.astro_shake_hint else R.string.astro_wait_longer),
+                text,
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.primaryGlyph,
                 maxLines = 1,

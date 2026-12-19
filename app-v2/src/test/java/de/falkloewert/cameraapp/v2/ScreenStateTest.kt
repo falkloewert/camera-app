@@ -603,7 +603,7 @@ class ScreenStateTest {
         )
         assertEquals(ShutterButtonState.PhotoStop, exposing.shutter)
         assertTrue(exposing.astroRunning)
-        assertEquals(AstroNotice.WAIT_LONGER, exposing.astroNotice)
+        assertEquals(AstroNotice.Tip(0), exposing.astroNotice)
         assertFalse(exposing.worldSwitchVisible)
         assertFalse(exposing.showFilmchen)
         assertNull(exposing.nightPill)
@@ -629,5 +629,19 @@ class ScreenStateTest {
         assertEquals("0:00", formatAstroRemaining(10_000, 10_000))
         assertEquals("0:00", formatAstroRemaining(60_000, 10_000))
         assertEquals("00:00", formatElapsed(0))
+    }
+
+    @Test
+    fun astroTipsRotateWithPauses() {
+        assertEquals(0, astroTipIndex(0))
+        assertEquals(0, astroTipIndex(3_999))
+        assertNull(astroTipIndex(4_000))
+        assertNull(astroTipIndex(5_999))
+        assertEquals(1, astroTipIndex(6_000))
+        assertEquals(2, astroTipIndex(12_000))
+        assertEquals(5, astroTipIndex(30_000))
+        assertEquals(0, astroTipIndex(36_000))
+        assertNull(astroTipIndex(10_000))
+        assertNull(astroTipIndex(1_000, tipCount = 0))
     }
 }

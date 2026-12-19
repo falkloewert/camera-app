@@ -42,11 +42,18 @@
     <string name="astro_waiting_description">Movement detected. Put the phone down or prop it up until the countdown starts.</string>
     <string name="astro_countdown_description">Astro starts in %1$d seconds</string>
     <string name="astro_shake_hint">Shake detected – hold still</string>
-    <string name="astro_wait_longer">Wait longer for better photos</string>
     <string name="astro_cancel">Cancel astro</string>
     <string name="astro_stop_save">Stop astro and save</string>
     <string name="astro_start">Start astro photo</string>
     <string name="astro_saved_shake">Saved · shake detected</string>
+    <string-array name="astro_tips">
+        <item>Wait longer for better photos</item>
+        <item>More light is being captured</item>
+        <item>More frames calm the image</item>
+        <item>Stars get clearer over time</item>
+        <item>The longer you wait, the more detail in the dark</item>
+        <item>The image develops frame by frame</item>
+    </string-array>
     <string name="night_mode">Night</string>
     <string name="night_auto">Auto night</string>
     <string name="night_hold_still">Hold still</string>

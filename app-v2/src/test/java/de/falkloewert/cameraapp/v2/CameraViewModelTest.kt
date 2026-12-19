@@ -1121,7 +1121,7 @@ class CameraViewModelTest {
         val progress = 60_000L
         engine.simulateAstroProgress(elapsedMs = 1_000, totalMs = progress, framesDone = 1)
         assertEquals(1, state.astroCapture?.framesDone)
-        assertEquals(AstroNotice.WAIT_LONGER, state.astroNotice)
+        assertEquals(AstroNotice.Tip(0), state.astroNotice)
         assertEquals(ShutterButtonState.PhotoStop, state.shutter)
         assertEquals(1f / 60f, state.astroCapture!!.progress, 0.001f)
 
