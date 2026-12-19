@@ -431,8 +431,10 @@ class CameraXEngine(
             is CameraAction.RestoreSettings,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
-            // The factor is read when the recording starts.
-            is CameraAction.SetTimeLapseFactor -> Unit
+            // The factor is read when the recording starts; length/auto only steer the state and the auto-stop.
+            is CameraAction.SetTimeLapseFactor, CameraAction.SetTimeLapseAuto,
+            is CameraAction.SetTimeLapseLengthMode, is CameraAction.SetTimeLapseLength,
+            -> Unit
             is CameraAction.SetZoom -> {
                 val dual = dualBinding
                 if (dual != null && _state.value.liveSwapped) {

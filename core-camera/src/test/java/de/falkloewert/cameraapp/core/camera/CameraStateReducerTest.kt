@@ -511,9 +511,10 @@ class CameraStateReducerTest {
         assertTrue(resumed.accepted)
         assertFalse(resumed.state.isPaused)
         assertFalse(reduce(running, CameraAction.ResumeRecording).accepted)
-        // High-speed session and retimed clip: no pause; nor without or after the end of a recording.
+        // High-speed session: no pause. Time lapse pauses too (#219: the length target counts active time only).
         assertFalse(reduce(bound(mode = CaptureMode.SLOW_MOTION, recording = true), CameraAction.PauseRecording).accepted)
-        assertFalse(reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.PauseRecording).accepted)
+        assertTrue(reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.PauseRecording).accepted)
+        assertTrue(reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.PauseRecording).state.isPaused)
         assertFalse(reduce(bound(mode = CaptureMode.VIDEO), CameraAction.PauseRecording).accepted)
         val stopping = reduce(paused.state, CameraAction.StopRecording).state
         assertFalse(reduce(stopping, CameraAction.ResumeRecording).accepted)
@@ -974,8 +975,9 @@ class CameraStateReducerTest {
     }
 
     @Test
-    fun timeLapseDefaultsToFiveTimes() {
+    fun timeLapseDefaultsToFiveTimesAndAuto() {
         assertEquals(5, CameraUiState().timeLapseFactor)
+        assertTrue(CameraUiState().timeLapseAuto)
     }
 
     @Test
@@ -983,23 +985,66 @@ class CameraStateReducerTest {
         val r = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(120))
         assertTrue(r.accepted)
         assertEquals(120, r.state.timeLapseFactor)
+        assertFalse(r.state.timeLapseAuto)
         assertEquals(BindingStatus.BOUND, r.state.binding)
+        // The fine wheel reaches every integer factor up to 1800x.
+        val fine = reduce(r.state, CameraAction.SetTimeLapseFactor(47))
+        assertTrue(fine.accepted)
+        assertEquals(47, fine.state.timeLapseFactor)
     }
 
     @Test
-    fun timeLapseFactorOutsideTheChoiceIsRejected() {
-        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(7))
-        assertFalse(r.accepted)
-        assertEquals(CameraErrorCode.INVALID_ARGUMENT, errorCode(r.state))
-        assertEquals(5, r.state.timeLapseFactor)
+    fun timeLapseAutoResolvesToTheDefaultFactor() {
+        val manual = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(120)).state
+        val auto = reduce(manual, CameraAction.SetTimeLapseAuto)
+        assertTrue(auto.accepted)
+        assertTrue(auto.state.timeLapseAuto)
+        assertEquals(TimeLapse.DEFAULT_FACTOR, auto.state.timeLapseFactor)
+        // Picking the resolved value by hand clears Auto; it is no longer ignored.
+        val five = reduce(auto.state, CameraAction.SetTimeLapseFactor(5))
+        assertTrue(five.accepted)
+        assertFalse(five.state.timeLapseAuto)
     }
 
     @Test
-    fun timeLapseFactorIsFixedWhileRecording() {
+    fun timeLapseFactorOutsideTheRangeIsRejected() {
+        for (bad in listOf(0, -1, 1801)) {
+            val r = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(bad))
+            assertFalse("$bad", r.accepted)
+            assertEquals(CameraErrorCode.INVALID_ARGUMENT, errorCode(r.state))
+            assertEquals(5, r.state.timeLapseFactor)
+        }
+        assertTrue(reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(1800)).accepted)
+    }
+
+    @Test
+    fun timeLapseFactorAndAutoAreFixedWhileRecording() {
         val r = reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.SetTimeLapseFactor(30))
         assertFalse(r.accepted)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
         assertEquals(5, r.state.timeLapseFactor)
+        val auto = reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.SetTimeLapseAuto)
+        assertFalse(auto.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(auto.state))
+    }
+
+    @Test
+    fun timeLapseLengthChoicesAreStoredClampedAndFixedWhileRecording() {
+        val film = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseLength(TimeLapseLengthMode.FILM, 15_000))
+        assertTrue(film.accepted)
+        assertEquals(15_000L, film.state.timeLapseFilmMs)
+        val clamped = reduce(film.state, CameraAction.SetTimeLapseLength(TimeLapseLengthMode.RECORDING, 999_000_000L))
+        assertTrue(clamped.accepted)
+        assertEquals(TimeLapseLength.MAX_RECORDING_MS, clamped.state.timeLapseRecordingMs)
+        val mode = reduce(clamped.state, CameraAction.SetTimeLapseLengthMode(TimeLapseLengthMode.FILM))
+        assertTrue(mode.accepted)
+        assertEquals(TimeLapseLengthMode.FILM, mode.state.timeLapseLengthMode)
+        // Unlimited carries no duration.
+        assertFalse(reduce(mode.state, CameraAction.SetTimeLapseLength(TimeLapseLengthMode.UNLIMITED, 1_000)).accepted)
+        // Fixed at the start of a recording, like the speed.
+        val recording = bound(mode = CaptureMode.TIME_LAPSE, recording = true)
+        assertFalse(reduce(recording, CameraAction.SetTimeLapseLengthMode(TimeLapseLengthMode.FILM)).accepted)
+        assertFalse(reduce(recording, CameraAction.SetTimeLapseLength(TimeLapseLengthMode.FILM, 15_000)).accepted)
     }
 
     @Test
