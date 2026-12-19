@@ -5,7 +5,7 @@
 
 ## Einträge
 
-- **2026-12-19 (Regler-Blatt Feinschliff #216, #223)** Das Blatt bleibt beim Ziehen bis zum Loslassen am Finger, auch unterhalb der Schwelle und am unteren Ende; die Entscheidung oben/unten fällt erst beim Loslassen. Der Reset-Pfeil nutzt ein neues Material-Symbol mit klarem Pfeil am offenen Kreis, überall in der App.
+- **2026-12-19 (Regler-Blatt Feinschliff #216, #223)** Das Blatt bleibt beim Ziehen bis zum Loslassen am Finger, auch unterhalb der Schwelle und am unteren Ende; die Entscheidung oben/unten fällt erst beim Loslassen. Der Reset-Pfeil und der Kamera-Wechsel-Pfeil nutzen neue Material-Symbole mit klaren Pfeilen am offenen Kreis, überall in der App.
 
 - **2026-12-19 (Kamera-Fußzeilen #63, #216)** Auslöser und Zoom behalten beim Öffnen des Regler-Blatts ihre Höhe. Zoom und Maßband blenden ineinander über. Über dem Dock lässt sich der Modus durch Tippen oder Wischen wählen. Zahnrad und Regler sitzen in grauen Kreisen am Rand. Blatt und Messwerte gleiten von unten bzw. oben ins Bild. Die Modusnamen gleiten durch eine mittige Pille mit variabler Breite. Das Blatt hat eine dezent umrandete, abgerundete Oberkante und folgt beim Öffnen und Schließen dem Finger.
 
