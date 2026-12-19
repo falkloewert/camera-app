@@ -176,7 +176,7 @@ internal fun SpeedSettingControl(
             wheel = false
         },
     )
-    Column(modifier.horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (wheel) {
             ValueBadge(speedValueLabel(mode, shown))
             Spacer(Modifier.height(CameraSpacing.Sm))
@@ -305,7 +305,7 @@ internal fun LengthSettingControl(
     val gesture = Modifier.wheelDragGesture(
         enabled = enabled && !length.locked && mode != TimeLapseLengthMode.UNLIMITED,
         onStart = {
-            val current = latestLength.value
+            val current = latestLength
             val base = when (current.mode) {
                 TimeLapseLengthMode.FILM -> current.filmMs
                 TimeLapseLengthMode.RECORDING -> current.recordingMs
@@ -316,7 +316,7 @@ internal fun LengthSettingControl(
             wheel = true
         },
         onChange = { dragDp, zoom ->
-            val current = latestLength.value
+            val current = latestLength
             if (current.mode != TimeLapseLengthMode.UNLIMITED && !current.locked) {
                 val next = LengthScale.afterGesture(gestureStart, dragDp, zoom, current.mode)
                 if (next != liveDuration) {
@@ -330,11 +330,11 @@ internal fun LengthSettingControl(
             }
         },
         onEnd = {
-            if (latestLength.value.mode != TimeLapseLengthMode.UNLIMITED) setDuration(liveDuration)
+            if (latestLength.mode != TimeLapseLengthMode.UNLIMITED) setDuration(liveDuration)
             wheel = false
         },
     )
-    Column(modifier.horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (info != null) {
             Text(
                 text = info,

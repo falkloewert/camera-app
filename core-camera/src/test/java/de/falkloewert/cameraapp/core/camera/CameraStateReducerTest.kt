@@ -1111,7 +1111,7 @@ class CameraStateReducerTest {
         val film = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseLength(TimeLapseLengthMode.FILM, 15_000))
         assertTrue(film.accepted)
         assertEquals(15_000L, film.state.timeLapseFilmMs)
-        val clamped = reduce(film.state, CameraAction.SetTimeLapseLength(TimeLapseLengthMode.RECORDING, 10_000_000))
+        val clamped = reduce(film.state, CameraAction.SetTimeLapseLength(TimeLapseLengthMode.RECORDING, 999_000_000L))
         assertTrue(clamped.accepted)
         assertEquals(TimeLapseLength.MAX_RECORDING_MS, clamped.state.timeLapseRecordingMs)
         val mode = reduce(clamped.state, CameraAction.SetTimeLapseLengthMode(TimeLapseLengthMode.FILM))
