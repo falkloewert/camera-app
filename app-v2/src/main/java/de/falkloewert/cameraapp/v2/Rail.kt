@@ -137,14 +137,14 @@ internal fun Rail(
         )
     }
     // The arrow turns like the buttons fade, it does not flip.
-    val arrowAngle by animateFloatAsState(if (open) 180f else 0f, tween(FADE_MS), label = "arrow")
+    val arrowAngle = animateFloatAsState(if (open) 180f else 0f, tween(FADE_MS), label = "arrow")
     RailColumn(modifier) {
         // Every button fades in and away (Presence.kt), also when a recording or countdown starts. One place per
         // button: a button turning grey only dims, nothing below moves; one that goes closes its gap gliding (§7).
         RailPlace(rail.lensSwitch) { enabled ->
             RailRow(stringResource(R.string.switch_camera), open) {
                 // Grey as a whole while a photo or a stop holds it (like a locked button), the disc stays.
-                val alpha by animateFloatAsState(if (enabled) 1f else LOCKED_ALPHA, tween(FADE_MS), label = "lensSwitch")
+                val alpha = animateFloatAsState(if (enabled) 1f else LOCKED_ALPHA, tween(FADE_MS), label = "lensSwitch")
                 IconButton(
                     onClick = onSwitchLens,
                     enabled = enabled,
@@ -154,7 +154,7 @@ internal fun Rail(
                         disabledContainerColor = overlayContainer(),
                         disabledContentColor = MaterialTheme.colorScheme.onSurface,
                     ),
-                    modifier = Modifier.testTag(Control.RECORDING_LENS_SWITCH.name).graphicsLayer { this.alpha = alpha },
+                    modifier = Modifier.testTag(Control.RECORDING_LENS_SWITCH.name).graphicsLayer { this.alpha = alpha.value },
                 ) { RailIcon(R.drawable.ic_flip_camera, stringResource(R.string.switch_camera), glyphAngle) }
             }
         }
@@ -217,7 +217,7 @@ internal fun Rail(
                     Icon(
                         painter = painterResource(R.drawable.ic_expand_more),
                         contentDescription = stringResource(if (open) R.string.rail_less else R.string.rail_more),
-                        modifier = Modifier.graphicsLayer { rotationZ = arrowAngle },
+                        modifier = Modifier.graphicsLayer { rotationZ = arrowAngle.value },
                     )
                 }
             },
@@ -326,7 +326,7 @@ private fun RailToggle(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val alpha by animateFloatAsState(if (slot.locked) LOCKED_ALPHA else 1f, tween(FADE_MS), label = "locked")
+    val alpha = animateFloatAsState(if (slot.locked) LOCKED_ALPHA else 1f, tween(FADE_MS), label = "locked")
     val unavailable = stringResource(R.string.rail_locked_state)
     val container by animateColorAsState(if (slot.on) scheme.onSurface else overlayContainer(), tween(FADE_MS), label = "container")
     val content by animateColorAsState(if (slot.on) scheme.surface else scheme.onSurface, tween(FADE_MS), label = "content")
@@ -343,7 +343,7 @@ private fun RailToggle(
             ),
             modifier = Modifier
                 .testTag(if (slot.locked) "${control.name}_LOCKED" else control.name)
-                .graphicsLayer { this.alpha = alpha }
+                .graphicsLayer { this.alpha = alpha.value }
                 .semantics { if (slot.locked) stateDescription = unavailable },
         ) {
             // A new symbol (flash to torch, the lens turned) cross-fades instead of swapping.

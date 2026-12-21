@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
 import de.falkloewert.cameraapp.core.camera.BubbleSize
@@ -42,13 +43,23 @@ interface SettingsStore {
 }
 
 /** [SettingsStore] in the app's SharedPreferences, as strings, see [encode]/[decode]. */
-class PreferencesSettingsStore(context: Context) : SettingsStore {
-    private val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+class PreferencesSettingsStore internal constructor(private val prefs: SharedPreferences) : SettingsStore {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE),
+    )
 
-    override fun load() = decode { prefs.getString(it, null) }
+    private var cached: StoredSettings? = null
 
-    override fun save(settings: StoredSettings) =
+    @Synchronized
+    override fun load(): StoredSettings =
+        cached ?: decode { prefs.getString(it, null) }.also { cached = it }
+
+    @Synchronized
+    override fun save(settings: StoredSettings) {
+        if (cached == settings) return
+        cached = settings
         prefs.edit { encode(settings).forEach { (key, value) -> putString(key, value) } }
+    }
 }
 
 private const val KEY_TIMER = "timer_seconds"
