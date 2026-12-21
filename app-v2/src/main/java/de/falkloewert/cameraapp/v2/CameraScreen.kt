@@ -77,9 +77,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -435,21 +437,29 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
     var streamed by mutableIntStateOf(0)
         private set
 
+    /** A live surface must keep its size until freeze has tried to read its last picture. */
+    var protectSurface by mutableStateOf(view.streaming())
+        private set
+
     private val transition = ViewfinderTransition()
 
     val observer = Observer<PreviewView.StreamState> {
         val wasStreaming = transition.streaming
-        transition.streamState(it == PreviewView.StreamState.STREAMING)
+        val live = it == PreviewView.StreamState.STREAMING
+        transition.streamState(live)
+        protectSurface = live && transition.phase != ViewfinderTransition.Phase.WAITING
         if (!wasStreaming && transition.streaming) streamed = transition.cycle
     }
 
     suspend fun freeze() {
         val capture = transition.begin(view.streaming())
         val cycle = transition.cycle
+        val picture = if (capture) view.safeBitmap() else null
+        // Publish on Main before the first suspension, even when getBitmap failed.
+        protectSurface = false
         rebinds = cycle
         if (capture) {
-            val picture = view.safeBitmap() ?: return
-            if (!transition.frameArrived(cycle)) return
+            if (picture == null || !transition.frameArrived(cycle)) return
             image = picture.asImageBitmap()
             scope.launch(Dispatchers.Default) {
                 val frame = runCatching { prepareFrozenFrame(picture) }.getOrNull() ?: return@launch
@@ -467,9 +477,17 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
     fun clear(cycle: Int) {
         if (transition.cycle != cycle) return
         transition.clear()
+        protectSurface = view.streaming()
         image = null
     }
 }
+
+/**
+ * Mode and photo aspect changes enter BINDING before the engine asks for the old frame.
+ * A bound session can also report a corrected aspect without another freeze.
+ */
+internal fun CameraScreenState.displayAspect(previous: Float, protectSurface: Boolean, hasFrame: Boolean): Float =
+    if (protectSurface && !hasFrame && notice == null && !shutterEnabled) previous else viewfinderAspect
 
 /** Width of the viewfinder of [aspect] (width to height) that fits [maxWidth] by [maxHeight]. */
 private fun viewfinderWidth(maxWidth: Dp, maxHeight: Dp, aspect: Float): Dp = minOf(maxWidth, maxHeight * aspect)
@@ -504,6 +522,10 @@ fun CameraScreen(
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
     val frozen = remember(previewView, scope) { FrozenFrame(previewView, scope) }
+    var lastShownAspect by remember { mutableFloatStateOf(state.viewfinderAspect) }
+    val shownViewfinderAspect = state.displayAspect(lastShownAspect, frozen.protectSurface, frozen.image != null)
+    // Commit only an applied layout. The overlay and the resize must appear in the same frame.
+    if (shownViewfinderAspect != lastShownAspect) SideEffect { lastShownAspect = shownViewfinderAspect }
     val blackProbe = remember(previewView) { BlackFrameProbe(previewView) }
     val frozenAlpha = remember { Animatable(1f) }
     val bind = {
@@ -666,7 +688,7 @@ fun CameraScreen(
             Box(Modifier.fillMaxSize().pointerInput(sheet) { detectTapGestures { sheet.moveTo(false) } })
         }
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
-            val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
+            val aspect = viewfinderAspectForWindow(shownViewfinderAspect, maxWidth > maxHeight)
             val width = viewfinderWidth(maxWidth, (maxHeight - footer.dockHeight).coerceAtLeast(0.dp), aspect)
             Box(
                 Modifier
@@ -681,7 +703,7 @@ fun CameraScreen(
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer { alpha = frozenAlpha.value },
-                        contentScale = ContentScale.Fit,
+                        contentScale = ContentScale.Crop,
                     )
                 }
                 if (state.showGrid) ThirdsGrid()
@@ -954,7 +976,7 @@ fun CameraScreen(
         // Over the controls: a bubble in a bottom corner shows its handle where the zoom chips are.
         state.bubbleCorner?.takeIf { bubbleSelection.selected && !bubbleMoving }?.let { corner ->
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
-                val aspect = viewfinderAspectForWindow(state.viewfinderAspect, maxWidth > maxHeight)
+                val aspect = viewfinderAspectForWindow(shownViewfinderAspect, maxWidth > maxHeight)
                 val width = viewfinderWidth(maxWidth, (maxHeight - footer.dockHeight).coerceAtLeast(0.dp), aspect)
                 Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
                     BubbleControls(

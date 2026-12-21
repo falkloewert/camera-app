@@ -7,6 +7,28 @@ import org.junit.Test
 
 class FrozenFrameProcessingTest {
 
+    @Test
+    fun livePhotoKeepsItsSizeUntilFreezeEvenWhenTheCopyFails() {
+        val photo = 3f / 4f
+        val video = 9f / 16f
+        val switching = CameraScreenState(viewfinderAspect = video)
+        assertEquals(photo, switching.displayAspect(photo, protectSurface = true, hasFrame = false), 0f)
+        assertEquals(video, switching.displayAspect(photo, protectSurface = true, hasFrame = true), 0f)
+        // A failed copy releases the surface just like a stream going idle.
+        assertEquals(video, switching.displayAspect(photo, protectSurface = false, hasFrame = false), 0f)
+    }
+
+    @Test
+    fun reversedSwitchAndBoundOrFailedSessionNeverWaitForAnotherFreeze() {
+        val photo = 3f / 4f
+        val video = 9f / 16f
+        val switching = CameraScreenState(viewfinderAspect = photo)
+        assertEquals(video, switching.displayAspect(video, protectSurface = true, hasFrame = false), 0f)
+        assertEquals(video, switching.copy(viewfinderAspect = video).displayAspect(video, true, false), 0f)
+        assertEquals(photo, switching.copy(shutterEnabled = true).displayAspect(video, true, false), 0f)
+        assertEquals(photo, switching.copy(notice = ViewfinderNotice.BIND_FAILED).displayAspect(video, true, false), 0f)
+    }
+
     private fun argb(a: Int, r: Int, g: Int, b: Int): Int =
         ((a and 0xFF) shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (b and 0xFF)
 
