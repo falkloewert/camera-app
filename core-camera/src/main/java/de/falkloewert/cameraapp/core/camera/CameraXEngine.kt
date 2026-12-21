@@ -36,7 +36,6 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.CompositionSettings
 import androidx.camera.core.ConcurrentCamera
-import androidx.camera.core.ExperimentalZeroShutterLag
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -206,9 +205,6 @@ class CameraXEngine(
     /** Lenses where Ultra HDR failed once (bind or capture); they stay on plain JPEG until the engine ends. */
     private val ultraHdrFailed = mutableSetOf<LensFacing>()
 
-    /** A rejected ring buffer falls back to maximum quality on this lens, keeping Ultra HDR if possible. */
-    private val zslFailed = mutableSetOf<LensFacing>()
-
     /** Same for the night extension: such lenses take normal photos until the engine ends. */
     private val nightFailed = mutableSetOf<LensFacing>()
 
@@ -217,7 +213,6 @@ class CameraXEngine(
 
     /** Session that is bound right now, see [BindPlan] and [canSkipRebind]. */
     private var boundPlan: BindPlan? = null
-    private val boundZsl: Boolean get() = boundPlan?.zsl == true
 
     /** When the last bind finished; a fresh session needs one poll before PreviewView reports its frames honestly. */
     private var lastBoundAt = 0L
@@ -268,17 +263,9 @@ class CameraXEngine(
             // The vendor may reject a stream after bindToLifecycle returns. Attribute the error to the
             // bound lens even if the user already selected another one during the freeze.
             val lens = boundPlan?.lens
-            if (lens != null && cameraState.error?.code == CameraState.ERROR_STREAM_CONFIG) {
-                when {
-                    boundZsl -> {
-                        Log.w(TAG, "ZSL session rejected for $lens, retrying at maximum quality")
-                        zslFailed += lens
-                    }
-                    boundNight -> {
-                        Log.w(TAG, "Night session rejected for $lens, rebinding without")
-                        nightFailed += lens
-                    }
-                }
+            if (lens != null && cameraState.error?.code == CameraState.ERROR_STREAM_CONFIG && boundNight) {
+                Log.w(TAG, "Night session rejected for $lens, rebinding without")
+                nightFailed += lens
             }
             emit(it)
         }
@@ -445,7 +432,7 @@ class CameraXEngine(
     }
 
     private fun planFor(state: CameraUiState, caps: CameraCapabilities, target: Attachment) =
-        bindPlan(state, caps, target.id, extensions != null, nightFailed, ultraHdrFailed, videoPhotoFailed, zslFailed)
+        bindPlan(state, caps, target.id, extensions != null, nightFailed, ultraHdrFailed, videoPhotoFailed)
 
     /** Always compare against the latest wishes, including when a capture delayed Auto Night. */
     private fun reconcileSession(state: CameraUiState): CameraUiState {
@@ -474,7 +461,7 @@ class CameraXEngine(
             return
         }
         val before = _state.value
-        val reduction = CameraStateReducer.reduce(before, action, _capabilities.value, zslFailed)
+        val reduction = CameraStateReducer.reduce(before, action, _capabilities.value)
         _state.value = reduction.state
         logTransition(before, reduction.state)
         if (!reduction.accepted) {
@@ -514,7 +501,6 @@ class CameraXEngine(
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
             is CameraAction.SetAstroMode, is CameraAction.RestoreSettings,
-            is CameraAction.SetWarmth, CameraAction.ResetAdjustments,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
@@ -546,7 +532,7 @@ class CameraXEngine(
                 releaseWhiteBalance()
                 focusAt(action.point)
             }
-            is CameraAction.SetExposure, is CameraAction.SetTorch -> Unit
+            is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch, CameraAction.ResetAdjustments -> Unit
             // Read when the next recording starts.
             is CameraAction.SetCaptureFolder -> Unit
             CameraAction.StartRecording -> startRecording()
@@ -858,12 +844,13 @@ class CameraXEngine(
      * container, so MediaStore keeps image/jpeg). Not every stream combination takes it, so a rejected bind
      * falls back to a plain JPEG instead of a dead viewfinder. With night enabled the session runs
      * the NIGHT extension, as plain JPEG; a rejected night bind falls back to the normal photo session.
+     * Normal photos use [ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY] with JPEG quality 100 for fast shutter
+     * response without experimental ZSL; night and astro keep [ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY].
      * CameraX fixes the extension mode per binding (ExtensionSessionConfig), so turning the night extension on
      * or off (Max <-> Auto in a bright scene, Aus <-> Auto in the dark) cannot switch a running session; it needs
      * this rebind, covered by the frozen frame (`ViewfinderTransition`, #238). Auto <-> Max in a dark scene stays
      * on one session because nightActive is true for both.
      */
-    @OptIn(ExperimentalZeroShutterLag::class)
     private fun bindPhoto(
         cameraProvider: ProcessCameraProvider,
         target: Attachment,
@@ -904,29 +891,25 @@ class CameraXEngine(
         }
         // A refused night session falls back to the same plan as an ordinary photo.
         val photo = if (night != null) planFor(current, caps, target) else plan
-        fun bindWith(ultraHdr: Boolean, captureMode: Int): Camera {
+        val captureMode = if (photo.astro) {
+            ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+        } else {
+            ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+        }
+        fun bindWith(ultraHdr: Boolean): Camera {
             val capture = newCapture(ultraHdr, captureMode)
             val preview = newPreview(target, ratio, photo.watchWhiteBalance, astro = photo.astro)
             return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
                 .also { imageCapture = capture }
         }
-        if (photo.zsl) {
-            try {
-                return bindWith(photo.ultraHdr, ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG)
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "ZSL bind failed for $lens, using MAXIMIZE_QUALITY", e)
-                zslFailed += lens
-                cameraProvider.unbindAll()
-            }
-        }
         return try {
-            bindWith(photo.ultraHdr, ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            bindWith(photo.ultraHdr)
         } catch (e: RuntimeException) {
             if (!photo.ultraHdr) throw e
             Log.w(TAG, "Ultra HDR bind failed for $lens, using JPEG", e)
             ultraHdrFailed += lens
             cameraProvider.unbindAll()
-            bindWith(false, ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            bindWith(false)
         }
     }
 
@@ -1394,7 +1377,6 @@ class CameraXEngine(
         // CAPTURE_FAILED marks it a photo result: while recording any other failure would read as the end of the clip.
         val capture = imageCapture ?: return emit(failure(CameraErrorCode.CAPTURE_FAILED, "no image capture bound"))
         val night = boundNight
-        val zsl = boundZsl
         val lens = _state.value.lens
         val folder = _state.value.captureFolder
         val options = ImageCapture.OutputFileOptions.Builder(
@@ -1444,10 +1426,6 @@ class CameraXEngine(
                         exception.imageCaptureError == ImageCapture.ERROR_UNKNOWN
                     ) {
                         when {
-                            zsl -> {
-                                Log.w(TAG, "ZSL capture failed for $lens, retrying at maximum quality", exception)
-                                zslFailed += lens
-                            }
                             night -> {
                                 Log.w(TAG, "Night capture failed for $lens, rebinding without", exception)
                                 nightFailed += lens

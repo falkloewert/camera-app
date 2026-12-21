@@ -207,7 +207,6 @@ object CameraStateReducer {
         state: CameraUiState,
         action: CameraAction,
         caps: CameraCapabilities,
-        zslFailed: Set<LensFacing> = emptySet(),
     ): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
@@ -574,11 +573,7 @@ object CameraStateReducer {
 
             // Like the sliders: after a live swap it would reach the bubble camera mid-clip.
             CameraAction.ResetAdjustments ->
-                if (state.liveSwapped || (state.exposureEv == 0f && state.warmth == 0f)) {
-                    ignore(state)
-                } else {
-                    adjustWarmth(state, state.copy(exposureEv = 0f, warmth = 0f), caps, zslFailed)
-                }
+                if (state.liveSwapped || (state.exposureEv == 0f && state.warmth == 0f)) ignore(state) else accept(state.copy(exposureEv = 0f, warmth = 0f))
 
             // Like a tap, a late slider move on a dead or rebinding viewfinder is no error.
             is CameraAction.SetExposure -> {
@@ -598,7 +593,7 @@ object CameraStateReducer {
                 state.binding != BindingStatus.BOUND -> ignore(state)
                 !state.warmthAvailable -> reject(state, CameraErrorCode.UNSUPPORTED, "no white balance shift")
                 else -> action.warmth.coerceIn(-1f, 1f).let {
-                    if (it == state.warmth) ignore(state) else adjustWarmth(state, state.copy(warmth = it), caps, zslFailed)
+                    if (it == state.warmth) ignore(state) else accept(state.copy(warmth = it))
                 }
             }
 
@@ -626,19 +621,6 @@ object CameraStateReducer {
 
     private fun awaitingEnrichment(state: CameraUiState) =
         reject(state, CameraErrorCode.NOT_READY, "capability scan still in progress")
-
-    private fun adjustWarmth(
-        state: CameraUiState,
-        next: CameraUiState,
-        caps: CameraCapabilities,
-        zslFailed: Set<LensFacing>,
-    ): Reduction {
-        val switchesZsl = (state.warmth == 0f) != (next.warmth == 0f) &&
-            canUseZsl(state, caps.forFacing(state.lens), state.boundNight, zslFailed)
-        if (!switchesZsl) return accept(next)
-        if (state.photosInProgress > 0) return reject(state, CameraErrorCode.NOT_READY, "photo in progress")
-        return accept(rebinding(next))
-    }
 
     /** Re-evaluate the latest plan on every Finished. Only the last outstanding capture may start a rebind. */
     internal fun reconcileSession(state: CameraUiState, bound: BindPlan, next: BindPlan): CameraUiState {

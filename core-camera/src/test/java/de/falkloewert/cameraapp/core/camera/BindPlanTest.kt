@@ -24,8 +24,7 @@ class BindPlanTest {
         nightFailed: Set<LensFacing> = emptySet(),
         ultraHdrFailed: Set<LensFacing> = emptySet(),
         videoPhotoFailed: Set<LensFacing> = emptySet(),
-        zslFailed: Set<LensFacing> = emptySet(),
-    ) = bindPlan(s, c, attachment, extensions, nightFailed, ultraHdrFailed, videoPhotoFailed, zslFailed)
+    ) = bindPlan(s, c, attachment, extensions, nightFailed, ultraHdrFailed, videoPhotoFailed)
 
     @Test
     fun photoPlanDescribesTheSession() {
@@ -43,7 +42,6 @@ class BindPlanTest {
         assertEquals(emptyList<HighSpeedProfile>(), p.slowMotionProfiles)
         assertFalse(p.videoPhoto)
         assertTrue(p.watchWhiteBalance)
-        assertFalse(p.zsl)
         assertEquals(null, p.scanError)
     }
 
@@ -162,8 +160,6 @@ class BindPlanTest {
         assertNotEquals(plan(), plan(c = caps.copy(scanError = "changed")))
         val hdr = caps.copy(cameras = caps.cameras.map { it.copy(supportsUltraHdr = true) })
         assertNotEquals(plan(), plan(c = hdr))
-        val zsl = caps.copy(cameras = caps.cameras.map { it.copy(supportsZsl = true) })
-        assertNotEquals(plan(), plan(c = zsl))
     }
 
     @Test
@@ -171,7 +167,7 @@ class BindPlanTest {
         val fastCaps = caps.copy(
             isEnriched = false,
             supportsDual = false,
-            cameras = caps.cameras.map { it.copy(supportsZsl = true, supportsNight = false, highSpeed = emptyList()) },
+            cameras = caps.cameras.map { it.copy(supportsNight = false, highSpeed = emptyList()) },
         )
         val slowCaps = fastCaps.copy(
             isEnriched = true,
@@ -187,7 +183,6 @@ class BindPlanTest {
         val fastBright = plan(s = state.copy(sceneDark = false), c = fastCaps, extensions = false)
         val slowBright = plan(s = state.copy(sceneDark = false), c = slowCaps, extensions = true)
         assertEquals(fastBright, slowBright)
-        assertTrue(slowBright.zsl)
         assertEquals(state, CameraStateReducer.reconcileSession(state, fastBright, slowBright))
         assertTrue(canSkipRebind(fastBright, slowBright, cameraBound = true, status = BindingStatus.BOUND))
 
@@ -196,7 +191,6 @@ class BindPlanTest {
         val slowDark = plan(s = state.copy(sceneDark = true), c = slowCaps, extensions = true)
         assertFalse(fastDark.night)
         assertTrue(slowDark.night)
-        assertFalse(slowDark.zsl)
         assertNotEquals(fastDark, slowDark)
         assertFalse(canSkipRebind(fastDark, slowDark, cameraBound = true, status = BindingStatus.BOUND))
 
@@ -206,34 +200,15 @@ class BindPlanTest {
     }
 
     @Test
-    fun zslNeedsAnOrdinaryPhotoWithAutomaticWhiteBalance() {
-        val c = caps.copy(cameras = caps.cameras.map { it.copy(supportsZsl = true) })
-        assertTrue(plan(state, c).zsl)
-        assertFalse(plan(state.copy(warmth = 0.1f), c).zsl)
-        assertFalse(plan(state.copy(warmth = -0.1f), c).zsl)
-        assertFalse(plan(state.copy(nightMode = true), c).zsl)
-        assertFalse(plan(state.copy(sceneDark = true), c).zsl)
-        assertFalse(plan(state.copy(astroMode = true), c).zsl)
-        assertFalse(plan(state.copy(dual = true), c).zsl)
-        assertFalse(plan(state.copy(mode = CaptureMode.VIDEO), c).zsl)
-        assertFalse(plan(state.copy(mode = CaptureMode.TIME_LAPSE), c).zsl)
-        assertFalse(plan(state.copy(mode = CaptureMode.SLOW_MOTION), c).zsl)
-    }
-
-    @Test
-    fun zslFailureKeepsUltraHdrAndOnlyDisablesTheFailedLens() {
-        val c = caps.copy(cameras = caps.cameras.map { it.copy(supportsZsl = true, supportsUltraHdr = true) })
-        val failed = setOf(LensFacing.BACK)
-        val original = plan(state, c)
-        val fallback = plan(state, c, zslFailed = failed)
-        assertTrue(original.zsl)
-        assertTrue(fallback.ultraHdr)
-        assertEquals(original.copy(zsl = false), fallback)
-        assertTrue(plan(state.copy(lens = LensFacing.FRONT), c, zslFailed = failed).zsl)
-        assertFalse(plan(state, c, zslFailed = failed, ultraHdrFailed = failed).ultraHdr)
-        val rejected = state.copy(binding = BindingStatus.UNAVAILABLE)
+    fun rejectedNightSessionRebindsFromUnavailable() {
+        val dark = state.copy(sceneDark = true)
+        val original = plan(dark, caps)
+        val fallback = plan(dark, caps, nightFailed = setOf(LensFacing.BACK))
+        assertTrue(original.night)
+        assertFalse(fallback.night)
+        val rejected = dark.copy(binding = BindingStatus.UNAVAILABLE)
         assertEquals(BindingStatus.BINDING, CameraStateReducer.reconcileSession(rejected, original, fallback).binding)
-        assertEquals(state, CameraStateReducer.reconcileSession(state, fallback, fallback))
+        assertEquals(dark, CameraStateReducer.reconcileSession(dark, fallback, fallback))
     }
 
     @Test

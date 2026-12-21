@@ -174,25 +174,6 @@ class CameraStateReducerTest {
     }
 
     @Test
-    fun manualWarmthSwitchesPhotoSessionsOnlyAcrossZeroWithWorkingZsl() {
-        val c = caps.copy(cameras = caps.cameras.map { it.copy(supportsZsl = true) })
-        val automatic = bound().copy(warmthAvailable = true)
-        val manual = automatic.copy(warmth = 0.4f)
-        val warm = CameraAction.SetWarmth(0.4f)
-        val reset = CameraAction.SetWarmth(0f)
-        assertEquals(BindingStatus.BINDING, CameraStateReducer.reduce(automatic, warm, c).state.binding)
-        assertEquals(BindingStatus.BINDING, CameraStateReducer.reduce(manual, reset, c).state.binding)
-        assertEquals(BindingStatus.BINDING, CameraStateReducer.reduce(manual, CameraAction.ResetAdjustments, c).state.binding)
-        assertEquals(BindingStatus.BOUND, CameraStateReducer.reduce(manual, CameraAction.SetWarmth(-0.2f), c).state.binding)
-        assertEquals(BindingStatus.BOUND, CameraStateReducer.reduce(automatic, warm, c, setOf(LensFacing.BACK)).state.binding)
-        assertEquals(BindingStatus.BOUND, CameraStateReducer.reduce(automatic.copy(mode = CaptureMode.VIDEO), warm, c).state.binding)
-        assertEquals(BindingStatus.BOUND, reduce(automatic, warm).state.binding)
-        val busy = CameraStateReducer.reduce(automatic.copy(photosInProgress = 1), warm, c)
-        assertEquals(CameraErrorCode.NOT_READY, errorCode(busy.state))
-        assertEquals(0f, busy.state.warmth, 0f)
-    }
-
-    @Test
     fun lensChangeIsNotReadyBeforeCapabilitiesAreScanned() {
         val r = CameraStateReducer.reduce(bound(), CameraAction.SelectLens(LensFacing.FRONT), CameraCapabilities.NOT_SCANNED)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))

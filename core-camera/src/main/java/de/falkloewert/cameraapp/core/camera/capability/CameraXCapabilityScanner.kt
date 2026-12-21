@@ -7,12 +7,10 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.util.Log
 import androidx.annotation.MainThread
-import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.cameraId
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange
-import androidx.camera.core.ExperimentalZeroShutterLag
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.extensions.ExtensionMode
@@ -168,7 +166,6 @@ object CameraXCapabilityScanner {
         )
     }
 
-    @OptIn(ExperimentalZeroShutterLag::class)
     private fun scanCameraFast(manager: CameraManager, info: CameraInfo): CameraCapability? {
         val facing = when (info.lensFacing) {
             CameraSelector.LENS_FACING_BACK -> LensFacing.BACK
@@ -209,7 +206,6 @@ object CameraXCapabilityScanner {
             videoQualities = videoQualities,
             supportsVideoSnapshot = videoQualities.isNotEmpty() &&
                 chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL) in VIDEO_SNAPSHOT_LEVELS,
-            supportsZsl = runCatching { info.isZslSupported }.getOrDefault(false),
         )
     }
 
