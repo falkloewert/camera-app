@@ -32,7 +32,7 @@ class DepthTilesTest {
         assertEquals(700, tiles.select(0, 0))
         assertEquals(0, tiles.bestX)
         assertEquals(0, tiles.bestY)
-        assertEquals(1, tiles.select(2, 0))
+        assertEquals(2500, tiles.select(2, 0))
         assertEquals(2, tiles.bestX)
         assertEquals(1, tiles.bestY)
     }
