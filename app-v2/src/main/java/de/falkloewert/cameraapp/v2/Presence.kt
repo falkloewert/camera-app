@@ -16,9 +16,11 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,15 +69,18 @@ internal fun Presence(presence: Presence, modifier: Modifier = Modifier, content
         Presence.DIMMED -> DIMMED_ALPHA
         Presence.GONE -> 0f
     }
-    val alpha by animateFloatAsState(target, tween(FADE_MS), label = "presence")
-    val placed = presence != Presence.GONE || alpha > 0f
+    val alphaState = animateFloatAsState(target, tween(FADE_MS), label = "presence")
+    val currentPresence = rememberUpdatedState(presence)
+    val placed = remember {
+        derivedStateOf { currentPresence.value != Presence.GONE || alphaState.value > 0f }
+    }
     Box(
         modifier
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) { if (placed) placeable.place(0, 0) }
+                layout(placeable.width, placeable.height) { if (placed.value) placeable.place(0, 0) }
             }
-            .graphicsLayer { this.alpha = alpha },
+            .graphicsLayer { this.alpha = alphaState.value },
     ) { Locked(presence != Presence.SHOWN, content) }
 }
 
@@ -132,8 +137,8 @@ internal fun <T : Any> FadeAway(
     ) {
         // Not fadeIn/fadeOut: their layer draws offscreen at the shrinking size and cut off the left end of a name
         // pill while it faded (Falk 2026-12-19). Alpha per draw call needs no layer bounds.
-        val alpha by transition.animateFloat({ tween(durationMs) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
-        Box(Modifier.fadeAlpha { alpha }) { Locked(value == null) { last?.let { content(it) } } }
+        val alpha = transition.animateFloat({ tween(durationMs) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
+        Box(Modifier.fadeAlpha { alpha.value }) { Locked(value == null) { last?.let { content(it) } } }
     }
 }
 

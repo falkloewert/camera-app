@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import android.content.SharedPreferences
 import android.view.Surface
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
@@ -25,6 +26,7 @@ import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -963,11 +965,190 @@ class CameraViewModelTest {
         model.bind(Preview.SurfaceProvider { }, NoLifecycle)
         model.setExposure(4)
         model.setWarmth(-0.5f)
+        scheduler.advanceTimeBy(SETTINGS_SAVE_DEBOUNCE_MS)
+        scheduler.runCurrent()
         assertEquals(4f / 6, store.load().exposureEv, 1e-6f)
         assertEquals(-0.5f, store.load().warmth, 0f)
         model.resetAdjustments()
+        scheduler.advanceTimeBy(SETTINGS_SAVE_DEBOUNCE_MS)
+        scheduler.runCurrent()
         assertEquals(0f, store.load().exposureEv, 0f)
         assertEquals(0f, store.load().warmth, 0f)
+    }
+
+    @Test
+    fun startupLoadsSettingsOnceAndReusesProvidedInitialSettings() {
+        var loads = 0
+        val stored = StoredSettings(timerSeconds = 5, grid = true)
+        val counting = object : SettingsStore {
+            override fun load(): StoredSettings {
+                loads++
+                return stored
+            }
+
+            override fun save(settings: StoredSettings) = Unit
+        }
+
+        val defaultLoaded = CameraViewModel(engine, settingsStore = counting, clock = { now })
+        assertEquals(1, loads)
+        assertEquals(5, defaultLoaded.uiState.value.rail.timer)
+        assertTrue(defaultLoaded.uiState.value.showGrid)
+
+        val reused = CameraViewModel(engine, settingsStore = counting, clock = { now }, initialSettings = stored)
+        assertEquals(1, loads)
+        assertEquals(5, reused.uiState.value.rail.timer)
+        assertTrue(reused.uiState.value.showGrid)
+    }
+
+    @Test
+    fun preferencesSettingsStoreCachesLoadAndSkipsRedundantSave() {
+        val values = mutableMapOf("timer_seconds" to "3", "grid" to "true")
+        var reads = 0
+        var edits = 0
+        val fakePrefs = object : SharedPreferences {
+            override fun getAll(): MutableMap<String, *> = values
+            override fun getString(key: String?, defValue: String?): String? {
+                reads++
+                return values[key] ?: defValue
+            }
+            override fun getStringSet(key: String?, defValues: MutableSet<String>?) = defValues
+            override fun getInt(key: String?, defValue: Int) = defValue
+            override fun getLong(key: String?, defValue: Long) = defValue
+            override fun getFloat(key: String?, defValue: Float) = defValue
+            override fun getBoolean(key: String?, defValue: Boolean) = defValue
+            override fun contains(key: String?) = key in values
+            override fun edit(): SharedPreferences.Editor {
+                edits++
+                val pending = mutableMapOf<String, String>()
+                return object : SharedPreferences.Editor {
+                    override fun putString(key: String?, value: String?) = apply { if (key != null && value != null) pending[key] = value }
+                    override fun putStringSet(key: String?, values: MutableSet<String>?) = this
+                    override fun putInt(key: String?, value: Int) = this
+                    override fun putLong(key: String?, value: Long) = this
+                    override fun putFloat(key: String?, value: Float) = this
+                    override fun putBoolean(key: String?, value: Boolean) = this
+                    override fun remove(key: String?) = this
+                    override fun clear() = this
+                    override fun commit(): Boolean {
+                        values.putAll(pending)
+                        return true
+                    }
+                    override fun apply() {
+                        values.putAll(pending)
+                    }
+                }
+            }
+            override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+            override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        }
+
+        val store = PreferencesSettingsStore(fakePrefs)
+        val first = store.load()
+        val readsAfterFirstLoad = reads
+        assertTrue(readsAfterFirstLoad > 0)
+        assertEquals(3, first.timerSeconds)
+        assertTrue(first.grid)
+
+        // Second load hits the in-memory cache without touching SharedPreferences.
+        assertEquals(first, store.load())
+        assertEquals(readsAfterFirstLoad, reads)
+
+        // Saving identical settings is a no-op.
+        store.save(first)
+        assertEquals(0, edits)
+
+        // Saving changed settings writes once and updates the cache.
+        val updated = first.copy(timerSeconds = 10)
+        store.save(updated)
+        assertEquals(1, edits)
+        assertEquals(updated, store.load())
+        assertEquals(readsAfterFirstLoad, reads)
+    }
+
+    @Test
+    fun sliderDragsAreDebouncedAndFlushedOnDiscreteChangeOrClear() {
+        val saved = mutableListOf<StoredSettings>()
+        val store = object : SettingsStore {
+            private var current = StoredSettings()
+            override fun load() = current
+            override fun save(settings: StoredSettings) {
+                current = settings
+                saved += settings
+            }
+        }
+        val vmStore = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                CameraViewModel(engine, settingsStore = store, clock = { now }, onRelease = { releases++ }) as T
+        }
+        val model = ViewModelProvider(vmStore, factory)[CameraViewModel::class.java]
+        model.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        model.bind(Preview.SurfaceProvider { }, NoLifecycle)
+
+        // Rapid drag ticks within the debounce window trigger no immediate writes.
+        model.setExposure(1)
+        scheduler.advanceTimeBy(50L)
+        model.setExposure(2)
+        scheduler.advanceTimeBy(50L)
+        model.setExposure(4)
+        model.setWarmth(0.3f)
+        assertEquals(0, saved.size)
+
+        // After the debounce interval elapses, one coalesced write persists the final values.
+        scheduler.advanceTimeBy(SETTINGS_SAVE_DEBOUNCE_MS)
+        scheduler.runCurrent()
+        assertEquals(1, saved.size)
+        assertEquals(4f / 6, saved.last().exposureEv, 1e-6f)
+        assertEquals(0.3f, saved.last().warmth, 1e-6f)
+
+        // Dragging away and returning to the last saved value before debounce elapses writes nothing.
+        model.setExposure(6)
+        scheduler.advanceTimeBy(50L)
+        model.setExposure(4)
+        scheduler.advanceTimeBy(SETTINGS_SAVE_DEBOUNCE_MS)
+        scheduler.runCurrent()
+        assertEquals(1, saved.size)
+
+        // A discrete setting change saves immediately together with any pending slider change.
+        model.setWarmth(-0.4f)
+        assertEquals(1, saved.size)
+        model.setGrid(true)
+        assertEquals(2, saved.size)
+        assertTrue(saved.last().grid)
+        assertEquals(-0.4f, saved.last().warmth, 1e-6f)
+
+        // Clearing the ViewModel flushes a pending slider change immediately.
+        model.setExposure(-3)
+        assertEquals(2, saved.size)
+        vmStore.clear()
+        assertEquals(3, saved.size)
+        assertEquals(-3f / 6, saved.last().exposureEv, 1e-6f)
+    }
+
+    @Test
+    fun clearingBeforeTheCollectorRunsPersistsTheFinalSliderPosition() {
+        Dispatchers.setMain(StandardTestDispatcher(scheduler))
+        val store = SettingsStore.InMemory()
+        val vmStore = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                CameraViewModel(engine, settingsStore = store, clock = { now }) as T
+        }
+        val model = ViewModelProvider(vmStore, factory)[CameraViewModel::class.java]
+        model.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        model.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        model.setWarmth(0.2f)
+        scheduler.runCurrent()
+        model.setWarmth(-0.5f)
+        model.setExposure(3)
+        vmStore.clear() // No dispatcher turn between the last slider ticks and onCleared.
+
+        assertEquals(-0.5f, store.load().warmth, 1e-6f)
+        assertEquals(0.5f, store.load().exposureEv, 1e-6f)
+        scheduler.advanceUntilIdle()
+        assertEquals(-0.5f, store.load().warmth, 1e-6f)
     }
 
     @Test

@@ -15,22 +15,23 @@ import kotlinx.coroutines.flow.withIndex
 
 /**
  * Dark below this ambient light in lux, bright above [BRIGHT_ABOVE_LUX]; in between the scene keeps what it was,
- * so a lamp at the edge does not switch night on and off. Measured on the Pixel's rear sensor (2026-12-12): covered
- * 0.2, dim room 1, lit room 40, close to a lamp 400 to 1700; the old 10/40 kept a lit room in the band, so night stayed.
+ * so a lamp at the edge does not switch night on and off. Measured on the Pixel's rear sensor (2026-12-12, refined
+ * 2026-12-21): covered 0.2, dim room 1, cozy evening room 8 to 12, lit room 40, close to a lamp 400 to 1700;
+ * 3/8 lux keeps a >2.5x hysteresis band against edge flicker while evening indoor light exits night right away.
  */
 internal const val DARK_BELOW_LUX = 3f
-internal const val BRIGHT_ABOVE_LUX = 15f
+internal const val BRIGHT_ABOVE_LUX = 8f
 
-/** A change from dark to bright or back counts once it lasted this long. */
-internal const val SCENE_SETTLE_MS = 1_500L
+/** A change from dark to bright or back counts once it lasted this long (700 ms still rejects short flickers). */
+internal const val SCENE_SETTLE_MS = 700L
 
-/** After a change the scene holds this long, so a brighter night preview cannot switch straight back. */
-internal const val SCENE_HOLD_MS = 2_000L
+/** After a change the scene holds this long (800 ms), so a brighter night preview cannot switch straight back. */
+internal const val SCENE_HOLD_MS = 800L
 
 /**
- * Ambient light readings in lux to dark (true) or bright: with hysteresis, a change has to settle for
- * [SCENE_SETTLE_MS] and then holds for [SCENE_HOLD_MS]. The first reading counts at once, so a start in the dark
- * binds night without a detour; a first reading between the thresholds counts as bright.
+ * Ambient light readings in lux to dark (true) or bright: with hysteresis (3..8 lux), a change has to settle for
+ * [SCENE_SETTLE_MS] (700 ms) and then holds for [SCENE_HOLD_MS] (800 ms). The first reading counts at once, so a start
+ * in the dark binds night without a detour; a first reading between the thresholds counts as bright.
  * The readings come from the side the lens looks to, see [lightSensorFor]. Calibrate the thresholds with the
  * values the app logs (tag `SceneLight`).
  */

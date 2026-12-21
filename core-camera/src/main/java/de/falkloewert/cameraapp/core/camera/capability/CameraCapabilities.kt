@@ -99,6 +99,8 @@ data class CameraCapabilities(
     val scanError: String? = null,
     /** The device runs a back and a front camera at the same time (CameraX concurrent camera), see dual camera. */
     val supportsDual: Boolean = false,
+    /** Night, dual camera and high-speed sessions have been probed. */
+    val isEnriched: Boolean = isScanned,
 ) {
     /** First camera with this facing, which is the one CameraX' default selectors bind. */
     fun forFacing(facing: LensFacing): CameraCapability? = cameras.firstOrNull { it.facing == facing }

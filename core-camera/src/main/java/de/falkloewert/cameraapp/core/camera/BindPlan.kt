@@ -1,17 +1,18 @@
 package de.falkloewert.cameraapp.core.camera
 
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.HighSpeedProfile
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 
 /**
  * What a bind of the current state would actually do, and with which failures already known. Two equal plans
  * mean the bound camera already runs that session: a queued request that adds nothing (an action that arrived
- * while another bind was running, e.g. a light reading) is skipped instead of tearing the session down and
- * opening it again.
+ * while another bind was running, e.g. a light reading or background capability enrichment that does not affect
+ * the current session) is skipped instead of tearing the session down and opening it again.
  *
- * Every state that changes what [CameraXEngine] binds belongs in here; a field left out makes its change
- * silently wait for the next real rebind (the request that should apply it is skipped as a duplicate).
+ * Every state and capability fact that changes what [CameraXEngine] binds belongs in here; a field left out
+ * makes its change silently wait for the next real rebind (the request that should apply it is skipped as a duplicate).
  */
 internal data class BindPlan(
     val attachment: Int,
@@ -32,9 +33,14 @@ internal data class BindPlan(
     val videoQuality: VideoQuality?,
     /** Target high-speed frame rate; null outside slow motion. */
     val slowMotionFps: Int?,
+    /** High-speed profiles for the active lens in slow motion; empty in other modes. */
+    val slowMotionProfiles: List<HighSpeedProfile>,
     /** The video session also binds a photo for a photo while recording (#195). */
     val videoPhoto: Boolean,
-    val capabilities: CameraCapabilities,
+    /** The preview watches settled auto white balance for manual warmth shifts. */
+    val watchWhiteBalance: Boolean,
+    /** Non-null when capability scanning failed and the bind must retry/report instead of skipping. */
+    val scanError: String?,
 )
 
 /** The plan [state] would bind now; [extensionsAvailable] is false while the night extension manager is missing. */
@@ -51,22 +57,26 @@ internal fun bindPlan(
     val camera = caps.forFacing(lens)
     val videoMode = state.mode == CaptureMode.VIDEO
     val videoOrLapse = videoMode || state.mode == CaptureMode.TIME_LAPSE
+    val night = extensionsAvailable && CameraStateReducer.nightActive(state, caps) && lens !in nightFailed
+    val astro = CameraStateReducer.astroActive(state, caps) || state.longExposure?.infinity == true
     return BindPlan(
         attachment = attachment,
         lens = lens,
         mode = state.mode,
         dual = state.dual,
         recording = state.isRecording && videoMode && !state.dual,
-        night = extensionsAvailable && CameraStateReducer.nightActive(state, caps) && lens !in nightFailed,
-        astro = CameraStateReducer.astroActive(state, caps) || state.longExposure?.infinity == true,
+        night = night,
+        astro = astro,
         ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode && state.longExposure == null &&
             camera?.supportsUltraHdr == true && lens !in ultraHdrFailed,
         photoAspect = state.settings.photoAspect.takeIf { state.mode == CaptureMode.PHOTO },
         videoQuality = if (videoOrLapse) CameraStateReducer.videoQuality(state, camera) else null,
         slowMotionFps = state.slowMotionFps.takeIf { state.mode == CaptureMode.SLOW_MOTION },
+        slowMotionProfiles = if (state.mode == CaptureMode.SLOW_MOTION) camera?.highSpeed.orEmpty() else emptyList(),
         videoPhoto = videoMode && !state.dual &&
             camera?.supportsVideoSnapshot == true && lens !in videoPhotoFailed,
-        capabilities = caps,
+        watchWhiteBalance = !state.dual && camera?.supportsManualWhiteBalance == true,
+        scanError = caps.scanError,
     )
 }
 

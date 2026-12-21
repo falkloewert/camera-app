@@ -21,26 +21,37 @@ import kotlin.concurrent.thread
  */
 class DebugLogProvider : ContentProvider() {
     override fun onCreate(): Boolean {
-        val log = RotatingLogFile(File(context!!.filesDir, "logs"), maxBytes = 5L * 1024 * 1024)
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
-        log.append("===== ${stamp.format(Date())} app start, pid ${Process.myPid()} =====")
+        val appContext = context!!.applicationContext
+        val log = lazy { RotatingLogFile(File(appContext.filesDir, "logs"), maxBytes = 5L * 1024 * 1024) }
+        val startedAt = Date()
+        val pid = Process.myPid()
 
         // The process dies right after a crash, maybe before logcat delivers the stack trace: write it directly.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
                 val trace = StringWriter().also { e.printStackTrace(PrintWriter(it)) }
-                log.append("${stamp.format(Date())} CRASH in thread ${t.name}\n$trace")
+                log.value.append("${stamp.format(Date())} CRASH in thread ${t.name}\n$trace")
+                log.value.flush()
             }
             previous?.uncaughtException(t, e)
         }
 
         thread(name = "debug-log", isDaemon = true) {
             runCatching {
-                val logcat = ProcessBuilder("logcat", "-v", "threadtime", "--pid=${Process.myPid()}")
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
+                val target = log.value
+                target.append("===== ${stamp.format(startedAt)} app start, pid $pid =====")
+                target.flush()
+                val logcat = ProcessBuilder("logcat", "-v", "threadtime", "--pid=$pid")
                     .redirectErrorStream(true)
                     .start()
-                logcat.inputStream.bufferedReader().forEachLine(log::append)
+                try {
+                    logcat.inputStream.bufferedReader().forEachLine(target::append)
+                } finally {
+                    target.flush()
+                }
             }.onFailure { Log.w(TAG, "Debug log stopped: ${it.javaClass.simpleName}") }
         }
         return true

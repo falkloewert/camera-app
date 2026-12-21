@@ -116,6 +116,64 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun nightDualAndHighSpeedWaitForTheSecondScan() {
+        val fast = caps.copy(
+            isEnriched = false,
+            cameras = caps.cameras.map { it.copy(supportsNight = false, highSpeed = emptyList()) },
+        )
+        val state = bound().copy(settings = CaptureSettings(light = LightMode.OFF))
+        val actions = listOf(
+            CameraAction.SetNightMode(true),
+            CameraAction.SetLight(LightMode.AUTO_NIGHT),
+            CameraAction.SetDual(true),
+            CameraAction.SelectMode(CaptureMode.SLOW_MOTION),
+            CameraAction.SetSlowMotionRate(120),
+        )
+        for (action in actions) {
+            val early = CameraStateReducer.reduce(state, action, fast)
+            assertFalse(early.accepted)
+            assertEquals(action.toString(), CameraErrorCode.NOT_READY, errorCode(early.state))
+            val scanned = CameraCapabilities(fast.cameras, isScanned = true)
+            assertTrue(scanned.isEnriched)
+            val unsupported = CameraStateReducer.reduce(state, action, scanned)
+            assertEquals(action.toString(), CameraErrorCode.UNSUPPORTED, errorCode(unsupported.state))
+        }
+        assertTrue(CameraStateReducer.reduce(state, CameraAction.SetLight(LightMode.FLASH), fast).accepted)
+        assertTrue(CameraStateReducer.reduce(state, CameraAction.SelectMode(CaptureMode.TIME_LAPSE), fast).accepted)
+    }
+
+    @Test
+    fun autoNightWaitsForTheLastPhotoAndBlocksTheShutterBeforeRebinding() {
+        val burst = bound().copy(sceneDark = true, photosInProgress = 2)
+        val day = bindPlan(burst, caps, 1, extensionsAvailable = false)
+        fun reconcile(state: CameraUiState) =
+            CameraStateReducer.reconcileSession(state, day, bindPlan(state, caps, 1, extensionsAvailable = true))
+        val saved = CameraEvent.Finished(CameraResult.Saved("content://x/1", CaptureMode.PHOTO))
+        assertEquals(burst, reconcile(burst))
+        val pending = reconcile(CameraStateReducer.reduce(burst, saved))
+        assertEquals(1, pending.photosInProgress)
+        assertEquals(BindingStatus.BOUND, pending.binding)
+        val done = CameraStateReducer.reduce(pending, saved)
+        val switching = reconcile(done)
+        assertEquals(BindingStatus.BINDING, switching.binding)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(switching, CameraAction.CapturePhoto).state))
+        // A later light reading can make the deferred change unnecessary.
+        assertEquals(BindingStatus.BOUND, reconcile(done.copy(sceneDark = false)).binding)
+    }
+
+    @Test
+    fun enrichmentWaitsForRecordingAndFinishingACarriedClipAloneDoesNotRebind() {
+        val recording = bound(CaptureMode.VIDEO, recording = true)
+        val session = bindPlan(recording, caps, 1, extensionsAvailable = true)
+        val changed = session.copy(videoPhoto = false)
+        assertEquals(recording, CameraStateReducer.reconcileSession(recording, session, changed))
+        val stopped = CameraStateReducer.reduce(recording, CameraEvent.Finished(CameraResult.Saved("content://x/2", CaptureMode.VIDEO)))
+        val next = bindPlan(stopped, caps, 1, extensionsAvailable = true)
+        assertEquals(stopped, CameraStateReducer.reconcileSession(stopped, session, next))
+        assertEquals(BindingStatus.BINDING, CameraStateReducer.reconcileSession(stopped, session, next.copy(videoPhoto = false)).binding)
+    }
+
+    @Test
     fun lensChangeIsNotReadyBeforeCapabilitiesAreScanned() {
         val r = CameraStateReducer.reduce(bound(), CameraAction.SelectLens(LensFacing.FRONT), CameraCapabilities.NOT_SCANNED)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
