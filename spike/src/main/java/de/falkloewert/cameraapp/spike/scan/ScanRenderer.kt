@@ -90,7 +90,7 @@ internal class ScanRenderer(
             nextUpdate = now + 250
             val state = checks.warning ?: when {
                 dim -> "Zu wenig Licht für 3D. Bitte mehr Licht einschalten."
-                tracking -> "Tracking aktiv"
+                tracking -> room?.guidance() ?: "Tracking aktiv"
                 camera.trackingFailureReason == TrackingFailureReason.INSUFFICIENT_FEATURES ->
                     "Zeige Kanten und Details. Bewege dich langsam zur Seite."
                 else -> "Suche Position · Langsam bewegen"
@@ -101,7 +101,7 @@ internal class ScanRenderer(
     }
 
     fun diagnostics() = listOfNotNull(
-        stats.counts(), checks.summary(), "Lichtwarnungen $lowLight", room?.summary(),
+        stats.counts(), checks.summary(), "Lichtwarnungen $lowLight", room?.diagnostics(),
     ).joinToString("\n")
 
     private fun Frame.imageOrNull(): Image? = try {

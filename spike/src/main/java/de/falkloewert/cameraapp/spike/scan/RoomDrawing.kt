@@ -40,7 +40,7 @@ internal class RoomDrawing {
         void main() {
             gl_Position = vp * vec4(point.xyz, 1.);
             spark = (1. - smoothstep(0., 1.15, time - point.w)) * (1. - overview);
-            gl_PointSize = mix(5.5, 3.5, overview) + spark * 4.;
+            gl_PointSize = mix(11., 4., overview) + spark * 5.;
         }
     """, """
         precision mediump float;
@@ -48,13 +48,15 @@ internal class RoomDrawing {
         uniform float dots;
         uniform mediump float overview;
         void main() {
-            float alpha = .075 + .24 * spark + .10 * overview;
+            float alpha = .115 + .24 * spark + .10 * overview;
+            float rim = 0.;
             if (dots > .5) {
                 float radius = length(gl_PointCoord - .5);
-                alpha = (1. - smoothstep(.27, .5, radius)) * (.44 + .55 * spark + .38 * overview);
+                rim = smoothstep(.27, .39, radius) * (1. - overview);
+                alpha = (1. - smoothstep(.39, .5, radius)) * (.74 + .26 * spark + .16 * overview);
             }
             vec3 tint = mix(vec3(.17, .87, .78), vec3(.87, 1., .98), max(spark, dots * .55));
-            gl_FragColor = vec4(tint, alpha);
+            gl_FragColor = vec4(mix(tint, vec3(.015, .18, .19), rim), alpha);
         }
     """)
     private val card = glProgram("""

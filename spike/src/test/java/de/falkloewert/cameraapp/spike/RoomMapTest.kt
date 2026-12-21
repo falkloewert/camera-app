@@ -13,6 +13,19 @@ class RoomMapTest {
     private val b = Point(.16f, .01f, -2f)
     private val c = Point(.01f, .16f, -2f)
 
+    @Test fun landmarksShowOnceAndNeverConfirmDepthCells() {
+        map.landmark(4, a, .8f, eye, 0f)
+        map.landmark(4, b, .9f, side, 1f)
+        map.landmark(5, c, .01f, side, 1f)
+        map.landmark(6, eye, .9f, eye, 1f)
+        map.landmark(7, a.copy(z = Float.NaN), .9f, eye, 1f)
+        assertEquals(1, map.landmarks)
+        assertEquals(1, map.points.size)
+        val depth = map.observe(a, side, 2f)!!
+        assertFalse(depth.confirmed)
+        assertEquals(2, map.points.size)
+    }
+
     @Test fun ignoresReprojectedAndOldDepth() {
         assertFalse(map.fresh(0))
         assertTrue(map.fresh(5))

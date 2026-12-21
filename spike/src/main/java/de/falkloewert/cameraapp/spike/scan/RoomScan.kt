@@ -7,6 +7,7 @@ import com.google.ar.core.Frame
 import com.google.ar.core.Pose
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
+import com.google.ar.core.exceptions.NotYetAvailableException
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -14,6 +15,10 @@ import kotlin.math.sin
 /** GL-thread state for the room path. Overview rendering needs neither the camera nor a live AR session. */
 internal class RoomScan {
     private val map = RoomMap()
+    private val depth = DepthStats()
+    private var lastCloud = 0L
+    private var firstEye: Point? = null
+    private var maxTravel = 0f
     private var anchor: Anchor? = null
     private var lastEye: Pose? = null
     private var destination: Pose? = null
@@ -57,9 +62,12 @@ internal class RoomScan {
         camera.getProjectionMatrix(projection, 0, .05f, 100f)
         matrix(eye)
         val position = Point(eye.tx(), eye.ty(), eye.tz())
+        val initial = firstEye ?: position.also { firstEye = it }
+        maxTravel = maxOf(maxTravel, kotlin.math.sqrt(initial.distanceSquared(position)))
+        landmarks(frame, relative, position, time)
         // Depth and its confidence image come from this tracked AR frame. A separate CPU image
         // timestamp check is useful for reconstruction diagnostics but cannot invalidate live depth.
-        if (map.measure(frame, relative.compose(camera.pose), position, time) &&
+        if (map.measure(frame, relative.compose(camera.pose), position, time, depth) &&
             map.takeThumbnail(position, time)) {
             val scale = minOf(1f, 192f / maxOf(width, height))
             val w = (width * scale).toInt().coerceAtLeast(1)
@@ -72,6 +80,35 @@ internal class RoomScan {
         }
         drawing.draw(map, vp, time, 0f)
     }
+
+    private fun landmarks(frame: Frame, relative: Pose, eye: Point, time: Float) {
+        try {
+            frame.acquirePointCloud().use { cloud ->
+                if (cloud.timestamp <= lastCloud) return
+                lastCloud = cloud.timestamp
+                val ids = cloud.ids
+                val points = cloud.points
+                val xyz = FloatArray(3)
+                val local = FloatArray(3)
+                while (ids.hasRemaining() && points.remaining() >= 4) {
+                    points.get(xyz)
+                    relative.transformPoint(xyz, 0, local, 0)
+                    map.landmark(ids.get(), Point(local[0], local[1], local[2]), points.get(), eye, time)
+                }
+            }
+        } catch (_: NotYetAvailableException) {
+            // The first tracking frames may not have a cloud yet. Depth is independent.
+        }
+    }
+
+    fun guidance(): String? = when {
+        map.points.isEmpty() -> "Zeige eine Ecke und geh langsam zur Seite."
+        depth.used == 0 -> "Erste Punkte erkannt. Für Tiefe seitlich weitergehen."
+        map.faces.isEmpty() -> "Zeige dieselbe Stelle aus einem zweiten Winkel."
+        else -> null
+    }
+
+    fun diagnostics() = "${summary()}\nOrientierungspunkte ${map.landmarks} · Abstand vom Start max. ${(maxTravel * 100).toInt()} cm\n${depth.report()}"
 
     fun summary() = "${map.points.size} Punkte · ${map.faces.size} Dreiecke"
 

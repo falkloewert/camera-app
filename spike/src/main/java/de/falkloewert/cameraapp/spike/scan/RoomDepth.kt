@@ -3,38 +3,52 @@ package de.falkloewert.cameraapp.spike.scan
 import com.google.ar.core.Frame
 import com.google.ar.core.Pose
 import com.google.ar.core.exceptions.NotYetAvailableException
-import java.nio.ByteOrder
+
+internal class DepthStats {
+    var unavailable = 0
+    var inconsistent = 0
+    var fresh = 0
+    var inRange = 0L
+    var strongest = 0
+    var used = 0
+
+    fun report() = "Tiefenbilder $fresh · fehlen $unavailable · unpassend $inconsistent" +
+        "\nIm Bereich $inRange · beste Konfidenz $strongest · genutzt $used"
+}
 
 /** Raw depth is unrotated, in millimetres along -Z. Scale texture intrinsics, not viewfinder pixels. */
-internal fun RoomMap.measure(frame: Frame, camera: Pose, eye: Point, time: Float): Boolean {
+internal fun RoomMap.measure(frame: Frame, camera: Pose, eye: Point, time: Float, stats: DepthStats): Boolean {
     try {
         frame.acquireRawDepthImage16Bits().use { depth ->
             frame.acquireRawDepthConfidenceImage().use { confidence ->
-                if (depth.timestamp != confidence.timestamp || !fresh(depth.timestamp)) return false
                 val w = depth.width
                 val h = depth.height
-                if (confidence.width != w || confidence.height != h) return false
+                if (depth.timestamp != confidence.timestamp || confidence.width != w || confidence.height != h) {
+                    stats.inconsistent++
+                    return false
+                }
+                if (!fresh(depth.timestamp)) return false
+                stats.fresh++
                 val intrinsics = frame.camera.textureIntrinsics
                 val (fx, fy) = intrinsics.focalLength
                 val (cx, cy) = intrinsics.principalPoint
                 val (iw, ih) = intrinsics.imageDimensions
                 val d = depth.planes[0]
                 val q = confidence.planes[0]
-                val distances = d.buffer.order(ByteOrder.LITTLE_ENDIAN)
-                val quality = q.buffer
-                val step = (w / 40).coerceAtLeast(1)
-                val above = arrayOfNulls<RoomMap.Mark>((w + step - 1) / step)
+                val tiles = DepthTiles(w, h, d.buffer, d.rowStride, d.pixelStride, q.buffer, q.rowStride, q.pixelStride)
+                val above = arrayOfNulls<RoomMap.Mark>(tiles.columns)
                 val xyz = FloatArray(3)
                 val local = FloatArray(3)
                 var found = false
-                for (y in 0 until h step step) {
+                for (top in 0 until h step tiles.step) {
                     var left: RoomMap.Mark? = null
                     var diagonal: RoomMap.Mark? = null
-                    for (x in 0 until w step step) {
-                        val mm = distances.getShort(y * d.rowStride + x * d.pixelStride).toInt() and 0xffff
-                        val score = quality.get(y * q.rowStride + x * q.pixelStride).toInt() and 0xff
+                    for (leftX in 0 until w step tiles.step) {
+                        val mm = tiles.select(leftX, top)
                         var mark: RoomMap.Mark? = null
-                        if (mm in 300..6000 && score >= 128) {
+                        if (mm != 0) {
+                            val x = tiles.bestX
+                            val y = tiles.bestY
                             val z = mm * 0.001f
                             xyz[0] = ((x + 0.5f) * iw / w - cx) * z / fx
                             xyz[1] = (cy - (y + 0.5f) * ih / h) * z / fy
@@ -43,18 +57,22 @@ internal fun RoomMap.measure(frame: Frame, camera: Pose, eye: Point, time: Float
                             mark = observe(Point(local[0], local[1], local[2]), eye, time)
                             if (mark != null) found = true
                         }
-                        val up = above[x / step]
+                        val up = above[leftX / tiles.step]
                         connect(diagonal, left, up, time)
                         connect(left, up, mark, time)
-                        above[x / step] = mark
+                        above[leftX / tiles.step] = mark
                         diagonal = up
                         left = mark
                     }
                 }
+                stats.inRange += tiles.inRange
+                stats.strongest = maxOf(stats.strongest, tiles.maxConfidence)
+                if (found) stats.used++
                 return found
             }
         }
     } catch (_: NotYetAvailableException) {
+        stats.unavailable++
         return false
     }
 }

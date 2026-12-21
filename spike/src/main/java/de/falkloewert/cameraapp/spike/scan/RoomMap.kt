@@ -23,6 +23,8 @@ internal class RoomMap {
 
     val points = ArrayList<Mark>()
     val faces = ArrayList<Face>()
+    private val landmarkIds = HashSet<Int>()
+    val landmarks get() = landmarkIds.size
     private val cells = HashMap<Triple<Int, Int, Int>, Mark>()
     private val triangles = HashSet<Long>()
     private var lastDepth = 0L
@@ -34,6 +36,14 @@ internal class RoomMap {
         if (timestamp <= lastDepth) return false
         lastDepth = timestamp
         return true
+    }
+
+    // SLAM landmarks give early feedback while depth warms up. Keep them out of the depth grid:
+    // neither observing a landmark twice nor moving past it can confirm an entire surface.
+    fun landmark(id: Int, p: Point, confidence: Float, eye: Point, time: Float) {
+        if (landmarks >= MAX_POINTS / 10 || points.size >= MAX_POINTS) return
+        if (confidence !in 0.1f..1f || p.distanceSquared(eye) !in 0.09f..36f) return
+        if (landmarkIds.add(id)) points.add(Mark(points.size, p, eye, time))
     }
 
     fun observe(p: Point, eye: Point, time: Float): Mark? {
