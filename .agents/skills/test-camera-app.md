@@ -56,6 +56,14 @@ Offline-Check für Formatierung, Clippy-Lints (`-D warnings`) sowie synthetische
 
 ## 3. Visueller UI-Beweis (Emulator Smoke-Test)
 
+**Erste Wahl für Agenten: auf dem Zorin-PC** (#255), Branch vorher pushen:
+
+```bash
+./scripts/pc-smoke.sh <branch>
+```
+
+Baut `:app-v2` im selben Worktree wie `pc-check.sh` (nach einem `pc-check` ist die APK schon fertig), startet das AVD `camera-smoke` (API 34, `pixel_6`, beide Kameras emuliert, Port 5570, legt es beim ersten Lauf selbst an), fährt den Rundgang und holt die Belege nach `build/pc-smoke/<branch>/` auf docker01. Exit `75` heißt: Falk spielt oder der PC hat zu wenig RAM frei. Dann den GitHub-Smoke im PR oder `scripts/acceptance/` auf docker01 nehmen, nicht erneut versuchen. Es läuft nur auf `emulator-5570`, nie auf einem angesteckten Pixel. Grafik per Software wie in der CI (`PC_SMOKE_GPU` überschreibt). `-gpu host` geht per SSH ohne Fenster nicht.
+
 Lokal (Emulator oder ADB-Gerät; bei mehreren Geräten `ANDROID_SERIAL=<serial>` setzen, auf docker01 z. B. `emulator-5560` aus `scripts/acceptance/emulator.sh start`) oder automatisch in GitHub Actions (`.github/workflows/ui-evidence.yml` bei PRs mit Änderungen unter `app-v2/**`, `core-camera/**`, `core-ui/**`):
 
 ```bash
