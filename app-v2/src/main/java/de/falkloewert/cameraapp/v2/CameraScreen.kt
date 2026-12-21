@@ -147,6 +147,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
+import de.falkloewert.cameraapp.core.camera.TrailKind
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
@@ -1094,6 +1095,14 @@ fun CameraScreen(
                                     }
                                 }
                             }
+                            TopSlot.TRAILS -> Tagged(Control.TRAIL_KIND) {
+                                SpeedRow {
+                                    shown.trailKinds.forEach { chip ->
+                                        val label = stringResource(if (chip.kind == TrailKind.LIGHT) R.string.long_light_trails else R.string.long_star_trails)
+                                        HeaderChip(label, chip.active, label) { viewModel.setTrailKind(chip.kind) }
+                                    }
+                                }
+                            }
                             TopSlot.HOLD_STILL -> HoldStillHint()
                             TopSlot.NONE -> Unit
                         }
@@ -1792,7 +1801,11 @@ private fun SpeedRow(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SpeedChip(speed: String, active: Boolean, description: String, onClick: () -> Unit) {
+private fun SpeedChip(speed: String, active: Boolean, description: String, onClick: () -> Unit) =
+    HeaderChip("$speed${ZoomFormatter.MULTIPLICATION_SIGN}", active, description, onClick)
+
+@Composable
+private fun HeaderChip(label: String, active: Boolean, description: String, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val colors = FilterChipDefaults.filterChipColors(
         containerColor = overlayContainer(),
@@ -1803,7 +1816,7 @@ private fun SpeedChip(speed: String, active: Boolean, description: String, onCli
     FilterChip(
         selected = active,
         onClick = onClick,
-        label = { Text("$speed${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
+        label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
         colors = colors,
         modifier = Modifier.semantics { contentDescription = description },
     )
@@ -1833,13 +1846,14 @@ private fun NightCaptureRing(progress: Float?, times: NightTimes?, saved: Boolea
 }
 
 /** What the slot over the viewfinder shows; one at a time, the first that applies. */
-private enum class TopSlot { RECORDING, MIC_HINT, SLOW_MOTION, TIME_LAPSE, HOLD_STILL, NONE }
+private enum class TopSlot { RECORDING, MIC_HINT, SLOW_MOTION, TIME_LAPSE, TRAILS, HOLD_STILL, NONE }
 
 private fun topSlot(state: CameraScreenState) = when {
     state.isRecording -> TopSlot.RECORDING
     state.showMicHint -> TopSlot.MIC_HINT
     state.slowMotionRates.isNotEmpty() -> TopSlot.SLOW_MOTION
     state.timeLapseFactors.isNotEmpty() -> TopSlot.TIME_LAPSE
+    state.trailKinds.isNotEmpty() -> TopSlot.TRAILS
     state.holdStill -> TopSlot.HOLD_STILL
     else -> TopSlot.NONE
 }

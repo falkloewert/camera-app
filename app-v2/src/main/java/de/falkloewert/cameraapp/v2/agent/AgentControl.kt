@@ -4,6 +4,7 @@ import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.TrailKind
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraAccess
@@ -116,6 +117,14 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 fps != null -> done { viewModel.setSlowMotionRate(fps) }
                 wanted in factors -> done { viewModel.setTimeLapseFactor(wanted) }
                 else -> unknownValue(cmd, value, (rates.keys + factors).map(Int::toString))
+            }
+        }
+        "spuren" -> onCamera { state ->
+            val kind = TRAILS[value]
+            when {
+                state.trailKinds.isEmpty() -> unavailable("Die Spuren-Art gibt es nur in der Langzeitbelichtung vor der Aufnahme, ohne Countdown.")
+                kind == null -> unknownValue(cmd, value, TRAILS.keys)
+                else -> done { viewModel.setTrailKind(kind) }
             }
         }
         // The focus ring's sliders (they show after a tap on the viewfinder; the agent needs no tap first).
@@ -332,6 +341,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "zoom" to (camera.zoomRatio * 100).roundToInt() / 100f,
             "zoomstufen" to state.zoomChips.map { it.ratio },
             "staerke" to strength(state),
+            "spuren" to state.trailKinds.firstOrNull { it.active }?.let { chip -> TRAILS.entries.first { it.value == chip.kind }.key },
             "helligkeit" to state.exposure?.takeIf { state.canFocus }?.let { mapOf("wert" to it.index, "min" to it.min, "max" to it.max) },
             "warm" to state.warmth?.takeIf { state.canFocus },
             "einstellungen" to state.settings?.takeIf { state.canOpenSettings }?.let { sheet ->
@@ -424,7 +434,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     companion object {
         val COMMANDS = listOf(
-            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
+            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "spuren", "helligkeit", "warm",
             "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
         )
 
@@ -454,6 +464,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "zeitlupe" to ScreenMode.SLOW_MOTION,
             "zeitraffer" to ScreenMode.TIME_LAPSE,
         )
+        private val TRAILS = linkedMapOf("licht" to TrailKind.LIGHT, "sterne" to TrailKind.STARS)
         private val LENSES = linkedMapOf("hinten" to LensFacing.BACK, "vorne" to LensFacing.FRONT)
         private val ON_OFF = linkedMapOf("an" to true, "aus" to false)
     }

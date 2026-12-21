@@ -29,6 +29,7 @@ class AgentCoverageTest {
         Control.GRID to "raster",
         Control.SLOW_MOTION_RATE to "staerke",
         Control.TIME_LAPSE_FACTOR to "staerke",
+        Control.TRAIL_KIND to "spuren",
         Control.PRO_BRIGHTNESS to "helligkeit",
         Control.PRO_WARMTH to "warm",
         Control.PRO_RESET to "zuruecksetzen",

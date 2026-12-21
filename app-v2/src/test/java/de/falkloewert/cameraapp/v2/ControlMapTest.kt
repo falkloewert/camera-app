@@ -66,6 +66,7 @@ class ControlMapTest {
         assertEquals(withLightAndDual, modesWith(Control.LIGHT))
         assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
+        assertEquals(listOf(ScreenMode.LONG_EXPOSURE), modesWith(Control.TRAIL_KIND))
         // High-speed and time-lapse clips carry no sound.
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.MIC_HINT))
         // Every capture can go into a Filmchen, the engine's capture folder applies to photos and recordings alike.

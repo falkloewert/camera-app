@@ -12,11 +12,11 @@ class LongExposureTest {
 
     @Test
     fun manualRangeAndIsoAreRespectedWithoutAnEndTime() {
-        val plan = longExposurePlan(100_000_000L, 4000, 500L..50_000_000L, 80..800)
+        val plan = longExposurePlan(TrailKind.STARS, 100_000_000L, 4000, 500L..50_000_000L, 80..800)
         assertEquals(50_000_000L, plan.frameExposureNs)
         assertEquals(800, plan.iso)
         assertFalse(plan.expired(Long.MAX_VALUE))
-        val bright = longExposurePlan(1_000L, 50, 900L..5_000_000L, 100..800)
+        val bright = longExposurePlan(TrailKind.LIGHT, 1_000L, 50, 900L..5_000_000L, 100..800)
         assertEquals(900L, bright.frameExposureNs)
         assertEquals(100, bright.iso)
         assertTrue(planAstro(1f, 1000, 100, 1_000_000, 30..200).expired(ASTRO_MAX_DURATION_MS))
@@ -77,18 +77,93 @@ class LongExposureTest {
     }
 
     @Test
-    fun oneModeAdaptsToLightAndLocksOnlyAValidFocus() {
+    fun bothVariantsAdaptToLightAndLockOnlyAValidFocus() {
         val range = 1L..16_000_000_000L
-        val dark = longExposurePlan(100_000_000L, 4000, range, 50..8000)
-        assertEquals(1_000_000_000L, dark.frameExposureNs)
-        assertEquals(400, dark.iso)
-        val bright = longExposurePlan(10_000_000L, 100, range, 50..8000)
+        val stars = longExposurePlan(TrailKind.STARS, 100_000_000L, 4000, range, 50..8000)
+        assertEquals(2_000_000_000L, stars.frameExposureNs)
+        assertEquals(200, stars.iso)
+        assertEquals(2_000L, stars.frameIntervalMs)
+        val light = longExposurePlan(TrailKind.LIGHT, 100_000_000L, 4000, range, 50..8000)
+        assertEquals(125_000_000L, light.frameExposureNs)
+        assertEquals(3200, light.iso)
+        // No pause between frames: the interval is the exposure itself.
+        assertEquals(125L, light.frameIntervalMs)
+        val bright = longExposurePlan(TrailKind.LIGHT, 10_000_000L, 100, range, 50..8000)
         assertEquals(20_000_000L, bright.frameExposureNs)
         assertEquals(50, bright.iso)
+        assertEquals(33L, bright.frameIntervalMs)
         assertEquals(0f, trailFocusDistance(false, 2f))
         assertEquals(0f, trailFocusDistance(true, null))
         assertEquals(0f, trailFocusDistance(true, Float.NaN))
         assertEquals(2f, trailFocusDistance(true, 2f))
+    }
+
+    @Test
+    fun aLostFrameShowsAsALongerGap() {
+        val gaps = TrailGaps()
+        assertEquals(0.0, gaps.maxMs(100_000_000L), 0.0)
+        for (ms in listOf(1_000L, 1_101L, 1_202L, 1_404L)) gaps.add(ms * 1_000_000)
+        assertEquals(102.0, gaps.maxMs(100_000_000L), 0.001)
+        assertEquals(34.667, gaps.meanMs(100_000_000L), 0.001)
+    }
+
+    @Test
+    fun aReusedFrameBufferDoesNotChangeTheStack() {
+        val frame = block(180, 4, 20)
+        val stack = LongExposureStack(2, 2)
+        stack.add(frame)
+        frame.y.fill(0)
+        frame.u.fill(0)
+        assertArrayEquals(block(180, 4).y, stack.result().y)
+        assertEquals(20.toByte(), stack.result().u[0])
+    }
+
+    @Test
+    fun starTrailsAreNeverPulledBackOntoTheFirstFrame() {
+        val w = 96
+        val h = 80
+        val sky = Random(135).nextBytes(w * h)
+        val moved = ByteArray(w * h) { if (it >= 4) sky[it - 4] else 0 }
+        fun frame(y: ByteArray) = AstroYuv(w, h, y, ByteArray(w * h / 4), ByteArray(w * h / 4))
+        val stack = LongExposureStack(w, h, align = false)
+        stack.add(frame(sky))
+        stack.add(frame(moved))
+        val expected = ByteArray(w * h) { maxOf(sky[it].toInt() and 255, moved[it].toInt() and 255).toByte() }
+        assertArrayEquals(expected, stack.result().y)
+    }
+
+    @Test
+    fun previewIsUprightAndKeepsBrightnessAndColor() {
+        // 4x2 sensor pixels make two preview pixels: grey 40 on the left, red on the right.
+        val y = byteArrayOf(40, 40, 76, 76, 40, 40, 76, 76)
+        val stack = LongExposureStack(4, 2)
+        stack.add(AstroYuv(4, 2, y, byteArrayOf(128.toByte(), 85), byteArrayOf(128.toByte(), 255.toByte())))
+        val grey = 0xFF282828.toInt()
+        val plain = stack.previewPixels(0)
+        assertEquals(grey, plain[0])
+        val red = plain[1]
+        assertTrue((red shr 16 and 255) > 250 && (red and 255) < 4 && (red shr 8 and 255) < 4)
+        assertArrayEquals(intArrayOf(grey, red), stack.previewPixels(90))
+        assertArrayEquals(intArrayOf(red, grey), stack.previewPixels(180))
+        assertArrayEquals(intArrayOf(red, grey), stack.previewPixels(270))
+        // Two rows tell a turn from a mirror: the top left corner goes top right, bottom right, bottom left.
+        val corner = LongExposureStack(4, 4)
+        corner.add(AstroYuv(4, 4, ByteArray(16) { if (it in listOf(0, 1, 4, 5)) 40 else 0 }, ByteArray(4) { 128.toByte() }, ByteArray(4) { 128.toByte() }))
+        assertEquals(listOf(0, 1, 3, 2), listOf(0, 90, 180, 270).map { corner.previewPixels(it).indexOf(grey) })
+    }
+
+    @Test
+    fun theVariantNeedsNoRebindAndIsFixedWhileRunning() {
+        val caps = FakeCameraEngine.DEFAULT_CAPABILITIES
+        val trails = CameraUiState(binding = BindingStatus.BOUND, longExposure = true)
+        assertEquals(TrailKind.LIGHT, trails.trailKind)
+        val stars = CameraStateReducer.reduce(trails, CameraAction.SetTrailKind(TrailKind.STARS), caps)
+        assertTrue(stars.accepted)
+        assertEquals(trails.copy(trailKind = TrailKind.STARS), stars.state)
+        val running = stars.state.copy(astroCapture = AstroCapture())
+        val late = CameraStateReducer.reduce(running, CameraAction.SetTrailKind(TrailKind.LIGHT), caps)
+        assertFalse(late.accepted)
+        assertEquals(TrailKind.STARS, late.state.trailKind)
     }
 
     @Test

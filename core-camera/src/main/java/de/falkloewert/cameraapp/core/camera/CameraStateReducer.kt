@@ -353,6 +353,12 @@ object CameraStateReducer {
                 } else ignore(state)
             }
 
+            is CameraAction.SetTrailKind -> when {
+                action.kind == state.trailKind -> ignore(state)
+                state.astroCapture != null -> reject(state, CameraErrorCode.NOT_READY, "capture running")
+                else -> accept(state.copy(trailKind = action.kind))
+            }
+
             CameraAction.SetLongExposure -> when {
                 state.longExposure -> ignore(state)
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)

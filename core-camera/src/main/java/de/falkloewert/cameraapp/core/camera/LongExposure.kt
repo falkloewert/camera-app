@@ -14,8 +14,22 @@ val CameraUiState.stackScreenSaver: Boolean
 internal fun isStackSize(w: Int, h: Int) =
     w in 2..1920 && h in 2..1920 && w % 2 == 0 && h % 2 == 0 && w * h <= 1920 * 1440
 
-/** Manual frames repeat as closely as possible for trails. Zero total means no deadline or frame quota. */
+/** Variant of the long exposure mode (#135). */
+enum class TrailKind(internal val targetNs: Long, internal val minIntervalMs: Long) {
+    /** Fast lights: short frames follow each other directly, so the trail visibly grows and stays bright. */
+    LIGHT(125_000_000L, 33L),
+
+    /** Tripod: longer frames with less noise, focus at infinity, never aligned to the moving sky. */
+    STARS(2_000_000_000L, 100L),
+}
+
+/**
+ * Manual frames repeat as closely as possible for trails. Zero total means no deadline or frame quota. The interval
+ * equals the exposure, so the sensor starts the next frame right away; [TrailKind.minIntervalMs] only bounds the CPU
+ * use in daylight. The session clamps the duration to the sensor limit.
+ */
 internal fun longExposurePlan(
+    kind: TrailKind,
     meteredNs: Long,
     meteredIso: Int,
     exposureRange: LongRange,
@@ -23,11 +37,36 @@ internal fun longExposurePlan(
 ): AstroPlan {
     require(exposureRange.first > 0 && !exposureRange.isEmpty() && isoRange.first > 0 && !isoRange.isEmpty())
     val product = meteredNs.toDouble() * meteredIso
-    val targetNs = 1_000_000_000L
-    val ns = minOf(targetNs, (product / isoRange.first).toLong()).coerceIn(exposureRange)
+    val ns = minOf(kind.targetNs, (product / isoRange.first).toLong()).coerceIn(exposureRange)
     val iso = (product / ns).roundToInt().coerceIn(isoRange)
-    // Keep CPU use bounded even in daylight. The session clamps the duration to the sensor limit.
-    return AstroPlan(0L, ns, iso, maxOf(100L, ns / 1_000_000L), 0)
+    return AstroPlan(0L, ns, iso, maxOf(kind.minIntervalMs, ns / 1_000_000L), 0)
+}
+
+/**
+ * Dark time between the stacked frames, from the sensor's start timestamps: a frame lost anywhere (sensor, reader or
+ * worker) shows up as a longer interval. One worker writes and reads.
+ */
+internal class TrailGaps {
+    private var last = 0L
+    private var intervals = 0
+    private var sumNs = 0L
+    private var maxNs = 0L
+
+    fun add(startNs: Long) {
+        if (last != 0L && startNs > last) {
+            intervals++
+            sumNs += startNs - last
+            maxNs = maxOf(maxNs, startNs - last)
+        }
+        last = startNs
+    }
+
+    /** Mean and longest gap in ms for frames exposed [exposureNs] each. */
+    fun meanMs(exposureNs: Long): Double = if (intervals == 0) 0.0 else ms(sumNs.toDouble() / intervals - exposureNs)
+
+    fun maxMs(exposureNs: Long): Double = if (intervals == 0) 0.0 else ms(maxNs.toDouble() - exposureNs)
+
+    private fun ms(ns: Double) = ns.coerceAtLeast(0.0) / 1_000_000
 }
 
 internal fun AstroPlan.expired(elapsedMs: Long) = totalMs > 0 && elapsedMs >= totalMs
@@ -128,53 +167,67 @@ private fun Byte.unsigned() = toInt() and 255
 
 /**
  * One reference and fixed-size planes regardless of elapsed time. Maximum uses unsigned luma and the colour
- * of the brightest sample of each 2x2 chroma block.
- * Only the worker touches these arrays. Cancellation drops the entire stack, including any partial row.
+ * of the brightest sample of each 2x2 chroma block. Without [align] frames stack as they are.
+ * Only the worker touches these arrays; a frame may be reused after [add]. Cancellation drops the entire stack,
+ * including any partial row.
  */
 internal class LongExposureStack(
     private val width: Int,
     private val height: Int,
+    private val align: Boolean = true,
 ) {
     init {
         require(isStackSize(width, height))
     }
 
     private var registration: FrameRegistration? = null
-    private val y = IntArray(width * height)
-    private val u = IntArray(width * height / 4)
-    private val v = IntArray(u.size)
+    private val y = ByteArray(width * height)
+    private val u = ByteArray(width * height / 4)
+    private val v = ByteArray(u.size)
     var count = 0
         private set
 
     fun add(frame: AstroYuv): Int {
         require(frame.width == width && frame.height == height)
+        if (count == 0) {
+            frame.y.copyInto(y)
+            frame.u.copyInto(u)
+            frame.v.copyInto(v)
+            if (align) registration = FrameRegistration(AstroYuv(width, height, frame.y.copyOf(), frame.u, frame.v))
+            count = 1
+            return count
+        }
         val shift = registration?.align(frame) ?: Shift()
-        if (registration == null) registration = FrameRegistration(frame)
         val chromaWidth = width / 2
         val cx = (shift.x + shift.x.sign) / 2
         val cy = (shift.y + shift.y.sign) / 2
         for (row in 0 until height step 2) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            val dstRow = row * width
+            val srcRow = (row + shift.y).coerceIn(0, height - 2) * width
+            val chromaRow = row / 2 * chromaWidth
+            val sampleRow = (row / 2 + cy).coerceIn(0, height / 2 - 1) * chromaWidth
             for (col in 0 until width step 2) {
-                val dst = row * width + col
-                val src = (row + shift.y).coerceIn(0, height - 2) * width + (col + shift.x).coerceIn(0, width - 2)
-                val c = row / 2 * chromaWidth + col / 2
-                val sample = (row / 2 + cy).coerceIn(0, height / 2 - 1) * chromaWidth +
-                    (col / 2 + cx).coerceIn(0, chromaWidth - 1)
+                val dst = dstRow + col
+                val src = srcRow + (col + shift.x).coerceIn(0, width - 2)
                 val a = frame.y[src].unsigned()
                 val b = frame.y[src + 1].unsigned()
                 val d = frame.y[src + width].unsigned()
                 val e = frame.y[src + width + 1].unsigned()
-                val peak = maxOf(maxOf(a, b), maxOf(d, e))
-                val old = maxOf(maxOf(y[dst], y[dst + 1]), maxOf(y[dst + width], y[dst + width + 1]))
-                if (count == 0 || peak > old) {
-                    u[c] = frame.u[sample].unsigned()
-                    v[c] = frame.v[sample].unsigned()
+                val oldA = y[dst].unsigned()
+                val oldB = y[dst + 1].unsigned()
+                val oldD = y[dst + width].unsigned()
+                val oldE = y[dst + width + 1].unsigned()
+                if (maxOf(maxOf(a, b), maxOf(d, e)) > maxOf(maxOf(oldA, oldB), maxOf(oldD, oldE))) {
+                    val c = chromaRow + col / 2
+                    val sample = sampleRow + (col / 2 + cx).coerceIn(0, chromaWidth - 1)
+                    u[c] = frame.u[sample]
+                    v[c] = frame.v[sample]
                 }
-                y[dst] = maxOf(y[dst], a)
-                y[dst + 1] = maxOf(y[dst + 1], b)
-                y[dst + width] = maxOf(y[dst + width], d)
-                y[dst + width + 1] = maxOf(y[dst + width + 1], e)
+                if (a > oldA) y[dst] = a.toByte()
+                if (b > oldB) y[dst + 1] = b.toByte()
+                if (d > oldD) y[dst + width] = d.toByte()
+                if (e > oldE) y[dst + width + 1] = e.toByte()
             }
         }
 
@@ -184,7 +237,40 @@ internal class LongExposureStack(
 
     fun result(): AstroYuv {
         check(count > 0)
-        fun plane(values: IntArray) = ByteArray(values.size) { values[it].toByte() }
-        return AstroYuv(width, height, plane(y), plane(u), plane(v))
+        return AstroYuv(width, height, y.copyOf(), u.copyOf(), v.copyOf())
+    }
+
+    /**
+     * Upright ARGB pixels at half size, turned clockwise by [rotationDegrees] (a multiple of 90; width and height
+     * swap at 90 and 270). One pixel per chroma block averages its luma, so thin trails do not break up.
+     */
+    fun previewPixels(rotationDegrees: Int): IntArray {
+        val w = width / 2
+        val h = height / 2
+        val out = IntArray(w * h)
+        val turn = Math.floorMod(rotationDegrees, 360)
+        for (row in 0 until h) {
+            var dst: Int
+            val step: Int
+            when (turn) {
+                90 -> { dst = h - 1 - row; step = h }
+                180 -> { dst = (h - row) * w - 1; step = -1 }
+                270 -> { dst = (w - 1) * h + row; step = -h }
+                else -> { dst = row * w; step = 1 }
+            }
+            for (col in 0 until w) {
+                val i = 2 * (row * width + col)
+                val luma = (y[i].unsigned() + y[i + 1].unsigned() + y[i + width].unsigned() + y[i + width + 1].unsigned()) shr 2
+                val cb = u[row * w + col].unsigned() - 128
+                val cr = v[row * w + col].unsigned() - 128
+                // JPEG full range (BT.601) in 16.16 fixed point.
+                val r = (luma + (91_881 * cr shr 16)).coerceIn(0, 255)
+                val g = (luma - (22_554 * cb + 46_802 * cr shr 16)).coerceIn(0, 255)
+                val b = (luma + (116_130 * cb shr 16)).coerceIn(0, 255)
+                out[dst] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                dst += step
+            }
+        }
+        return out
     }
 }

@@ -5,7 +5,7 @@
 
 ## Einträge
 
-- **2026-12-21 (Langzeitbelichtung #135)** Eigener Fotomodus für Licht- und Sternspuren. Start und Stopp per Auslöser, Live-Vorschau, Zielkreis, Laufzeit, Warnungen und Schoner ab 30 s. Speichert ein JPEG im Album oder Filmchen. Astro bleibt für Sternpunkte.
+- **2026-12-21 (Langzeitbelichtung #135)** Eigener Fotomodus für Licht- und Sternspuren. Start und Stopp per Auslöser, Live-Vorschau, Zielkreis, Laufzeit, Warnungen und Schoner ab 30 s. Speichert ein JPEG im Album oder Filmchen. Astro bleibt für Sternpunkte. Wahl in der Kopfzeile: **Lichtspuren** (125-ms-Bilder direkt hintereinander, Vorschau bis 10-mal je Sekunde) oder **Sternspuren** (2-s-Bilder, Fokus Unendlich, ohne Ausrichten). `AstroSession` loggt Lücken und verworfene Bilder (`Trail gaps`). Beim Wechsel Foto → Video deckt jetzt nur noch die echte Bildkopie den Sucher ab, bis 1,1 s Wartezeit statt schwarzer Frames.
 
 - **2026-12-19 (Astro-Modus #224)** Nacht-Blatt/Modus-Leiste bieten jetzt **Astro** (vorher grauer Platzhalter): Auslöser mit Sternen, Start ohne Stativ, Warten auf Ruhe („Handy ablegen / hinstellen“, X bricht ab), 3-s-Countdown mit Ton (Lautlos-Modus bleibt stumm), Fokus ∞. Eigene Camera2-Pipeline (AE aus, manuelle Zeit/ISO, YUV-Frames) plant die Dauer aus dem Anfangsbild (am Pixel kalibrierte Kurve, max. 4 min) und stapelt die Frames als Mittelwert mit progressiver Vorschau; großer Timer + echter Fortschrittsring, X → Stopp-Viereck nach dem ersten Frame, „Für bessere Fotos länger warten“/Wackel-Warnung über dem Auslöser, 1,5-s-Aufhebe-Puffer und einmaliger Hinweis „Gespeichert · Wackler erkannt“. Stack in 1920×1440-Klasse ohne Subpixel-Registrierung (Begründung im PR).
 

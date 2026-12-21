@@ -58,6 +58,9 @@ enum class Control(val label: String, val place: Place) {
     HELP("Info & Hilfe", Place.STATUS_BAND),
     SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
     TIME_LAPSE_FACTOR("Zeitraffer-Stärke", Place.TOP_BAR),
+
+    /** Light or star trails (#135): chips in the header before a long exposure starts. */
+    TRAIL_KIND("Spuren-Art", Place.TOP_BAR),
     MIC_HINT("Hinweis „Kein Ton“", Place.TOP_BAR),
     BRIGHTNESS("Helligkeit", Place.FOCUS_RING),
     WARMTH("Warm/Kalt", Place.FOCUS_RING),
@@ -199,7 +202,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.LONG_EXPOSURE, "Langzeitbelichtung", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.ADJUSTMENTS, Control.ZOOM, Control.PRO, Control.PRO_BRIGHTNESS,
+                Control.HELP, Control.TRAIL_KIND, Control.ADJUSTMENTS, Control.ZOOM, Control.PRO, Control.PRO_BRIGHTNESS,
                 Control.PRO_RESET, Control.PRO_RULER, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN,
                 Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),

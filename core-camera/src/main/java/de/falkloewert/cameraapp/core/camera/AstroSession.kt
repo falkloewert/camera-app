@@ -25,9 +25,11 @@ import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import java.nio.ByteBuffer
 import java.time.Instant
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -46,6 +48,12 @@ internal data class StackMetadata(
 
 /** Preview image edge shown on the phone while the stack grows. */
 private const val ASTRO_PREVIEW_EDGE = 480
+
+/** Shortest time between two previews of a long exposure: smooth to the eye, yet cheap in daylight. */
+private const val TRAIL_PREVIEW_MS = 100L
+
+/** Copied frames that may wait for the worker, so a preview or a busy core costs no part of a trail. */
+private const val TRAIL_QUEUE = 4
 
 /** Progress ticker while exposing, so timer and ring run smoothly between frames. */
 private const val ASTRO_TICK_MS = 250L
@@ -66,6 +74,7 @@ internal class AstroCameraSession(
     private val aspect: PhotoAspect,
     private val subfolder: String? = null,
     private val longExposure: Boolean = false,
+    private val trailKind: TrailKind = TrailKind.LIGHT,
     private val zoom: Float = 1f,
     private val compensation: Int = 0,
     private val previewEnabled: () -> Boolean,
@@ -87,8 +96,14 @@ internal class AstroCameraSession(
     private val cancelled = AtomicBoolean(false)
     private val saving = AtomicBoolean(false)
 
-    // A slow CPU can drop frames, but cannot accumulate a queue of full-sized images.
-    private val processingFrame = AtomicBoolean(false)
+    // A slow CPU can drop frames, but cannot accumulate an unbounded queue of full-sized images.
+    private val queued = AtomicInteger()
+    private val maxQueued = if (longExposure) TRAIL_QUEUE else 1
+
+    /** Buffers of stacked trail frames for reuse; the garbage of 30 full frames a second would cost some of them. */
+    private val spare = ConcurrentLinkedQueue<AstroYuv>()
+    private val dropped = AtomicInteger()
+    private val gaps = TrailGaps()
     private var longStack: LongExposureStack? = null
     private var lastPreviewMs = -1_000L
     private var started = Instant.now()
@@ -145,7 +160,7 @@ internal class AstroCameraSession(
                 maxExposureNs = min(times.upper, maxFrameNs)
                 sensitivityRange = requireNotNull(chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE))
                     .let { it.lower..it.upper }
-                focusAuto = longExposure && chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+                focusAuto = longExposure && trailKind == TrailKind.LIGHT && chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
                     ?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) == true
                 if (longExposure) zoomRatio = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.clamp(zoom)
                 size = chooseSize(chars)
@@ -153,7 +168,7 @@ internal class AstroCameraSession(
                 val reader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 4)
                 imageReader = reader
                 if (!longExposure) stacker = AstroStacker(size.width, size.height)
-                else longStack = LongExposureStack(size.width, size.height)
+                else longStack = LongExposureStack(size.width, size.height, align = trailKind == TrailKind.LIGHT)
                 reader.setOnImageAvailableListener({ r -> onImageAvailable(r) }, frameHandler)
                 openCamera()
                 cameraHandler.postDelayed({
@@ -267,16 +282,22 @@ internal class AstroCameraSession(
             // Frames of the auto phase still in the queue (or finishing after the switch) are not stacked.
             if (manualRequestStartNs == 0L || image.timestamp < manualRequestStartNs) return
             if (saving.get() || cancelled.get()) return
-            if (!processingFrame.compareAndSet(false, true)) return
-            val frame = copyYuv(image)
+            if (queued.get() >= maxQueued) {
+                dropped.incrementAndGet()
+                return
+            }
+            val frame = copyYuv(image, spare.poll())
+            val timestamp = image.timestamp
             val elapsed = elapsedMs()
+            queued.incrementAndGet()
             processing.execute {
                 try {
-                    processFrame(frame, elapsed)
+                    processFrame(frame, elapsed, timestamp)
+                    if (longExposure) spare.offer(frame)
                 } catch (t: Throwable) {
                     if (!cancelled.get()) fail(CameraErrorCode.CAPTURE_FAILED, "stack failed: ${t.message}")
                 } finally {
-                    processingFrame.set(false)
+                    queued.decrementAndGet()
                 }
             }
         } catch (t: Throwable) {
@@ -304,7 +325,7 @@ internal class AstroCameraSession(
         val next = if (!longExposure) {
             planAstro(luma, autoExposureNs, autoIso, maxExposureNs, sensitivityRange)
         } else {
-            longExposurePlan(autoExposureNs, autoIso, minExposureNs..maxExposureNs, sensitivityRange)
+            longExposurePlan(trailKind, autoExposureNs, autoIso, minExposureNs..maxExposureNs, sensitivityRange)
         }
         started = Instant.now()
         startedAtMs = SystemClock.elapsedRealtime()
@@ -342,7 +363,8 @@ internal class AstroCameraSession(
                 override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
                     if (measured != null) return
                     measured = result
-                    Log.i(TAG, "Manual longExposure=$longExposure exposure=${result.get(CaptureResult.SENSOR_EXPOSURE_TIME)}ns " +
+                    Log.i(TAG, "Manual longExposure=$longExposure trails=$trailKind duration=${result.get(CaptureResult.SENSOR_FRAME_DURATION)}ns " +
+                        "focus=${result.get(CaptureResult.LENS_FOCUS_DISTANCE)} exposure=${result.get(CaptureResult.SENSOR_EXPOSURE_TIME)}ns " +
                         "iso=${result.get(CaptureResult.SENSOR_SENSITIVITY)} zoom=${result.get(CaptureResult.CONTROL_ZOOM_RATIO)}")
                 }
             }, cameraHandler)
@@ -368,16 +390,26 @@ internal class AstroCameraSession(
         }
     }
 
-    private fun processFrame(frame: AstroYuv, elapsedMs: Long) {
-        if (cancelled.get() || released.get() || saving.get()) return
+    private fun processFrame(frame: AstroYuv, elapsedMs: Long, timestampNs: Long) {
+        // Trail frames still queued at the stop belong to the picture; the save waits behind them on this worker.
+        if (cancelled.get() || released.get() || (saving.get() && (!longExposure || finished.get()))) return
         val count = longStack?.add(frame) ?: checkNotNull(stacker).add(frame, elapsedMs)
+        gaps.add(timestampNs)
         framesDone = count
         lastFrameAt = elapsedMs
-        val preview = if (elapsedMs - lastPreviewMs >= 500L && previewEnabled() && !saving.get() && !cancelled.get()) {
+        val interval = if (longExposure) TRAIL_PREVIEW_MS else 500L
+        val preview = if (elapsedMs - lastPreviewMs >= interval && previewEnabled() && !saving.get() && !cancelled.get()) {
             lastPreviewMs = elapsedMs
-            previewBitmap(render(), ASTRO_PREVIEW_EDGE, rotationDegrees)
+            longStack?.let(::trailPreview) ?: previewBitmap(render(), ASTRO_PREVIEW_EDGE, rotationDegrees)
         } else null
         emitProgress(elapsedMs(), plan?.totalMs ?: 0L, count, preview, false)
+    }
+
+    private fun trailPreview(stack: LongExposureStack): Bitmap {
+        val turned = rotationDegrees % 180 != 0
+        val w = if (turned) size.height / 2 else size.width / 2
+        val h = if (turned) size.width / 2 else size.height / 2
+        return Bitmap.createBitmap(stack.previewPixels(rotationDegrees), w, h, Bitmap.Config.ARGB_8888)
     }
 
     private fun render(): AstroYuv {
@@ -415,6 +447,11 @@ internal class AstroCameraSession(
                 val discarded = if (manual) stacker?.discardRecent(stopElapsed, ASTRO_STOP_BUFFER_MS) ?: 0 else 0
                 val count = longStack?.count ?: stacker?.count ?: 0
                 Log.i(TAG, "Astro stopping: manual=$manual elapsed=${stopElapsed}ms discarded=$discarded frames=$count")
+                if (longExposure) {
+                    val exposure = measured?.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: current.frameExposureNs
+                    Log.i(TAG, "Trail gaps: mean=${gaps.meanMs(exposure)}ms max=${gaps.maxMs(exposure)}ms " +
+                        "exposure=${exposure / 1_000_000}ms dropped=${dropped.get()}")
+                }
                 if (count <= 0) {
                     finish(CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED, "no astro frames")))
                     return@execute
@@ -505,35 +542,31 @@ internal class AstroCameraSession(
         return matching.ifEmpty { small }.maxByOrNull { it.width * it.height } ?: error("No bounded YUV size")
     }
 
-    private fun copyYuv(image: Image): AstroYuv {
+    private fun copyYuv(image: Image, reuse: AstroYuv?): AstroYuv {
         val w = image.width
         val h = image.height
         val planes = image.planes
-        val y = ByteArray(w * h)
-        copyPlane(planes[0].buffer, planes[0].rowStride, planes[0].pixelStride, y, w, h)
         val cw = w / 2
         val ch = h / 2
-        val u = ByteArray(cw * ch)
-        val v = ByteArray(cw * ch)
-        copyPlane(planes[1].buffer, planes[1].rowStride, planes[1].pixelStride, u, cw, ch)
-        copyPlane(planes[2].buffer, planes[2].rowStride, planes[2].pixelStride, v, cw, ch)
-        return AstroYuv(w, h, y, u, v)
+        val frame = reuse ?: AstroYuv(w, h, ByteArray(w * h), ByteArray(cw * ch), ByteArray(cw * ch))
+        copyPlane(planes[0].buffer, planes[0].rowStride, planes[0].pixelStride, frame.y, w, h)
+        copyPlane(planes[1].buffer, planes[1].rowStride, planes[1].pixelStride, frame.u, cw, ch)
+        copyPlane(planes[2].buffer, planes[2].rowStride, planes[2].pixelStride, frame.v, cw, ch)
+        return frame
     }
 
     private fun copyPlane(buffer: ByteBuffer, rowStride: Int, pixelStride: Int, out: ByteArray, width: Int, height: Int) {
         val base = buffer.position()
+        val source = buffer.duplicate()
+        // Interleaved chroma: one bulk read per row is far cheaper than a buffer access per sample.
+        val line = if (pixelStride == 1) null else ByteArray((width - 1) * pixelStride + 1)
         for (row in 0 until height) {
-            val rowStart = base + row * rowStride
-            if (pixelStride == 1) {
-                val dup = buffer.duplicate()
-                dup.position(rowStart)
-                dup.get(out, row * width, width)
+            source.position(base + row * rowStride)
+            if (line == null) {
+                source.get(out, row * width, width)
             } else {
-                var index = rowStart
-                for (col in 0 until width) {
-                    out[row * width + col] = buffer.get(index)
-                    index += pixelStride
-                }
+                source.get(line)
+                for (col in 0 until width) out[row * width + col] = line[col * pixelStride]
             }
         }
     }

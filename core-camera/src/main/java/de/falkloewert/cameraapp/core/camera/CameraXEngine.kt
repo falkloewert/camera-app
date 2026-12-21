@@ -524,7 +524,8 @@ class CameraXEngine(
             }
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
-            CameraAction.WakeLongExposure -> Unit
+            // The trail kind is read when the stack starts.
+            CameraAction.WakeLongExposure, is CameraAction.SetTrailKind -> Unit
             CameraAction.StartAstro -> startAstroCapture()
             CameraAction.StopAstro -> stopAstroCapture()
             CameraAction.CancelAstro -> cancelAstroCapture()
@@ -1306,6 +1307,7 @@ class CameraXEngine(
                 subfolder = folder,
                 mainExecutor = mainExecutor,
                 longExposure = current.longExposure,
+                trailKind = current.trailKind,
                 previewEnabled = { !_state.value.stackScreenSaver },
                 zoom = current.zoomRatio,
                 compensation = current.effectiveExposure,

@@ -22,6 +22,7 @@ import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
+import de.falkloewert.cameraapp.core.camera.TrailKind
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
@@ -100,6 +101,10 @@ data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 /** One time-lapse speed button: the clip plays [factor] times faster than real time. */
 @Immutable
 data class TimeLapseChip(val factor: Int, val active: Boolean)
+
+/** One variant button of the long exposure (#135). */
+@Immutable
+data class TrailChip(val kind: TrailKind, val active: Boolean)
 
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
 @Immutable
@@ -232,6 +237,8 @@ data class CameraScreenState(
     val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
     /** Speed choice in time lapse before recording, see [timeLapseChips]. */
     val timeLapseFactors: List<TimeLapseChip> = emptyList(),
+    /** Light or star trails before a long exposure, see [trailChips]. */
+    val trailKinds: List<TrailChip> = emptyList(),
     /** Speed-up of a time lapse, for the expected clip length next to the recording time; null in other modes. */
     val timeLapseFactor: Int? = null,
     /** Width to height of the viewfinder, see [viewfinderAspect]. */
@@ -447,6 +454,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             emptyList()
         },
         timeLapseFactors = if (allows(Control.TIME_LAPSE_FACTOR) && local.countdown == null) timeLapseChips(engine) else emptyList(),
+        trailKinds = if (allows(Control.TRAIL_KIND) && local.countdown == null) trailChips(engine) else emptyList(),
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
@@ -604,6 +612,12 @@ internal fun slowMotionRateChips(engine: CameraUiState, rates: List<Int>): List<
 internal fun timeLapseChips(engine: CameraUiState): List<TimeLapseChip> {
     if (engine.mode != CaptureMode.TIME_LAPSE || engine.isRecording) return emptyList()
     return TimeLapse.FACTORS.map { TimeLapseChip(it, active = it == engine.timeLapseFactor) }
+}
+
+/** Buttons only before a long exposure; the variant is fixed for the whole stack. */
+internal fun trailChips(engine: CameraUiState): List<TrailChip> {
+    if (!engine.longExposure || engine.astroCapture != null) return emptyList()
+    return TrailKind.entries.map { TrailChip(it, active = it == engine.trailKind) }
 }
 
 /**

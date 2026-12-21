@@ -201,6 +201,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | – | – | ✓ | – |
 | Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | – | – | ✓ |
+| Spuren-Art `TRAIL_KIND` | Kopfzeile | – | – | – | – | ✓ | – | – | – | – |
 | Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | – | ✓ | ✓ | – | – |
 | Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
 | Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | – | – | ✓ | – | – | ✓ |
@@ -264,7 +265,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 
 ### 6.7a Langzeitbelichtung (#135)
 
-- In der Foto-Leiste direkt nach Astro. Ein Modus für alle Lichtspuren, auch Sternspuren. Streifensymbol im Auslöser, Zoom über dem Auslöser und Helligkeit im Regler-Blatt. Vor dem Start bleiben Timer, Raster, Format und Filmchen verfügbar. Ohne manuellen Sensor oder passendes YUV-Format entfällt der Eintrag.
+- In der Foto-Leiste direkt nach Astro. Ein Modus mit zwei Varianten: **Lichtspuren** (Vorgabe, schnelle Bewegung) und **Sternspuren** (Stativ, längere Einzelbilder, Fokus auf Unendlich). Die Wahl steht als zwei Chips in der Kopfzeile wie die Zeitraffer-Stärke, nur vor Countdown und Aufnahme; der Zoom über dem Auslöser bleibt frei. Sternpunkte macht Astro. Streifensymbol im Auslöser, Zoom über dem Auslöser und Helligkeit im Regler-Blatt. Vor dem Start bleiben Timer, Raster, Format und Filmchen verfügbar. Ohne manuellen Sensor oder passendes YUV-Format entfällt der Eintrag.
 - Der normale Timer gilt. Kein Warten auf Ruhe. Bis zum ersten fertigen Bild bricht X ab, danach speichert das Stopp-Viereck. Die übrigen Knöpfe verschwinden wie bei einer Aufnahme (§7). Der Sucher zeigt den wachsenden Stapel, „Ruhig halten“, Zielkreis mit Gyro-Punkt und verstrichene Zeit. Der schwarze Schoner ab 30 s zeigt Uhr, Akku, Streifensymbol, blinkenden roten Punkt und ggf. Warnungen. Der erste Tipp weckt nur.
 
 ### 6.8 Astro-Modus (#224)

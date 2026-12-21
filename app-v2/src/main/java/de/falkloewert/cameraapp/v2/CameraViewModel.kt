@@ -19,6 +19,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
+import de.falkloewert.cameraapp.core.camera.TrailKind
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import android.net.Uri
@@ -667,6 +668,8 @@ class CameraViewModel(
     fun setSlowMotionRate(fps: Int) = engine.dispatch(CameraAction.SetSlowMotionRate(fps))
 
     fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
+
+    fun setTrailKind(kind: TrailKind) = engine.dispatch(CameraAction.SetTrailKind(kind))
 
     /** [factor] is the scale change of one pinch step; the engine clamps to the zoom range. */
     fun pinchZoom(factor: Float) = setZoom(engine.state.value.zoomRatio * factor)

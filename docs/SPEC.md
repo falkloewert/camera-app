@@ -112,7 +112,7 @@
 
 ### Langzeitbelichtung (#135)
 
-„Langzeitbelichtung“ steht in der Foto-Leiste auf Kameras mit manueller Belichtung und geeignetem YUV-Format. Ein Tipp startet die Aufnahme, der nächste speichert ein JPEG im Album oder Filmchen. Die Dauer ist frei. Helle Bewegungen zeichnen Spuren, etwa Autoscheinwerfer oder Sterne. Astro bleibt für Sternpunkte. Zielkreis, Laufzeit, Zwischenbild und Akku- und Wärmewarnung begleiten die Aufnahme. Der erste Tipp nach dem Abdunkeln weckt nur. Ein zusätzliches Zeitraffer-Video bleibt offen.
+„Langzeitbelichtung“ steht in der Foto-Leiste auf Kameras mit manueller Belichtung und geeignetem YUV-Format. Ein Tipp startet die Aufnahme, der nächste speichert ein JPEG im Album oder Filmchen. Die Dauer ist frei. Oben stehen zwei Varianten: „Lichtspuren“ (Vorgabe) für bewegte Lampen und Autos, „Sternspuren“ für den Nachthimmel am Stativ mit längeren Einzelbildern und Fokus auf Unendlich. Astro bleibt für Sternpunkte. Zielkreis, Laufzeit, Zwischenbild und Akku- und Wärmewarnung begleiten die Aufnahme. Der erste Tipp nach dem Abdunkeln weckt nur. Ein zusätzliches Zeitraffer-Video bleibt offen.
 
 ### 4.7 Abgeblasene & gemerkte Punkte (für v2 im Hinterkopf)
 
