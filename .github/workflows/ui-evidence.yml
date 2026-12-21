@@ -9,6 +9,15 @@ on:
       - 'core-ui/**'
       - 'scripts/emulator-smoke.sh'
       - '.github/workflows/ui-evidence.yml'
+  # Also on master: keeps master's health visible after every merge.
+  push:
+    branches: [master]
+    paths:
+      - 'app-v2/**'
+      - 'core-camera/**'
+      - 'core-ui/**'
+      - 'scripts/emulator-smoke.sh'
+      - '.github/workflows/ui-evidence.yml'
   workflow_dispatch:
 
 concurrency:
@@ -60,8 +69,9 @@ jobs:
           arch: x86_64
           target: default
           profile: pixel_6
+          cores: 4
           disk-size: 2048M
-          ram-size: 2048M
+          ram-size: 4096M
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           disable-animations: true
           script: ./scripts/emulator-smoke.sh app-v2/build/outputs/apk/debug/app-v2-debug.apk build/ui-evidence
