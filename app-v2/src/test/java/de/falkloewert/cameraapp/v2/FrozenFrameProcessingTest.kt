@@ -79,6 +79,18 @@ class FrozenFrameProcessingTest {
     }
 
     @Test
+    fun frozenCaptureSizeDetectsTinyFastPathBitmaps() {
+        val (w, h) = scaledDimensions(1080, 1440, 128)
+        assertTrue(isFrozenCaptureSized(w, h))
+        assertTrue(isFrozenCaptureSized(128, 72))
+        assertTrue(isFrozenCaptureSized(128, 128))
+        assertFalse(isFrozenCaptureSized(129, 128))
+        assertFalse(isFrozenCaptureSized(1080, 1440))
+        assertFalse(isFrozenCaptureSized(0, 128))
+        assertFalse(isFrozenCaptureSized(128, 0))
+    }
+
+    @Test
     fun boxBlurKeepsUniformColorUnchanged() {
         val color = argb(255, 180, 95, 42)
         val pixels = IntArray(16 * 12) { color }

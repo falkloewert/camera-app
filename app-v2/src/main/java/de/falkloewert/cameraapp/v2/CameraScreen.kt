@@ -160,6 +160,7 @@ import java.io.FileNotFoundException
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
@@ -198,7 +199,10 @@ private const val FROZEN_CAPTURE_MAX_EDGE = 128
 private const val FROZEN_BLUR_RADIUS = 2
 private const val FROZEN_BLUR_PASSES = 2
 
-/** One thread for PixelCopy black-frame probes: callbacks and pixel checks never stall the UI thread. */
+/** Generous bound for the tiny PixelCopy capture so slow emulators do not hit CameraX's 100 ms limit. */
+private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 400L
+
+/** One thread for PixelCopy frozen-frame copies and black-frame probes so callbacks never stall the UI thread. */
 private val previewCopyHandler: Handler by lazy {
     Handler(HandlerThread("PreviewCopy").apply { start() }.looper)
 }
@@ -302,12 +306,80 @@ internal fun boxBlurArgb(pixels: IntArray, width: Int, height: Int, radius: Int,
     }
 }
 
+/** True when a captured preview frame is already at or below the pre-blurred target size. */
+internal fun isFrozenCaptureSized(width: Int, height: Int): Boolean =
+    width > 0 && height > 0 && maxOf(width, height) <= FROZEN_CAPTURE_MAX_EDGE
+
+/**
+ * Captures a tiny ([FROZEN_CAPTURE_MAX_EDGE] px max edge) preview copy without hitting CameraX's
+ * full-resolution 100 ms [PreviewView.getBitmap] semaphore on the main thread. Falls back to
+ * [PreviewView.safeBitmap] (#238) if neither child fast path succeeds.
+ */
+private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
+    val viewWidth = view.width
+    val viewHeight = view.height
+    if (viewWidth <= 0 || viewHeight <= 0) return null
+    val (targetWidth, targetHeight) = scaledDimensions(viewWidth, viewHeight, FROZEN_CAPTURE_MAX_EDGE)
+    view.findChild<TextureView>()?.let { textureView ->
+        if (textureView.isAvailable) {
+            val copy = runCatching { textureView.getBitmap(targetWidth, targetHeight) }.getOrNull()
+            if (copy != null) return copy
+        }
+    }
+    view.findChild<SurfaceView>()?.let { surfaceView ->
+        val copy = copySurfaceView(surfaceView, targetWidth, targetHeight)
+        if (copy != null) return copy
+    }
+    return view.safeBitmap()
+}
+
+private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height: Int): Bitmap? {
+    if (surfaceView.holder.surface?.isValid != true) return null
+    return withTimeoutOrNull(FROZEN_PIXEL_COPY_TIMEOUT_MS) {
+        suspendCancellableCoroutine { cont ->
+            val posted = previewCopyHandler.post {
+                if (!cont.isActive) return@post
+                val surface = surfaceView.holder.surface
+                if (surface == null || !surface.isValid) {
+                    if (cont.isActive) cont.resume(null)
+                    return@post
+                }
+                val dest = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
+                    if (!cont.isActive) {
+                        dest.recycle()
+                        return@OnPixelCopyFinishedListener
+                    }
+                    if (result == PixelCopy.SUCCESS) {
+                        cont.resume(dest)
+                    } else {
+                        dest.recycle()
+                        cont.resume(null)
+                    }
+                }
+                try {
+                    PixelCopy.request(surfaceView, dest, listener, previewCopyHandler)
+                } catch (_: Throwable) {
+                    dest.recycle()
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+            if (!posted && cont.isActive) cont.resume(null)
+        }
+    }
+}
+
 /** Compose may still be drawing [picture], even if createScaledBitmap returns the original. */
 private fun prepareFrozenFrame(picture: Bitmap): ImageBitmap {
     val (width, height) = scaledDimensions(picture.width, picture.height, FROZEN_CAPTURE_MAX_EDGE)
-    val scaled = Bitmap.createScaledBitmap(picture, width, height, true)
+    val scaled = if (width == picture.width && height == picture.height) {
+        picture
+    } else {
+        Bitmap.createScaledBitmap(picture, width, height, true)
+    }
     val pixels = IntArray(width * height)
     scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+    if (scaled !== picture) scaled.recycle()
     boxBlurArgb(pixels, width, height, radius = FROZEN_BLUR_RADIUS, passes = FROZEN_BLUR_PASSES)
     return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
@@ -422,8 +494,8 @@ private fun PreviewView.showsBlackFallback(): Boolean {
 /**
  * The preview's last frame over a rebind until the new session streams, see `CameraAction.BindPreview`. One
  * transition path for every mode, lens, dual and night switch; the decisions live in [ViewfinderTransition]
- * (JVM-tested). [freeze] publishes the correctly cropped preview (#238) before unbind. Only the tiny
- * blurred replacement is prepared asynchronously.
+ * (JVM-tested). [freeze] captures a tiny preview copy off the main thread, blurs it when already tiny, and
+ * publishes the overlay before unbind; the full-res fallback (#238) still blurs asynchronously.
  */
 private class FrozenFrame(private val view: PreviewView, private val scope: CoroutineScope) {
     var image by mutableStateOf<ImageBitmap?>(null)
@@ -454,12 +526,47 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
     suspend fun freeze() {
         val capture = transition.begin(view.streaming())
         val cycle = transition.cycle
-        val picture = if (capture) view.safeBitmap() else null
-        // Publish on Main before the first suspension, even when getBitmap failed.
-        protectSurface = false
-        rebinds = cycle
-        if (capture) {
-            if (picture == null || !transition.frameArrived(cycle)) return
+        if (!capture) {
+            protectSurface = false
+            rebinds = cycle
+            // The engine runs on Main.immediate without a Compose frame clock. Give the overlay one
+            // frame, yielding past the frame callback so unbind does not run before traversal.
+            awaitFrame()
+            yield()
+            return
+        }
+        val picture: Bitmap?
+        val blurred: ImageBitmap?
+        try {
+            picture = captureFrozenBitmap(view)
+            blurred = if (picture != null && isFrozenCaptureSized(picture.width, picture.height)) {
+                withContext(Dispatchers.Default) {
+                    runCatching { prepareFrozenFrame(picture) }.getOrNull()
+                }
+            } else {
+                null
+            }
+        } catch (e: CancellationException) {
+            if (transition.cycle == cycle) {
+                protectSurface = view.streaming() && transition.phase != ViewfinderTransition.Phase.WAITING
+                rebinds = cycle
+            }
+            throw e
+        }
+        if (transition.cycle != cycle) {
+            picture?.recycle()
+            return
+        }
+        if (picture == null || !transition.frameArrived(cycle)) {
+            picture?.recycle()
+            protectSurface = view.streaming() && transition.phase != ViewfinderTransition.Phase.WAITING
+            rebinds = cycle
+            return
+        }
+        if (blurred != null) {
+            picture.recycle()
+            image = blurred
+        } else {
             image = picture.asImageBitmap()
             scope.launch(Dispatchers.Default) {
                 val frame = runCatching { prepareFrozenFrame(picture) }.getOrNull() ?: return@launch
@@ -468,6 +575,8 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
                 }
             }
         }
+        protectSurface = false
+        rebinds = cycle
         // The engine runs on Main.immediate without a Compose frame clock. Give the overlay one
         // frame, yielding past the frame callback so unbind does not run before traversal.
         awaitFrame()
@@ -582,6 +691,8 @@ fun CameraScreen(
         repeat(if (useFastProbe) 1 else 2) { withFrameNanos { } }
         frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
         frozen.clear(cycle)
+        // Reset while image is null so a subsequent switch never renders 1 frame at alpha = 0f.
+        frozenAlpha.snapTo(1f)
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
