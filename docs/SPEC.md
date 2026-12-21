@@ -131,4 +131,6 @@
 
 **Bedienvorschlag.** Ein Eintrag „3D-Scan“ in der Foto-Welt. „Objekt · Raum“ ersetzt vor dem Start die Zoom-Stufen. Während der Aufnahme bleiben Motiv und Linse fest. Der Auslöser startet und beendet beide Abläufe. Bei verlorener Position zeigt die App einen Hinweis und zählt keinen Fortschritt.
 
-**Stand #248.** Nur der Hardware-Spike prüft die zeitliche Zuordnung von Bild und Position für beide Wege. Er speichert keine Fotos und erstellt noch kein Modell. Vor dem Einbau in die Kamera folgen die Messung am Gerät, je ein Rekonstruktionsversuch pro Ziel und die Einträge in der Bedien-Landkarte.
+**Raumaufnahme · Variante C (21.12.2026).** Neue Punkte und Flächen leuchten kurz auf, danach bleiben sie dezent im Raum sichtbar. Ein kleines Bild schwebt kurz nahe seiner Aufnahmeposition und löst sich auf. Beim Beenden fährt die Ansicht vom letzten Kamerablick in eine schräge Außenansicht. Die Darstellung lässt sich ändern, ohne die Messung zu ändern.
+
+**Stand #248.** Der Hardware-Spike prüft die zeitliche Zuordnung von Bild und Position für beide Wege. Im Raumtest zeigt er bei verfügbarer Rohtiefe eine vorläufige Skizze. Flächen brauchen Messungen von verschiedenen Positionen. Die Skizze zeigt beobachtete Geometrie, keine garantierte Fotoabdeckung. Der Test speichert keine Fotos und erstellt noch kein fotorealistisches Modell. Vor dem Einbau in die Kamera folgen die Messung am Gerät, je ein Rekonstruktionsversuch pro Ziel und die Einträge in der Bedien-Landkarte.

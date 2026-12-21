@@ -1,0 +1,107 @@
+package de.falkloewert.cameraapp.spike.scan
+
+import android.opengl.GLES20.*
+import android.opengl.Matrix
+import com.google.ar.core.Anchor
+import com.google.ar.core.Frame
+import com.google.ar.core.Pose
+import com.google.ar.core.Session
+import com.google.ar.core.TrackingState
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** GL-thread state for the room path. Overview rendering needs neither the camera nor a live AR session. */
+internal class RoomScan {
+    private val map = RoomMap()
+    private var anchor: Anchor? = null
+    private var lastEye: Pose? = null
+    private var destination: Pose? = null
+    private var startTime = 0f
+    private val projection = FloatArray(16)
+    private val view = FloatArray(16)
+    private val vp = FloatArray(16)
+    private lateinit var drawing: RoomDrawing
+    val inOverview get() = destination != null
+
+    fun create() {
+        drawing = RoomDrawing()
+    }
+
+    private fun matrix(pose: Pose) {
+        pose.inverse().toMatrix(view, 0)
+        Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
+    }
+
+    fun live(
+        session: Session, frame: Frame, matched: Boolean, time: Float,
+        width: Int, height: Int, cameraPreview: () -> Unit,
+    ) {
+        val camera = frame.camera
+        if (camera.trackingState != TrackingState.TRACKING) {
+            drawing.clearPhoto()
+            return
+        }
+        if (anchor == null && matched) {
+            val p = camera.pose
+            anchor = session.createAnchor(Pose.makeTranslation(p.tx(), p.ty(), p.tz()))
+        }
+        val origin = anchor ?: return
+        if (origin.trackingState != TrackingState.TRACKING) {
+            drawing.clearPhoto()
+            return
+        }
+        val relative = origin.pose.inverse()
+        val eye = relative.compose(camera.displayOrientedPose)
+        lastEye = eye
+        camera.getProjectionMatrix(projection, 0, .05f, 100f)
+        matrix(eye)
+        val position = Point(eye.tx(), eye.ty(), eye.tz())
+        if (matched && map.measure(frame, relative.compose(camera.pose), position, time) &&
+            map.takeThumbnail(position, time)) {
+            val scale = minOf(1f, 192f / maxOf(width, height))
+            val w = (width * scale).toInt().coerceAtLeast(1)
+            val h = (height * scale).toInt().coerceAtLeast(1)
+            glViewport(0, 0, w, h)
+            cameraPreview()
+            drawing.rememberPhoto(w, h, vp, time)
+            glViewport(0, 0, width, height)
+            cameraPreview()
+        }
+        drawing.draw(map, vp, time, 0f)
+    }
+
+    fun summary() = "${map.points.size} Punkte · ${map.faces.size} Dreiecke"
+
+    fun finish(time: Float): Boolean {
+        val bounds = map.bounds() ?: return false
+        val eye = lastEye ?: return false
+        drawing.clearPhoto()
+        anchor?.detach()
+        anchor = null
+        // Fit the bounding sphere even in portrait and keep the viewing direction near the last heading.
+        val center = bounds.center
+        val focal = maxOf(projection[0] / (1 - kotlin.math.abs(projection[8])).coerceAtLeast(.1f),
+            projection[5] / (1 - kotlin.math.abs(projection[9])).coerceAtLeast(.1f))
+        val distance = bounds.radius * kotlin.math.sqrt(1 + focal * focal) * 1.15f
+        val back = eye.zAxis
+        val yaw = atan2(back[0], back[2]) + .46f
+        val pitch = -.68f
+        val rotation = Pose.makeRotation(0f, sin(yaw / 2), 0f, cos(yaw / 2))
+            .compose(Pose.makeRotation(sin(pitch / 2), 0f, 0f, cos(pitch / 2)))
+        destination = Pose.makeTranslation(center.x, center.y, center.z)
+            .compose(rotation).compose(Pose.makeTranslation(0f, 0f, distance))
+        startTime = time
+        return true
+    }
+
+    fun overview(time: Float): Boolean {
+        val t = ((time - startTime) / 1.65f).coerceIn(0f, 1f)
+        val progress = t * t * (3 - 2 * t)
+        matrix(Pose.makeInterpolated(checkNotNull(lastEye), checkNotNull(destination), progress))
+        glClearColor(.035f, .063f, .078f, 1f)
+        glClear(GL_COLOR_BUFFER_BIT)
+        drawing.draw(map, vp, time, progress)
+        return t == 1f
+    }
+}

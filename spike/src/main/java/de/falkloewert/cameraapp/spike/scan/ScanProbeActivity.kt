@@ -34,6 +34,8 @@ class ScanProbeActivity : ComponentActivity() {
     private var message by mutableStateOf("")
     private var details by mutableStateOf("")
     private var route by mutableStateOf<Route?>(null)
+    private var finishingRoom by mutableStateOf(false)
+    private var overview by mutableStateOf(false)
     private var session: Session? = null
     private var renderer: ScanRenderer? = null
     private var pendingInstall: Route? = null
@@ -50,7 +52,9 @@ class ScanProbeActivity : ComponentActivity() {
                         Text("3D-Scan · Kameratest", style = MaterialTheme.typography.titleLarge)
                         preview?.let { view ->
                             AndroidView(factory = { view }, modifier = Modifier.fillMaxWidth().weight(1f))
-                            Button(onClick = { stop("Messung beendet") }) { Text("Messung beenden") }
+                            Button(onClick = { endMeasurement(view) }, enabled = !finishingRoom) {
+                                Text(if (overview) "Übersicht schließen" else "Messung beenden")
+                            }
                         }
                         Column(
                             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
@@ -82,7 +86,11 @@ class ScanProbeActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            route?.let { Text("${it.label} · ${it.hint}") }
+                            if (overview) {
+                                Text("Räumliche Skizze · Nur gemessene Bereiche")
+                            } else if (preview != null) {
+                                route?.let { Text("${it.label} · ${it.hint}") }
+                            }
                             if (details.isNotEmpty()) Text(details)
                             if (message.isNotEmpty()) Text(message)
                         }
@@ -123,14 +131,27 @@ class ScanProbeActivity : ComponentActivity() {
             session = active
             route = path
             val depth = active.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
-            details = "Tiefenfunktion " + if (depth) "verfügbar" else "nicht verfügbar"
+            val room = if (path == Route.ROOM && active.isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY)) {
+                active.configure(active.config.apply { depthMode = Config.DepthMode.RAW_DEPTH_ONLY })
+                RoomScan()
+            } else null
+            details = when {
+                room != null -> "Bewege dich seitlich. Die Punkte verbinden sich bei einem zweiten Blickwinkel."
+                path == Route.ROOM -> "Ohne Tiefendaten ist nur die Positionsmessung möglich."
+                depth -> "Tiefenfunktion verfügbar"
+                else -> "Tiefenfunktion nicht verfügbar"
+            }
             message = "Kamera startet…"
             active.resume()
             val displayRotation = display?.rotation ?: 0
             val probe = ScanRenderer(
                 active, { display?.rotation ?: displayRotation },
+                room = room,
+                settled = { runOnUiThread {
+                    if (overview) preview?.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                } },
                 publish = { text -> runOnUiThread { if (session === active) message = text } },
-                fail = { error -> runOnUiThread { if (session === active) failed(error) } },
+                fail = { error -> runOnUiThread { if (session === active || (room != null && renderer?.room === room)) failed(error) } },
             )
             renderer = probe
             preview = GLSurfaceView(this).apply {
@@ -142,13 +163,39 @@ class ScanProbeActivity : ComponentActivity() {
         }
     }
 
+    private fun endMeasurement(view: GLSurfaceView) {
+        val probe = renderer ?: return
+        val room = probe.room
+        if (room == null || overview) {
+            stop("Messung beendet")
+            return
+        }
+        finishingRoom = true
+        // Switch the renderer before releasing ARCore. No more Session.update calls after this event.
+        view.queueEvent {
+            val result = runCatching { probe.finishRoom() }
+            runOnUiThread {
+                if (renderer !== probe) return@runOnUiThread
+                finishingRoom = false
+                if (result.getOrNull() != true) {
+                    stop("Keine Raumübersicht verfügbar")
+                } else {
+                    overview = true
+                    details = room.summary()
+                    message = probe.stats.report()
+                    releaseSession()
+                }
+            }
+        }
+    }
+
     private fun failed(error: Exception) {
         stop("Kameratest fehlgeschlagen (${error.javaClass.simpleName})")
         checkSupport()
     }
 
     override fun onPause() {
-        if (session != null) stop("Messung unterbrochen")
+        if (preview != null || session != null) stop("Messung unterbrochen")
         super.onPause()
     }
 
@@ -158,6 +205,12 @@ class ScanProbeActivity : ComponentActivity() {
         preview = null
         message = listOfNotNull(reason, renderer?.stats?.report()).joinToString("\n")
         renderer = null
+        finishingRoom = false
+        overview = false
+        releaseSession()
+    }
+
+    private fun releaseSession() {
         val active = session ?: return
         session = null
         active.pause()

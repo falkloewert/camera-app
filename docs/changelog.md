@@ -5,7 +5,7 @@
 
 ## Einträge
 
-- **2026-12-21 (3D-Scan #248)** Im separaten Hardware-Spike prüft „Report → 3D-Scan testen“ für Objekt und Raum, ob Kamerabilder, Position und Kalibrierung zusammenpassen. Keine Speicherung von Fotos, keine Änderung an der Alltagskamera.
+- **2026-12-21 (3D-Scan #248)** Im separaten Hardware-Spike prüft „Report → 3D-Scan testen“ für Objekt und Raum, ob Kamerabilder, Position und Kalibrierung zusammenpassen. Im Raumtest erscheinen bei verfügbarer Rohtiefe Punkte, bestätigte Flächen und kurz schwebende Miniaturen. Beim Beenden fährt die Ansicht über die räumliche Skizze zurück. Keine Speicherung von Fotos, keine Änderung an der Alltagskamera.
 
 - **2026-12-19 (Astro-Modus #224)** Nacht-Blatt/Modus-Leiste bieten jetzt **Astro** (vorher grauer Platzhalter): Auslöser mit Sternen, Start ohne Stativ, Warten auf Ruhe („Handy ablegen / hinstellen“, X bricht ab), 3-s-Countdown mit Ton (Lautlos-Modus bleibt stumm), Fokus ∞. Eigene Camera2-Pipeline (AE aus, manuelle Zeit/ISO, YUV-Frames) plant die Dauer aus dem Anfangsbild (am Pixel kalibrierte Kurve, max. 4 min) und stapelt die Frames als Mittelwert mit progressiver Vorschau; großer Timer + echter Fortschrittsring, X → Stopp-Viereck nach dem ersten Frame, „Für bessere Fotos länger warten“/Wackel-Warnung über dem Auslöser, 1,5-s-Aufhebe-Puffer und einmaliger Hinweis „Gespeichert · Wackler erkannt“. Stack in 1920×1440-Klasse ohne Subpixel-Registrierung (Begründung im PR).
 

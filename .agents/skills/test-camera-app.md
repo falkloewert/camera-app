@@ -84,7 +84,8 @@ Nur in `de.falkloewert.cameraapp.spike` (CI-Artefakt `camera-spike-debug-apk`) u
 1. Ohne ARCore muss eine verständliche Meldung oder ein Installationsangebot erscheinen. Zurück zum Report und den Foto-Reiter öffnen. Die Kamera muss frei sein.
 2. Am Pixel je eine Messung pro Weg. **Objekt** einmal in zwei Höhen umrunden. **Raum** an zwei Wänden entlanggehen und die Ecke aus beiden Richtungen zeigen. Vorschau, Positionsänderung und steigende Zahl der Bild-Pose-Paare prüfen.
 3. Linse kurz verdecken, dann auf eine strukturierte Fläche richten. Bei Tracking-Verlust dürfen keine Paare hinzukommen. Nach Wiedererkennung weiterzählen. Messung beenden und pro Weg Auflösung, Tiefenunterstützung, Paarquote, Ausfälle und Zeitversatz festhalten.
-4. Eine neue Messung starten, App in den Hintergrund schicken und zurückkehren. Die Messung muss beendet sein. Foto-Reiter erneut prüfen.
+4. Im Raumtest mit Rohtiefe seitlich bewegen. Punkte sollen im Raum stehen bleiben, bestätigte Flächen erst aufleuchten und dann abblassen. Kurze Miniaturen müssen verschwinden und dürfen beim Tracking-Verlust nicht am Sucher kleben. Nach „Messung beenden“ auf die schräge Übersicht und Lücken in unbeobachteten Bereichen achten. „Übersicht schließen“ und neu starten. Ohne Messpunkte keine erfundene Übersicht. Ohne Rohtiefe bleibt die Positionsmessung nutzbar.
+5. Eine neue Messung starten, App in den Hintergrund schicken und zurückkehren. Die Messung muss beendet sein. Foto-Reiter erneut prüfen.
 
 Ein Paar bestätigt nur die zeitliche Zuordnung und plausible Werte. Es beweist weder Maßhaltigkeit noch Abdeckung oder Modellqualität. Es werden keine Bilder gespeichert.
 
