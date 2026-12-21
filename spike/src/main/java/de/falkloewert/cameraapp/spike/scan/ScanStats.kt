@@ -42,7 +42,8 @@ internal class ScanStats {
     var matched = 0
         private set
 
-    fun record(timestamp: Long, isTracking: Boolean, acquire: () -> Sample?) {
+    // AR frame time identifies duplicates. Image.timestamp uses the Android camera clock.
+    fun record(timestamp: Long, isTracking: Boolean, cameraTimestamp: Long = timestamp, acquire: () -> Sample?) {
         if (timestamp <= 0) return
         if (timestamp <= lastTimestamp) {
             repeats++
@@ -58,7 +59,7 @@ internal class ScanStats {
         val sample = acquire()
         when {
             sample == null -> missing++
-            sample.timestamp != timestamp -> mismatch++
+            sample.timestamp != cameraTimestamp || cameraTimestamp <= 0L -> mismatch++
             !sample.valid() -> invalid++
             else -> {
                 matched++

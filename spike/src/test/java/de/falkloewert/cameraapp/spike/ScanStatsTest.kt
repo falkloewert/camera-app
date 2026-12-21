@@ -12,6 +12,17 @@ class ScanStatsTest {
         floatArrayOf(0.1f, 0f, -0.5f), floatArrayOf(0f, 0f, 0f, 1f),
     )
 
+    @Test fun comparesCpuImageToAndroidCameraClockAndDeduplicatesByArFrame() {
+        val stats = ScanStats()
+        stats.record(1000, true, 10) { sample }
+        stats.record(1000, true, 11) { error("duplicate AR frame") }
+        stats.record(2000, true, 12) { sample.copy(timestamp = 2000) }
+        stats.record(3000, true, 0) { sample.copy(timestamp = 0) }
+        assertEquals(1, stats.matched)
+        assertEquals(1, stats.repeats)
+        assertEquals(2, stats.mismatch)
+    }
+
     @Test fun startupAndRepeatedFramesDoNotAcquireImagesOrCountAsTrackingLoss() {
         val stats = ScanStats()
         stats.record(0, true) { error("startup") }

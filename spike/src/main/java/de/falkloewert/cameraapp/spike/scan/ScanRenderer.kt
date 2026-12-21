@@ -4,9 +4,9 @@ import android.media.Image
 import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
 import android.os.SystemClock
-import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.Frame
 import com.google.ar.core.Session
+import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.NotYetAvailableException
 import javax.microedition.khronos.egl.EGLConfig
@@ -71,16 +71,17 @@ internal class ScanRenderer(
         val tracking = camera.trackingState == TrackingState.TRACKING
         val dim = !tracking && camera.trackingFailureReason == TrackingFailureReason.INSUFFICIENT_LIGHT
         val probe = now >= nextProbe && frame.timestamp != lastProbeFrame
+        val cameraTimestamp = frame.androidCameraTimestamp
         val before = stats.matched
         val image = if (tracking || probe || checks.direct) frame.imageOrNull() else null
         image.use {
-            stats.record(frame.timestamp, tracking) { image?.let { frame.sample(it) } }
+            stats.record(frame.timestamp, tracking, cameraTimestamp) { image?.let { frame.sample(it) } }
             preview.prepare(frame, image, checks.direct)
             if (probe) {
                 lastProbeFrame = frame.timestamp
                 nextProbe = now + 1000
                 if (dim) lowLight++
-                val raw = image?.takeIf { it.timestamp == frame.timestamp }?.brightness()
+                val raw = image?.takeIf { it.timestamp == cameraTimestamp }?.brightness()
                 checks.record(raw, preview.brightness(width, height))
             }
         }
@@ -91,7 +92,9 @@ internal class ScanRenderer(
             val state = checks.warning ?: when {
                 dim -> "Zu wenig Licht für 3D. Bitte mehr Licht einschalten."
                 tracking -> "Tracking aktiv"
-                else -> "Suche Position · ${camera.trackingFailureReason}"
+                camera.trackingFailureReason == TrackingFailureReason.INSUFFICIENT_FEATURES ->
+                    "Zeige Kanten und Details. Bewege dich langsam zur Seite."
+                else -> "Suche Position · Langsam bewegen"
             }
             val progress = room?.let { "\n${it.summary()}" }.orEmpty()
             publish("$state$progress\n${stats.report()}")
