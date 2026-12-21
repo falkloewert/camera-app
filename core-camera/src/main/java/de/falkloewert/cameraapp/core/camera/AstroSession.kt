@@ -138,6 +138,7 @@ internal class AstroCameraSession(
     private var minExposureNs = 1L
     private var maxFrameNs = Long.MAX_VALUE
     private var focusAuto = false
+    private var lockWhiteBalance = false
     private var zoomRatio: Float? = null
     private var sensitivityRange = 100..3200
     private var size = Size(1280, 960)
@@ -162,6 +163,7 @@ internal class AstroCameraSession(
                     .let { it.lower..it.upper }
                 focusAuto = longExposure && trailKind == TrailKind.LIGHT && chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
                     ?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) == true
+                lockWhiteBalance = longExposure && chars.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) == true
                 if (longExposure) zoomRatio = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.clamp(zoom)
                 size = chooseSize(chars)
                 Log.i(TAG, "Astro session $cameraId ${size.width}x${size.height} maxExposure=${maxExposureNs}ns iso=$sensitivityRange")
@@ -353,6 +355,8 @@ internal class AstroCameraSession(
                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
                 set(CaptureRequest.LENS_FOCUS_DISTANCE, focus)
                 set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+                // A lamp in view would shift the white balance and leave patches of different colour in the stack.
+                if (lockWhiteBalance) set(CaptureRequest.CONTROL_AWB_LOCK, true)
             }.build()
             session.setRepeatingRequest(request, object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureStarted(s: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) {
