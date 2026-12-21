@@ -38,6 +38,41 @@ class ThumbnailCacheTest {
     }
 
     @Test
+    fun clearReloadsDeletedThumbnailAndReportsMissingFile() = runTest {
+        val store = ThumbnailStore<String>(scope = this)
+        val uri = "content://media/1"
+        var attempts = 0
+        val loader: suspend (String) -> String = {
+            if (++attempts > 1) throw FileNotFoundException("deleted in gallery")
+            "bitmap"
+        }
+        assertEquals(Result.success("bitmap"), store.load(uri, loader))
+        store.clear()
+
+        assertTrue(store.load(uri, loader).exceptionOrNull() is FileNotFoundException)
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun clearLetsExistingWaitersFinishWithoutRestoringStaleData() = runTest {
+        val store = ThumbnailStore<String>(scope = this)
+        val gate = CompletableDeferred<Unit>()
+        val pending = async {
+            store.load("photo") {
+                gate.await()
+                "old"
+            }
+        }
+        testScheduler.runCurrent()
+        store.clear()
+        assertEquals(Result.success("new"), store.load("photo") { "new" })
+
+        gate.complete(Unit)
+        assertEquals(Result.success("old"), pending.await())
+        assertEquals(Result.success("new"), store.load("photo") { error("unexpected reload") })
+    }
+
+    @Test
     fun lruEvictsLeastRecentlyUsedEntry() = runTest {
         val storeScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val store = ThumbnailStore<String>(maxEntries = 2, scope = storeScope)

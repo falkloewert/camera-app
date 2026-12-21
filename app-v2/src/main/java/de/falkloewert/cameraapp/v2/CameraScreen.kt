@@ -105,6 +105,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -124,6 +125,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.get
@@ -158,12 +160,14 @@ import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 private const val TIMER_TICK_MS = 250L
 
@@ -296,26 +300,14 @@ internal fun boxBlurArgb(pixels: IntArray, width: Int, height: Int, radius: Int,
     }
 }
 
-/** Downscales [picture] to [FROZEN_CAPTURE_MAX_EDGE], blurs it once off the UI thread and recycles [picture]. */
+/** Compose may still be drawing [picture], even if createScaledBitmap returns the original. */
 private fun prepareFrozenFrame(picture: Bitmap): ImageBitmap {
     val (width, height) = scaledDimensions(picture.width, picture.height, FROZEN_CAPTURE_MAX_EDGE)
-    val scaled = if (width == picture.width && height == picture.height) {
-        picture
-    } else {
-        Bitmap.createScaledBitmap(picture, width, height, true).also {
-            if (it !== picture) picture.recycle()
-        }
-    }
+    val scaled = Bitmap.createScaledBitmap(picture, width, height, true)
     val pixels = IntArray(width * height)
     scaled.getPixels(pixels, 0, width, 0, 0, width, height)
     boxBlurArgb(pixels, width, height, radius = FROZEN_BLUR_RADIUS, passes = FROZEN_BLUR_PASSES)
-    val output = if (scaled.isMutable && scaled.config == Bitmap.Config.ARGB_8888) {
-        scaled
-    } else {
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { scaled.recycle() }
-    }
-    output.setPixels(pixels, 0, width, 0, 0, width, height)
-    return output.asImageBitmap()
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 /** True when every probe spot in [BLACK_PROBES] has all RGB channels at or below [BLACK_LEVEL]. */
@@ -362,6 +354,8 @@ private class BlackFrameProbe(private val view: PreviewView) {
             BLACK_PROBE_EDGE,
             Bitmap.Config.ARGB_8888,
         ).also { textureBitmap = it }
+        // getBitmap may return the destination unchanged if the texture disappears mid-copy.
+        probe.eraseColor(android.graphics.Color.BLACK)
         val copied = runCatching { textureView.getBitmap(probe) }.getOrNull() ?: return BlackCheck.UNAVAILABLE
         return if (isFrameBlack(copied.width, copied.height) { x, y -> copied[x, y] }) {
             BlackCheck.BLACK
@@ -415,9 +409,9 @@ private class BlackFrameProbe(private val view: PreviewView) {
         }
 }
 
-/** Fallback black-frame check via [PreviewView.getBitmap]; false without a picture to check. */
+/** Fallback black-frame check via [PreviewView.getBitmap]; a laid-out view may still be waiting for pixels. */
 private fun PreviewView.showsBlackFallback(): Boolean {
-    val picture = safeBitmap() ?: return false
+    val picture = safeBitmap() ?: return width > 0 && height > 0
     val black = isFrameBlack(picture.width, picture.height) { x, y -> picture[x, y] }
     picture.recycle()
     return black
@@ -426,9 +420,8 @@ private fun PreviewView.showsBlackFallback(): Boolean {
 /**
  * The preview's last frame over a rebind until the new session streams, see `CameraAction.BindPreview`. One
  * transition path for every mode, lens, dual and night switch; the decisions live in [ViewfinderTransition]
- * (JVM-tested). [freeze] grabs the bitmap via [PreviewView.getBitmap] (exact orientation/crop on Pixel 9 Pro,
- * #238) and returns immediately so the camera unbind/rebind starts in parallel while downscale + box blur run
- * on `Dispatchers.Default`; a late result of an outdated rebind is dropped by the transition.
+ * (JVM-tested). [freeze] publishes the correctly cropped preview (#238) before unbind. Only the tiny
+ * blurred replacement is prepared asynchronously.
  */
 private class FrozenFrame(private val view: PreviewView, private val scope: CoroutineScope) {
     var image by mutableStateOf<ImageBitmap?>(null)
@@ -450,24 +443,29 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
         if (!wasStreaming && transition.streaming) streamed = transition.cycle
     }
 
-    fun freeze() {
-        val capture = transition.begin(view.previewStreamState.value == PreviewView.StreamState.STREAMING)
+    suspend fun freeze() {
+        val capture = transition.begin(view.streaming())
         val cycle = transition.cycle
         rebinds = cycle
         if (capture) {
             val picture = view.safeBitmap() ?: return
+            if (!transition.frameArrived(cycle)) return
+            image = picture.asImageBitmap()
             scope.launch(Dispatchers.Default) {
-                val frame = runCatching { prepareFrozenFrame(picture) }
-                    .onFailure { if (!picture.isRecycled) picture.recycle() }
-                    .getOrNull() ?: return@launch
+                val frame = runCatching { prepareFrozenFrame(picture) }.getOrNull() ?: return@launch
                 withContext(Dispatchers.Main.immediate) {
-                    if (transition.frameArrived(cycle)) image = frame
+                    if (transition.cycle == cycle && transition.hasFrame) image = frame
                 }
             }
         }
+        // The engine runs on Main.immediate without a Compose frame clock. Give the overlay one
+        // frame, yielding past the frame callback so unbind does not run before traversal.
+        awaitFrame()
+        yield()
     }
 
-    fun clear() {
+    fun clear(cycle: Int) {
+        if (transition.cycle != cycle) return
         transition.clear()
         image = null
     }
@@ -533,7 +531,7 @@ fun CameraScreen(
             frozen.streamed == cycle
         } ?: false
         if (!streamed || frozen.image == null) {
-            frozen.clear()
+            frozen.clear(cycle)
             return@LaunchedEffect
         }
         // Every session (also dual, night, slow motion and time lapse) may report STREAMING while its surface is
@@ -558,10 +556,10 @@ fun CameraScreen(
                 delay(if (useFastProbe) BLACK_FRAME_POLL_MS else BLACK_FRAME_FALLBACK_POLL_MS)
             }
         }
-        // A non-black frame is verified; one vsync lets the compositor present cleanly before the fade.
-        withFrameNanos { }
+        // Allow one extra frame for the less precise fallback before starting the fade.
+        repeat(if (useFastProbe) 1 else 2) { withFrameNanos { } }
         frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
-        frozen.clear()
+        frozen.clear(cycle)
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -587,6 +585,8 @@ fun CameraScreen(
     // A rebind (mode or lens change) cancels the focus, so the ring goes too; brightness and warmth stay (#112).
     LaunchedEffect(state.mode) { focusTap = null }
     LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
+    // A gallery can delete the last capture while the camera screen stays composed.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ThumbnailCache.clear() }
     // The camera stays bound in the background, so the self-timer would shoot on return.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         viewModel.cancelCountdown()
@@ -879,7 +879,12 @@ fun CameraScreen(
                     end = CameraSpacing.Sm,
                     bottom = footer.zoomTop + CameraSpacing.Sm,
                 )
-                .offset { IntOffset(0, (infoBarHeight * infoProgress.value).roundToPx()) }
+                .layout { measurable, constraints ->
+                    val shiftPx = (infoBarHeight * infoProgress.value).roundToPx().coerceIn(0, constraints.maxHeight)
+                    // Keep the bottom fixed above the zoom pill/ruler, including when the rail scrolls.
+                    val rail = measurable.measure(constraints.offset(vertical = -shiftPx))
+                    layout(rail.width, rail.height + shiftPx) { rail.place(0, shiftPx) }
+                }
                 .graphicsLayer { alpha = controlsAlpha.value },
         )
 
@@ -1691,7 +1696,7 @@ private fun LastCaptureThumbnail(
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, media?.uri) {
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, media?.uri, ThumbnailCache.generation) {
         value = media?.let { m ->
             val loaded = ThumbnailCache.loadThumbnail(context, m.uri)
             // Medium deleted meanwhile; other failures only leave the placeholder.

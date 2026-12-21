@@ -2,6 +2,9 @@ package de.falkloewert.cameraapp.v2
 
 import android.content.Context
 import android.util.Size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.net.toUri
@@ -28,26 +31,34 @@ internal class ThumbnailStore<T : Any>(
     private val cache = object : LinkedHashMap<String, T>(maxEntries + 1, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, T>?): Boolean = size > maxEntries
     }
-    private val inFlight = HashMap<String, Deferred<Result<T>>>()
+    private var inFlight = HashMap<String, Deferred<Result<T>>>()
+
+    fun clear() {
+        synchronized(lock) {
+            cache.clear()
+            // Existing callers may finish, but later callers must start a fresh read of the URI.
+            inFlight = HashMap()
+        }
+    }
 
     suspend fun load(key: String, loader: suspend (String) -> T): Result<T> {
         val deferred = synchronized(lock) {
             cache[key]?.let { return Result.success(it) }
-            inFlight.getOrPut(key) {
+            val requests = inFlight
+            requests.getOrPut(key) {
                 scope.async {
                     try {
                         val value = loader(key)
                         synchronized(lock) {
-                            cache[key] = value
-                            inFlight.remove(key)
+                            if (requests === inFlight) cache[key] = value
                         }
                         Result.success(value)
                     } catch (e: CancellationException) {
-                        synchronized(lock) { inFlight.remove(key) }
                         throw e
                     } catch (t: Throwable) {
-                        synchronized(lock) { inFlight.remove(key) }
                         Result.failure(t)
+                    } finally {
+                        synchronized(lock) { requests.remove(key) }
                     }
                 }
             }
@@ -62,6 +73,15 @@ internal class ThumbnailStore<T : Any>(
  */
 internal object ThumbnailCache {
     private val store = ThumbnailStore<ImageBitmap>()
+
+    // Restart the thumbnail producer even when the last saved URI has not changed.
+    var generation by mutableIntStateOf(0)
+        private set
+
+    fun clear() {
+        store.clear()
+        generation++
+    }
 
     suspend fun loadThumbnail(context: Context, uri: String): Result<ImageBitmap> {
         val resolver = context.applicationContext.contentResolver
