@@ -2,13 +2,37 @@ package de.falkloewert.cameraapp.v2
 
 import android.view.PixelCopy
 import androidx.compose.ui.unit.IntRect
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FrozenFrameProcessingTest {
+
+    @Test
+    fun slowOrFailingSurfaceCopyStillCoversTheRebind() = runTest {
+        // A loaded emulator took longer than the former 220 ms and showed black from photo to video (#135).
+        assertEquals("slow", copyWhileStreaming({ true }) { delay(700); "slow" })
+        var tries = 0
+        assertEquals("third", copyWhileStreaming({ true }) { if (++tries < 3) null else "third" })
+    }
+
+    @Test
+    fun surfaceCopyGivesUpWithoutAStreamAndWithinTheFreezeBudget() = runTest {
+        var tries = 0
+        assertNull(copyWhileStreaming<String>({ false }) { tries++; null })
+        assertEquals(1, tries)
+        assertEquals(0L, currentTime)
+        assertNull(copyWhileStreaming<String>({ true }) { awaitCancellation() })
+        assertEquals(FROZEN_SURFACE_COPY_BUDGET_MS, currentTime)
+    }
 
     @Test
     fun livePhotoKeepsItsSizeUntilFreezeEvenWhenTheCopyFails() {

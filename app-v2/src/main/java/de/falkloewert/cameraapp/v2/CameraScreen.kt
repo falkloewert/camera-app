@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Log
 import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
@@ -203,8 +204,15 @@ private const val FROZEN_CAPTURE_MAX_EDGE = 128
 private const val FROZEN_BLUR_RADIUS = 2
 private const val FROZEN_BLUR_PASSES = 2
 
-/** Bounded timeout for tiny PixelCopy captures before falling back to Window PixelCopy / safeBitmap. */
+/** Bounded timeout for the tiny Window PixelCopy of a TextureView preview before falling back to safeBitmap. */
 private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 220L
+
+/**
+ * Budget for the tiny SurfaceView copy, inside the engine's freeze timeout. A Pixel needs a few ms; a loaded
+ * device may need several hundred, and giving up early leaves the closing session's black uncovered (#135).
+ */
+internal const val FROZEN_SURFACE_COPY_BUDGET_MS = 1_100L
+private const val FROZEN_SURFACE_COPY_RETRY_MS = 30L
 
 /** One thread for PixelCopy frozen-frame copies and black-frame probes so callbacks never stall the UI thread. */
 private val previewCopyHandler: Handler by lazy {
@@ -343,9 +351,9 @@ internal fun clampedWindowRect(
 
 /**
  * Captures a tiny ([FROZEN_CAPTURE_MAX_EDGE] px max edge) preview copy without hitting CameraX's
- * full-resolution 100 ms [PreviewView.getBitmap] semaphore on the main thread. Prefers TextureView or
- * non-black SurfaceView PixelCopy, falls back to Window PixelCopy (composited viewfinder), and only hits
- * [PreviewView.safeBitmap] (#238) if all off-thread paths fail.
+ * full-resolution 100 ms [PreviewView.getBitmap] semaphore on the main thread. A SurfaceView has only its own
+ * PixelCopy: the window holds a transparent hole there, which would pass as a cover and show the closing
+ * session's black. A TextureView falls back to Window PixelCopy and [PreviewView.safeBitmap] (#238).
  */
 private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
     val viewWidth = view.width
@@ -359,49 +367,61 @@ private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
         }
     }
     view.findChild<SurfaceView>()?.let { surfaceView ->
-        val copy = copySurfaceView(surfaceView, targetWidth, targetHeight)
-        if (copy != null) {
-            if (!isFrameBlack(copy.width, copy.height) { x, y -> copy[x, y] }) return copy
-            copy.recycle()
-        }
+        val copy = copyWhileStreaming(view::streaming) { copySurfaceView(surfaceView, targetWidth, targetHeight) }
+        if (copy != null && !isFrameBlack(copy.width, copy.height) { x, y -> copy[x, y] }) return copy
+        Log.w("FrozenFrame", if (copy == null) "no surface copy, rebind uncovered" else "surface copy black")
+        copy?.recycle()
+        return null
     }
     copyWindowView(view, targetWidth, targetHeight)?.let { return it }
     return view.safeBitmap()
 }
 
+/**
+ * Repeats a failed [copy] within [FROZEN_SURFACE_COPY_BUDGET_MS] while the old session still [streaming]s.
+ * Without a stream (first bind) there is nothing to wait for.
+ */
+internal suspend fun <T : Any> copyWhileStreaming(streaming: () -> Boolean, copy: suspend () -> T?): T? =
+    withTimeoutOrNull(FROZEN_SURFACE_COPY_BUDGET_MS) {
+        var result = copy()
+        while (result == null && streaming()) {
+            delay(FROZEN_SURFACE_COPY_RETRY_MS)
+            result = copy()
+        }
+        result
+    }
+
 private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height: Int): Bitmap? {
     if (surfaceView.holder.surface?.isValid != true) return null
-    return withTimeoutOrNull(FROZEN_PIXEL_COPY_TIMEOUT_MS) {
-        suspendCancellableCoroutine { cont ->
-            val posted = previewCopyHandler.post {
-                if (!cont.isActive) return@post
-                val surface = surfaceView.holder.surface
-                if (surface == null || !surface.isValid) {
-                    if (cont.isActive) cont.resume(null)
-                    return@post
-                }
-                val dest = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
-                    if (!cont.isActive) {
-                        dest.recycle()
-                        return@OnPixelCopyFinishedListener
-                    }
-                    if (result == PixelCopy.SUCCESS) {
-                        cont.resume(dest) { _, value, _ -> value?.recycle() }
-                    } else {
-                        dest.recycle()
-                        cont.resume(null)
-                    }
-                }
-                try {
-                    PixelCopy.request(surfaceView, dest, listener, previewCopyHandler)
-                } catch (_: Throwable) {
+    return suspendCancellableCoroutine { cont ->
+        val posted = previewCopyHandler.post {
+            if (!cont.isActive) return@post
+            val surface = surfaceView.holder.surface
+            if (surface == null || !surface.isValid) {
+                if (cont.isActive) cont.resume(null)
+                return@post
+            }
+            val dest = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
+                if (!cont.isActive) {
                     dest.recycle()
-                    if (cont.isActive) cont.resume(null)
+                    return@OnPixelCopyFinishedListener
+                }
+                if (result == PixelCopy.SUCCESS) {
+                    cont.resume(dest) { _, value, _ -> value?.recycle() }
+                } else {
+                    dest.recycle()
+                    cont.resume(null)
                 }
             }
-            if (!posted && cont.isActive) cont.resume(null)
+            try {
+                PixelCopy.request(surfaceView, dest, listener, previewCopyHandler)
+            } catch (_: Throwable) {
+                dest.recycle()
+                if (cont.isActive) cont.resume(null)
+            }
         }
+        if (!posted && cont.isActive) cont.resume(null)
     }
 }
 
