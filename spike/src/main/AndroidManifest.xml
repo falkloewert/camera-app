@@ -19,6 +19,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.CameraSpike">
 
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <activity android:name=".scan.ScanProbeActivity" android:exported="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

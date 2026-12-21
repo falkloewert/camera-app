@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.spike.model.CapabilityFormatters
+import de.falkloewert.cameraapp.spike.scan.ScanProbeActivity
 import de.falkloewert.cameraapp.spike.model.HardwareCapabilityReport
 import de.falkloewert.cameraapp.spike.model.LiveTestResults
 
@@ -102,6 +103,10 @@ fun ReportTab(
             ) {
                 Text("Teilen")
             }
+        }
+
+        OutlinedButton(onClick = { context.startActivity(Intent(context, ScanProbeActivity::class.java)) }) {
+            Text("3D-Scan testen")
         }
 
         // Summary Card 1: Extensions

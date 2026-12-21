@@ -42,6 +42,7 @@
 | 8 | **Doppeltippen auf Sucher wechselt Kamera (Selfie ↔ hinten)** | **Erledigt (2026-11-23, `:app-v2`)** | `:app-v2` | Issue #11, PR #43 |
 | 9 | **Serienbilder als Galerie-/Immich-Stapel** | **Offen** (Format-Recherche nötig) | `:feature-camera`, `:core-media` | §4.6 |
 | 10 | **Fokus-Tippen: Helligkeit + Warm/Kalt, Regler am Sucher-Rand** (PM-19, Lage seit #112) | **Erledigt (2026-11-30, `:app-v2`)** | `:app-v2`, `:core-camera` | Issue #55, PR #56 |
+| 11 | **3D-Scan für Räume und Objekte** | **Technischer Versuch** zur Bildzuordnung (#248), Rekonstruktion offen | `:spike` | §4.8, Issue #200 |
 
 ---
 
@@ -120,3 +121,16 @@
 | **PM-13** | Serienbild-Anzahl ohne UI (war nur im alten 3-Punkte-Popup) | Beim Bau von Feature 9 (Serienbild-Stapel) als Option / Halten-zum-Serienbild sauber mitlösen. |
 | **PM-20** | Recherche: Referenz-Apps analysieren | Optionales reines Recherche-Thema; im Public-Ready-Neubau dürfen **niemals** fremder Code oder Ressourcen kopiert werden. |
 | **UI-Kanten (Audit)** | Abgeschnittenes „g“ in Sheet-Titel (`TITLE_BOX`), Pro-Blase überlappt `0°`-Wasserwaage | Entfallen automatisch beim sauberen Compose-Neubau in `:core-ui` (Regeln in `DESIGN-SYSTEM.md`). |
+
+### 4.8 Feature 11 – 3D-Scan für Räume und Objekte (#200)
+
+**Produktziel vom 21.12.2026.** Vor der Aufnahme wählt man das Motiv. Daraus ergibt sich das erste Ergebnis, ohne eine Technik oder ein Dateiformat auswählen zu müssen.
+
+- **Raum** – Eine möglichst fotorealistische Ansicht zum freien Erkunden hat Vorrang. Beim Gehen Wände und Ecken aus überlappenden Blickwinkeln erfassen. Im Ergebnis muss sich der Blickpunkt im Raum verschieben lassen.
+- **Objekt** – Ein bearbeitbares 3D-Modell hat Vorrang. Einen ruhenden Gegenstand aus mehreren Höhen umrunden. Die Geometrie soll sich getrennt vom Hintergrund in einem 3D-Editor öffnen und verändern lassen. Maßhaltigkeit und Druckbarkeit sind gesondert zu prüfen.
+
+**Bedienvorschlag.** Ein Eintrag „3D-Scan“ in der Foto-Welt. „Objekt · Raum“ ersetzt vor dem Start die Zoom-Stufen. Während der Aufnahme bleiben Motiv und Linse fest. Der Auslöser startet und beendet beide Abläufe. Bei verlorener Position zeigt die App einen Hinweis und zählt keinen Fortschritt.
+
+**Raumaufnahme · Variante C (21.12.2026).** Neue Punkte und Flächen leuchten kurz auf, danach bleiben sie dezent im Raum sichtbar. Ein kleines Bild schwebt kurz nahe seiner Aufnahmeposition und löst sich auf. Beim Beenden fährt die Ansicht vom letzten Kamerablick in eine schräge Außenansicht. Die Darstellung lässt sich ändern, ohne die Messung zu ändern.
+
+**Stand #248.** Der Hardware-Spike prüft die zeitliche Zuordnung von Bild und Position für beide Wege. Im Raumtest zeigt er bei verfügbarer Rohtiefe eine vorläufige Skizze. Flächen brauchen Messungen von verschiedenen Positionen. Die Skizze zeigt beobachtete Geometrie, keine garantierte Fotoabdeckung. Der Test speichert keine Fotos und erstellt noch kein fotorealistisches Modell. Vor dem Einbau in die Kamera folgen die Messung am Gerät, je ein Rekonstruktionsversuch pro Ziel und die Einträge in der Bedien-Landkarte.
