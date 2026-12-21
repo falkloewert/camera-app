@@ -56,4 +56,16 @@ class WarmthGainsTest {
         assertFalse(WarmthGains.isValid(floatArrayOf(Float.NaN, 1f, 1f, 1f)))
         assertFalse(WarmthGains.isValid(floatArrayOf(-1f, 1f, 1f, 1f)))
     }
+
+    @Test
+    fun primitiveIsValidMatchesArrayValidation() {
+        assertTrue(WarmthGains.isValid(2.0f, 1.0f, 1.0f, 1.6f))
+        assertFalse(WarmthGains.isValid(0f, 1f, 1f, 1f))
+        assertFalse(WarmthGains.isValid(1f, 0f, 1f, 1f))
+        assertFalse(WarmthGains.isValid(1f, 1f, -0.5f, 1f))
+        assertFalse(WarmthGains.isValid(1f, 1f, 1f, Float.NaN))
+        assertFalse(WarmthGains.isValid(Float.POSITIVE_INFINITY, 1f, 1f, 1f))
+        assertFalse(WarmthGains.isValid(1f, Float.NEGATIVE_INFINITY, 1f, 1f))
+        assertFalse(WarmthGains.isValid(floatArrayOf(1f, 1f, 1f)))
+    }
 }

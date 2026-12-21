@@ -6,16 +6,18 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCaptureSession
-import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.ColorSpaceTransform
 import android.hardware.camera2.params.RggbChannelVector
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.Trace
 import android.provider.MediaStore
 import android.os.SystemClock
@@ -31,10 +33,12 @@ import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraEffect
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.CompositionSettings
 import androidx.camera.core.ConcurrentCamera
+import androidx.camera.core.ExperimentalZeroShutterLag
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -97,12 +101,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 private const val FOCUS_AUTO_CANCEL_SECONDS = 3L
 
@@ -192,6 +198,7 @@ class CameraXEngine(
     private var nextAttachmentId = 0
     private var provider: ProcessCameraProvider? = null
     private var extensions: ExtensionsManager? = null
+    private var slowScanJob: Job? = null
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
@@ -288,7 +295,7 @@ class CameraXEngine(
     /**
      * Physical camera the bound logical camera streams from right now (e.g. main or tele sensor), null where
      * the camera does not report it or in a night session. Diagnostics for tests: digital zoom on the main
-     * sensor and a real tele look alike in the state, not in the picture.
+     * sensor and a real tele look alike in the state, not in the picture. Updated only while collected.
      */
     val activePhysicalCamera: StateFlow<String?> = _activePhysicalCamera
 
@@ -300,32 +307,39 @@ class CameraXEngine(
 
     private val _focus = MutableStateFlow<FocusReading?>(null)
 
-    /** Diagnostics for the acceptance test like [activePhysicalCamera]: does the session focus at all. */
+    /** Diagnostics for the acceptance test like [activePhysicalCamera]: does the session focus at all. Updated only while collected. */
     internal val focus: StateFlow<FocusReading?> = _focus
 
     /**
-     * Follows the session bound now: the active physical camera and, with [whiteBalance], the latest settled
-     * auto white balance (frames under a manual shift or while the camera still searches do not count).
+     * Follows the session bound now: the active physical camera and focus diagnostics (only while collected) and,
+     * with [whiteBalance], the latest settled auto white balance (frames under a manual shift or while the camera
+     * still searches do not count; throttled to 4 Hz once initialized).
      */
     private fun sessionWatcher(owner: Int, whiteBalance: Boolean) = object : CameraCaptureSession.CaptureCallback() {
         private var nextReadingMs = 0L
+        private var nextAwbMs = 0L
 
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             if (owner != this@CameraXEngine.session) return
-            result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)?.let { _activePhysicalCamera.value = it }
-            _focus.value = FocusReading(
-                result.get(CaptureResult.CONTROL_AF_MODE),
-                result.get(CaptureResult.CONTROL_AF_STATE),
-                result.get(CaptureResult.LENS_FOCUS_DISTANCE),
-            )
+            if (_activePhysicalCamera.subscriptionCount.value > 0) {
+                result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)?.let { _activePhysicalCamera.value = it }
+            }
+            if (_focus.subscriptionCount.value > 0) {
+                _focus.value = FocusReading(
+                    result.get(CaptureResult.CONTROL_AF_MODE),
+                    result.get(CaptureResult.CONTROL_AF_STATE),
+                    result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+                )
+            }
             // The panel alone subscribes. Keep per-frame traffic out of CameraUiState and the rest of the UI.
+            var nowMs = -1L
             if (readings.subscriptionCount.value == 0) {
                 // Reopening the panel must not replay a measurement from a previous scene.
-                readings.value = null
+                if (readings.value != null) readings.value = null
             } else {
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (now >= nextReadingMs) {
-                    nextReadingMs = now + 250
+                nowMs = SystemClock.elapsedRealtime()
+                if (nowMs >= nextReadingMs) {
+                    nextReadingMs = nowMs + 250L
                     val reading = PreviewReading(
                         focalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH),
                         aperture = result.get(CaptureResult.LENS_APERTURE),
@@ -340,17 +354,28 @@ class CameraXEngine(
                 }
             }
             if (!whiteBalance) return
+            val existingAwb = autoWhiteBalance
+            if (existingAwb != null) {
+                val now = if (nowMs >= 0L) nowMs else SystemClock.elapsedRealtime()
+                if (now < nextAwbMs) return
+                nextAwbMs = now + AWB_UPDATE_INTERVAL_MS
+            }
             if (result.get(CaptureResult.CONTROL_AWB_MODE) != CaptureResult.CONTROL_AWB_MODE_AUTO) return
             // Only a settled white balance is a base for the shift: not searching, not inactive, not missing.
             val awbState = result.get(CaptureResult.CONTROL_AWB_STATE)
             if (awbState != CaptureResult.CONTROL_AWB_STATE_CONVERGED && awbState != CaptureResult.CONTROL_AWB_STATE_LOCKED) return
             val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS) ?: return
-            if (!WarmthGains.isValid(floatArrayOf(gains.red, gains.greenEven, gains.greenOdd, gains.blue))) return
+            if (!WarmthGains.isValid(gains.red, gains.greenEven, gains.greenOdd, gains.blue)) return
             val transform = result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM) ?: return
             val first = autoWhiteBalance == null
             autoWhiteBalance = AutoWhiteBalance(gains, transform)
-            // A warmth wish that came with the session (#112) waited for these gains: send it now.
-            if (first && _state.value.effectiveWarmth != 0f) mainExecutor.execute { if (owner == this@CameraXEngine.session) syncAdjustments() }
+            if (first) {
+                nextAwbMs = (if (nowMs >= 0L) nowMs else SystemClock.elapsedRealtime()) + AWB_UPDATE_INTERVAL_MS
+                // A warmth wish that came with the session (#112) waited for these gains: send it now.
+                if (_state.value.effectiveWarmth != 0f) {
+                    mainExecutor.execute { if (owner == this@CameraXEngine.session) syncAdjustments() }
+                }
+            }
         }
     }
 
@@ -373,8 +398,48 @@ class CameraXEngine(
                 context.cacheDir.listFiles { f -> f.name.startsWith(TIME_LAPSE_FILE_PREFIX) }?.forEach { it.delete() }
             }
         }
-        scope.launch { _capabilities.value = CameraXCapabilityScanner.scan(this@CameraXEngine.context) }
+        scope.launch { scanCapabilities() }
         scope.launch { for (request in bindRequests) bind() }
+    }
+
+    /**
+     * Two-phase off-main-thread capability discovery: publishes fast startup capabilities ASAP so the initial
+     * preview binds without waiting for ExtensionsManager, high-speed probing or concurrent enumeration, then
+     * enriches capabilities and caches [extensions] in the background.
+     */
+    private suspend fun scanCapabilities(): CameraCapabilities {
+        val fast = CameraXCapabilityScanner.scanFast(context, _state.value.lens)
+        if (released) return fast.capabilities
+        if (fast.provider != null && provider == null) provider = fast.provider
+        _capabilities.value = fast.capabilities
+        val activeProvider = fast.provider
+        if (fast.capabilities.scanError == null && activeProvider != null) {
+            slowScanJob?.cancel()
+            slowScanJob = scope.launch {
+                val slow = CameraXCapabilityScanner.scanSlow(context, activeProvider, fast.capabilities)
+                if (released) return@launch
+                if (slow.extensions != null && extensions == null) extensions = slow.extensions
+                _capabilities.value = slow.capabilities
+                rebindIfNeededForEnrichedCapabilities(slow.capabilities)
+            }
+        }
+        return fast.capabilities
+    }
+
+    /**
+     * Triggers a rebind after background capabilities arrive only when the enriched capabilities actually change
+     * the active session (e.g. night becomes active in a dark room); in a bright room the plan is equal and no
+     * rebind runs.
+     */
+    private fun rebindIfNeededForEnrichedCapabilities(enrichedCaps: CameraCapabilities) {
+        val target = attachment ?: return
+        val current = _state.value
+        if (camera == null || current.binding != BindingStatus.BOUND) return
+        if (current.isRecording || current.photosInProgress > 0) return
+        val nextPlan = bindPlan(current, enrichedCaps, target.id, extensions != null, nightFailed, ultraHdrFailed, videoPhotoFailed)
+        if (!canSkipRebind(boundPlan, nextPlan, cameraBound = true, status = current.binding)) {
+            bindRequests.trySend(Unit)
+        }
     }
 
     @MainThread
@@ -525,8 +590,7 @@ class CameraXEngine(
         var caps = _capabilities.first { it.isScanned }
         if (caps.scanError != null) {
             // A failed scan is not kept forever: every bind tries again.
-            caps = CameraXCapabilityScanner.scan(context)
-            _capabilities.value = caps
+            caps = scanCapabilities()
         }
         // No back camera (front-only tablet): bind the one the device has, the screen follows the state.
         _state.value = CameraStateReducer.withExistingLens(_state.value, caps)
@@ -602,22 +666,43 @@ class CameraXEngine(
             }
         }
         var current = _state.value
-        val heavy = dualBinding != null || boundNight
-        if (heavy || current.dual) {
+        val closingDual = dualBinding != null
+        val closingNight = boundNight
+        if (closingDual || current.dual) {
             val heavyStarted = SystemClock.elapsedRealtime()
             Trace.beginSection("CameraXEngine.closeHeavy")
             try {
                 // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
-                // and retries for seconds (Pixel 9 Pro), so the old binding closes first. Dual and night sessions are
-                // heavy for the camera service: it still tears them down after CameraX reports them closed, and a new
-                // session built meanwhile made it abort (measured on the Pixel 9 Pro), so it gets a moment more.
+                // and retries for seconds (Pixel 9 Pro), so the old binding closes first. Dual sessions are heavy for
+                // the camera service: it still tears them down after CameraX reports them closed, and a new session
+                // built meanwhile made it abort (measured on the Pixel 9 Pro, #185), so closing dual gets a settle pause.
                 recording?.stop()
                 unbind()
                 val cameras = concurrentFrontBack(cameraProvider)?.toList().orEmpty()
-                withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) {
-                    while (cameras.any { it.cameraState.value?.type != CameraState.Type.CLOSED }) delay(DUAL_CLOSE_POLL_MS)
+                withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) { awaitClosed(cameras) }
+                if (closingDual) {
+                    delay(HEAVY_SESSION_SETTLE_MS)
+                } else if (closingNight) {
+                    delay(NIGHT_SESSION_SETTLE_MS)
                 }
-                if (heavy) delay(HEAVY_SESSION_SETTLE_MS)
+            } finally {
+                heavyMs = SystemClock.elapsedRealtime() - heavyStarted
+                Trace.endSection()
+            }
+            current = _state.value
+        } else if (closingNight) {
+            val heavyStarted = SystemClock.elapsedRealtime()
+            Trace.beginSection("CameraXEngine.closeNight")
+            try {
+                // Leaving night for a single-camera session only needs the bound camera closed plus a brief settle,
+                // avoiding concurrent camera enumeration and the full dual settle pause.
+                val boundInfo = camera?.cameraInfo
+                recording?.stop()
+                unbind()
+                if (boundInfo != null) {
+                    withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) { awaitClosed(listOf(boundInfo)) }
+                }
+                delay(NIGHT_SESSION_SETTLE_MS)
             } finally {
                 heavyMs = SystemClock.elapsedRealtime() - heavyStarted
                 Trace.endSection()
@@ -651,7 +736,8 @@ class CameraXEngine(
         // A paused clip stays paused on the new lens, as the state says.
         if (current.isPaused) runCatching { kept?.pause() }
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
-        val watchWhiteBalance = !current.dual && caps.forFacing(current.lens)?.supportsManualWhiteBalance == true
+        val watchWhiteBalance = plan.watchWhiteBalance
+        val zoomOverride = plan.zoomOverride
         val useCasesStarted = SystemClock.elapsedRealtime()
         Trace.beginSection("CameraXEngine.bindUseCases")
         try {
@@ -667,6 +753,7 @@ class CameraXEngine(
                     night = extensions.takeIf { plan.night },
                     watchWhiteBalance = watchWhiteBalance,
                     astro = plan.astro,
+                    zoomOverride = zoomOverride,
                 )
                 CaptureMode.VIDEO -> {
                     // ponytail: the kept recorder keeps its first resolution; check other lenses with a
@@ -682,6 +769,7 @@ class CameraXEngine(
                         watchWhiteBalance,
                         photo = if (plan.videoPhoto) videoSnapshotCapture(quality, current.targetRotation) else null,
                         lens = current.lens,
+                        zoomOverride = zoomOverride,
                     )
                 }
                 CaptureMode.SLOW_MOTION ->
@@ -694,6 +782,7 @@ class CameraXEngine(
                         current.targetRotation,
                         plan.videoQuality,
                         watchWhiteBalance,
+                        zoomOverride = zoomOverride,
                     )
             }
         } catch (e: CancellationException) {
@@ -756,6 +845,50 @@ class CameraXEngine(
         )
         // A bind can succeed and still end with a dead preview (camera in use, disabled, ...).
         cameraStateSource = bound.cameraInfo.cameraState.also { it.observeForever(cameraStateObserver) }
+        // If background capabilities finished while this bind ran and changed the session plan, rebind now.
+        val latestCaps = _capabilities.value
+        if (latestCaps !== caps) rebindIfNeededForEnrichedCapabilities(latestCaps)
+    }
+
+    /**
+     * Suspends reactively until every camera in [cameras] reports [CameraState.Type.CLOSED], resuming on the
+     * exact callback instead of polling. Observer cleanup is always dispatched to the main thread even when a
+     * timeout cancels from a background thread.
+     */
+    @MainThread
+    private suspend fun awaitClosed(cameras: List<CameraInfo>) {
+        if (cameras.isEmpty() || cameras.all { it.cameraState.value?.type == CameraState.Type.CLOSED }) return
+        suspendCancellableCoroutine { cont ->
+            val registered = mutableListOf<Pair<LiveData<CameraState>, Observer<CameraState>>>()
+            val finished = AtomicBoolean(false)
+            fun cleanup() {
+                val remove = {
+                    registered.forEach { (source, observer) -> source.removeObserver(observer) }
+                    registered.clear()
+                }
+                if (Looper.myLooper() == Looper.getMainLooper()) remove() else mainExecutor.execute(remove)
+            }
+            fun check() {
+                if (finished.get()) return
+                if (cameras.all { it.cameraState.value?.type == CameraState.Type.CLOSED } &&
+                    finished.compareAndSet(false, true)
+                ) {
+                    cleanup()
+                    cont.resume(Unit)
+                }
+            }
+            cont.invokeOnCancellation {
+                if (finished.compareAndSet(false, true)) cleanup()
+            }
+            for (info in cameras) {
+                if (finished.get()) break
+                val source = info.cameraState
+                val observer = Observer<CameraState> { check() }
+                registered += source to observer
+                source.observeForever(observer)
+            }
+            check()
+        }
     }
 
     /**
@@ -768,6 +901,7 @@ class CameraXEngine(
      * this rebind, covered by the frozen frame (`ViewfinderTransition`, #238). Auto <-> Max in a dark scene stays
      * on one session because nightActive is true for both.
      */
+    @OptIn(ExperimentalZeroShutterLag::class)
     private fun bindPhoto(
         cameraProvider: ProcessCameraProvider,
         target: Attachment,
@@ -779,6 +913,7 @@ class CameraXEngine(
         night: ExtensionsManager?,
         watchWhiteBalance: Boolean,
         astro: Boolean = false,
+        zoomOverride: Boolean = false,
     ): Camera {
         // ponytail: a session without the wanted ratio falls back to another (reported in Bound, the viewfinder
         // follows); the preview may then keep the wanted ratio and show more than the file, check if it shows up.
@@ -786,15 +921,15 @@ class CameraXEngine(
             PhotoAspect.RATIO_4_3 -> AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
             PhotoAspect.RATIO_16_9 -> AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
         }
-        fun newCapture(ultraHdr: Boolean) = ImageCapture.Builder()
+        fun newCapture(ultraHdr: Boolean, captureMode: Int) = ImageCapture.Builder()
             .setTargetRotation(rotation)
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setCaptureMode(captureMode)
             .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
             .apply { if (ultraHdr) setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) }
             .build()
         if (night != null) {
             try {
-                val capture = newCapture(ultraHdr = false)
+                val capture = newCapture(ultraHdr = false, captureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                 val session = ExtensionSessionConfig(ExtensionMode.NIGHT, night, newPreview(target, ratio, watchSession = false), capture)
                 return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, session).also {
                     imageCapture = capture
@@ -807,20 +942,32 @@ class CameraXEngine(
                 cameraProvider.unbindAll()
             }
         }
-        fun bindWith(ultraHdr: Boolean): Camera {
-            val capture = newCapture(ultraHdr)
-            val preview = newPreview(target, ratio, watchWhiteBalance, astro = astro)
+        val zslSupported = !astro &&
+            runCatching { cameraProvider.getCameraInfo(selector).isZslSupported }.getOrDefault(false)
+        fun bindWith(ultraHdr: Boolean, captureMode: Int): Camera {
+            val capture = newCapture(ultraHdr, captureMode)
+            val preview = newPreview(target, ratio, watchWhiteBalance, astro = astro, zoomOverride = zoomOverride)
             return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
                 .also { imageCapture = capture }
         }
-        if (!ultraHdr) return bindWith(false)
+        fun bindWithZslFallback(ultraHdr: Boolean): Camera {
+            if (!zslSupported) return bindWith(ultraHdr, ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            return try {
+                bindWith(ultraHdr, ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "ZSL bind failed for $lens (ultraHdr=$ultraHdr), using MAXIMIZE_QUALITY", e)
+                cameraProvider.unbindAll()
+                bindWith(ultraHdr, ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            }
+        }
+        if (!ultraHdr) return bindWithZslFallback(false)
         return try {
-            bindWith(true)
+            bindWithZslFallback(true)
         } catch (e: RuntimeException) {
             Log.w(TAG, "Ultra HDR bind failed for $lens, using JPEG", e)
             ultraHdrFailed += lens
             cameraProvider.unbindAll()
-            bindWith(false)
+            bindWithZslFallback(false)
         }
     }
 
@@ -837,8 +984,14 @@ class CameraXEngine(
         watchWhiteBalance: Boolean,
         photo: ImageCapture?,
         lens: LensFacing,
+        zoomOverride: Boolean = false,
     ): Camera {
-        fun preview() = newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY, watchWhiteBalance)
+        fun preview() = newPreview(
+            target,
+            AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY,
+            watchWhiteBalance,
+            zoomOverride = zoomOverride,
+        )
         if (photo != null) {
             try {
                 return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview(), capture, photo).also {
@@ -1055,6 +1208,7 @@ class CameraXEngine(
         rotation: Int,
         quality: VideoQuality?,
         watchWhiteBalance: Boolean,
+        zoomOverride: Boolean = false,
     ): Camera {
         // ponytail: an effect error only logs, the clip then misses frames; report it if a device ever fails.
         val effect = OverlayEffect(CameraEffect.VIDEO_CAPTURE, 0, effectHandler) {
@@ -1067,7 +1221,14 @@ class CameraXEngine(
             videoCapture = it
         }
         val group = UseCaseGroup.Builder()
-            .addUseCase(newPreview(target, AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY, watchWhiteBalance))
+            .addUseCase(
+                newPreview(
+                    target,
+                    AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY,
+                    watchWhiteBalance,
+                    zoomOverride = zoomOverride,
+                ),
+            )
             .addUseCase(capture)
             .addEffect(effect)
             .build()
@@ -1100,6 +1261,7 @@ class CameraXEngine(
         watchWhiteBalance: Boolean = false,
         watchSession: Boolean = true,
         astro: Boolean = false,
+        zoomOverride: Boolean = false,
     ) =
         Preview.Builder()
             .apply {
@@ -1108,6 +1270,12 @@ class CameraXEngine(
                 if (watchSession || astro) {
                     val extender = Camera2Interop.Extender(this)
                     if (watchSession) extender.setSessionCaptureCallback(sessionWatcher(session, watchWhiteBalance))
+                    if (watchSession && !astro && zoomOverride && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        extender.setCaptureRequestOption(
+                            CaptureRequest.CONTROL_SETTINGS_OVERRIDE,
+                            CameraMetadata.CONTROL_SETTINGS_OVERRIDE_ZOOM,
+                        )
+                    }
                     if (astro) {
                         // Astro (#224): focus at infinity by default, no autofocus hunting in the dark.
                         extender.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
@@ -1182,11 +1350,14 @@ class CameraXEngine(
         val aspect = current.settings.photoAspect
         val folder = current.captureFolder
         lastAstroShakeElapsedMs = null
+        val boundInfo = camera?.cameraInfo
         recording?.stop()
         unbind()
         var sessionRef: AstroCameraSession? = null
         astroStartJob = scope.launch {
-            delay(ASTRO_SESSION_SETTLE_MS)
+            if (boundInfo != null) {
+                withTimeoutOrNull(ASTRO_CLOSE_TIMEOUT_MS) { awaitClosed(listOf(boundInfo)) }
+            }
             if (_state.value.astroCapture == null) return@launch
             val created = AstroCameraSession(
                 context = context,
@@ -1623,19 +1794,24 @@ internal fun timeLapseSizeLimitBytes(usableBytes: Long): Long? {
     return budget.takeIf { it >= MIN_TIME_LAPSE_BYTES }
 }
 
-/** How long a dual rebind waits for the old cameras to close, and how often it looks. */
+/** How long a dual/night rebind waits for the old cameras to close. */
 private const val DUAL_CLOSE_TIMEOUT_MS = 1500L
-private const val DUAL_CLOSE_POLL_MS = 30L
 
 /** How long a rebind waits for the first frame of the bound session, and how often it looks. */
 private const val FIRST_FRAME_TIMEOUT_MS = 1500L
 internal const val FIRST_FRAME_POLL_MS = 30L
 
-/** Pause after a dual or night session closed, before the next session opens (see `bind`). */
+/** Pause after a dual session closed, before the next session opens (see `bind`, #185). */
 private const val HEAVY_SESSION_SETTLE_MS = 300L
 
-/** Pause after the CameraX preview closed before astro opens its own Camera2 session (#224). */
-private const val ASTRO_SESSION_SETTLE_MS = 150L
+/** Shorter pause after a single-camera night extension session closed (after reactive CLOSED). */
+private const val NIGHT_SESSION_SETTLE_MS = 50L
+
+/** Max time astro waits reactively for the CameraX preview camera to reach CLOSED (#224). */
+private const val ASTRO_CLOSE_TIMEOUT_MS = 300L
+
+/** Steady-state auto white balance sampling interval in [CameraXEngine.sessionWatcher] (4 Hz). */
+private const val AWB_UPDATE_INTERVAL_MS = 250L
 
 /**
  * How long a rebind waits for the frozen preview frame. The old session keeps streaming meanwhile, so waiting

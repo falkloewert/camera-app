@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.os.Build
 import androidx.camera.camera2.interop.cameraId
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
@@ -21,50 +22,133 @@ import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.hypot
+
+/** Result of [CameraXCapabilityScanner.scanFast]: fast startup capabilities plus the acquired provider. */
+internal data class FastScanResult(
+    val capabilities: CameraCapabilities,
+    val provider: ProcessCameraProvider?,
+)
+
+/** Result of [CameraXCapabilityScanner.scanSlow]: enriched capabilities plus the cached [ExtensionsManager]. */
+internal data class SlowScanResult(
+    val capabilities: CameraCapabilities,
+    val extensions: ExtensionsManager?,
+)
 
 /** Runtime hardware discovery on top of CameraX and Camera2, no device-specific values. */
 object CameraXCapabilityScanner {
 
     /**
+     * Full hardware scan (fast phase followed by slow phase), running off the main thread.
      * Never throws: failures are reported in [CameraCapabilities.scanError]. A camera that fails to scan is
      * skipped, the others are still reported; the error is set only if no camera could be scanned.
      */
-    suspend fun scan(context: Context): CameraCapabilities = try {
-        scanCameras(context)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (t: Throwable) {
-        CameraCapabilities(isScanned = true, scanError = "${t::class.simpleName}: ${t.message}")
+    suspend fun scan(context: Context): CameraCapabilities = withContext(Dispatchers.Default) {
+        val fast = scanFast(context)
+        val provider = fast.provider ?: return@withContext fast.capabilities
+        if (fast.capabilities.scanError != null) return@withContext fast.capabilities
+        scanSlow(context, provider, fast.capabilities).capabilities
     }
 
-    private suspend fun scanCameras(context: Context): CameraCapabilities {
-        val provider = ProcessCameraProvider.awaitInstance(context)
-        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val errors = mutableListOf<String>()
+    /**
+     * Phase 1 (fast, off main thread): acquires [ProcessCameraProvider] and scans basic characteristics of
+     * every camera without [ExtensionsManager], high-speed session probing, or concurrent camera enumeration,
+     * so the initial preview can bind immediately.
+     */
+    internal suspend fun scanFast(
+        context: Context,
+        preferredLens: LensFacing = LensFacing.BACK,
+    ): FastScanResult = withContext(Dispatchers.Default) {
+        try {
+            val appContext = context.applicationContext
+            val provider = ProcessCameraProvider.awaitInstance(appContext)
+            val manager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val errors = mutableListOf<String>()
+            val preferredFacing = when (preferredLens) {
+                LensFacing.BACK -> CameraSelector.LENS_FACING_BACK
+                LensFacing.FRONT -> CameraSelector.LENS_FACING_FRONT
+            }
+            // Stable sort keeps CameraX's relative camera order per facing while scanning preferredLens first.
+            val orderedInfos = provider.availableCameraInfos.sortedBy { it.lensFacing != preferredFacing }
+
+            val cameras = orderedInfos.mapNotNull { info ->
+                try {
+                    scanCameraFast(manager, info)
+                } catch (t: Exception) {
+                    errors += "${t::class.simpleName}: ${t.message}"
+                    null
+                }
+            }
+            FastScanResult(
+                capabilities = CameraCapabilities(
+                    cameras = cameras,
+                    isScanned = true,
+                    scanError = if (cameras.isEmpty()) errors.firstOrNull() else null,
+                    supportsDual = false,
+                ),
+                provider = provider,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            FastScanResult(
+                capabilities = CameraCapabilities(isScanned = true, scanError = "${t::class.simpleName}: ${t.message}"),
+                provider = null,
+            )
+        }
+    }
+
+    /**
+     * Phase 2 (background, off main thread): initializes [ExtensionsManager] once (returned so the engine can
+     * cache it), probes high-speed profiles and concurrent back+front support, and returns enriched capabilities.
+     */
+    internal suspend fun scanSlow(
+        context: Context,
+        provider: ProcessCameraProvider,
+        fastCaps: CameraCapabilities,
+    ): SlowScanResult = withContext(Dispatchers.Default) {
+        val appContext = context.applicationContext
         // Without vendor extensions the device simply has no night mode.
-        val extensions = runCatching { ExtensionsManager.getInstance(context, provider) }
+        val extensions = runCatching { ExtensionsManager.getInstance(appContext, provider) }
             .onFailure { if (it is CancellationException) throw it }
             .getOrNull()
 
-        val cameras = provider.availableCameraInfos.mapNotNull { info ->
-            try {
-                scanCamera(manager, info, extensions)
-            } catch (t: Exception) {
-                errors += "${t::class.simpleName}: ${t.message}"
-                null
+        val infosById = buildMap {
+            for (info in provider.availableCameraInfos) {
+                runCatching { info.cameraId }.getOrNull()?.let { put(it, info) }
             }
         }
-        return CameraCapabilities(
-            cameras = cameras,
-            isScanned = true,
-            scanError = if (cameras.isEmpty()) errors.firstOrNull() else null,
-            supportsDual = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_CONCURRENT) &&
-                concurrentFrontBack(provider) != null,
+        val enrichedCameras = fastCaps.cameras.map { cam ->
+            val info = infosById[cam.cameraId] ?: return@map cam
+            val supportsNight = runCatching {
+                extensions?.isExtensionAvailable(info.cameraSelector, ExtensionMode.NIGHT) == true
+            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
+            val highSpeed = runCatching { highSpeedProfiles(info) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
+            cam.copy(
+                supportsNight = supportsNight,
+                highSpeed = highSpeed,
+            )
+        }
+        val supportsDual = runCatching {
+            appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_CONCURRENT) &&
+                concurrentFrontBack(provider) != null
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
+
+        SlowScanResult(
+            capabilities = fastCaps.copy(
+                cameras = enrichedCameras,
+                supportsDual = supportsDual,
+            ),
+            extensions = extensions,
         )
     }
 
-    private fun scanCamera(manager: CameraManager, info: CameraInfo, extensions: ExtensionsManager?): CameraCapability? {
+    private fun scanCameraFast(manager: CameraManager, info: CameraInfo): CameraCapability? {
         val facing = when (info.lensFacing) {
             CameraSelector.LENS_FACING_BACK -> LensFacing.BACK
             CameraSelector.LENS_FACING_FRONT -> LensFacing.FRONT
@@ -78,6 +162,9 @@ object CameraXCapabilityScanner {
         val videoQualities = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
             .mapNotNull { it.toVideoQuality() }
             .sorted()
+        val supportsZoomOverride = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            chars.get(CameraCharacteristics.CONTROL_AVAILABLE_SETTINGS_OVERRIDES)
+                ?.contains(CameraMetadata.CONTROL_SETTINGS_OVERRIDE_ZOOM) == true
         return CameraCapability(
             cameraId = cameraId,
             facing = facing,
@@ -88,11 +175,11 @@ object CameraXCapabilityScanner {
                 // guarantee that multi-element arrays put the main lens first (some OEMs sort ascending [UW, Main, Tele]).
                 reference = logicalReferenceLens(cameraId, chars),
             ),
-            highSpeed = highSpeedProfiles(info),
+            highSpeed = emptyList(),
             supportsUltraHdr = ImageCapture.getImageCaptureCapabilities(info)
                 .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),
             supportsRaw = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW),
-            supportsNight = extensions?.isExtensionAvailable(info.cameraSelector, ExtensionMode.NIGHT) == true,
+            supportsNight = false,
             supportsAstro = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) &&
                 (chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.upper ?: 0L) >= ASTRO_MIN_MAX_EXPOSURE_NS,
             supportsManualWhiteBalance =
@@ -104,6 +191,7 @@ object CameraXCapabilityScanner {
             videoQualities = videoQualities,
             supportsVideoSnapshot = videoQualities.isNotEmpty() &&
                 chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL) in VIDEO_SNAPSHOT_LEVELS,
+            supportsZoomOverride = supportsZoomOverride,
         )
     }
 

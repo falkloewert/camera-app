@@ -79,6 +79,11 @@ data class CameraCapability(
      * video's size at once (Camera2 stream combinations); LEGACY and external cameras would lower the video instead.
      */
     val supportsVideoSnapshot: Boolean = false,
+    /**
+     * Low-latency zoom override (API 34+, Camera2 `CONTROL_SETTINGS_OVERRIDE_ZOOM`): applies zoom ratio changes
+     * ahead of the normal per-frame request pipeline.
+     */
+    val supportsZoomOverride: Boolean = false,
 ) {
     /** Only with a frame rate to record at: a profile whose ranges could not be read binds no session. */
     val supportsSlowMotion: Boolean get() = slowMotionRates.isNotEmpty()
