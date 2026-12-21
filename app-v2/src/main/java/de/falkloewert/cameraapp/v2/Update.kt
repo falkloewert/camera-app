@@ -53,7 +53,7 @@ object Releases {
  */
 class Updater(context: Context) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("update", Context.MODE_PRIVATE)
+    private val prefs by lazy { app.getSharedPreferences("update", Context.MODE_PRIVATE) }
 
     /** Release builds look by themselves, at most once a day; debug builds (PC, CI) only when asked. */
     val checksByItself: Boolean get() = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
@@ -83,7 +83,7 @@ class Updater(context: Context) {
                     if (n < 0) break
                     out.write(buffer, 0, n)
                     done += n
-                    if (total > 0) onProgress(done.toFloat() / total)
+                    if (total > 0) withContext(Dispatchers.Main.immediate) { onProgress(done.toFloat() / total) }
                 }
             }
         }
@@ -147,7 +147,10 @@ class UpdateModel(private val updater: Updater, private val scope: CoroutineScop
 
     /** At start: release builds once a day, quietly (no connection stays Unknown). */
     fun checkIfDue() {
-        if (updater.checksByItself && updater.dueToday()) check(quiet = true)
+        if (!updater.checksByItself) return
+        scope.launch {
+            if (withContext(Dispatchers.IO) { updater.dueToday() }) check(quiet = true)
+        }
     }
 
     fun check(quiet: Boolean = false) {
