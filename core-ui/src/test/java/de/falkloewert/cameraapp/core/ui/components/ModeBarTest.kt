@@ -25,6 +25,18 @@ class ModeBarTest {
         assertEquals(64f, modeLabelWidth(listOf(64), 0, 0f), 0f)
     }
 
+    @Test
+    fun aLongLastLabelDoesNotSpreadTheShortModesOrBreakTheSnap() {
+        val strip = ModeStrip(listOf(34, 45, 39, 160), minimum = 96, padding = 40, viewport = 400)
+        assertEquals(listOf(96, 96, 96, 200), strip.cells)
+        assertEquals(listOf(0, 96, 192, 340), strip.centers)
+        assertEquals(2, strip.nearest(265))
+        assertEquals(3, strip.nearest(267))
+        assertEquals(0.5f, strip.offset(266, 2), 0f)
+        assertEquals(-0.5f, strip.offset(266, 3), 0f)
+        assertEquals(180, ModeStrip(listOf(240), 96, 40, 180).cells.single())
+    }
+
     private var active = 1
     private val requests = mutableListOf<Int>()
     private val animations = mutableListOf<Int>()

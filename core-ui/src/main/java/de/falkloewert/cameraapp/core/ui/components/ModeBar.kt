@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PageSize
-import androidx.compose.foundation.pager.PagerDefaults
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -94,7 +97,29 @@ object ModeBarDefaults {
 
 private val ModeSnap = tween<Float>(300, easing = CubicBezierEasing(0.2f, 0f, 0.2f, 1f))
 
-/** Pager flips the sign of the offset when the next page becomes the nearest one. */
+/** Independent touch targets. A long label must not push unrelated neighbours apart. */
+internal class ModeStrip(labels: List<Int>, minimum: Int, padding: Int, viewport: Int) {
+    val cells = labels.map { (it + padding).coerceAtLeast(minimum).coerceAtMost(viewport) }
+    val starts = cells.runningFold(0, Int::plus)
+    val centers = cells.indices.map { starts[it] + (cells[it] - cells.first()) / 2 }
+
+    fun nearest(scroll: Int): Int = centers.indices.minBy { abs(centers[it] - scroll) }
+
+    fun offset(scroll: Int, page: Int): Float {
+        val delta = scroll - centers[page]
+        val next = centers.getOrNull(if (delta > 0) page + 1 else page - 1) ?: return 0f
+        return delta.toFloat() / abs(next - centers[page]).coerceAtLeast(1)
+    }
+}
+
+/** The first and last labels have different insets. Snap to the physical centre of the whole row. */
+private object StripCenter : SnapPosition {
+    override fun position(
+        layoutSize: Int, itemSize: Int, beforeContentPadding: Int, afterContentPadding: Int, itemIndex: Int, itemCount: Int,
+    ) = (layoutSize - itemSize) / 2 - beforeContentPadding
+}
+
+/** The offset changes sign when the next label becomes the nearest one. */
 internal fun modeLabelWidth(widths: List<Int>, page: Int, offset: Float): Float {
     val neighbour = if (offset >= 0f) page + 1 else page - 1
     val current = widths[page]
@@ -157,47 +182,45 @@ fun ModeBar(
     val widths = remember(modes, labelStyle, measurer) {
         modes.map { measurer.measure(it.label, labelStyle, maxLines = 1).size.width }
     }
-    key(modes) {
-        val pager = rememberPagerState(initialPage = active) { modes.size }
-        val canScroll = enabled && modes.size > 1
-        val currentActive by rememberUpdatedState(active)
-        val currentCanScroll by rememberUpdatedState(canScroll)
-        val selection = remember(pager) {
-            ModeBarSelection(active = { currentActive }, select = { select(modes[it]) })
+    BoxWithConstraints(modifier.fillMaxWidth().height(ModeBarDefaults.Height).selectableGroup()) {
+        val density = LocalDensity.current
+        val strip = remember(widths, density, maxWidth) {
+            with(density) { ModeStrip(widths, 96.dp.roundToPx(), 40.dp.roundToPx(), maxWidth.roundToPx()) }
         }
-
-        LaunchedEffect(pager, active) {
-            // A new gesture may cancel the animation. Keep the observer alive in its parent.
-            fun sync() {
-                launch(start = CoroutineStart.UNDISPATCHED) {
-                    selection.syncToActive { pager.animateScrollToPage(it, animationSpec = ModeSnap) }
-                }
+        key(modes, strip) {
+            val list = rememberLazyListState(active, strip.centers[active] - strip.starts[active])
+            val canScroll = enabled && modes.size > 1
+            val currentActive by rememberUpdatedState(active)
+            val currentCanScroll by rememberUpdatedState(canScroll)
+            val selection = remember(list) {
+                ModeBarSelection(active = { currentActive }, select = { select(modes[it]) })
             }
-            if (pager.isScrollInProgress || pager.currentPage != active || pager.currentPageOffsetFraction != 0f) {
-                sync()
-            }
-            // One emission per settle. New motion cancels the rejection check, as does a new active mode.
-            snapshotFlow { if (pager.isScrollInProgress) null else pager.settledPage }
-                .collectLatest { page ->
-                    selection.onPagerState(
-                        page = page,
-                        enabled = currentCanScroll,
-                        awaitUpdate = { repeat(2) { withFrameNanos { } } },
-                        snapBack = {
-                            if (!pager.isScrollInProgress && pager.settledPage == page) sync()
-                        },
-                    )
+            fun scroll() = strip.starts[list.firstVisibleItemIndex] + list.firstVisibleItemScrollOffset
+            LaunchedEffect(list, active) {
+                fun sync() {
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        selection.syncToActive { list.animateScrollBy((strip.centers[it] - scroll()).toFloat(), ModeSnap) }
+                    }
                 }
-        }
-        BoxWithConstraints(modifier.fillMaxWidth().height(ModeBarDefaults.Height).selectableGroup()) {
-            val cell = with(LocalDensity.current) { maxOf(96.dp, widths.max().toDp() + 40.dp).coerceAtMost(maxWidth) }
-            HorizontalPager(
-                state = pager,
-                pageSize = PageSize.Fixed(cell),
-                contentPadding = PaddingValues(horizontal = (maxWidth - cell) / 2),
+                if (list.isScrollInProgress || scroll() != strip.centers[active]) sync()
+                snapshotFlow { if (list.isScrollInProgress) null else strip.nearest(scroll()) }
+                    .collectLatest { page ->
+                        selection.onPagerState(
+                            page = page,
+                            enabled = currentCanScroll,
+                            awaitUpdate = { repeat(2) { withFrameNanos { } } },
+                            snapBack = { if (!list.isScrollInProgress && strip.nearest(scroll()) == page) sync() },
+                        )
+                    }
+            }
+            LazyRow(
+                state = list,
+                contentPadding = with(density) {
+                    PaddingValues(start = (maxWidth - strip.cells.first().toDp()) / 2, end = (maxWidth - strip.cells.last().toDp()) / 2)
+                },
                 userScrollEnabled = canScroll,
                 overscrollEffect = null,
-                flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = ModeSnap),
+                flingBehavior = rememberSnapFlingBehavior(list, StripCenter),
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                 }.drawWithCache {
@@ -210,7 +233,9 @@ fun ModeBar(
                     val padding = 36.dp.toPx()
                     onDrawWithContent {
                         drawContent()
-                        val label = modeLabelWidth(widths, pager.currentPage, pager.currentPageOffsetFraction)
+                        val position = scroll()
+                        val page = strip.nearest(position)
+                        val label = modeLabelWidth(widths, page, strip.offset(position, page))
                         val pill = Size((label + padding).coerceAtMost(size.width), height)
                         val origin = Offset(center.x - pill.width / 2, center.y - height / 2)
                         // Tint only the part of each glyph inside the pill, then put the fill behind it.
@@ -219,25 +244,27 @@ fun ModeBar(
                         drawRect(mask, blendMode = BlendMode.DstIn)
                     }
                 },
-            ) { index ->
-                val mode = modes[index]
-                val selected = index == active
-                Box(
-                    Modifier.fillMaxSize().testTag("mode_${mode.id}")
-                        .semantics { contentDescription = mode.label }
-                        .selectable(
-                            selected = selected, enabled = canScroll, role = Role.RadioButton,
-                            interactionSource = null, indication = null,
-                            onClick = { selection.onTap(index) },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        mode.label, Modifier.padding(horizontal = 16.dp),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = labelStyle.copy(shadow = Shadow(Color.Black.copy(alpha = 0.4f), blurRadius = 4f)),
-                        color = colors.primary,
-                    )
+            ) {
+                items(modes.size) { index ->
+                    val mode = modes[index]
+                    val selected = index == active
+                    Box(
+                        Modifier.width(with(density) { strip.cells[index].toDp() }).height(ModeBarDefaults.Height).testTag("mode_${mode.id}")
+                            .semantics { contentDescription = mode.label }
+                            .selectable(
+                                selected = selected, enabled = canScroll, role = Role.RadioButton,
+                                interactionSource = null, indication = null,
+                                onClick = { selection.onTap(index) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            mode.label, Modifier.padding(horizontal = 16.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = labelStyle.copy(shadow = Shadow(Color.Black.copy(alpha = 0.4f), blurRadius = 4f)),
+                            color = colors.primary,
+                        )
+                    }
                 }
             }
         }
