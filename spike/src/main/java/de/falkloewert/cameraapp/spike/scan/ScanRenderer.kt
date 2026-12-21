@@ -81,7 +81,7 @@ internal class ScanRenderer(
                 lastProbeFrame = frame.timestamp
                 nextProbe = now + 1000
                 if (dim) lowLight++
-                val raw = image?.takeIf { it.timestamp == cameraTimestamp }?.brightness()
+                val raw = image?.takeIf { sameFrame(it.timestamp, frame.timestamp, cameraTimestamp) }?.brightness()
                 checks.record(raw, preview.brightness(width, height))
             }
         }

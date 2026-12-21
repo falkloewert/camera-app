@@ -22,6 +22,13 @@ internal data class Sample(
             rotation.size == 4 && abs(rotation.sumOf { (it * it).toDouble() } - 1) < 0.01
 }
 
+// Frame.acquireCameraImage supplies this frame's image. Its timestamp may match the sensor
+// exactly or differ slightly from AR time (observed ~0.3–0.9 ms). Never search adjacent frames.
+private const val MAX_AR_SKEW_NS = 5_000_000L
+
+internal fun sameFrame(image: Long, ar: Long, sensor: Long): Boolean =
+    image > 0 && ar > 0 && (image == sensor || abs(image - ar) <= MAX_AR_SKEW_NS)
+
 /** Confined to the renderer. Only the most recent valid sample is retained. */
 internal class ScanStats {
     private var lastTimestamp = 0L
@@ -42,7 +49,7 @@ internal class ScanStats {
     var matched = 0
         private set
 
-    // AR frame time identifies duplicates. Image.timestamp uses the Android camera clock.
+    // AR frame time identifies duplicates even when image acquisition fails.
     fun record(timestamp: Long, isTracking: Boolean, cameraTimestamp: Long = timestamp, acquire: () -> Sample?) {
         if (timestamp <= 0) return
         if (timestamp <= lastTimestamp) {
@@ -59,7 +66,8 @@ internal class ScanStats {
         val sample = acquire()
         when {
             sample == null -> missing++
-            sample.timestamp != cameraTimestamp || cameraTimestamp <= 0L -> mismatch++
+            sample.timestamp <= (last?.timestamp ?: 0L) ||
+                !sameFrame(sample.timestamp, timestamp, cameraTimestamp) -> mismatch++
             !sample.valid() -> invalid++
             else -> {
                 matched++
