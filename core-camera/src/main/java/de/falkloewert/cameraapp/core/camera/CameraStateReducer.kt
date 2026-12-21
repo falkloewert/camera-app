@@ -254,7 +254,6 @@ object CameraStateReducer {
             }
 
             is CameraAction.SelectMode -> when {
-                action.mode == CaptureMode.SLOW_MOTION && !caps.isEnriched -> awaitingEnrichment(state)
                 action.mode == state.mode && !state.nightMode && !state.astroMode -> ignore(state)
                 // Like a swap, a dual rebind waits for the one before.
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
@@ -269,6 +268,7 @@ object CameraStateReducer {
                 }
                 !supports(action.mode, state.lens, caps) && !caps.isScanned ->
                     reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.mode == CaptureMode.SLOW_MOTION && !caps.isEnriched -> awaitingEnrichment(state)
                 !supports(action.mode, state.lens, caps) ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.mode} on ${state.lens}")
                 else -> {
@@ -290,7 +290,6 @@ object CameraStateReducer {
             }
 
             is CameraAction.SetDual -> when {
-                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled == state.dual -> ignore(state)
                 // Also while dual goes off: reopened before the dual cameras closed, the camera service failed
                 // for seconds (Falk 2026-12-16, #185: Dual tapped quickly, "Kamera nicht verfuegbar").
@@ -299,6 +298,8 @@ object CameraStateReducer {
                 // A rebind would fail the pending capture (a night shot takes seconds); a dual photo is a snapshot
                 // taken already, only its file is still written.
                 !state.dual && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled && !caps.supportsDual -> reject(state, CameraErrorCode.UNSUPPORTED, "no dual camera")
                 else -> accept(
                     rebinding(
@@ -313,12 +314,13 @@ object CameraStateReducer {
             }
 
             is CameraAction.SetNightMode -> when {
-                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled == state.nightMode -> ignore(state)
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 // A rebind would fail the pending capture (a night shot takes seconds).
                 state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled && (caps.forFacing(state.lens)?.supportsNight != true || state.lens in state.nightRefused) ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
                 else -> {
@@ -401,10 +403,10 @@ object CameraStateReducer {
                 val next = state.copy(settings = state.settings.copy(light = action.light))
                 val nightChanges = nightActive(next, caps) != nightActive(state, caps)
                 when {
-                    action.light == LightMode.AUTO_NIGHT && !caps.isEnriched -> awaitingEnrichment(state)
                     action.light == state.settings.light -> ignore(state)
                     action.light != LightMode.OFF && !caps.isScanned ->
                         reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                    action.light == LightMode.AUTO_NIGHT && !caps.isEnriched -> awaitingEnrichment(state)
                     action.light == LightMode.AUTO_NIGHT && camera?.supportsNight != true ->
                         reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
                     action.light == LightMode.FLASH && camera?.hasFlashUnit != true ->
@@ -444,9 +446,9 @@ object CameraStateReducer {
             }
 
             is CameraAction.SetSlowMotionRate -> when {
-                !caps.isEnriched -> awaitingEnrichment(state)
                 action.fps == state.slowMotionFps -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                !caps.isScanned || !caps.isEnriched -> awaitingEnrichment(state)
                 action.fps !in caps.forFacing(state.lens)?.slowMotionRates.orEmpty() ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.fps} fps slow motion on ${state.lens}")
                 else -> state.copy(slowMotionFps = action.fps).let {
