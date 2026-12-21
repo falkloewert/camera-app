@@ -7,7 +7,6 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
@@ -30,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -63,7 +64,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -97,10 +105,12 @@ private val FOCUS_SLIDER_RESET_ICON = 20.dp
 private val FOCUS_SLIDER_TRACK = 3.dp
 private val FOCUS_SLIDER_NEUTRAL_MARK = 10.dp
 private const val FOCUS_SLIDER_INACTIVE_ALPHA = 0.40f
+private val FOCUS_SLIDER_INACTIVE_COLOR = Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA)
 private val FOCUS_SLIDER_THUMB_ICON_TINT = Color(0xFF1F1F1F)
 private val WARMTH_WARM_COLOR = Color(0xFFF2994A)
 private val WARMTH_NEUTRAL_COLOR = Color(0xFFE0E0E0)
 private val WARMTH_COOL_COLOR = Color(0xFF4A90E2)
+private val WARMTH_GRADIENT_COLORS = listOf(WARMTH_WARM_COLOR, WARMTH_NEUTRAL_COLOR, WARMTH_COOL_COLOR)
 
 /** Dark edge under ring and slider parts, so they stay visible on sky or snow (white alone: 1:1). */
 private const val FOCUS_HALO_ALPHA = 0.45f
@@ -110,23 +120,72 @@ private val FOCUS_SLIDER_ICON_PAD = 6.dp
 
 private fun mustPlayShutterSound() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && MediaActionSound.mustPlayShutterSound()
 
-/** System shutter and recording sounds (they obey the system's camera sound policy). */
-internal class ShutterSounds {
-    private val sound = MediaActionSound().apply {
-        load(MediaActionSound.SHUTTER_CLICK)
-        load(MediaActionSound.START_VIDEO_RECORDING)
-        load(MediaActionSound.STOP_VIDEO_RECORDING)
+internal interface ShutterSoundPlayer {
+    fun load(soundName: Int)
+    fun play(soundName: Int)
+    fun release()
+}
+
+private class MediaActionSoundPlayer : ShutterSoundPlayer {
+    private val sound = MediaActionSound()
+    override fun load(soundName: Int) = sound.load(soundName)
+    override fun play(soundName: Int) = sound.play(soundName)
+    override fun release() = sound.release()
+}
+
+private val PRELOAD_SOUNDS = intArrayOf(
+    MediaActionSound.SHUTTER_CLICK,
+    MediaActionSound.START_VIDEO_RECORDING,
+    MediaActionSound.STOP_VIDEO_RECORDING,
+)
+
+/**
+ * System shutter and recording sounds (they obey the system's camera sound policy).
+ * Loading, playback and release are serialized off the main thread so startup composition never
+ * blocks on OGG decoding and [release] can never race with an in-flight [MediaActionSound.load].
+ */
+internal class ShutterSounds(
+    io: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    private val createPlayer: () -> ShutterSoundPlayer = ::MediaActionSoundPlayer,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + io)
+    private val released = AtomicBoolean(false)
+    private var player: ShutterSoundPlayer? = null
+
+    init {
+        scope.launch {
+            if (released.get()) return@launch
+            val created = createPlayer()
+            player = created
+            for (id in PRELOAD_SOUNDS) {
+                if (released.get()) break
+                created.load(id)
+            }
+        }
     }
 
-    fun play(trigger: ShutterTrigger) = sound.play(
-        when (trigger) {
+    fun play(trigger: ShutterTrigger) {
+        if (released.get()) return
+        val id = when (trigger) {
             ShutterTrigger.PHOTO, ShutterTrigger.VIDEO_PHOTO -> MediaActionSound.SHUTTER_CLICK
             ShutterTrigger.RECORDING_START -> MediaActionSound.START_VIDEO_RECORDING
             ShutterTrigger.RECORDING_STOP -> MediaActionSound.STOP_VIDEO_RECORDING
-        },
-    )
+        }
+        scope.launch {
+            if (released.get()) return@launch
+            val active = player ?: createPlayer().also { player = it }
+            active.play(id)
+        }
+    }
 
-    fun release() = sound.release()
+    fun release() {
+        if (!released.compareAndSet(false, true)) return
+        scope.launch {
+            player?.release()
+            player = null
+            scope.cancel()
+        }
+    }
 }
 
 /**
@@ -198,14 +257,14 @@ internal fun FocusControls(
     val warmthDragged by warmthDrag.collectIsDraggedAsState()
     val dragging = exposureDragged || warmthDragged
     // Thumb positions: continuous, the camera takes rounded values (whole exposure steps, warmth steps).
-    var exposurePosition by remember { mutableFloatStateOf(exposure?.index?.toFloat() ?: 0f) }
-    var warmthPosition by remember { mutableFloatStateOf(warmth ?: 0f) }
+    val exposurePosition = remember { mutableFloatStateOf(exposure?.index?.toFloat() ?: 0f) }
+    val warmthPosition = remember { mutableFloatStateOf(warmth ?: 0f) }
     // A reset from outside (badge tap, app left the foreground, rebind) moves the thumbs back to neutral.
     // Not while dragging: the camera value lags a frame behind the finger there.
     LaunchedEffect(exposure?.index, warmth, dragging) {
         if (dragging) return@LaunchedEffect
-        if (exposure?.index == 0 && exposurePosition.roundToInt() != 0) exposurePosition = 0f
-        if (warmth == 0f && abs(warmthPosition) * WARMTH_STEPS >= 0.5f) warmthPosition = 0f
+        if (exposure?.index == 0 && exposurePosition.floatValue.roundToInt() != 0) exposurePosition.floatValue = 0f
+        if (warmth == 0f && abs(warmthPosition.floatValue) * WARMTH_STEPS >= 0.5f) warmthPosition.floatValue = 0f
     }
     LaunchedEffect(Unit) { pulse.animateTo(1f, tween(FOCUS_RING_PULSE_MS, easing = EmphasizedDecelerate)) }
     LaunchedEffect(Unit) {
@@ -219,8 +278,14 @@ internal fun FocusControls(
         sliderAlpha.animateTo(0f, tween(FOCUS_RING_FADE_MS, easing = EmphasizedAccelerate))
         onGone()
     }
-    val offNeutral = (exposure != null && exposurePosition.roundToInt() != 0) ||
-        (warmth != null && abs(warmthPosition) * WARMTH_STEPS >= 0.5f)
+    val hasExposure = exposure != null
+    val hasWarmth = warmth != null
+    val offNeutral by remember(hasExposure, hasWarmth) {
+        derivedStateOf {
+            (hasExposure && exposurePosition.floatValue.roundToInt() != 0) ||
+                (hasWarmth && abs(warmthPosition.floatValue) * WARMTH_STEPS >= 0.5f)
+        }
+    }
     val alignment = when (band) {
         SliderBand.TOP -> Alignment.TopStart
         SliderBand.CENTER -> Alignment.CenterStart
@@ -256,8 +321,8 @@ internal fun FocusControls(
                 .graphicsLayer { this.alpha = sliderAlpha.value },
         ) {
             SliderResetSlot(visible = offNeutral) {
-                exposurePosition = 0f
-                warmthPosition = 0f
+                exposurePosition.floatValue = 0f
+                warmthPosition.floatValue = 0f
                 moves++
                 onReset()
             }
@@ -266,8 +331,8 @@ internal fun FocusControls(
                     position = exposurePosition,
                     range = exposure.min.toFloat()..exposure.max.toFloat(),
                     onMove = {
-                        exposurePosition = it
-                        moves++
+                        exposurePosition.floatValue = it
+                        if (!dragging) moves++
                         onExposure(it.roundToInt())
                     },
                     icon = R.drawable.ic_brightness,
@@ -285,8 +350,8 @@ internal fun FocusControls(
                     position = warmthPosition,
                     range = -1f..1f,
                     onMove = {
-                        warmthPosition = it
-                        moves++
+                        warmthPosition.floatValue = it
+                        if (!dragging) moves++
                         onWarmth(it)
                     },
                     icon = R.drawable.ic_warmth,
@@ -331,7 +396,7 @@ private fun SliderResetSlot(visible: Boolean, onReset: () -> Unit) {
  */
 @Composable
 private fun FocusSlider(
-    position: Float,
+    position: State<Float>,
     range: ClosedFloatingPointRange<Float>,
     onMove: (Float) -> Unit,
     @DrawableRes icon: Int,
@@ -348,23 +413,19 @@ private fun FocusSlider(
     var sliderHeightPx by remember(defaultHeightPx) { mutableFloatStateOf(defaultHeightPx) }
     val trackPx = (sliderHeightPx - 2 * thumbRadiusPx).coerceAtLeast(1f)
     val span = range.endInclusive - range.start
-    // Several drag deltas can arrive within one frame, before [position] comes back recomposed.
-    val latest = remember { floatArrayOf(position) }
-    latest[0] = position
 
     fun moveTo(next: Float) {
-        val from = latest[0]
+        val from = position.value
         val clamped = next.coerceIn(range)
         if (clamped == from) return
         if (from != 0f && (clamped == 0f || sign(clamped) != sign(from))) {
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         }
-        latest[0] = clamped
         onMove(clamped)
     }
 
     // The finger's own position, apart from the shown value: near neutral the value sticks to 0 (#112).
-    val finger = remember { floatArrayOf(position) }
+    val finger = remember { floatArrayOf(position.value) }
     val drag = rememberDraggableState { delta ->
         finger[0] = (finger[0] - delta / trackPx * span).coerceIn(range)
         moveTo(magneticZero(finger[0], range))
@@ -382,11 +443,11 @@ private fun FocusSlider(
                 drag,
                 Orientation.Vertical,
                 interactionSource = interactionSource,
-                onDragStarted = { finger[0] = magneticZeroInverse(latest[0], range) },
+                onDragStarted = { finger[0] = magneticZeroInverse(position.value, range) },
             )
             .semantics {
                 contentDescription = description
-                progressBarRangeInfo = ProgressBarRangeInfo(position, range)
+                progressBarRangeInfo = ProgressBarRangeInfo(position.value, range)
                 setProgress {
                     moveTo(it)
                     true
@@ -394,39 +455,51 @@ private fun FocusSlider(
             },
         contentAlignment = Alignment.TopCenter,
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val x = size.width / 2
-            val neutral = yOf(0f, size.height)
-            val thumb = yOf(position, size.height)
-            val stroke = FOCUS_SLIDER_TRACK.toPx()
-            val halo = 2 * FOCUS_SLIDER_HALO_WIDTH.toPx()
-            val mark = FOCUS_SLIDER_NEUTRAL_MARK.toPx() / 2
-            val top = Offset(x, thumbRadiusPx)
-            val bottom = Offset(x, size.height - thumbRadiusPx)
-            val markStart = Offset(x - mark, neutral)
-            val markEnd = Offset(x + mark, neutral)
-            // Halo first, as one layer: overlapping parts must not darken each other.
-            drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = FOCUS_HALO_ALPHA })
-            drawLine(Color.Black, top, bottom, stroke + halo, StrokeCap.Round)
-            drawLine(Color.Black, markStart, markEnd, stroke + halo, StrokeCap.Round)
-            drawContext.canvas.restore()
-            if (warmthGradient) {
-                val gradient = Brush.verticalGradient(
-                    colors = listOf(WARMTH_WARM_COLOR, WARMTH_NEUTRAL_COLOR, WARMTH_COOL_COLOR),
-                    startY = top.y,
-                    endY = bottom.y,
-                )
-                drawLine(gradient, top, bottom, stroke, StrokeCap.Round)
-                drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
-            } else {
-                drawLine(Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA), top, bottom, stroke, StrokeCap.Round)
-                drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
-                drawLine(Color.White, Offset(x, neutral), Offset(x, thumb), stroke, StrokeCap.Round)
-            }
-        }
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val x = size.width / 2f
+                    val neutral = yOf(0f, size.height)
+                    val stroke = FOCUS_SLIDER_TRACK.toPx()
+                    val halo = 2f * FOCUS_SLIDER_HALO_WIDTH.toPx()
+                    val mark = FOCUS_SLIDER_NEUTRAL_MARK.toPx() / 2f
+                    val top = Offset(x, thumbRadiusPx)
+                    val bottom = Offset(x, size.height - thumbRadiusPx)
+                    val markStart = Offset(x - mark, neutral)
+                    val markEnd = Offset(x + mark, neutral)
+                    val bounds = Rect(Offset.Zero, size)
+                    val haloPaint = Paint().apply { alpha = FOCUS_HALO_ALPHA }
+                    val gradient = if (warmthGradient) {
+                        Brush.verticalGradient(
+                            colors = WARMTH_GRADIENT_COLORS,
+                            startY = top.y,
+                            endY = bottom.y,
+                        )
+                    } else {
+                        null
+                    }
+                    onDrawBehind {
+                        // Halo first, as one layer: overlapping parts must not darken each other.
+                        drawContext.canvas.saveLayer(bounds, haloPaint)
+                        drawLine(Color.Black, top, bottom, stroke + halo, StrokeCap.Round)
+                        drawLine(Color.Black, markStart, markEnd, stroke + halo, StrokeCap.Round)
+                        drawContext.canvas.restore()
+                        if (gradient != null) {
+                            drawLine(gradient, top, bottom, stroke, StrokeCap.Round)
+                            drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
+                        } else {
+                            val thumb = yOf(position.value, size.height)
+                            drawLine(FOCUS_SLIDER_INACTIVE_COLOR, top, bottom, stroke, StrokeCap.Round)
+                            drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
+                            drawLine(Color.White, Offset(x, neutral), Offset(x, thumb), stroke, StrokeCap.Round)
+                        }
+                    }
+                },
+        )
         Box(
             Modifier
-                .offset { IntOffset(0, (yOf(position, sliderHeightPx) - thumbRadiusPx).roundToInt()) }
+                .offset { IntOffset(0, (yOf(position.value, sliderHeightPx) - thumbRadiusPx).roundToInt()) }
                 .size(FOCUS_SLIDER_THUMB_SIZE)
                 .border(FOCUS_SLIDER_HALO_WIDTH, FOCUS_SLIDER_HALO, CircleShape)
                 .padding(FOCUS_SLIDER_HALO_WIDTH)
