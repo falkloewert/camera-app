@@ -77,6 +77,17 @@ Der Lauf prüft den Debug-Build **`de.falkloewert.cameraapp.v2.debug`** (`:app-v
 
 Neue Kern-Knöpfe oder umbenannte Beschriftungen: Labels in `scripts/emulator-smoke.sh` mitziehen. Die Alt-App (`:app`) hat keinen Emulator-Lauf mehr.
 
+### 3D-Scan · separater Hardware-Spike (#248)
+
+Nur in `de.falkloewert.cameraapp.spike` (CI-Artefakt `camera-spike-debug-apk`) unter **Report → 3D-Scan testen**. Der v2-Rundgang prüft diesen Versuch nicht.
+
+1. Ohne ARCore muss eine verständliche Meldung oder ein Installationsangebot erscheinen. Zurück zum Report und den Foto-Reiter öffnen. Die Kamera muss frei sein.
+2. Am Pixel je eine Messung pro Weg. **Objekt** einmal in zwei Höhen umrunden. **Raum** an zwei Wänden entlanggehen und die Ecke aus beiden Richtungen zeigen. Vorschau, Positionsänderung und steigende Zahl der Bild-Pose-Paare prüfen.
+3. Linse kurz verdecken, dann auf eine strukturierte Fläche richten. Bei Tracking-Verlust dürfen keine Paare hinzukommen. Nach Wiedererkennung weiterzählen. Messung beenden und pro Weg Auflösung, Tiefenunterstützung, Paarquote, Ausfälle und Zeitversatz festhalten.
+4. Eine neue Messung starten, App in den Hintergrund schicken und zurückkehren. Die Messung muss beendet sein. Foto-Reiter erneut prüfen.
+
+Ein Paar bestätigt nur die zeitliche Zuordnung und plausible Werte. Es beweist weder Maßhaltigkeit noch Abdeckung oder Modellqualität. Es werden keine Bilder gespeichert.
+
 ## 3b. v2-App am Gerät testen (`:app-v2`)
 
 - Package: Debug-Build `de.falkloewert.cameraapp.v2.debug` („Falks Kamera Dev“), Release `de.falkloewert.cameraapp.v2` („Falks Kamera v2“, Falks Alltags-App, nur über GitHub-Releases). Beide laufen nebeneinander, nie mit der Alt-App `de.falkloewert.cameraapp` verwechseln. Activity-Klasse bleibt `de.falkloewert.cameraapp.v2.MainActivity`, die Kurzform `.MainActivity` geht beim Debug-Build nicht. APK: `app-v2/build/outputs/apk/debug/app-v2-debug.apk` oder CI-Artefakt `camera-app-v2-debug-apk`.
