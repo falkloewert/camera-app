@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupCard
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
@@ -149,10 +150,20 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     }
 
     // Ambient light for auto night, only while visible, measured on the side the lens looks to. To calibrate the
-    // thresholds: `adb shell setprop log.tag.SceneLight DEBUG` logs every reading.
+    // thresholds: `adb shell setprop log.tag.SceneLight DEBUG` logs every reading. Sensor lookup runs once per activity.
+    val lightSensors = remember(activity) {
+        val manager = activity.getSystemService(SensorManager::class.java)
+        LightSensors(
+            manager = manager,
+            rear = manager?.let {
+                lightSensorFor(LensFacing.BACK, it.getSensorList(Sensor.TYPE_ALL)) { s -> s.stringType }
+            },
+            default = manager?.getDefaultSensor(Sensor.TYPE_LIGHT),
+        )
+    }
     LifecycleStartEffect(activity, state.lens) {
-        val sensors = activity.getSystemService(SensorManager::class.java)
-        val light = sensors?.let { lightSensorFor(state.lens, it.getSensorList(Sensor.TYPE_ALL)) { s -> s.stringType } ?: it.getDefaultSensor(Sensor.TYPE_LIGHT) }
+        val sensors = lightSensors.manager
+        val light = lightSensors.forLens(state.lens)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 if (Log.isLoggable(SCENE_LIGHT_TAG, Log.DEBUG)) Log.d(SCENE_LIGHT_TAG, "${event.sensor.stringType} ${event.values.joinToString()}")
@@ -162,7 +173,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
         viewModel.startSceneLight()
-        if (light != null) sensors.registerListener(listener, light, SensorManager.SENSOR_DELAY_NORMAL)
+        if (light != null && sensors != null) sensors.registerListener(listener, light, SensorManager.SENSOR_DELAY_NORMAL)
         onStopOrDispose {
             sensors?.unregisterListener(listener)
             viewModel.stopSceneLight()
@@ -288,6 +299,16 @@ internal fun openInGallery(context: Context, media: SavedMedia): Boolean {
     } catch (_: ActivityNotFoundException) {
         false
     }
+}
+
+/** Cached light sensors for an activity so lens flips never re-query `SensorManager.getSensorList`. */
+private class LightSensors(
+    val manager: SensorManager?,
+    val rear: Sensor?,
+    val default: Sensor?,
+) {
+    fun forLens(lens: LensFacing): Sensor? =
+        if (lens == LensFacing.BACK) rear ?: default else default
 }
 
 /** Log tag of the ambient light readings, see the light sensor in [CameraApp]. */
