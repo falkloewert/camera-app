@@ -24,6 +24,7 @@ import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -1121,6 +1122,31 @@ class CameraViewModelTest {
         vmStore.clear()
         assertEquals(3, saved.size)
         assertEquals(-3f / 6, saved.last().exposureEv, 1e-6f)
+    }
+
+    @Test
+    fun clearingBeforeTheCollectorRunsPersistsTheFinalSliderPosition() {
+        Dispatchers.setMain(StandardTestDispatcher(scheduler))
+        val store = SettingsStore.InMemory()
+        val vmStore = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                CameraViewModel(engine, settingsStore = store, clock = { now }) as T
+        }
+        val model = ViewModelProvider(vmStore, factory)[CameraViewModel::class.java]
+        model.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        model.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        model.setWarmth(0.2f)
+        scheduler.runCurrent()
+        model.setWarmth(-0.5f)
+        model.setExposure(3)
+        vmStore.clear() // No dispatcher turn between the last slider ticks and onCleared.
+
+        assertEquals(-0.5f, store.load().warmth, 1e-6f)
+        assertEquals(0.5f, store.load().exposureEv, 1e-6f)
+        scheduler.advanceUntilIdle()
+        assertEquals(-0.5f, store.load().warmth, 1e-6f)
     }
 
     @Test

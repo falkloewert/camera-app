@@ -77,8 +77,32 @@ class RotatingLogFileTest {
     }
 
     @Test
+    fun aSingleLineFlushesEvenWhenLogcatFallsSilent() {
+        val log = RotatingLogFile(tmp.root, maxBytes = 1000, flushIntervalMs = 50, clockMs = { 0L })
+        log.append("quiet")
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (log.file.length() == 0L && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals("quiet\n", log.file.readText())
+    }
+
+    @Test
+    fun failedRotationPreservesTheFullFileAndRetriesOnTheNextLine() {
+        val log = RotatingLogFile(tmp.root, maxBytes = 5)
+        val blocked = File(tmp.root, "app.log.1").apply { mkdir() }
+        File(blocked, "child").writeText("occupied")
+        log.append("full")
+        log.append("blocked")
+        assertEquals("full\n", log.file.readText())
+        blocked.deleteRecursively()
+        log.append("back")
+        log.flush()
+        assertEquals("full\n", blocked.readText())
+        assertEquals("back\n", log.file.readText())
+    }
+
+    @Test
     fun utf8LengthMatchesEncodedByteCount() {
-        for (sample in listOf("", "ascii 123", "äöüß", "€✓→", "📷🌟", "mix ä € 📷")) {
+        for (sample in listOf("", "ascii 123", "äöüß", "€✓→", "📷🌟", "mix ä € 📷", "\uD800", "\uDC00", "x\uD800y\uDFFF")) {
             assertEquals(sample, sample.toByteArray(Charsets.UTF_8).size.toLong(), RotatingLogFile.utf8Length(sample))
         }
     }

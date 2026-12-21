@@ -5,11 +5,16 @@ import android.util.Log
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.OutputStreamWriter
 import java.io.Writer
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -34,11 +39,26 @@ class AppLog internal constructor(
     private val writeLock = Any()
 
     private var day: String? = null
-    private var out: Writer? = null
+    private var out: BufferedLogWriter? = null
     private var written = 0L
-    private var unflushedBytes = 0L
-    private var lastFlushMs = 0L
     private var last: String? = null
+    private var linesAtLast = 0
+
+    /** logcat -T is inclusive. Skip only the already seen prefix, even at a shared millisecond. */
+    internal class Replay(val since: String, private var remaining: Int) {
+        fun skip(stamp: String): Boolean {
+            if (remaining == 0) return false
+            if (stamp < since) return true
+            if (stamp == since) {
+                remaining--
+                return true
+            }
+            remaining = 0
+            return false
+        }
+    }
+
+    internal fun replay(): Replay? = synchronized(writeLock) { last?.let { Replay(it, linesAtLast) } }
 
     /** Streams this process's logcat into the day files; once per process, on a daemon thread. */
     fun start() {
@@ -54,11 +74,12 @@ class AppLog internal constructor(
         }
         while (true) {
             try {
-                val since = synchronized(writeLock) { last }?.let { listOf("-T", it) }.orEmpty()
+                val replay = replay()
+                val since = replay?.let { listOf("-T", it.since) }.orEmpty()
                 val command = listOf("logcat", "-v", "threadtime", "-v", "year", "--pid=${android.os.Process.myPid()}") + since
                 val process = ProcessBuilder(command).redirectErrorStream(true).start()
                 process.inputStream.bufferedReader().forEachLine { line ->
-                    appendLine(line)
+                    appendLine(line, replay)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Protokoll interrupted", e)
@@ -70,89 +91,68 @@ class AppLog internal constructor(
     }
 
     /** Appends one logcat line, buffering writes until [flushBytes], [flushIntervalMs], day rollover or [flush]. */
-    internal fun appendLine(line: String, today: () -> LocalDate = LocalDate::now) {
+    internal fun appendLine(line: String, replay: Replay? = null, today: () -> LocalDate = LocalDate::now) {
         synchronized(writeLock) {
-            var validStamp = false
-            var lineDay: String? = null
-            if (hasTimestampShape(line)) {
-                val currentDay = day
-                if (currentDay != null && line.regionMatches(0, currentDay, 0, 10)) {
-                    validStamp = true
-                    lineDay = currentDay
-                } else {
-                    val parsed = runCatching { LocalDate.parse(line.substring(0, 10)) }.getOrNull()
-                    if (parsed != null) {
-                        validStamp = true
-                        lineDay = parsed.toString()
-                    }
-                }
+            val currentDay = day
+            val lineDay = when {
+                !hasTimestampShape(line) -> null
+                currentDay != null && line.startsWith(currentDay) -> currentDay
+                else -> runCatching { LocalDate.parse(line.substring(0, 10)) }.getOrNull()?.toString()
             }
-            // -T repeats the line at that very time.
-            val stamp = if (validStamp) line.substring(0, 23) else null
-            if (stamp != null && last != null && stamp <= last!!) return
-            val targetDay = lineDay ?: day ?: today().toString()
-            if (targetDay != day) {
-                closeWriterLocked()
-                day = targetDay
+            val stamp = if (lineDay != null) line.substring(0, 23) else null
+            if (stamp != null && replay?.skip(stamp) == true) return
+            val targetDay = lineDay ?: currentDay ?: today().toString()
+            if (targetDay != currentDay || out == null) {
+                val previous = out
+                out = null
+                previous?.close()
                 dir.mkdirs()
                 val file = File(dir, "$targetDay.log")
                 written = file.length()
-                out = file.appendingWriter()
-                lastFlushMs = clockMs()
-                unflushedBytes = 0L
+                out = BufferedLogWriter(file.logWriter(), flushBytes, flushIntervalMs, clockMs)
+                day = targetDay
                 prune(dir, LocalDate.parse(targetDay))
             }
-            // A runaway loop must not fill the phone; the rest of the day is lost, the next day starts fresh.
+            // Never split a UTF-8 line at the day limit. Still advance the reconnect cursor when full.
             if (written < MAX_DAY_BYTES) {
-                val writer = out
-                if (writer != null) {
-                    writer.write(line)
-                    writer.write("\n")
-                    val bytes = line.length + 1L
+                val bytes = logUtf8Length(line) + 1L
+                if (bytes <= MAX_DAY_BYTES - written) {
+                    checkNotNull(out).append(line, bytes)
                     written += bytes
-                    unflushedBytes += bytes
-                    val now = clockMs()
-                    if (unflushedBytes >= flushBytes || now - lastFlushMs >= flushIntervalMs) {
-                        writer.flush()
-                        unflushedBytes = 0L
-                        lastFlushMs = now
-                    }
                 }
             }
-            if (stamp != null) last = stamp
+            if (stamp != null) {
+                linesAtLast = if (stamp == last) linesAtLast + 1 else 1
+                last = stamp
+            }
         }
     }
 
     /** Flushes any buffered lines to disk; safe to call from any thread. */
     fun flush() {
-        synchronized(writeLock) {
-            val writer = out ?: return
-            if (unflushedBytes > 0L) {
-                runCatching { writer.flush() }
-                unflushedBytes = 0L
-                lastFlushMs = clockMs()
-            }
-        }
+        synchronized(writeLock) { out?.flush() }
     }
 
-    private fun closeWriterLocked() {
-        runCatching { out?.close() }
-        out = null
-        unflushedBytes = 0L
+    /** The process owns the write even if the activity is destroyed immediately after onStop. */
+    fun flushAsync() {
+        logExecutor.execute(::flush)
     }
 
     /** Day files, oldest first. */
     fun files(): List<File> {
         flush()
-        return dir.listFiles { f -> f.name.endsWith(".log") }.orEmpty().sortedBy { it.name }
+        return dir.listFiles { f -> f.name.endsWith(".log") && f.isFile }.orEmpty().sortedBy { it.name }
     }
 
     /** The last [count] lines, from the newest day files back. */
     fun tail(count: Int): List<String> {
-        flush()
         val lines = ArrayDeque<String>()
         for (file in files().asReversed()) {
-            lines.addAll(0, file.readLines().takeLast(count - lines.size))
+            try {
+                lines.addAll(0, file.readLines().takeLast(count - lines.size))
+            } catch (_: IOException) {
+                continue // Day rollover can prune a file after files() returns.
+            }
             if (lines.size >= count) break
         }
         return lines
@@ -160,16 +160,19 @@ class AppLog internal constructor(
 
     /** Lines from [from] to [to] (both inclusive); continuation lines without a time stay with the line above. */
     fun excerpt(from: LocalDateTime, to: LocalDateTime): String {
-        flush()
         return buildString {
             var inside = false
             for (file in files()) {
                 val day = runCatching { LocalDate.parse(file.nameWithoutExtension) }.getOrNull() ?: continue
                 if (day < from.toLocalDate() || day > to.toLocalDate()) continue
-                file.forEachLine { line ->
-                    val time = timeOf(line)
-                    if (time != null) inside = time in from..to
-                    if (inside) append(line).append('\n')
+                try {
+                    file.forEachLine { line ->
+                        val time = timeOf(line)
+                        if (time != null) inside = time in from..to
+                        if (inside) append(line).append('\n')
+                    }
+                } catch (_: IOException) {
+                    inside = false // A pruned file may have contained the end of the excerpt.
                 }
             }
         }
@@ -180,10 +183,9 @@ class AppLog internal constructor(
         const val MAX_DAY_BYTES = 8L * 1024 * 1024
         internal const val FLUSH_BYTES = 16L * 1024
         internal const val FLUSH_INTERVAL_MS = 500L
-        private const val BUFFER_SIZE = 32 * 1024
         private const val TAG = "AppLog"
         private const val RESTART_MS = 5_000L
-        private val LINE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
+        private val LINE_TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSS").withResolverStyle(ResolverStyle.STRICT)
 
         private val LINE_PARTS = Regex("""^\S+ (\S+)\s+\d+\s+\d+ (\S) (.*)$""")
 
@@ -212,8 +214,12 @@ class AppLog internal constructor(
                 line[11].isAsciiDigit() && line[12].isAsciiDigit() &&
                 line[14].isAsciiDigit() && line[15].isAsciiDigit() &&
                 line[17].isAsciiDigit() && line[18].isAsciiDigit() &&
-                line[20].isAsciiDigit() && line[21].isAsciiDigit() && line[22].isAsciiDigit()
+                line[20].isAsciiDigit() && line[21].isAsciiDigit() && line[22].isAsciiDigit() &&
+                line.twoDigits(5) in 1..12 && line.twoDigits(8) in 1..31 &&
+                line.twoDigits(11) < 24 && line.twoDigits(14) < 60 && line.twoDigits(17) < 60
         }
+
+        private fun String.twoDigits(i: Int) = (this[i] - '0') * 10 + (this[i + 1] - '0')
 
         private fun Char.isAsciiDigit(): Boolean = this in '0'..'9'
 
@@ -225,9 +231,6 @@ class AppLog internal constructor(
             } else {
                 runCatching { LocalDateTime.parse(line.substring(0, 23), LINE_TIME) }.getOrNull()
             }
-
-        private fun File.appendingWriter() =
-            BufferedWriter(OutputStreamWriter(FileOutputStream(this, true), Charsets.UTF_8), BUFFER_SIZE)
     }
 }
 
@@ -237,3 +240,80 @@ private var processLog: AppLog? = null
 @Synchronized
 fun appLog(context: Context): AppLog =
     processLog ?: AppLog(File(context.applicationContext.filesDir, "protokoll")).also { processLog = it }
+
+private val logExecutor = ScheduledThreadPoolExecutor(1) { task ->
+    Thread(task, "LogFlush").apply { isDaemon = true }
+}.apply { removeOnCancelPolicy = true }
+
+internal fun File.logWriter(): Writer =
+    BufferedWriter(OutputStreamWriter(FileOutputStream(this, true), Charsets.UTF_8), 32 * 1024)
+
+/** Shared by the daily and debug logs. A burst owns one deadline, never extended by later lines. */
+internal class BufferedLogWriter(
+    private val out: Writer,
+    private val flushBytes: Long,
+    private val flushIntervalMs: Long,
+    private val clockMs: () -> Long,
+) {
+    private var pendingBytes = 0L
+    private var lastFlushMs = clockMs()
+    private var deadline: ScheduledFuture<*>? = null
+
+    @Synchronized
+    fun append(line: String, bytes: Long) {
+        out.write(line)
+        out.write('\n'.code)
+        pendingBytes += bytes
+        if (pendingBytes >= flushBytes || clockMs() - lastFlushMs >= flushIntervalMs) flush()
+        if (pendingBytes > 0 && deadline == null) {
+            deadline = logExecutor.schedule({
+                synchronized(this) {
+                    deadline = null
+                    flush()
+                }
+            }, flushIntervalMs, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    @Synchronized
+    fun flush() {
+        if (pendingBytes == 0L) return
+        try {
+            out.flush()
+        } catch (_: IOException) {
+            return // Keep the dirty count so the next flush or append can retry.
+        }
+        pendingBytes = 0L
+        lastFlushMs = clockMs()
+        deadline?.cancel(false)
+        deadline = null
+    }
+
+    @Synchronized
+    fun close() {
+        deadline?.cancel(false)
+        deadline = null
+        out.close()
+        pendingBytes = 0L
+    }
+}
+
+/** UTF-8 length including the encoder's single-byte replacement for unpaired surrogates. */
+internal fun logUtf8Length(line: String): Long {
+    var bytes = 0L
+    var i = 0
+    while (i < line.length) {
+        val c = line[i++]
+        bytes += when {
+            c.code < 0x80 -> 1
+            c.code < 0x800 -> 2
+            !c.isSurrogate() -> 3
+            c.isHighSurrogate() && i < line.length && line[i].isLowSurrogate() -> {
+                i++
+                4
+            }
+            else -> 1
+        }
+    }
+    return bytes
+}

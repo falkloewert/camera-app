@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -152,8 +153,7 @@ class CameraViewModel(
         )
 
     /** Debounced persistence for continuous exposure/warmth slider drags; discrete settings save at once. */
-    private var lastSavedSettings: StoredSettings? = null
-    private var pendingSettingsSave: StoredSettings? = null
+    private var lastSavedSettings = currentSettings()
     private var settingsSaveJob: Job? = null
 
     init {
@@ -163,50 +163,38 @@ class CameraViewModel(
                 stopCountdownIfInterrupted(it)
             }
         }
+        val uiSettings = local.distinctUntilChanged { a, b ->
+            a.timerSeconds == b.timerSeconds && a.grid == b.grid
+        }
+        val cameraSettings = engine.state.distinctUntilChanged { a, b ->
+            a.settings == b.settings && a.exposureEv == b.exposureEv && a.warmth == b.warmth
+        }
         viewModelScope.launch {
-            combine(engine.state, local) { camera, ui ->
-                StoredSettings(camera.settings, ui.timerSeconds, ui.grid, camera.exposureEv, camera.warmth)
-            }
-                .distinctUntilChanged()
-                .collect { next ->
-                    val previous = lastSavedSettings
-                    if (previous == null) {
-                        lastSavedSettings = next
-                        return@collect
-                    }
-                    if (next == previous) {
-                        settingsSaveJob?.cancel()
+            // Only signal changes here. Materialize StoredSettings once when the drag settles.
+            combine(cameraSettings, uiSettings) { _, _ -> Unit }.collect {
+                val camera = engine.state.value
+                val ui = local.value
+                val saved = lastSavedSettings
+                settingsSaveJob?.cancel()
+                settingsSaveJob = null
+                if (camera.settings != saved.camera || ui.timerSeconds != saved.timerSeconds || ui.grid != saved.grid) {
+                    saveCurrentSettings()
+                } else if (camera.exposureEv != saved.exposureEv || camera.warmth != saved.warmth) {
+                    settingsSaveJob = viewModelScope.launch {
+                        delay(SETTINGS_SAVE_DEBOUNCE_MS)
                         settingsSaveJob = null
-                        pendingSettingsSave = null
-                        return@collect
-                    }
-                    val discreteChanged = next.camera != previous.camera ||
-                        next.timerSeconds != previous.timerSeconds ||
-                        next.grid != previous.grid
-                    if (discreteChanged) {
-                        settingsSaveJob?.cancel()
-                        settingsSaveJob = null
-                        pendingSettingsSave = null
-                        lastSavedSettings = next
-                        settingsStore.save(next)
-                    } else {
-                        pendingSettingsSave = next
-                        settingsSaveJob?.cancel()
-                        settingsSaveJob = viewModelScope.launch {
-                            delay(SETTINGS_SAVE_DEBOUNCE_MS)
-                            val toSave = pendingSettingsSave ?: return@launch
-                            pendingSettingsSave = null
-                            settingsSaveJob = null
-                            lastSavedSettings = toSave
-                            settingsStore.save(toSave)
-                        }
+                        saveCurrentSettings()
                     }
                 }
+            }
         }
         if (filmchen != null && backup != null) {
-            // Without brightness and warm/cold: they change with every slider move, a Filmchen-Sicherung is no place for that.
-            val settings = combine(engine.state, local) { camera, ui -> encode(StoredSettings(camera.settings, ui.timerSeconds, ui.grid)) }
-            backup.start(viewModelScope, filmchen, settings.distinctUntilChanged()) { applySettings(decode(it::get)) }
+            // Slider changes do not belong in a Filmchen-Sicherung.
+            val captureSettings = engine.state.map { it.settings }.distinctUntilChanged()
+            val settings = combine(captureSettings, uiSettings) { camera, ui ->
+                encode(StoredSettings(camera, ui.timerSeconds, ui.grid))
+            }
+            backup.start(viewModelScope, filmchen, settings) { applySettings(decode(it::get)) }
         }
     }
 
@@ -234,10 +222,14 @@ class CameraViewModel(
     fun startSceneLight() {
         sceneLightJob?.cancel()
         // Level, not edge: a dark/bright change that has to wait (a photo is saved, a countdown runs, both would
-        // break with the rebind) is sent once it may, since every engine or local change checks again.
+        // break with the rebind) is reconsidered when either blocker clears.
         sceneLightJob = viewModelScope.launch {
-            combine(ambientLux.sceneDark(), engine.state, local) { dark, camera, ui ->
-                dark.takeIf { it != camera.sceneDark && camera.photosInProgress == 0 && ui.countdown == null }
+            val scene = engine.state.distinctUntilChanged { a, b ->
+                a.sceneDark == b.sceneDark && a.photosInProgress == b.photosInProgress
+            }
+            val idle = local.map { it.countdown == null }.distinctUntilChanged()
+            combine(ambientLux.sceneDark(), scene, idle) { dark, camera, countdownIdle ->
+                dark.takeIf { it != camera.sceneDark && camera.photosInProgress == 0 && countdownIdle }
             }
                 .filterNotNull()
                 .collect { engine.dispatch(CameraAction.SetSceneDark(it)) }
@@ -736,15 +728,24 @@ class CameraViewModel(
      */
     fun cameraState(): CameraUiState = engine.state.value
 
-    /** Persists a debounced slider change immediately, e.g. when the activity stops or clears. */
+    private fun currentSettings(): StoredSettings {
+        val camera = engine.state.value
+        val ui = local.value
+        return StoredSettings(camera.settings, ui.timerSeconds, ui.grid, camera.exposureEv, camera.warmth)
+    }
+
+    private fun saveCurrentSettings() {
+        val next = currentSettings()
+        if (next == lastSavedSettings) return
+        settingsStore.save(next)
+        lastSavedSettings = next
+    }
+
+    /** Read the live values even if the settings collector is still queued when the scope is cancelled. */
     fun flushPendingSettings() {
         settingsSaveJob?.cancel()
         settingsSaveJob = null
-        pendingSettingsSave?.let {
-            pendingSettingsSave = null
-            lastSavedSettings = it
-            settingsStore.save(it)
-        }
+        saveCurrentSettings()
     }
 
     override fun onCleared() {

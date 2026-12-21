@@ -6,6 +6,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.io.StringWriter
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -112,6 +115,60 @@ class AppLogTest {
     }
 
     @Test
+    fun aSingleLineFlushesWithoutAnotherAppendOrReader() {
+        val log = AppLog(tmp.root, clockMs = { 0L }, flushBytes = 1024, flushIntervalMs = 50)
+        val file = File(tmp.root, "2026-12-15.log")
+        log.appendLine("2026-12-15 10:00:00.001 quiet")
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (file.length() == 0L && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals("2026-12-15 10:00:00.001 quiet\n", file.readText())
+    }
+
+    @Test
+    fun failedFlushKeepsTheBufferDirtyForRetry() {
+        var attempts = 0
+        val out = object : StringWriter() {
+            override fun flush() {
+                if (++attempts == 1) throw IOException("temporary failure")
+            }
+        }
+        val writer = BufferedLogWriter(out, 1024, 60_000) { 0L }
+        writer.append("test", 5)
+        writer.flush()
+        writer.flush()
+        writer.flush()
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun invalidTimesCannotAdvanceTheReconnectCursor() {
+        val log = AppLog(tmp.root)
+        val stamp = "2026-12-15 10:00:00.000"
+        log.appendLine("$stamp valid")
+        for (invalid in listOf("99:99:99.999", "24:00:00.000", "10:60:00.000", "10:00:60.000")) {
+            val line = "2026-12-15 $invalid invalid"
+            log.appendLine(line)
+            assertNull(AppLog.timeOf(line))
+            assertEquals(stamp, log.replay()?.since)
+        }
+        log.flush()
+    }
+
+    @Test
+    fun dayBudgetCountsUtf8AndTheNewlineWithoutSplittingLines() {
+        val file = File(tmp.root, "2026-12-15.log")
+        RandomAccessFile(file, "rw").use { it.setLength(AppLog.MAX_DAY_BYTES - 5) }
+        val log = AppLog(tmp.root)
+        val day = LocalDate.of(2026, 12, 15)
+        log.appendLine("📷x") { day }
+        log.flush()
+        assertEquals(AppLog.MAX_DAY_BYTES - 5, file.length())
+        log.appendLine("📷") { day }
+        log.flush()
+        assertEquals(AppLog.MAX_DAY_BYTES, file.length())
+    }
+
+    @Test
     fun fastDateCheckHandlesSameDayDedupContinuationsAndDayRollover() {
         val log = AppLog(
             dir = tmp.root,
@@ -122,8 +179,13 @@ class AppLogTest {
         val day = LocalDate.of(2026, 12, 14)
 
         log.appendLine("2026-12-14 23:59:59.000  1 2 I A: one", today = { day })
-        // Duplicate timestamp (like logcat -T repeat) is skipped.
-        log.appendLine("2026-12-14 23:59:59.000  1 2 I A: dup", today = { day })
+        log.appendLine("2026-12-14 23:59:59.000  1 2 I A: same ms")
+        // Only the previously seen lines in the inclusive -T replay are skipped.
+        val replay = log.replay()
+        log.appendLine("2026-12-14 23:59:58.999  1 2 I A: older", replay)
+        log.appendLine("2026-12-14 23:59:59.000  1 2 I A: one", replay)
+        log.appendLine("2026-12-14 23:59:59.000  1 2 I A: same ms", replay)
+        log.appendLine("2026-12-14 23:59:59.000  1 2 I A: new", replay)
         // Continuation line without timestamp stays on current day.
         log.appendLine("\tat Foo.bar(Foo.kt:1)", today = { day })
         // Same day fast path.
@@ -134,6 +196,8 @@ class AppLogTest {
         assertEquals(
             listOf(
                 "2026-12-14 23:59:59.000  1 2 I A: one",
+                "2026-12-14 23:59:59.000  1 2 I A: same ms",
+                "2026-12-14 23:59:59.000  1 2 I A: new",
                 "\tat Foo.bar(Foo.kt:1)",
                 "2026-12-14 23:59:59.500  1 2 I A: two",
             ),
