@@ -1,5 +1,8 @@
 package de.falkloewert.cameraapp.v2
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
@@ -126,6 +129,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.zIndex
@@ -199,8 +203,8 @@ private const val FROZEN_CAPTURE_MAX_EDGE = 128
 private const val FROZEN_BLUR_RADIUS = 2
 private const val FROZEN_BLUR_PASSES = 2
 
-/** Generous bound for the tiny PixelCopy capture so slow emulators do not hit CameraX's 100 ms limit. */
-private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 400L
+/** Bounded timeout for tiny PixelCopy captures before falling back to Window PixelCopy / safeBitmap. */
+private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 220L
 
 /** One thread for PixelCopy frozen-frame copies and black-frame probes so callbacks never stall the UI thread. */
 private val previewCopyHandler: Handler by lazy {
@@ -310,10 +314,38 @@ internal fun boxBlurArgb(pixels: IntArray, width: Int, height: Int, radius: Int,
 internal fun isFrozenCaptureSized(width: Int, height: Int): Boolean =
     width > 0 && height > 0 && maxOf(width, height) <= FROZEN_CAPTURE_MAX_EDGE
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> {
+        val base = baseContext
+        if (base == null || base === this) null else base.findActivity()
+    }
+    else -> null
+}
+
+/** Clamps a view's window rectangle to the window bounds; returns null when empty or offscreen. */
+internal fun clampedWindowRect(
+    left: Int,
+    top: Int,
+    width: Int,
+    height: Int,
+    windowWidth: Int,
+    windowHeight: Int,
+): IntRect? {
+    if (width <= 0 || height <= 0 || windowWidth <= 0 || windowHeight <= 0) return null
+    val clampedLeft = left.coerceIn(0, windowWidth)
+    val clampedTop = top.coerceIn(0, windowHeight)
+    val clampedRight = (left.toLong() + width).coerceIn(0L, windowWidth.toLong()).toInt()
+    val clampedBottom = (top.toLong() + height).coerceIn(0L, windowHeight.toLong()).toInt()
+    if (clampedRight <= clampedLeft || clampedBottom <= clampedTop) return null
+    return IntRect(clampedLeft, clampedTop, clampedRight, clampedBottom)
+}
+
 /**
  * Captures a tiny ([FROZEN_CAPTURE_MAX_EDGE] px max edge) preview copy without hitting CameraX's
- * full-resolution 100 ms [PreviewView.getBitmap] semaphore on the main thread. Falls back to
- * [PreviewView.safeBitmap] (#238) if neither child fast path succeeds.
+ * full-resolution 100 ms [PreviewView.getBitmap] semaphore on the main thread. Prefers TextureView or
+ * non-black SurfaceView PixelCopy, falls back to Window PixelCopy (composited viewfinder), and only hits
+ * [PreviewView.safeBitmap] (#238) if all off-thread paths fail.
  */
 private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
     val viewWidth = view.width
@@ -328,8 +360,12 @@ private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
     }
     view.findChild<SurfaceView>()?.let { surfaceView ->
         val copy = copySurfaceView(surfaceView, targetWidth, targetHeight)
-        if (copy != null) return copy
+        if (copy != null) {
+            if (!isFrameBlack(copy.width, copy.height) { x, y -> copy[x, y] }) return copy
+            copy.recycle()
+        }
     }
+    copyWindowView(view, targetWidth, targetHeight)?.let { return it }
     return view.safeBitmap()
 }
 
@@ -351,7 +387,7 @@ private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height
                         return@OnPixelCopyFinishedListener
                     }
                     if (result == PixelCopy.SUCCESS) {
-                        cont.resume(dest)
+                        cont.resume(dest) { _, value, _ -> value?.recycle() }
                     } else {
                         dest.recycle()
                         cont.resume(null)
@@ -365,6 +401,46 @@ private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height
                 }
             }
             if (!posted && cont.isActive) cont.resume(null)
+        }
+    }
+}
+
+private suspend fun copyWindowView(view: PreviewView, width: Int, height: Int): Bitmap? {
+    if (!view.isAttachedToWindow) return null
+    val window = view.context.findActivity()?.window ?: return null
+    val decorView = window.decorView
+    val loc = IntArray(2)
+    view.getLocationInWindow(loc)
+    val bounds = clampedWindowRect(
+        left = loc[0],
+        top = loc[1],
+        width = view.width,
+        height = view.height,
+        windowWidth = decorView.width,
+        windowHeight = decorView.height,
+    ) ?: return null
+    val srcRect = android.graphics.Rect(bounds.left, bounds.top, bounds.right, bounds.bottom)
+    return withTimeoutOrNull(FROZEN_PIXEL_COPY_TIMEOUT_MS) {
+        suspendCancellableCoroutine { cont ->
+            val dest = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
+                if (!cont.isActive) {
+                    dest.recycle()
+                    return@OnPixelCopyFinishedListener
+                }
+                if (result == PixelCopy.SUCCESS) {
+                    cont.resume(dest) { _, value, _ -> value?.recycle() }
+                } else {
+                    dest.recycle()
+                    cont.resume(null)
+                }
+            }
+            try {
+                PixelCopy.request(window, srcRect, dest, listener, previewCopyHandler)
+            } catch (_: Throwable) {
+                dest.recycle()
+                if (cont.isActive) cont.resume(null)
+            }
         }
     }
 }
@@ -398,13 +474,25 @@ internal fun isFrameBlack(width: Int, height: Int, pixelAt: (x: Int, y: Int) -> 
     }
 }
 
-private enum class BlackCheck { BLACK, NOT_BLACK, UNAVAILABLE }
+internal enum class BlackCheck { BLACK, NOT_BLACK, UNAVAILABLE }
+
+/**
+ * Classifies a SurfaceView [PixelCopy] black-frame probe result. Newly bound surfaces often report
+ * [PixelCopy.ERROR_SOURCE_NO_DATA] or [PixelCopy.ERROR_SOURCE_INVALID] right after `STREAMING` before the
+ * first frame is queued; treating those as [BlackCheck.BLACK] keeps polling off-thread instead of falling
+ * back permanently to full-res main-thread [PreviewView.getBitmap].
+ */
+internal fun classifySurfaceBlackCheck(result: Int, black: Boolean): BlackCheck = when (result) {
+    PixelCopy.SUCCESS -> if (black) BlackCheck.BLACK else BlackCheck.NOT_BLACK
+    PixelCopy.ERROR_SOURCE_NO_DATA, PixelCopy.ERROR_SOURCE_INVALID -> BlackCheck.BLACK
+    else -> BlackCheck.UNAVAILABLE
+}
 
 /**
  * Fast 16x16 (1 KB) black-frame probe for [PreviewView]: uses [TextureView.getBitmap] when backed by a
- * TextureView, or async [PixelCopy.request] on [previewCopyHandler] when backed by a SurfaceView. Returns
- * [BlackCheck.UNAVAILABLE] on any failure (e.g. PixelCopy ERROR_SOURCE_INVALID, #238) so callers fall back
- * cleanly to [showsBlackFallback].
+ * TextureView, or async [PixelCopy.request] on [previewCopyHandler] when backed by a SurfaceView. Transient
+ * not-yet-queued SurfaceView errors map to [BlackCheck.BLACK] via [classifySurfaceBlackCheck]; other
+ * failures return [BlackCheck.UNAVAILABLE] so callers fall back cleanly to [showsBlackFallback].
  */
 private class BlackFrameProbe(private val view: PreviewView) {
     // Reused on the UI thread for TextureView probes.
@@ -460,22 +548,22 @@ private class BlackFrameProbe(private val view: PreviewView) {
                 if (reused) copyInFlight = true
                 val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
                     if (reused) copyInFlight = false
-                    if (!cont.isActive) return@OnPixelCopyFinishedListener
-                    val outcome = if (result == PixelCopy.SUCCESS) {
-                        if (isFrameBlack(bitmap.width, bitmap.height) { x, y -> bitmap[x, y] }) {
-                            BlackCheck.BLACK
-                        } else {
-                            BlackCheck.NOT_BLACK
-                        }
-                    } else {
-                        BlackCheck.UNAVAILABLE
+                    if (!cont.isActive) {
+                        if (!reused) bitmap.recycle()
+                        return@OnPixelCopyFinishedListener
                     }
+                    val outcome = classifySurfaceBlackCheck(
+                        result = result,
+                        black = result == PixelCopy.SUCCESS &&
+                            isFrameBlack(bitmap.width, bitmap.height) { x, y -> bitmap[x, y] },
+                    )
+                    if (!reused) bitmap.recycle()
                     cont.resume(outcome)
                 }
                 try {
                     PixelCopy.request(surfaceView, bitmap, listener, previewCopyHandler)
                 } catch (_: Throwable) {
-                    if (reused) copyInFlight = false
+                    if (reused) copyInFlight = false else bitmap.recycle()
                     if (cont.isActive) cont.resume(BlackCheck.UNAVAILABLE)
                 }
             }

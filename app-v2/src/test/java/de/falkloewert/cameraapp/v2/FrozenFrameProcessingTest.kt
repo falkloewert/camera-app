@@ -1,7 +1,10 @@
 package de.falkloewert.cameraapp.v2
 
+import android.view.PixelCopy
+import androidx.compose.ui.unit.IntRect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -130,5 +133,38 @@ class FrozenFrameProcessingTest {
         val unchanged = intArrayOf(argb(255, 10, 20, 30))
         boxBlurArgb(unchanged, width = 1, height = 1, radius = 0, passes = 2)
         assertEquals(argb(255, 10, 20, 30), unchanged[0])
+    }
+
+    @Test
+    fun classifySurfaceBlackCheckKeepsPollingOnTransientSurfaceErrors() {
+        assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.SUCCESS, black = true))
+        assertEquals(BlackCheck.NOT_BLACK, classifySurfaceBlackCheck(PixelCopy.SUCCESS, black = false))
+        assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_NO_DATA, black = false))
+        assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_NO_DATA, black = true))
+        assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_INVALID, black = false))
+        assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_INVALID, black = true))
+        assertEquals(BlackCheck.UNAVAILABLE, classifySurfaceBlackCheck(PixelCopy.ERROR_UNKNOWN, black = false))
+    }
+
+    @Test
+    fun clampedWindowRectClampsToWindowBoundsAndRejectsEmptyOrOffscreen() {
+        assertEquals(
+            IntRect(0, 120, 1080, 1560),
+            clampedWindowRect(left = 0, top = 120, width = 1080, height = 1440, windowWidth = 1080, windowHeight = 2400),
+        )
+        assertEquals(
+            IntRect(0, 0, 180, 290),
+            clampedWindowRect(left = -20, top = -10, width = 200, height = 300, windowWidth = 1080, windowHeight = 2400),
+        )
+        assertEquals(
+            IntRect(900, 2200, 1080, 2400),
+            clampedWindowRect(left = 900, top = 2200, width = 300, height = 400, windowWidth = 1080, windowHeight = 2400),
+        )
+        assertNull(clampedWindowRect(left = 1080, top = 0, width = 200, height = 200, windowWidth = 1080, windowHeight = 2400))
+        assertNull(clampedWindowRect(left = -200, top = 0, width = 200, height = 200, windowWidth = 1080, windowHeight = 2400))
+        assertNull(clampedWindowRect(left = 0, top = 0, width = 0, height = 100, windowWidth = 1080, windowHeight = 2400))
+        assertNull(clampedWindowRect(left = 0, top = 0, width = 100, height = 0, windowWidth = 1080, windowHeight = 2400))
+        assertNull(clampedWindowRect(left = 0, top = 0, width = 100, height = 100, windowWidth = 0, windowHeight = 2400))
+        assertNull(clampedWindowRect(left = 0, top = 0, width = 100, height = 100, windowWidth = 1080, windowHeight = 0))
     }
 }
