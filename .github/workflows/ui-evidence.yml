@@ -9,7 +9,7 @@ on:
       - 'core-ui/**'
       - 'scripts/emulator-smoke.sh'
       - '.github/workflows/ui-evidence.yml'
-  # Also on master: keeps master's health visible and saves the AVD snapshot cache in master's scope, which PR runs can read.
+  # Also on master: keeps master's health visible after every merge.
   push:
     branches: [master]
     paths:
@@ -62,34 +62,6 @@ jobs:
             sudo udevadm trigger --name-match=kvm
           fi
 
-      # Booted AVD as a snapshot (reactivecircus/android-emulator-runner README): the smoke run starts in seconds
-      # instead of a ~1 min cold boot. AVD settings must match in both emulator steps.
-      - name: Restore AVD snapshot
-        uses: actions/cache@v4
-        id: avd-cache
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          # Bump the suffix whenever the AVD settings below change.
-          key: ${{ runner.os }}-avd-api34-pixel6-v1
-
-      - name: Create AVD snapshot
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: default
-          profile: pixel_6
-          cores: 4
-          disk-size: 2048M
-          ram-size: 4096M
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
-          disable-animations: false
-          script: echo "AVD snapshot created."
-
       - name: Run UI smoke test & capture screenshots/video in Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -100,7 +72,6 @@ jobs:
           cores: 4
           disk-size: 2048M
           ram-size: 4096M
-          force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           disable-animations: true
           script: ./scripts/emulator-smoke.sh app-v2/build/outputs/apk/debug/app-v2-debug.apk build/ui-evidence
