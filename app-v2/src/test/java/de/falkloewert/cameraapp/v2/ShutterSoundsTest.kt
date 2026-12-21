@@ -34,12 +34,26 @@ class ShutterSoundsTest {
     }
 
     @Test
-    fun constructorDoesNotLoadSynchronouslyAndPreloadsOnBackgroundDispatcher() = runTest {
+    fun abandonedCompositionNeverCreatesAPlayerEvenAfterDispatcherRuns() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var created = false
+        ShutterSounds(io = dispatcher, createPlayer = {
+            created = true
+            FakeSoundPlayer()
+        })
+
+        testScheduler.advanceUntilIdle()
+        assertFalse(created)
+    }
+
+    @Test
+    fun explicitPreloadRunsOnceOnBackgroundDispatcher() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val player = FakeSoundPlayer()
         val sounds = ShutterSounds(io = dispatcher, createPlayer = { player })
 
-        // Nothing loaded synchronously on the caller thread.
+        sounds.preload()
+        sounds.preload()
         assertTrue(player.loaded.isEmpty())
 
         testScheduler.advanceUntilIdle()
@@ -64,6 +78,7 @@ class ShutterSoundsTest {
         val player = FakeSoundPlayer()
         val sounds = ShutterSounds(io = dispatcher, createPlayer = { player })
 
+        sounds.preload()
         sounds.play(ShutterTrigger.PHOTO)
         sounds.play(ShutterTrigger.VIDEO_PHOTO)
         sounds.play(ShutterTrigger.RECORDING_START)
@@ -98,6 +113,7 @@ class ShutterSoundsTest {
             player
         })
 
+        sounds.preload()
         sounds.release()
         testScheduler.advanceUntilIdle()
 

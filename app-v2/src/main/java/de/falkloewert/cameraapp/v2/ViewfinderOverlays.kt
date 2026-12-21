@@ -152,9 +152,10 @@ internal class ShutterSounds(
     private val released = AtomicBoolean(false)
     private var player: ShutterSoundPlayer? = null
 
-    init {
+    // Called only once the composition commits. An abandoned remember owns no audio resources.
+    fun preload() {
         scope.launch {
-            if (released.get()) return@launch
+            if (released.get() || player != null) return@launch
             val created = createPlayer()
             player = created
             for (id in PRELOAD_SOUNDS) {
@@ -196,7 +197,10 @@ internal class ShutterSounds(
 @Composable
 internal fun rememberShutterFeedback(cue: ShutterCue?, onHandled: (Long) -> Unit): State<Float> {
     val sounds = remember { ShutterSounds() }
-    DisposableEffect(sounds) { onDispose(sounds::release) }
+    DisposableEffect(sounds) {
+        sounds.preload()
+        onDispose(sounds::release)
+    }
     val haptics = LocalHapticFeedback.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val flash = remember { Animatable(0f) }

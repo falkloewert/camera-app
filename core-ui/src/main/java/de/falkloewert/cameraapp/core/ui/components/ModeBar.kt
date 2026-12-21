@@ -2,7 +2,6 @@ package de.falkloewert.cameraapp.core.ui.components
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,9 +23,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -51,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -98,53 +99,42 @@ internal fun modeLabelWidth(widths: List<Int>, page: Int, offset: Float): Float 
     return lerp(current.toFloat(), widths.getOrElse(neighbour) { current }.toFloat(), kotlin.math.abs(offset))
 }
 
-/**
- * Tracks user drag gestures on the mode bar pager so only user-initiated swipes trigger mode
- * selection (never external camera state syncs or taps that already selected immediately).
- */
-internal class ModeBarSwipeTracker {
-    var userDragPending: Boolean = false
-        private set
+/** Only the camera can confirm a selection. A tap never moves the pager on its own. */
+internal class ModeBarSelection(
+    private val active: () -> Int,
+    private val select: (Int) -> Unit,
+) {
+    private var syncingTo: Int? = null
 
-    fun onTapOrExternalSync() {
-        userDragPending = false
+    fun onTap(page: Int) {
+        if (page != active()) select(page)
     }
 
-    /**
-     * Returns the page index to select if a user swipe just committed to a page other than
-     * [active], or null otherwise.
-     */
-    fun onPagerState(
-        isDragged: Boolean,
-        isScrolling: Boolean,
-        targetPage: Int,
-        settledPage: Int,
-        active: Int,
-        canScroll: Boolean,
-    ): Int? {
-        if (isDragged) {
-            if (canScroll) userDragPending = true
-            return null
+    suspend fun syncToActive(animate: suspend (Int) -> Unit) {
+        val target = active()
+        syncingTo = target
+        try {
+            animate(target)
+        } finally {
+            if (syncingTo == target) syncingTo = null
         }
-        if (!userDragPending) return null
-        val candidate = if (isScrolling) targetPage else settledPage
-        if (canScroll && candidate != active) {
-            userDragPending = false
-            return candidate
+    }
+
+    /** A null page means motion is still in progress, including a fling or TalkBack action. */
+    suspend fun onPagerState(
+        page: Int?,
+        enabled: Boolean,
+        awaitUpdate: suspend () -> Unit,
+        snapBack: () -> Unit,
+    ) {
+        if (page == null || syncingTo != null || page == active()) return
+        if (enabled) {
+            select(page)
+            awaitUpdate()
         }
-        if (!isScrolling) {
-            userDragPending = false
-        }
-        return null
+        if (page != active()) snapBack()
     }
 }
-
-private data class PagerSyncSnapshot(
-    val isDragged: Boolean,
-    val isScrolling: Boolean,
-    val targetPage: Int,
-    val settledPage: Int,
-)
 
 /** A change from the camera (lens, world or dual) re-centers without selecting a mode a second time. */
 @Composable
@@ -167,42 +157,35 @@ fun ModeBar(
     }
     key(modes) {
         val pager = rememberPagerState(initialPage = active) { modes.size }
-        val scope = rememberCoroutineScope()
         val canScroll = enabled && modes.size > 1
         val currentActive by rememberUpdatedState(active)
         val currentCanScroll by rememberUpdatedState(canScroll)
-        val isDragged = pager.interactionSource.collectIsDraggedAsState()
-        val swipeTracker = remember(pager) { ModeBarSwipeTracker() }
-        val pendingTap = remember(pager) { intArrayOf(-1) }
+        val selection = remember(pager) {
+            ModeBarSelection(active = { currentActive }, select = { select(modes[it]) })
+        }
 
         LaunchedEffect(pager, active) {
-            swipeTracker.onTapOrExternalSync()
-            if (pendingTap[0] == active) return@LaunchedEffect
-            if (pager.targetPage != active || (!pager.isScrollInProgress && pager.currentPage != active)) {
-                pager.animateScrollToPage(active, animationSpec = ModeSnap)
-            }
-        }
-        LaunchedEffect(pager) {
-            snapshotFlow {
-                PagerSyncSnapshot(
-                    isDragged = isDragged.value,
-                    isScrolling = pager.isScrollInProgress,
-                    targetPage = pager.targetPage,
-                    settledPage = pager.settledPage,
-                )
-            }.collect { snap ->
-                val picked = swipeTracker.onPagerState(
-                    isDragged = snap.isDragged,
-                    isScrolling = snap.isScrolling,
-                    targetPage = snap.targetPage,
-                    settledPage = snap.settledPage,
-                    active = currentActive,
-                    canScroll = currentCanScroll,
-                )
-                if (picked != null) {
-                    select(modes[picked])
+            // A new gesture may cancel the animation. Keep the observer alive in its parent.
+            fun sync() {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    selection.syncToActive { pager.animateScrollToPage(it, animationSpec = ModeSnap) }
                 }
             }
+            if (pager.isScrollInProgress || pager.currentPage != active || pager.currentPageOffsetFraction != 0f) {
+                sync()
+            }
+            // One emission per settle. New motion cancels the rejection check, as does a new active mode.
+            snapshotFlow { if (pager.isScrollInProgress) null else pager.settledPage }
+                .collectLatest { page ->
+                    selection.onPagerState(
+                        page = page,
+                        enabled = currentCanScroll,
+                        awaitUpdate = { repeat(2) { withFrameNanos { } } },
+                        snapBack = {
+                            if (!pager.isScrollInProgress && pager.settledPage == page) sync()
+                        },
+                    )
+                }
         }
         BoxWithConstraints(modifier.fillMaxWidth().height(ModeBarDefaults.Height).selectableGroup()) {
             val cell = with(LocalDensity.current) { maxOf(96.dp, widths.max().toDp() + 40.dp).coerceAtMost(maxWidth) }
@@ -243,22 +226,7 @@ fun ModeBar(
                         .selectable(
                             selected = selected, enabled = canScroll, role = Role.RadioButton,
                             interactionSource = null, indication = null,
-                            onClick = {
-                                swipeTracker.onTapOrExternalSync()
-                                if (index != currentActive) {
-                                    pendingTap[0] = index
-                                    select(modes[index])
-                                    scope.launch {
-                                        try {
-                                            pager.animateScrollToPage(index, animationSpec = ModeSnap)
-                                        } finally {
-                                            if (pendingTap[0] == index) pendingTap[0] = -1
-                                        }
-                                    }
-                                } else if (pager.currentPage != index || pager.currentPageOffsetFraction != 0f) {
-                                    scope.launch { pager.animateScrollToPage(index, animationSpec = ModeSnap) }
-                                }
-                            },
+                            onClick = { selection.onTap(index) },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {

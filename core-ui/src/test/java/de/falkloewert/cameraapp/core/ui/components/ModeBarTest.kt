@@ -1,8 +1,8 @@
 package de.falkloewert.cameraapp.core.ui.components
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModeBarTest {
@@ -25,42 +25,110 @@ class ModeBarTest {
         assertEquals(64f, modeLabelWidth(listOf(64), 0, 0f), 0f)
     }
 
-    @Test
-    fun userSwipeSelectsImmediatelyOnReleaseWithoutWaitingForSettle() {
-        val tracker = ModeBarSwipeTracker()
-        // Dragging past midpoint does not fire while finger is still down.
-        assertNull(tracker.onPagerState(isDragged = true, isScrolling = true, targetPage = 1, settledPage = 0, active = 0, canScroll = true))
-        // Lifting the finger commits immediately via targetPage while snap animation is still running.
-        assertEquals(1, tracker.onPagerState(isDragged = false, isScrolling = true, targetPage = 1, settledPage = 0, active = 0, canScroll = true))
-        // Settling on page 1 does not double-fire.
-        assertNull(tracker.onPagerState(isDragged = false, isScrolling = false, targetPage = 1, settledPage = 1, active = 1, canScroll = true))
+    private var active = 1
+    private val requests = mutableListOf<Int>()
+    private val animations = mutableListOf<Int>()
+    private val selection = ModeBarSelection({ active }) { requests += it }
+
+    private suspend fun sync() {
+        selection.syncToActive { animations += it }
+    }
+
+    private suspend fun pager(page: Int?, enabled: Boolean = true, update: () -> Unit = {}) {
+        var rejected = false
+        selection.onPagerState(page, enabled, update) { rejected = true }
+        if (rejected) sync()
     }
 
     @Test
-    fun quickFlingCommitsOnceTargetPageAdvances() {
-        val tracker = ModeBarSwipeTracker()
-        assertNull(tracker.onPagerState(isDragged = true, isScrolling = true, targetPage = 0, settledPage = 0, active = 0, canScroll = true))
-        // Finger lifts before crossing midpoint; targetPage is still 0.
-        assertNull(tracker.onPagerState(isDragged = false, isScrolling = true, targetPage = 0, settledPage = 0, active = 0, canScroll = true))
-        // Fling crosses midpoint: targetPage becomes 1 and fires immediately.
-        assertEquals(1, tracker.onPagerState(isDragged = false, isScrolling = true, targetPage = 1, settledPage = 0, active = 0, canScroll = true))
-        assertNull(tracker.onPagerState(isDragged = false, isScrolling = false, targetPage = 1, settledPage = 1, active = 1, canScroll = true))
+    fun acceptedTapSelectsImmediatelyAndOnlyConfirmationMovesThePager() = runBlocking {
+        selection.onTap(2)
+        assertEquals(listOf(2), requests)
+        assertTrue(animations.isEmpty())
+
+        active = 2
+        sync()
+        pager(2)
+        selection.onTap(2)
+        assertEquals(listOf(2), animations)
+        assertEquals(listOf(2), requests)
     }
 
     @Test
-    fun cancelledDragClearsPendingStateAndDoesNotSelect() {
-        val tracker = ModeBarSwipeTracker()
-        assertNull(tracker.onPagerState(isDragged = true, isScrolling = true, targetPage = 0, settledPage = 0, active = 0, canScroll = true))
-        assertNull(tracker.onPagerState(isDragged = false, isScrolling = true, targetPage = 0, settledPage = 0, active = 0, canScroll = true))
-        assertNull(tracker.onPagerState(isDragged = false, isScrolling = false, targetPage = 0, settledPage = 0, active = 0, canScroll = true))
-        assertFalse(tracker.userDragPending)
+    fun rejectedTapLeavesThePagerOnTheActiveMode() = runBlocking {
+        selection.onTap(0)
+        pager(active)
+        assertEquals(listOf(0), requests)
+        assertTrue(animations.isEmpty())
     }
 
     @Test
-    fun externalActiveSyncNeverTriggersSelection() {
-        val tracker = ModeBarSwipeTracker()
-        tracker.onTapOrExternalSync()
-        assertNull(tracker.onPagerState(isDragged = false, isScrolling = true, targetPage = 2, settledPage = 0, active = 0, canScroll = true))
-        assertNull(tracker.onPagerState(isDragged = false, isScrolling = false, targetPage = 2, settledPage = 2, active = 2, canScroll = true))
+    fun swipeSelectsOnceAfterSettlingAndAllowsTimeForConfirmation() = runBlocking {
+        pager(null)
+        assertTrue(requests.isEmpty())
+        pager(2) {
+            assertEquals(listOf(2), requests)
+            active = 2
+        }
+        pager(2)
+        assertEquals(listOf(2), requests)
+        assertTrue(animations.isEmpty())
+    }
+
+    @Test
+    fun reversalDuringFlingSelectsOnlyTheFinalPage() = runBlocking {
+        pager(null) // Drag toward 2.
+        pager(null) // Reverse toward 0 before settling.
+        assertTrue(requests.isEmpty())
+        pager(0) { active = 0 }
+        assertEquals(listOf(0), requests)
+    }
+
+    @Test
+    fun cancelledDragDoesNothing() = runBlocking {
+        pager(null)
+        pager(1)
+        assertTrue(requests.isEmpty())
+        assertTrue(animations.isEmpty())
+    }
+
+    @Test
+    fun talkBackPageLeftAndPageRightNeedNoDrag() = runBlocking {
+        pager(0) { active = 0 }
+        pager(1) { active = 1 }
+        assertEquals(listOf(0, 1), requests)
+        assertTrue(animations.isEmpty())
+    }
+
+    @Test
+    fun rejectedSwipeReturnsToActiveWithoutSelectingAgain() = runBlocking {
+        pager(2)
+        assertEquals(listOf(1), animations)
+        pager(null)
+        pager(1)
+        assertEquals(listOf(2), requests)
+    }
+
+    @Test
+    fun disabledPagerReturnsToActiveWithoutSelecting() = runBlocking {
+        pager(0, enabled = false)
+        assertEquals(listOf(1), animations)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun externalSyncIgnoresOldPageAndReleasesGuardForNextSwipe() = runBlocking {
+        active = 2
+        selection.syncToActive { target ->
+            assertEquals(2, target)
+            pager(1)
+            pager(null)
+            pager(2)
+        }
+        pager(2)
+        assertTrue(requests.isEmpty())
+        assertTrue(animations.isEmpty())
+        pager(1) { active = 1 }
+        assertEquals(listOf(1), requests)
     }
 }
