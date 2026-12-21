@@ -66,6 +66,8 @@ flock /tmp/camera-app-gradle.lock nice -n 10 ./gradlew --no-daemon -q \
   -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m" :app-v2:assembleDebug
 echo "== APK fertig nach $((SECONDS - START)) s, warte auf Emulator-Lock ..."
 
+# adb-Server vor dem Lock starten: als Dauerprozess würde er das Lock-fd erben und die Sperre ewig halten.
+adb start-server >/dev/null 2>&1
 exec 9>/tmp/camera-app-emulator.lock
 flock 9
 busy && exit 75
@@ -86,7 +88,7 @@ INI
 fi
 
 nice -n 10 emulator -avd "$AVD" -port 5570 -no-window -no-audio -no-boot-anim -no-snapshot \
-  -gpu "${PC_SMOKE_GPU:-swiftshader_indirect}" >/tmp/camera-smoke-emulator.log 2>&1 &
+  -gpu "${PC_SMOKE_GPU:-swiftshader_indirect}" >/tmp/camera-smoke-emulator.log 2>&1 9>&- &
 EMU_PID=$!
 # Emulator immer beenden, damit der Auto-Schlaf von pc-build-run greift.
 trap 'timeout 10 adb -s emulator-5570 emu kill >/dev/null 2>&1; sleep 3; kill -9 "$EMU_PID" 2>/dev/null; wait "$EMU_PID" 2>/dev/null' EXIT
