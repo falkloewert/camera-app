@@ -987,7 +987,9 @@ fun CameraScreen(
                     )
                 }
                 // Top left, below a bubble that sits there (it would cover the badge).
-                val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
+                // The trail chips fill the header's width, so the badge moves one row down in that mode.
+                val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value) +
+                    if (state.longExposure) CameraSpacing.MinTouchTarget.value else 0f
                 FadeAway(
                     state.adjustmentBadge.takeIf { panel == null },
                     Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop.dp).graphicsLayer { alpha = controlsAlpha.value },
