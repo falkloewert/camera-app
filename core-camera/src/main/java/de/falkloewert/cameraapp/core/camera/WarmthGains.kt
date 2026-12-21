@@ -14,8 +14,16 @@ object WarmthGains {
      */
     const val MAX_STOPS = 0.15f
 
+    /** Zero-allocation check that four channel gains are finite and strictly positive. */
+    fun isValid(red: Float, greenEven: Float, greenOdd: Float, blue: Float): Boolean =
+        red.isFinite() && red > 0f &&
+            greenEven.isFinite() && greenEven > 0f &&
+            greenOdd.isFinite() && greenOdd > 0f &&
+            blue.isFinite() && blue > 0f
+
     /** True when [rggb] holds four finite, strictly positive channel gains that [shift] can safely scale. */
-    fun isValid(rggb: FloatArray): Boolean = rggb.size == 4 && rggb.all { it.isFinite() && it > 0f }
+    fun isValid(rggb: FloatArray): Boolean =
+        rggb.size == 4 && isValid(rggb[0], rggb[1], rggb[2], rggb[3])
 
     /**
      * Warm raises red and lowers blue, cold the other way; green stays. No gain ends below 1 (a lower gain

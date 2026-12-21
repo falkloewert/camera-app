@@ -1,6 +1,8 @@
 package de.falkloewert.cameraapp.core.camera
 
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.FpsRange
+import de.falkloewert.cameraapp.core.camera.capability.HighSpeedProfile
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import org.junit.Assert.assertEquals
@@ -37,8 +39,10 @@ class BindPlanTest {
         assertEquals(PhotoAspect.RATIO_4_3, p.photoAspect)
         assertEquals(null, p.videoQuality)
         assertEquals(null, p.slowMotionFps)
+        assertEquals(emptyList<HighSpeedProfile>(), p.slowMotionProfiles)
         assertFalse(p.videoPhoto)
-        assertEquals(caps, p.capabilities)
+        assertTrue(p.watchWhiteBalance)
+        assertEquals(null, p.scanError)
     }
 
     @Test
@@ -156,6 +160,55 @@ class BindPlanTest {
         assertNotEquals(plan(), plan(c = caps.copy(scanError = "changed")))
         val hdr = caps.copy(cameras = caps.cameras.map { it.copy(supportsUltraHdr = true) })
         assertNotEquals(plan(), plan(c = hdr))
+    }
+
+    @Test
+    fun backgroundCapabilitiesDoNotRebindUnchangedSession() {
+        val fastCaps = caps.copy(
+            isEnriched = false,
+            supportsDual = false,
+            cameras = caps.cameras.map { it.copy(supportsNight = false, highSpeed = emptyList()) },
+        )
+        val slowCaps = fastCaps.copy(
+            isEnriched = true,
+            supportsDual = true,
+            cameras = fastCaps.cameras.map {
+                it.copy(
+                    supportsNight = true,
+                    highSpeed = listOf(HighSpeedProfile(VideoQuality.FHD, listOf(FpsRange(120, 120), FpsRange(240, 240)))),
+                )
+            },
+        )
+        // Bright room photo session: background capabilities arriving must keep the plan identical (no spurious rebind).
+        val fastBright = plan(s = state.copy(sceneDark = false), c = fastCaps, extensions = false)
+        val slowBright = plan(s = state.copy(sceneDark = false), c = slowCaps, extensions = true)
+        assertEquals(fastBright, slowBright)
+        assertEquals(state, CameraStateReducer.reconcileSession(state, fastBright, slowBright))
+        assertTrue(canSkipRebind(fastBright, slowBright, cameraBound = true, status = BindingStatus.BOUND))
+
+        // Dark room with auto night: once supportsNight and ExtensionsManager arrive, night becomes active and rebinds.
+        val fastDark = plan(s = state.copy(sceneDark = true), c = fastCaps, extensions = false)
+        val slowDark = plan(s = state.copy(sceneDark = true), c = slowCaps, extensions = true)
+        assertFalse(fastDark.night)
+        assertTrue(slowDark.night)
+        assertNotEquals(fastDark, slowDark)
+        assertFalse(canSkipRebind(fastDark, slowDark, cameraBound = true, status = BindingStatus.BOUND))
+
+        // In slow motion, high-speed profiles arriving DO change the plan.
+        val slowMo = state.copy(mode = CaptureMode.SLOW_MOTION, slowMotionFps = 120)
+        assertNotEquals(plan(s = slowMo, c = fastCaps), plan(s = slowMo, c = slowCaps))
+    }
+
+    @Test
+    fun rejectedNightSessionRebindsFromUnavailable() {
+        val dark = state.copy(sceneDark = true)
+        val original = plan(dark, caps)
+        val fallback = plan(dark, caps, nightFailed = setOf(LensFacing.BACK))
+        assertTrue(original.night)
+        assertFalse(fallback.night)
+        val rejected = dark.copy(binding = BindingStatus.UNAVAILABLE)
+        assertEquals(BindingStatus.BINDING, CameraStateReducer.reconcileSession(rejected, original, fallback).binding)
+        assertEquals(dark, CameraStateReducer.reconcileSession(dark, fallback, fallback))
     }
 
     @Test
