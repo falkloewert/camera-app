@@ -101,6 +101,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
@@ -979,7 +980,10 @@ class CameraXEngine(
      */
     private fun watchNightEstimate(capture: ImageCapture) {
         nightEstimateJob?.cancel()
-        nightEstimateJob = scope.launch {
+        nightEstimateJob = scope.launch(Dispatchers.Main) {
+            // Let bindInternal() finish and yield the frame to Compose before the first synchronous
+            // vendor IPC call to realtimeCaptureLatencyEstimate.
+            yield()
             while (isActive) {
                 val started = attachment?.lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
                 val current = _state.value

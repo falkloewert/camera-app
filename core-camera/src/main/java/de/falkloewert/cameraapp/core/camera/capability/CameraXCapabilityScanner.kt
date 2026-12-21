@@ -6,7 +6,6 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.util.Log
-import androidx.annotation.MainThread
 import androidx.camera.camera2.interop.cameraId
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
@@ -23,6 +22,7 @@ import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
@@ -141,9 +141,9 @@ object CameraXCapabilityScanner {
             val supportsNight = runCatching {
                 extensions?.isExtensionAvailable(info.cameraSelector, ExtensionMode.NIGHT) == true
             }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
-            // CameraX probes the same surface combinations as bindToLifecycle. Serialize both on
-            // Main, including the Preview and VideoCapture builders, one camera at a time.
-            val highSpeed = runCatching { withContext(Dispatchers.Main.immediate) { highSpeedProfiles(info) } }
+            // Query high-speed qualities off Main; only the per-quality CameraX session probe
+            // serializes with bindToLifecycle on Main.
+            val highSpeed = runCatching { highSpeedProfiles(info) }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrDefault(emptyList())
             cam.copy(
@@ -232,22 +232,42 @@ object CameraXCapabilityScanner {
     /**
      * Qualities CameraX offers for high-speed SDR video, each with the frame-rate ranges of a session
      * built from a video capture plus preview (the only combination that binds, see HighSpeedPlanner).
+     * Capability and quality discovery run on the caller's background dispatcher; only the CameraX session
+     * probe per quality hops to [Dispatchers.Main] so Compose frames can interleave between qualities.
      */
-    @MainThread
-    private fun highSpeedProfiles(info: CameraInfo): List<HighSpeedProfile> {
+    private suspend fun highSpeedProfiles(info: CameraInfo): List<HighSpeedProfile> {
         val capabilities = Recorder.getHighSpeedVideoCapabilities(info) ?: return emptyList()
-        return capabilities.getSupportedQualities(DynamicRange.SDR).mapNotNull { quality ->
-            val q = quality.toVideoQuality() ?: return@mapNotNull null
-            val ranges = runCatching {
-                val videoCapture = VideoCapture.withOutput(
-                    Recorder.Builder().setQualitySelector(QualitySelector.from(quality)).build(),
-                )
-                info.getSupportedFrameRateRanges(HighSpeedVideoSessionConfig(videoCapture, Preview.Builder().build()))
-                    .map { FpsRange(it.lower, it.upper) }
-                    .sortedWith(compareBy({ it.upper }, { it.lower }))
-            }.getOrDefault(emptyList())
-            HighSpeedProfile(q, ranges)
+        val qualities = capabilities.getSupportedQualities(DynamicRange.SDR)
+            .mapNotNull { it.toVideoQuality() }
+        if (qualities.isEmpty()) return emptyList()
+        return probeHighSpeedProfiles(qualities, Dispatchers.Main) { quality ->
+            val videoCapture = VideoCapture.withOutput(
+                Recorder.Builder().setQualitySelector(QualitySelector.from(quality.toCameraXQuality())).build(),
+            )
+            info.getSupportedFrameRateRanges(HighSpeedVideoSessionConfig(videoCapture, Preview.Builder().build()))
+                .map { FpsRange(it.lower, it.upper) }
         }
+    }
+}
+
+/**
+ * Probes high-speed frame-rate ranges for each [VideoQuality] individually on [probeDispatcher]
+ * (typically [Dispatchers.Main] so Compose frames can interleave between qualities), sorting the
+ * returned ranges off the probe dispatcher and preserving cancellation.
+ */
+internal suspend fun probeHighSpeedProfiles(
+    qualities: List<VideoQuality>,
+    probeDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    probeRanges: (VideoQuality) -> List<FpsRange>,
+): List<HighSpeedProfile> {
+    if (qualities.isEmpty()) return emptyList()
+    return qualities.map { quality ->
+        val ranges = runCatching {
+            withContext(probeDispatcher) { probeRanges(quality) }
+                .sortedWith(compareBy({ it.upper }, { it.lower }))
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
+        HighSpeedProfile(quality, ranges)
     }
 }
 
