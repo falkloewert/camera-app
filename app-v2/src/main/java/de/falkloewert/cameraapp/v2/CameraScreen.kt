@@ -1,7 +1,12 @@
 package de.falkloewert.cameraapp.v2
 
 import android.graphics.Bitmap
-import android.util.Size
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.TextureView
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -88,8 +93,6 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -123,11 +126,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.blue
 import androidx.core.graphics.get
-import androidx.core.graphics.green
-import androidx.core.graphics.red
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -155,27 +154,32 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
 import java.io.FileNotFoundException
 import java.util.Locale
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-private const val THUMBNAIL_REQUEST_PX = 256
 private const val TIMER_TICK_MS = 250L
 
 /** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
 private const val FROZEN_FRAME_MAX_MS = 8_000L
 
-/** The frozen frame is slightly blurred and fades into the new session's first frames (#142, like Google Camera). */
-private val FROZEN_FRAME_BLUR = 8.dp
-private const val FROZEN_FRAME_FADE_MS = 250
+/** The pre-blurred frozen frame fades into the new session's first frames (#142, like Google Camera). */
+private const val FROZEN_FRAME_FADE_MS = 150
 
 /** After a new session streams, the frozen frame waits at most this long for a non-black preview picture. */
 private const val BLACK_FRAME_MAX_MS = 600L
 private const val BLACK_FRAME_POLL_MS = 40L
+private const val BLACK_FRAME_FALLBACK_POLL_MS = 60L
+
+/** Edge length of the 1 KB bitmap used for fast black-frame probes (TextureView / PixelCopy). */
+private const val BLACK_PROBE_EDGE = 16
 
 /** Spots of the preview (fractions) away from the corners, where the dual bubble sits. */
 private val BLACK_PROBES = listOf(0.5f to 0.5f, 0.4f to 0.4f, 0.65f to 0.6f, 0.4f to 0.65f, 0.6f to 0.35f)
@@ -183,8 +187,15 @@ private val BLACK_PROBES = listOf(0.5f to 0.5f, 0.4f to 0.4f, 0.65f to 0.6f, 0.4
 /** Channel value up to which a pixel counts as black. */
 private const val BLACK_LEVEL = 4
 
-/** Longest edge of the frozen preview frame: it is blurred and only shown for a moment, so a small copy is enough. */
-private const val FROZEN_CAPTURE_MAX_EDGE = 480
+/** Longest edge of the pre-blurred frozen preview frame: tiny so downscale + box blur finish in ~1 ms off-thread. */
+private const val FROZEN_CAPTURE_MAX_EDGE = 128
+private const val FROZEN_BLUR_RADIUS = 2
+private const val FROZEN_BLUR_PASSES = 2
+
+/** One thread for PixelCopy black-frame probes: callbacks and pixel checks never stall the UI thread. */
+private val previewCopyHandler: Handler by lazy {
+    Handler(HandlerThread("PreviewCopy").apply { start() }.looper)
+}
 
 /** The controls fade to this while the dual bubble moves, so its landing spot behind them shows. */
 private const val MOVING_BUBBLE_CONTROLS_ALPHA = 0.3f
@@ -203,33 +214,211 @@ private fun PreviewView.safeBitmap(): Bitmap? =
 /** The preview shows camera frames, for the rebind wait (see `CameraAction.BindPreview`). */
 private fun PreviewView.streaming(): Boolean = previewStreamState.value == PreviewView.StreamState.STREAMING
 
+private inline fun <reified T : View> PreviewView.findChild(): T? {
+    for (i in 0 until childCount) {
+        val child = getChildAt(i)
+        if (child is T) return child
+    }
+    return null
+}
+
+/** Target dimensions preserving aspect ratio with the longest edge capped at [maxEdge]. */
+internal fun scaledDimensions(width: Int, height: Int, maxEdge: Int): Pair<Int, Int> {
+    if (width <= 0 || height <= 0 || maxEdge <= 0) return maxOf(1, width) to maxOf(1, height)
+    val edge = maxOf(width, height)
+    if (edge <= maxEdge) return width to height
+    val scale = maxEdge.toFloat() / edge
+    return maxOf(1, (width * scale).roundToInt()) to maxOf(1, (height * scale).roundToInt())
+}
+
 /**
- * The preview picture as it is on screen, via [PreviewView.getBitmap] which handles the view transform and
- * orientation. The raw SurfaceView PixelCopy used before failed on the Pixel 9 Pro every time (PixelCopy
- * ERROR_SOURCE_INVALID, #238), so no frozen frame ever appeared. Scaling the blurred copy down runs off the UI
- * thread.
+ * In-place separable box blur on an ARGB [pixels] buffer with clamped edges. Running [passes] iterations of a
+ * small [radius] on a ~128 px thumbnail produces a soft pre-blurred image in < 1 ms on `Dispatchers.Default` and
+ * avoids a live GPU RenderEffect blur on every animation frame.
  */
-private suspend fun PreviewView.captureFrame(): ImageBitmap? {
-    val picture = safeBitmap() ?: return null
-    val edge = maxOf(picture.width, picture.height)
-    if (edge <= FROZEN_CAPTURE_MAX_EDGE) return picture.asImageBitmap()
-    val scale = FROZEN_CAPTURE_MAX_EDGE.toFloat() / edge
-    val width = maxOf(1, (picture.width * scale).roundToInt())
-    val height = maxOf(1, (picture.height * scale).roundToInt())
-    return withContext(Dispatchers.Default) {
-        val scaled = Bitmap.createScaledBitmap(picture, width, height, true)
-        if (scaled !== picture) picture.recycle()
-        scaled.asImageBitmap()
+internal fun boxBlurArgb(pixels: IntArray, width: Int, height: Int, radius: Int, passes: Int = 1) {
+    if (width <= 0 || height <= 0 || radius <= 0 || passes <= 0 || pixels.size < width * height) return
+    val window = 2 * radius + 1
+    val half = window / 2
+    val temp = IntArray(width * height)
+    repeat(passes) {
+        for (y in 0 until height) {
+            val row = y * width
+            var aSum = 0
+            var rSum = 0
+            var gSum = 0
+            var bSum = 0
+            for (dx in -radius..radius) {
+                val p = pixels[row + dx.coerceIn(0, width - 1)]
+                aSum += (p ushr 24) and 0xFF
+                rSum += (p ushr 16) and 0xFF
+                gSum += (p ushr 8) and 0xFF
+                bSum += p and 0xFF
+            }
+            for (x in 0 until width) {
+                temp[row + x] = (((aSum + half) / window) shl 24) or
+                    (((rSum + half) / window) shl 16) or
+                    (((gSum + half) / window) shl 8) or
+                    ((bSum + half) / window)
+                val outP = pixels[row + (x - radius).coerceIn(0, width - 1)]
+                val inP = pixels[row + (x + radius + 1).coerceIn(0, width - 1)]
+                aSum += ((inP ushr 24) and 0xFF) - ((outP ushr 24) and 0xFF)
+                rSum += ((inP ushr 16) and 0xFF) - ((outP ushr 16) and 0xFF)
+                gSum += ((inP ushr 8) and 0xFF) - ((outP ushr 8) and 0xFF)
+                bSum += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
+        for (x in 0 until width) {
+            var aSum = 0
+            var rSum = 0
+            var gSum = 0
+            var bSum = 0
+            for (dy in -radius..radius) {
+                val p = temp[dy.coerceIn(0, height - 1) * width + x]
+                aSum += (p ushr 24) and 0xFF
+                rSum += (p ushr 16) and 0xFF
+                gSum += (p ushr 8) and 0xFF
+                bSum += p and 0xFF
+            }
+            for (y in 0 until height) {
+                pixels[y * width + x] = (((aSum + half) / window) shl 24) or
+                    (((rSum + half) / window) shl 16) or
+                    (((gSum + half) / window) shl 8) or
+                    ((bSum + half) / window)
+                val outP = temp[(y - radius).coerceIn(0, height - 1) * width + x]
+                val inP = temp[(y + radius + 1).coerceIn(0, height - 1) * width + x]
+                aSum += ((inP ushr 24) and 0xFF) - ((outP ushr 24) and 0xFF)
+                rSum += ((inP ushr 16) and 0xFF) - ((outP ushr 16) and 0xFF)
+                gSum += ((inP ushr 8) and 0xFF) - ((outP ushr 8) and 0xFF)
+                bSum += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
     }
 }
 
-/** The camera picture is still black in the middle; false without a picture to check. */
-private fun PreviewView.showsBlack(): Boolean {
-    val picture = safeBitmap() ?: return false
-    val black = BLACK_PROBES.all { (x, y) ->
-        val pixel = picture[(x * (picture.width - 1)).toInt(), (y * (picture.height - 1)).toInt()]
-        maxOf(pixel.red, pixel.green, pixel.blue) <= BLACK_LEVEL
+/** Downscales [picture] to [FROZEN_CAPTURE_MAX_EDGE], blurs it once off the UI thread and recycles [picture]. */
+private fun prepareFrozenFrame(picture: Bitmap): ImageBitmap {
+    val (width, height) = scaledDimensions(picture.width, picture.height, FROZEN_CAPTURE_MAX_EDGE)
+    val scaled = if (width == picture.width && height == picture.height) {
+        picture
+    } else {
+        Bitmap.createScaledBitmap(picture, width, height, true).also {
+            if (it !== picture) picture.recycle()
+        }
     }
+    val pixels = IntArray(width * height)
+    scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+    boxBlurArgb(pixels, width, height, radius = FROZEN_BLUR_RADIUS, passes = FROZEN_BLUR_PASSES)
+    val output = if (scaled.isMutable && scaled.config == Bitmap.Config.ARGB_8888) {
+        scaled
+    } else {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { scaled.recycle() }
+    }
+    output.setPixels(pixels, 0, width, 0, 0, width, height)
+    return output.asImageBitmap()
+}
+
+/** True when every probe spot in [BLACK_PROBES] has all RGB channels at or below [BLACK_LEVEL]. */
+internal fun isFrameBlack(width: Int, height: Int, pixelAt: (x: Int, y: Int) -> Int): Boolean {
+    if (width <= 0 || height <= 0) return false
+    return BLACK_PROBES.all { (fx, fy) ->
+        val x = (fx * (width - 1)).toInt().coerceIn(0, width - 1)
+        val y = (fy * (height - 1)).toInt().coerceIn(0, height - 1)
+        val pixel = pixelAt(x, y)
+        val r = (pixel ushr 16) and 0xFF
+        val g = (pixel ushr 8) and 0xFF
+        val b = pixel and 0xFF
+        maxOf(r, g, b) <= BLACK_LEVEL
+    }
+}
+
+private enum class BlackCheck { BLACK, NOT_BLACK, UNAVAILABLE }
+
+/**
+ * Fast 16x16 (1 KB) black-frame probe for [PreviewView]: uses [TextureView.getBitmap] when backed by a
+ * TextureView, or async [PixelCopy.request] on [previewCopyHandler] when backed by a SurfaceView. Returns
+ * [BlackCheck.UNAVAILABLE] on any failure (e.g. PixelCopy ERROR_SOURCE_INVALID, #238) so callers fall back
+ * cleanly to [showsBlackFallback].
+ */
+private class BlackFrameProbe(private val view: PreviewView) {
+    // Reused on the UI thread for TextureView probes.
+    private var textureBitmap: Bitmap? = null
+
+    // Reused on previewCopyHandler for SurfaceView PixelCopy probes.
+    private var surfaceBitmap: Bitmap? = null
+    private var copyInFlight = false
+
+    suspend fun checkFast(): BlackCheck {
+        if (view.width == 0 || view.height == 0) return BlackCheck.UNAVAILABLE
+        view.findChild<TextureView>()?.let { return checkTextureView(it) }
+        view.findChild<SurfaceView>()?.let { return checkSurfaceView(it) }
+        return BlackCheck.UNAVAILABLE
+    }
+
+    private fun checkTextureView(textureView: TextureView): BlackCheck {
+        if (!textureView.isAvailable) return BlackCheck.UNAVAILABLE
+        val probe = textureBitmap ?: Bitmap.createBitmap(
+            BLACK_PROBE_EDGE,
+            BLACK_PROBE_EDGE,
+            Bitmap.Config.ARGB_8888,
+        ).also { textureBitmap = it }
+        val copied = runCatching { textureView.getBitmap(probe) }.getOrNull() ?: return BlackCheck.UNAVAILABLE
+        return if (isFrameBlack(copied.width, copied.height) { x, y -> copied[x, y] }) {
+            BlackCheck.BLACK
+        } else {
+            BlackCheck.NOT_BLACK
+        }
+    }
+
+    private suspend fun checkSurfaceView(surfaceView: SurfaceView): BlackCheck =
+        suspendCancellableCoroutine { cont ->
+            val posted = previewCopyHandler.post {
+                if (!cont.isActive) return@post
+                val surface = surfaceView.holder.surface
+                if (surface == null || !surface.isValid) {
+                    if (cont.isActive) cont.resume(BlackCheck.UNAVAILABLE)
+                    return@post
+                }
+                val reused = !copyInFlight
+                val bitmap = if (reused) {
+                    surfaceBitmap ?: Bitmap.createBitmap(
+                        BLACK_PROBE_EDGE,
+                        BLACK_PROBE_EDGE,
+                        Bitmap.Config.ARGB_8888,
+                    ).also { surfaceBitmap = it }
+                } else {
+                    Bitmap.createBitmap(BLACK_PROBE_EDGE, BLACK_PROBE_EDGE, Bitmap.Config.ARGB_8888)
+                }
+                if (reused) copyInFlight = true
+                val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
+                    if (reused) copyInFlight = false
+                    if (!cont.isActive) return@OnPixelCopyFinishedListener
+                    val outcome = if (result == PixelCopy.SUCCESS) {
+                        if (isFrameBlack(bitmap.width, bitmap.height) { x, y -> bitmap[x, y] }) {
+                            BlackCheck.BLACK
+                        } else {
+                            BlackCheck.NOT_BLACK
+                        }
+                    } else {
+                        BlackCheck.UNAVAILABLE
+                    }
+                    cont.resume(outcome)
+                }
+                try {
+                    PixelCopy.request(surfaceView, bitmap, listener, previewCopyHandler)
+                } catch (_: Throwable) {
+                    if (reused) copyInFlight = false
+                    if (cont.isActive) cont.resume(BlackCheck.UNAVAILABLE)
+                }
+            }
+            if (!posted && cont.isActive) cont.resume(BlackCheck.UNAVAILABLE)
+        }
+}
+
+/** Fallback black-frame check via [PreviewView.getBitmap]; false without a picture to check. */
+private fun PreviewView.showsBlackFallback(): Boolean {
+    val picture = safeBitmap() ?: return false
+    val black = isFrameBlack(picture.width, picture.height) { x, y -> picture[x, y] }
     picture.recycle()
     return black
 }
@@ -237,10 +426,11 @@ private fun PreviewView.showsBlack(): Boolean {
 /**
  * The preview's last frame over a rebind until the new session streams, see `CameraAction.BindPreview`. One
  * transition path for every mode, lens, dual and night switch; the decisions live in [ViewfinderTransition]
- * (JVM-tested). The bookkeeping happens before the old session closes; a late result of an outdated rebind is
- * dropped by the transition.
+ * (JVM-tested). [freeze] grabs the bitmap via [PreviewView.getBitmap] (exact orientation/crop on Pixel 9 Pro,
+ * #238) and returns immediately so the camera unbind/rebind starts in parallel while downscale + box blur run
+ * on `Dispatchers.Default`; a late result of an outdated rebind is dropped by the transition.
  */
-private class FrozenFrame(private val view: PreviewView) {
+private class FrozenFrame(private val view: PreviewView, private val scope: CoroutineScope) {
     var image by mutableStateOf<ImageBitmap?>(null)
         private set
 
@@ -260,13 +450,20 @@ private class FrozenFrame(private val view: PreviewView) {
         if (!wasStreaming && transition.streaming) streamed = transition.cycle
     }
 
-    suspend fun freeze() {
+    fun freeze() {
         val capture = transition.begin(view.previewStreamState.value == PreviewView.StreamState.STREAMING)
         val cycle = transition.cycle
         rebinds = cycle
         if (capture) {
-            val frame = view.captureFrame()
-            if (frame != null && transition.frameArrived(cycle)) image = frame
+            val picture = view.safeBitmap() ?: return
+            scope.launch(Dispatchers.Default) {
+                val frame = runCatching { prepareFrozenFrame(picture) }
+                    .onFailure { if (!picture.isRecycled) picture.recycle() }
+                    .getOrNull() ?: return@launch
+                withContext(Dispatchers.Main.immediate) {
+                    if (transition.frameArrived(cycle)) image = frame
+                }
+            }
         }
     }
 
@@ -305,12 +502,16 @@ fun CameraScreen(
             keepScreenOn = true
         }
     }
+    val scope = rememberCoroutineScope()
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
-    val frozen = remember(previewView) { FrozenFrame(previewView) }
+    val frozen = remember(previewView, scope) { FrozenFrame(previewView, scope) }
+    val blackProbe = remember(previewView) { BlackFrameProbe(previewView) }
     val frozenAlpha = remember { Animatable(1f) }
     val bind = {
-        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming, frozen::freeze)
+        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming) {
+            frozen.freeze()
+        }
     }
     DisposableEffect(previewView, lifecycleOwner) {
         bind()
@@ -338,9 +539,27 @@ fun CameraScreen(
         // Every session (also dual, night, slow motion and time lapse) may report STREAMING while its surface is
         // still black for a moment (dual bubble up to 300 ms on the Pixel 9 Pro after a swap): wait bounded for a
         // picture before fading, so the frozen frame never hands over to a black frame.
-        withTimeoutOrNull(BLACK_FRAME_MAX_MS) { while (previewView.showsBlack()) delay(BLACK_FRAME_POLL_MS) }
-        // STREAMING comes with the first capture result, the first frame shows a little later.
-        repeat(2) { withFrameNanos { } }
+        var useFastProbe = true
+        withTimeoutOrNull(BLACK_FRAME_MAX_MS) {
+            while (true) {
+                val black = if (useFastProbe) {
+                    when (blackProbe.checkFast()) {
+                        BlackCheck.BLACK -> true
+                        BlackCheck.NOT_BLACK -> false
+                        BlackCheck.UNAVAILABLE -> {
+                            useFastProbe = false
+                            previewView.showsBlackFallback()
+                        }
+                    }
+                } else {
+                    previewView.showsBlackFallback()
+                }
+                if (!black) break
+                delay(if (useFastProbe) BLACK_FRAME_POLL_MS else BLACK_FRAME_FALLBACK_POLL_MS)
+            }
+        }
+        // A non-black frame is verified; one vsync lets the compositor present cleanly before the fade.
+        withFrameNanos { }
         frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
         frozen.clear()
     }
@@ -386,7 +605,6 @@ fun CameraScreen(
     var filmchenBounds by remember { mutableStateOf<Rect?>(null) }
     // The rail's timer capsule (#136): a tap in the viewfinder closes it instead of focusing.
     var timerPicking by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val footer = with(density) {
         CameraFooter(WindowInsets.navigationBars.getBottom(density).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
     }
@@ -432,7 +650,7 @@ fun CameraScreen(
     // no focus jump that a recording would keep).
     val bubbleSelection = rememberBubbleSelection()
     LaunchedEffect(state.bubbleCorner == null) { if (state.bubbleCorner == null) bubbleSelection.select(false) }
-    val controlsAlpha by animateFloatAsState(if (bubbleMoving) MOVING_BUBBLE_CONTROLS_ALPHA else 1f, label = "controlsAlpha")
+    val controlsAlpha = animateFloatAsState(if (bubbleMoving) MOVING_BUBBLE_CONTROLS_ALPHA else 1f, label = "controlsAlpha")
 
     if (state.ringLight) FullBrightness()
     // Test tags (the ControlMap names) become resource ids for the acceptance UI walk (scripts/acceptance/). With the
@@ -462,8 +680,7 @@ fun CameraScreen(
                         contentDescription = null,
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = frozenAlpha.value }
-                            .blur(FROZEN_FRAME_BLUR, BlurredEdgeTreatment.Rectangle),
+                            .graphicsLayer { alpha = frozenAlpha.value },
                         contentScale = ContentScale.Fit,
                     )
                 }
@@ -528,7 +745,7 @@ fun CameraScreen(
                 val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
                 FadeAway(
                     state.adjustmentBadge.takeIf { panel == null },
-                    Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop.dp).graphicsLayer { alpha = controlsAlpha },
+                    Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop.dp).graphicsLayer { alpha = controlsAlpha.value },
                 ) { badge ->
                     Tagged(Control.ADJUSTMENTS) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
                 }
@@ -658,11 +875,12 @@ fun CameraScreen(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(
-                    top = railTop(band) + infoBarHeight * infoProgress.value,
+                    top = railTop(band),
                     end = CameraSpacing.Sm,
                     bottom = footer.zoomTop + CameraSpacing.Sm,
                 )
-                .graphicsLayer { alpha = controlsAlpha },
+                .offset { IntOffset(0, (infoBarHeight * infoProgress.value).roundToPx()) }
+                .graphicsLayer { alpha = controlsAlpha.value },
         )
 
         // The „?“ in the black band over the viewfinder, like Google Camera (#138), in the column of the rail's buttons.
@@ -677,7 +895,7 @@ fun CameraScreen(
                 onClick = viewModel::openHelp,
                 modifier = Modifier
                     .testTag(Control.HELP.name)
-                    .graphicsLayer { alpha = controlsAlpha },
+                    .graphicsLayer { alpha = controlsAlpha.value },
             ) {
                 // A newer release (#138): the dot of M3's small badge, like an app icon's.
                 BadgedBox(badge = { if (updateAvailable) Badge() }) {
@@ -718,7 +936,7 @@ fun CameraScreen(
             onThumbnailBounds = { thumbnailBounds = it },
             filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             tipPicker = tipPicker,
-            modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha },
+            modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha.value },
         )
         CaptureFlight(
             media = state.lastSaved,
@@ -1475,13 +1693,7 @@ private fun LastCaptureThumbnail(
     val shape = MaterialTheme.shapes.medium
     val bitmap by produceState<ImageBitmap?>(initialValue = null, media?.uri) {
         value = media?.let { m ->
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver
-                        .loadThumbnail(m.uri.toUri(), Size(THUMBNAIL_REQUEST_PX, THUMBNAIL_REQUEST_PX), null)
-                        .asImageBitmap()
-                }
-            }
+            val loaded = ThumbnailCache.loadThumbnail(context, m.uri)
             // Medium deleted meanwhile; other failures only leave the placeholder.
             if (loaded.exceptionOrNull() is FileNotFoundException) onMissing(m.uri)
             loaded.getOrNull()

@@ -1,6 +1,5 @@
 package de.falkloewert.cameraapp.v2
 
-import android.util.Size
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -23,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -32,9 +30,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.core.net.toUri
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -60,10 +55,8 @@ fun CaptureFlight(media: SavedMedia?, galleryTarget: Rect?, filmchenTarget: () -
     LaunchedEffect(media) {
         val m = media?.takeIf { it != shownAtStart } ?: return@LaunchedEffect
         val to = (if (m.subfolder != null) filmchen() else gallery) ?: gallery ?: return@LaunchedEffect
-        val thumb = withContext(Dispatchers.IO) {
-            runCatching { context.contentResolver.loadThumbnail(m.uri.toUri(), Size(FLIGHT_THUMB_PX, FLIGHT_THUMB_PX), null) }.getOrNull()
-        } ?: return@LaunchedEffect
-        bitmap = thumb.asImageBitmap()
+        val thumb = ThumbnailCache.loadThumbnail(context, m.uri).getOrNull() ?: return@LaunchedEffect
+        bitmap = thumb
         target = to
         try {
             progress.snapTo(0f)
@@ -108,5 +101,4 @@ fun CaptureFlight(media: SavedMedia?, galleryTarget: Rect?, filmchenTarget: () -
 }
 
 private const val FLIGHT_MS = 400
-private const val FLIGHT_THUMB_PX = 256
 private const val START_FRACTION = 1f / 3
