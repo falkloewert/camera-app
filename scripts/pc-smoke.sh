@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Emulator-Rundgang (scripts/emulator-smoke.sh) für einen gepushten Branch auf dem Zorin-PC, mit echter GPU.
+# Emulator-Rundgang (scripts/emulator-smoke.sh) für einen gepushten Branch auf dem Zorin-PC.
 # Aufruf von docker01: scripts/pc-smoke.sh <branch>
 # Schnelle Vorab-Prüfung für Agenten; der GitHub-Smoke (ui-evidence.yml) bleibt das Tor im PR.
 # Exit 75: PC beschäftigt (Spiel läuft oder zu wenig freier RAM) -> GitHub-Smoke oder scripts/acceptance/ nehmen.
 # Belege (Screenshots, Video, Logcat) landen auf docker01 unter build/pc-smoke/<branch>/.
 # Nutzt denselben Worktree wie pc-check.sh, eine frisch geprüfte APK wird also nicht neu gebaut.
+# Grafik wie in der CI per Software (swiftshader): läuft ohne angemeldeten Desktop und lässt die GPU frei.
 set -euo pipefail
 
 BRANCH="${1:?Branch angeben}"
@@ -21,16 +22,15 @@ fi
 
 set +e
 "${RUN[@]}" bash -s -- "$BRANCH" "$SAFE" <<'EOF'
+# Alles in main: bash liest das Skript ganz, bevor adb/emulator am stdin (dem Skript) lesen könnten.
+main() {
 set -euo pipefail
-BRANCH="$1"; SAFE="$2"
+local BRANCH="$1" SAFE="$2"
 export ANDROID_HOME="$HOME/Android/Sdk"
 export JAVA_TOOL_OPTIONS="-Duser.language=en -Duser.country=US"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-AVD=camera-smoke
-IMAGE="system-images;android-34;google_apis;x86_64"
-SERIAL=emulator-5570
-WT="$HOME/camera-app-wt/$SAFE"
-START=$SECONDS
+local AVD=camera-smoke IMAGE="system-images;android-34;google_apis;x86_64" SERIAL=emulator-5570
+local WT="$HOME/camera-app-wt/$SAFE" START=$SECONDS
 
 # Falk spielt oder der RAM reicht nicht für Emulator + Desktop: nicht stören, Agent nimmt einen anderen Weg.
 busy() {
@@ -50,6 +50,7 @@ busy() {
 busy && exit 75
 
 git -C "$HOME/camera-app" fetch -q https://github.com/falkloewert/camera-app.git "$BRANCH"
+local SHA
 SHA=$(git -C "$HOME/camera-app" rev-parse FETCH_HEAD)
 if [[ -d "$WT" ]]; then
   git -C "$WT" checkout -q --detach "$SHA"
@@ -70,10 +71,10 @@ flock 9
 busy && exit 75
 
 # Einmal-Einrichtung: eigenes AVD wie in der CI (API 34, pixel_6, beide Kameras emuliert).
-if ! emulator -list-avds | grep -qx "$AVD"; then
+if ! emulator -list-avds 2>/dev/null | grep -qx "$AVD"; then
   [[ -d "$ANDROID_HOME/system-images/android-34/google_apis/x86_64" ]] || sdkmanager --install "$IMAGE" < <(yes) >/dev/null
   echo no | avdmanager create avd -n "$AVD" -k "$IMAGE" -d pixel_6 >/dev/null
-  CFG="$HOME/.android/avd/$AVD.avd/config.ini"
+  local CFG="$HOME/.android/avd/$AVD.avd/config.ini"
   sed -i -E '/^hw\.(cpu\.ncore|ramSize|camera\.back|camera\.front|keyboard) ?=/d' "$CFG"
   cat >> "$CFG" <<'INI'
 hw.cpu.ncore=4
@@ -85,29 +86,41 @@ INI
 fi
 
 nice -n 10 emulator -avd "$AVD" -port 5570 -no-window -no-audio -no-boot-anim -no-snapshot \
-  -gpu "${PC_SMOKE_GPU:-host}" >/tmp/camera-smoke-emulator.log 2>&1 &
+  -gpu "${PC_SMOKE_GPU:-swiftshader_indirect}" >/tmp/camera-smoke-emulator.log 2>&1 &
 EMU_PID=$!
 # Emulator immer beenden, damit der Auto-Schlaf von pc-build-run greift.
-trap 'adb -s "$SERIAL" emu kill >/dev/null 2>&1 || true; wait "$EMU_PID" 2>/dev/null || true' EXIT
+trap 'timeout 10 adb -s emulator-5570 emu kill >/dev/null 2>&1; sleep 3; kill -9 "$EMU_PID" 2>/dev/null; wait "$EMU_PID" 2>/dev/null' EXIT
 
-for _ in $(seq 90); do
-  [[ "$(adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] && break
-  kill -0 "$EMU_PID" 2>/dev/null || { echo "== Emulator beendet, siehe /tmp/camera-smoke-emulator.log:" >&2; tail -20 /tmp/camera-smoke-emulator.log >&2; exit 1; }
+local booted=""
+for _ in $(seq 60); do
+  kill -0 "$EMU_PID" 2>/dev/null || break
+  if [[ "$(timeout 5 adb -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then
+    booted=1
+    break
+  fi
   sleep 2
 done
+if [[ -z "$booted" ]]; then
+  echo "== Emulator nicht gebootet, siehe /tmp/camera-smoke-emulator.log:" >&2
+  tail -20 /tmp/camera-smoke-emulator.log >&2
+  exit 1
+fi
 # emulator-smoke.sh macht pm clear: nur auf diesem Emulator laufen lassen, nie auf einem angesteckten Pixel.
-if [[ "$(adb -s "$SERIAL" shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')" != 1 ]]; then
-  echo "== $SERIAL ist kein gebooteter Emulator, Abbruch." >&2
+if [[ "$(timeout 5 adb -s "$SERIAL" shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')" != 1 ]]; then
+  echo "== $SERIAL ist kein Emulator, Abbruch." >&2
   exit 1
 fi
 export ANDROID_SERIAL="$SERIAL"
 echo "== Emulator bereit nach $((SECONDS - START)) s"
+local s
 for s in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$s" 0
 done
 
 ./scripts/emulator-smoke.sh app-v2/build/outputs/apk/debug/app-v2-debug.apk build/ui-evidence
 echo "== pc-smoke grün nach $((SECONDS - START)) s"
+}
+main "$@" </dev/null
 EOF
 rc=$?
 set -e
