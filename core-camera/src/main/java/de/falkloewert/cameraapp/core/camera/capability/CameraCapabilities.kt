@@ -79,11 +79,8 @@ data class CameraCapability(
      * video's size at once (Camera2 stream combinations); LEGACY and external cameras would lower the video instead.
      */
     val supportsVideoSnapshot: Boolean = false,
-    /**
-     * Low-latency zoom override (API 34+, Camera2 `CONTROL_SETTINGS_OVERRIDE_ZOOM`): applies zoom ratio changes
-     * ahead of the normal per-frame request pipeline.
-     */
-    val supportsZoomOverride: Boolean = false,
+    /** CameraX offers zero shutter lag for ordinary photos on this lens. */
+    val supportsZsl: Boolean = false,
 ) {
     /** Only with a frame rate to record at: a profile whose ranges could not be read binds no session. */
     val supportsSlowMotion: Boolean get() = slowMotionRates.isNotEmpty()
@@ -102,6 +99,8 @@ data class CameraCapabilities(
     val scanError: String? = null,
     /** The device runs a back and a front camera at the same time (CameraX concurrent camera), see dual camera. */
     val supportsDual: Boolean = false,
+    /** Night, dual camera and high-speed sessions have been probed. */
+    val isEnriched: Boolean = isScanned,
 ) {
     /** First camera with this facing, which is the one CameraX' default selectors bind. */
     fun forFacing(facing: LensFacing): CameraCapability? = cameras.firstOrNull { it.facing == facing }

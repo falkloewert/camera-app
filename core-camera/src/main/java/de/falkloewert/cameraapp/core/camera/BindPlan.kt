@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.HighSpeedProfile
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -27,6 +28,8 @@ internal data class BindPlan(
     val astro: Boolean,
     /** The photo capture is bound as Ultra HDR. */
     val ultraHdr: Boolean,
+    /** Use the ring buffer only with automatic white balance. */
+    val zsl: Boolean,
     /** Frame of the photo capture; null outside photo mode. */
     val photoAspect: PhotoAspect?,
     /** Quality of normal video or time lapse; null outside those modes. */
@@ -39,11 +42,18 @@ internal data class BindPlan(
     val videoPhoto: Boolean,
     /** The preview watches settled auto white balance for manual warmth shifts. */
     val watchWhiteBalance: Boolean,
-    /** The preview sets low-latency zoom override (API 34+ `CONTROL_SETTINGS_OVERRIDE_ZOOM`). */
-    val zoomOverride: Boolean,
     /** Non-null when capability scanning failed and the bind must retry/report instead of skipping. */
     val scanError: String?,
 )
+
+/** Manual warmth turns AWB off. The ZSL buffer could then keep serving old, AWB-converged frames. */
+internal fun canUseZsl(
+    state: CameraUiState,
+    camera: CameraCapability?,
+    night: Boolean,
+    zslFailed: Set<LensFacing>,
+): Boolean = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode && !night &&
+    camera?.supportsZsl == true && state.lens !in zslFailed
 
 /** The plan [state] would bind now; [extensionsAvailable] is false while the night extension manager is missing. */
 internal fun bindPlan(
@@ -54,6 +64,7 @@ internal fun bindPlan(
     nightFailed: Set<LensFacing> = emptySet(),
     ultraHdrFailed: Set<LensFacing> = emptySet(),
     videoPhotoFailed: Set<LensFacing> = emptySet(),
+    zslFailed: Set<LensFacing> = emptySet(),
 ): BindPlan {
     val lens = state.lens
     val camera = caps.forFacing(lens)
@@ -71,6 +82,7 @@ internal fun bindPlan(
         astro = astro,
         ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode &&
             camera?.supportsUltraHdr == true && lens !in ultraHdrFailed,
+        zsl = state.warmth == 0f && canUseZsl(state, camera, night, zslFailed),
         photoAspect = state.settings.photoAspect.takeIf { state.mode == CaptureMode.PHOTO },
         videoQuality = if (videoOrLapse) CameraStateReducer.videoQuality(state, camera) else null,
         slowMotionFps = state.slowMotionFps.takeIf { state.mode == CaptureMode.SLOW_MOTION },
@@ -78,8 +90,6 @@ internal fun bindPlan(
         videoPhoto = videoMode && !state.dual &&
             camera?.supportsVideoSnapshot == true && lens !in videoPhotoFailed,
         watchWhiteBalance = !state.dual && camera?.supportsManualWhiteBalance == true,
-        zoomOverride = !state.dual && !astro && !night && state.mode != CaptureMode.SLOW_MOTION &&
-            camera?.supportsZoomOverride == true,
         scanError = caps.scanError,
     )
 }

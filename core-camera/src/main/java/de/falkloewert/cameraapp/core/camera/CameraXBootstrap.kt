@@ -28,7 +28,12 @@ object CameraXBootstrap {
      * Kicks off asynchronous [ProcessCameraProvider] initialization without blocking the caller.
      */
     fun prewarm(context: Context) {
-        runCatching { ProcessCameraProvider.getInstance(context.applicationContext) }
-            .onFailure { Log.w(TAG, "CameraX prewarm failed", it) }
+        fun logFailure(error: Throwable) {
+            Log.w(TAG, "CameraX prewarm failed", error)
+        }
+        runCatching {
+            val future = ProcessCameraProvider.getInstance(context.applicationContext)
+            future.addListener({ runCatching { future.get() }.onFailure(::logFailure) }, context.mainExecutor)
+        }.onFailure(::logFailure)
     }
 }

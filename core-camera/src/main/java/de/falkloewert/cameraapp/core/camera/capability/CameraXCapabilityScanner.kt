@@ -5,11 +5,14 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
-import android.os.Build
+import android.util.Log
+import androidx.annotation.MainThread
+import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.cameraId
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange
+import androidx.camera.core.ExperimentalZeroShutterLag
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.extensions.ExtensionMode
@@ -42,7 +45,7 @@ internal data class SlowScanResult(
 object CameraXCapabilityScanner {
 
     /**
-     * Full hardware scan (fast phase followed by slow phase), running off the main thread.
+     * Full hardware scan (fast phase followed by slow phase). Only the high-speed probe needs Main.
      * Never throws: failures are reported in [CameraCapabilities.scanError]. A camera that fails to scan is
      * skipped, the others are still reported; the error is set only if no camera could be scanned.
      */
@@ -86,6 +89,7 @@ object CameraXCapabilityScanner {
                 capabilities = CameraCapabilities(
                     cameras = cameras,
                     isScanned = true,
+                    isEnriched = false,
                     scanError = if (cameras.isEmpty()) errors.firstOrNull() else null,
                     supportsDual = false,
                 ),
@@ -95,22 +99,35 @@ object CameraXCapabilityScanner {
             throw e
         } catch (t: Throwable) {
             FastScanResult(
-                capabilities = CameraCapabilities(isScanned = true, scanError = "${t::class.simpleName}: ${t.message}"),
+                capabilities = CameraCapabilities(isScanned = true, isEnriched = false, scanError = "${t::class.simpleName}: ${t.message}"),
                 provider = null,
             )
         }
     }
 
     /**
-     * Phase 2 (background, off main thread): initializes [ExtensionsManager] once (returned so the engine can
-     * cache it), probes high-speed profiles and concurrent back+front support, and returns enriched capabilities.
+     * Phase 2 keeps the fast result usable on failure. Leaving isEnriched false lets the next bind retry.
      */
     internal suspend fun scanSlow(
         context: Context,
         provider: ProcessCameraProvider,
         fastCaps: CameraCapabilities,
     ): SlowScanResult = withContext(Dispatchers.Default) {
-        val appContext = context.applicationContext
+        try {
+            enrich(context.applicationContext, provider, fastCaps)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("CameraXCapabilityScan", "Capability enrichment failed, will retry on next bind", e)
+            SlowScanResult(fastCaps, null)
+        }
+    }
+
+    private suspend fun enrich(
+        appContext: Context,
+        provider: ProcessCameraProvider,
+        fastCaps: CameraCapabilities,
+    ): SlowScanResult {
         // Without vendor extensions the device simply has no night mode.
         val extensions = runCatching { ExtensionsManager.getInstance(appContext, provider) }
             .onFailure { if (it is CancellationException) throw it }
@@ -126,7 +143,9 @@ object CameraXCapabilityScanner {
             val supportsNight = runCatching {
                 extensions?.isExtensionAvailable(info.cameraSelector, ExtensionMode.NIGHT) == true
             }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
-            val highSpeed = runCatching { highSpeedProfiles(info) }
+            // CameraX probes the same surface combinations as bindToLifecycle. Serialize both on
+            // Main, including the Preview and VideoCapture builders, one camera at a time.
+            val highSpeed = runCatching { withContext(Dispatchers.Main.immediate) { highSpeedProfiles(info) } }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrDefault(emptyList())
             cam.copy(
@@ -139,15 +158,17 @@ object CameraXCapabilityScanner {
                 concurrentFrontBack(provider) != null
         }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
 
-        SlowScanResult(
+        return SlowScanResult(
             capabilities = fastCaps.copy(
                 cameras = enrichedCameras,
                 supportsDual = supportsDual,
+                isEnriched = true,
             ),
             extensions = extensions,
         )
     }
 
+    @OptIn(ExperimentalZeroShutterLag::class)
     private fun scanCameraFast(manager: CameraManager, info: CameraInfo): CameraCapability? {
         val facing = when (info.lensFacing) {
             CameraSelector.LENS_FACING_BACK -> LensFacing.BACK
@@ -162,9 +183,6 @@ object CameraXCapabilityScanner {
         val videoQualities = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
             .mapNotNull { it.toVideoQuality() }
             .sorted()
-        val supportsZoomOverride = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            chars.get(CameraCharacteristics.CONTROL_AVAILABLE_SETTINGS_OVERRIDES)
-                ?.contains(CameraMetadata.CONTROL_SETTINGS_OVERRIDE_ZOOM) == true
         return CameraCapability(
             cameraId = cameraId,
             facing = facing,
@@ -191,7 +209,7 @@ object CameraXCapabilityScanner {
             videoQualities = videoQualities,
             supportsVideoSnapshot = videoQualities.isNotEmpty() &&
                 chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL) in VIDEO_SNAPSHOT_LEVELS,
-            supportsZoomOverride = supportsZoomOverride,
+            supportsZsl = runCatching { info.isZslSupported }.getOrDefault(false),
         )
     }
 
@@ -219,6 +237,7 @@ object CameraXCapabilityScanner {
      * Qualities CameraX offers for high-speed SDR video, each with the frame-rate ranges of a session
      * built from a video capture plus preview (the only combination that binds, see HighSpeedPlanner).
      */
+    @MainThread
     private fun highSpeedProfiles(info: CameraInfo): List<HighSpeedProfile> {
         val capabilities = Recorder.getHighSpeedVideoCapabilities(info) ?: return emptyList()
         return capabilities.getSupportedQualities(DynamicRange.SDR).mapNotNull { quality ->

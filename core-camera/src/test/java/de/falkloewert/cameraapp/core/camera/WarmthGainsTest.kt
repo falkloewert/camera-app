@@ -59,13 +59,14 @@ class WarmthGainsTest {
 
     @Test
     fun primitiveIsValidMatchesArrayValidation() {
-        assertTrue(WarmthGains.isValid(2.0f, 1.0f, 1.0f, 1.6f))
-        assertFalse(WarmthGains.isValid(0f, 1f, 1f, 1f))
-        assertFalse(WarmthGains.isValid(1f, 0f, 1f, 1f))
-        assertFalse(WarmthGains.isValid(1f, 1f, -0.5f, 1f))
-        assertFalse(WarmthGains.isValid(1f, 1f, 1f, Float.NaN))
-        assertFalse(WarmthGains.isValid(Float.POSITIVE_INFINITY, 1f, 1f, 1f))
-        assertFalse(WarmthGains.isValid(1f, Float.NEGATIVE_INFINITY, 1f, 1f))
+        for (channel in daylight.indices) {
+            for (gain in listOf(0f, -0.5f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0.5f, 1f, 2f)) {
+                val g = daylight.copyOf().also { it[channel] = gain }
+                val valid = WarmthGains.isValid(g[0], g[1], g[2], g[3])
+                assertEquals(gain.isFinite() && gain > 0f, valid)
+                assertEquals(WarmthGains.isValid(g), valid)
+            }
+        }
         assertFalse(WarmthGains.isValid(floatArrayOf(1f, 1f, 1f)))
     }
 }

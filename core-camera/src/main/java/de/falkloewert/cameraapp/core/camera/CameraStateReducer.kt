@@ -203,7 +203,12 @@ object CameraStateReducer {
     fun warmthSupported(mode: CaptureMode, nightSession: Boolean, camera: CameraCapability?): Boolean =
         camera?.supportsManualWhiteBalance == true && mode != CaptureMode.SLOW_MOTION && !nightSession
 
-    fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
+    fun reduce(
+        state: CameraUiState,
+        action: CameraAction,
+        caps: CameraCapabilities,
+        zslFailed: Set<LensFacing> = emptySet(),
+    ): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
                 accept(state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutOffer())
@@ -249,6 +254,7 @@ object CameraStateReducer {
             }
 
             is CameraAction.SelectMode -> when {
+                action.mode == CaptureMode.SLOW_MOTION && !caps.isEnriched -> awaitingEnrichment(state)
                 action.mode == state.mode && !state.nightMode && !state.astroMode -> ignore(state)
                 // Like a swap, a dual rebind waits for the one before.
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
@@ -284,6 +290,7 @@ object CameraStateReducer {
             }
 
             is CameraAction.SetDual -> when {
+                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled == state.dual -> ignore(state)
                 // Also while dual goes off: reopened before the dual cameras closed, the camera service failed
                 // for seconds (Falk 2026-12-16, #185: Dual tapped quickly, "Kamera nicht verfuegbar").
@@ -292,7 +299,6 @@ object CameraStateReducer {
                 // A rebind would fail the pending capture (a night shot takes seconds); a dual photo is a snapshot
                 // taken already, only its file is still written.
                 !state.dual && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
-                action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 action.enabled && !caps.supportsDual -> reject(state, CameraErrorCode.UNSUPPORTED, "no dual camera")
                 else -> accept(
                     rebinding(
@@ -307,12 +313,12 @@ object CameraStateReducer {
             }
 
             is CameraAction.SetNightMode -> when {
+                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled == state.nightMode -> ignore(state)
                 state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 // A rebind would fail the pending capture (a night shot takes seconds).
                 state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
-                action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
                 action.enabled && (caps.forFacing(state.lens)?.supportsNight != true || state.lens in state.nightRefused) ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
                 else -> {
@@ -395,6 +401,7 @@ object CameraStateReducer {
                 val next = state.copy(settings = state.settings.copy(light = action.light))
                 val nightChanges = nightActive(next, caps) != nightActive(state, caps)
                 when {
+                    action.light == LightMode.AUTO_NIGHT && !caps.isEnriched -> awaitingEnrichment(state)
                     action.light == state.settings.light -> ignore(state)
                     action.light != LightMode.OFF && !caps.isScanned ->
                         reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
@@ -437,6 +444,7 @@ object CameraStateReducer {
             }
 
             is CameraAction.SetSlowMotionRate -> when {
+                !caps.isEnriched -> awaitingEnrichment(state)
                 action.fps == state.slowMotionFps -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 action.fps !in caps.forFacing(state.lens)?.slowMotionRates.orEmpty() ->
@@ -564,7 +572,11 @@ object CameraStateReducer {
 
             // Like the sliders: after a live swap it would reach the bubble camera mid-clip.
             CameraAction.ResetAdjustments ->
-                if (state.liveSwapped || (state.exposureEv == 0f && state.warmth == 0f)) ignore(state) else accept(state.copy(exposureEv = 0f, warmth = 0f))
+                if (state.liveSwapped || (state.exposureEv == 0f && state.warmth == 0f)) {
+                    ignore(state)
+                } else {
+                    adjustWarmth(state, state.copy(exposureEv = 0f, warmth = 0f), caps, zslFailed)
+                }
 
             // Like a tap, a late slider move on a dead or rebinding viewfinder is no error.
             is CameraAction.SetExposure -> {
@@ -584,7 +596,7 @@ object CameraStateReducer {
                 state.binding != BindingStatus.BOUND -> ignore(state)
                 !state.warmthAvailable -> reject(state, CameraErrorCode.UNSUPPORTED, "no white balance shift")
                 else -> action.warmth.coerceIn(-1f, 1f).let {
-                    if (it == state.warmth) ignore(state) else accept(state.copy(warmth = it))
+                    if (it == state.warmth) ignore(state) else adjustWarmth(state, state.copy(warmth = it), caps, zslFailed)
                 }
             }
 
@@ -609,6 +621,31 @@ object CameraStateReducer {
             CameraAction.ResumeRecording ->
                 if (state.isPaused && !state.isStopping) accept(state.copy(isPaused = false)) else ignore(state)
         }
+
+    private fun awaitingEnrichment(state: CameraUiState) =
+        reject(state, CameraErrorCode.NOT_READY, "capability scan still in progress")
+
+    private fun adjustWarmth(
+        state: CameraUiState,
+        next: CameraUiState,
+        caps: CameraCapabilities,
+        zslFailed: Set<LensFacing>,
+    ): Reduction {
+        val switchesZsl = (state.warmth == 0f) != (next.warmth == 0f) &&
+            canUseZsl(state, caps.forFacing(state.lens), state.boundNight, zslFailed)
+        if (!switchesZsl) return accept(next)
+        if (state.photosInProgress > 0) return reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+        return accept(rebinding(next))
+    }
+
+    /** Re-evaluate the latest plan on every Finished. Only the last outstanding capture may start a rebind. */
+    internal fun reconcileSession(state: CameraUiState, bound: BindPlan, next: BindPlan): CameraUiState {
+        if (state.isRecording || state.photosInProgress > 0) return state
+        if (state.binding != BindingStatus.BOUND && state.binding != BindingStatus.UNAVAILABLE) return state
+        // A clip carried over a lens switch has now ended. That alone does not change the video session.
+        val running = if (bound.recording) bound.copy(recording = false) else bound
+        return if (running == next) state else rebinding(state)
+    }
 
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
         // The wish for exposure and white balance stays (#112); what the new session takes is CameraUiState.effectiveExposure.
