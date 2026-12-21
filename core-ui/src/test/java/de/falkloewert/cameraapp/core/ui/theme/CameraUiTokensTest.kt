@@ -137,7 +137,7 @@ class CameraUiTokensTest {
         val photoModes = ModeBarDefaults.DefaultPhotoModes
         val videoModes = ModeBarDefaults.DefaultVideoModes
 
-        assertEquals(listOf("photo", "night", "astro"), photoModes.map { it.id })
+        assertEquals(listOf("photo", "night", "astro", "long_exposure"), photoModes.map { it.id })
         assertEquals(listOf("video", "slow_motion", "time_lapse"), videoModes.map { it.id })
         assertTrue((photoModes + videoModes).all { it.label.isNotBlank() })
     }

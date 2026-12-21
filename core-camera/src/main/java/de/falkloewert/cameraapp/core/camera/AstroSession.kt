@@ -295,9 +295,10 @@ internal class AstroCameraSession(
         val autoIso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: return
         val autoConverged = result.get(CaptureResult.CONTROL_AE_STATE) == CaptureResult.CONTROL_AE_STATE_CONVERGED
         val waited = now - autoStartedAtMs
-        if (autoFrames < 3 || !(autoConverged || waited >= 1_200L)) {
-            if (waited < 2_000L) return
-        }
+        // AE can settle while continuous AF is still sweeping. Give both the same bounded wait.
+        val focused = result.get(CaptureResult.CONTROL_AF_STATE) == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED
+        if (autoFrames < 3 && waited < 2_000L) return
+        if (waited < 1_200L && (!autoConverged || (focusAuto && !focused))) return
         val yPlane = image.planes[0]
         val luma = meanLumaPlane(yPlane, image.width, image.height)
         val next = if (!longExposure) {
@@ -310,10 +311,11 @@ internal class AstroCameraSession(
         plan = next
         Log.i(TAG, "Astro plan: luma=$luma total=${next.totalMs}ms frame=${next.frameExposureNs}ns iso=${next.iso} interval=${next.frameIntervalMs}ms frames=${next.frameCount}")
         emitProgress(0L, next.totalMs, 0, null, false)
-        cameraHandler.post { startManualRepeating(next) }
+        val focus = trailFocusDistance(focusAuto && focused, result.get(CaptureResult.LENS_FOCUS_DISTANCE))
+        cameraHandler.post { startManualRepeating(next, focus) }
     }
 
-    private fun startManualRepeating(plan: AstroPlan) {
+    private fun startManualRepeating(plan: AstroPlan, focus: Float) {
         val session = captureSession ?: return
         val camera = cameraDevice ?: return
         val reader = imageReader ?: return
@@ -328,9 +330,7 @@ internal class AstroCameraSession(
                 set(CaptureRequest.SENSOR_FRAME_DURATION, max(plan.frameExposureNs, plan.frameIntervalMs * 1_000_000L).coerceAtMost(maxFrameNs))
                 zoomRatio?.let { set(CaptureRequest.CONTROL_ZOOM_RATIO, it) }
                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
-                val result = autoResult
-                val focused = result?.get(CaptureResult.CONTROL_AF_STATE) == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED
-                set(CaptureRequest.LENS_FOCUS_DISTANCE, trailFocusDistance(focusAuto && focused, result?.get(CaptureResult.LENS_FOCUS_DISTANCE)))
+                set(CaptureRequest.LENS_FOCUS_DISTANCE, focus)
                 set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
             }.build()
             session.setRepeatingRequest(request, object : CameraCaptureSession.CaptureCallback() {

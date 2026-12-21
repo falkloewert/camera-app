@@ -79,6 +79,21 @@ class ScreenStateTest {
     }
 
     @Test
+    fun trailsAreAvailableWithoutNightOrAstroAndNeverShowTheMoon() {
+        val manualOnly = caps.copy(cameras = caps.cameras.map { it.copy(supportsNight = false, supportsAstro = false) })
+        val state = buildScreenState(bound().copy(longExposure = true), manualOnly, granted)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.LONG_EXPOSURE), state.worldModes)
+        assertEquals(ScreenMode.LONG_EXPOSURE, state.screenMode)
+        assertEquals(ModeBarDefaults.MODE_LONG_EXPOSURE, state.screenMode.modeBarId())
+        assertNull(state.nightPill)
+        assertTrue(state.canOpenPro)
+        assertNull(state.rail.light)
+        assertNull(state.rail.dual)
+        val nightOnly = caps.copy(cameras = caps.cameras.map { it.copy(supportsLongExposure = false) })
+        assertFalse(ScreenMode.LONG_EXPOSURE in buildScreenState(bound(), nightOnly, granted).worldModes)
+    }
+
+    @Test
     fun timeLapseIsOfferedOnlyWhenTheLensRecordsVideo() {
         val noVideo = caps.copy(cameras = caps.cameras.map { it.copy(supportsTimeLapse = false) })
         assertFalse(ScreenMode.TIME_LAPSE in buildScreenState(bound(), noVideo, granted).modes)
