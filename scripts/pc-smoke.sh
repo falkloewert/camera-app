@@ -91,7 +91,8 @@ nice -n 10 emulator -avd "$AVD" -port 5570 -no-window -no-audio -no-boot-anim -n
   -gpu "${PC_SMOKE_GPU:-swiftshader_indirect}" >/tmp/camera-smoke-emulator.log 2>&1 9>&- &
 EMU_PID=$!
 # Emulator immer beenden, damit der Auto-Schlaf von pc-build-run greift.
-trap 'timeout 10 adb -s emulator-5570 emu kill >/dev/null 2>&1; sleep 3; kill -9 "$EMU_PID" 2>/dev/null; wait "$EMU_PID" 2>/dev/null' EXIT
+# Jeder Befehl mit "|| true": unter set -e würde ein Fehlschlag hier den Exit-Code eines grünen Laufs überschreiben.
+trap 'timeout 10 adb -s emulator-5570 emu kill >/dev/null 2>&1 || true; sleep 3; kill -9 "$EMU_PID" 2>/dev/null || true; wait "$EMU_PID" 2>/dev/null || true' EXIT
 
 local booted=""
 for _ in $(seq 60); do
