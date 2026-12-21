@@ -459,11 +459,11 @@ class SettingsSheetTest {
         vm.onAmbientLight(200f)
         scheduler.advanceTimeBy(SCENE_HOLD_MS)
         vm.onAmbientLight(1f)
-        scheduler.advanceTimeBy(SCENE_SETTLE_MS - 500)
+        scheduler.advanceTimeBy(SCENE_SETTLE_MS - 200)
         vm.onAmbientLight(2f)
-        vm.onAmbientLight(10f) // between the thresholds: still dark
+        vm.onAmbientLight(5f) // between the thresholds (3..8 lux): still dark
         assertFalse(darkScene)
-        scheduler.advanceTimeBy(501)
+        scheduler.advanceTimeBy(201)
         assertTrue(darkScene)
     }
 
@@ -475,6 +475,19 @@ class SettingsSheetTest {
         // Room light on the rear sensor dips just under 40 lux; that used to stay inside the band.
         vm.onAmbientLight(39f)
         scheduler.advanceTimeBy(SCENE_HOLD_MS + SCENE_SETTLE_MS + 1)
+        assertFalse(darkScene)
+    }
+
+    @Test
+    fun eveningRoomLightEndsNightQuickly() {
+        val vm = session()
+        vm.onAmbientLight(1f)
+        assertTrue(darkScene)
+        // Cozy evening indoor light (~8-12 lux on the Pixel rear sensor) must exit night well under 2 seconds.
+        vm.onAmbientLight(10f)
+        val exitMs = SCENE_HOLD_MS + SCENE_SETTLE_MS + 1
+        assertTrue("Expected exit well under 2 s, was $exitMs ms", exitMs < 2_000L)
+        scheduler.advanceTimeBy(exitMs)
         assertFalse(darkScene)
     }
 
@@ -514,8 +527,8 @@ class SettingsSheetTest {
         scheduler.advanceTimeBy(SCENE_SETTLE_MS + 1)
         // Night would rebind and break the countdown.
         assertFalse(darkScene)
-        assertEquals(2, vm.uiState.value.countdown)
-        scheduler.advanceTimeBy(2_000)
+        assertEquals(3, vm.uiState.value.countdown)
+        scheduler.advanceTimeBy(3_000 - SCENE_SETTLE_MS)
         // The photo is taken before night rebinds: a rebind first would reject it (the fake binds at once, so
         // only the order shows it).
         assertEquals(1, photos)
