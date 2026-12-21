@@ -132,8 +132,8 @@ class ScanProbeActivity : ComponentActivity() {
             session = active
             route = path
             val depth = active.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
-            val room = if (path == Route.ROOM && active.isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY)) {
-                active.configure(active.config.apply { depthMode = Config.DepthMode.RAW_DEPTH_ONLY })
+            val room = if (path == Route.ROOM && depth) {
+                active.configure(active.config.apply { depthMode = Config.DepthMode.AUTOMATIC })
                 RoomScan()
             } else null
             details = when {
