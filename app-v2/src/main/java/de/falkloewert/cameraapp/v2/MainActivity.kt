@@ -28,6 +28,10 @@ import de.falkloewert.cameraapp.v2.agent.AgentBridge
 import de.falkloewert.cameraapp.v2.agent.AgentControl
 import java.io.File
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Single activity: edge-to-edge Compose host, locked to portrait in the manifest. */
 class MainActivity : ComponentActivity() {
@@ -46,8 +50,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        help.log.start()
-        help.update.checkIfDue()
+        appLog(this).start()
+        lifecycleScope.launch(Dispatchers.IO) {
+            help.update.checkIfDue()
+        }
         // Light system bar icons over the always dark viewfinder.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -68,6 +74,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         if (AgentBridge.target === agentControl) AgentBridge.target = null
+        viewModel.flushPendingSettings()
+        lifecycleScope.launch(Dispatchers.IO) {
+            withContext(NonCancellable) { appLog(this@MainActivity).flush() }
+        }
         super.onStop()
     }
 }
@@ -107,6 +117,7 @@ private val cameraViewModelFactory = viewModelFactory {
             backup = backup,
             backupPickerStart = backupFile.pickerStart,
             exporter = FilmchenExporter.get(application, filmchenMedia, MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media)),
+            initialSettings = stored,
         )
     }
 }

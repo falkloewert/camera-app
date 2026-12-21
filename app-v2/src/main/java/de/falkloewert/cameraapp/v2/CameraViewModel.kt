@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -51,6 +50,9 @@ private const val COUNTDOWN_TICK_MS = 1000L
 
 /** Seconds of the astro countdown before the exposure starts (#224). */
 internal const val ASTRO_COUNTDOWN_SECONDS = 3
+
+/** Debounce window for continuous exposure/warmth slider writes to [SettingsStore]. */
+internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
 
 /**
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
@@ -73,6 +75,7 @@ class CameraViewModel(
     val exporter: FilmchenExporter? = null,
     val backup: FilmchenBackupKeeper? = null,
     val backupPickerStart: Uri? = null,
+    initialSettings: StoredSettings = settingsStore.load(),
 ) : ViewModel() {
 
     val filmchen: FilmchenController? = filmchenFactory?.invoke(viewModelScope)?.also { it.start() }
@@ -119,8 +122,8 @@ class CameraViewModel(
             seenResultSeq = engine.state.value.resultSeq,
             seenRejectionSeq = engine.state.value.rejectionSeq,
             seenTriggerSeq = engine.state.value.triggerSeq,
-            timerSeconds = settingsStore.load().timerSeconds,
-            grid = settingsStore.load().grid,
+            timerSeconds = initialSettings.timerSeconds,
+            grid = initialSettings.grid,
             hasLightSensor = hasLightSensor,
         ),
     )
@@ -148,6 +151,11 @@ class CameraViewModel(
             initialValue = buildScreenState(engine.state.value, engine.capabilities.value, local.value),
         )
 
+    /** Debounced persistence for continuous exposure/warmth slider drags; discrete settings save at once. */
+    private var lastSavedSettings: StoredSettings? = null
+    private var pendingSettingsSave: StoredSettings? = null
+    private var settingsSaveJob: Job? = null
+
     init {
         viewModelScope.launch {
             engine.state.collect {
@@ -160,8 +168,40 @@ class CameraViewModel(
                 StoredSettings(camera.settings, ui.timerSeconds, ui.grid, camera.exposureEv, camera.warmth)
             }
                 .distinctUntilChanged()
-                .drop(1)
-                .collect(settingsStore::save)
+                .collect { next ->
+                    val previous = lastSavedSettings
+                    if (previous == null) {
+                        lastSavedSettings = next
+                        return@collect
+                    }
+                    if (next == previous) {
+                        settingsSaveJob?.cancel()
+                        settingsSaveJob = null
+                        pendingSettingsSave = null
+                        return@collect
+                    }
+                    val discreteChanged = next.camera != previous.camera ||
+                        next.timerSeconds != previous.timerSeconds ||
+                        next.grid != previous.grid
+                    if (discreteChanged) {
+                        settingsSaveJob?.cancel()
+                        settingsSaveJob = null
+                        pendingSettingsSave = null
+                        lastSavedSettings = next
+                        settingsStore.save(next)
+                    } else {
+                        pendingSettingsSave = next
+                        settingsSaveJob?.cancel()
+                        settingsSaveJob = viewModelScope.launch {
+                            delay(SETTINGS_SAVE_DEBOUNCE_MS)
+                            val toSave = pendingSettingsSave ?: return@launch
+                            pendingSettingsSave = null
+                            settingsSaveJob = null
+                            lastSavedSettings = toSave
+                            settingsStore.save(toSave)
+                        }
+                    }
+                }
         }
         if (filmchen != null && backup != null) {
             // Without brightness and warm/cold: they change with every slider move, a Filmchen-Sicherung is no place for that.
@@ -696,7 +736,21 @@ class CameraViewModel(
      */
     fun cameraState(): CameraUiState = engine.state.value
 
-    override fun onCleared() = onRelease()
+    /** Persists a debounced slider change immediately, e.g. when the activity stops or clears. */
+    fun flushPendingSettings() {
+        settingsSaveJob?.cancel()
+        settingsSaveJob = null
+        pendingSettingsSave?.let {
+            pendingSettingsSave = null
+            lastSavedSettings = it
+            settingsStore.save(it)
+        }
+    }
+
+    override fun onCleared() {
+        flushPendingSettings()
+        onRelease()
+    }
 }
 
 /**

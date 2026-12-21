@@ -59,4 +59,89 @@ class AppLogTest {
         )
         assertEquals("\tat Foo.bar(Foo.kt:1)", AppLog.short("\tat Foo.bar(Foo.kt:1)"))
     }
+
+    @Test
+    fun bufferedLinesFlushOnThresholdIntervalExplicitFlushAndReads() {
+        var nowMs = 1_000L
+        val log = AppLog(
+            dir = tmp.root,
+            clockMs = { nowMs },
+            flushBytes = 128L,
+            flushIntervalMs = 500L,
+        )
+        val day = LocalDate.of(2026, 12, 15)
+        val file = File(tmp.root, "2026-12-15.log")
+
+        // Below both 128 bytes and 500 ms: stays buffered in memory.
+        log.appendLine("2026-12-15 10:00:00.001  1 2 I A: first", today = { day })
+        assertEquals("", file.readText())
+
+        // Explicit flush persists immediately.
+        log.flush()
+        assertEquals("2026-12-15 10:00:00.001  1 2 I A: first\n", file.readText())
+
+        // Another small line stays buffered until tail() flushes before reading.
+        nowMs += 100L
+        log.appendLine("2026-12-15 10:00:00.100  1 2 I A: second", today = { day })
+        assertEquals("2026-12-15 10:00:00.001  1 2 I A: first\n", file.readText())
+        assertEquals(
+            listOf(
+                "2026-12-15 10:00:00.001  1 2 I A: first",
+                "2026-12-15 10:00:00.100  1 2 I A: second",
+            ),
+            log.tail(2),
+        )
+
+        // Interval flush after >= 500 ms.
+        nowMs += 500L
+        log.appendLine("2026-12-15 10:00:00.600  1 2 I A: third", today = { day })
+        assertEquals(3, file.readLines().size)
+
+        // Size threshold flush after >= 128 bytes without time advancing.
+        log.appendLine("2026-12-15 10:00:00.601  1 2 I A: " + "x".repeat(120), today = { day })
+        assertEquals(4, file.readLines().size)
+
+        // excerpt() flushes buffered lines before reading.
+        log.appendLine("2026-12-15 10:00:00.700  1 2 I A: fourth", today = { day })
+        assertEquals(4, file.readLines().size)
+        val excerpt = log.excerpt(
+            LocalDateTime.of(2026, 12, 15, 10, 0, 0, 650_000_000),
+            LocalDateTime.of(2026, 12, 15, 10, 0, 1),
+        )
+        assertEquals("2026-12-15 10:00:00.700  1 2 I A: fourth\n", excerpt)
+    }
+
+    @Test
+    fun fastDateCheckHandlesSameDayDedupContinuationsAndDayRollover() {
+        val log = AppLog(
+            dir = tmp.root,
+            clockMs = { 0L },
+            flushBytes = 16L * 1024,
+            flushIntervalMs = 500L,
+        )
+        val day = LocalDate.of(2026, 12, 14)
+
+        log.appendLine("2026-12-14 23:59:59.000  1 2 I A: one", today = { day })
+        // Duplicate timestamp (like logcat -T repeat) is skipped.
+        log.appendLine("2026-12-14 23:59:59.000  1 2 I A: dup", today = { day })
+        // Continuation line without timestamp stays on current day.
+        log.appendLine("\tat Foo.bar(Foo.kt:1)", today = { day })
+        // Same day fast path.
+        log.appendLine("2026-12-14 23:59:59.500  1 2 I A: two", today = { day })
+        // Day rollover flushes and closes the previous day's file automatically.
+        log.appendLine("2026-12-15 00:00:00.001  1 2 I A: next day", today = { day })
+
+        assertEquals(
+            listOf(
+                "2026-12-14 23:59:59.000  1 2 I A: one",
+                "\tat Foo.bar(Foo.kt:1)",
+                "2026-12-14 23:59:59.500  1 2 I A: two",
+            ),
+            File(tmp.root, "2026-12-14.log").readLines(),
+        )
+        assertEquals(
+            listOf("2026-12-15 00:00:00.001  1 2 I A: next day"),
+            log.tail(1),
+        )
+    }
 }
