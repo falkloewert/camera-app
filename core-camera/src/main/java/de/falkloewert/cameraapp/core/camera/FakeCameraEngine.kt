@@ -84,7 +84,7 @@ class FakeCameraEngine(
                 exposureRange = EXPOSURE_RANGE,
                 warmthAvailable = !_state.value.dual && CameraStateReducer.warmthSupported(
                     _state.value.mode,
-                    CameraStateReducer.nightActive(_state.value, caps) || _state.value.longExposure != null,
+                    CameraStateReducer.nightActive(_state.value, caps) || _state.value.longExposure,
                     camera,
                 ),
                 photoAspect = _state.value.settings.photoAspect.takeIf { _state.value.mode == CaptureMode.PHOTO },

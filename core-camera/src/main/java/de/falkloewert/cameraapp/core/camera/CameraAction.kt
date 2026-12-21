@@ -57,8 +57,8 @@ sealed interface CameraAction {
      */
     data class SetAstroMode(val enabled: Boolean) : CameraAction
 
-    /** A manual stack under Nacht → Max. Null returns to the ordinary Night extension. */
-    data class SetLongExposure(val subject: LongExposure?) : CameraAction
+    /** Select the independent light-trail mode. Selecting Photo again ends it. */
+    data object SetLongExposure : CameraAction
     data object WakeLongExposure : CameraAction
 
 

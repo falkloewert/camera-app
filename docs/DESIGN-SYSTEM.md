@@ -175,7 +175,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.5 Modus-Karussell & Unterstes Dock
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
-  - Foto-Welt: `Foto`, `Nacht` (gebaut, #142), `Astro` (#224, nur wo die Linse manuellen Sensor mit Langzeitbelichtung kann) *(Ziel: + `Panorama`, `360°`)*
+  - Foto-Welt: `Foto`, `Nacht` (gebaut, #142), `Astro` (#224, nur wo die Linse manuellen Sensor mit Langzeitbelichtung kann), `Langzeitbelichtung` (#135) *(Ziel: + `Panorama`, `360°`)*
   - Video-Welt: `Video · Zeitlupe · Zeitraffer`. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
   - Antippen oder wischen. Erst beim Einrasten wechselt die Kamera. Die hellgraue Pille bleibt in der Mitte. Ihre Breite folgt beim Gleiten dem Abstand zwischen den Modi und den gemessenen Textbreiten. Die Schrift ist genau innerhalb der Pille dunkel (`onSecondary` auf `secondary`), außerhalb weiß. Kein rechteckiger Tipp-Effekt. Jede Touchfläche ist 48 dp hoch. Ein einzelner Modus bleibt als mittige Beschriftung sichtbar. Während der Aufnahme bleibt der Platz frei.
 - **Unterstes Dock:** Mitte **85 dp** von unten:
@@ -196,48 +196,47 @@ Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
 
 <!-- control-map:start -->
-| Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Nacht (Foto) `NIGHT` | Astro (Foto) `ASTRO` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
-|---|---|---|---|---|---|---|---|---|---|
-| Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | – | ✓ | – |
-| Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | – | ✓ |
-| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | ✓ | ✓ | – | – |
-| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | – | ✓ | – | – | ✓ |
-| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Langzeit `LONG_EXPOSURE` | über dem Auslöser | – | – | ✓ | – | – | – | – | – |
-| Regler öffnen `PRO` | Dock rechts | ✓ | – | – | – | – | – | – | – |
-| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Schatten `PRO_SHADOWS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Weißabgleich `PRO_WARMTH` | Regler-Blatt | ✓ | – | grau | grau | – | – | – | – |
-| Fokus `PRO_FOCUS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Belichtung `PRO_EXPOSURE` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| ISO `PRO_ISO` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Maßband `PRO_RULER` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – |
-| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – |
-| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | ✓ | ✓ | – | – |
-| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | grau | grau | ✓ | ✓ | ✓ | ✓ |
-| Nacht `NIGHT` | Leiste oben rechts | ✓ | grau | – | – | – | – | – | – |
-| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | grau | grau | ✓ | ✓ | ✓ | ✓ |
-| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Pause-Timer `PAUSE_TIMER` | Leiste oben rechts | – | – | – | – | ✓ | ✓ | – | – |
-| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
-| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – |
-| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | ✓ | – | – | ✓ |
-| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | – | – | ✓ | – | – |
-| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | – | – | ✓ | – | – |
-| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | – | – | ✓ | – | – |
-| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | – | – | ✓ | – | – |
+| Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Nacht (Foto) `NIGHT` | Astro (Foto) `ASTRO` | Langzeitbelichtung (Foto) `LONG_EXPOSURE` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | – | – | ✓ | – |
+| Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | – | – | ✓ |
+| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | – | ✓ | ✓ | – | – |
+| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
+| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | – | – | ✓ | – | – | ✓ |
+| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | ✓ | – | – | – | – | – |
+| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – | – |
+| Regler öffnen `PRO` | Dock rechts | ✓ | – | – | – | ✓ | – | – | – | – |
+| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | – | ✓ | ✓ | ✓ | – | – | – | – |
+| Schatten `PRO_SHADOWS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – |
+| Weißabgleich `PRO_WARMTH` | Regler-Blatt | ✓ | – | grau | grau | – | – | – | – | – |
+| Fokus `PRO_FOCUS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – |
+| Belichtung `PRO_EXPOSURE` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – |
+| ISO `PRO_ISO` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – |
+| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – |
+| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | – | ✓ | ✓ | ✓ | – | – | – | – |
+| Maßband `PRO_RULER` | über dem Auslöser | ✓ | – | ✓ | ✓ | ✓ | – | – | – | – |
+| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – |
+| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | – | ✓ | ✓ | – | – |
+| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | – | ✓ | ✓ | – | – |
+| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ |
+| Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | – | ✓ | ✓ | – | – |
+| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Nacht `NIGHT` | Leiste oben rechts | ✓ | grau | – | – | grau | – | – | – | – |
+| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Pause-Timer `PAUSE_TIMER` | Leiste oben rechts | – | – | – | – | – | ✓ | ✓ | – | – |
+| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – |
+| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | – | ✓ | – | – | ✓ |
+| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | – | – | – | ✓ | – | – |
+| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | – | – | – | ✓ | – | – |
+| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | – | – | – | ✓ | – | – |
+| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | – | – | – | ✓ | – | – |
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
@@ -263,8 +262,10 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 - **Nacht-Kachel und Stufen-Pille (#218, Falk 2026-12-19):** Im Foto-Modus erscheint links neben „Helligkeit“ die Kachel „Nacht“ (weiß mit Mond), sobald Auto-Nacht an ist – auch im Hellen; mit ausgeschalteter Auto-Nacht ist das Blatt wie immer ohne Nacht-Kachel. Die Kachel öffnet über dem Auslöser (statt Maßband) die Info-Pille („Bis 3 s“ bei Auto, „Bis 6 s“ bei Max, `NIGHT_SETTING_INFO`) und die Pille **Aus · Auto · Max · Astro** (`NIGHT_SETTING`, im Look der Zoom-Pille). Ziehen wechselt beim Überschreiten der Zellgrenzen die aktive Zelle mit Haptik-Tick, die Pille bleibt starr; Alle vier Stufen sind auf dem Pixel bedienbar. **Auto** = Foto mit Auto-Nacht (nur im Dunkeln Nacht); **Max** = Modus Nacht (auch über die Modus-Leiste), **Astro** = Modus Astro (#224, auch in der Modus-Leiste), **Aus** = Auto-Nacht aus und zurück zu Foto. Auto/Aus aus dem Modus Nacht führen zurück zu Foto (Auto stellt den Auto-Nacht-Schalter an). Im Modus Astro ist Astro gewählt; Aus/Auto/Max führen daraus zurück zu Foto bzw. Nacht. Der Info-Streifen („Bis 3 s“/„Bis 6 s“) erscheint nur bei Auto und Max. Die Kachel bleibt während des offenen Blatts stehen, auch wenn Auto-Nacht ausgeschaltet wird, und verschwindet erst beim nächsten Öffnen. Im Modus Nacht zeigt das Blatt außerdem Helligkeit (bedienbar), Maßband und Reset; Weißabgleich steht grau mit „Im Nachtmodus nicht verfügbar“ (die Nacht-Extension regelt den Weißabgleich selbst), die übrigen Kacheln wie im Foto „Kommt bald“. Die Nacht-Pille im Dock öffnet per Tipp das Blatt auf der Nacht-Kachel (ohne Moduswechsel, keine Ziehgeste).
 - **Ziehen** am Griff (36 × 3 dp, Touchhöhe 48 dp) oder über den Kacheln bewegt das Blatt direkt mit dem Finger. Auch unterhalb der Schwelle und am unteren Ende bleibt es am Finger, bis dieser loslässt. Beim Loslassen entscheidet die Position, bei einem schnellen Wisch die Richtung: oben geht es zurück nach oben, unten fährt es nach unten. Die Kachelreihe scrollt weiterhin horizontal. Android-Zurück oder ein Tipp auf leere schwarze Fläche außerhalb des Bildes schließen das Blatt ebenfalls. Keine Schließen-Taste.
 
-- **Langzeit (#135)** gehört zu Nacht → Max. Bei manueller Kamera öffnet „Langzeit ∞“ neben „Bis 6 s“ die Auswahl Aus / Sterne / Lichtspuren / Sternspuren. Bei gewähltem Motiv ersetzt der Motivname mit ∞ die Zeitangabe, der Mond im Dock trägt ∞ auch im Hellen. Aus im Motivmenü führt zum normalen Max zurück. Modus- und Linsenwechsel löschen das Motiv.
-- Der normale Timer gilt. Kein Warten auf Ruhe. Bis zum ersten fertigen Bild bricht X ab, danach speichert das Stopp-Viereck. Die übrigen Knöpfe verschwinden wie bei einer Aufnahme (§7). Der Sucher zeigt den wachsenden Stapel, Zielkreis mit Gyro-Punkt und verstrichene Zeit. Der schwarze Schoner ab 30 s zeigt Uhr, Akku, Mond, blinkenden roten Punkt und ggf. Warnungen. Der erste Tipp weckt nur.
+### 6.7a Langzeitbelichtung (#135)
+
+- In der Foto-Leiste direkt nach Astro. Ein Modus für alle Lichtspuren, auch Sternspuren. Streifensymbol im Auslöser, Zoom über dem Auslöser und Helligkeit im Regler-Blatt. Vor dem Start bleiben Timer, Raster, Format und Filmchen verfügbar. Ohne manuellen Sensor oder passendes YUV-Format entfällt der Eintrag.
+- Der normale Timer gilt. Kein Warten auf Ruhe. Bis zum ersten fertigen Bild bricht X ab, danach speichert das Stopp-Viereck. Die übrigen Knöpfe verschwinden wie bei einer Aufnahme (§7). Der Sucher zeigt den wachsenden Stapel, „Ruhig halten“, Zielkreis mit Gyro-Punkt und verstrichene Zeit. Der schwarze Schoner ab 30 s zeigt Uhr, Akku, Streifensymbol, blinkenden roten Punkt und ggf. Warnungen. Der erste Tipp weckt nur.
 
 ### 6.8 Astro-Modus (#224)
 - **Einstieg:** Nacht-Einstell-Pille (Astro) oder Modus-Leiste `Astro`; Symbol im Auslöser im Leerlauf sind die Sterne, die Nacht-Pille im Dock zeigt sie ebenfalls. Fokus steht fest auf Unendlich (0 Dioptrien, AF aus), kein Sucher-Fokus-Tipp, kein Blitz, kein Dual, kein Warm/Kalt; Zoom und Auslöser bleiben bis zum Start wie gewohnt.

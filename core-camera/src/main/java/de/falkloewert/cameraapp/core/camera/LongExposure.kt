@@ -4,20 +4,18 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
-/** A choice within Night. Ordinary Max and the timed Astro mode have no LongExposure. */
-enum class LongExposure(val infinity: Boolean) {
-    STARS(true), LIGHT_TRAILS(false), STAR_TRAILS(true),
-}
+/** Never freeze a focus search mid-sweep when the sky has no contrast. Zero diopters means infinity. */
+internal fun trailFocusDistance(focused: Boolean, distance: Float?): Float =
+    if (focused && distance != null && distance.isFinite() && distance > 0f) distance else 0f
 
 val CameraUiState.stackScreenSaver: Boolean
-    get() = longExposure != null && astroCapture?.let { !it.saving && it.elapsedMs - it.lastWakeMs >= 30_000L } == true
+    get() = longExposure && astroCapture?.let { !it.saving && it.elapsedMs - it.lastWakeMs >= 30_000L } == true
 
 internal fun isStackSize(w: Int, h: Int) =
     w in 2..1920 && h in 2..1920 && w % 2 == 0 && h % 2 == 0 && w * h <= 1920 * 1440
 
 /** Manual frames repeat as closely as possible for trails. Zero total means no deadline or frame quota. */
 internal fun longExposurePlan(
-    subject: LongExposure,
     meteredNs: Long,
     meteredIso: Int,
     exposureRange: LongRange,
@@ -25,11 +23,11 @@ internal fun longExposurePlan(
 ): AstroPlan {
     require(exposureRange.first > 0 && !exposureRange.isEmpty() && isoRange.first > 0 && !isoRange.isEmpty())
     val product = meteredNs.toDouble() * meteredIso
-    val targetNs = if (subject == LongExposure.LIGHT_TRAILS) 250_000_000L else 1_000_000_000L
+    val targetNs = 1_000_000_000L
     val ns = minOf(targetNs, (product / isoRange.first).toLong()).coerceIn(exposureRange)
     val iso = (product / ns).roundToInt().coerceIn(isoRange)
     // Keep CPU use bounded even in daylight. The session clamps the duration to the sensor limit.
-    return AstroPlan(0L, ns, iso, maxOf(200L, ns / 1_000_000L), 0)
+    return AstroPlan(0L, ns, iso, maxOf(100L, ns / 1_000_000L), 0)
 }
 
 internal fun AstroPlan.expired(elapsedMs: Long) = totalMs > 0 && elapsedMs >= totalMs
@@ -39,17 +37,17 @@ internal data class Shift(val x: Int = 0, val y: Int = 0)
 /**
  * Register against frame one so errors don't accumulate. Vote with separated 5x5 patches: a single moving
  * headlight must not drag the landscape along. Flat, repetitive and ambiguous patches have no vote.
- * For trails require texture across the patch (ignore isolated stars). Without consensus leave the frame
+ * Require texture across the patch (ignore isolated stars). Without consensus leave the frame
  * stationary, particularly useful on a tripod facing an otherwise empty sky.
  */
-internal class FrameRegistration(private val reference: AstroYuv, trails: Boolean) {
+internal class FrameRegistration(private val reference: AstroYuv) {
     private val w = reference.width
     private val h = reference.height
     private val radius = minOf(12, minOf(w, h) / 6)
-    private val centers = if (radius < 2) emptyList() else findPatches(trails)
+    private val centers = if (radius < 2) emptyList() else findPatches()
 
     // Pick a well-defined feature in each tile once. Sampling just its center misses sparse stars.
-    private fun findPatches(trails: Boolean): List<Int> = buildList {
+    private fun findPatches(): List<Int> = buildList {
         val edge = radius + 2
         val rows = maxOf(5, h / 6)
         val columns = maxOf(5, w / 8)
@@ -73,18 +71,16 @@ internal class FrameRegistration(private val reference: AstroYuv, trails: Boolea
                     }
                 }
                 if (center == 0) continue
-                if (trails) {
-                    var min = 255
-                    var max = 0
-                    var sum = 0
-                    for (dy in -2..2) for (dx in -2..2) {
-                        val v = luma[center + dy * w + dx].unsigned()
-                        min = minOf(min, v)
-                        max = maxOf(max, v)
-                        sum += v
-                    }
-                    if (sum - 25 * min < 5 * (max - min)) continue
+                var min = 255
+                var max = 0
+                var sum = 0
+                for (dy in -2..2) for (dx in -2..2) {
+                    val v = luma[center + dy * w + dx].unsigned()
+                    min = minOf(min, v)
+                    max = maxOf(max, v)
+                    sum += v
                 }
+                if (sum - 25 * min < 5 * (max - min)) continue
                 add(center)
             }
         }
@@ -132,37 +128,28 @@ private fun Byte.unsigned() = toInt() and 255
 
 /**
  * One reference and fixed-size planes regardless of elapsed time. Maximum uses unsigned luma and the colour
- * of the brightest sample of each 2x2 chroma block. Mean halves its weights before an Int sum can overflow.
+ * of the brightest sample of each 2x2 chroma block.
  * Only the worker touches these arrays. Cancellation drops the entire stack, including any partial row.
  */
 internal class LongExposureStack(
     private val width: Int,
     private val height: Int,
-    private val subject: LongExposure,
-    private val weightLimit: Int = 4_000_000,
 ) {
     init {
         require(isStackSize(width, height))
-        require(weightLimit in 2..4_000_000 && weightLimit % 2 == 0)
     }
 
-    private val mean = subject == LongExposure.STARS
     private var registration: FrameRegistration? = null
     private val y = IntArray(width * height)
     private val u = IntArray(width * height / 4)
     private val v = IntArray(u.size)
-    private var weight = 0
     var count = 0
         private set
 
     fun add(frame: AstroYuv): Int {
         require(frame.width == width && frame.height == height)
         val shift = registration?.align(frame) ?: Shift()
-        if (registration == null) registration = FrameRegistration(frame, trails = !mean)
-        if (mean && weight == weightLimit) {
-            for (plane in arrayOf(y, u, v)) for (i in plane.indices) plane[i] = (plane[i] + 1) / 2
-            weight /= 2
-        }
+        if (registration == null) registration = FrameRegistration(frame)
         val chromaWidth = width / 2
         val cx = (shift.x + shift.x.sign) / 2
         val cy = (shift.y + shift.y.sign) / 2
@@ -178,36 +165,26 @@ internal class LongExposureStack(
                 val b = frame.y[src + 1].unsigned()
                 val d = frame.y[src + width].unsigned()
                 val e = frame.y[src + width + 1].unsigned()
-                if (mean) {
-                    y[dst] += a
-                    y[dst + 1] += b
-                    y[dst + width] += d
-                    y[dst + width + 1] += e
-                    u[c] += frame.u[sample].unsigned()
-                    v[c] += frame.v[sample].unsigned()
-                } else {
-                    val peak = maxOf(maxOf(a, b), maxOf(d, e))
-                    val old = maxOf(maxOf(y[dst], y[dst + 1]), maxOf(y[dst + width], y[dst + width + 1]))
-                    if (count == 0 || peak > old) {
-                        u[c] = frame.u[sample].unsigned()
-                        v[c] = frame.v[sample].unsigned()
-                    }
-                    y[dst] = maxOf(y[dst], a)
-                    y[dst + 1] = maxOf(y[dst + 1], b)
-                    y[dst + width] = maxOf(y[dst + width], d)
-                    y[dst + width + 1] = maxOf(y[dst + width + 1], e)
+                val peak = maxOf(maxOf(a, b), maxOf(d, e))
+                val old = maxOf(maxOf(y[dst], y[dst + 1]), maxOf(y[dst + width], y[dst + width + 1]))
+                if (count == 0 || peak > old) {
+                    u[c] = frame.u[sample].unsigned()
+                    v[c] = frame.v[sample].unsigned()
                 }
+                y[dst] = maxOf(y[dst], a)
+                y[dst + 1] = maxOf(y[dst + 1], b)
+                y[dst + width] = maxOf(y[dst + width], d)
+                y[dst + width + 1] = maxOf(y[dst + width + 1], e)
             }
         }
-        if (mean) weight++
+
         if (count < Int.MAX_VALUE) count++
         return count
     }
 
     fun result(): AstroYuv {
         check(count > 0)
-        val n = if (mean) weight else 1
-        fun plane(values: IntArray) = ByteArray(values.size) { ((values[it] + n / 2) / n).toByte() }
+        fun plane(values: IntArray) = ByteArray(values.size) { values[it].toByte() }
         return AstroYuv(width, height, plane(y), plane(u), plane(v))
     }
 }

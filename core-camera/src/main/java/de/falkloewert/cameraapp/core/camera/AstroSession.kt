@@ -42,7 +42,6 @@ internal data class StackMetadata(
     val elapsedMs: Long,
     val exposureNs: Long?,
     val iso: Int?,
-    val subject: LongExposure,
 )
 
 /** Preview image edge shown on the phone while the stack grows. */
@@ -66,7 +65,7 @@ internal class AstroCameraSession(
     private val targetRotation: Int,
     private val aspect: PhotoAspect,
     private val subfolder: String? = null,
-    private val subject: LongExposure? = null,
+    private val longExposure: Boolean = false,
     private val zoom: Float = 1f,
     private val compensation: Int = 0,
     private val previewEnabled: () -> Boolean,
@@ -146,15 +145,15 @@ internal class AstroCameraSession(
                 maxExposureNs = min(times.upper, maxFrameNs)
                 sensitivityRange = requireNotNull(chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE))
                     .let { it.lower..it.upper }
-                focusAuto = subject == LongExposure.LIGHT_TRAILS && chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+                focusAuto = longExposure && chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
                     ?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) == true
-                if (subject != null) zoomRatio = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.clamp(zoom)
+                if (longExposure) zoomRatio = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.clamp(zoom)
                 size = chooseSize(chars)
                 Log.i(TAG, "Astro session $cameraId ${size.width}x${size.height} maxExposure=${maxExposureNs}ns iso=$sensitivityRange")
                 val reader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 4)
                 imageReader = reader
-                if (subject == null) stacker = AstroStacker(size.width, size.height)
-                else longStack = LongExposureStack(size.width, size.height, subject)
+                if (!longExposure) stacker = AstroStacker(size.width, size.height)
+                else longStack = LongExposureStack(size.width, size.height)
                 reader.setOnImageAvailableListener({ r -> onImageAvailable(r) }, frameHandler)
                 openCamera()
                 cameraHandler.postDelayed({
@@ -232,7 +231,7 @@ internal class AstroCameraSession(
                 addTarget(surface)
                 set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
                 set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
-                if (subject != null) set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, compensation)
+                if (longExposure) set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, compensation)
                 zoomRatio?.let { set(CaptureRequest.CONTROL_ZOOM_RATIO, it) }
                 if (focusAuto) {
                     set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
@@ -301,10 +300,10 @@ internal class AstroCameraSession(
         }
         val yPlane = image.planes[0]
         val luma = meanLumaPlane(yPlane, image.width, image.height)
-        val next = if (subject == null) {
+        val next = if (!longExposure) {
             planAstro(luma, autoExposureNs, autoIso, maxExposureNs, sensitivityRange)
         } else {
-            longExposurePlan(subject, autoExposureNs, autoIso, minExposureNs..maxExposureNs, sensitivityRange)
+            longExposurePlan(autoExposureNs, autoIso, minExposureNs..maxExposureNs, sensitivityRange)
         }
         started = Instant.now()
         startedAtMs = SystemClock.elapsedRealtime()
@@ -329,8 +328,9 @@ internal class AstroCameraSession(
                 set(CaptureRequest.SENSOR_FRAME_DURATION, max(plan.frameExposureNs, plan.frameIntervalMs * 1_000_000L).coerceAtMost(maxFrameNs))
                 zoomRatio?.let { set(CaptureRequest.CONTROL_ZOOM_RATIO, it) }
                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
-                val focus = if (focusAuto) autoResult?.get(CaptureResult.LENS_FOCUS_DISTANCE) else null
-                set(CaptureRequest.LENS_FOCUS_DISTANCE, focus ?: 0f)
+                val result = autoResult
+                val focused = result?.get(CaptureResult.CONTROL_AF_STATE) == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED
+                set(CaptureRequest.LENS_FOCUS_DISTANCE, trailFocusDistance(focusAuto && focused, result?.get(CaptureResult.LENS_FOCUS_DISTANCE)))
                 set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
             }.build()
             session.setRepeatingRequest(request, object : CameraCaptureSession.CaptureCallback() {
@@ -342,7 +342,7 @@ internal class AstroCameraSession(
                 override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
                     if (measured != null) return
                     measured = result
-                    Log.i(TAG, "Manual $subject exposure=${result.get(CaptureResult.SENSOR_EXPOSURE_TIME)}ns " +
+                    Log.i(TAG, "Manual longExposure=$longExposure exposure=${result.get(CaptureResult.SENSOR_EXPOSURE_TIME)}ns " +
                         "iso=${result.get(CaptureResult.SENSOR_SENSITIVITY)} zoom=${result.get(CaptureResult.CONTROL_ZOOM_RATIO)}")
                 }
             }, cameraHandler)
@@ -357,7 +357,7 @@ internal class AstroCameraSession(
             if (cancelled.get() || released.get() || saving.get()) return
             val current = plan ?: return
             val elapsed = elapsedMs()
-            if (subject != null && elapsed - lastFrameAt > 15_000L) {
+            if (longExposure && elapsed - lastFrameAt > 15_000L) {
                 streamLost("manual stream stalled")
             } else if (current.expired(elapsed)) {
                 requestStop(manual = false)
@@ -383,7 +383,7 @@ internal class AstroCameraSession(
     private fun render(): AstroYuv {
         val frame = longStack?.result() ?: checkNotNull(stacker).average()
         // Don't lift the background and clip highlights as a trail grows.
-        return if (subject == null || subject == LongExposure.STARS) liftAstroExposure(frame) else frame
+        return if (!longExposure) liftAstroExposure(frame) else frame
     }
 
     /** Stops the exposure; a manual stop discards the last buffer window before saving. */
@@ -396,7 +396,7 @@ internal class AstroCameraSession(
      * and must go through fail() instead. Both rendering and saving stay serialized on the worker. */
     private fun streamLost(reason: String) {
         if (cancelled.get() || released.get() || saving.get()) return
-        if (subject != null && hasFrames()) {
+        if (longExposure && hasFrames()) {
             Log.w(TAG, "Saving interrupted stack: $reason")
             requestStop(manual = true, interrupted = CameraError(CameraErrorCode.CAMERA_ERROR, reason))
         } else {
@@ -419,12 +419,12 @@ internal class AstroCameraSession(
                     finish(CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED, "no astro frames")))
                     return@execute
                 }
-                val metadata = subject?.let {
+                val metadata = if (longExposure) {
                     StackMetadata(started, count, stopElapsed, measured?.get(CaptureResult.SENSOR_EXPOSURE_TIME),
-                        measured?.get(CaptureResult.SENSOR_SENSITIVITY), it)
-                }
+                        measured?.get(CaptureResult.SENSOR_SENSITIVITY))
+                } else null
                 val uri = save(render(), rotationDegrees, metadata)
-                val warning = shakeWarning(manual && subject == null, stopElapsed)
+                val warning = shakeWarning(manual && !longExposure, stopElapsed)
                 Log.i(TAG, "Astro saved $uri shakeWarning=$warning")
                 finish(CameraResult.Saved(uri, CaptureMode.PHOTO, endReason = interrupted, subfolder = subfolder, shakeWarning = warning))
             } catch (t: Throwable) {

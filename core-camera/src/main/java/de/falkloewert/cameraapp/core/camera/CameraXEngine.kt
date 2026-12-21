@@ -501,7 +501,7 @@ class CameraXEngine(
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
-            is CameraAction.SetAstroMode, is CameraAction.SetLongExposure, is CameraAction.RestoreSettings,
+            is CameraAction.SetAstroMode, CameraAction.SetLongExposure, is CameraAction.RestoreSettings,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
@@ -779,7 +779,7 @@ class CameraXEngine(
                 ),
                 exposureRange = exposure,
                 warmthAvailable = watchWhiteBalance &&
-                    CameraStateReducer.warmthSupported(current.mode, boundNight || plan.astro || current.longExposure != null, caps.forFacing(current.lens)),
+                    CameraStateReducer.warmthSupported(current.mode, boundNight || plan.astro || current.longExposure, caps.forFacing(current.lens)),
                 photoAspect = (imageCapture?.resolutionInfo?.resolution ?: videoCapture?.resolutionInfo?.resolution)
                     ?.takeIf { current.mode == CaptureMode.PHOTO }
                     ?.let(::aspectOf),
@@ -1305,7 +1305,7 @@ class CameraXEngine(
                 aspect = aspect,
                 subfolder = folder,
                 mainExecutor = mainExecutor,
-                subject = current.longExposure,
+                longExposure = current.longExposure,
                 previewEnabled = { !_state.value.stackScreenSaver },
                 zoom = current.zoomRatio,
                 compensation = current.effectiveExposure,
@@ -1376,7 +1376,7 @@ class CameraXEngine(
     /** The app left the foreground with an astro capture pending: drop it and clear the pending photo. */
     private fun interruptAstro() {
         val state = _state.value
-        if (state.longExposure != null && state.astroCapture != null) {
+        if (state.longExposure && state.astroCapture != null) {
             if (!state.astroCapture.saving) dispatch(CameraAction.StopAstro)
             return
         }

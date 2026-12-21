@@ -62,7 +62,7 @@ internal object AstroPhoto {
                     metadata.exposureNs?.let { exif.setAttribute(ExifInterface.TAG_EXPOSURE_TIME, (it / 1e9).toString()) }
                     metadata.iso?.let { exif.setAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS, it.toString()) }
                     exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION,
-                        "${metadata.subject} | ${metadata.frames} frames | ${metadata.elapsedMs} ms elapsed")
+                        "LIGHT_TRAILS | ${metadata.frames} frames | ${metadata.elapsedMs} ms elapsed")
                     exif.saveAttributes()
                 }
             }

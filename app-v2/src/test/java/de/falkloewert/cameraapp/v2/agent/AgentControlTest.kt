@@ -60,15 +60,14 @@ class AgentControlTest {
     private fun run(cmd: String, value: String? = null) = agent.handle(cmd, value)
 
     @Test
-    fun longExposureOnlySelectsInIdleNight() {
-        assertFalse(run("langzeit", "sterne").ok)
-        assertTrue(run("modus", "nacht").ok)
-        assertTrue(run("langzeit", "sternspuren").ok)
-        assertTrue(agent.status().contains("\"langzeit\":\"sternspuren\""))
+    fun longExposureHasItsOwnModeAndLocksWhileRunning() {
+        assertTrue(run("modus", "langzeit").ok)
+        assertTrue(agent.status().contains("\"modus\":\"langzeit\""))
+        assertFalse(run("licht", "an").ok)
         assertTrue(run("ausloesen").ok)
-        assertFalse(run("langzeit", "aus").ok)
+        assertFalse(run("modus", "nacht").ok)
         assertTrue(run("ausloesen").ok)
-        assertTrue(run("langzeit", "aus").ok)
+        assertTrue(run("modus", "foto").ok)
     }
 
     @Test

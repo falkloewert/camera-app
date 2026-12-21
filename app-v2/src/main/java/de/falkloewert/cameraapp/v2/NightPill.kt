@@ -38,7 +38,7 @@ private val NIGHT_PILL_GLYPH = 24.dp
 internal fun NightPill(pill: NightPillState, onTap: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val night = stringResource(R.string.night_mode)
-    val description = if (pill.unlimited) stringResource(R.string.long_exposure) else pill.seconds?.let { stringResource(R.string.night_pill_seconds, night, it) } ?: night
+    val description = pill.seconds?.let { stringResource(R.string.night_pill_seconds, night, it) } ?: night
     Box(
         modifier = modifier
             .heightIn(min = CameraSpacing.MinTouchTarget)
@@ -52,7 +52,7 @@ internal fun NightPill(pill: NightPillState, onTap: () -> Unit, modifier: Modifi
                 .height(CameraSpacing.MinTouchTarget)
                 .widthIn(min = CameraSpacing.MinTouchTarget)
                 .background(scheme.surfaceContainerHighest, CircleShape)
-                .padding(horizontal = if (pill.seconds != null || pill.unlimited) CameraSpacing.Sm else 0.dp),
+                .padding(horizontal = if (pill.seconds != null) CameraSpacing.Sm else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Xs, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -68,10 +68,9 @@ internal fun NightPill(pill: NightPillState, onTap: () -> Unit, modifier: Modifi
                 tint = scheme.primary,
                 modifier = Modifier.size(NIGHT_PILL_GLYPH),
             )
-            val label = if (pill.unlimited) "∞" else pill.seconds?.let { stringResource(R.string.night_pill_seconds_short, it) }
-            label?.let {
+            pill.seconds?.let {
                 Text(
-                    text = it,
+                    text = stringResource(R.string.night_pill_seconds_short, it),
                     style = CameraTextStyles.zoomStop,
                     color = scheme.primary,
                     maxLines = 1,

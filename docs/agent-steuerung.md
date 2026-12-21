@@ -49,11 +49,10 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `cmd` | `wert` | wirkt wie | geht nur, wenn |
 |---|---|---|---|
 | `status` | – | – | immer (App offen) |
-| `modus` | `foto` `nacht` `video` `zeitlupe` `zeitraffer` | Foto/Video-Umschalter (falls andere Welt), dann Tipp in der Moduswahl | Umschalter bzw. Moduswahl sichtbar (keine Aufnahme, kein Nachtfoto), Kamera kann den Modus |
+| `modus` | `foto` `nacht` `astro` `langzeit` `video` `zeitlupe` `zeitraffer` | Foto/Video-Umschalter (falls andere Welt), dann Tipp in der Moduswahl | Umschalter bzw. Moduswahl sichtbar (keine Aufnahme, kein Nachtfoto), Kamera kann den Modus |
 | `dual` | `an` `aus` `wechseln` | Dual-Schalter der Leiste (`wechseln` = ein Tipp darauf) | Dual-Knopf in der Leiste da |
 | `timer` | `0` `3` `5` `10` | Timer-Knopf der Leiste | kein Countdown/Aufnahme |
 | `licht` | `an` `aus` `wechseln` | Licht-Knopf der Leiste (Blitz, Lampe oder Ringlicht, `licht.art` im Status) | Knopf da; im Modus Nacht gesperrt |
-| `langzeit` | `aus` `sterne` `lichtspuren` `sternspuren` | Nacht → Max → Langzeit ∞, danach `ausloesen` für Start und Stopp | Nur in Nacht, manuelle Kamera und freies Blatt |
 | `nachtautomatik` | `an` `aus` `wechseln` | Mond mit A in der Leiste; teilt sich die Wahl mit dem Blitz | Knopf da (Lichtsensor, Linse kann Nacht); in Dual gesperrt |
 | `raster` | `an` `aus` `wechseln` | Raster hinter dem Pfeil der Leiste | kein Countdown/Aufnahme/Nachtfoto |
 | `zoom` | eine der `zoomstufen` aus dem Status, z. B. `0.5` `2.0` | Zoom-Stufe über dem Auslöser | Stufen da (nicht während eines Nachtfotos) |
@@ -124,7 +123,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 | `warm` | `-1` bis `1`, `null`, wo die Sitzung keinen Weißabgleich verschiebt |
 | `einstellungen` | Zeilen des Einstellungs-Blatts mit `wert` und `werte`, `null`, solange es gesperrt ist oder nichts hat |
 | `nachtaktiv` | die gebundene Foto-Sitzung läuft Nacht: das nächste Foto wird ein Nachtfoto (Mond auf dem Auslöser) |
-| `langzeit`, `bilder`, `laufzeitMs`, `schoner` | Motiv oder aus (null ohne Angebot), fertige Bilder und Laufzeit des Stapels, Schoner aktiv |
+| `bilder`, `laufzeitMs`, `schoner` | Fertige Bilder, Laufzeit des Stapels und Schoner. In `modus langzeit` startet und stoppt `ausloesen` die Aufnahme. |
 | `nachtsekunden` | Schätzung der Kamera für ein Nachtfoto jetzt, wie in der Nacht-Pille, sonst `null` |
 | `letztes` | Ergebnis der letzten Aufnahme: `{"ok":true,"art":"foto","uri":"content://…","filmchen":…,"abbruch":null,"nr":4}` oder `{"ok":false,"fehler":{"code","text"},"nr":5}`; `nr` zählt hoch. `abbruch`: Video früh beendet, aber gespeichert |
 | `countdown` | Restsekunden oder `null` |

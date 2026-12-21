@@ -17,7 +17,6 @@ import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
-import de.falkloewert.cameraapp.core.camera.LongExposure
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -357,6 +356,7 @@ class CameraViewModel(
      * it (CameraStateReducer: SelectMode).
      */
     fun selectMode(mode: ScreenMode) {
+        if (mode == ScreenMode.LONG_EXPOSURE) return engine.dispatch(CameraAction.SetLongExposure)
         if (mode.astro) return engine.dispatch(CameraAction.SetAstroMode(true))
         if (mode.night) return engine.dispatch(CameraAction.SetNightMode(true))
         engine.dispatch(CameraAction.SetDual(mode.dual))
@@ -368,12 +368,13 @@ class CameraViewModel(
      * turn it off.
      */
     fun selectBarMode(mode: ScreenMode) {
-        val dual = engine.state.value.dual
-        selectMode(
-            ScreenMode.entries.firstOrNull {
-                it.capture == mode.capture && it.dual == dual && it.night == mode.night && it.astro == mode.astro
-            } ?: mode,
-        )
+        val target = when {
+            !engine.state.value.dual -> mode
+            mode == ScreenMode.PHOTO -> ScreenMode.DUAL_PHOTO
+            mode == ScreenMode.VIDEO -> ScreenMode.DUAL_VIDEO
+            else -> mode
+        }
+        selectMode(target)
     }
 
     /** Dual switch in the rail: photo and video stay what they are, slow motion and time lapse go to video. */
@@ -427,7 +428,7 @@ class CameraViewModel(
         if (countdownJob != null) return cancelCountdown()
         if (state.astroCapture != null) return engine.dispatch(CameraAction.StopAstro)
         val action = when {
-            state.longExposure != null -> CameraAction.StartAstro
+            state.longExposure -> CameraAction.StartAstro
             state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
             state.isRecording -> CameraAction.StopRecording
             else -> CameraAction.StartRecording
@@ -517,8 +518,6 @@ class CameraViewModel(
     fun onAstroMotion(omega: Float, accel: Float) {
         val now = clock()
         val reading = astroMotion.update(omega, accel, now)
-        val steady = reading.stillForMs >= 1_000L && !reading.shaking
-        if (local.value.steady != steady) local.update { it.copy(steady = steady) }
         when (local.value.astroStage) {
             AstroStage.WAITING -> if (astroMotion.ready(reading)) startAstroCountdown()
             AstroStage.COUNTDOWN -> if (reading.moving) backToAstroWaiting()
@@ -562,7 +561,7 @@ class CameraViewModel(
         astroShakeSent = false
         val capture = engine.state.value.astroCapture
         if (capture != null && !capture.saving) {
-            engine.dispatch(if (engine.state.value.longExposure != null) CameraAction.StopAstro else CameraAction.CancelAstro)
+            engine.dispatch(if (engine.state.value.longExposure) CameraAction.StopAstro else CameraAction.CancelAstro)
         }
         local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null) }
     }
@@ -591,10 +590,6 @@ class CameraViewModel(
     fun setGrid(on: Boolean) = local.update { it.copy(grid = on) }
 
     fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))
-
-    fun setLongExposure(subject: LongExposure?) {
-        if (countdownJob == null) engine.dispatch(CameraAction.SetLongExposure(subject))
-    }
 
     fun wakeLongExposure() = engine.dispatch(CameraAction.WakeLongExposure)
 

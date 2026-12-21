@@ -814,11 +814,11 @@ fun CameraScreen(
         viewModel.cancelAstroFlow()
     }
     AstroMotionSource(
-        active = state.screenMode == ScreenMode.ASTRO || state.astroRunning || state.longExposure != null,
+        active = state.screenMode == ScreenMode.ASTRO || state.astroRunning,
         onMotion = viewModel::onAstroMotion,
     )
     AstroCountdownTone(state.astroCountdown)
-    BackHandler(enabled = state.longExposure != null && state.astroCapture != null) {
+    BackHandler(enabled = state.longExposure && state.astroCapture != null) {
         if (state.stackScreenSaver) viewModel.wakeLongExposure() else viewModel.onShutter()
     }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -1019,9 +1019,9 @@ fun CameraScreen(
                 }
                 FadeAway(state.astroWaiting.takeIf { it }, Modifier.align(Alignment.Center)) { AstroWaitingHint() }
                 FadeAway(state.astroCountdown, Modifier.align(Alignment.Center)) { AstroCountdownOverlay(it, glyphAngle) }
-                FadeAway(true.takeIf { state.longExposure != null && state.astroCapture != null && !state.stackScreenSaver },
+                FadeAway(true.takeIf { state.longExposure && state.astroCapture != null && !state.stackScreenSaver },
                     Modifier.align(Alignment.Center)) { HoldStillTarget(null, glyphAngle) }
-                state.astroCapture?.takeIf { state.longExposure == null }?.let { capture ->
+                state.astroCapture?.takeIf { !state.longExposure }?.let { capture ->
                     AstroTimerOverlay(capture.elapsedMs, capture.totalMs, Modifier.align(Alignment.Center))
                 }
             }
@@ -1199,7 +1199,7 @@ fun CameraScreen(
             }
         }
 
-        state.astroCapture?.takeIf { state.longExposure != null }?.let { capture ->
+        state.astroCapture?.takeIf { state.longExposure }?.let { capture ->
             LongExposureOverlay(capture.elapsedMs, state.stackScreenSaver, viewModel::wakeLongExposure)
         }
 
@@ -1254,12 +1254,14 @@ private fun Controls(
     val timeLapse = stringResource(R.string.mode_time_lapse)
     val night = stringResource(R.string.night_mode)
     val astro = stringResource(R.string.mode_astro)
-    val modeItems = remember(state.worldModes, photo, night, astro, video, slowMotion, timeLapse) {
+    val longExposure = stringResource(R.string.long_exposure)
+    val modeItems = remember(state.worldModes, photo, night, astro, longExposure, video, slowMotion, timeLapse) {
         modeBarItems(state.worldModes) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
                 ScreenMode.NIGHT -> night
                 ScreenMode.ASTRO -> astro
+                ScreenMode.LONG_EXPOSURE -> longExposure
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse
@@ -1297,8 +1299,6 @@ private fun Controls(
                     NightSettingPill(
                         setting = state.nightChoice ?: NightSetting.OFF,
                         onSelect = viewModel::selectNightSetting,
-                        state = state,
-                        onLongExposure = viewModel::setLongExposure,
                     )
                 }
             }
@@ -1343,9 +1343,9 @@ private fun Controls(
                 val astroStop = astroCapture != null && astroCapture.framesDone > 0 && !astroCapture.saving
                 val astroIdle = state.screenMode == ScreenMode.ASTRO && astroCapture == null && !astroAbortX
                 val astroDescription = when {
-                    state.longExposure != null && astroAbortX -> R.string.long_cancel
-                    state.longExposure != null && astroStop -> R.string.long_stop
-                    state.longExposure != null && state.countdown == null -> R.string.long_start
+                    state.longExposure && astroAbortX -> R.string.long_cancel
+                    state.longExposure && astroStop -> R.string.long_stop
+                    state.longExposure && state.countdown == null -> R.string.long_start
                     astroAbortX -> R.string.astro_cancel
                     astroStop -> R.string.astro_stop_save
                     astroIdle -> R.string.astro_start
@@ -1373,7 +1373,10 @@ private fun Controls(
                         astroIdle -> {
                             { Icon(painterResource(R.drawable.ic_astro), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
-                        state.nightShutter || (state.longExposure != null && astroCapture == null) -> {
+                        state.longExposure && astroCapture == null -> {
+                            { Icon(painterResource(R.drawable.ic_light_trails), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
+                        state.nightShutter -> {
                             { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         filmchenOn && state.shutter != ShutterButtonState.VideoRecording && state.shutter != ShutterButtonState.PhotoStop -> {
@@ -1398,7 +1401,7 @@ private fun Controls(
                         NightCaptureRing(state.captureProgress, state.nightTimes, saved = !state.holdStill) { nightRingFilling = false }
                     }
                 }
-                state.astroCapture?.takeIf { state.longExposure == null }?.let { capture ->
+                state.astroCapture?.takeIf { !state.longExposure }?.let { capture ->
                     AstroCaptureRing(if (capture.saving) 1f else capture.progress)
                 }
                 if (state.isStopping) StoppingRing()

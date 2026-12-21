@@ -58,7 +58,7 @@ internal fun bindPlan(
     val videoMode = state.mode == CaptureMode.VIDEO
     val videoOrLapse = videoMode || state.mode == CaptureMode.TIME_LAPSE
     val night = extensionsAvailable && CameraStateReducer.nightActive(state, caps) && lens !in nightFailed
-    val astro = CameraStateReducer.astroActive(state, caps) || state.longExposure?.infinity == true
+    val astro = CameraStateReducer.astroActive(state, caps)
     return BindPlan(
         attachment = attachment,
         lens = lens,
@@ -67,7 +67,7 @@ internal fun bindPlan(
         recording = state.isRecording && videoMode && !state.dual,
         night = night,
         astro = astro,
-        ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode && state.longExposure == null &&
+        ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode && !state.longExposure &&
             camera?.supportsUltraHdr == true && lens !in ultraHdrFailed,
         photoAspect = state.settings.photoAspect.takeIf { state.mode == CaptureMode.PHOTO },
         videoQuality = if (videoOrLapse) CameraStateReducer.videoQuality(state, camera) else null,

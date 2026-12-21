@@ -112,7 +112,7 @@
 
 ### Langzeitbelichtung (#135)
 
-Im Modus Nacht bietet Max auf geeigneten Kameras zusätzlich „Langzeit ∞“. Sterne und Dunkelheit werden aus vielen Einzelbildern gemittelt, Lichtspuren und Sternspuren durch Aufhellen gesammelt. Der Auslöser startet und stoppt ohne festes Zeitlimit. Zielkreis, laufende Zeit, Zwischenbild und Akku-/Wärmewarnung begleiten die Aufnahme. Der Schoner nach 30 s lässt sich antippen. Gespeichert wird ein JPEG im Album oder Filmchen. Ein zusätzliches Zeitraffer-Video bleibt offen.
+„Langzeitbelichtung“ steht in der Foto-Leiste auf Kameras mit manueller Belichtung und geeignetem YUV-Format. Ein Tipp startet die Aufnahme, der nächste speichert ein JPEG im Album oder Filmchen. Die Dauer ist frei. Helle Bewegungen zeichnen Spuren, etwa Autoscheinwerfer oder Sterne. Astro bleibt für Sternpunkte. Zielkreis, Laufzeit, Zwischenbild und Akku- und Wärmewarnung begleiten die Aufnahme. Der erste Tipp nach dem Abdunkeln weckt nur. Ein zusätzliches Zeitraffer-Video bleibt offen.
 
 ### 4.7 Abgeblasene & gemerkte Punkte (für v2 im Hinterkopf)
 

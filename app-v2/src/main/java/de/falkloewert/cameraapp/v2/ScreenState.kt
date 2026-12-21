@@ -19,7 +19,6 @@ import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.MAX_EXPOSURE_EV
 import de.falkloewert.cameraapp.core.camera.NightTimes
-import de.falkloewert.cameraapp.core.camera.LongExposure
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
@@ -223,10 +222,7 @@ data class CameraScreenState(
      * [NightSetting.MAX] in night mode, null where the night tile does not show (auto night off in photo).
      */
     val nightChoice: NightSetting? = null,
-    val offersLongExposure: Boolean = false,
-    val longExposure: LongExposure? = null,
     val stackScreenSaver: Boolean = false,
-    val steady: Boolean = false,
     val rail: RailState = RailState(),
     /** The screen shines as ring light around the viewfinder, at full brightness (#123). */
     val ringLight: Boolean = false,
@@ -294,6 +290,7 @@ data class CameraScreenState(
     /** Short hint above the shutter during the astro exposure (#224); null while none applies. */
     val astroNotice: AstroNotice? = null,
 ) {
+    val longExposure: Boolean get() = screenMode == ScreenMode.LONG_EXPOSURE
     /** Waiting, counting down or exposing: all controls except the shutter are gone (#224). */
     val astroRunning: Boolean get() = astroWaiting || astroCountdown != null || astroCapture != null
 }
@@ -324,7 +321,6 @@ internal data class LocalState(
     val countdown: Int? = null,
     /** Astro flow before the exposure (#224): waiting for rest or counting down; IDLE once the engine captures. */
     val astroStage: AstroStage = AstroStage.IDLE,
-    val steady: Boolean = false,
     /** Seconds left of the astro countdown (3..1), null while none runs. */
     val astroCountdown: Int? = null,
     val lastSaved: SavedMedia? = null,
@@ -362,11 +358,12 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         add(ScreenMode.PHOTO)
         if (caps.forFacing(engine.lens)?.supportsNight == true && engine.lens !in engine.nightRefused) add(ScreenMode.NIGHT)
         if (caps.forFacing(engine.lens)?.supportsAstro == true) add(ScreenMode.ASTRO)
+        if (CameraStateReducer.supportsLongExposure(engine, caps)) add(ScreenMode.LONG_EXPOSURE)
         add(ScreenMode.VIDEO)
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
     }
-    val screenMode = ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode)
+    val screenMode = ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode, engine.longExposure)
     val world = ControlMap.world(screenMode)
     fun allows(control: Control) = ControlMap.allows(screenMode, control)
     val settings = settingsSheet(engine, caps)
@@ -407,10 +404,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         lens = engine.lens,
         nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode, nightChoice, openPanel = canOpenPro) else null,
         nightChoice = nightChoice,
-        offersLongExposure = allows(Control.LONG_EXPOSURE) && CameraStateReducer.supportsLongExposure(engine, caps),
-        longExposure = engine.longExposure,
         stackScreenSaver = engine.stackScreenSaver,
-        steady = local.steady,
         shutter = when {
             engine.nightCaptureRunning -> ShutterButtonState.PhotoCapturing
             astroCapture != null && astroCapture.framesDone > 0 && !astroCapture.saving -> ShutterButtonState.PhotoStop
@@ -457,8 +451,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
         // After a live swap focus and brightness would reach the bubble camera.
-        canFocus = engine.binding == BindingStatus.BOUND && !engine.liveSwapped && !engine.astroMode && engine.longExposure == null,
-        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) && !engine.liveSwapped }?.let { exposureSlider(engine.effectiveExposure, it) },
+        canFocus = engine.binding == BindingStatus.BOUND && !engine.liveSwapped && !engine.astroMode && !engine.longExposure,
+        exposure = engine.exposureRange?.takeIf { (allows(Control.BRIGHTNESS) || allows(Control.PRO_BRIGHTNESS)) && !engine.liveSwapped }?.let { exposureSlider(engine.effectiveExposure, it) },
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
         adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) && !engine.liveSwapped },
         cue = local.cue,
@@ -522,7 +516,7 @@ private val LIVE_WHILE_RECORDING = setOf(Control.BUBBLE_LOOKS, Control.BUBBLE_BO
 internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities): SettingsSheetState? {
     val camera = caps.forFacing(engine.lens)
     fun allows(control: Control) =
-        ControlMap.allows(ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode), control) &&
+        ControlMap.allows(ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode, engine.longExposure), control) &&
             (!engine.isRecording || control in LIVE_WHILE_RECORDING)
     val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }
     val sheet = SettingsSheetState(
@@ -688,6 +682,7 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> ModeBarDefaults.MODE_PHOTO
     ScreenMode.NIGHT -> ModeBarDefaults.MODE_NIGHT
     ScreenMode.ASTRO -> ModeBarDefaults.MODE_ASTRO
+    ScreenMode.LONG_EXPOSURE -> ModeBarDefaults.MODE_LONG_EXPOSURE
     ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> ModeBarDefaults.MODE_VIDEO
     ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
@@ -776,7 +771,6 @@ data class NightPillState(
     val tap: NightPillTap = NightPillTap.NONE,
     val auto: Boolean = false,
     val astro: Boolean = false,
-    val unlimited: Boolean = false,
 )
 
 /**
@@ -797,7 +791,6 @@ internal fun nightPill(
     val tap = if (openPanel) NightPillTap.OPEN_PANEL else NightPillTap.NONE
     return when {
         screenMode.astro -> NightPillState(seconds = null, tap = tap, auto = false, astro = true)
-        screenMode.night && engine.longExposure != null -> NightPillState(null, tap, unlimited = true)
         screenMode.night -> NightPillState(seconds, tap, auto = false)
         running && nightChoice == NightSetting.AUTO -> NightPillState(seconds, tap, auto = true)
         else -> null

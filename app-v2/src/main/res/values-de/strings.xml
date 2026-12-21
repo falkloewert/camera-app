@@ -127,11 +127,8 @@
 
     <string name="night_pill_seconds">%1$s, etwa %2$d s</string>
     <string name="night_pill_seconds_short">%1$d s</string>
-    <string name="long_exposure">Langzeit</string>
-    <string name="long_stars">Sterne</string>
-    <string name="long_lights">Lichtspuren</string>
-    <string name="long_trails">Sternspuren</string>
-    <string name="long_tripod">Stativ</string>
+    <string name="long_exposure">Langzeitbelichtung</string>
+    <string name="rail_locked_long_exposure">%1$s ist bei Langzeitbelichtung nicht verfügbar.</string>
     <string name="long_start">Langzeitbelichtung starten</string>
     <string name="long_cancel">Langzeitbelichtung abbrechen</string>
     <string name="long_stop">Langzeitbelichtung stoppen und speichern</string>
@@ -224,7 +221,7 @@
     <string name="help_section_help">Hilfe</string>
     <string name="help_modes">Modi erklärt</string>
     <string name="help_modes_summary">Foto, Nacht, Video, Zeitlupe, Zeitraffer, Dual, Filmchen</string>
-    <string name="help_modes_text">Foto: normale Fotos. Ist „Nacht automatisch“ in der Leiste an, wird im Dunkeln von selbst ein Nachtfoto (Mond im Auslöser).\n\nNacht: jedes Foto als Nachtfoto. Es belichtet länger, also ruhig halten, bis es gespeichert ist; der Punkt im Kreis zeigt, ob du wackelst.\n\nAstro: Langzeitbelichtung für Sterne und Dunkelheit. Starten, Handy ablegen oder hinstellen; nach kurzer Ruhe und 3-Sekunden-Countdown stapelt die Kamera bis zu 4 Minuten lang Bilder. X bricht ab, das Stopp-Viereck speichert, was schon da ist.\n\nVideo: normale Videos mit Ton.\n\nZeitlupe: das Video läuft langsamer, die Stärke wählst du oben. Ohne Ton, nur mit der Hauptkamera, bis 2× Zoom.\n\nZeitraffer: das Video läuft schneller, die Stärke wählst du oben. Ohne Ton.\n\nDual (Schalter in der Leiste): vordere und hintere Kamera zugleich, die Selfie-Blase lässt sich verschieben und in der Größe ändern.\n\nFilmchen (Schalter in der Leiste): kein Modus, sondern ein Ziel. Fotos und Videos sammeln sich über Tage in einem Filmchen, daraus wird später ein Film.</string>
+    <string name="help_modes_text">Foto: normale Fotos. Ist „Nacht automatisch“ in der Leiste an, wird im Dunkeln von selbst ein Nachtfoto (Mond im Auslöser).\n\nNacht: jedes Foto als Nachtfoto. Es belichtet länger, also ruhig halten, bis es gespeichert ist; der Punkt im Kreis zeigt, ob du wackelst.\n\nAstro: Langzeitbelichtung für Sterne und Dunkelheit. Starten, Handy ablegen oder hinstellen; nach kurzer Ruhe und 3-Sekunden-Countdown stapelt die Kamera bis zu 4 Minuten lang Bilder. X bricht ab, das Stopp-Viereck speichert, was schon da ist.\n\nLangzeitbelichtung sammelt Lichtspuren von Autos oder Sternen. Stelle das Handy stabil auf. Tippe einmal zum Starten und erneut zum Speichern. Nach 30 Sekunden weckt der erste Tipp nur den Bildschirm.\n\nVideo: normale Videos mit Ton.\n\nZeitlupe: das Video läuft langsamer, die Stärke wählst du oben. Ohne Ton, nur mit der Hauptkamera, bis 2× Zoom.\n\nZeitraffer: das Video läuft schneller, die Stärke wählst du oben. Ohne Ton.\n\nDual (Schalter in der Leiste): vordere und hintere Kamera zugleich, die Selfie-Blase lässt sich verschieben und in der Größe ändern.\n\nFilmchen (Schalter in der Leiste): kein Modus, sondern ein Ziel. Fotos und Videos sammeln sich über Tage in einem Filmchen, daraus wird später ein Film.</string>
     <string name="help_report">Fehler melden</string>
     <string name="help_report_summary">Mit Zeitpunkt, damit es im Protokoll zu finden ist</string>
     <string name="help_report_hint">Was ist passiert?</string>

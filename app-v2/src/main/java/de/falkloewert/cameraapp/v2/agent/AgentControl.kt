@@ -3,7 +3,6 @@ package de.falkloewert.cameraapp.v2.agent
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CaptureMode
-import de.falkloewert.cameraapp.core.camera.LongExposure
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -66,18 +65,12 @@ class AgentControl(private val viewModel: CameraViewModel) {
     fun handle(cmd: String?, value: String?): AgentAnswer = when (cmd) {
         "status" -> AgentAnswer(true, status())
         "modus" -> MODES[value]?.let { target -> onCamera { mode(target) } } ?: unknownValue(cmd, value, MODES.keys)
-        "langzeit" -> if (value !in SUBJECTS) {
-            unknownValue(cmd, value, SUBJECTS.keys)
-        } else onCamera { state ->
-            if (!state.offersLongExposure || !state.canOpenPro) unavailable("Langzeit braucht Nacht und eine manuelle Kamera.")
-            else done { viewModel.setLongExposure(SUBJECTS[value]) }
-        }
         "dual" -> if (value != TOGGLE && value !in ON_OFF) {
             unknownValue(cmd, value, ON_OFF.keys + TOGGLE)
         } else {
             onCamera { state ->
                 when {
-                    state.rail.locked?.controls?.contains(Control.DUAL) == true -> unavailable("Dual ist im Modus Nacht gesperrt.")
+                    state.rail.locked?.controls?.contains(Control.DUAL) == true -> unavailable("Dual ist in diesem Modus gesperrt.")
                     state.rail.dual == null -> unavailable("Der Dual-Schalter ist gerade nicht da.")
                     // „wechseln“ is the tap on the switch (#188), it flips whatever the camera has right now.
                     else -> done { ON_OFF[value]?.let(viewModel::setDual) ?: viewModel.toggleDual() }
@@ -350,7 +343,6 @@ class AgentControl(private val viewModel: CameraViewModel) {
             // #191 on the Pixel: whether the next photo is a night photo, and how long the camera thinks it takes.
             "nachtaktiv" to state.nightShutter,
             "nachtsekunden" to state.nightPill?.seconds,
-            "langzeit" to SUBJECTS.entries.firstOrNull { it.value == state.longExposure && state.offersLongExposure }?.key,
             "bilder" to state.astroCapture?.framesDone,
             "laufzeitMs" to state.astroCapture?.elapsedMs,
             "schoner" to state.stackScreenSaver,
@@ -432,7 +424,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     companion object {
         val COMMANDS = listOf(
-            "status", "modus", "langzeit", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
+            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
             "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
         )
 
@@ -453,14 +445,11 @@ class AgentControl(private val viewModel: CameraViewModel) {
             CaptureMode.TIME_LAPSE to "zeitraffer",
         )
         private val LIGHT_KINDS = mapOf(LightKind.FLASH to "blitz", LightKind.TORCH to "lampe", LightKind.RING to "ring")
-        private val SUBJECTS = mapOf(
-            "aus" to null, "sterne" to LongExposure.STARS,
-            "lichtspuren" to LongExposure.LIGHT_TRAILS, "sternspuren" to LongExposure.STAR_TRAILS,
-        )
         private val MODES = linkedMapOf(
             "foto" to ScreenMode.PHOTO,
             "nacht" to ScreenMode.NIGHT,
             "astro" to ScreenMode.ASTRO,
+            "langzeit" to ScreenMode.LONG_EXPOSURE,
             "video" to ScreenMode.VIDEO,
             "zeitlupe" to ScreenMode.SLOW_MOTION,
             "zeitraffer" to ScreenMode.TIME_LAPSE,

@@ -17,6 +17,7 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     DUAL_PHOTO(CaptureMode.PHOTO, dual = true),
     NIGHT(CaptureMode.PHOTO, night = true),
     ASTRO(CaptureMode.PHOTO, astro = true),
+    LONG_EXPOSURE(CaptureMode.PHOTO),
     VIDEO(CaptureMode.VIDEO),
     DUAL_VIDEO(CaptureMode.VIDEO, dual = true),
     SLOW_MOTION(CaptureMode.SLOW_MOTION),
@@ -24,12 +25,14 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     ;
 
     companion object {
-        fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false, astro: Boolean = false): ScreenMode =
-            entries.first {
-                it.capture == capture && it.dual == dual &&
+        fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false, astro: Boolean = false, longExposure: Boolean = false): ScreenMode {
+            if (capture == CaptureMode.PHOTO && !dual && longExposure) return LONG_EXPOSURE
+            return entries.first {
+                it != LONG_EXPOSURE && it.capture == capture && it.dual == dual &&
                     it.night == (night && !dual && !astro && capture == CaptureMode.PHOTO) &&
                     it.astro == (astro && !dual && !night && capture == CaptureMode.PHOTO)
             }
+        }
     }
 }
 
@@ -67,7 +70,6 @@ enum class Control(val label: String, val place: Place) {
     NIGHT_PILL("Nacht-Pille", Place.DOCK_RIGHT),
     /** Auto/Max/Astro choice of the night sheet (#218), in the zoom pill's place above the shutter while the night tile is open. */
     NIGHT_SETTING("Nacht-Stufen", Place.ABOVE_SHUTTER),
-    LONG_EXPOSURE("Langzeit", Place.ABOVE_SHUTTER),
     PRO("Regler öffnen", Place.DOCK_RIGHT),
     PRO_BRIGHTNESS("Helligkeit", Place.PRO_PANEL),
     PRO_SHADOWS("Schatten", Place.PRO_PANEL),
@@ -172,7 +174,6 @@ object ControlMap {
         ModeEntry(
             ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
             setOf(
-                Control.LONG_EXPOSURE,
                 Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
                 Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
                 Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
@@ -193,6 +194,16 @@ object ControlMap {
             locked = setOf(Control.LIGHT, Control.DUAL),
             upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
             unavailable = setOf(Control.PRO_WARMTH),
+        ),
+        // Light trails use manual exposure independently of the Night extension (#135).
+        ModeEntry(
+            ScreenMode.LONG_EXPOSURE, "Langzeitbelichtung", CaptureWorld.PHOTO,
+            setOf(
+                Control.HELP, Control.ADJUSTMENTS, Control.ZOOM, Control.PRO, Control.PRO_BRIGHTNESS,
+                Control.PRO_RESET, Control.PRO_RULER, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN,
+                Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
+            ),
+            locked = setOf(Control.LIGHT, Control.NIGHT, Control.DUAL),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).
         ModeEntry(

@@ -17,7 +17,6 @@ class AgentCoverageTest {
         Control.ZOOM to "zoom",
         // The pill's tap picks night mode.
         Control.NIGHT_PILL to "modus",
-        Control.LONG_EXPOSURE to "langzeit",
         Control.LENS_SWITCH to "kamera",
         Control.RECORDING_LENS_SWITCH to "kamera",
         Control.VIDEO_PHOTO to "foto",

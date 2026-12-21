@@ -40,7 +40,7 @@ class ControlMapTest {
         for (mode in ScreenMode.entries) {
             assertEquals(
                 "warmth in $mode",
-                !mode.dual && CameraStateReducer.warmthSupported(mode.capture, nightSession = mode.night || mode.astro, camera = camera),
+                !mode.dual && CameraStateReducer.warmthSupported(mode.capture, nightSession = mode.night || mode.astro || mode == ScreenMode.LONG_EXPOSURE, camera = camera),
                 ControlMap.allows(mode, Control.WARMTH),
             )
         }
@@ -48,7 +48,7 @@ class ControlMapTest {
         // Night is photo processing a dual snapshot does not have (night video was dropped, #126). Light is everywhere: flash,
         // torch, or the screen as ring light (front lens and dual bubble, #123). The strengths belong to their mode.
         // Night mode runs night anyway and never flashes (#142).
-        val nightAlways = ScreenMode.entries - ScreenMode.NIGHT - ScreenMode.ASTRO
+        val withLightAndDual = ScreenMode.entries - ScreenMode.NIGHT - ScreenMode.ASTRO - ScreenMode.LONG_EXPOSURE
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
         // The pill shows what night does: auto night in photo, night mode always (#142).
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.NIGHT_PILL))
@@ -57,11 +57,13 @@ class ControlMapTest {
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.NIGHT_SETTING))
         // The night sheet keeps brightness, reset and ruler; warm/cold is grey there with its own reason.
         for (control in listOf(Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER)) {
-            assertEquals("$control", listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(control))
+            assertEquals("$control", listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO, ScreenMode.LONG_EXPOSURE), modesWith(control))
         }
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.LONG_EXPOSURE), modesWith(Control.PRO))
+        assertEquals(setOf(Control.LIGHT, Control.NIGHT, Control.DUAL), ControlMap.entry(ScreenMode.LONG_EXPOSURE).locked)
         assertEquals(setOf(Control.PRO_WARMTH), ControlMap.entry(ScreenMode.NIGHT).unavailable)
         assertEquals(setOf(Control.PRO_WARMTH), ControlMap.entry(ScreenMode.ASTRO).unavailable)
-        assertEquals(nightAlways, modesWith(Control.LIGHT))
+        assertEquals(withLightAndDual, modesWith(Control.LIGHT))
         assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
         // High-speed and time-lapse clips carry no sound.
@@ -71,11 +73,11 @@ class ControlMapTest {
         // Only the engine's VIDEO recording pauses (CameraStateReducer: PauseRecording).
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.PAUSE))
         // The frame belongs to the photo world; slow motion and the dual camera record their own quality.
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.PHOTO_ASPECT))
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO, ScreenMode.LONG_EXPOSURE), modesWith(Control.PHOTO_ASPECT))
         // The self-timer is in every mode, one value for photo and video (#180); astro has its own countdown (#224).
         assertEquals(ScreenMode.entries.toList() - ScreenMode.ASTRO, modesWith(Control.TIMER))
         // The rail is the same in photo and video (#125): dual and the grid everywhere, but no dual in night mode.
-        assertEquals(nightAlways, modesWith(Control.DUAL))
+        assertEquals(withLightAndDual, modesWith(Control.DUAL))
         assertEquals(ScreenMode.entries.toList(), modesWith(Control.GRID))
         // The „?“ holds general things (#138), the same in every mode.
         assertEquals(ScreenMode.entries.toList(), modesWith(Control.HELP))
