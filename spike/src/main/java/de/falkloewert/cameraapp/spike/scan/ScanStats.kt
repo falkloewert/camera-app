@@ -26,7 +26,7 @@ internal data class Sample(
 // exactly or differ slightly from AR time (observed ~0.3–0.9 ms). Never search adjacent frames.
 private const val MAX_AR_SKEW_NS = 5_000_000L
 
-internal fun sameFrame(image: Long, ar: Long, sensor: Long): Boolean =
+private fun sameFrame(image: Long, ar: Long, sensor: Long): Boolean =
     image > 0 && ar > 0 && (image == sensor || abs(image - ar) <= MAX_AR_SKEW_NS)
 
 /** Confined to the renderer. Only the most recent valid sample is retained. */

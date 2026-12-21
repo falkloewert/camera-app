@@ -34,7 +34,7 @@ internal class RoomScan {
     }
 
     fun live(
-        session: Session, frame: Frame, matched: Boolean, time: Float,
+        session: Session, frame: Frame, time: Float,
         width: Int, height: Int, cameraPreview: () -> Unit,
     ) {
         val camera = frame.camera
@@ -42,7 +42,7 @@ internal class RoomScan {
             drawing.clearPhoto()
             return
         }
-        if (anchor == null && matched) {
+        if (anchor == null) {
             val p = camera.pose
             anchor = session.createAnchor(Pose.makeTranslation(p.tx(), p.ty(), p.tz()))
         }
@@ -57,7 +57,9 @@ internal class RoomScan {
         camera.getProjectionMatrix(projection, 0, .05f, 100f)
         matrix(eye)
         val position = Point(eye.tx(), eye.ty(), eye.tz())
-        if (matched && map.measure(frame, relative.compose(camera.pose), position, time) &&
+        // Depth and its confidence image come from this tracked AR frame. A separate CPU image
+        // timestamp check is useful for reconstruction diagnostics but cannot invalidate live depth.
+        if (map.measure(frame, relative.compose(camera.pose), position, time) &&
             map.takeThumbnail(position, time)) {
             val scale = minOf(1f, 192f / maxOf(width, height))
             val w = (width * scale).toInt().coerceAtLeast(1)

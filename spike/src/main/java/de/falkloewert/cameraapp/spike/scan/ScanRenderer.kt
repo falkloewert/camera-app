@@ -72,7 +72,6 @@ internal class ScanRenderer(
         val dim = !tracking && camera.trackingFailureReason == TrackingFailureReason.INSUFFICIENT_LIGHT
         val probe = now >= nextProbe && frame.timestamp != lastProbeFrame
         val cameraTimestamp = frame.androidCameraTimestamp
-        val before = stats.matched
         val image = if (tracking || probe || checks.direct) frame.imageOrNull() else null
         image.use {
             stats.record(frame.timestamp, tracking, cameraTimestamp) { image?.let { frame.sample(it) } }
@@ -81,12 +80,12 @@ internal class ScanRenderer(
                 lastProbeFrame = frame.timestamp
                 nextProbe = now + 1000
                 if (dim) lowLight++
-                val raw = image?.takeIf { sameFrame(it.timestamp, frame.timestamp, cameraTimestamp) }?.brightness()
+                val raw = image?.brightness()
                 checks.record(raw, preview.brightness(width, height))
             }
         }
         preview.draw()
-        room?.live(session, frame, stats.matched != before, seconds(), width, height, preview::draw)
+        room?.live(session, frame, seconds(), width, height, preview::draw)
         if (now >= nextUpdate) {
             nextUpdate = now + 250
             val state = checks.warning ?: when {
