@@ -87,6 +87,8 @@ Nur in `de.falkloewert.cameraapp.spike` (CI-Artefakt `camera-spike-debug-apk`) u
 4. Im Raumtest mit Rohtiefe seitlich bewegen. Punkte sollen im Raum stehen bleiben, bestätigte Flächen erst aufleuchten und dann abblassen. Kurze Miniaturen müssen verschwinden und dürfen beim Tracking-Verlust nicht am Sucher kleben. Nach „Messung beenden“ auf die schräge Übersicht und Lücken in unbeobachteten Bereichen achten. „Übersicht schließen“ und neu starten. Ohne Messpunkte keine erfundene Übersicht. Ohne Rohtiefe bleibt die Positionsmessung nutzbar.
 5. Eine neue Messung starten, App in den Hintergrund schicken und zurückkehren. Die Messung muss beendet sein. Foto-Reiter erneut prüfen.
 
+Bei schwarzem Sucher (#248) beide Wege je einige Sekunden auf eine helle strukturierte Fläche richten. Schon vor dem Tracking muss die Vorschau sichtbar sein. Die dunkle Szene bei verdeckter Linse darf den Ersatzweg nicht auslösen. Nach dem Beenden zeigt `run-as <Testpaket> cat shared_prefs/scan-stats.xml` pro Weg die letzten Zähler, Helligkeitsproben und den Vorschauweg. Keine Positionen oder Bilder im Bericht. Die getrennte Pixel-Variante „3D-Scan Test“ hat das Paket `de.falkloewert.cameraapp.spike.scan`.
+
 Ein Paar bestätigt nur die zeitliche Zuordnung und plausible Werte. Es beweist weder Maßhaltigkeit noch Abdeckung oder Modellqualität. Es werden keine Bilder gespeichert.
 
 ## 3b. v2-App am Gerät testen (`:app-v2`)

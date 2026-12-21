@@ -1,10 +1,10 @@
 package de.falkloewert.cameraapp.spike.scan
 
-import android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES
+import android.media.Image
 import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
 import android.os.SystemClock
-import com.google.ar.core.Coordinates2d
+import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.Frame
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
@@ -23,7 +23,11 @@ internal class ScanRenderer(
     val stats = ScanStats()
     private var nextUpdate = 0L
     private var failed = false
-    private var program = 0
+    private lateinit var preview: CameraPreview
+    private val checks = PreviewCheck()
+    private var nextProbe = 0L
+    private var lastProbeFrame = 0L
+    private var lowLight = 0
     private val start = SystemClock.elapsedRealtime()
     private fun seconds() = (SystemClock.elapsedRealtime() - start) * .001f
     private var width = 1
@@ -32,33 +36,11 @@ internal class ScanRenderer(
 
     fun finishRoom() = room?.finish(seconds()) == true
 
-    private val vertices = floats(8).apply {
-        put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
-        rewind()
-    }
-    private val uv = floats(8)
-
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) = guarded {
         room?.create()
         if (room?.inOverview == true) return@guarded
-        val texture = IntArray(1)
-        glGenTextures(1, texture, 0)
-        glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture[0])
-        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        session.setCameraTextureName(texture[0])
-        program = glProgram("""
-            attribute vec2 point;
-            attribute vec2 tex;
-            varying mediump vec2 uv;
-            void main() { gl_Position = vec4(point, 0., 1.); uv = tex; }
-        """, """
-            #extension GL_OES_EGL_image_external : require
-            precision mediump float;
-            varying mediump vec2 uv;
-            uniform samplerExternalOES feed;
-            void main() { gl_FragColor = texture2D(feed, uv); }
-        """)
+        preview = CameraPreview()
+        session.setCameraTextureName(preview.texture)
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) = guarded {
@@ -77,46 +59,74 @@ internal class ScanRenderer(
             return@guarded
         }
         val frame = session.update()
-        if (frame.timestamp == 0L) return@guarded
-        frame.transformCoordinates2d(
-            Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, vertices, Coordinates2d.TEXTURE_NORMALIZED, uv,
-        )
-        drawCamera()
-
+        val now = SystemClock.elapsedRealtime()
+        if (frame.timestamp == 0L) {
+            if (now - start > 3000 && now >= nextUpdate) {
+                nextUpdate = now + 1000
+                publish("Noch kein Kamerabild. Bitte Messung neu starten.")
+            }
+            return@guarded
+        }
         val camera = frame.camera
         val tracking = camera.trackingState == TrackingState.TRACKING
+        val dim = !tracking && camera.trackingFailureReason == TrackingFailureReason.INSUFFICIENT_LIGHT
+        val probe = now >= nextProbe && frame.timestamp != lastProbeFrame
         val before = stats.matched
-        stats.record(frame.timestamp, tracking) { frame.sample() }
-        room?.live(session, frame, stats.matched != before, seconds(), width, height, ::drawCamera)
-        val now = SystemClock.elapsedRealtime()
+        val image = if (tracking || probe || checks.direct) frame.imageOrNull() else null
+        image.use {
+            stats.record(frame.timestamp, tracking) { image?.let { frame.sample(it) } }
+            preview.prepare(frame, image, checks.direct)
+            if (probe) {
+                lastProbeFrame = frame.timestamp
+                nextProbe = now + 1000
+                if (dim) lowLight++
+                val raw = image?.takeIf { it.timestamp == frame.timestamp }?.brightness()
+                checks.record(raw, preview.brightness(width, height))
+            }
+        }
+        preview.draw()
+        room?.live(session, frame, stats.matched != before, seconds(), width, height, preview::draw)
         if (now >= nextUpdate) {
             nextUpdate = now + 250
-            val state = if (tracking) "Tracking aktiv" else "Suche Position · ${camera.trackingFailureReason}"
+            val state = checks.warning ?: when {
+                dim -> "Zu wenig Licht für 3D. Bitte mehr Licht einschalten."
+                tracking -> "Tracking aktiv"
+                else -> "Suche Position · ${camera.trackingFailureReason}"
+            }
             val progress = room?.let { "\n${it.summary()}" }.orEmpty()
             publish("$state$progress\n${stats.report()}")
         }
     }
 
-    private fun drawCamera() {
-        glUseProgram(program)
-        glEnableVertexAttribArray(0)
-        glEnableVertexAttribArray(1)
-        glVertexAttribPointer(0, 2, GL_FLOAT, false, 0, vertices)
-        glVertexAttribPointer(1, 2, GL_FLOAT, false, 0, uv)
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
-    }
+    fun diagnostics() = listOfNotNull(
+        stats.counts(), checks.summary(), "Lichtwarnungen $lowLight", room?.summary(),
+    ).joinToString("\n")
 
-    private fun Frame.sample(): Sample? = try {
-        acquireCameraImage().use { image ->
-            val calibration = camera.imageIntrinsics
-            val pose = camera.pose
-            Sample(
-                image.timestamp, image.width, image.height, calibration.imageDimensions,
-                calibration.focalLength, calibration.principalPoint, pose.translation, pose.rotationQuaternion,
-            )
-        }
+    private fun Frame.imageOrNull(): Image? = try {
+        acquireCameraImage()
     } catch (_: NotYetAvailableException) {
         null
+    }
+
+    private fun Frame.sample(image: Image): Sample {
+        val calibration = camera.imageIntrinsics
+        val pose = camera.pose
+        return Sample(
+            image.timestamp, image.width, image.height, calibration.imageDimensions,
+            calibration.focalLength, calibration.principalPoint, pose.translation, pose.rotationQuaternion,
+        )
+    }
+
+    // Sparse luma grid covering the centre of the unrotated camera image, excluding the cropped edges.
+    private fun Image.brightness(): Int {
+        val y = planes[0]
+        val data = y.buffer
+        var sum = 0
+        for (row in 2..13) for (col in 2..13) {
+            val offset = (row * height / 16) * y.rowStride + (col * width / 16) * y.pixelStride
+            sum += data[data.position() + offset].toInt() and 255
+        }
+        return sum / 144
     }
 
     private inline fun guarded(block: () -> Unit) {

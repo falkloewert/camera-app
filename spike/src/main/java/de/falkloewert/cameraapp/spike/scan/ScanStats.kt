@@ -67,11 +67,15 @@ internal class ScanStats {
         }
     }
 
-    fun report() = buildString {
+    fun counts() = buildString {
         appendLine("Bild + Pose  $matched / ${matched + missing + mismatch + invalid + untracked}")
         appendLine("Ohne Tracking  $untracked · Abbrüche  $losses")
         appendLine("Wiederholt  $repeats · Bild fehlt  $missing")
         append("Zeit versetzt  $mismatch · Ungültig  $invalid")
+    }
+
+    fun report() = buildString {
+        append(counts())
         last?.let {
             append("\nLetztes Paar  ${it.width} × ${it.height} · f ${it.focal[0].roundToInt()} px")
             append("\nPosition in cm  " + it.position.joinToString(" / ") { m -> (100 * m).roundToInt().toString() })

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -61,7 +62,7 @@ class ScanProbeActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (preview == null) {
-                                Text("Teste die Positionsmessung. Es werden keine Bilder gespeichert.")
+                                Text("Pro Testart bleiben die letzten Messwerte auf diesem Gerät. Es werden keine Bilder gespeichert.")
                                 val uri = LocalUriHandler.current
                                 Text("Der Test nutzt Google Play-Dienste für AR (ARCore) von Google.")
                                 TextButton(onClick = { uri.openUri("https://policies.google.com/privacy") }) {
@@ -180,6 +181,7 @@ class ScanProbeActivity : ComponentActivity() {
                 if (result.getOrNull() != true) {
                     stop("Keine Raumübersicht verfügbar")
                 } else {
+                    saveReport(probe, "Übersicht")
                     overview = true
                     details = room.summary()
                     message = probe.stats.report()
@@ -199,10 +201,19 @@ class ScanProbeActivity : ComponentActivity() {
         super.onPause()
     }
 
+    // Called only after the GL thread has stopped updating stats. Keep counts, never poses or photos.
+    private fun saveReport(probe: ScanRenderer, reason: String) {
+        val path = route ?: return
+        getSharedPreferences("scan-stats", MODE_PRIVATE).edit {
+            putString(path.name, "${System.currentTimeMillis()} $reason\n${probe.diagnostics()}")
+        }
+    }
+
     private fun stop(reason: String) {
         // Wait for the GL thread to finish its last update before pausing and releasing ARCore.
         preview?.onPause()
         preview = null
+        if (!overview) renderer?.let { saveReport(it, reason) }
         message = listOfNotNull(reason, renderer?.stats?.report()).joinToString("\n")
         renderer = null
         finishingRoom = false
