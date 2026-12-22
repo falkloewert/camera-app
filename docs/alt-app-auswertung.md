@@ -22,6 +22,7 @@
 - **Stärke-Pille Zeitlupe/Zeitraffer:** Aussehen der Alt-App (dunkle Dock-Pille, Symbol + Wert) ist gesetzt; Verhalten und Feinschliff werden im neuen Thread anhand des Google-Blatt-Entwurfs geklärt.
 - **Restliche Alt-Funktionen (Falk 2026-12-22):** GPS-Tagging wird übernommen und ist **standardmäßig an**; die Standort-Berechtigung wird beim ersten Start abgefragt (Issue #273), Schalter im Einstellungs-Blatt. Serienbild bleibt v2-Feature 9 (später, kein Alt-Übernehmen); Belichtungsreihe, Fotostempel, Gesichtserkennung und Auto-Ausrichten werden gestrichen.
 - **Pro-Regler im Regler-Blatt (Falk 2026-12-22):** ISO und Verschlusszeit werden manuell (AE aus; Helligkeit dann grau mit Hinweis „Automatik aus“, „Alle zurücksetzen“ schaltet die Automatik wieder ein). Manueller Fokus ja, Fokus-Peaking folgt später separat. Weißabgleich bleibt der Warm/Kalt-Regler (kein Kelvin/Modi). Die Kacheln „Belichtung“ (doppelt zu Helligkeit) und „Schatten“ (nicht aus der Alt-App) werden gestrichen. **Issues:** #275 (ISO/Verschlusszeit), #276 (Fokus), #277 (Kacheln entfernen).
+- **Einstellungs-Blatt-Rest (Falk 2026-12-22):** HDR/DRO, RAW/JPEG und Video-Seitenverhältnis `16:9 · 4:3` werden gestrichen. Damit sind alle Punkte aus §2 entschieden.
 
 ## 2. Übernahmeliste
 
@@ -46,14 +47,14 @@
 | **Foto → Allgemein: Mehr Licht / Selfie-Beleuchtung** | Fünf Lichtknöpfe (`nichts · Nacht auto · Blitz auto · Nacht an · Blitz an`) bzw. Selfie-Beleuchtung vorne | Licht/Nacht in der Leiste, Ringlicht automatisch (#123), kein Bildschirm-Blitz | Nicht übernehmen (doppelt bzw. bewusst ersetzt). **Status: streichen** |
 | **Foto → Allgemein: Timer** | Zeile `Aus · 3 s · 5 s · 10 s` | Timer in der Leiste oben rechts (#136/#180) | Nicht doppelt ins Blatt. **Status: streichen** |
 | **Foto → Allgemein: Verhältnis** | `16:9 · 4:3` | vorhanden (`PHOTO_ASPECT`) | Behalten, zieht in die neue Blatt-Optik (#271) um. **Status: übernehmen (bleibt)** |
-| **Foto → Pro: HDR/DRO** | `Normal · HDR · DRO` (geräteabhängig) | Nicht vorhanden | Feature-Entscheidung nötig; aufwendig in CameraX. **Status: besprechen** |
+| **Foto → Pro: HDR/DRO** | `Normal · HDR · DRO` (geräteabhängig) | Nicht vorhanden | Streichen (Falk 2026-12-22: echtes HDR wäre ein großer eigener Aufwand, CameraX liefert es nicht mit; v2 hat Nacht/Astro für schwieriges Licht). **Status: streichen** |
 | **Foto → Pro: Auflösung** | Zwei MP-Stufen je Verhältnisklasse (größte + sparsame, z. B. 12 MP/9 MP) | Nicht vorhanden (nur `PhotoAspect`) | Übernommen (Falk 2026-12-19); braucht Capability-Erweiterung, Zeile im Einstellungs-Blatt. **Status: übernehmen (Issue #225)** |
-| **Foto → Pro: RAW/JPEG** | `Nur JPEG · RAW/JPEG` (nur wo RAW wirkt) | Nicht vorhanden | Feature-Entscheidung; CameraX-/Camera2-RAW-Aufnahme nötig. **Status: besprechen** |
+| **Foto → Pro: RAW/JPEG** | `Nur JPEG · RAW/JPEG` (nur wo RAW wirkt) | Nicht vorhanden | Streichen (Falk 2026-12-22: v2 hat keinen RAW-Editor, Camera2-RAW-Aufwand; Notiz für später, falls RAW am PC gewünscht). **Status: streichen** |
 | **Foto → Pro: Objektivauswahl** | `Automatisch · Manuell` (im Panorama `Automatisch · Weitwinkel`), manuell `WW · NO · TE` | Physische Linsen werden erkannt (`physicalLenses`), aber keine manuelle Auswahl in der UI | Übernommen, aber später (nach dem Blatt-/Dock-Umbau). **Status: übernehmen (später, Issue #227)** |
 | **Video → Allgemein: Taschenlampe** | `Aus · An` | Licht in der Leiste (Torch) | Nicht doppelt. **Status: streichen** |
 | **Video → Allgemein: Auflösung** | `FHD · 4K · 8K` nach Capability | vorhanden (`VIDEO_QUALITY`) | Behalten, zieht in die neue Blatt-Optik (#271) um. **Status: übernehmen (bleibt)** |
 | **Video → Allgemein: fps** | `24 · 30 · 60` nach Capability | Nicht vorhanden | Übernommen (Falk 2026-12-19); Zeile „Bildrate“ im Einstellungs-Blatt, Stufen aus Capabilities. **Status: übernehmen (Issue #226)** |
-| **Video → Allgemein: Verhältnis** | `16:9 · 4:3` (nicht vorne) | Nicht vorhanden (nur Foto-Verhältnis) | Prüfen, ob v2 das braucht; sonst streichen. **Status: besprechen** |
+| **Video → Allgemein: Verhältnis** | `16:9 · 4:3` (nicht vorne) | Nicht vorhanden (nur Foto-Verhältnis) | Streichen (Falk 2026-12-22: Video bleibt 16:9, 4:3 ist Nische). **Status: streichen** |
 | **Video → Mehr: Videostabilisierung** | `Aus · An` | Nicht vorhanden | Ersetzt durch „Stabilisierung Foto + Video“ mit drei Stufen (Aus / nur mechanisch (OIS) / mechanisch + Software-Crop), gilt für Foto und Video. **Status: übernehmen (Issue #228)** |
 | **Dual-Zeilen (nur v2)** | — | Blasen-Looks, Randfarbe im schlichten Blatt | Behalten, ziehen in die neue Blatt-Optik (#271) um. **Status: übernehmen (bleibt)** |
 | **„…“-Knopf / volle Einstellungen** | Öffnet die vollständigen OpenCamera-Einstellpreferenzen | Nicht vorhanden | Streichen (OpenCamera-Ballast; v2 hat Info & Hilfe); in v2 gibt es den Knopf nicht und er bleibt weg. **Status: streichen (erledigt)** |
@@ -92,12 +93,11 @@ Dual-Kamera mit Blase, Filmchen (Aufnahme-Ziel, Liste, Editor, Export), Nacht-Mo
 
 ## 3. Offene Produktfragen
 
-1. **Unterer Bereich:** in Arbeit/offen sind #215 (Dock & Kopfband), #217 (Stärke-Pille, Einstell-Pille, Rad bis 1800×) und #219 (Zeitraffer „Länge“); Regler-Blatt (#216/#223), Nacht-Stufen (#218) und Astro (#224) sind gebaut. Kopfband-Chips sind geklärt (eine Reihe direkt rechts neben „?“).
-2. **Einstellungs-Blatt-Inhalte (§2.2):** noch offen sind HDR/DRO, RAW/JPEG und Video-Seitenverhältnis `16:9 · 4:3`; entschieden sind Foto-MP (#225), Video-fps (#226), Objektivauswahl (#227, später), Stabilisierung Foto + Video (#228) und GPS-Tagging (#273). Blatt-Optik: #271.
+Keine offenen Produktfragen mehr aus der Alt-App-Auswertung – alle Punkte aus §2 sind entschieden (Stand 2026-12-22). Laufende Umsetzung: unterer Bereich #215 (Dock & Kopfband), #217 (Stärke-Pille, Einstell-Pille, Rad bis 1800×), #219 (Zeitraffer „Länge“); Regler-Blatt (#216/#223), Nacht-Stufen (#218) und Astro (#224) sind gebaut.
 
 ## 4. Vorgehen & Reihenfolge
 
 1. **Einfrieren:** Altstand als Tag `v1-opencamera-archive` markieren. **Erledigt:** Tag existiert; das Entfernen von `:app` läuft im Aufräum-Issue #262 (nach Release `v0.4.0`).
-2. **Besprechen:** Die Punkte aus §2 der Reihe nach mit Falk durchgehen; Entscheidung jeweils hier eintragen. Erledigt/entschieden: Moduswahl, Zoom-Pille + Rad (#269), Auslöser-Symbole (#270), Kopfband-Grundsatz und Chip-Anordnung, Einstellungs-Blatt-Optik (#271), Blatt-Inhalte (#225–#228), GPS-Tagging (#273), Serienbild/Belichtungsreihe, Fotostempel, Gesichtserkennung, Auto-Ausrichten, Ton aus, OpenCamera-Einstellungen, Pro-Regler (#275–#277); unterer Bereich in #215/#217/#219. Offen: siehe §3.
+2. **Besprechen:** Die Punkte aus §2 der Reihe nach mit Falk durchgehen; Entscheidung jeweils hier eintragen. **Abgeschlossen (2026-12-22):** alle Punkte entschieden – Moduswahl, Zoom-Pille + Rad (#269), Auslöser-Symbole (#270), Kopfband-Grundsatz und Chip-Anordnung, Einstellungs-Blatt-Optik (#271), Blatt-Inhalte (#225–#228), GPS-Tagging (#273), Serienbild/Belichtungsreihe, Fotostempel, Gesichtserkennung, Auto-Ausrichten, Ton aus, OpenCamera-Einstellungen, HDR/DRO, RAW/JPEG, Video-Seitenverhältnis, Pro-Regler (#275–#277); unterer Bereich in #215/#217/#219.
 3. **Issues & PRs:** Je übernommenem Feature ein eigenes Issue mit Entscheidung und betroffenen Dateien; Umsetzung in eigenem Branch/Worktree und PR, `ControlMap`/Doku-Tabelle zuerst, Tests und `./scripts/pc-check.sh` auf dem Zorin-PC. Erstellte Issues: #215, #217, #219, #225–#228, #269–#271, #273, #275–#277.
 4. **Alt-App entfernen (letzter PR):** über #262: `:app` und `include ':app'` aus `settings.gradle`; alte GPL-/OpenCamera-Dateien und -Assets, `fastlane/`, `opencamera_source.txt`, `makesrcarchive.bat`, Gradle-/CI-/Skript-Verweise und Doku-Verweise (AGENTS.md, CLAUDE.md, SPEC, ARCHITECTURE, DESIGN-SYSTEM, testing-boundaries) bereinigen; `v2`/Release-Package und `check.sh` prüfen. Der Tag `v1-opencamera-archive` bleibt als Referenz.

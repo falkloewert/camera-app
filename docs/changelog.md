@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-22 (Alt-App-Auswertung abgeschlossen):** HDR/DRO, RAW/JPEG und Video-Seitenverhältnis `16:9 · 4:3` sind gestrichen; damit sind alle Punkte aus `docs/alt-app-auswertung.md` §2 entschieden. Offen ist nur noch die Umsetzung der Issues (#215/#217/#219, #225–#228, #269–#271, #273, #275–#277) und die `:app`-Entfernung in #262.
+
 - **2026-12-22 (Alt-App-Auswertung: Pro-Regler entschieden, Issues #275–#277):** ISO und Verschlusszeit werden manuell (AE aus, Helligkeit grau, Reset schaltet Automatik ein; #275), manueller Fokus kommt (#276), Fokus-Peaking später separat. Weißabgleich bleibt Warm/Kalt; die Kacheln „Belichtung“ und „Schatten“ werden entfernt (#277). `docs/alt-app-auswertung.md` nachgetragen; offen sind nur noch HDR/DRO, RAW/JPEG und Video-Seitenverhältnis.
 
 - **2026-12-22 (Alt-App-Auswertung: Rest-Entscheidungen, GPS-Issue #273):** Kopfband-Wert-Chips stehen in einer Reihe direkt rechts neben dem „?“ (nicht stapelnd). GPS-Tagging wird übernommen (Issue #273) und ist standardmäßig an, Standort-Berechtigung beim ersten Start; Serienbild bleibt v2-Feature 9 (später), Belichtungsreihe, Fotostempel, Gesichtserkennung und Auto-Ausrichten sind gestrichen. `docs/alt-app-auswertung.md` nachgetragen; offen sind nur noch HDR/RAW/Video-Verhältnis und die Pro-Regler (§3).
