@@ -186,7 +186,7 @@ class GuidanceTest {
         val request = request(job)
         assertEquals(640L shl 20, request.budget)
         assertEquals(320L shl 20, request(job.copy(attempts = 2)).budget)
-        assertEquals(64L shl 20, request(job, 0).budget)
+        assertEquals(192L shl 20, request(job, 0).budget)
         assertEquals(0f, request.relativeYaw(job.frames.first().pose), .001f)
         val stats = longArrayOf(4000, 2000, job.frames.size.toLong(), 1, 200, 21, 1)
         assertTrue(request.result(0, stats).loop)

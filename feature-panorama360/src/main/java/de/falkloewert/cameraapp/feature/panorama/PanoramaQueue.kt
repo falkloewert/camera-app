@@ -100,7 +100,9 @@ object PanoramaQueue {
                         Log.w(TAG, "No foreground service: ${e.javaClass.simpleName}")
                     }
                 }
-                if (!process(context, job)) break
+                val goOn = process(context, job)
+                count(context)
+                if (!goOn) break
             }
         } catch (e: IOException) {
             Log.w(TAG, "Queue stopped", e)

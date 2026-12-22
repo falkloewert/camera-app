@@ -9,8 +9,9 @@ import kotlin.coroutines.resume
 internal data class Frame(val file: File, val pose: Pose)
 
 internal class StitchRequest(val job: PanoramaJob, val output: File, availableBytes: Long) {
-    // With room for all photos at once each is decoded only once. After a failed run try it with less.
-    val budget = (availableBytes / 4).coerceIn(64L shl 20, 640L shl 20) shr (job.attempts - 1).coerceIn(0, 1)
+    // With room for all photos at once each is decoded only once. Too little room makes it many times slower.
+    // After a failed run try it with less.
+    val budget = (availableBytes / 4).coerceIn(192L shl 20, 640L shl 20) shr (job.attempts - 1).coerceIn(0, 1)
 
     init {
         val files = job.frames.map { it.file }
