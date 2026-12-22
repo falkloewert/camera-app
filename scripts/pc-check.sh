@@ -18,6 +18,7 @@ set -euo pipefail
 BRANCH="$1"; SAFE="$2"; shift 2
 export ANDROID_HOME="$HOME/Android/Sdk"
 export JAVA_TOOL_OPTIONS="-Duser.language=en -Duser.country=US"  # wie CI/Docker, sonst scheitern Locale-Tests
+export PATH="$HOME/.cargo/bin:$PATH"  # nicht-interaktive Shell, check-rust.sh braucht cargo
 WT="$HOME/camera-app-wt/$SAFE"
 git -C "$HOME/camera-app" fetch -q https://github.com/falkloewert/camera-app.git "$BRANCH"
 SHA=$(git -C "$HOME/camera-app" rev-parse FETCH_HEAD)
