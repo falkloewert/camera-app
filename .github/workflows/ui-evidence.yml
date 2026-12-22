@@ -1,14 +1,18 @@
 name: UI Evidence (Emulator Smoke)
 
 on:
+  # Every PR: the smoke is a required check, so PRs without app changes need it too. The `changes` job
+  # skips the emulator job for them, and a skipped job counts as passed.
   pull_request:
+    branches: [master]
+  # Also on master: keeps master's health visible after every merge.
+  push:
     branches: [master]
     paths:
       - 'app-v2/**'
-      - 'feature-panorama360/**'
+      - 'core-*/**'
+      - 'feature-*/**'
       - 'rust/panorama-stitcher/**'
-      - 'core-camera/**'
-      - 'core-ui/**'
       - 'scripts/emulator-smoke.sh'
       - '.github/workflows/ui-evidence.yml'
   workflow_dispatch:
@@ -18,8 +22,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Smoke needed?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          # push is filtered by `paths` above, workflow_dispatch always runs.
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' \
+            | grep -qE '^(app-v2|core-[^/]+|feature-[^/]+)/|^rust/panorama-stitcher/|^scripts/emulator-smoke\.sh$|^\.github/workflows/ui-evidence\.yml$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No app-v2 module or smoke changes: emulator smoke skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   emulator-smoke:
     name: Headless Emulator UI Smoke & Video Evidence
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -65,8 +100,9 @@ jobs:
           arch: x86_64
           target: default
           profile: pixel_6
+          cores: 4
           disk-size: 2048M
-          ram-size: 2048M
+          ram-size: 4096M
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           disable-animations: true
           script: ./scripts/emulator-smoke.sh app-v2/build/outputs/apk/debug/app-v2-debug.apk build/ui-evidence

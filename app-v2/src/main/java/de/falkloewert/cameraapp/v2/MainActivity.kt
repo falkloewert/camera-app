@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        help.log.start()
+        appLog(this).start()
         help.update.checkIfDue()
         // Light system bar icons over the always dark viewfinder.
         enableEdgeToEdge(
@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         if (AgentBridge.target === agentControl) AgentBridge.target = null
+        viewModel.flushPendingSettings()
+        appLog(this).flushAsync()
         super.onStop()
     }
 }
@@ -111,6 +113,7 @@ private val cameraViewModelFactory = viewModelFactory {
             backup = backup,
             backupPickerStart = backupFile.pickerStart,
             exporter = FilmchenExporter.get(application, filmchenMedia, MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media)),
+            initialSettings = stored,
         )
     }
 }

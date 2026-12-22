@@ -20,12 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -92,6 +93,7 @@ fun ShutterButton(
     enabled: Boolean = true,
     contentDescription: String? = null,
     glyphRotationDegrees: Float = 0f,
+    glyphAngle: State<Float>? = null,
     centerOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val chrome = CameraChromeColors
@@ -107,7 +109,7 @@ fun ShutterButton(
         ShutterButtonState.VideoRecording -> stringResource(R.string.core_ui_shutter_stop_video)
     }
 
-    val coreScale by animateFloatAsState(
+    val coreScale = animateFloatAsState(
         targetValue = if (isPressed || state == ShutterButtonState.PhotoCapturing) {
             ShutterButtonDefaults.PRESSED_SCALE
         } else {
@@ -145,7 +147,7 @@ fun ShutterButton(
         label = "shutterCoreCornerRadius",
     )
 
-    val coreColor by animateColorAsState(
+    val coreColor = animateColorAsState(
         targetValue = when (state) {
             ShutterButtonState.PhotoIdle,
             ShutterButtonState.PhotoCapturing,
@@ -160,7 +162,7 @@ fun ShutterButton(
         label = "shutterCoreColor",
     )
 
-    val contentAlpha by animateFloatAsState(
+    val contentAlpha = animateFloatAsState(
         targetValue = when {
             !enabled -> ShutterButtonDefaults.DISABLED_ALPHA
             state == ShutterButtonState.PhotoCapturing -> ShutterButtonDefaults.CAPTURING_ALPHA
@@ -170,7 +172,7 @@ fun ShutterButton(
         label = "shutterAlpha",
     )
 
-    val animatedGlyphRotation by rememberAnimatedGlyphRotation(targetDegrees = glyphRotationDegrees)
+    val resolvedAngle = glyphAngle ?: rememberAnimatedGlyphRotation(targetDegrees = glyphRotationDegrees)
 
     Box(
         modifier = modifier
@@ -193,7 +195,7 @@ fun ShutterButton(
         Box(
             modifier = Modifier
                 .size(ShutterButtonDefaults.OuterRingDiameter)
-                .alpha(contentAlpha)
+                .graphicsLayer { alpha = contentAlpha.value }
                 .clip(CircleShape)
                 .background(chrome.shutterRowScrim)
                 .border(
@@ -207,17 +209,18 @@ fun ShutterButton(
             Box(
                 modifier = Modifier
                     .size(coreSize)
-                    .graphicsLayer(
-                        scaleX = coreScale,
-                        scaleY = coreScale,
-                    )
+                    .graphicsLayer {
+                        val s = coreScale.value
+                        scaleX = s
+                        scaleY = s
+                    }
                     .clip(RoundedCornerShape(cornerRadius))
-                    .background(coreColor),
+                    .drawBehind { drawRect(coreColor.value) },
                 contentAlignment = Alignment.Center,
             ) {
                 if (centerOverlay != null) {
                     Box(
-                        modifier = Modifier.graphicsLayer(rotationZ = animatedGlyphRotation),
+                        modifier = Modifier.graphicsLayer { rotationZ = resolvedAngle.value },
                         contentAlignment = Alignment.Center,
                         content = centerOverlay,
                     )

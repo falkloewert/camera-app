@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.view.Surface
+import androidx.compose.runtime.Immutable
 import de.falkloewert.cameraapp.core.camera.AstroCapture
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
@@ -32,6 +33,7 @@ import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import java.util.Locale
 
 /** What the host knows about one runtime permission. */
+@Immutable
 data class PermissionCheck(val granted: Boolean, val showRationale: Boolean)
 
 /**
@@ -65,39 +67,49 @@ enum class MessageKind {
 }
 
 /** [id] is unique per message, so the same kind twice in a row still shows twice. */
+@Immutable
 data class UiMessage(val id: Long, val kind: MessageKind)
 
 /**
  * Last saved capture, for the thumbnail and the gallery link. [uri] is the MediaStore content URI, [subfolder] set =
  * it went into a Filmchen (see CameraResult.Saved.subfolder).
  */
+@Immutable
 data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null, val sphere: Boolean = false)
 
 /** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
+@Immutable
 data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
 
 /** One slow-motion speed button: the clip plays [factor] times slower than real time. */
+@Immutable
 data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean)
 
 /** Brightness slider at the focus ring: exposure compensation [index] in [min]..[max]; 0 is neutral. */
+@Immutable
 data class ExposureSlider(val index: Int, val min: Int, val max: Int)
 
 /**
  * What is shifted away from neutral right now (#112), for the badge that also resets: [exposureEv] in EV and [warmth]
  * from -1 to 1, each null while it is neutral or the bound session does not take it.
  */
+@Immutable
 data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 
 /** One time-lapse speed button: the clip plays [factor] times faster than real time. */
+@Immutable
 data class TimeLapseChip(val factor: Int, val active: Boolean)
 
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
+@Immutable
 data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boolean = true)
 
 /** One row of the settings sheet with several choices ticked at once; [selected] never goes empty. */
+@Immutable
 data class MultiSettingRow<T>(val options: List<T>, val selected: Set<T>)
 
 /** The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not offer it. */
+@Immutable
 data class SettingsSheetState(
     val photoAspect: SettingRow<PhotoAspect>? = null,
     val videoQuality: SettingRow<VideoQuality>? = null,
@@ -117,6 +129,7 @@ enum class LightKind { FLASH, TORCH, RING }
  * A button is null where [ControlMap] or the camera does not offer it right now. While recording, counting down or
  * taking a night photo only the torch stays; a recording adds the lens switch above it and, paused, the pause timer below.
  */
+@Immutable
 data class RailState(
     val light: LightKind? = null,
     val lightOn: Boolean = false,
@@ -142,9 +155,11 @@ data class RailState(
  * Rail buttons [mode] locks ([ModeEntry.locked]) and the lens could otherwise offer; [light] is what the light button
  * would be, for its symbol and name.
  */
+@Immutable
 data class RailLock(val mode: ScreenMode, val controls: Set<Control>, val light: LightKind? = null)
 
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
+@Immutable
 data class CameraScreenState(
     val access: CameraAccess = CameraAccess.UNKNOWN,
     val micAccess: CameraAccess = CameraAccess.UNKNOWN,
@@ -705,10 +720,12 @@ fun formatElapsed(elapsedMs: Long): String {
 enum class AstroStage { IDLE, WAITING, COUNTDOWN }
 
 /** Short hint above the shutter during the astro exposure (#224): a shake warning or a rotating tip slot. */
+@Immutable
 sealed interface AstroNotice {
     data object SHAKE : AstroNotice
 
     /** [slot] is the 7 s cycle index; the UI picks the actual saying once per slot from the weighted pools. */
+    @Immutable
     data class Tip(val slot: Int) : AstroNotice
 }
 
@@ -745,6 +762,7 @@ enum class NightPillTap { NONE, OPEN_PANEL }
  * camera gives no estimate (then only the moon). [auto] draws the moon with an A while auto night runs in photo; a
  * tap always opens the night sheet (#218), never switches the mode by itself.
  */
+@Immutable
 data class NightPillState(
     val seconds: Int?,
     val tap: NightPillTap = NightPillTap.NONE,

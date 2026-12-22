@@ -23,9 +23,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -50,7 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -98,6 +99,43 @@ internal fun modeLabelWidth(widths: List<Int>, page: Int, offset: Float): Float 
     return lerp(current.toFloat(), widths.getOrElse(neighbour) { current }.toFloat(), kotlin.math.abs(offset))
 }
 
+/** Only the camera can confirm a selection. A tap never moves the pager on its own. */
+internal class ModeBarSelection(
+    private val active: () -> Int,
+    private val select: (Int) -> Unit,
+) {
+    private var syncingTo: Int? = null
+
+    fun onTap(page: Int) {
+        if (page != active()) select(page)
+    }
+
+    suspend fun syncToActive(animate: suspend (Int) -> Unit) {
+        val target = active()
+        syncingTo = target
+        try {
+            animate(target)
+        } finally {
+            if (syncingTo == target) syncingTo = null
+        }
+    }
+
+    /** A null page means motion is still in progress, including a fling or TalkBack action. */
+    suspend fun onPagerState(
+        page: Int?,
+        enabled: Boolean,
+        awaitUpdate: suspend () -> Unit,
+        snapBack: () -> Unit,
+    ) {
+        if (page == null || syncingTo != null || page == active()) return
+        if (enabled) {
+            select(page)
+            awaitUpdate()
+        }
+        if (page != active()) snapBack()
+    }
+}
+
 /** A change from the camera (lens, world or dual) re-centers without selecting a mode a second time. */
 @Composable
 fun ModeBar(
@@ -117,15 +155,37 @@ fun ModeBar(
     val widths = remember(modes, labelStyle, measurer) {
         modes.map { measurer.measure(it.label, labelStyle, maxLines = 1).size.width }
     }
-    key(modes, active, enabled) {
+    key(modes) {
         val pager = rememberPagerState(initialPage = active) { modes.size }
-        val scope = rememberCoroutineScope()
         val canScroll = enabled && modes.size > 1
-        if (canScroll) {
-            LaunchedEffect(pager) {
-                val index = snapshotFlow { pager.settledPage }.first { it != active }
-                select(modes[index])
+        val currentActive by rememberUpdatedState(active)
+        val currentCanScroll by rememberUpdatedState(canScroll)
+        val selection = remember(pager) {
+            ModeBarSelection(active = { currentActive }, select = { select(modes[it]) })
+        }
+
+        LaunchedEffect(pager, active) {
+            // A new gesture may cancel the animation. Keep the observer alive in its parent.
+            fun sync() {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    selection.syncToActive { pager.animateScrollToPage(it, animationSpec = ModeSnap) }
+                }
             }
+            if (pager.isScrollInProgress || pager.currentPage != active || pager.currentPageOffsetFraction != 0f) {
+                sync()
+            }
+            // One emission per settle. New motion cancels the rejection check, as does a new active mode.
+            snapshotFlow { if (pager.isScrollInProgress) null else pager.settledPage }
+                .collectLatest { page ->
+                    selection.onPagerState(
+                        page = page,
+                        enabled = currentCanScroll,
+                        awaitUpdate = { repeat(2) { withFrameNanos { } } },
+                        snapBack = {
+                            if (!pager.isScrollInProgress && pager.settledPage == page) sync()
+                        },
+                    )
+                }
         }
         BoxWithConstraints(modifier.fillMaxWidth().height(ModeBarDefaults.Height).selectableGroup()) {
             val cell = with(LocalDensity.current) { maxOf(96.dp, widths.max().toDp() + 40.dp).coerceAtMost(maxWidth) }
@@ -159,14 +219,14 @@ fun ModeBar(
                 },
             ) { index ->
                 val mode = modes[index]
-                val selected = index == pager.currentPage
+                val selected = index == active
                 Box(
                     Modifier.fillMaxSize().testTag("mode_${mode.id}")
                         .semantics { contentDescription = mode.label }
                         .selectable(
                             selected = selected, enabled = canScroll, role = Role.RadioButton,
                             interactionSource = null, indication = null,
-                            onClick = { scope.launch { pager.animateScrollToPage(index, animationSpec = ModeSnap) } },
+                            onClick = { selection.onTap(index) },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -203,7 +203,11 @@ object CameraStateReducer {
     fun warmthSupported(mode: CaptureMode, nightSession: Boolean, camera: CameraCapability?): Boolean =
         camera?.supportsManualWhiteBalance == true && mode != CaptureMode.SLOW_MOTION && !nightSession
 
-    fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
+    fun reduce(
+        state: CameraUiState,
+        action: CameraAction,
+        caps: CameraCapabilities,
+    ): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
                 accept(state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutOffer())
@@ -263,6 +267,7 @@ object CameraStateReducer {
                 }
                 !supports(action.mode, state.lens, caps) && !caps.isScanned ->
                     reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.mode == CaptureMode.SLOW_MOTION && !caps.isEnriched -> awaitingEnrichment(state)
                 !supports(action.mode, state.lens, caps) ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.mode} on ${state.lens}")
                 else -> {
@@ -293,6 +298,7 @@ object CameraStateReducer {
                 // taken already, only its file is still written.
                 !state.dual && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled && !caps.supportsDual -> reject(state, CameraErrorCode.UNSUPPORTED, "no dual camera")
                 else -> accept(
                     rebinding(
@@ -313,6 +319,7 @@ object CameraStateReducer {
                 // A rebind would fail the pending capture (a night shot takes seconds).
                 state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled && (caps.forFacing(state.lens)?.supportsNight != true || state.lens in state.nightRefused) ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
                 else -> {
@@ -398,6 +405,7 @@ object CameraStateReducer {
                     action.light == state.settings.light -> ignore(state)
                     action.light != LightMode.OFF && !caps.isScanned ->
                         reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                    action.light == LightMode.AUTO_NIGHT && !caps.isEnriched -> awaitingEnrichment(state)
                     action.light == LightMode.AUTO_NIGHT && camera?.supportsNight != true ->
                         reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
                     action.light == LightMode.FLASH && camera?.hasFlashUnit != true ->
@@ -439,6 +447,7 @@ object CameraStateReducer {
             is CameraAction.SetSlowMotionRate -> when {
                 action.fps == state.slowMotionFps -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                !caps.isScanned || !caps.isEnriched -> awaitingEnrichment(state)
                 action.fps !in caps.forFacing(state.lens)?.slowMotionRates.orEmpty() ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.fps} fps slow motion on ${state.lens}")
                 else -> state.copy(slowMotionFps = action.fps).let {
@@ -609,6 +618,18 @@ object CameraStateReducer {
             CameraAction.ResumeRecording ->
                 if (state.isPaused && !state.isStopping) accept(state.copy(isPaused = false)) else ignore(state)
         }
+
+    private fun awaitingEnrichment(state: CameraUiState) =
+        reject(state, CameraErrorCode.NOT_READY, "capability scan still in progress")
+
+    /** Re-evaluate the latest plan on every Finished. Only the last outstanding capture may start a rebind. */
+    internal fun reconcileSession(state: CameraUiState, bound: BindPlan, next: BindPlan): CameraUiState {
+        if (state.isRecording || state.photosInProgress > 0) return state
+        if (state.binding != BindingStatus.BOUND && state.binding != BindingStatus.UNAVAILABLE) return state
+        // A clip carried over a lens switch has now ended. That alone does not change the video session.
+        val running = if (bound.recording) bound.copy(recording = false) else bound
+        return if (running == next) state else rebinding(state)
+    }
 
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
         // The wish for exposure and white balance stays (#112); what the new session takes is CameraUiState.effectiveExposure.
