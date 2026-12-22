@@ -74,9 +74,9 @@ internal fun NightSettingPill(
         if (tick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         select(choice)
     }
-    val selected = NIGHT_CHOICES.indexOf(setting)
+    val selectedIndex = NIGHT_CHOICES.indexOf(setting)
     val position = animateFloatAsState(
-        selected.toFloat(),
+        selectedIndex.toFloat(),
         PillSelectionSpring,
         label = "nightSelection",
     )
