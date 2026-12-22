@@ -34,7 +34,6 @@
     <string name="world_video">Video</string>
     <string name="open_last_capture">Open last capture</string>
     <string name="no_capture_yet">No capture yet</string>
-    <string name="zoom_to">Zoom %1$s</string>
     <string name="slow_motion_rate">%1$dx slower</string>
     <string name="time_lapse_factor">%1$dx faster</string>
     <string name="mode_astro">Astro</string>
@@ -265,4 +264,5 @@
     <string name="pro_info_night">Night · the camera sets the values itself</string>
     <string name="pro_more">Increase</string>
     <string name="pro_less">Decrease</string>
+    <string name="rail_locked_guided">%1$s is unavailable during guided capture.</string>
 </resources>

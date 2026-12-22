@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -51,6 +53,8 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
 import de.falkloewert.cameraapp.feature.filmchen.editor.FilmchenEditorScreen
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportSheet
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
+import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
+import de.falkloewert.cameraapp.feature.panorama.SphereViewer
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen,
@@ -61,8 +65,19 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val activity = LocalActivity.current ?: return
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filmchenList by viewModel.filmchenList.collectAsStateWithLifecycle()
+    val guided by viewModel.guided.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
+    val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
+    LaunchedEffect(panorama.finished) {
+        panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.sphere, it.taken) }
+    }
+    val sphere by viewModel.sphere.collectAsStateWithLifecycle()
+    sphere?.let { uri ->
+        Dialog(onDismissRequest = { viewModel.showSphere(null) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            SphereViewer(Uri.parse(uri)) { viewModel.showSphere(null) }
+        }
+    }
     val controller = viewModel.filmchen
     val filmchen = controller?.state?.collectAsStateWithLifecycle()?.value
 
@@ -242,6 +257,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         } else if (helpOpen) {
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
+        } else if (guided != null) {
+            GuidedCamera(viewModel, state, checkNotNull(guided))
         } else {
             CameraScreen(
                 viewModel = viewModel,

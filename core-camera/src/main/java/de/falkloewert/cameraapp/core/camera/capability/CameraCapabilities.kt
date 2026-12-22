@@ -79,6 +79,8 @@ data class CameraCapability(
      * video's size at once (Camera2 stream combinations); LEGACY and external cameras would lower the video instead.
      */
     val supportsVideoSnapshot: Boolean = false,
+    /** Half the effective 4:3 short sensor side / focal length at 1x. Null without usable calibration. */
+    val shortTangent: Double? = null,
 ) {
     /** Only with a frame rate to record at: a profile whose ranges could not be read binds no session. */
     val supportsSlowMotion: Boolean get() = slowMotionRates.isNotEmpty()

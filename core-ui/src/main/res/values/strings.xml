@@ -6,4 +6,5 @@
     <string name="core_ui_shutter_start_video">Start video recording</string>
     <string name="core_ui_shutter_stop_photo">Stop astro capture</string>
     <string name="core_ui_shutter_stop_video">Stop video recording</string>
+    <string name="zoom_to">Zoom %1$s</string>
 </resources>

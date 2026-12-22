@@ -6,4 +6,5 @@
     <string name="core_ui_shutter_start_video">Videoaufnahme starten</string>
     <string name="core_ui_shutter_stop_photo">Astro-Aufnahme beenden</string>
     <string name="core_ui_shutter_stop_video">Videoaufnahme stoppen</string>
+    <string name="zoom_to">Zoom %1$s</string>
 </resources>

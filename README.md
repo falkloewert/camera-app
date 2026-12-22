@@ -25,11 +25,13 @@ In der App oben rechts auf **?** tippen, dann **7-mal auf „Version“**: der B
 
 ## Bauen & Prüfen
 
+Für `:app-v2` auf dem Build-Rechner einmal Rust (ab 1.88, mit `rustup`) und die Android-Ziele über `./scripts/setup-panorama.sh` einrichten. Gradle nutzt Android NDK 29.0.14206865 und CMake 3.22.1. Von docker01 aus nur `./scripts/pc-check.sh <branch>` für den gepushten Branch verwenden. Auf dem Build-Rechner gilt
+
 ```bash
 ./scripts/check.sh
 ```
 
-Führt lokal oder automatisch in der Docker-Sandbox (JDK 17 + Android SDK 36) `assembleDebug`, `testDebugUnitTest` und `lintDebug` für `:app` und `:spike` aus.
+Führt lokal oder automatisch in der Docker-Sandbox (JDK 17 + Android SDK 36) `assembleDebug`, `testDebugUnitTest` und `lintDebug` für alle Module aus.
 
 ## Lizenz
 

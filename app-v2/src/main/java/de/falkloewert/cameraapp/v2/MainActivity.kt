@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorManager
@@ -24,6 +25,8 @@ import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenMedia
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
+import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
+import de.falkloewert.cameraapp.feature.panorama.PanoramaService
 import de.falkloewert.cameraapp.v2.agent.AgentBridge
 import de.falkloewert.cameraapp.v2.agent.AgentControl
 import java.io.File
@@ -48,6 +51,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         appLog(this).start()
         help.update.checkIfDue()
+        if (savedInstanceState == null) showSphere(intent)
         // Light system bar icons over the always dark viewfinder.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -60,10 +64,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        showSphere(intent)
+    }
+
+    /** From the notification of a finished sphere. Any app can start this activity, so only media store entries. */
+    private fun showSphere(intent: Intent) {
+        val uri = intent.getStringExtra(PanoramaService.EXTRA_SPHERE)?.takeIf { it.startsWith("content://media/") }
+        if (uri != null) viewModel.showSphere(uri)
+    }
+
     // Only while visible: in the background the camera is unbound and the commands would act on nothing.
     override fun onStart() {
         super.onStart()
         AgentBridge.target = agentControl
+        PanoramaQueue.resume(this)
     }
 
     override fun onStop() {
@@ -73,6 +89,8 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 }
+
+internal val cameraMedia = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
 
 /**
  * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera` (Filmchen clips in `Movies/Falks
@@ -84,7 +102,7 @@ private val cameraViewModelFactory = viewModelFactory {
     initializer {
         val application = checkNotNull(this[APPLICATION_KEY]) as Application
         val store = PreferencesSettingsStore(application)
-        val media = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
+        val media = cameraMedia
         val stored = store.load()
         val engine = CameraXEngine(
             application, media, initialSettings = stored.camera, initialExposureEv = stored.exposureEv, initialWarmth = stored.warmth,
@@ -103,6 +121,8 @@ private val cameraViewModelFactory = viewModelFactory {
             onRelease = engine::release,
             settingsStore = store,
             hasLightSensor = lightSensor != null,
+            hasRotationVector = application.getSystemService(SensorManager::class.java)
+                ?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null,
             filmchenFactory = { scope ->
                 FilmchenController(engine, filmchenStore, filmchenMedia, scope, adoptNewFolders = backup::adoptNewFolders)
             },

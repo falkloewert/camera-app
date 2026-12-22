@@ -148,7 +148,8 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Fokus-Ring:** ⌀ **64 dp**, Kontur **1,5 dp** Signalgelb `#FEE75C`, Puls `1,15 → 1,0` (250 ms), verschwindet nach 2,6 s (ohne Eingriff). **v2 Feature 10 / PM-19, seit #112 am linken Rand (Pixel-Kamera-Stil):** vertikal übereinander am **linken** Sucher-Rand (8 dp Abstand, damit der rechte Rand für die aufklappbare Leiste frei bleibt) zwei vertikale Regler, je 48 × 136 dp Touch-Fläche mit 12 dp Abstand: **Helligkeit** oben mit weißer Spur (40 % inaktiv, 100 % aktiv ab Neutral), **Warm/Kalt** darunter mit Orange-zu-Blau-Verlauf (`#F2994A` → `#E0E0E0` → `#4A90E2`); über den Reglern erscheint bei verstellten Werten ein Reset-Pfeil (`ic_reset`). Im Dual-Modus ohne Warm/Kalt regelt Helligkeit das große Bild und weicht bei einer Blase links oben/unten in die freie Hälfte des linken Rands aus (`FocusLayout.sliderBand`). Jeweils Neutral-Strich 10 dp Weiß in der Mitte und runder weißer Daumen ⌀ 32 dp mit dunklem Symbol (Sonne / Thermometer) darin. Ring und Regler tragen einen 1,5-dp-Rand Schwarz 45 % als eine Ebene, damit sie auf Himmel oder Schnee sichtbar bleiben. Helligkeit höchstens ±2 EV (wie Google-Kamera), Warm/Kalt höchstens ±0,15 Blenden auf Rot/Blau. Oben = heller bzw. wärmer, Haptik `SegmentTick` beim Durchqueren von neutral. **Magnetische Null (#112):** innerhalb von 12 % der Seitenlänge um neutral zeigt der Regler exakt 0 (mit Haptik beim Einrasten), außerhalb wächst der Wert ab 0 stetig weiter, die Enden bleiben erreichbar. Der Ring verschwindet nach 2,6 s, die Regler bleiben 5 s stehen (jede Bewegung startet die Zeit neu) und gehen dann ganz, ohne Dimmen. Die Werte gelten weiter (siehe `docs/datenmodell.md`); **Verstellt-Hinweis** (`ADJUSTMENTS`, oben links im Sucher, 8 dp Rand, bei einer Blase oben links darunter): Chip mit Sonne/Wert bzw. Thermometer/Wert (`+1,0`, `+0,5`) und Reset-Pfeil (`ic_reset`), nur solange die Sitzung eine Verstellung nimmt (Zeitlupe/Dual: kein Warm/Kalt-Teil), Tippen setzt Helligkeit und Warm/Kalt auf neutral, auch einen Teil, den die Sitzung gerade nicht nimmt.
 - **Dual-Mode-Wasserwaage (Standard an):**
   - *Modus A (aufrecht):* Zweigeteilte horizontale Linie + Mittelmarke + Gradzahl; erscheint ab `0,6°`, verschwindet über `45°`; rastet bei `≤ 1°` (Hysterese `2,5°`) ein → verschmilzt, `#FEE75C` + Haptik `CONFIRM`.
-  - *Modus B (Top-Down):* Weißes Fadenkreuz `12 × 12 dp` (1,5 dp Strich), Toleranzkreis `r = 34 dp` (1 dp, 60 % Weiß), gelbes Neigungs-Fadenkreuz rastet im Zentrum ein + `CONFIRM`.
+  - *Geführter Sucher (#244, bisher einzige Umsetzung in v2):* eine Linie für beide Achsen, dreht mit dem Gerät. Sie (1,5 dp) dreht sich mit der Schräglage und wandert mit der Kippung hoch und runter (5 dp je Grad, höchstens 150 dp), bis sie zwischen zwei festen Marken (14 × 3 dp, 118 dp neben der Mitte) liegt. Gerade: Linie gelb. Auch Kippung passend: Marken gelb. In der Serie läuft sie durch das nächste Ziel. Vor dem Start gilt der Horizont bzw. genau oben/unten, dazwischen (ab 25° Abstand) bleibt sie in der Mitte und zeigt nur die Drehung. **Steil nach unten oder oben (ab 68°, zurück unter 62°)** zieht sie sich in 350 ms zum Kreuz zusammen (Modus B). **Drehung in jeder Neigung:** über 75° gibt die Schwerkraft keine Drehung mehr her, dann zählt die Drehung seit dort (`RollSense`), nach über 45° gilt die neue Haltung als gerade. Darunter (174 dp, außerhalb der Bahn von Punkt und Linie) eine Kapsel mit zwei Werten: Strich = Schräglage, Doppelpfeil = Neigung (in der Serie der Rest bis zum Ziel), ganze Grad mit festen Ziffernbreiten, gelb beim Einrasten. Mitte: vor dem Start Fadenkreuz 12 dp, in der Serie Ring r = 28 dp mit Punkt r = 8 dp (Punkt ganz im Ring = getroffen, 4°), beim Belichten gelb gefüllt. **Bewegung:** alles gleitet (Feder ohne Überschwingen, Stiffness 600), Farben und Ein-/Ausblenden 180–220 ms, der nächste Punkt gleitet aus dem Ring heraus. Haptik beim Einrasten von Schräglage und Neigung (Horizont, genau unten, genau oben) nur vor dem Start, in der Serie bedeutet Vibration „Bild ist drin, weiter“.
+  - *Modus B (Top-Down):* Weißes Fadenkreuz `12 × 12 dp` (1,5 dp Strich), Toleranzkreis `r = 34 dp` (1 dp, 60 % Weiß), gelbes Neigungs-Fadenkreuz rastet im Zentrum ein + `CONFIRM`. *Umsetzung v2 im geführten Sucher (#244):* Kreis 2 dp, wird beim Einrasten gelb, Kreisrand = 20° Abstand vom Lot. Das gelbe Kreuz (20 dp) dreht sich mit der Schräglage, die beiden Seitenmarken werden zu vier Kerben am Kreis. In der Serie sitzen die Kreuzarme um den Punkt des nächsten Ziels (Ring 28 dp, 5 dp je Grad), weiß, gelb wenn gerade.
 
 ### 6.3 Zoom-Pille & Feinjustier-Rad (`ZoomStepper` / `ZoomWheel`)
 - **Pille (Ruhezustand):** **192 × 48 dp**, Kapsel, `#B81F1F1F`, Mitte **344 dp** von unten (36 dp Abstand zum Auslöser-Ring). Aktiver Kreis ⌀ **44 dp** (`cameraAccent` `#FFFFFF` / Text `#000000`) in 48-dp-Zelle.
@@ -158,7 +159,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Stufen:**
   - Feste Stufen `,5 · 1× · 2 · 5 · 10`, angeboten wird nur, was im gemeldeten Zoom-Bereich liegt (`ZoomStops`, Capability-Discovery; Pixel 9 Pro hinten alle fünf). Zoomt eine Kamera unter 1× aber nicht bis 0,5× (Pixel vorne 0,896×), kommt ihr weitester Wert auf 0,1 gerundet als erste Stufe dazu (vorne `,9 · 1 · 2`). Zwischen zwei Stufen (Pinch) steht der Live-Wert als aktive Stufe.
   - Manuelle Objektivwahl (nur im Foto): **`WW · NO · TE`** (physische Linsen nach FOV absteigend; Start `NO`; Rad gesperrt, Pinch bleibt aktiv).
-  - Panorama: Direktes Linsenpaar **`0,5× · 1×`** (stufenloser Zoom aus).
+  - Panorama: Direktes Linsenpaar **`,5 · 1×`** (stufenloser Zoom aus), dieselbe `ZoomPill` (`:core-ui`) auf gleicher Höhe, mit zwei Stufen 96 × 48 dp.
   - **Obergrenze (seit 2026-12-01):** Zoom endet bei **2 × längstes Objektiv** (In-Sensor-Ausschnitte zählen, `CameraStateReducer.usefulZoom`); Stufen, Rad und Pinch halten sich daran. Zeitlupe läuft nur auf dem Hauptsensor und endet bei **2×**, die Pixel-Frontkamera ebenso. Grund: Abnahme-Lauf, 5×/10× dort nur Pixel-Vergrößerung.
 - **Feinjustier-Rad:** Ausgelöst durch seitliches Ziehen auf der Pille oder Pinch im Sucher. Morpht in **120 ms** auf **300 × 48 dp** (40 dp Alpha-Fade an beiden Enden), logarithmische Skala (**80 dp je Verdopplung**), Hauptmarken **`,5 · 1 · 2 · 5 · 10 · 30`** (1,5 dp breit / 14 dp hoch), Zwischenstriche (0,75 dp / 9 dp, ~10 dp Abstand), fester weißer Mittelzeiger (2 × 18 dp + 6 dp Glow 25 % Weiß).
 - **Zoom-Badge:** **28 dp** hoch, 12 dp horizontales Padding, 12 dp über dem Rad, zeigt aktuellen Wert (`6,7×`).
@@ -174,8 +175,8 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Foto beim Filmen (#195, wie Google Kamera):** Läuft eine Aufnahme in Video oder Dual-Video (auch pausiert), steht rechts statt des Kamerawechsels der Foto-Knopf: 56-dp-Knopf, darin weiße Scheibe ⌀ **40 dp** (`onSurface`) mit dunklem Kamera-Symbol 22 dp, grau (38 %) solange das Foto wartet (Linsenwechsel bindet, Aufnahme endet). Kein Ton, keine Haptik (beides käme in den Ton des Clips), nur das Abdunkeln des Suchers; kein Flug zum Vorschaubild (dort sitzt Pause). Der Kamerawechsel steht dann oben in der Leiste (§6.5b). Zeitlupe und Zeitraffer: Platz bleibt leer.
 
 ### 6.5 Modus-Karussell & Unterstes Dock
-- **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
-  - Foto-Welt: `Foto`, `Nacht` (gebaut, #142), `Astro` (#224, nur wo die Linse manuellen Sensor mit Langzeitbelichtung kann) *(Ziel: + `Panorama`, `360°`)*
+- **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), zwischen zwei Texten immer **42 dp** wie bei Google (nicht gleich breite Zellen, sonst zieht das längste Wort alle auseinander), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
+  - Foto-Welt: `Foto`, `Nacht` (gebaut, #142), `Astro` (#224, nur wo die Linse manuellen Sensor mit Langzeitbelichtung kann) · `Panorama` · `360°` (#244, mit Rotation-Vector und bekanntem Sichtwinkel, außerhalb von Dual und Filmchen)
   - Video-Welt: `Video · Zeitlupe · Zeitraffer`. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
   - Antippen oder wischen. Erst beim Einrasten wechselt die Kamera. Die hellgraue Pille bleibt in der Mitte. Ihre Breite folgt beim Gleiten dem Abstand zwischen den Modi und den gemessenen Textbreiten. Die Schrift ist genau innerhalb der Pille dunkel (`onSecondary` auf `secondary`), außerhalb weiß. Kein rechteckiger Tipp-Effekt. Jede Touchfläche ist 48 dp hoch. Ein einzelner Modus bleibt als mittige Beschriftung sichtbar. Während der Aufnahme bleibt der Platz frei.
 - **Unterstes Dock:** Mitte **85 dp** von unten:
@@ -195,48 +196,54 @@ Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11)
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
 
+**Geführte Serien (#244)** verwenden den Foto-Modusstreifen und das Dock. Die Kamera bindet separat mit 4:3. Vor dem Start gibt es nur feste Linsenstufen (kein Pinch), Licht und Dual bleiben grau. Links liegt das Vorschaubild, rechts der Kamerawechsel (auch per Doppeltipp auf den Sucher), bei 360° stattdessen „360° öffnen“ mit dem Bildwähler. Bei der Aufnahme weichen Leiste, Stufen und Moduswahl der Führung. Nach dem ersten Bild stehen beim Panorama zwei Zielpunkte bereit (links/rechts oder oben/unten), einer an jedem Ende des Aufgenommenen. Der entferntere ist blass. Ein getroffener Punkt ist Signalgelb `#FEE75C`. Abbruch links oder Android-Zurück verwirft die Serie. Das Stopp-Viereck speichert auch einen ausreichend langen Teilschwenk. Für eine Kugel sind alle Ziele nötig. Das Zusammenfügen zeigt ein Ring über dem Vorschaubild, überall wo es steht, und eine Benachrichtigung mit „Anhalten“. Ein liegengebliebenes Panorama bietet die Hinweiskarte mit „Nochmal“ und „Verwerfen“ an.
+
 <!-- control-map:start -->
-| Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Nacht (Foto) `NIGHT` | Astro (Foto) `ASTRO` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
-|---|---|---|---|---|---|---|---|---|---|
-| Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | – | ✓ | – |
-| Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | – | ✓ |
-| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | ✓ | ✓ | – | – |
-| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | – | ✓ | – | – | ✓ |
-| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Regler öffnen `PRO` | Dock rechts | ✓ | – | – | – | – | – | – | – |
-| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Schatten `PRO_SHADOWS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Weißabgleich `PRO_WARMTH` | Regler-Blatt | ✓ | – | grau | grau | – | – | – | – |
-| Fokus `PRO_FOCUS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Belichtung `PRO_EXPOSURE` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| ISO `PRO_ISO` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | – | grau | grau | – | – | – | – |
-| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Maßband `PRO_RULER` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – |
-| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – |
-| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – |
-| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | ✓ | ✓ | – | – |
-| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | grau | grau | ✓ | ✓ | ✓ | ✓ |
-| Nacht `NIGHT` | Leiste oben rechts | ✓ | grau | – | – | – | – | – | – |
-| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | grau | grau | ✓ | ✓ | ✓ | ✓ |
-| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Pause-Timer `PAUSE_TIMER` | Leiste oben rechts | – | – | – | – | ✓ | ✓ | – | – |
-| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
-| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – |
-| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | ✓ | – | – | ✓ |
-| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | – | – | ✓ | – | – |
-| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | – | – | ✓ | – | – |
-| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | – | – | ✓ | – | – |
-| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | – | – | ✓ | – | – |
+| Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Nacht (Foto) `NIGHT` | Astro (Foto) `ASTRO` | Panorama (Foto) `PANORAMA` | 360° (Foto) `SPHERE` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Ziel und Fortschritt `GUIDE` | Sucher | – | – | – | – | ✓ | ✓ | – | – | – | – |
+| Feste Linsenstufen `PANO_LENS` | über dem Auslöser | – | – | – | – | ✓ | ✓ | – | – | – | – |
+| Serie abbrechen `PANO_CANCEL` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – | – | – |
+| Kugel öffnen `SPHERE_VIEWER` | Auslöser-Zeile | – | – | – | – | – | ✓ | – | – | – | – |
+| Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | – | – | – | ✓ | – |
+| Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | – | – | – | ✓ |
+| Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | – | – | – | ✓ | – | – | ✓ |
+| Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Zoom-Stufen `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Regler öffnen `PRO` | Dock rechts | ✓ | – | – | – | – | – | – | – | – | – |
+| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Schatten `PRO_SHADOWS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| Weißabgleich `PRO_WARMTH` | Regler-Blatt | ✓ | – | grau | grau | – | – | – | – | – | – |
+| Fokus `PRO_FOCUS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| Belichtung `PRO_EXPOSURE` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| ISO `PRO_ISO` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
+| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Maßband `PRO_RULER` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
+| Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | – | ✓ |
+| Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | grau | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Nacht `NIGHT` | Leiste oben rechts | ✓ | grau | – | – | – | – | – | – | – | – |
+| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | grau | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Pause-Timer `PAUSE_TIMER` | Leiste oben rechts | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
+| Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – |
+| Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | – | – | ✓ | – | – | ✓ |
+| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | – | – | – | – | ✓ | – | – |
 <!-- control-map:end -->
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
@@ -248,7 +255,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 - **Zeilen:** 56-dp-Raster, links Label (`14 sp`, `#E2E2E2`) + Wert (`18 sp`, `#FFFFFF`), rechts **40 × 40 dp** Options-Knöpfe im 48-dp-Raster (20 dp zum rechten Rand): aktiv = `#FFFFFF`-Kreis mit `#000000`-Glyph, inaktiv = `#1F1F1F`-Quadrat (Radius 12 dp) mit `#E2E2E2`-Glyph.
 - **Inhalte:**
   - *Foto → Allgemein:* **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama). Licht, Nacht und Timer: Leiste (§6.5b).
-  - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, im Panorama `Automatisch · Weitwinkel`).
+  - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, bei geführten Serien entfällt das Blatt).
   - *Video → Allgemein:* **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability). Taschenlampe: Licht in der Leiste (§6.5b), im Dunkeln die einzige Hilfe, kein Nacht-Video (Changelog 2026-12-11, Issue #126).
   - *Dual (Foto und Video, Issue #70):* **Looks beim Durchschalten** (fünf Chips Kapsel · Kapsel ohne Rand · Abgerundet · Abgerundet ohne Rand · Eckig, mindestens einer bleibt an, der letzte ist gesperrt; ist der gezeigte Look abgewählt, springt die Blase auf den nächsten angekreuzten, bei nur einem Look entfallen die Pfeile an der Blase) · **Randfarbe** (`Weiß · Blau · Grün · Violett`, wirkt auf alle Looks mit Rand, live auch beim Filmen). Beides, Größe und Look der Blase werden gespeichert.
   - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
@@ -53,6 +54,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Pure UI descriptor for one selectable entry in [ModeBar].
@@ -90,6 +92,9 @@ object ModeBarDefaults {
     )
 }
 
+/** Between two labels, whatever their length. Measured from Google Camera. */
+private val LabelGap = 42.dp
+
 private val ModeSnap = tween<Float>(300, easing = CubicBezierEasing(0.2f, 0f, 0.2f, 1f))
 
 /** Pager flips the sign of the offset when the next page becomes the nearest one. */
@@ -97,6 +102,19 @@ internal fun modeLabelWidth(widths: List<Int>, page: Int, offset: Float): Float 
     val neighbour = if (offset >= 0f) page + 1 else page - 1
     val current = widths[page]
     return lerp(current.toFloat(), widths.getOrElse(neighbour) { current }.toFloat(), kotlin.math.abs(offset))
+}
+
+/** Middles of the labels on one strip with the same [gap] between all of them. */
+internal fun modeLabelCenters(widths: List<Int>, gap: Float): List<Float> {
+    var left = 0f
+    return widths.map { width -> (left + width / 2f).also { left += width + gap } }
+}
+
+/** Where label [index] sits relative to the middle of the bar. */
+internal fun modeLabelPosition(centers: List<Float>, index: Int, page: Int, offset: Float): Float {
+    val neighbour = if (offset >= 0f) page + 1 else page - 1
+    val current = centers[page]
+    return centers[index] - lerp(current, centers.getOrElse(neighbour) { current }, kotlin.math.abs(offset))
 }
 
 /** Only the camera can confirm a selection. A tap never moves the pager on its own. */
@@ -188,11 +206,17 @@ fun ModeBar(
                 }
         }
         BoxWithConstraints(modifier.fillMaxWidth().height(ModeBarDefaults.Height).selectableGroup()) {
-            val cell = with(LocalDensity.current) { maxOf(96.dp, widths.max().toDp() + 40.dp).coerceAtMost(maxWidth) }
+            val density = LocalDensity.current
+            val centers = remember(widths, density) { modeLabelCenters(widths, with(density) { LabelGap.toPx() }) }
+            // Pages are all as wide as the average step, so the strip follows the finger. Each label is then moved to its place.
+            val pitch = if (modes.size > 1) (centers.last() - centers.first()) / (modes.size - 1) else widths.first().toFloat()
+            val cell = with(density) { pitch.roundToInt().toDp() }.coerceAtMost(maxWidth)
             HorizontalPager(
                 state = pager,
                 pageSize = PageSize.Fixed(cell),
                 contentPadding = PaddingValues(horizontal = (maxWidth - cell) / 2),
+                // Moved labels may be visible although their page is not.
+                beyondViewportPageCount = modes.size,
                 userScrollEnabled = canScroll,
                 overscrollEffect = null,
                 flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = ModeSnap),
@@ -221,7 +245,13 @@ fun ModeBar(
                 val mode = modes[index]
                 val selected = index == active
                 Box(
-                    Modifier.fillMaxSize().testTag("mode_${mode.id}")
+                    Modifier.fillMaxSize().wrapContentWidth(unbounded = true)
+                        .graphicsLayer {
+                            val page = index - pager.currentPage - pager.currentPageOffsetFraction
+                            translationX = modeLabelPosition(centers, index, pager.currentPage, pager.currentPageOffsetFraction) -
+                                page * cell.roundToPx()
+                        }
+                        .testTag("mode_${mode.id}")
                         .semantics { contentDescription = mode.label }
                         .selectable(
                             selected = selected, enabled = canScroll, role = Role.RadioButton,
@@ -231,7 +261,8 @@ fun ModeBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        mode.label, Modifier.padding(horizontal = 16.dp),
+                        // The gap belongs to the touch targets, half to each side.
+                        mode.label, Modifier.padding(horizontal = LabelGap / 2),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = labelStyle.copy(shadow = Shadow(Color.Black.copy(alpha = 0.4f), blurRadius = 4f)),
                         color = colors.primary,

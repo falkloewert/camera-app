@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModeBarTest {
+    @Test
+    fun labelsKeepTheSameGapWhateverTheirLength() {
+        val widths = listOf(34, 44, 76, 40)
+        val centers = modeLabelCenters(widths, 42f)
+        for (i in 1..3) assertEquals(42f, centers[i] - centers[i - 1] - (widths[i] + widths[i - 1]) / 2f, 0.001f)
+        for (i in 0..3) assertEquals(0f, modeLabelPosition(centers, i, i, 0f), 0f)
+        // No jump where the pager switches to the next page.
+        assertEquals(modeLabelPosition(centers, 3, 1, 0.5f), modeLabelPosition(centers, 3, 2, -0.5f), 0.001f)
+    }
+
     private val widths = listOf(64, 112, 80)
 
     @Test

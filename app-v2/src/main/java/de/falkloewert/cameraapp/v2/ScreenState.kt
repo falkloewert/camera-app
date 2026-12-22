@@ -30,6 +30,7 @@ import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import java.util.Locale
 
 /** What the host knows about one runtime permission. */
@@ -75,7 +76,7 @@ data class UiMessage(val id: Long, val kind: MessageKind)
  * it went into a Filmchen (see CameraResult.Saved.subfolder).
  */
 @Immutable
-data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null)
+data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null, val sphere: Boolean = false)
 
 /** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
 @Immutable
@@ -314,6 +315,7 @@ internal data class LocalState(
     val grid: Boolean = false,
     /** The device has an ambient light sensor, which auto night needs. */
     val hasLightSensor: Boolean = true,
+    val hasRotationVector: Boolean = false,
     /** Seconds left of the running self-timer, null while none runs. */
     val countdown: Int? = null,
     /** Astro flow before the exposure (#224): waiting for rest or counting down; IDLE once the engine captures. */
@@ -321,6 +323,8 @@ internal data class LocalState(
     /** Seconds left of the astro countdown (3..1), null while none runs. */
     val astroCountdown: Int? = null,
     val lastSaved: SavedMedia? = null,
+    /** Epoch milliseconds, a panorama finished in the background must not push away a newer photo. */
+    val lastSavedAt: Long = 0,
     val message: UiMessage? = null,
     val messageCount: Long = 0,
     val seenResultSeq: Long = 0,
@@ -355,6 +359,10 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         add(ScreenMode.PHOTO)
         if (caps.forFacing(engine.lens)?.supportsNight == true && engine.lens !in engine.nightRefused) add(ScreenMode.NIGHT)
         if (caps.forFacing(engine.lens)?.supportsAstro == true) add(ScreenMode.ASTRO)
+        if (local.hasRotationVector && !engine.dual && engine.captureFolder == null) {
+            if (caps.forFacing(engine.lens)?.shortTangent != null) add(ScreenMode.PANORAMA)
+            if (caps.forFacing(LensFacing.BACK)?.shortTangent != null) add(ScreenMode.SPHERE)
+        }
         add(ScreenMode.VIDEO)
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
@@ -673,6 +681,8 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> ModeBarDefaults.MODE_PHOTO
     ScreenMode.NIGHT -> ModeBarDefaults.MODE_NIGHT
     ScreenMode.ASTRO -> ModeBarDefaults.MODE_ASTRO
+    ScreenMode.PANORAMA -> "panorama"
+    ScreenMode.SPHERE -> "sphere"
     ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> ModeBarDefaults.MODE_VIDEO
     ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE

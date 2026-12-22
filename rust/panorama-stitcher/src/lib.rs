@@ -15,6 +15,8 @@ pub mod ffi;
 pub mod frame;
 pub mod gpano;
 pub mod math;
+mod parallel;
+mod seam;
 pub mod streaming_jpeg;
 
 use std::fmt;
@@ -24,10 +26,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use alignment::{align_and_compensate_with_cancel, AlignmentConfig};
-use blend::{plan_output_projection, render_streaming_strips_with_cancel};
-use frame::{build_proxies_streaming_with_cancel, probe_descriptors_with_cancel};
-use math::OutputProjection;
+use alignment::{align_and_compensate, AlignmentConfig};
+use blend::{plan_output_projection, render_strips, RenderReport};
+use frame::{build_proxies, probe_descriptors_with_cancel};
+use math::{CameraModel, OutputProjection};
+use seam::{plan_seams, SeamPlan};
 use streaming_jpeg::StreamingJpegEncoder;
 
 pub use frame::{FrameInput, FrameSource};
@@ -68,7 +71,7 @@ pub struct StitchConfig {
     pub output_scale: f32,
     /// Optional upper bound on output width (or height for vertical) in pixels (`None` = uncapped).
     pub max_output_width: Option<u32>,
-    /// Longest side in pixels for alignment proxies (default `256`).
+    /// Longest side in pixels for alignment and seam proxies (default `800`).
     pub proxy_max_dim: u32,
     /// Enable proxy-based pairwise angular refinement + global pose-graph optimization.
     pub enable_alignment: bool,
@@ -93,7 +96,7 @@ impl Default for StitchConfig {
             jpeg_quality: 92,
             output_scale: 1.0,
             max_output_width: None,
-            proxy_max_dim: 256,
+            proxy_max_dim: 800,
             enable_alignment: true,
             enable_gain_compensation: true,
             enable_360_loop_closure: true,
@@ -414,17 +417,9 @@ impl StitchSession {
             prepared.gpano.as_ref(),
         )?;
 
-        let render_report = render_streaming_strips_with_cancel(
-            &self.frames,
-            &prepared.descriptors,
-            &prepared.poses,
-            &prepared.gains,
-            &prepared.projection,
-            &self.config,
-            progress,
-            cancel,
-            |strip_rgb, strip_rows| encoder.write_rows(strip_rgb, strip_rows),
-        )?;
+        let render_report = self.render(&prepared, progress, cancel, |strip_rgb, strip_rows| {
+            encoder.write_rows(strip_rgb, strip_rows)
+        })?;
 
         cancel.check()?;
         let inner_writer = encoder.finish()?;
@@ -444,20 +439,10 @@ impl StitchSession {
         let height = prepared.projection.height();
         let mut rgb = Vec::with_capacity((width as usize) * (height as usize) * 3);
 
-        let render_report = render_streaming_strips_with_cancel(
-            &self.frames,
-            &prepared.descriptors,
-            &prepared.poses,
-            &prepared.gains,
-            &prepared.projection,
-            &self.config,
-            progress,
-            cancel,
-            |strip_rgb, _strip_rows| {
-                rgb.extend_from_slice(strip_rgb);
-                Ok(())
-            },
-        )?;
+        let render_report = self.render(&prepared, progress, cancel, |strip_rgb, _| {
+            rgb.extend_from_slice(strip_rgb);
+            Ok(())
+        })?;
 
         cancel.check()?;
         let stats = prepared.into_stats(render_report);
@@ -487,75 +472,107 @@ impl StitchSession {
         }
         cancel.check()?;
 
-        let (
-            poses,
-            gains,
-            pairs_matched,
-            loop_closure_applied,
-            max_pose_correction_deg,
-            proxy_peak_bytes,
-        ) = if self.frames.len() >= 2
-            && (self.config.enable_alignment || self.config.enable_gain_compensation)
-        {
-            let (proxies, peak_bytes) = build_proxies_streaming_with_cancel(
-                &self.frames,
-                self.config.proxy_max_dim,
-                cancel,
-            )?;
-            let align_cfg = AlignmentConfig {
+        let budget = self.config.memory_budget_bytes;
+        let (proxies, proxy_peak_bytes) = build_proxies(
+            &self.frames,
+            &descriptors,
+            self.config.proxy_max_dim,
+            budget,
+            cancel,
+        )?;
+        if let Some(cb) = progress.as_mut() {
+            cb(0.25);
+        }
+        let aligned = align_and_compensate(
+            &descriptors,
+            &proxies,
+            self.config.mode,
+            &AlignmentConfig {
                 enable_alignment: self.config.enable_alignment,
                 enable_gain_compensation: self.config.enable_gain_compensation,
                 enable_360_loop_closure: self.config.enable_360_loop_closure,
                 ..AlignmentConfig::default()
-            };
-            let res = align_and_compensate_with_cancel(
-                &descriptors,
-                &proxies,
-                self.config.mode,
-                &align_cfg,
-                cancel,
-            )?;
-            (
-                res.poses,
-                res.gains,
-                res.pairs_matched,
-                res.loop_closure_applied,
-                res.max_correction_deg,
-                peak_bytes,
-            )
-        } else {
-            let poses = descriptors.iter().map(|d| d.pose).collect();
-            let gains = vec![1.0f32; descriptors.len()];
-            (poses, gains, 0, false, 0.0, 0)
-        };
-
+            },
+            cancel,
+        )?;
+        let mut descriptors = descriptors;
+        for (d, &hfov) in descriptors.iter_mut().zip(&aligned.hfovs_deg) {
+            d.hfov_deg = hfov;
+        }
         if let Some(cb) = progress.as_mut() {
-            cb(0.20);
+            cb(0.35);
         }
         cancel.check()?;
 
-        let projection = plan_output_projection(&descriptors, &poses, &self.config)?;
+        let projection = plan_output_projection(&descriptors, &aligned.poses, &self.config)?;
+        // Only now, the canvas still needs the sensor's view of up and down.
+        for (d, &pose) in descriptors.iter_mut().zip(&aligned.poses) {
+            d.pose = pose;
+        }
+        let cams: Vec<CameraModel> = descriptors
+            .iter()
+            .map(|d| CameraModel::new(d.width, d.height, d.hfov_deg, d.pose))
+            .collect();
+        let seams = plan_seams(
+            &projection,
+            &descriptors,
+            &cams,
+            &aligned.gains,
+            &proxies,
+            self.config.blend_mode,
+            cancel,
+        )?;
+        if let Some(cb) = progress.as_mut() {
+            cb(0.45);
+        }
         let gpano = build_gpano_for_projection(&projection, &self.config, self.frames.len() as u32);
 
         Ok(PreparedPipeline {
             descriptors,
-            poses,
-            gains,
+            cams,
+            gains: aligned.gains,
             projection,
+            seams,
             gpano,
-            pairs_matched,
-            loop_closure_applied,
-            max_pose_correction_deg,
+            pairs_matched: aligned.pairs_matched,
+            loop_closure_applied: aligned.loop_closure_applied,
+            max_pose_correction_deg: aligned.max_correction_deg,
             proxy_peak_bytes,
         })
+    }
+
+    fn render(
+        &self,
+        prepared: &PreparedPipeline,
+        mut progress: Option<&mut dyn FnMut(f32)>,
+        cancel: CancelGuard<'_>,
+        on_strip: impl FnMut(&[u8], u32) -> Result<(), StitchError>,
+    ) -> Result<RenderReport, StitchError> {
+        render_strips(
+            &self.frames,
+            &prepared.descriptors,
+            &prepared.cams,
+            &prepared.gains,
+            &prepared.projection,
+            &prepared.seams,
+            self.config.memory_budget_bytes,
+            |done| {
+                if let Some(cb) = progress.as_mut() {
+                    cb(0.45 + 0.55 * done);
+                }
+            },
+            cancel,
+            on_strip,
+        )
     }
 }
 
 struct PreparedPipeline {
     descriptors: Vec<frame::FrameDescriptor>,
-    poses: Vec<CameraPose>,
+    cams: Vec<CameraModel>,
     gains: Vec<f32>,
     projection: OutputProjection,
+    seams: SeamPlan,
     gpano: Option<GpanoMetadata>,
     pairs_matched: usize,
     loop_closure_applied: bool,
@@ -564,7 +581,7 @@ struct PreparedPipeline {
 }
 
 impl PreparedPipeline {
-    fn into_stats(self, render_report: blend::RenderReport) -> StitchStats {
+    fn into_stats(self, render_report: RenderReport) -> StitchStats {
         let render_peak = render_report
             .strip_working_bytes
             .saturating_add(render_report.cache_stats.peak_cached_bytes);
@@ -609,8 +626,15 @@ fn build_gpano_for_projection(
             full_pano_height,
             cropped_left,
             cropped_top,
+            yaw_min,
+            px_per_rad,
             ..
         } => {
+            // GPano wants the heading of the full panorama's center column. The caller gives the
+            // heading of yaw 0, which a partial sweep usually does not have in its middle.
+            let center_yaw =
+                yaw_min + (f64::from(full_pano_width) / 2.0 - f64::from(cropped_left)) / px_per_rad;
+            let heading = config.pose_heading_deg + center_yaw.to_degrees() as f32;
             if width == full_pano_width
                 && height == full_pano_height
                 && cropped_left == 0
@@ -619,7 +643,7 @@ fn build_gpano_for_projection(
                 Some(GpanoMetadata::full_equirectangular(
                     full_pano_width,
                     full_pano_height,
-                    config.pose_heading_deg,
+                    heading,
                     Some(frame_count),
                 ))
             } else {
@@ -630,7 +654,7 @@ fn build_gpano_for_projection(
                     height,
                     cropped_left,
                     cropped_top,
-                    config.pose_heading_deg,
+                    heading,
                     Some(frame_count),
                 ))
             }

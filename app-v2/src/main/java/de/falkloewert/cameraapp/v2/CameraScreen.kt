@@ -1,8 +1,5 @@
 package de.falkloewert.cameraapp.v2
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
@@ -129,7 +126,6 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.zIndex
@@ -148,10 +144,12 @@ import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
+import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import de.falkloewert.cameraapp.core.ui.components.ZoomPill
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
@@ -160,6 +158,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
+import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import java.io.FileNotFoundException
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -203,8 +202,11 @@ private const val FROZEN_CAPTURE_MAX_EDGE = 128
 private const val FROZEN_BLUR_RADIUS = 2
 private const val FROZEN_BLUR_PASSES = 2
 
-/** Bounded timeout for tiny PixelCopy captures before falling back to Window PixelCopy / safeBitmap. */
-private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 220L
+/**
+ * Bounded timeout for the tiny PixelCopy before falling back to safeBitmap. The old session streams meanwhile, so
+ * patience costs no black frame; 220 ms were too few for a slow device (#260).
+ */
+private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 1_500L
 
 /** One thread for PixelCopy frozen-frame copies and black-frame probes so callbacks never stall the UI thread. */
 private val previewCopyHandler: Handler by lazy {
@@ -314,38 +316,11 @@ internal fun boxBlurArgb(pixels: IntArray, width: Int, height: Int, radius: Int,
 internal fun isFrozenCaptureSized(width: Int, height: Int): Boolean =
     width > 0 && height > 0 && maxOf(width, height) <= FROZEN_CAPTURE_MAX_EDGE
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> {
-        val base = baseContext
-        if (base == null || base === this) null else base.findActivity()
-    }
-    else -> null
-}
-
-/** Clamps a view's window rectangle to the window bounds; returns null when empty or offscreen. */
-internal fun clampedWindowRect(
-    left: Int,
-    top: Int,
-    width: Int,
-    height: Int,
-    windowWidth: Int,
-    windowHeight: Int,
-): IntRect? {
-    if (width <= 0 || height <= 0 || windowWidth <= 0 || windowHeight <= 0) return null
-    val clampedLeft = left.coerceIn(0, windowWidth)
-    val clampedTop = top.coerceIn(0, windowHeight)
-    val clampedRight = (left.toLong() + width).coerceIn(0L, windowWidth.toLong()).toInt()
-    val clampedBottom = (top.toLong() + height).coerceIn(0L, windowHeight.toLong()).toInt()
-    if (clampedRight <= clampedLeft || clampedBottom <= clampedTop) return null
-    return IntRect(clampedLeft, clampedTop, clampedRight, clampedBottom)
-}
-
 /**
  * Captures a tiny ([FROZEN_CAPTURE_MAX_EDGE] px max edge) preview copy without hitting CameraX's
  * full-resolution 100 ms [PreviewView.getBitmap] semaphore on the main thread. Prefers TextureView or
- * non-black SurfaceView PixelCopy, falls back to Window PixelCopy (composited viewfinder), and only hits
- * [PreviewView.safeBitmap] (#238) if all off-thread paths fail.
+ * SurfaceView PixelCopy, and only hits [PreviewView.safeBitmap] (#238) if that fails. A copy of the window is no
+ * substitute: it has a hole where the SurfaceView is, so the switch would show black (#260).
  */
 private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
     val viewWidth = view.width
@@ -365,7 +340,6 @@ private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
             copy.recycle()
         }
     }
-    copyWindowView(view, targetWidth, targetHeight)?.let { return it }
     return view.safeBitmap()
 }
 
@@ -401,46 +375,6 @@ private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height
                 }
             }
             if (!posted && cont.isActive) cont.resume(null)
-        }
-    }
-}
-
-private suspend fun copyWindowView(view: PreviewView, width: Int, height: Int): Bitmap? {
-    if (!view.isAttachedToWindow) return null
-    val window = view.context.findActivity()?.window ?: return null
-    val decorView = window.decorView
-    val loc = IntArray(2)
-    view.getLocationInWindow(loc)
-    val bounds = clampedWindowRect(
-        left = loc[0],
-        top = loc[1],
-        width = view.width,
-        height = view.height,
-        windowWidth = decorView.width,
-        windowHeight = decorView.height,
-    ) ?: return null
-    val srcRect = android.graphics.Rect(bounds.left, bounds.top, bounds.right, bounds.bottom)
-    return withTimeoutOrNull(FROZEN_PIXEL_COPY_TIMEOUT_MS) {
-        suspendCancellableCoroutine { cont ->
-            val dest = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
-                if (!cont.isActive) {
-                    dest.recycle()
-                    return@OnPixelCopyFinishedListener
-                }
-                if (result == PixelCopy.SUCCESS) {
-                    cont.resume(dest) { _, value, _ -> value?.recycle() }
-                } else {
-                    dest.recycle()
-                    cont.resume(null)
-                }
-            }
-            try {
-                PixelCopy.request(window, srcRect, dest, listener, previewCopyHandler)
-            } catch (_: Throwable) {
-                dest.recycle()
-                if (cont.isActive) cont.resume(null)
-            }
         }
     }
 }
@@ -1219,6 +1153,29 @@ fun CameraScreen(
     }
 }
 
+@Composable
+internal fun cameraModeItems(modes: List<ScreenMode>): List<CameraModeItem> {
+    val photo = stringResource(R.string.mode_photo)
+    val video = stringResource(R.string.mode_video)
+    val slowMotion = stringResource(R.string.mode_slow_motion)
+    val timeLapse = stringResource(R.string.mode_time_lapse)
+    val night = stringResource(R.string.night_mode)
+    val astro = stringResource(R.string.mode_astro)
+    return remember(modes, photo, night, astro, video, slowMotion, timeLapse) {
+        modeBarItems(modes) {
+            when (it) {
+                ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
+                ScreenMode.NIGHT -> night
+                ScreenMode.ASTRO -> astro
+                ScreenMode.PANORAMA, ScreenMode.SPHERE -> ControlMap.entry(it).label
+                ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
+                ScreenMode.SLOW_MOTION -> slowMotion
+                ScreenMode.TIME_LAPSE -> timeLapse
+            }
+        }
+    }
+}
+
 /** Zoom buttons, mode selector and the shutter row on a bottom scrim. */
 @Composable
 private fun Controls(
@@ -1239,24 +1196,7 @@ private fun Controls(
 ) {
     val context = LocalContext.current
     val scrim = CameraChromeColors.shutterRowScrim
-    val photo = stringResource(R.string.mode_photo)
-    val video = stringResource(R.string.mode_video)
-    val slowMotion = stringResource(R.string.mode_slow_motion)
-    val timeLapse = stringResource(R.string.mode_time_lapse)
-    val night = stringResource(R.string.night_mode)
-    val astro = stringResource(R.string.mode_astro)
-    val modeItems = remember(state.worldModes, photo, night, astro, video, slowMotion, timeLapse) {
-        modeBarItems(state.worldModes) {
-            when (it) {
-                ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
-                ScreenMode.NIGHT -> night
-                ScreenMode.ASTRO -> astro
-                ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
-                ScreenMode.SLOW_MOTION -> slowMotion
-                ScreenMode.TIME_LAPSE -> timeLapse
-            }
-        }
-    }
+    val modeItems = cameraModeItems(state.worldModes)
 
     val nightTab = panel != null && session?.selected == Control.PRO_NIGHT &&
         ControlMap.allows(state.screenMode, Control.NIGHT_SETTING)
@@ -1309,7 +1249,8 @@ private fun Controls(
                         media = state.lastSaved,
                         glyphAngle = glyphAngle,
                         onClick = { media ->
-                            if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
+                            if (media.sphere) viewModel.showSphere(media.uri)
+                            else if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
                         },
                         onMissing = viewModel::onThumbnailMissing,
                         modifier = Modifier.onGloballyPositioned { onThumbnailBounds(it.boundsInRoot()) },
@@ -1665,7 +1606,7 @@ private fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifier
     }
 }
 
-private val SIDE_CONTROL_SIZE = 56.dp
+internal val SIDE_CONTROL_SIZE = 56.dp
 
 /** The white disc of the photo button while recording (#195) and its camera glyph. */
 private val VIDEO_PHOTO_DISC = 40.dp
@@ -1687,7 +1628,7 @@ private val WORLD_SWITCH_GLYPH = 20.dp
  * its world. Placed in a [Presence] like the mode bar.
  */
 @Composable
-private fun WorldSwitch(
+internal fun WorldSwitch(
     world: CaptureWorld,
     onSelect: (CaptureWorld) -> Unit,
     glyphAngle: State<Float>,
@@ -1907,7 +1848,7 @@ private fun PauseButton(paused: Boolean, counting: Boolean, enabled: Boolean, gl
 
 /** Thumbnail of the last capture; tap opens it in the gallery. Counter-rotates with the glyphs. */
 @Composable
-private fun LastCaptureThumbnail(
+internal fun LastCaptureThumbnail(
     media: SavedMedia?,
     glyphAngle: State<Float>,
     onClick: (SavedMedia) -> Unit,
@@ -1926,6 +1867,7 @@ private fun LastCaptureThumbnail(
         }
     }
     val description = stringResource(if (media != null) R.string.open_last_capture else R.string.no_capture_yet)
+    val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     Box(
         modifier = modifier
             .size(SIDE_CONTROL_SIZE)
@@ -1951,6 +1893,17 @@ private fun LastCaptureThumbnail(
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
             )
+        }
+        // A panorama is being stitched, it will appear here.
+        panorama.progress?.let { progress ->
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxSize().padding(8.dp).testTag("PANO_PROGRESS"),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                )
+            }
         }
     }
 }

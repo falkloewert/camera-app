@@ -311,7 +311,11 @@ private data class RailSlot(val on: Boolean, val locked: Boolean = false)
 
 /** The reason a locked button gives, by what sets the mode apart; the button's name fills it in. */
 @StringRes
-private fun lockReason(mode: ScreenMode): Int = if (mode.dual) R.string.rail_locked_dual else R.string.rail_locked_night_mode
+private fun lockReason(mode: ScreenMode): Int = when {
+    mode.guided -> R.string.rail_locked_guided
+    mode.dual -> R.string.rail_locked_dual
+    else -> R.string.rail_locked_night_mode
+}
 
 /** One switch of the rail: filled white while on; locked it is grey and [onClick] explains, [hint] shows the reason. */
 @Composable

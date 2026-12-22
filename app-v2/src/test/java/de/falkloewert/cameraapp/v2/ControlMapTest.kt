@@ -40,7 +40,7 @@ class ControlMapTest {
         for (mode in ScreenMode.entries) {
             assertEquals(
                 "warmth in $mode",
-                !mode.dual && CameraStateReducer.warmthSupported(mode.capture, nightSession = mode.night || mode.astro, camera = camera),
+                !mode.guided && !mode.dual && CameraStateReducer.warmthSupported(mode.capture, nightSession = mode.night || mode.astro, camera = camera),
                 ControlMap.allows(mode, Control.WARMTH),
             )
         }
@@ -48,7 +48,16 @@ class ControlMapTest {
         // Night is photo processing a dual snapshot does not have (night video was dropped, #126). Light is everywhere: flash,
         // torch, or the screen as ring light (front lens and dual bubble, #123). The strengths belong to their mode.
         // Night mode runs night anyway and never flashes (#142).
-        val nightAlways = ScreenMode.entries - ScreenMode.NIGHT - ScreenMode.ASTRO
+        val standard = ScreenMode.entries.filterNot { it.guided }
+        val guided = listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE)
+        assertEquals(guided, modesWith(Control.GUIDE))
+        assertEquals(guided, modesWith(Control.PANO_CANCEL))
+        assertEquals(guided, modesWith(Control.PANO_LENS))
+        assertEquals(listOf(ScreenMode.SPHERE), modesWith(Control.SPHERE_VIEWER))
+        assertEquals(standard, modesWith(Control.ZOOM))
+        assertEquals(ScreenMode.entries - ScreenMode.SPHERE, modesWith(Control.LENS_SWITCH))
+        for (mode in guided) assertEquals(setOf(Control.LIGHT, Control.DUAL), ControlMap.entry(mode).locked)
+        val nightAlways = standard - ScreenMode.NIGHT - ScreenMode.ASTRO
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
         // The pill shows what night does: auto night in photo, night mode always (#142).
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.NIGHT_PILL))
@@ -66,26 +75,26 @@ class ControlMapTest {
         assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
         // High-speed and time-lapse clips carry no sound.
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.MIC_HINT))
-        // Every capture can go into a Filmchen, the engine's capture folder applies to photos and recordings alike.
-        assertEquals(ScreenMode.entries.toList(), modesWith(Control.FILMCHEN))
+        // Every standard capture can go into a Filmchen, the engine's capture folder applies to photos and recordings alike.
+        assertEquals(standard, modesWith(Control.FILMCHEN))
         // Only the engine's VIDEO recording pauses (CameraStateReducer: PauseRecording).
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.PAUSE))
         // The frame belongs to the photo world; slow motion and the dual camera record their own quality.
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.PHOTO_ASPECT))
         // The self-timer is in every mode, one value for photo and video (#180); astro has its own countdown (#224).
-        assertEquals(ScreenMode.entries.toList() - ScreenMode.ASTRO, modesWith(Control.TIMER))
+        assertEquals(standard - ScreenMode.ASTRO, modesWith(Control.TIMER))
         // The rail is the same in photo and video (#125): dual and the grid everywhere, but no dual in night mode.
         assertEquals(nightAlways, modesWith(Control.DUAL))
-        assertEquals(ScreenMode.entries.toList(), modesWith(Control.GRID))
+        assertEquals(standard, modesWith(Control.GRID))
         // The „?“ holds general things (#138), the same in every mode.
-        assertEquals(ScreenMode.entries.toList(), modesWith(Control.HELP))
+        assertEquals(standard, modesWith(Control.HELP))
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), modesWith(Control.VIDEO_QUALITY))
         // Handle and arrows sit on the selfie bubble, which only the dual camera has.
         for (control in listOf(Control.BUBBLE_SIZE, Control.BUBBLE_LOOK)) {
             assertEquals("$control", listOf(ScreenMode.DUAL_PHOTO, ScreenMode.DUAL_VIDEO), modesWith(control))
         }
         // Every mode with a row can open the sheet; slow motion has none.
-        assertEquals(ScreenMode.entries - ScreenMode.SLOW_MOTION, modesWith(Control.SETTINGS))
+        assertEquals(standard - ScreenMode.SLOW_MOTION, modesWith(Control.SETTINGS))
         // While recording (#195): the photo and the lens switch in the rail only where the reducer takes them.
         val caps = FakeCameraEngine.DEFAULT_CAPABILITIES
         for (mode in ScreenMode.entries.filter { ControlMap.world(it) == CaptureWorld.VIDEO }) {

@@ -1196,3 +1196,274 @@ fn c_abi_ffi_cancellation_via_session_cancel_and_concurrent_tokens_cleans_up_fil
         panorama_cancel_token_destroy(ext_token);
     }
 }
+
+/// Fraction-free check: the synthetic scene never goes below 8, so pure black is an uncovered pixel.
+fn uncovered_pixels(rgb: &[u8]) -> usize {
+    rgb.chunks_exact(3).filter(|px| px == &[0, 0, 0]).count()
+}
+
+fn stitch_sweep(mode: PanoramaMode, poses: &[CameraPose]) -> panorama_stitcher::StitchStats {
+    let (w, h, hfov) = if mode == PanoramaMode::Vertical {
+        (240, 180, 62.0)
+    } else {
+        (180, 240, 48.0)
+    };
+    let mut session = StitchSession::new(StitchConfig {
+        mode,
+        blend_mode: BlendMode::MultiBand,
+        pose_heading_deg: 100.0,
+        ..StitchConfig::default()
+    });
+    for &pose in poses {
+        let rgb = render_synthetic_frame(w, h, hfov, pose, 1.0);
+        session.add_frame_rgb(w, h, rgb, pose, hfov).unwrap();
+    }
+    let (image, stats) = session.stitch_to_rgb(None).expect("stitch sweep");
+    assert_eq!(
+        uncovered_pixels(&image.rgb),
+        0,
+        "black border in {mode:?} {}x{}",
+        stats.output_width,
+        stats.output_height
+    );
+    stats
+}
+
+/// Hand-held wobble within the capture tolerance.
+fn wobble(i: usize) -> (f64, f64) {
+    let t = i as f64;
+    (2.6 * (t * 2.1).sin(), 4.5 * (t * 1.3).cos())
+}
+
+#[test]
+fn shaky_partial_sweeps_have_no_black_border_and_the_heading_of_their_middle() {
+    for (pitch, direction) in [(0.0, 1.0), (0.0, -1.0), (28.0, 1.0)] {
+        let poses: Vec<_> = (0..4)
+            .map(|i| {
+                let (dp, roll) = wobble(i);
+                CameraPose::new(direction * 29.0 * i as f64, pitch + dp, roll)
+            })
+            .collect();
+        let stats = stitch_sweep(PanoramaMode::Horizontal, &poses);
+        assert!(
+            stats.output_width > stats.output_height,
+            "crop lost too much: {}x{}",
+            stats.output_width,
+            stats.output_height
+        );
+        let gpano = stats.gpano_metadata.expect("GPano");
+        let expected = 100.0 + direction * 43.5;
+        assert!(
+            (f64::from(gpano.pose_heading_degrees) - expected).abs() < 6.0,
+            "heading {} instead of {expected}",
+            gpano.pose_heading_degrees
+        );
+        assert_eq!(gpano.cropped_area_image_width_pixels, stats.output_width);
+        assert!(
+            gpano.cropped_area_top_pixels + gpano.cropped_area_image_height_pixels
+                <= gpano.full_pano_height_pixels
+        );
+    }
+}
+
+#[test]
+fn full_ring_keeps_360_degrees_and_a_missing_frame_leaves_a_clean_partial_sweep() {
+    let ring: Vec<_> = (0..12)
+        .map(|i| {
+            let (dp, roll) = wobble(i);
+            CameraPose::new(30.0 * i as f64, dp, roll)
+        })
+        .collect();
+    let full = stitch_sweep(PanoramaMode::Horizontal, &ring)
+        .gpano_metadata
+        .expect("GPano");
+    assert_eq!(
+        full.cropped_area_image_width_pixels,
+        full.full_pano_width_pixels
+    );
+    assert!((full.pose_heading_degrees - 100.0).abs() < 0.1);
+
+    // 12 degrees stay open here, still inside the planner's "full ring" tolerance.
+    let partial = stitch_sweep(PanoramaMode::Horizontal, &ring[..11]);
+    let gpano = partial.gpano_metadata.expect("GPano");
+    assert!(gpano.cropped_area_image_width_pixels < gpano.full_pano_width_pixels);
+    assert!(partial.output_width > gpano.full_pano_width_pixels * 8 / 10);
+    assert!(partial.output_height > 100);
+}
+
+#[test]
+fn shaky_vertical_sweeps_have_no_black_border_in_either_direction() {
+    for pitches in [
+        [-70.0, -42.0, -14.0, 14.0, 42.0, 70.0],
+        [70.0, 42.0, 14.0, -14.0, -42.0, -70.0],
+    ] {
+        let poses: Vec<_> = pitches
+            .iter()
+            .enumerate()
+            .map(|(i, &pitch)| {
+                let (dyaw, roll) = wobble(i);
+                CameraPose::new(dyaw, pitch, roll)
+            })
+            .collect();
+        let stats = stitch_sweep(PanoramaMode::Vertical, &poses);
+        assert!(stats.output_height > stats.output_width * 2);
+    }
+}
+
+/// Hard-edged coloured tiles, something corner matching can hold on to.
+fn tiled_world(dir: Vec3) -> [u8; 3] {
+    let (yaw, pitch) = dir_to_yaw_pitch(dir.normalized());
+    let (u, v) = (
+        (yaw.to_degrees() / 5.0).floor() as i64,
+        (pitch.to_degrees() / 5.0).floor() as i64,
+    );
+    let mut hash = (u.rem_euclid(72) * 73 + v * 151 + 9000) as u32;
+    hash = hash.wrapping_mul(0x9e37_79b1);
+    hash ^= hash >> 15;
+    hash = hash.wrapping_mul(0x85eb_ca77);
+    [0, 8, 16].map(|shift| 50 + ((hash >> shift) & 0x7f) as u8)
+}
+
+fn photo_of(cam: &CameraModel, w: u32, h: u32, world: impl Fn(Vec3) -> [u8; 3]) -> Vec<u8> {
+    (0..w * h)
+        .flat_map(|k| world(cam.pixel_to_world(f64::from(k % w), f64::from(k / w))))
+        .collect()
+}
+
+#[test]
+fn a_ring_with_wrong_roll_and_focal_length_is_straightened_and_decoded_once() {
+    let tmp = TempDirGuard::new("ring");
+    let (w, h, hfov) = (480u32, 640u32, 56.0);
+    let mut session = StitchSession::new(StitchConfig::default());
+    // Starts left of the middle, sweeps right, then adds the photos left of the start.
+    let order = [4, 5, 6, 7, 8, 9, 10, 3, 2, 1, 0];
+    for (i, slot) in order.into_iter().enumerate() {
+        let (dp, roll) = wobble(i);
+        let truth = CameraPose::new(-180.0 + 32.7 * f64::from(slot), dp, roll);
+        let path = tmp.path().join(format!("{i}.png"));
+        let photo = photo_of(&CameraModel::new(w, h, hfov, truth), w, h, tiled_world);
+        save_rgb_png(&path, w, h, photo);
+        let felt = CameraPose::new(
+            truth.yaw_deg + 0.3 * f64::from(slot),
+            dp + 0.5 * (i as f64).cos(),
+            roll + 0.8 * (i as f64 * 2.3).sin(),
+        );
+        session.add_frame_file(&path, felt, hfov * 1.03);
+    }
+    let (image, stats) = session.stitch_to_rgb(None).expect("stitch ring");
+    assert!(stats.loop_closure_applied);
+    assert_eq!(stats.disk_loads, 11, "each photo is decoded only once");
+
+    // Every canvas pixel shows the world colour. Tile edges may be off by a pixel or two.
+    let gpano = stats.gpano_metadata.expect("GPano");
+    let full = f64::from(gpano.full_pano_width_pixels);
+    let error = |shift_x: f64, shift_y: f64| -> f64 {
+        let (mut sum, mut count) = (0.0, 0.0);
+        for y in (4..image.height - 4).step_by(29) {
+            for x in (0..image.width).step_by(23) {
+                let yaw = (f64::from(x) + 0.5 + shift_x) / full * std::f64::consts::TAU
+                    - std::f64::consts::PI;
+                let row = f64::from(gpano.cropped_area_top_pixels + y) + 0.5 + shift_y;
+                let pitch = (0.5 - row / (full * 0.5)) * std::f64::consts::PI;
+                let want = tiled_world(
+                    CameraPose::new(yaw.to_degrees(), pitch.to_degrees(), 0.0).forward(),
+                );
+                let at = ((y * image.width + x) * 3) as usize;
+                for (c, want) in want.into_iter().enumerate() {
+                    sum += f64::from(image.rgb[at + c].abs_diff(want));
+                    count += 1.0;
+                }
+            }
+        }
+        sum / count
+    };
+    // The absolute heading keeps what drift is left, so search for it.
+    let best = (-60..=60)
+        .flat_map(|x| (-6..=6).map(move |y| (x, y)))
+        .map(|(x, y)| error(f64::from(x), f64::from(y)))
+        .fold(f64::MAX, f64::min);
+    assert!(best < 6.0, "mean error {best:.2}, tiles are not aligned");
+}
+
+#[test]
+fn a_near_object_that_moved_between_photos_is_not_blended_into_a_ghost() {
+    let (w, h, hfov) = (480u32, 640u32, 56.0);
+    let mut session = StitchSession::new(StitchConfig::default());
+    for (yaw, post) in [(-15.0, -0.7), (15.0, 0.7)] {
+        let pose = CameraPose::new(yaw, 0.0, 0.0);
+        let photo = photo_of(&CameraModel::new(w, h, hfov, pose), w, h, |dir| {
+            let (yaw, _) = dir_to_yaw_pitch(dir);
+            if (yaw.to_degrees() - post).abs() < 1.0 {
+                [255, 255, 255]
+            } else {
+                tiled_world(dir)
+            }
+        });
+        session.add_frame_rgb(w, h, photo, pose, hfov).unwrap();
+    }
+    let (image, _) = session.stitch_to_rgb(None).expect("stitch");
+    // The post is white, the wall never brighter than 177. Averaging both photos would leave only
+    // the 0.6 degrees solid where the post overlaps itself, see-through stripes on both sides.
+    // The brightness correction may tint the post a little, that is fine.
+    let solid = image
+        .rgb
+        .chunks_exact(3)
+        .filter(|p| p.iter().all(|&c| c >= 195))
+        .count();
+    let width = solid as f64 / f64::from(image.height);
+    let degree = f64::from(w) * 0.5 / (hfov * 0.5f64).to_radians().tan() * 1f64.to_radians();
+    assert!(
+        (1.5..3.6).contains(&(width / degree)),
+        "the post is {:.2} degrees wide",
+        width / degree
+    );
+}
+
+#[test]
+fn a_vertical_sweep_at_arms_length_indoors_loses_nothing_between_the_photos() {
+    // The arm lifts the phone while it tilts: the picture moves on by 32 degrees where the sensor feels 22.5.
+    const STRETCH: f64 = 1.4;
+    let (w, h, hfov) = (640u32, 480u32, 70.0);
+    let mut session = StitchSession::new(StitchConfig {
+        mode: PanoramaMode::Vertical,
+        ..StitchConfig::default()
+    });
+    for i in 0..9 {
+        let felt = -90.0 + 22.5 * f64::from(i);
+        let truth = CameraPose::new(0.0, felt * STRETCH, 0.0);
+        let photo = photo_of(&CameraModel::new(w, h, hfov, truth), w, h, tiled_world);
+        session
+            .add_frame_rgb(w, h, photo, CameraPose::new(0.0, felt, 0.0), hfov)
+            .unwrap();
+    }
+    let (image, stats) = session.stitch_to_rgb(None).expect("stitch sweep");
+    assert_eq!(stats.alignment_pairs_matched, 8);
+    let px_per_deg = 320.0 / 35.0f64.to_radians().tan() * 1.0f64.to_radians();
+    let degrees = f64::from(image.height) / px_per_deg;
+    assert!(
+        (degrees - 180.0 * STRETCH).abs() < 6.0,
+        "{degrees:.0} degrees high"
+    );
+
+    // Down the middle every tile of the world is there, from below the feet to behind the head.
+    let error = |shift: i32, scale: f64| -> f64 {
+        let (mut sum, mut count) = (0.0, 0.0);
+        for y in (20..image.height - 20).step_by(5) {
+            let up = f64::from(image.height) * 0.5 - f64::from(y) - 0.5 + f64::from(shift);
+            let (sa, ca) = 2.5f64.to_radians().sin_cos();
+            let (sb, cb) = (up / px_per_deg * scale).to_radians().sin_cos();
+            let want = tiled_world(Vec3::new(sa, ca * sb, ca * cb));
+            let x = f64::from(image.width) * 0.5 + 2.5 * px_per_deg;
+            let at = ((y * image.width + x as u32) * 3) as usize;
+            for (c, want) in want.into_iter().enumerate() {
+                sum += f64::from(image.rgb[at + c].abs_diff(want));
+                count += 1.0;
+            }
+        }
+        sum / count
+    };
+    let best = (-24..=24)
+        .flat_map(|shift| (-4..=4).map(move |k| error(shift, 1.0 + 0.005 * f64::from(k))))
+        .fold(f64::MAX, f64::min);
+    assert!(best < 12.0, "mean error {best:.1}, tiles are missing");
+}

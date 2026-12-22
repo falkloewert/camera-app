@@ -69,6 +69,7 @@ internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
 class CameraViewModel(
     private val engine: CameraEngine,
     private val clock: () -> Long = ::monotonicMillis,
+    private val wallClock: () -> Long = System::currentTimeMillis,
     private val onRelease: () -> Unit = {},
     private val settingsStore: SettingsStore = SettingsStore.InMemory(),
     hasLightSensor: Boolean = true,
@@ -76,6 +77,7 @@ class CameraViewModel(
     val exporter: FilmchenExporter? = null,
     val backup: FilmchenBackupKeeper? = null,
     val backupPickerStart: Uri? = null,
+    hasRotationVector: Boolean = false,
     initialSettings: StoredSettings = settingsStore.load(),
 ) : ViewModel() {
 
@@ -126,6 +128,7 @@ class CameraViewModel(
             timerSeconds = initialSettings.timerSeconds,
             grid = initialSettings.grid,
             hasLightSensor = hasLightSensor,
+            hasRotationVector = hasRotationVector,
         ),
     )
 
@@ -291,7 +294,9 @@ class CameraViewModel(
         if (state.resultSeq != s.seenResultSeq) {
             next = next.copy(seenResultSeq = state.resultSeq)
             val result = state.lastResult
-            if (result is CameraResult.Saved) next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder))
+            if (result is CameraResult.Saved) {
+                next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder), lastSavedAt = wallClock())
+            }
             if (result is CameraResult.Saved && result.shakeWarning) next = next.withMessage(MessageKind.ASTRO_SHAKE)
             if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
         }
@@ -348,6 +353,25 @@ class CameraViewModel(
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
+    /** The regular session remains detached until the guided screen leaves composition. */
+    private val _guided = MutableStateFlow<ScreenMode?>(null)
+    val guided: StateFlow<ScreenMode?> = _guided
+    val capabilities get() = engine.capabilities
+
+    fun closeGuided() { _guided.value = null }
+
+    /** [taken] in epoch milliseconds. Stitching takes a while, a photo taken since then stays in front. */
+    fun panoramaSaved(uri: String, sphere: Boolean, taken: Long) = local.update {
+        if (taken < it.lastSavedAt) it
+        else it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO, sphere = sphere), lastSavedAt = taken)
+    }
+
+    /** Sphere on display, opened from the thumbnail or the notification. */
+    private val _sphere = MutableStateFlow<String?>(null)
+    val sphere: StateFlow<String?> = _sphere
+
+    fun showSphere(uri: String?) { _sphere.value = uri }
+
     /**
      * Dual camera on or off first: it may change the capture mode (from slow motion to video). Where that is
      * rejected (recording, photo in progress) or waits for a running bind, the mode stays too, so the screen never
@@ -356,6 +380,15 @@ class CameraViewModel(
      * it (CameraStateReducer: SelectMode).
      */
     fun selectMode(mode: ScreenMode) {
+        if (mode.guided) {
+            val camera = engine.state.value
+            val state = currentScreenState()
+            if (state.modeBarVisible && mode in state.worldModes && camera.photosInProgress == 0 &&
+                (_guided.value != null || camera.binding == BindingStatus.BOUND)
+            ) _guided.value = mode
+            return
+        }
+        closeGuided()
         if (mode.astro) return engine.dispatch(CameraAction.SetAstroMode(true))
         if (mode.night) return engine.dispatch(CameraAction.SetNightMode(true))
         engine.dispatch(CameraAction.SetDual(mode.dual))
@@ -367,6 +400,7 @@ class CameraViewModel(
      * turn it off.
      */
     fun selectBarMode(mode: ScreenMode) {
+        if (mode.guided) return selectMode(mode)
         val dual = engine.state.value.dual
         selectMode(
             ScreenMode.entries.firstOrNull {

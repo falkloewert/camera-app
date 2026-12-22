@@ -119,6 +119,35 @@ class CameraViewModelTest {
         assertEquals(1, releases)
     }
 
+    @Test
+    fun guidedSelectionSurvivesPreviewDetachmentAndRestoresStandardControls() {
+        val caps = FakeCameraEngine.DEFAULT_CAPABILITIES
+        val camera = FakeCameraEngine(caps.copy(cameras = caps.cameras.map { it.copy(shortTangent = .5) }))
+        vm = CameraViewModel(camera, hasRotationVector = true)
+        startSession()
+        vm.setTimer(3)
+        vm.onShutter()
+        vm.selectBarMode(ScreenMode.PANORAMA)
+        assertNull(vm.guided.value)
+        vm.onShutter()
+        vm.selectBarMode(ScreenMode.PANORAMA)
+        vm.unbind()
+        assertEquals(ScreenMode.PANORAMA, vm.guided.value)
+        vm.selectBarMode(ScreenMode.SPHERE)
+        assertEquals(ScreenMode.SPHERE, vm.guided.value)
+        val later = System.currentTimeMillis() + 60_000
+        vm.panoramaSaved("content://test/1", true, later)
+        assertEquals(true, state.lastSaved?.sphere)
+        // Taken earlier, stitched later: the newer one stays in front.
+        vm.panoramaSaved("content://test/0", false, later - 1)
+        assertEquals("content://test/1", state.lastSaved?.uri)
+        vm.selectWorld(CaptureWorld.VIDEO)
+        assertNull(vm.guided.value)
+        vm.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        assertEquals(ScreenMode.VIDEO, state.screenMode)
+        assertEquals(3, state.rail.timer)
+    }
+
     // Modes and lens
 
     @Test

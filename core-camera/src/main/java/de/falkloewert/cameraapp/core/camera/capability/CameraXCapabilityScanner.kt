@@ -180,16 +180,24 @@ object CameraXCapabilityScanner {
         val videoQualities = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
             .mapNotNull { it.toVideoQuality() }
             .sorted()
+        val raw = physicalLenses(manager, chars)
+        // Only use the logical camera as 1x reference when it reports a single focal length: Camera2 does not
+        // guarantee that multi-element arrays put the main lens first (some OEMs sort ascending [UW, Main, Tele]).
+        val reference = logicalReferenceLens(cameraId, chars)
+        val lenses = LensClassifier.classifyAll(raw, reference)
+        val main = reference ?: lenses.firstOrNull { it.kind == LensKind.MAIN && it.relativeZoom == 1f }
+            ?.let { main -> raw.find { it.physicalId == main.physicalId } }
+        val sensor = main?.let { runCatching { manager.getCameraCharacteristics(it.physicalId) }.getOrNull() }
+            ?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
         return CameraCapability(
             cameraId = cameraId,
             facing = facing,
             zoomRange = zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
-            physicalLenses = LensClassifier.classifyAll(
-                physicalLenses(manager, chars),
-                // Only use the logical camera as 1x reference when it reports a single focal length: Camera2 does not
-                // guarantee that multi-element arrays put the main lens first (some OEMs sort ascending [UW, Main, Tele]).
-                reference = logicalReferenceLens(cameraId, chars),
-            ),
+            physicalLenses = lenses,
+            shortTangent = if (sensor != null) {
+                val short = minOf(sensor.width, sensor.height, maxOf(sensor.width, sensor.height) * 0.75f)
+                (short / (2.0 * main.focalLengthMm)).takeIf { it in 0.18..1.9 }
+            } else null,
             highSpeed = emptyList(),
             supportsUltraHdr = ImageCapture.getImageCaptureCapabilities(info)
                 .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),

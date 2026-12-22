@@ -17,16 +17,20 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     DUAL_PHOTO(CaptureMode.PHOTO, dual = true),
     NIGHT(CaptureMode.PHOTO, night = true),
     ASTRO(CaptureMode.PHOTO, astro = true),
+    PANORAMA(CaptureMode.PHOTO),
+    SPHERE(CaptureMode.PHOTO),
     VIDEO(CaptureMode.VIDEO),
     DUAL_VIDEO(CaptureMode.VIDEO, dual = true),
     SLOW_MOTION(CaptureMode.SLOW_MOTION),
     TIME_LAPSE(CaptureMode.TIME_LAPSE),
     ;
 
+    val guided get() = this == PANORAMA || this == SPHERE
+
     companion object {
         fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false, astro: Boolean = false): ScreenMode =
             entries.first {
-                it.capture == capture && it.dual == dual &&
+                !it.guided && it.capture == capture && it.dual == dual &&
                     it.night == (night && !dual && !astro && capture == CaptureMode.PHOTO) &&
                     it.astro == (astro && !dual && !night && capture == CaptureMode.PHOTO)
             }
@@ -35,6 +39,7 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
 
 /** Where on the camera screen a control sits. */
 enum class Place(val label: String) {
+    VIEWFINDER("Sucher"),
     STATUS_BAND("Schwarzband oben"),
     TOP_BAR("Kopfzeile"),
     FOCUS_RING("am Fokus-Ring"),
@@ -51,6 +56,10 @@ enum class Place(val label: String) {
 
 /** Every control the camera screen can show, each at exactly one [place]. */
 enum class Control(val label: String, val place: Place) {
+    GUIDE("Ziel und Fortschritt", Place.VIEWFINDER),
+    PANO_LENS("Feste Linsenstufen", Place.ABOVE_SHUTTER),
+    PANO_CANCEL("Serie abbrechen", Place.SHUTTER_ROW),
+    SPHERE_VIEWER("Kugel öffnen", Place.SHUTTER_ROW),
     /** The „?“ opening Info & Hilfe (#138): general things, not camera settings; in every mode, gone while busy like the rail. */
     HELP("Info & Hilfe", Place.STATUS_BAND),
     SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
@@ -191,6 +200,17 @@ object ControlMap {
             locked = setOf(Control.LIGHT, Control.DUAL),
             upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
             unavailable = setOf(Control.PRO_WARMTH),
+        ),
+        // Independent, fixed 4:3 capture sessions. Never route a series past an active Filmchen.
+        ModeEntry(
+            ScreenMode.PANORAMA, "Panorama", CaptureWorld.PHOTO,
+            setOf(Control.GUIDE, Control.PANO_LENS, Control.PANO_CANCEL, Control.LENS_SWITCH),
+            locked = setOf(Control.LIGHT, Control.DUAL),
+        ),
+        ModeEntry(
+            ScreenMode.SPHERE, "360°", CaptureWorld.PHOTO,
+            setOf(Control.GUIDE, Control.PANO_LENS, Control.PANO_CANCEL, Control.SPHERE_VIEWER),
+            locked = setOf(Control.LIGHT, Control.DUAL),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).
         ModeEntry(

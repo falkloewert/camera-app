@@ -30,12 +30,12 @@
 | # | Feature / Baustein | Status | Ziel-Modul (v2) | Referenz |
 |---|---|---|---|---|
 | 0 | **Hardware-Machbarkeits-Spike** (Extensions, Ultra HDR, Dual-Cam, Pro/240 fps, Immich 360°) | **Abgeschlossen (2026-11-23)**: am Pixel 9 Pro bestätigt, Ergebnisse in Issue #20 | `:spike` | Issue #20 |
-| R | **Rust-Stitching-Kern** (Voll-Pano, Vertikal-Fix, 360°-Sphäre, GPano-XMP, EXIF & Abbruch) | **Gebaut & gemergt (PR #25, Issue #27)**, NDK-Anbindung in M3 | `rust/panorama-stitcher/` | Issue #23, #27 |
+| R | **Rust-Stitching-Kern** (Voll-Pano, Vertikal-Fix, 360°-Sphäre, GPano-XMP, EXIF & Abbruch) | **Gebaut & gemergt (PR #25, Issue #27)**, NDK-Anbindung #244 | `rust/panorama-stitcher/` | Issue #23, #27 |
 | B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Erledigt** (neutrale Basis, PR #61) | `:app`, `:core-*` | Issue #16 |
-| 1 | **360°-Photo-Sphere + interaktiver Viewer + Immich** | **Offen** | `:feature-panorama360` | §4.1 |
+| 1 | **360°-Photo-Sphere + interaktiver Viewer + Immich** | **MVP #244** · Abnahme am Pixel und in Immich offen | `:feature-panorama360` | §4.1 |
 | 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **Gebaut**: Aufnahme-Ziel, Speicherung, Liste mit Papierkorb (#88); Editor #89, Export #90, Fotos #96 (2026-12-08), Sicherung in `Documents/` (#111); Feinschliff in Einzel-Issues | `:feature-filmchen`, `:core-media` | §4.2 |
 | 3 | **Dual-Kamera** (Selfie-Blase, Zoom auf dem großen Bild) | **Erledigt (2026-12-01, `:app-v2`)**: Schalter „Dual“ in der Leiste (seit #125, vorher Modus) für Foto und Video, Blase in jede Ecke ziehbar | `:app-v2`, `:core-camera` | §4.3, Issue #58 |
-| 4 | **Panorama (Weitwinkel, waagerecht/senkrecht, Selfie)** | **v1 teilweise** – **PM-17 (volle Auflösung)** & **PM-18 (vertikal)** offen → Neubau auf Rust-Kern | `:feature-panorama360` | §4.4 |
+| 4 | **Panorama (Weitwinkel, waagerecht/senkrecht, Selfie)** | **MVP #244** · PM-16/17/18 auf Rust-Kern, Praxisprüfung offen | `:feature-panorama360` | §4.4 |
 | 5 | **Kamera während Videoaufnahme umdrehen** | **Erledigt (`:app-v2`, PR #47)**: CameraX-Persistent-Recording, ein Clip mit beiden Kameras | `:app-v2` | PR #47 |
 | 6 | **Material-3-UI (Kamera-Chrome, Zoom-Rad, Blätter, Pro-Panel, Overlays)** | **Designsprache Material 3 (m3.material.io, Entscheidung 2026-11-23)**; v1-Werte nur Orientierung für Kamera-Spezifisches | `:core-ui`, `:feature-camera` | `DESIGN-SYSTEM.md` |
 | 7 | **Zeitraffer & Zeitlupe (120/240 fps)** | **Erledigt (`:app-v2`)**: Zeitlupe 4×/8× (`HighSpeedVideoSessionConfig`), Zeitraffer 5×–120× (Issue #53) | `:app-v2` | §4.5 |
@@ -57,7 +57,7 @@
 5. **Meilenstein 2 – Parallele Feature-Module (getrennte Worktrees):**
    - **Strang A (`:feature-filmchen`):** Projekt-Liste, Persistenz, 30-Tage-Papierkorb, Clip-Aufnahme, Mini-Editor, Media3-Export & CapCut-Ordner-Export.
    - **Strang B (`:feature-dualcam`):** Selfie-Bubble auf Basis der gemessenen Spike-Parameter.
-6. **Meilenstein 3 – Vollauflösungs-Panorama & 360° (`:feature-panorama360`):** Android-NDK-Anbindung des Rust-Stitching-Kerns für PM-17 (volle Auflösung), PM-18 (vertikal unverzerrt), Endnaht-Ausgleich (PM-16) und Feature 1 (360°-Photo-Sphere + In-App-Viewer + Immich).
+6. **Meilenstein 3 – Vollauflösungs-Panorama & 360° (`:feature-panorama360`, MVP #244):** Android-NDK-Anbindung des Rust-Stitching-Kerns für PM-17 (volle Auflösung), PM-18 (vertikal unverzerrt), Endnaht-Ausgleich (PM-16) und Feature 1 (360°-Photo-Sphere + In-App-Viewer + Immich).
 
 ---
 
@@ -67,7 +67,9 @@
 - **Ziel:** Echtes mehrreihiges 360°-Kugelpanorama wie früher bei Pixel Photo Sphere, inkl. interaktivem In-App-Viewer (Wischen/Drehen).
 - **Pflicht-Anforderung Immich:** Gespeicherte JPEGs müssen von Immich zuverlässig als interaktive 360°-Kugel gerendert werden → standardkonformes **Equirectangular-JPEG** mit vollständigem **GPano-XMP** (`GPano:ProjectionType="equirectangular"`, `GPano:UsePanoramaViewer="True"`, exakte `FullPano*`/`CroppedArea*`-Tags).
 - **Auflösung:** Volle Auflösung ohne OOM (gleiche harte Vorgabe wie PM-17) über den Disk-gestützten Rust-Stitching-Kern (`rust/panorama-stitcher/`).
-- **Offen für Implementierung:** Kugelführungs-Overlay (Rotation-Vector-Zielpunkte in Compose), Wahl des In-App-360°-Viewers.
+- **Bedienung (#244)** In der Foto-Welt „360°“ wählen. Rückkamera am Horizont ausrichten und auslösen. Nacheinander die Punkte in den Kreis führen und die Linie waagerecht halten. Der Sensor steuert die Aufnahmen rundum, dann oberhalb und unterhalb des Horizonts. Erst nach allen Zielen entsteht ein 2:1-JPEG.
+- **Ansehen** Die fertige Kugel öffnet ein Tipp auf das Vorschaubild oder die Benachrichtigung. Wischen dreht den Blick, zwei Finger zoomen. Für frühere Kugeln „360° öffnen“ antippen und ein 2:1-Bild auswählen. Nur die Vorschau ist auf 2048 × 1024 begrenzt.
+- **Grenzen beider Serien** Rotation-Vector und bekannte Optik erforderlich. Bei aktivem Filmchen oder Dual entfallen beide Modi. Abbruch oder Zurück verwirft die Serie. Das Zusammenfügen läuft im Hintergrund, auch bei geschlossener App, die Kamera ist sofort wieder frei. In die Galerie kommt erst das fertige Bild, sonst lüde Immich es doppelt hoch. Der Wechsel zu einer anderen App beendet eine laufende Aufnahme, ein begonnenes Zusammenfügen geht auch nach Prozessende weiter.
 
 ### 4.2 Feature 2 – Filmchen-Modus (Clip-Tagebuch)
 - **Ziel:** Über einen Tag oder längeren Zeitraum kurze Videoclips und Fotos zu einem Filmchen sammeln und am Ende simpel schneiden. Vorbild: Multi-Snap und Regisseur-Modus von Snapchat, aber mit Filmchen, die über Tage offen bleiben (gibt es dort nicht).
@@ -94,8 +96,9 @@
   - **Automatische Schwenk-Achse aus Geräte-Orientierung** (kein manueller Umschalter): hochkant → waagerechtes Panorama (bis 360°), quer → senkrechtes Panorama (bis 180°).
   - **Selfie-Panorama** unterstützt.
   - Aufnahme-Seitenverhältnis fest 4:3 (maximales Sichtfeld in Schwenkrichtung); Format-Zeile im Blatt im Panorama ausgeblendet.
+- **Bedienung (#244)** Hochkant auslösen und nach links oder rechts schwenken, die Startneigung (bis 30°) bleibt erhalten. Quer auslösen und nach oben oder unten schwenken, Start in jeder Höhe, auch direkt nach oben. Ist ein Ende erreicht, geht es am anderen weiter, so sind von jedem Start aus 360° und 180° möglich. Senkrecht reicht es von genau oben bis genau unten. Der Abstand der Ziele folgt der Fokus-Entfernung jedes Fotos: nah (etwa 1 m) gut 20°, im Zimmer (2 m) etwa 33°, im Freien bis 45°, höchstens 62 % des Bildwinkels, senkrecht höchstens 28°. Ohne brauchbaren Entfernungswert 32°. Die Kugel hat feste Ziele. Der Fortschritt steht in Grad. Waagerechte und senkrechte Panoramen schneidet der Rust-Kern auf das größte lückenlos gefüllte Rechteck zu, ohne Schalter. Der Auslöser speichert Teilstücke ab ausreichender Abdeckung. Am letzten Ziel speichert die App automatisch. Waagerechte Bilder erhalten die GPano-Maße des Ausschnitts.
 - **PM-Punkt 17 – Volle Auflösung (harte Anforderung, Falk 2026-10-11):** Keine Verkleinerung der Einzelbilder mehr (`max_panorama_width_c = 2080` aus Open Camera ist damit endgültig verworfen). Ohne volle Auflösung fällt Panorama weg. Lösung: Disk-gestützter Rust-Stitching-Kern (Issue #23) mit Proxy-Alignment und Kachel-/Streaming-Warping in voller Auflösung.
-- **PM-Punkt 18 – Vertikales Panorama (Fehler in v1):** Muss garantiert hochkant und unverzerrt in Galerie & Immich erscheinen (korrekte Achsen-Projektion, EXIF-Orientierung und GPano-Pitch-Tags im Rust-Kern).
+- **PM-Punkt 18 – Vertikales Panorama (Fehler in v1):** Die transversale Projektion liefert ein aufrechtes Hochformat. Wie im Rust-Kern vorgesehen entfällt bei diesem flachen Bild die Kennzeichnung als equirektangulare Kugel, damit Betrachter es nicht verzerren.
 - **PM-Punkt 16 – Endnaht-Drift:** Restdrift der 360°-Endnaht über die letzten Bilder sauber ausgleichen (direkt im Rust-Stitcher gelöst).
 
 ### 4.5 Feature 7 – Zeitraffer & Zeitlupe (v1-Verhalten als v2-Vorgabe)

@@ -658,6 +658,8 @@ class CameraXEngine(
                 Trace.endSection()
             }
         }
+        // An independent guided session may now own the provider. A stale queued bind must not unbind it.
+        if (attachment == null) return
         val closingDual = dualBinding != null
         val closingNight = boundNight
         val switchingDual = closingDual || _state.value.dual
@@ -1763,7 +1765,7 @@ private const val AWB_UPDATE_INTERVAL_MS = 250L
  * longer costs no black frame; a too short limit (150 ms until #238) dropped the frame under load and made the
  * switch black instead. Bounded so a hung copy cannot hold the switch forever.
  */
-private const val FREEZE_TIMEOUT_MS = 1500L
+private const val FREEZE_TIMEOUT_MS = 2500L
 
 private val staleClipsCleared = AtomicBoolean(false)
 

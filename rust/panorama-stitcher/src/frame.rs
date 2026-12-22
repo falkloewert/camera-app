@@ -1,4 +1,4 @@
-//! Frame descriptors, proxy downsampling, and strictly memory-budgeted LRU full-res cache.
+//! Frame descriptors, proxy downsampling, and a memory-budgeted cache of the visible cut-outs.
 //!
 //! Full-resolution images stay on disk and are loaded on demand during strip rendering.
 //! Alignment operates exclusively on compact downsampled proxies (PM-17).
@@ -11,6 +11,7 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage};
 
 use crate::math::CameraPose;
+use crate::parallel::{map_parallel_on, threads};
 use crate::{CancelGuard, CancellationToken, StitchError};
 
 /// Backing storage for an input frame.
@@ -93,22 +94,24 @@ impl FrameDescriptor {
     }
 }
 
-/// Compact downsampled grayscale proxy used for fast, low-RAM alignment and gain estimation.
+/// Compact downsampled copy used for fast, low-RAM alignment and gain estimation.
 #[derive(Debug, Clone)]
 pub struct ProxyFrame {
     pub width: u32,
     pub height: u32,
     /// Grayscale luma values in `[0.0, 255.0]`.
     pub luma: Vec<f32>,
+    /// RGB24 of the same size, for seams and color blending. Empty in luma-only copies.
+    pub rgb: Vec<u8>,
 }
 
 impl ProxyFrame {
     pub fn memory_bytes(&self) -> u64 {
-        (self.luma.len() * std::mem::size_of::<f32>()) as u64
+        (self.luma.len() * std::mem::size_of::<f32>() + self.rgb.len()) as u64
     }
 }
 
-/// Decoded full-resolution RGB24 frame stored temporarily in the bounded LRU cache.
+/// Decoded full-resolution RGB24 frame.
 #[derive(Debug, Clone)]
 pub struct DecodedFrame {
     pub width: u32,
@@ -207,47 +210,37 @@ pub(crate) fn probe_descriptors_with_cancel(
     Ok(out)
 }
 
-/// Loads each frame sequentially, builds its compact proxy, and drops the full-resolution buffer
-/// immediately so at most 1 full-res frame is in memory during the proxy extraction phase.
-pub fn build_proxies_streaming(
+/// Decodes every frame once for its proxy. As many at a time as the budget has room for, only the
+/// proxies stay in memory.
+pub(crate) fn build_proxies(
     inputs: &[FrameInput],
+    descriptors: &[FrameDescriptor],
     max_dim: u32,
-) -> Result<(Vec<ProxyFrame>, u64), StitchError> {
-    build_proxies_streaming_with_cancel(inputs, max_dim, CancelGuard::none())
-}
-
-/// Cancellable variant of [`build_proxies_streaming`].
-pub fn build_proxies_streaming_cancellable(
-    inputs: &[FrameInput],
-    max_dim: u32,
-    cancel: Option<&CancellationToken>,
-) -> Result<(Vec<ProxyFrame>, u64), StitchError> {
-    build_proxies_streaming_with_cancel(inputs, max_dim, CancelGuard::single(cancel))
-}
-
-pub(crate) fn build_proxies_streaming_with_cancel(
-    inputs: &[FrameInput],
-    max_dim: u32,
+    budget_bytes: u64,
     cancel: CancelGuard<'_>,
 ) -> Result<(Vec<ProxyFrame>, u64), StitchError> {
     let max_dim = max_dim.max(32);
-    let mut proxies = Vec::with_capacity(inputs.len());
-    let mut peak_temp_bytes: u64 = 0;
-    let mut total_proxy_bytes: u64 = 0;
-
-    for input in inputs {
+    let largest = largest_frame_bytes(descriptors);
+    let workers = decoders(budget_bytes, largest);
+    let proxies = map_parallel_on(workers, inputs.len(), |i| {
         cancel.check()?;
-        let decoded = decode_frame(input)?;
-        cancel.check()?;
-        let decoded_bytes = decoded.bytes();
-        let proxy = downsample_to_proxy(&decoded, max_dim);
-        total_proxy_bytes += proxy.memory_bytes();
-        peak_temp_bytes = peak_temp_bytes.max(total_proxy_bytes + decoded_bytes);
-        proxies.push(proxy);
-        // `decoded` is dropped here before the next frame is opened!
-    }
+        Ok(downsample_to_proxy(&decode_frame(&inputs[i])?, max_dim))
+    })?;
+    let proxy_bytes: u64 = proxies.iter().map(ProxyFrame::memory_bytes).sum();
+    Ok((proxies, proxy_bytes + largest * workers as u64))
+}
 
-    Ok((proxies, peak_temp_bytes))
+fn largest_frame_bytes(descriptors: &[FrameDescriptor]) -> u64 {
+    descriptors
+        .iter()
+        .map(FrameDescriptor::decoded_bytes)
+        .max()
+        .unwrap_or(1)
+}
+
+/// Decoding needs about twice the finished pixels for a moment.
+fn decoders(budget_bytes: u64, frame_bytes: u64) -> usize {
+    ((budget_bytes / (2 * frame_bytes.max(1))) as usize).clamp(1, threads())
 }
 
 /// Decodes a single full-resolution frame from disk (applying EXIF orientation 1..=8 so output
@@ -291,58 +284,95 @@ pub fn decode_frame(input: &FrameInput) -> Result<DecodedFrame, StitchError> {
     }
 }
 
-/// Area-averaging downsample to grayscale luma proxy (fast, alias-free for correlation).
+/// Area-averaging downsample, alias-free for correlation.
 fn downsample_to_proxy(frame: &DecodedFrame, max_dim: u32) -> ProxyFrame {
-    let src_w = frame.width;
-    let src_h = frame.height;
-    let longest = src_w.max(src_h);
-    let (dst_w, dst_h) = if longest <= max_dim {
-        (src_w, src_h)
-    } else {
-        let scale = f64::from(max_dim) / f64::from(longest);
-        (
-            ((f64::from(src_w) * scale).round() as u32).max(16),
-            ((f64::from(src_h) * scale).round() as u32).max(16),
-        )
-    };
-
-    let mut luma = vec![0.0f32; (dst_w * dst_h) as usize];
-    let sw = src_w as usize;
-    let sh = src_h as usize;
-    let dw = dst_w as usize;
-    let dh = dst_h as usize;
-    let raw = &frame.rgb;
-
-    for dy in 0..dh {
-        let y0 = (dy * sh) / dh;
-        let y1 = (((dy + 1) * sh) / dh).max(y0 + 1).min(sh);
-        for dx in 0..dw {
-            let x0 = (dx * sw) / dw;
-            let x1 = (((dx + 1) * sw) / dw).max(x0 + 1).min(sw);
-            let mut sum = 0.0f32;
-            let mut count = 0u32;
-            for sy in y0..y1 {
-                let row_off = sy * sw;
-                for sx in x0..x1 {
-                    let p = (row_off + sx) * 3;
-                    sum += 0.299 * f32::from(raw[p])
-                        + 0.587 * f32::from(raw[p + 1])
-                        + 0.114 * f32::from(raw[p + 2]);
-                    count += 1;
-                }
-            }
-            luma[dy * dw + dx] = sum / (count.max(1) as f32);
-        }
-    }
-
+    let (dst_w, dst_h) = fit(frame.width, frame.height, max_dim);
+    let rgb = area_average::<3, _>(
+        &frame.rgb,
+        (frame.width as usize, frame.height as usize),
+        (dst_w as usize, dst_h as usize),
+        |v| f32::from(*v),
+    );
+    let luma = rgb
+        .chunks_exact(3)
+        .map(|p| 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2])
+        .collect();
     ProxyFrame {
         width: dst_w,
         height: dst_h,
         luma,
+        rgb: rgb.into_iter().map(|v| v.round() as u8).collect(),
     }
 }
 
-/// Cache telemetry for verifying bounded-RAM disk streaming in tests and diagnostics.
+/// Smaller copy without color.
+pub(crate) fn downsample_luma(proxy: &ProxyFrame, max_dim: u32) -> ProxyFrame {
+    let (width, height) = fit(proxy.width, proxy.height, max_dim);
+    ProxyFrame {
+        width,
+        height,
+        luma: area_average::<1, _>(
+            &proxy.luma,
+            (proxy.width as usize, proxy.height as usize),
+            (width as usize, height as usize),
+            |v| *v,
+        ),
+        rgb: Vec::new(),
+    }
+}
+
+/// Color of the proxy with about `width` columns.
+pub(crate) fn downsample_rgb(proxy: &ProxyFrame, width: u32) -> (u32, u32, Vec<u8>) {
+    let w = width.clamp(1, proxy.width);
+    let h = (proxy.height * w / proxy.width).max(1);
+    let rgb = area_average::<3, _>(
+        &proxy.rgb,
+        (proxy.width as usize, proxy.height as usize),
+        (w as usize, h as usize),
+        |v| f32::from(*v),
+    );
+    (w, h, rgb.into_iter().map(|v| v.round() as u8).collect())
+}
+
+fn fit(w: u32, h: u32, max_dim: u32) -> (u32, u32) {
+    let longest = w.max(h);
+    if longest <= max_dim {
+        return (w, h);
+    }
+    let scale = f64::from(max_dim) / f64::from(longest);
+    let side = |v: u32| ((f64::from(v) * scale).round() as u32).max(16);
+    (side(w), side(h))
+}
+
+fn area_average<const N: usize, T>(
+    src: &[T],
+    (sw, sh): (usize, usize),
+    (dw, dh): (usize, usize),
+    value: impl Fn(&T) -> f32,
+) -> Vec<f32> {
+    let mut out = Vec::with_capacity(dw * dh * N);
+    for dy in 0..dh {
+        let y0 = dy * sh / dh;
+        let y1 = ((dy + 1) * sh / dh).max(y0 + 1).min(sh);
+        for dx in 0..dw {
+            let x0 = dx * sw / dw;
+            let x1 = ((dx + 1) * sw / dw).max(x0 + 1).min(sw);
+            let mut sum = [0.0f32; N];
+            for sy in y0..y1 {
+                for px in src[(sy * sw + x0) * N..(sy * sw + x1) * N].chunks_exact(N) {
+                    for (s, v) in sum.iter_mut().zip(px) {
+                        *s += value(v);
+                    }
+                }
+            }
+            let count = ((y1 - y0) * (x1 - x0)) as f32;
+            out.extend(sum.map(|s| s / count));
+        }
+    }
+    out
+}
+
+/// Cache telemetry for tests and diagnostics.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FrameCacheStats {
     pub peak_cached_frames: usize,
@@ -352,87 +382,122 @@ pub struct FrameCacheStats {
     pub evictions: usize,
 }
 
-struct CacheEntry {
-    index: usize,
-    frame: DecodedFrame,
+/// The part of a frame that the seams leave visible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SourceRect {
+    pub x0: u32,
+    pub y0: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
-/// Strictly memory-budgeted LRU cache of decoded full-resolution frames.
-///
-/// Guarantees that cached decoded bytes never exceed `budget_bytes` (except when a single
-/// source frame alone exceeds `budget_bytes`, in which case at most 1 frame is kept at a time).
-pub struct FrameCache<'a> {
+/// Decoded cut-out, position in the full frame included.
+pub(crate) struct Cutout {
+    pub rect: SourceRect,
+    pub rgb: Vec<u8>,
+}
+
+/// Decoded cut-outs for one strip after the other, kept within the memory budget. A frame leaves for
+/// good after its last strip.
+pub(crate) struct CutoutCache<'a> {
     inputs: &'a [FrameInput],
-    descriptors: &'a [FrameDescriptor],
+    rects: &'a [SourceRect],
+    decoders: usize,
     budget_bytes: u64,
-    current_bytes: u64,
-    entries: VecDeque<CacheEntry>,
-    stats: FrameCacheStats,
+    entries: VecDeque<(usize, Arc<Cutout>)>,
+    pub stats: FrameCacheStats,
 }
 
-impl<'a> FrameCache<'a> {
+impl<'a> CutoutCache<'a> {
     pub fn new(
         inputs: &'a [FrameInput],
-        descriptors: &'a [FrameDescriptor],
+        descriptors: &[FrameDescriptor],
+        rects: &'a [SourceRect],
         budget_bytes: u64,
     ) -> Self {
         Self {
             inputs,
-            descriptors,
+            rects,
+            decoders: decoders(budget_bytes, largest_frame_bytes(descriptors)),
             budget_bytes,
-            current_bytes: 0,
             entries: VecDeque::new(),
             stats: FrameCacheStats::default(),
         }
     }
 
-    /// Returns the decoded full-resolution frame `index`, loading from disk and evicting LRU
-    /// entries first if needed to stay within `budget_bytes`.
-    pub fn get(&mut self, index: usize) -> Result<DecodedFrame, StitchError> {
-        if let Some(pos) = self.entries.iter().position(|e| e.index == index) {
-            self.stats.cache_hits += 1;
-            let entry = self.entries.remove(pos).expect("position validated");
-            let frame = entry.frame.clone();
-            self.entries.push_back(entry);
-            return Ok(frame);
+    fn cached_bytes(&self) -> u64 {
+        self.entries.iter().map(|(_, c)| c.rgb.len() as u64).sum()
+    }
+
+    /// How many of `wanted` fit at once, at least one.
+    pub fn batch(&self, wanted: &[usize]) -> usize {
+        let mut bytes = 0;
+        wanted
+            .iter()
+            .take_while(|&&i| {
+                bytes += u64::from(self.rects[i].width) * u64::from(self.rects[i].height) * 3;
+                bytes <= self.budget_bytes
+            })
+            .count()
+            .max(1)
+    }
+
+    pub fn drop_finished(&mut self, finished: impl Fn(usize) -> bool) {
+        self.entries.retain(|(i, _)| !finished(*i));
+    }
+
+    /// All of `wanted` in order, decoded in parallel where missing.
+    pub fn load(
+        &mut self,
+        wanted: &[usize],
+        cancel: CancelGuard<'_>,
+    ) -> Result<Vec<Arc<Cutout>>, StitchError> {
+        let missing: Vec<usize> = wanted
+            .iter()
+            .copied()
+            .filter(|i| self.entries.iter().all(|(k, _)| k != i))
+            .collect();
+        self.stats.cache_hits += wanted.len() - missing.len();
+        self.stats.disk_loads += missing.len();
+        let incoming: u64 = missing
+            .iter()
+            .map(|&i| u64::from(self.rects[i].width) * u64::from(self.rects[i].height) * 3)
+            .sum();
+        // Make room first, so the peak stays within the budget.
+        while self.cached_bytes() + incoming > self.budget_bytes {
+            let Some(old) = self.entries.iter().position(|(k, _)| !wanted.contains(k)) else {
+                break;
+            };
+            self.entries.remove(old);
+            self.stats.evictions += 1;
         }
-
-        let incoming_bytes = self.descriptors[index].decoded_bytes();
-        // Evict oldest entries BEFORE decoding the new frame so peak RAM stays bounded!
-        while !self.entries.is_empty()
-            && self.current_bytes.saturating_add(incoming_bytes) > self.budget_bytes
-        {
-            if let Some(evicted) = self.entries.pop_front() {
-                self.current_bytes = self.current_bytes.saturating_sub(evicted.frame.bytes());
-                self.stats.evictions += 1;
-            }
-        }
-
-        let decoded = decode_frame(&self.inputs[index])?;
-        let bytes = decoded.bytes();
-        self.stats.disk_loads += 1;
-
-        self.current_bytes = self.current_bytes.saturating_add(bytes);
-        self.entries.push_back(CacheEntry {
-            index,
-            frame: decoded.clone(),
-        });
-
+        let loaded = map_parallel_on(self.decoders, missing.len(), |k| {
+            cancel.check()?;
+            let i = missing[k];
+            Ok((
+                i,
+                Arc::new(cut(&decode_frame(&self.inputs[i])?, self.rects[i])),
+            ))
+        })?;
+        self.entries.extend(loaded);
         self.stats.peak_cached_frames = self.stats.peak_cached_frames.max(self.entries.len());
-        self.stats.peak_cached_bytes = self.stats.peak_cached_bytes.max(self.current_bytes);
-
-        Ok(decoded)
+        self.stats.peak_cached_bytes = self.stats.peak_cached_bytes.max(self.cached_bytes());
+        Ok(wanted
+            .iter()
+            .filter_map(|i| self.entries.iter().find(|(k, _)| k == i))
+            .map(|(_, c)| Arc::clone(c))
+            .collect())
     }
+}
 
-    /// Drops all cached frames immediately.
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.current_bytes = 0;
+fn cut(frame: &DecodedFrame, rect: SourceRect) -> Cutout {
+    let row = rect.width as usize * 3;
+    let mut rgb = Vec::with_capacity(row * rect.height as usize);
+    for y in rect.y0..rect.y0 + rect.height {
+        let start = (y as usize * frame.width as usize + rect.x0 as usize) * 3;
+        rgb.extend_from_slice(&frame.rgb[start..start + row]);
     }
-
-    pub fn stats(&self) -> FrameCacheStats {
-        self.stats
-    }
+    Cutout { rect, rgb }
 }
 
 #[cfg(test)]
@@ -706,7 +771,13 @@ mod tests {
             Err(StitchError::Cancelled)
         ));
         assert!(matches!(
-            build_proxies_streaming_cancellable(std::slice::from_ref(&input), 64, Some(&token)),
+            build_proxies(
+                std::slice::from_ref(&input),
+                &[],
+                64,
+                1 << 20,
+                CancelGuard::single(Some(&token))
+            ),
             Err(StitchError::Cancelled)
         ));
     }
