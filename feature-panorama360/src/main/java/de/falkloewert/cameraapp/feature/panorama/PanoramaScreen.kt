@@ -394,7 +394,8 @@ private fun Guide(
             }
         }
         Row(
-            Modifier.offset(y = 58.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
+            // Further out than any dot or the horizon can get.
+            Modifier.offset(y = REACH + 24.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
                 .padding(horizontal = 12.dp, vertical = 5.dp).testTag("PANO_LEVEL"),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
