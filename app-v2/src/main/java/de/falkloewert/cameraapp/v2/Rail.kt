@@ -81,6 +81,9 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
+// Manual expansion is quicker than the mode/recording visibility changes in Presence.
+private fun foldDuration(open: Boolean) = if (open) 150 else 120
+
 /**
  * The rail top right (#125, like Snapchat): light, night, dual and Filmchen as symbols, the timer too while set
  * (#136), otherwise it and the grid sit behind the arrow; opened, every button carries its name. While recording the
@@ -137,7 +140,7 @@ internal fun Rail(
         )
     }
     // The arrow turns like the buttons fade, it does not flip.
-    val arrowAngle = animateFloatAsState(if (open) 180f else 0f, tween(FADE_MS), label = "arrow")
+    val arrowAngle = animateFloatAsState(if (open) 180f else 0f, tween(foldDuration(open), easing = SLIDE_EASING), label = "arrow")
     RailColumn(modifier) {
         // Every button fades in and away (Presence.kt), also when a recording or countdown starts. One place per
         // button: a button turning grey only dims, nothing below moves; one that goes closes its gap gliding (§7).
@@ -286,7 +289,7 @@ private class FoldPlace(val presence: State<Float>, val content: @Composable () 
 private fun <T : Any> foldPlace(value: T?, content: @Composable (T) -> Unit): FoldPlace {
     var last by remember { mutableStateOf(value) }
     if (value != null) last = value
-    val presence = animateFloatAsState(if (value != null) 1f else 0f, tween(FADE_MS, easing = SLIDE_EASING), label = "fold")
+    val presence = animateFloatAsState(if (value != null) 1f else 0f, tween(foldDuration(value != null), easing = SLIDE_EASING), label = "fold")
     val composed by remember { derivedStateOf { presence.value > 0f } }
     return FoldPlace(presence) {
         val shown = last
@@ -392,7 +395,7 @@ private fun RailRow(label: String, open: Boolean, hint: String? = null, button: 
 
 @Composable
 private fun RailLabel(label: String?, modifier: Modifier = Modifier) {
-    FadeAway(label, modifier, slide = Orientation.Horizontal) { name ->
+    FadeAway(label, modifier, slide = Orientation.Horizontal, durationMs = foldDuration(label != null)) { name ->
         Surface(shape = CircleShape, color = overlayContainer(), modifier = Modifier.padding(end = CameraSpacing.Sm)) {
             Text(
                 name,
