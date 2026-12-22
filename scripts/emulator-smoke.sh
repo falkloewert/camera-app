@@ -229,7 +229,7 @@ tap_ui "Take photo|Foto aufnehmen"
 sleep 3
 assert_alive "photo"
 assert_new_media "$PHOTO_DIR" "$photos_before" "photo"
-find_ui "Shadows|Schatten" >/dev/null
+find_ui "White balance|Weißabgleich" >/dev/null
 capture_shot "02-photo-taken"
 adb shell input keyevent KEYCODE_BACK
 find_ui "Open adjustments|Regler öffnen" >/dev/null
