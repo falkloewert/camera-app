@@ -11,7 +11,7 @@
     <string name="viewer_failed">Choose a 2:1 equirectangular image.</string>
     <string name="hold">Hold still</string>
     <string name="aim">Move the dot into the ring</string>
-    <string name="straight">Keep the line level</string>
+    <string name="straight">Hold it straight</string>
     <string name="lower">Point the camera further down</string>
     <string name="higher">Point the camera further up</string>
     <string name="horizontal">Turn left or right · up to 360°</string>

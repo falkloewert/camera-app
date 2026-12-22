@@ -11,7 +11,7 @@
     <string name="viewer_failed">Bitte ein 2:1-Kugelbild auswählen.</string>
     <string name="hold">Stillhalten</string>
     <string name="aim">Punkt in den Kreis führen</string>
-    <string name="straight">Linie gerade halten</string>
+    <string name="straight">Gerade halten</string>
     <string name="lower">Kamera weiter nach unten richten</string>
     <string name="higher">Kamera weiter nach oben richten</string>
     <string name="horizontal">Nach links oder rechts schwenken · bis 360°</string>
