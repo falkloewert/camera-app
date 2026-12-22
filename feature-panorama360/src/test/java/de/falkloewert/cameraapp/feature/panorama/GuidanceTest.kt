@@ -119,7 +119,7 @@ class GuidanceTest {
         for (diopters in listOf(null, 0f, 1f)) for (miss in listOf(0.0, 3.5)) for (choose in choices) {
             val sweep = planSweep(false, 0, false, Pose(178.0, -21.0), .5, 1f)
             val (taken, done) = walk(sweep, diopters, miss, choose)
-            assertEquals(178.0, taken.first().yaw, 4.0)
+            assertEquals(0.0, wrap(taken.first().yaw - 178), 4.0)
             assertTrue(taken.all { it.pitch == -21.0 })
             val yaws = taken.map { it.yaw.mod(360.0) }.sorted()
             val gaps = yaws.zipWithNext { a, b -> b - a } + (yaws.first() + 360 - yaws.last())
