@@ -505,6 +505,8 @@ object CameraStateReducer {
                 state.astroMode -> reject(state, CameraErrorCode.NOT_READY, "astro needs its own capture action")
                 state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND ->
                     reject(state, CameraErrorCode.NOT_READY, "photo needs bound photo mode")
+                // One night shot at a time; a second press would queue or abort it by accident.
+                state.nightCaptureRunning -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 // The bound session decides, not the wish: a lens may have fallen back to normal photos.
                 state.boundNight -> accept(
                     state.copy(
@@ -516,6 +518,9 @@ object CameraStateReducer {
                 )
                 else -> accept(triggered(state, ShutterTrigger.PHOTO).copy(photosInProgress = state.photosInProgress + 1))
             }
+
+            CameraAction.CancelNight ->
+                if (state.nightCaptureRunning) accept(rebinding(state.withoutPendingPhotos())) else ignore(state)
 
             CameraAction.StartAstro -> when {
                 !astroActive(state, caps) -> reject(state, CameraErrorCode.NOT_READY, "astro needs astro mode on a capable lens")

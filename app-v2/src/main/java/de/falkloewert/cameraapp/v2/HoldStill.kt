@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -131,12 +132,19 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
 
 /** A short buzz when the night shot is over and the phone may move. */
 @Composable
-internal fun HoldStillDoneHaptic(holdStill: Boolean) {
+internal fun HoldStillDoneHaptic(holdStill: Boolean, triggerSeq: Long = 0L) {
     val haptics = LocalHapticFeedback.current
     var wasHolding by remember { mutableStateOf(false) }
-    LaunchedEffect(holdStill) {
-        if (wasHolding && !holdStill) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        wasHolding = holdStill
+    var startedTrigger by remember { mutableLongStateOf(triggerSeq) }
+    LaunchedEffect(holdStill, triggerSeq) {
+        if (holdStill) {
+            if (!wasHolding) startedTrigger = triggerSeq
+            wasHolding = true
+            return@LaunchedEffect
+        }
+        // Only a saved night photo fires its PHOTO trigger; a canceled one ends just as silently.
+        if (wasHolding && triggerSeq != startedTrigger) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        wasHolding = false
     }
 }
 

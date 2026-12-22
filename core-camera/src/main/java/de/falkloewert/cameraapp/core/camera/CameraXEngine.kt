@@ -83,6 +83,7 @@ import de.falkloewert.cameraapp.core.camera.capability.toCameraXQuality
 import de.falkloewert.cameraapp.core.camera.media.AstroPhoto
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
+import de.falkloewert.cameraapp.core.camera.media.NightPhoto
 import de.falkloewert.cameraapp.core.camera.media.SnapshotPhoto
 import de.falkloewert.cameraapp.core.camera.media.TimeLapseClip
 import kotlinx.coroutines.CancellationException
@@ -228,6 +229,16 @@ class CameraXEngine(
 
     /** Asks the bound night session for its estimate while no shot runs, see [watchNightEstimate]. */
     private var nightEstimateJob: Job? = null
+
+    /** The night photo in flight, from the shutter press until it is saved into MediaStore. */
+    @Volatile
+    private var activeNightShot: NightShot? = null
+
+    /** One night capture and its temporary cache file; [canceled] stays readable from the saving coroutine. */
+    private class NightShot(val file: File) {
+        @Volatile
+        var canceled = false
+    }
 
     /** Frame dropping of the bound time-lapse session, closed on unbind. */
     private var timeLapseEffect: OverlayEffect? = null
@@ -524,6 +535,10 @@ class CameraXEngine(
             }
             is CameraAction.SetTargetRotation -> applyRotation(_state.value.targetRotation)
             CameraAction.CapturePhoto -> takePhoto()
+            CameraAction.CancelNight -> {
+                cancelNightCapture()
+                if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
+            }
             CameraAction.StartAstro -> startAstroCapture()
             CameraAction.StopAstro -> stopAstroCapture()
             CameraAction.CancelAstro -> cancelAstroCapture()
@@ -554,6 +569,9 @@ class CameraXEngine(
     fun release() {
         released = true
         bindRequests.close()
+        activeNightShot?.let { it.canceled = true }
+        activeNightShot = null
+        clearNightCache()
         detach()
         recording?.stop()
         unbind()
@@ -1241,6 +1259,8 @@ class CameraXEngine(
 
     @OptIn(ExperimentalCamera2Interop::class)
     private fun unbindInternal() {
+        activeNightShot?.let { it.canceled = true }
+        activeNightShot = null
         camera?.takeIf { appliedWarmth != 0f }?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
         appliedExposure = 0
         appliedWarmth = 0f
@@ -1382,39 +1402,22 @@ class CameraXEngine(
         if (_state.value.dual) return takeDualPhoto()
         // CAPTURE_FAILED marks it a photo result: while recording any other failure would read as the end of the clip.
         val capture = imageCapture ?: return emit(failure(CameraErrorCode.CAPTURE_FAILED, "no image capture bound"))
-        val night = boundNight
-        val lens = _state.value.lens
+        if (boundNight) return takeNightPhoto(capture)
         val folder = _state.value.captureFolder
         val options = ImageCapture.OutputFileOptions.Builder(
             context.contentResolver,
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder),
         ).build()
-        val pressedAt = SystemClock.elapsedRealtime()
-        if (night) {
-            // A closing extension session throws here (see watchNightEstimate); the shot goes on without an estimate.
-            val estimate = runCatching { capture.realtimeCaptureLatencyEstimate }
-                .onFailure { Log.w(TAG, "Night estimate failed", it) }
-                .getOrNull()
-            if (estimate != null) {
-                Log.i(TAG, "Night shot: estimate capture ${estimate.captureLatencyMillis} ms + processing ${estimate.processingLatencyMillis} ms")
-                if (estimate != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY) {
-                    emit(CameraEvent.CaptureEstimate(NightTimes(estimate.captureLatencyMillis, estimate.processingLatencyMillis)))
-                }
-            }
-        }
         capture.takePicture(
             options,
             mainExecutor,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onCaptureProcessProgressed(progress: Int) {
-                    // ponytail: logged to calibrate the ring against the real pipeline (#142); drop once it matches.
-                    Log.i(TAG, "Night shot: progress $progress % after ${SystemClock.elapsedRealtime() - pressedAt} ms")
                     emit(CameraEvent.CaptureProgress(progress))
                 }
 
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                    if (night) Log.i(TAG, "Night shot: saved after ${SystemClock.elapsedRealtime() - pressedAt} ms")
                     val uri = outputFileResults.savedUri
                     emit(
                         if (uri != null) {
@@ -1431,21 +1434,129 @@ class CameraXEngine(
                     if (exception.imageCaptureError == ImageCapture.ERROR_CAPTURE_FAILED ||
                         exception.imageCaptureError == ImageCapture.ERROR_UNKNOWN
                     ) {
-                        when {
-                            night -> {
-                                Log.w(TAG, "Night capture failed for $lens, rebinding without", exception)
-                                nightFailed += lens
-                            }
-                            capture.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR -> {
-                                Log.w(TAG, "Ultra HDR capture failed for $lens, rebinding with JPEG", exception)
-                                ultraHdrFailed += lens
-                            }
+                        if (capture.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) {
+                            Log.w(TAG, "Ultra HDR capture failed for ${_state.value.lens}, rebinding with JPEG", exception)
+                            ultraHdrFailed += _state.value.lens
                         }
                     }
                     emit(failure(CameraErrorCode.CAPTURE_FAILED, exception.message))
                 }
             },
         )
+    }
+
+    /**
+     * A night shot writes into a cache file instead of MediaStore: CameraX can finish or drop an aborted extension
+     * request without a callback, and a canceled photo must never appear in the gallery. Only a still-active shot
+     * moves its file into MediaStore.
+     */
+    private fun takeNightPhoto(capture: ImageCapture) {
+        val lens = _state.value.lens
+        val folder = _state.value.captureFolder
+        val values = contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder)
+        val pressedAt = SystemClock.elapsedRealtime()
+        // A closing extension session throws here (see watchNightEstimate); the shot goes on without an estimate.
+        val estimate = runCatching { capture.realtimeCaptureLatencyEstimate }
+            .onFailure { Log.w(TAG, "Night estimate failed", it) }
+            .getOrNull()
+        if (estimate != null) {
+            Log.i(TAG, "Night shot: estimate capture ${estimate.captureLatencyMillis} ms + processing ${estimate.processingLatencyMillis} ms")
+            if (estimate != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY) {
+                emit(CameraEvent.CaptureEstimate(NightTimes(estimate.captureLatencyMillis, estimate.processingLatencyMillis)))
+            }
+        }
+        clearNightCache()
+        val dir = File(context.cacheDir, NIGHT_CACHE_DIR).apply { mkdirs() }
+        val shot = NightShot(File(dir, "night-${SystemClock.elapsedRealtime()}-${System.nanoTime()}.jpg"))
+        activeNightShot = shot
+        val options = ImageCapture.OutputFileOptions.Builder(shot.file).build()
+        try {
+            capture.takePicture(
+                options,
+                mainExecutor,
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onCaptureProcessProgressed(progress: Int) {
+                        if (activeNightShot !== shot || shot.canceled) return
+                        Log.i(TAG, "Night shot: progress $progress % after ${SystemClock.elapsedRealtime() - pressedAt} ms")
+                        emit(CameraEvent.CaptureProgress(progress))
+                    }
+
+                    override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                        if (activeNightShot !== shot || shot.canceled) {
+                            shot.file.delete()
+                            return
+                        }
+                        Log.i(TAG, "Night shot: captured after ${SystemClock.elapsedRealtime() - pressedAt} ms, saving")
+                        fileScope.launch { finishNightShot(shot, values, folder, pressedAt) }
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        if (activeNightShot !== shot || shot.canceled) {
+                            Log.i(TAG, "Night shot: canceled, callback ignored (${exception.message})")
+                            shot.file.delete()
+                            return
+                        }
+                        activeNightShot = null
+                        shot.file.delete()
+                        if (exception.imageCaptureError == ImageCapture.ERROR_CAPTURE_FAILED ||
+                            exception.imageCaptureError == ImageCapture.ERROR_UNKNOWN
+                        ) {
+                            Log.w(TAG, "Night capture failed for $lens, rebinding without", exception)
+                            nightFailed += lens
+                        }
+                        emit(failure(CameraErrorCode.CAPTURE_FAILED, exception.message))
+                    }
+                },
+            )
+        } catch (t: Throwable) {
+            if (activeNightShot === shot) activeNightShot = null
+            shot.file.delete()
+            Log.w(TAG, "Night capture could not start", t)
+            emit(failure(CameraErrorCode.CAPTURE_FAILED, t.message))
+        }
+    }
+
+    private suspend fun finishNightShot(shot: NightShot, values: ContentValues, folder: String?, pressedAt: Long) {
+        fun active() = activeNightShot === shot && !shot.canceled
+        val result = try {
+            val uri = NightPhoto.save(context, shot.file, values, ::active)
+            if (uri == null) {
+                Log.i(TAG, "Night shot: canceled, temp file dropped")
+                null
+            } else {
+                Log.i(TAG, "Night shot: saved after ${SystemClock.elapsedRealtime() - pressedAt} ms")
+                CameraResult.Saved(uri, CaptureMode.PHOTO, subfolder = folder)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Night shot could not be saved", t)
+            CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED, "${t::class.simpleName}: ${t.message}"))
+        } finally {
+            shot.file.delete()
+        }
+        withContext(Dispatchers.Main) {
+            if (!active()) {
+                if (result is CameraResult.Saved) {
+                    fileScope.launch { runCatching { context.contentResolver.delete(result.uri.toUri(), null, null) } }
+                }
+                if (activeNightShot === shot) activeNightShot = null
+                return@withContext
+            }
+            activeNightShot = null
+            if (result != null) emit(CameraEvent.Finished(result))
+        }
+    }
+
+    private fun cancelNightCapture() {
+        val shot = activeNightShot
+        shot?.canceled = true
+        activeNightShot = null
+        shot?.file?.delete()
+        clearNightCache()
+        Log.i(TAG, "Night shot: canceled")
+    }
+
+    private fun clearNightCache() {
+        File(context.cacheDir, NIGHT_CACHE_DIR).listFiles()?.forEach { it.delete() }
     }
 
     /**
@@ -1723,6 +1834,9 @@ class CameraXEngine(
 private const val TAG = "CameraXEngine"
 
 private const val NIGHT_ESTIMATE_INTERVAL_MS = 1_000L
+
+/** Cache folder for night captures until they are saved or canceled; never visible in the gallery. */
+private const val NIGHT_CACHE_DIR = "night-capture"
 
 private const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
 
