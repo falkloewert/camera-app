@@ -71,38 +71,21 @@ object CameraStateReducer {
     /** The high-speed session runs on the main camera only, so there is nothing to zoom out to. */
     private const val SLOW_MOTION_MIN_ZOOM = 1f
 
-    /**
-     * Digital zoom on top of the longest lens a session reaches; beyond it the picture is visibly pixelated
-     * (acceptance run 2026-11-30: slow motion at 5x kept 1/70 of the detail of 1x).
-     */
-    const val MAX_DIGITAL_ZOOM = 2f
+    /** Zoom ends here even where a camera reports more, as in the old app (Falk 2026-12-19, #269). */
+    const val MAX_ZOOM_BACK = 30f
+    const val MAX_ZOOM_FRONT = 10f
 
     /** Modes the dual camera runs in: CameraX composites the bubble into a preview plus video capture. */
     val DUAL_MODES = setOf(CaptureMode.PHOTO, CaptureMode.VIDEO)
 
-    /** Zoom limits of [range] as usable in [mode]. */
-    private fun limits(mode: CaptureMode, range: ZoomRange): ZoomRange =
-        if (mode == CaptureMode.SLOW_MOTION) range.withFloor(SLOW_MOTION_MIN_ZOOM) else range
-
     /**
-     * [range] without its purely digital end: at most [MAX_DIGITAL_ZOOM] beyond the longest physical lens of
-     * [camera] (in-sensor crops count, the Pixel 9 Pro back camera ends at 2 x 10x, its front at 2x). The
-     * high-speed session runs on the main sensor only, so slow motion ends at [MAX_DIGITAL_ZOOM]. A camera
-     * without lens data that zooms no wider than 1x is a single lens. The engines pass their bound range
-     * through here.
-     * ponytail: slow motion assumes the high-speed session never switches lenses, and a camera without lens
-     * data but with zoom-out (hidden multi-camera, e.g. Samsung) keeps its full range; revisit when such a
-     * device shows up in the acceptance run.
+     * What of [range] is offered in [mode] on the [lens] camera: up to [MAX_ZOOM_BACK] or [MAX_ZOOM_FRONT], never more
+     * than the camera reports; slow motion starts at 1x. The engines pass their bound range through here.
      */
-    fun usefulZoom(range: ZoomRange, mode: CaptureMode, camera: CameraCapability?): ZoomRange {
-        val lenses = camera?.physicalLenses.orEmpty()
-        val longest = when {
-            mode == CaptureMode.SLOW_MOTION -> 1f
-            lenses.isNotEmpty() -> lenses.maxOf { it.relativeZoom }
-            range.min >= 1f -> 1f
-            else -> return range
-        }
-        return ZoomRange(range.min, range.max.coerceAtMost(longest * MAX_DIGITAL_ZOOM).coerceAtLeast(range.min))
+    fun zoomLimits(range: ZoomRange, mode: CaptureMode, lens: LensFacing): ZoomRange {
+        val floored = if (mode == CaptureMode.SLOW_MOTION) range.withFloor(SLOW_MOTION_MIN_ZOOM) else range
+        val cap = if (lens == LensFacing.FRONT) MAX_ZOOM_FRONT else MAX_ZOOM_BACK
+        return ZoomRange(floored.min, floored.max.coerceAtMost(cap).coerceAtLeast(floored.min))
     }
 
     /** A device without the wished lens (front-only tablet) starts on the one it has. */
@@ -272,7 +255,7 @@ object CameraStateReducer {
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.mode} on ${state.lens}")
                 else -> {
                     // A zoom-out from the previous mode must not carry into slow motion.
-                    val range = usefulZoom(limits(action.mode, state.zoomRange), action.mode, caps.forFacing(state.lens))
+                    val range = zoomLimits(state.zoomRange, action.mode, state.lens)
                     accept(
                         rebinding(
                             state.copy(
@@ -323,7 +306,7 @@ object CameraStateReducer {
                 action.enabled && (caps.forFacing(state.lens)?.supportsNight != true || state.lens in state.nightRefused) ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
                 else -> {
-                    val range = usefulZoom(limits(CaptureMode.PHOTO, state.zoomRange), CaptureMode.PHOTO, caps.forFacing(state.lens))
+                    val range = zoomLimits(state.zoomRange, CaptureMode.PHOTO, state.lens)
                     val next = state.copy(
                         nightMode = action.enabled,
                         astroMode = false,
@@ -346,7 +329,7 @@ object CameraStateReducer {
                 action.enabled && caps.forFacing(state.lens)?.supportsAstro != true ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no astro mode on ${state.lens}")
                 else -> {
-                    val range = usefulZoom(limits(CaptureMode.PHOTO, state.zoomRange), CaptureMode.PHOTO, caps.forFacing(state.lens))
+                    val range = zoomLimits(state.zoomRange, CaptureMode.PHOTO, state.lens)
                     val next = state.copy(
                         astroMode = action.enabled,
                         nightMode = false,
@@ -634,7 +617,7 @@ object CameraStateReducer {
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
         // The wish for exposure and white balance stays (#112); what the new session takes is CameraUiState.effectiveExposure.
         is CameraEvent.Bound -> {
-            val range = limits(state.mode, event.zoomRange)
+            val range = zoomLimits(event.zoomRange, state.mode, state.lens)
             state.copy(
                 binding = BindingStatus.BOUND,
                 cameraError = null,

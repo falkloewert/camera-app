@@ -22,7 +22,6 @@ import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
-import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -205,6 +204,8 @@ data class CameraScreenState(
     val showPause: Boolean = false,
     val isPaused: Boolean = false,
     val zoomChips: List<ZoomChip> = emptyList(),
+    /** What the camera in the frame can zoom right now; the stops and the wheel end here. */
+    val zoomRange: ZoomRange = ZoomRange.FIXED,
     /** A night photo is being taken: the phone has to stay still until it is saved. */
     val holdStill: Boolean = false,
     /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
@@ -354,7 +355,7 @@ fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
 internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, local: LocalState): CameraScreenState {
     val slowMotion = caps.forFacing(engine.lens)?.supportsSlowMotion == true
     val timeLapse = caps.forFacing(engine.lens)?.supportsTimeLapse == true
-    val zoomRange = caps.forFacing(engine.lens)?.zoomRange ?: engine.zoomRange
+    val zoomRange = effectiveZoomRange(engine, caps)
     val modes = buildList {
         add(ScreenMode.PHOTO)
         if (caps.forFacing(engine.lens)?.supportsNight == true && engine.lens !in engine.nightRefused) add(ScreenMode.NIGHT)
@@ -431,11 +432,11 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         // After a live swap the frame zooms by a crop only, see DualLayout.SWAPPED_ZOOM.
         // Hidden while a night photo is running: zooming during multi-frame capture disturbs the shot.
         zoomChips = if (allows(Control.ZOOM) && !engine.nightCaptureRunning && !astroFlow) {
-            val range = if (engine.liveSwapped) DualLayout.SWAPPED_ZOOM else zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens))
-            ZoomStops.chips(range, engine.zoomRatio)
+            ZoomStops.chips(zoomRange, engine.zoomRatio)
         } else {
             emptyList()
         },
+        zoomRange = zoomRange,
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
         nightTimes = engine.nightTimes,
@@ -635,11 +636,18 @@ internal fun viewfinderAspectForWindow(portraitAspect: Float, landscapeWindow: B
     if (landscapeWindow && portraitAspect > 0f && portraitAspect < 1f) 1f / portraitAspect else portraitAspect
 
 /**
- * The high-speed session runs on the main camera only, so slow motion offers nothing below 1x; no mode
- * offers more digital zoom than [CameraStateReducer.usefulZoom] allows.
+ * The scan's range, narrowed to what the bound session takes (night and high speed may offer less), so no stop leads
+ * past the end. During a rebind only the scan knows the coming camera.
  */
-internal fun zoomRangeFor(mode: CaptureMode, range: ZoomRange, camera: CameraCapability?): ZoomRange =
-    CameraStateReducer.usefulZoom(if (mode == CaptureMode.SLOW_MOTION) range.withFloor(1f) else range, mode, camera)
+internal fun effectiveZoomRange(engine: CameraUiState, caps: CameraCapabilities): ZoomRange {
+    if (engine.liveSwapped) return DualLayout.SWAPPED_ZOOM
+    val session = engine.zoomRange
+    val scan = caps.forFacing(engine.lens)?.zoomRange ?: session
+    val min = maxOf(scan.min, session.min)
+    val max = minOf(scan.max, session.max)
+    val range = if (engine.binding == BindingStatus.BOUND && min <= max) ZoomRange(min, max) else scan
+    return CameraStateReducer.zoomLimits(range, engine.mode, engine.lens)
+}
 
 internal fun shutterState(mode: CaptureMode, isRecording: Boolean): ShutterButtonState = when {
     mode == CaptureMode.PHOTO -> ShutterButtonState.PhotoIdle

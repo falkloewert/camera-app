@@ -387,7 +387,7 @@ class AgentControlTest {
 
     @Test
     fun zoomTakesOnlyTheStopsTheStatusLists() {
-        assertTrue(run("status").json, run("status").json.contains("\"zoom\":1.0,\"zoomstufen\":[0.5,1.0,2.0,5.0,10.0]"))
+        assertTrue(run("status").json, run("status").json.contains("\"zoom\":1.0,\"zoomstufen\":[0.5,1.0,2.0,5.0]"))
 
         assertTrue(run("zoom", "2").ok)
         assertEquals(2f, engine.state.value.zoomRatio)
