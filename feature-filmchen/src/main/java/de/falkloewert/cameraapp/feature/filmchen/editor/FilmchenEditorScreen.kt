@@ -1284,7 +1284,7 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
         Modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .semantics { this.selected = on }
+            .semantics { if (on) this.selected = true }
             .alpha(if (enabled) 1f else 0.38f)
             .widthIn(min = 48.dp)
             .heightIn(min = 48.dp)
