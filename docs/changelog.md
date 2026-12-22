@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-22 (Alt-App-Auswertung: Pro-Regler entschieden, Issues #275–#277):** ISO und Verschlusszeit werden manuell (AE aus, Helligkeit grau, Reset schaltet Automatik ein; #275), manueller Fokus kommt (#276), Fokus-Peaking später separat. Weißabgleich bleibt Warm/Kalt; die Kacheln „Belichtung“ und „Schatten“ werden entfernt (#277). `docs/alt-app-auswertung.md` nachgetragen; offen sind nur noch HDR/DRO, RAW/JPEG und Video-Seitenverhältnis.
+
 - **2026-12-22 (Alt-App-Auswertung: Rest-Entscheidungen, GPS-Issue #273):** Kopfband-Wert-Chips stehen in einer Reihe direkt rechts neben dem „?“ (nicht stapelnd). GPS-Tagging wird übernommen (Issue #273) und ist standardmäßig an, Standort-Berechtigung beim ersten Start; Serienbild bleibt v2-Feature 9 (später), Belichtungsreihe, Fotostempel, Gesichtserkennung und Auto-Ausrichten sind gestrichen. `docs/alt-app-auswertung.md` nachgetragen; offen sind nur noch HDR/RAW/Video-Verhältnis und die Pro-Regler (§3).
 
 - **2026-12-22 (Alt-App-Auswertung: Stand nachgezogen, Issues #269–#271):** Die drei bereits beschlossenen, aber noch offenen Punkte sind als Issues angelegt: Zoom-Pille + Feinjustier-Rad + Badge (#269), Auslöser-Symbol Zeitlupe/Zeitraffer (#270), Google-nahe Optik des Einstellungs-Blatts (#271). `docs/alt-app-auswertung.md` nachgezogen: gebauter Stand (#216/#223, #218, #224), Blatt-Inhalte #225–#228, „Alle zurücksetzen“ gebaut, Tag `v1-opencamera-archive` vorhanden, `:app`-Entfernung in #262; offen bleiben HDR/RAW/Video-Verhältnis, Pro-Regler, Serienbild, GPS, Stempel, Gesichtserkennung, Auto-Ausrichten und die Chip-Anordnung im Kopfband.

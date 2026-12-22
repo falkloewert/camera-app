@@ -21,6 +21,7 @@
 - **Zeitraffer:** Geschwindigkeit wie Google-Pillen plus Feinjustier-Rädchen (wie Zoom) bis maximal 1800× (Pflanzenwachstum). Zweite Einstellung „Länge“: unendlich oder feste Filmlänge, mit Standardzeiten und Rädchen; Details (Standardwerte, Radbereich, Verhalten am Ende, Anzeige) im neuen Thread. Die bestehenden v2-Faktoren 5/10/30/120 werden dafür erweitert.
 - **Stärke-Pille Zeitlupe/Zeitraffer:** Aussehen der Alt-App (dunkle Dock-Pille, Symbol + Wert) ist gesetzt; Verhalten und Feinschliff werden im neuen Thread anhand des Google-Blatt-Entwurfs geklärt.
 - **Restliche Alt-Funktionen (Falk 2026-12-22):** GPS-Tagging wird übernommen und ist **standardmäßig an**; die Standort-Berechtigung wird beim ersten Start abgefragt (Issue #273), Schalter im Einstellungs-Blatt. Serienbild bleibt v2-Feature 9 (später, kein Alt-Übernehmen); Belichtungsreihe, Fotostempel, Gesichtserkennung und Auto-Ausrichten werden gestrichen.
+- **Pro-Regler im Regler-Blatt (Falk 2026-12-22):** ISO und Verschlusszeit werden manuell (AE aus; Helligkeit dann grau mit Hinweis „Automatik aus“, „Alle zurücksetzen“ schaltet die Automatik wieder ein). Manueller Fokus ja, Fokus-Peaking folgt später separat. Weißabgleich bleibt der Warm/Kalt-Regler (kein Kelvin/Modi). Die Kacheln „Belichtung“ (doppelt zu Helligkeit) und „Schatten“ (nicht aus der Alt-App) werden gestrichen. **Issues:** #275 (ISO/Verschlusszeit), #276 (Fokus), #277 (Kacheln entfernen).
 
 ## 2. Übernahmeliste
 
@@ -63,11 +64,12 @@
 |---|---|---|---|
 | **Alle zurücksetzen** | Setzt Belichtung, Weißabgleich, Fokus, ISO, Verschlusszeit zurück | Gebaut (#216/#223): roter Gesamt-Reset im Regler-Blatt, zweiter Tipp bestätigt innerhalb 3 s; setzt Helligkeit und Warm/Kalt zurück | Abgrenzung damit geklärt: gilt für alle manuellen Regler des aktiven Modus; neue Pro-Regler (§2.3) kommen dazu. **Status: übernommen (gebaut)** |
 | **Geschwindigkeit** | Zeitlupe/Zeitraffer: Raten-Chips über dem Auslöser, Pille/Reset ausgeblendet | Chips in der Kopfzeile | Hängt an der Stärke-Pille und dem Regler-Blatt; beschlossen, Umsetzung in #217/#219. **Status: übernehmen (Issues #217/#219)** |
-| **Belichtung** | Manuell/Auto am Maßband | Helligkeit (EV-Korrektur) als Fokus-Regler (#112) | Überschneidung: EV-Korrektur (global) vs. manuelle Belichtung (ISO/Zeit). Entscheiden, ob beides bleibt und wie es zusammenspielt. **Status: besprechen** |
-| **Weißabgleich** | Manuell/Auto (Kelvin/Modi) | Warm/Kalt-Verschiebung als Fokus-Regler (#112) | Wie Belichtung: Abgrenzung klären. **Status: besprechen** |
-| **Fokus (manuell) + Fokus-Peaking** | Eigener Fokus-Regler, Fokusmodi, Peaking-Schalter (rote Kanten) | Kein manueller Fokus, kein Peaking | Feature-Entscheidung; CameraX/Camera2-Fokus + Overlay-Aufwand. **Status: besprechen** |
-| **Verschlusszeit** | Belichtungszeit-Regler (1/… bis lang) | Nicht vorhanden | Nur mit manuellem Modus sinnvoll (siehe Belichtung/ISO). **Status: besprechen** |
-| **ISO** | ISO-Regler (Drittelstufen) | Nicht vorhanden | Nur mit manuellem Modus sinnvoll. **Status: besprechen** |
+| **Belichtung** | Manuell/Auto am Maßband | Helligkeit (EV-Korrektur) als Fokus-Regler (#112); Kachel „Belichtung“ grau | Kachel „Belichtung“ streichen (doppelt zu Helligkeit); Helligkeit bleibt EV-Korrektur, bei manuellem ISO/Zeit grau mit Hinweis „Automatik aus“. **Status: streichen (Kachel, Issue #277)** |
+| **Weißabgleich** | Manuell/Auto (Kelvin/Modi) | Warm/Kalt-Verschiebung als Fokus-Regler (#112); Kachel „Weißabgleich“ nutzt denselben Wert | Bleibt Warm/Kalt, kein Kelvin/Modi. **Status: übernommen (wie gebaut)** |
+| **Fokus (manuell) + Fokus-Peaking** | Eigener Fokus-Regler, Fokusmodi, Peaking-Schalter (rote Kanten) | Kein manueller Fokus, kein Peaking; Kachel grau | Manueller Fokus-Regler übernommen (Issue #276); Fokus-Peaking später separat. **Status: übernehmen (Issue #276), Peaking später** |
+| **Verschlusszeit** | Belichtungszeit-Regler (1/… bis lang) | Nicht vorhanden; Kachel grau | Manuell mit ISO zusammen, AE aus; Grenzen aus Capabilities (Falk 2026-12-22). **Status: übernehmen (Issue #275)** |
+| **ISO** | ISO-Regler (Drittelstufen) | Nicht vorhanden; Kachel grau | Manuell mit Verschlusszeit zusammen, AE aus; Grenzen aus Capabilities (Falk 2026-12-22). **Status: übernehmen (Issue #275)** |
+| **Schatten (nur v2)** | — | Kachel „Schatten“ grau (aus dem Google-Klon) | Streichen, stammt nicht aus der Alt-App (Falk 2026-12-22). **Status: streichen (Issue #277)** |
 
 ### 2.4 Weitere Funktionen der Alt-App
 
@@ -92,11 +94,10 @@ Dual-Kamera mit Blase, Filmchen (Aufnahme-Ziel, Liste, Editor, Export), Nacht-Mo
 
 1. **Unterer Bereich:** in Arbeit/offen sind #215 (Dock & Kopfband), #217 (Stärke-Pille, Einstell-Pille, Rad bis 1800×) und #219 (Zeitraffer „Länge“); Regler-Blatt (#216/#223), Nacht-Stufen (#218) und Astro (#224) sind gebaut. Kopfband-Chips sind geklärt (eine Reihe direkt rechts neben „?“).
 2. **Einstellungs-Blatt-Inhalte (§2.2):** noch offen sind HDR/DRO, RAW/JPEG und Video-Seitenverhältnis `16:9 · 4:3`; entschieden sind Foto-MP (#225), Video-fps (#226), Objektivauswahl (#227, später), Stabilisierung Foto + Video (#228) und GPS-Tagging (#273). Blatt-Optik: #271.
-3. **Weitere Pro-Funktionen (§2.3):** manuelle Belichtung (Abgrenzung zu EV-Korrektur/Helligkeit), Weißabgleich/Kelvin (Abgrenzung zu Warm/Kalt), manueller Fokus + Peaking, Verschlusszeit, ISO.
 
 ## 4. Vorgehen & Reihenfolge
 
 1. **Einfrieren:** Altstand als Tag `v1-opencamera-archive` markieren. **Erledigt:** Tag existiert; das Entfernen von `:app` läuft im Aufräum-Issue #262 (nach Release `v0.4.0`).
-2. **Besprechen:** Die Punkte aus §2 der Reihe nach mit Falk durchgehen; Entscheidung jeweils hier eintragen. Erledigt/entschieden: Moduswahl, Zoom-Pille + Rad (#269), Auslöser-Symbole (#270), Kopfband-Grundsatz und Chip-Anordnung, Einstellungs-Blatt-Optik (#271), Blatt-Inhalte (#225–#228), GPS-Tagging (#273), Serienbild/Belichtungsreihe, Fotostempel, Gesichtserkennung, Auto-Ausrichten, Ton aus, OpenCamera-Einstellungen; unterer Bereich in #215/#217/#219. Offen: siehe §3.
-3. **Issues & PRs:** Je übernommenem Feature ein eigenes Issue mit Entscheidung und betroffenen Dateien; Umsetzung in eigenem Branch/Worktree und PR, `ControlMap`/Doku-Tabelle zuerst, Tests und `./scripts/pc-check.sh` auf dem Zorin-PC. Erstellte Issues: #215, #217, #219, #225–#228, #269–#271, #273.
+2. **Besprechen:** Die Punkte aus §2 der Reihe nach mit Falk durchgehen; Entscheidung jeweils hier eintragen. Erledigt/entschieden: Moduswahl, Zoom-Pille + Rad (#269), Auslöser-Symbole (#270), Kopfband-Grundsatz und Chip-Anordnung, Einstellungs-Blatt-Optik (#271), Blatt-Inhalte (#225–#228), GPS-Tagging (#273), Serienbild/Belichtungsreihe, Fotostempel, Gesichtserkennung, Auto-Ausrichten, Ton aus, OpenCamera-Einstellungen, Pro-Regler (#275–#277); unterer Bereich in #215/#217/#219. Offen: siehe §3.
+3. **Issues & PRs:** Je übernommenem Feature ein eigenes Issue mit Entscheidung und betroffenen Dateien; Umsetzung in eigenem Branch/Worktree und PR, `ControlMap`/Doku-Tabelle zuerst, Tests und `./scripts/pc-check.sh` auf dem Zorin-PC. Erstellte Issues: #215, #217, #219, #225–#228, #269–#271, #273, #275–#277.
 4. **Alt-App entfernen (letzter PR):** über #262: `:app` und `include ':app'` aus `settings.gradle`; alte GPL-/OpenCamera-Dateien und -Assets, `fastlane/`, `opencamera_source.txt`, `makesrcarchive.bat`, Gradle-/CI-/Skript-Verweise und Doku-Verweise (AGENTS.md, CLAUDE.md, SPEC, ARCHITECTURE, DESIGN-SYSTEM, testing-boundaries) bereinigen; `v2`/Release-Package und `check.sh` prüfen. Der Tag `v1-opencamera-archive` bleibt als Referenz.
