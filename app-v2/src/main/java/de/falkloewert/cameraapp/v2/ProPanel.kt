@@ -139,10 +139,8 @@ internal fun ProInfo(
 
 private fun Control.tileLabel() = when (this) {
     Control.PRO_BRIGHTNESS -> R.string.focus_brightness
-    Control.PRO_SHADOWS -> R.string.pro_shadows
     Control.PRO_WARMTH -> R.string.pro_warmth
     Control.PRO_FOCUS -> R.string.pro_focus
-    Control.PRO_EXPOSURE -> R.string.pro_exposure
     Control.PRO_ISO -> R.string.pro_iso
     Control.PRO_SHUTTER -> R.string.pro_time
     Control.PRO_NIGHT -> R.string.night_mode
@@ -153,10 +151,8 @@ private fun Control.tileLabel() = when (this) {
 private fun TileIcon(tile: Control, active: Boolean, angle: State<Float>) {
     val icon = when (tile) {
         Control.PRO_BRIGHTNESS -> R.drawable.ic_brightness
-        Control.PRO_SHADOWS -> R.drawable.ic_shadows
         Control.PRO_WARMTH -> R.drawable.ic_warmth
         Control.PRO_FOCUS -> R.drawable.ic_focus
-        Control.PRO_EXPOSURE -> R.drawable.ic_exposure
         Control.PRO_ISO -> null
         Control.PRO_SHUTTER -> R.drawable.ic_shutter_speed
         Control.PRO_NIGHT -> R.drawable.ic_night
