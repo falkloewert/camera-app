@@ -1,8 +1,5 @@
 package de.falkloewert.cameraapp.v2
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
@@ -129,7 +126,6 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.zIndex
@@ -206,8 +202,11 @@ private const val FROZEN_CAPTURE_MAX_EDGE = 128
 private const val FROZEN_BLUR_RADIUS = 2
 private const val FROZEN_BLUR_PASSES = 2
 
-/** Bounded timeout for tiny PixelCopy captures before falling back to Window PixelCopy / safeBitmap. */
-private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 220L
+/**
+ * Bounded timeout for the tiny PixelCopy before falling back to safeBitmap. The old session streams meanwhile, so
+ * patience costs no black frame; 220 ms were too few for a slow device (#260).
+ */
+private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 1_500L
 
 /** One thread for PixelCopy frozen-frame copies and black-frame probes so callbacks never stall the UI thread. */
 private val previewCopyHandler: Handler by lazy {
@@ -317,38 +316,11 @@ internal fun boxBlurArgb(pixels: IntArray, width: Int, height: Int, radius: Int,
 internal fun isFrozenCaptureSized(width: Int, height: Int): Boolean =
     width > 0 && height > 0 && maxOf(width, height) <= FROZEN_CAPTURE_MAX_EDGE
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> {
-        val base = baseContext
-        if (base == null || base === this) null else base.findActivity()
-    }
-    else -> null
-}
-
-/** Clamps a view's window rectangle to the window bounds; returns null when empty or offscreen. */
-internal fun clampedWindowRect(
-    left: Int,
-    top: Int,
-    width: Int,
-    height: Int,
-    windowWidth: Int,
-    windowHeight: Int,
-): IntRect? {
-    if (width <= 0 || height <= 0 || windowWidth <= 0 || windowHeight <= 0) return null
-    val clampedLeft = left.coerceIn(0, windowWidth)
-    val clampedTop = top.coerceIn(0, windowHeight)
-    val clampedRight = (left.toLong() + width).coerceIn(0L, windowWidth.toLong()).toInt()
-    val clampedBottom = (top.toLong() + height).coerceIn(0L, windowHeight.toLong()).toInt()
-    if (clampedRight <= clampedLeft || clampedBottom <= clampedTop) return null
-    return IntRect(clampedLeft, clampedTop, clampedRight, clampedBottom)
-}
-
 /**
  * Captures a tiny ([FROZEN_CAPTURE_MAX_EDGE] px max edge) preview copy without hitting CameraX's
  * full-resolution 100 ms [PreviewView.getBitmap] semaphore on the main thread. Prefers TextureView or
- * non-black SurfaceView PixelCopy, falls back to Window PixelCopy (composited viewfinder), and only hits
- * [PreviewView.safeBitmap] (#238) if all off-thread paths fail.
+ * SurfaceView PixelCopy, and only hits [PreviewView.safeBitmap] (#238) if that fails. A copy of the window is no
+ * substitute: it has a hole where the SurfaceView is, so the switch would show black (#260).
  */
 private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
     val viewWidth = view.width
@@ -368,7 +340,6 @@ private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
             copy.recycle()
         }
     }
-    copyWindowView(view, targetWidth, targetHeight)?.let { return it }
     return view.safeBitmap()
 }
 
@@ -404,46 +375,6 @@ private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height
                 }
             }
             if (!posted && cont.isActive) cont.resume(null)
-        }
-    }
-}
-
-private suspend fun copyWindowView(view: PreviewView, width: Int, height: Int): Bitmap? {
-    if (!view.isAttachedToWindow) return null
-    val window = view.context.findActivity()?.window ?: return null
-    val decorView = window.decorView
-    val loc = IntArray(2)
-    view.getLocationInWindow(loc)
-    val bounds = clampedWindowRect(
-        left = loc[0],
-        top = loc[1],
-        width = view.width,
-        height = view.height,
-        windowWidth = decorView.width,
-        windowHeight = decorView.height,
-    ) ?: return null
-    val srcRect = android.graphics.Rect(bounds.left, bounds.top, bounds.right, bounds.bottom)
-    return withTimeoutOrNull(FROZEN_PIXEL_COPY_TIMEOUT_MS) {
-        suspendCancellableCoroutine { cont ->
-            val dest = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
-                if (!cont.isActive) {
-                    dest.recycle()
-                    return@OnPixelCopyFinishedListener
-                }
-                if (result == PixelCopy.SUCCESS) {
-                    cont.resume(dest) { _, value, _ -> value?.recycle() }
-                } else {
-                    dest.recycle()
-                    cont.resume(null)
-                }
-            }
-            try {
-                PixelCopy.request(window, srcRect, dest, listener, previewCopyHandler)
-            } catch (_: Throwable) {
-                dest.recycle()
-                if (cont.isActive) cont.resume(null)
-            }
         }
     }
 }
