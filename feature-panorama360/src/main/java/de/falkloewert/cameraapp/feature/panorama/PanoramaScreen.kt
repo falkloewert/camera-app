@@ -199,7 +199,7 @@ fun PanoramaScreen(
     fun shutter() {
         if (active != null) { active.finish(); return }
         val session = camera ?: return
-        if (!ready || pose == null || series != null) return
+        if (!ready || series != null) return
         message = null
         val now = attitude ?: return
         val facing = now.facing(rotation, front)

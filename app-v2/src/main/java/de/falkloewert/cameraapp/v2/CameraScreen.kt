@@ -1674,7 +1674,7 @@ private fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifier
     }
 }
 
-private val SIDE_CONTROL_SIZE = 56.dp
+internal val SIDE_CONTROL_SIZE = 56.dp
 
 /** The white disc of the photo button while recording (#195) and its camera glyph. */
 private val VIDEO_PHOTO_DISC = 40.dp
