@@ -20,7 +20,7 @@ class NativeStitcherTest {
             val plan = planSweep(true, 0, false, Pose(123.0, 0.0), .85, 1f)
             val bitmap = Bitmap.createBitmap(96, 128, Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(0xff4382cc.toInt())
-            val frames = plan.targets.mapIndexed { i, pose ->
+            val frames = plan.sphere.mapIndexed { i, pose ->
                 val file = File(dir, "$i.jpg")
                 file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
                 Frame(file, pose)
