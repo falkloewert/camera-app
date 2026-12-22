@@ -16,6 +16,7 @@ import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import org.junit.Assert.assertEquals
@@ -533,6 +534,18 @@ class ScreenStateTest {
         assertEquals(3f / 4f, viewfinderAspectForWindow(3f / 4f, landscapeWindow = false), 1e-4f)
         assertEquals(4f / 3f, viewfinderAspectForWindow(3f / 4f, landscapeWindow = true), 1e-4f)
         assertEquals(16f / 9f, viewfinderAspectForWindow(9f / 16f, landscapeWindow = true), 1e-4f)
+    }
+
+    @Test
+    fun redShutterCarriesTheModeSymbolOnlyInIdleSlowMotionAndTimeLapse() {
+        fun glyph(mode: CaptureMode, recording: Boolean = false, astro: Boolean = false) =
+            buildScreenState(bound(mode, recording).copy(astroMode = astro), caps, granted).shutterModeGlyph()
+        assertEquals(CoreUiR.drawable.ic_shutter_slow_motion, glyph(CaptureMode.SLOW_MOTION))
+        assertEquals(CoreUiR.drawable.ic_shutter_time_lapse, glyph(CaptureMode.TIME_LAPSE))
+        assertNull(glyph(CaptureMode.VIDEO))
+        assertNull(glyph(CaptureMode.PHOTO))
+        assertNull(glyph(CaptureMode.PHOTO, astro = true))
+        for (mode in listOf(CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE)) assertNull(glyph(mode, recording = true))
     }
 
     @Test

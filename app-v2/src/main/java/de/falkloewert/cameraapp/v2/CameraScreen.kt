@@ -144,6 +144,7 @@ import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
+import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
@@ -1311,6 +1312,7 @@ private fun Controls(
                     (astroCapture != null && astroCapture.framesDone == 0 && !astroCapture.saving)
                 val astroStop = astroCapture != null && astroCapture.framesDone > 0 && !astroCapture.saving
                 val astroIdle = state.screenMode == ScreenMode.ASTRO && astroCapture == null && !astroAbortX
+                val modeGlyph = state.shutterModeGlyph()
                 val astroDescription = when {
                     astroAbortX -> R.string.astro_cancel
                     astroStop -> R.string.astro_stop_save
@@ -1329,7 +1331,8 @@ private fun Controls(
                     },
                     // The cross: a tap cancels the running self-timer (#159) or the astro wait (#224). The moon: this
                     // photo runs night and takes seconds (like Google Camera, #142). The stars: astro mode is ready;
-                    // otherwise the film mark while the capture goes into a Filmchen (#152); the moon wins.
+                    // slow motion and time lapse show their own symbol until they record (#270); otherwise the film
+                    // mark while the capture goes into a Filmchen (#152); moon, stars and mode symbol win.
                     centerOverlay = when {
                         state.countdown != null || astroAbortX -> {
                             // White on the red video shutter (#180) and on the red stop of a paused recording (#197).
@@ -1341,6 +1344,14 @@ private fun Controls(
                         }
                         state.nightShutter -> {
                             { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
+                        modeGlyph != null -> {
+                            {
+                                Icon(
+                                    painterResource(modeGlyph), contentDescription = null, tint = Color.White,
+                                    modifier = Modifier.size(ShutterButtonDefaults.ModeGlyphSize),
+                                )
+                            }
                         }
                         filmchenOn && state.shutter != ShutterButtonState.VideoRecording && state.shutter != ShutterButtonState.PhotoStop -> {
                             val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
@@ -1425,6 +1436,15 @@ private fun Controls(
             }
         }
     }
+}
+
+/** The symbol on the idle red shutter (#270); a recording shows the bare stop square, plain video the bare core. */
+@DrawableRes
+internal fun CameraScreenState.shutterModeGlyph(): Int? = when {
+    shutter != ShutterButtonState.VideoIdle -> null
+    screenMode == ScreenMode.SLOW_MOTION -> CoreUiR.drawable.ic_shutter_slow_motion
+    screenMode == ScreenMode.TIME_LAPSE -> CoreUiR.drawable.ic_shutter_time_lapse
+    else -> null
 }
 
 /** Fixed bottom controls keep their space even when temporarily unavailable. */

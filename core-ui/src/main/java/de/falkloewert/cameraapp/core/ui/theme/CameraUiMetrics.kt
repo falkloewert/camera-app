@@ -32,6 +32,9 @@ object CameraUiMetrics {
     val ShutterOuterRingDiameter = 84.dp
     val ShutterPhotoCoreDiameter = 64.dp
     val ShutterVideoCoreDiameter = 62.dp
+
+    /** Mode symbol on the red core in slow motion and time lapse (#270). */
+    val ShutterModeGlyphSize = 30.dp
     val ShutterRecordingStopSize = 32.dp
     val ShutterRecordingStopCornerRadius = 8.dp
 
