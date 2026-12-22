@@ -7,8 +7,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 internal val proTiles = listOf(
-    Control.PRO_BRIGHTNESS, Control.PRO_SHADOWS, Control.PRO_WARMTH, Control.PRO_FOCUS,
-    Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER,
+    Control.PRO_BRIGHTNESS, Control.PRO_WARMTH, Control.PRO_FOCUS, Control.PRO_ISO,
+    Control.PRO_SHUTTER,
 )
 
 internal data class RulerValue(val control: Control, val step: Int, val min: Int, val max: Int) {

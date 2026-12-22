@@ -78,10 +78,8 @@ enum class Control(val label: String, val place: Place) {
     NIGHT_SETTING("Nacht-Stufen", Place.ABOVE_SHUTTER),
     PRO("Regler öffnen", Place.DOCK_RIGHT),
     PRO_BRIGHTNESS("Helligkeit", Place.PRO_PANEL),
-    PRO_SHADOWS("Schatten", Place.PRO_PANEL),
     PRO_WARMTH("Weißabgleich", Place.PRO_PANEL),
     PRO_FOCUS("Fokus", Place.PRO_PANEL),
-    PRO_EXPOSURE("Belichtung", Place.PRO_PANEL),
     PRO_ISO("ISO", Place.PRO_PANEL),
     PRO_SHUTTER("Verschlusszeit", Place.PRO_PANEL),
     PRO_RESET("Alle zurücksetzen", Place.PRO_PANEL),
@@ -159,7 +157,7 @@ object ControlMap {
                 Control.PRO_RULER, Control.PRO_NIGHT,
                 Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
-            upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
+            upcoming = setOf(Control.PRO_FOCUS, Control.PRO_ISO, Control.PRO_SHUTTER),
         ),
         // A snapshot of the composited preview: no night, no flash, no manual white balance; light is the ring light
         // plus the torch for the frame (#123). The lens button swaps frame and bubble; zoom, focus and brightness act
@@ -185,7 +183,7 @@ object ControlMap {
                 Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
             locked = setOf(Control.LIGHT, Control.DUAL),
-            upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
+            upcoming = setOf(Control.PRO_FOCUS, Control.PRO_ISO, Control.PRO_SHUTTER),
             unavailable = setOf(Control.PRO_WARMTH),
         ),
         // Astro (#224): a night photo with long multi-frame exposure, its own countdown instead of the self-timer, no
@@ -198,7 +196,7 @@ object ControlMap {
                 Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.GRID, Control.PHOTO_ASPECT,
             ),
             locked = setOf(Control.LIGHT, Control.DUAL),
-            upcoming = setOf(Control.PRO_SHADOWS, Control.PRO_FOCUS, Control.PRO_EXPOSURE, Control.PRO_ISO, Control.PRO_SHUTTER),
+            upcoming = setOf(Control.PRO_FOCUS, Control.PRO_ISO, Control.PRO_SHUTTER),
             unavailable = setOf(Control.PRO_WARMTH),
         ),
         // Independent, fixed 4:3 capture sessions. Never route a series past an active Filmchen.
