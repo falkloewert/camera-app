@@ -1399,7 +1399,7 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
                     .padding(2.dp),
             )
             // Around the icon, over its padding: the row keeps its height.
-            if (ring != null) StabilizeRing(ring, Modifier.requiredSize(38.dp))
+            if (ring != null) StabilizeRing(ring, Modifier.matchParentSize().requiredSize(38.dp))
         }
         Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false)
     }
