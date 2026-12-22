@@ -30,7 +30,7 @@ data class FilmchenClip(
     val zoom: Boolean = false,
     val speed: Int = 1,
     val rate: Double? = null,
-    val stabilize: Boolean = false, // Motion correction only in the exported film, never in the preview or cuts.
+    val stabilize: Boolean = false, // Motion correction in the film and the editor's preview, never in the cuts.
 ) {
     val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)

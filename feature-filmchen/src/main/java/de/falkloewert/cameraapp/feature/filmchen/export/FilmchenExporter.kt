@@ -41,11 +41,13 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.writeAtomically
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.editor.mimeTypeOf
+import de.falkloewert.cameraapp.feature.filmchen.editor.probeClip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +65,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Collections
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -233,7 +236,7 @@ class FilmchenExporter private constructor(
             work.analyze({ index, fraction ->
                 progress(plan, fraction, index, analyzing = true)
             }) { p, report ->
-                analyzeVideo(app, p, clipEndMs(p.startMs, p.endMs, pictureEnds[p.uri]), report)
+                correction(p, clipEndMs(p.startMs, p.endMs, pictureEnds[p.uri]), report)
             }
         }
         progress(plan, work.renderProgress(0f), 1)
@@ -266,6 +269,41 @@ class FilmchenExporter private constructor(
             progress(plan, work.renderProgress(it), plan.pieceAt(it))
         }
         return out
+    }
+
+    /** Kept while the app lives: a film right after the preview, or a second export, need not analyze again. */
+    private val corrections: MutableMap<String, CorrectionTrack> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CorrectionTrack>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CorrectionTrack>) = size > CORRECTIONS
+        },
+    )
+
+    private suspend fun correction(p: ExportPiece, end: Long?, report: (Long) -> Unit): CorrectionTrack {
+        val key = "${p.uri} ${p.startMs} $end"
+        return corrections[key] ?: analyzeVideo(app, p, end, report).also { corrections[key] = it }
+    }
+
+    /**
+     * The stabilized picture of [clip]'s range as a small file for the editor's preview (#236): the same correction as in
+     * the film, at normal speed, whole frame, with sound. [onProgress] gets 0..1 on the main thread.
+     */
+    internal suspend fun renderPreview(clip: FilmchenClip, out: File, onProgress: (Float) -> Unit) {
+        val piece = ExportPiece(clip.uri, clip.startMs, clip.endMs, clip.lengthMs, muted = false, fit = false, stabilize = true)
+        val (end, side) = withContext(Dispatchers.IO) {
+            check(StatFs(app.cacheDir.path).availableBytes > PREVIEW_FREE_BYTES) { "no space" }
+            clipEndMs(piece.startMs, piece.endMs, videoTrackMs(piece.uri)) to (probeClip(app, piece.uri)?.shortSide ?: PREVIEW_SHORT_SIDE)
+        }
+        val track = withContext(Dispatchers.Default) {
+            correction(piece, end) { us -> scope.launch { onProgress((us / 2000f / piece.lengthMs).coerceIn(0f, 0.5f)) } }
+        }
+        val effects = listOf(track.effect(rate = 1.0), Presentation.createForShortSide(side.coerceIn(2, PREVIEW_SHORT_SIDE) / 2 * 2))
+        val item = EditedMediaItem.Builder(piece.mediaItem(end)).setEffects(Effects(listOf(stereo()), effects)).build()
+        val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(item)))
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .build()
+        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264), out, { it.start(composition, out.path) }) {
+            onProgress(0.5f + it / 2)
+        }
     }
 
     private fun CorrectionTrack.effect(rate: Double): MatrixTransformation {
@@ -542,6 +580,9 @@ class FilmchenExporter private constructor(
         private const val CACHE_DIR = "export"
         private const val PENDING_FILE = "filmchen-exports-pending.json"
         private const val PROGRESS_MS = 200L
+        private const val CORRECTIONS = 30
+        private const val PREVIEW_SHORT_SIDE = 720
+        private const val PREVIEW_FREE_BYTES = 300_000_000L
         private const val PHOTO_FPS = 30
         private const val FAST_MAX_FPS = 60
         private const val PREFS = "filmchen-export"

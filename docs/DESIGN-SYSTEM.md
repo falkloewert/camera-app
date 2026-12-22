@@ -249,7 +249,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Stabilisieren `EDITOR_STABILIZE` | Werkzeugleiste | An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl |
 <!-- control-map:end -->
 
-Ein Knopf wie „Ganz zeigen“: an = hinterlegtes Symbol. Beim Einschalten sagt eine kurze Meldung, dass die Wirkung erst im exportierten Film zu sehen ist. Keine Hinweise zu Randbeschnitt oder 1080p, auch nicht im Export-Blatt (Falk 2026-12-23).
+Ein Knopf wie „Ganz zeigen“: an = hinterlegtes Symbol. Solange das Bild berechnet wird, läuft ein Ladering um das Symbol und einer mitten auf dem Video (Original bleibt sichtbar und spielbar). Beim Einschalten steht 5 s ein Schild unten auf dem Video: dauert etwas, Rand wird leicht beschnitten, und nur bei Clips über 1080p, dass der Film 1080p bekommt. Kein Schild, wenn das Bild schon fertig ist, keine Rückfrage, kein Hinweis im Export-Blatt (Falk 2026-12-23).
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
 > **Stand Meilenstein 1 (2026-12-01):** Logik fertig, Oberfläche bewusst schlicht mit M3-Standardteilen (`ModalBottomSheet` ohne Abdunklung, `SegmentedButton`-Zeilen, kein Reiter, kein „…“), Öffnen nur per Knopf links neben dem Foto/Video-Umschalter. Inhalt seit #125: Foto Seitenverhältnis, Video Auflösung, Dual Looks und Randfarbe (siehe §6.5a); Licht, Nacht, Timer und Taschenlampe sitzen in der Leiste (§6.5b). Die Zeitlupe hat keine Zeile, dort fehlt der Knopf. Maße unten gelten, sobald die Designsprache steht.
