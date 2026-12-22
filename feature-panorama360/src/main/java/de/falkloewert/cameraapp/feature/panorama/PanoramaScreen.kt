@@ -197,8 +197,8 @@ fun PanoramaScreen(
     LaunchedEffect(onLevel) {
         if (onLevel && !over && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
-    LaunchedEffect(over && onTilt) {
-        if (over && onTilt && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    LaunchedEffect(onTilt) {
+        if (onTilt && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
     val hint = when {
         message != null -> stringResource(checkNotNull(message))
