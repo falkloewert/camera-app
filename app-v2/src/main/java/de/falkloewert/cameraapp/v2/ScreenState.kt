@@ -63,7 +63,7 @@ enum class ViewfinderNotice { CAMERA_IN_USE, CAMERA_DISABLED, DO_NOT_DISTURB, CA
 
 /** Short feedback for failures and rejected actions, shown as a snackbar. Successes show nothing. */
 enum class MessageKind {
-    PHOTO_FAILED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, UNSUPPORTED, NO_VIEWER, GENERIC, ASTRO_SHAKE
+    PHOTO_FAILED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, DUAL_TIMEOUT, UNSUPPORTED, NO_VIEWER, GENERIC, ASTRO_SHAKE
 }
 
 /** [id] is unique per message, so the same kind twice in a row still shows twice. */
@@ -679,6 +679,7 @@ internal fun messageFor(result: CameraResult): MessageKind? = when (result) {
 }
 
 internal fun messageFor(rejection: CameraError): MessageKind = when (rejection.code) {
+    CameraErrorCode.DUAL_TIMEOUT -> MessageKind.DUAL_TIMEOUT
     CameraErrorCode.NOT_READY -> MessageKind.NOT_READY
     CameraErrorCode.UNSUPPORTED -> MessageKind.UNSUPPORTED
     else -> MessageKind.GENERIC

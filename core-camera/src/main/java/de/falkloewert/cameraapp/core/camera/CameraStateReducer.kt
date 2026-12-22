@@ -24,6 +24,7 @@ sealed interface CameraEvent {
         val nightRefused: Boolean = false,
         val videoPhoto: Boolean = false,
     ) : CameraEvent
+    data object DualStartTimedOut : CameraEvent
     data class BindFailed(val error: CameraError) : CameraEvent
 
     /** The bound camera reports an error, e.g. in use by another app. */
@@ -634,6 +635,17 @@ object CameraStateReducer {
                 nightMode = state.nightMode && !event.nightRefused,
             )
         }
+        CameraEvent.DualStartTimedOut ->
+            if (state.dual && state.binding == BindingStatus.BINDING && !state.isRecording) {
+                state.copy(
+                    dual = false,
+                    liveSwapped = false,
+                    lastRejection = CameraError(CameraErrorCode.DUAL_TIMEOUT, "dual preview did not start"),
+                    rejectionSeq = state.rejectionSeq + 1,
+                )
+            } else {
+                state
+            }
         // A running recording stays until its Finished: the engine stops it, the clip is still saved. A failed dual
         // camera (the other camera busy) ends, so the retry brings back the single camera.
         is CameraEvent.BindFailed -> state.withoutOffer().copy(

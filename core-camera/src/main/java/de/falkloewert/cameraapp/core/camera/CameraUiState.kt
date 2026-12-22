@@ -69,6 +69,7 @@ enum class CameraErrorCode {
     /** CAMERA permission missing. */
     PERMISSION_MISSING,
     BIND_FAILED,
+    DUAL_TIMEOUT,
     CAPTURE_FAILED,
     RECORDING_FAILED,
 

@@ -547,6 +547,16 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
         if (!wasStreaming && transition.streaming) streamed = transition.cycle
     }
 
+    // PERFORMANCE can report STREAMING before the dual compositor has produced a picture.
+    // COMPATIBLE waits for the TextureView update. Keep the low-power SurfaceView for single cameras.
+    fun preparePreview(dual: Boolean) {
+        view.implementationMode = if (dual) PreviewView.ImplementationMode.COMPATIBLE else PreviewView.ImplementationMode.PERFORMANCE
+        if (dual) transition.streamState(false)
+    }
+
+    fun streaming(): Boolean = view.streaming() &&
+        (view.implementationMode != PreviewView.ImplementationMode.COMPATIBLE || transition.phase != ViewfinderTransition.Phase.WAITING)
+
     suspend fun freeze() {
         val capture = transition.begin(view.streaming())
         val cycle = transition.cycle
@@ -662,7 +672,7 @@ fun CameraScreen(
     val blackProbe = remember(previewView) { BlackFrameProbe(previewView) }
     val frozenAlpha = remember { Animatable(1f) }
     val bind = {
-        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, previewView::streaming) {
+        viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, frozen::streaming, frozen::preparePreview) {
             frozen.freeze()
         }
     }
@@ -2106,6 +2116,7 @@ private fun MessageKind.textRes(): Int = when (this) {
     MessageKind.PHOTO_FAILED -> R.string.message_photo_failed
     MessageKind.RECORDING_FAILED -> R.string.message_recording_failed
     MessageKind.RECORDING_INTERRUPTED -> R.string.message_recording_interrupted
+    MessageKind.DUAL_TIMEOUT -> R.string.message_dual_timeout
     MessageKind.NOT_READY -> R.string.message_not_ready
     MessageKind.UNSUPPORTED -> R.string.message_unsupported
     MessageKind.NO_VIEWER -> R.string.message_no_viewer

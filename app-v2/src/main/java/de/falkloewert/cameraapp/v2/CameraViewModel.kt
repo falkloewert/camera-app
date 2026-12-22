@@ -348,8 +348,9 @@ class CameraViewModel(
         owner: LifecycleOwner,
         snapshot: (() -> PreviewSnapshot?)? = null,
         streaming: (() -> Boolean)? = null,
+        preparePreview: ((dual: Boolean) -> Unit)? = null,
         beforeRebind: (suspend () -> Unit)? = null,
-    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming, beforeRebind))
+    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming, preparePreview, beforeRebind))
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 

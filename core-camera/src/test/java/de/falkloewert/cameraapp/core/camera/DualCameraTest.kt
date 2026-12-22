@@ -25,6 +25,35 @@ class DualCameraTest {
         CameraStateReducer.reduce(state, action, capabilities)
 
     @Test
+    fun dualCanStartLateAndGetsAFreshDeadlineAfterBackgrounding() {
+        val gate = DualPreviewStart()
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(0, true, false))
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(1_501, true, false))
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(2_000, false, true))
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(20_000, true, false))
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(23_999, true, false))
+        assertEquals(DualPreviewStart.Status.TIMEOUT, gate.check(24_000, true, false))
+        assertEquals(DualPreviewStart.Status.READY, gate.check(24_000, true, true))
+    }
+
+    @Test
+    fun stalledDualReturnsToTheSameSingleModeOnlyWhileStarting() {
+        for (mode in listOf(CaptureMode.PHOTO, CaptureMode.VIDEO)) {
+            val starting = reduce(bound(mode), CameraAction.SetDual(true)).state
+            val fallback = CameraStateReducer.reduce(starting, CameraEvent.DualStartTimedOut)
+            assertFalse(fallback.dual)
+            assertEquals(mode, fallback.mode)
+            assertEquals(BindingStatus.BINDING, fallback.binding)
+            assertEquals(CameraErrorCode.DUAL_TIMEOUT, fallback.lastRejection?.code)
+            assertEquals(starting.rejectionSeq + 1, fallback.rejectionSeq)
+            assertFalse(reduce(fallback, CameraAction.SetDual(true)).accepted)
+            for (other in listOf(fallback, bound(mode, true), bound(mode, true, true), starting.copy(binding = BindingStatus.UNBOUND))) {
+                assertEquals(other, CameraStateReducer.reduce(other, CameraEvent.DualStartTimedOut))
+            }
+        }
+    }
+
+    @Test
     fun dualNeedsADeviceThatRunsBackAndFrontTogether() {
         val r = reduce(bound(), CameraAction.SetDual(true), FakeCameraEngine.DEFAULT_CAPABILITIES)
         assertFalse(r.accepted)

@@ -103,3 +103,20 @@ internal fun needsFirstFrameWait(streaming: Boolean?, error: Boolean, sinceLastB
 internal const val FRESH_BIND_MS = 250L
 
 internal fun freshBind(sinceLastBindMs: Long): Boolean = sinceLastBindMs < FRESH_BIND_MS
+
+/** Dual can take more than the ordinary 1.5 s frame wait. A lifecycle stop closes the pair and resets the wait. */
+internal class DualPreviewStart {
+    enum class Status { WAIT, READY, TIMEOUT }
+
+    private var startedAt: Long? = null
+
+    fun check(nowMs: Long, foreground: Boolean, streaming: Boolean): Status {
+        if (!foreground) {
+            startedAt = null
+            return Status.WAIT
+        }
+        if (streaming) return Status.READY
+        val start = startedAt ?: nowMs.also { startedAt = it }
+        return if (nowMs - start >= 4_000L) Status.TIMEOUT else Status.WAIT
+    }
+}

@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-22 (Dual-Start, #283)** Dual wartet bis zum ersten Bild der kombinierten Vorschau. Schnelle Tipps können den Start nicht vorzeitig abbrechen. Ohne Bild nach vier Sekunden im Vordergrund wechselt die App mit Hinweis zurück zur Einzelkamera.
 - **2026-12-22 (Zoom-Rad, feste Stufen, 30×/10×, #269)** Die Pille hat immer vier Stufen (hinten `0,5 · 1 · 2 · 5`, vorn `0,9 · 1 · 2 · 5`), Zwischenwerte stehen im nächsten Slot. Ziehen auf der Pille oder Pinch öffnet das Feinrad mit Wert-Blase und Vibration je Strich (stumm beim Filmen). Grenzen wie in der alten App: 30× hinten, 10× vorn, auch in Zeitlupe; das obere Ende ist nur digital. Pinch zählt doppelt und rastet nahe 1× ein. Zahlen unter 1 mit führender Null. Das Rad (`WheelPill`, `WheelScale` in `:core-ui`) ist allgemein, #217 kann es übernehmen. Der Abnahme-Bericht wertet digitalen Zoom innerhalb der Grenzen jetzt gelb statt rot.
 - **2026-12-22 (Auslöser zeigt Zeitlupe und Zeitraffer, #270)** Der rote Kern trägt in beiden Modi ein weißes 30-dp-Symbol (Ring mit Dreieck bzw. doppeltes Dreieck, selbst gezeichnet), auch bei eingeschaltetem Filmchen. Beim Countdown gewinnt das Kreuz, während der Aufnahme bleibt das Stopp-Quadrat leer.
 - **2026-12-22 (Regler-Blatt ohne „Belichtung“ und „Schatten“, #277)** Die beiden grauen Kacheln sind weg: „Belichtung“ doppelte die Helligkeit, „Schatten“ kam nur aus dem Google-Vorbild. Grau bleiben Fokus (#276), ISO und Verschlusszeit (#275).
