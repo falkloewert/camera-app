@@ -121,6 +121,7 @@ class CameraUiTokensTest {
         assertEquals(84.dp, ShutterButtonDefaults.OuterRingDiameter)
         assertEquals(64.dp, ShutterButtonDefaults.PhotoCoreDiameter)
         assertEquals(62.dp, ShutterButtonDefaults.VideoCoreDiameter)
+        assertEquals(30.dp, ShutterButtonDefaults.ModeGlyphSize)
         assertEquals(32.dp, ShutterButtonDefaults.RecordingStopSize)
         assertEquals(8.dp, ShutterButtonDefaults.RecordingStopCornerRadius)
         assertEquals(100.dp, ShutterButtonDefaults.TouchTargetSize)

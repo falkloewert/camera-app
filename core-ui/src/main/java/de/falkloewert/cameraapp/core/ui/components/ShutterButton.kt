@@ -62,6 +62,7 @@ object ShutterButtonDefaults {
     val OuterRingStrokeWidth = 1.dp
     val PhotoCoreDiameter = CameraUiMetrics.ShutterPhotoCoreDiameter
     val VideoCoreDiameter = CameraUiMetrics.ShutterVideoCoreDiameter
+    val ModeGlyphSize = CameraUiMetrics.ShutterModeGlyphSize
     val RecordingStopSize = CameraUiMetrics.ShutterRecordingStopSize
     val RecordingStopCornerRadius = CameraUiMetrics.ShutterRecordingStopCornerRadius
 
@@ -80,6 +81,7 @@ object ShutterButtonDefaults {
  *   pure black scenes (PM-6), centered inside a 100 dp touch target.
  * - Photo idle: 64 dp white circle (`#FFFFFF`).
  * - Video idle: 62 dp red circle (`#E53935`).
+ *   Slow motion and time lapse put their white 30 dp symbol on it through `centerOverlay` (#270).
  * - Video recording: animated morph into a 32 × 32 dp red rounded square (8 dp corner radius).
  * - Tap spring animation (`scale = 0.92`, stiffness `300`, damping `0.58`) plus a circular ripple as
  *   the Material 3 pressed/focused state layer.
