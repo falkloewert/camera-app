@@ -354,8 +354,7 @@ class CameraViewModelTest {
                 _state.value = CameraStateReducer.reduce(
                     _state.value,
                     CameraEvent.Bound(ZoomRange(0.5f, 30f), night = true),
-                    _capabilities.value,
-                ).state
+                )
             }
         }
     }
