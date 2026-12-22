@@ -207,11 +207,11 @@ class GuidanceTest {
         assertEquals(7.0, sense.roll(Pose(10.0, -74.9, 7.0), 10.0), 0.0)
         assertEquals(7.0, sense.roll(Pose(10.0, -75.1, 7.0), 10.0), .1)
         // At the pole yaw and roll are the same turn, any split of it reads the same.
-        for (yaw in listOf(10.0, 100.0, -120.0)) assertEquals(12.0, sense.roll(Pose(yaw, -90.0, wrap(12.0 + yaw - 10)), 10.0), .1)
+        for (yaw in listOf(10.0, 100.0, -120.0)) assertEquals(12.0, sense.roll(Pose(yaw, -90.0, wrap(12.0 + 10 - yaw)), 10.0), .1)
         // Turned by a quarter on purpose: that is the new straight.
-        assertEquals(0.0, sense.roll(Pose(10.0, -90.0, 90.0), -80.0), .1)
-        assertEquals(5.0, sense.roll(Pose(-80.0, -90.0, 5.0), -85.0), .1)
-        assertEquals(-3.0, sense.roll(Pose(-80.0, -60.0, -3.0), -80.0), 0.0)
+        assertEquals(0.0, sense.roll(Pose(10.0, -90.0, 90.0), 100.0), .1)
+        assertEquals(5.0, sense.roll(Pose(100.0, -90.0, 5.0), 105.0), .1)
+        assertEquals(-3.0, sense.roll(Pose(100.0, -60.0, -3.0), 100.0), 0.0)
     }
 
     @Test fun dwellFiresAtRestAndNotInPassing() {
