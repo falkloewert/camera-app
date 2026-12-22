@@ -37,6 +37,20 @@ impl Vec3 {
     }
 
     #[inline]
+    pub fn minus(self, other: Self) -> Self {
+        Self::new(self.x - other.x, self.y - other.y, self.z - other.z)
+    }
+
+    #[inline]
+    pub fn cross(self, other: Self) -> Self {
+        Self::new(
+            self.y * other.z - self.z * other.y,
+            self.z * other.x - self.x * other.z,
+            self.x * other.y - self.y * other.x,
+        )
+    }
+
+    #[inline]
     pub fn normalized(self) -> Self {
         let len = self.norm();
         if len > 1e-12 {
@@ -84,6 +98,55 @@ impl Mat3 {
             }
         }
         Self { m: out }
+    }
+
+    pub const fn identity() -> Self {
+        Self {
+            m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        }
+    }
+
+    pub fn transpose(self) -> Self {
+        let m = self.m;
+        Self {
+            m: [
+                [m[0][0], m[1][0], m[2][0]],
+                [m[0][1], m[1][1], m[2][1]],
+                [m[0][2], m[1][2], m[2][2]],
+            ],
+        }
+    }
+
+    /// Rotation around the axis `v` by its length (radians).
+    pub fn exp(v: Vec3) -> Self {
+        let angle = v.norm();
+        if angle < 1e-15 {
+            return Self::identity();
+        }
+        let (x, y, z) = (v.x / angle, v.y / angle, v.z / angle);
+        let (s, c) = angle.sin_cos();
+        let t = 1.0 - c;
+        Self {
+            m: [
+                [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+                [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+                [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+            ],
+        }
+    }
+
+    /// Orthonormal frame (as columns) of two directions, `None` if they are almost parallel.
+    pub fn frame(a: Vec3, b: Vec3) -> Option<Self> {
+        let n = a.cross(b);
+        if n.norm() < 0.03 {
+            return None;
+        }
+        let x = Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z).normalized();
+        let y = n.normalized();
+        let z = x.cross(y);
+        Some(Self {
+            m: [[x.x, y.x, z.x], [x.y, y.y, z.y], [x.z, y.z, z.z]],
+        })
     }
 
     /// Rotation around world Y axis by yaw `lambda` (radians; positive turns camera right).
@@ -149,6 +212,20 @@ impl CameraPose {
             self.yaw_deg.to_radians(),
             self.pitch_deg.to_radians(),
             self.roll_deg.to_radians(),
+        )
+    }
+
+    /// Inverse of [`CameraPose::camera_to_world`].
+    pub fn from_matrix(r: Mat3) -> Self {
+        let yaw = r.m[0][2].atan2(r.m[2][2]);
+        let pitch = r.m[1][2].clamp(-1.0, 1.0).asin();
+        let roll = Mat3::camera_to_world(yaw, pitch, 0.0)
+            .transpose()
+            .mul_mat(r);
+        Self::new(
+            yaw.to_degrees(),
+            pitch.to_degrees(),
+            roll.m[0][1].atan2(roll.m[0][0]).to_degrees(),
         )
     }
 
@@ -241,6 +318,16 @@ impl CameraModel {
         let wx = (1.0 - norm_x.abs()).clamp(0.0, 1.0);
         let wy = (1.0 - norm_y.abs()).clamp(0.0, 1.0);
         Some((px, py, wx * wy))
+    }
+
+    /// Like [`CameraModel::world_to_pixel`], also outside the picture. `None` behind the camera.
+    #[inline]
+    pub fn project(&self, world_dir: Vec3) -> Option<(f64, f64)> {
+        let p = self.rot_c2w.mul_transpose_vec(world_dir);
+        (p.z > 1e-3).then(|| {
+            let f = self.focal_px / p.z;
+            (self.cx + p.x * f, self.cy - p.y * f)
+        })
     }
 
     /// Diagonal half-FOV angle in radians (useful for quick overlap pruning).
@@ -369,6 +456,37 @@ impl OutputProjection {
                 height
             }
         }
+    }
+
+    #[inline]
+    pub fn px_per_rad(&self) -> f64 {
+        match *self {
+            Self::Equirectangular { px_per_rad, .. }
+            | Self::TransverseVertical { px_per_rad, .. } => px_per_rad,
+        }
+    }
+
+    /// Same view with fewer pixels. Meant for planning, the GPano fields are meaningless.
+    pub(crate) fn scaled(&self, factor: f64) -> Self {
+        let mut out = *self;
+        let (Self::Equirectangular {
+            width,
+            height,
+            px_per_rad,
+            ..
+        }
+        | Self::TransverseVertical {
+            width,
+            height,
+            px_per_rad,
+            ..
+        }) = &mut out;
+        let small = (f64::from(*width) * factor).round().max(1.0);
+        let exact = small / f64::from(*width);
+        *height = ((f64::from(*height) * exact).ceil() as u32).max(1);
+        *width = small as u32;
+        *px_per_rad *= exact;
+        out
     }
 
     #[inline]

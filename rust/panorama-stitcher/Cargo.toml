@@ -19,3 +19,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# The tests stitch real panoramas, without optimisation they take a minute.
+[profile.test]
+opt-level = 2

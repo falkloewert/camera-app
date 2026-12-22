@@ -1,20 +1,23 @@
-//! Streaming strip canvas planner and full-resolution Feather & Multi-Band blender.
+//! Canvas planner and full-resolution strip renderer.
 //!
 //! Key guarantees:
 //! - Full native resolution by default (`output_scale = 1.0`, PM-17).
 //! - Transverse spherical projection for Vertical panoramas (portrait, zero polar stretching, PM-18).
 //! - Exact 2:1 equirectangular canvas for 360° Photo Spheres (Feature 1).
-//! - Strip-by-strip rendering through a bounded LRU `FrameCache` with normalized-convolution
-//!   2-band multi-band blending and seamless 360° horizontal wrap-around.
+//! - Rendering in strips within a memory budget, seamless across 0°/360°. [`crate::seam`] decides
+//!   which photo is visible where.
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::frame::{FrameCache, FrameCacheStats, FrameDescriptor, FrameInput};
+use std::sync::Mutex;
+
+use crate::frame::{Cutout, CutoutCache, FrameCacheStats, FrameDescriptor, FrameInput};
 use crate::math::{
-    dir_to_yaw_pitch, sample_camera_grid, sample_rgb_bilinear, wrap_pi, CameraModel, CameraPose,
-    CanvasFootprint, Mat3, OutputProjection,
+    dir_to_yaw_pitch, sample_camera_grid, wrap_pi, CameraModel, CameraPose, Mat3, OutputProjection,
 };
-use crate::{BlendMode, CancelGuard, CancellationToken, PanoramaMode, StitchConfig, StitchError};
+use crate::parallel::threads;
+use crate::seam::SeamPlan;
+use crate::{CancelGuard, PanoramaMode, StitchConfig, StitchError};
 
 /// Summary metrics emitted by the streaming strip renderer.
 #[derive(Debug, Clone, Copy)]
@@ -439,476 +442,294 @@ fn find_largest_circular_gap(sorted_angles_0_tau: &[f64]) -> (f64, f64) {
     (best_gap, best_start)
 }
 
-/// Renders the entire panorama strip-by-strip into `on_strip`, strictly bounding both
-/// strip-accumulator memory and cached decoded source frames to `config.memory_budget_bytes`.
+/// Renders the panorama in strips from top to bottom, all threads on one strip at a time.
+///
+/// Every photo is decoded once and only its visible part stays in memory. If the budget is too small
+/// for all photos of a strip, they take turns.
 #[allow(clippy::too_many_arguments)]
-pub fn render_streaming_strips<F>(
+pub(crate) fn render_strips<F>(
     inputs: &[FrameInput],
     descriptors: &[FrameDescriptor],
-    poses: &[CameraPose],
+    cams: &[CameraModel],
     gains: &[f32],
     projection: &OutputProjection,
-    config: &StitchConfig,
-    progress_cb: Option<&mut dyn FnMut(f32)>,
-    on_strip: F,
-) -> Result<RenderReport, StitchError>
-where
-    F: FnMut(&[u8], u32) -> Result<(), StitchError>,
-{
-    render_streaming_strips_with_cancel(
-        inputs,
-        descriptors,
-        poses,
-        gains,
-        projection,
-        config,
-        progress_cb,
-        CancelGuard::none(),
-        on_strip,
-    )
-}
-
-/// Cancellable variant of [`render_streaming_strips`].
-#[allow(clippy::too_many_arguments)]
-pub fn render_streaming_strips_cancellable<F>(
-    inputs: &[FrameInput],
-    descriptors: &[FrameDescriptor],
-    poses: &[CameraPose],
-    gains: &[f32],
-    projection: &OutputProjection,
-    config: &StitchConfig,
-    progress_cb: Option<&mut dyn FnMut(f32)>,
-    cancel: Option<&CancellationToken>,
-    on_strip: F,
-) -> Result<RenderReport, StitchError>
-where
-    F: FnMut(&[u8], u32) -> Result<(), StitchError>,
-{
-    render_streaming_strips_with_cancel(
-        inputs,
-        descriptors,
-        poses,
-        gains,
-        projection,
-        config,
-        progress_cb,
-        CancelGuard::single(cancel),
-        on_strip,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn render_streaming_strips_with_cancel<F>(
-    inputs: &[FrameInput],
-    descriptors: &[FrameDescriptor],
-    poses: &[CameraPose],
-    gains: &[f32],
-    projection: &OutputProjection,
-    config: &StitchConfig,
-    mut progress_cb: Option<&mut dyn FnMut(f32)>,
+    seams: &SeamPlan,
+    memory_budget: u64,
+    mut progress: impl FnMut(f32),
     cancel: CancelGuard<'_>,
     mut on_strip: F,
 ) -> Result<RenderReport, StitchError>
 where
     F: FnMut(&[u8], u32) -> Result<(), StitchError>,
 {
-    cancel.check()?;
-    let out_w = projection.width() as usize;
-    let out_h = projection.height();
-    let wrap_x = projection.wraps_horizontally();
+    let width = projection.width() as usize;
+    let height = projection.height();
+    // Tall strips keep the number of decoding rounds low. A multiple of 16 matches the JPEG blocks.
+    let bytes_per_row = (width * (3 + 16)) as u64;
+    let rows = (memory_budget / 4 / bytes_per_row).clamp(16, 384) as u32 / 16 * 16;
+    let strip_bytes = bytes_per_row * u64::from(rows);
+    let mut cache = CutoutCache::new(
+        inputs,
+        descriptors,
+        &seams.rects,
+        memory_budget.saturating_sub(strip_bytes),
+    );
+    let grid = RayGrid::new(projection);
+    let views: Vec<View> = cams.iter().map(|cam| View::new(cam, projection)).collect();
+    let spans: Vec<(u32, u32)> = seams.layers.iter().map(|w| w.rows(seams.scale)).collect();
 
-    let cams: Vec<CameraModel> = descriptors
-        .iter()
-        .zip(poses.iter())
-        .map(|(d, &pose)| CameraModel::new(d.width, d.height, d.hfov_deg, pose))
-        .collect();
-    let footprints: Vec<CanvasFootprint> = cams
-        .iter()
-        .map(|cam| projection.frame_footprint(cam))
-        .collect();
-
-    // Estimate bytes per output row needed by strip accumulators + RGB strip buffer.
-    let bytes_per_pixel_strip: u64 = match config.blend_mode {
-        // acc_rgb(12) + acc_w(4) + out_rgb(3) = 19 bytes/px
-        BlendMode::Feather => 19,
-        // low(16) + high(16) + out_rgb(3) + local patch (~24) ≈ 59 bytes/px
-        BlendMode::MultiBand => 59,
-    };
-    let bytes_per_row = (out_w as u64).saturating_mul(bytes_per_pixel_strip).max(1);
-
-    // Reserve at most 35% of memory_budget_bytes for strip buffers; keep strip height a multiple
-    // of 16 rows (aligns directly to JPEG 4:2:0 MCU bands!) within [16, 128].
-    let strip_budget = (config.memory_budget_bytes as f64 * 0.35) as u64;
-    let max_rows_by_budget = (strip_budget / bytes_per_row) as u32;
-    let strip_height = ((max_rows_by_budget / 16) * 16).clamp(16, 128);
-
-    let blur_radius: usize = match config.blend_mode {
-        BlendMode::Feather => 0,
-        BlendMode::MultiBand => (out_w / 140).clamp(4, 14),
-    };
-
-    let strip_working_bytes = (strip_height as u64).saturating_mul(bytes_per_row);
-    let cache_budget = config
-        .memory_budget_bytes
-        .saturating_sub(strip_working_bytes);
-    let mut cache = FrameCache::new(inputs, descriptors, cache_budget);
-
-    // Reusable strip buffers (allocated ONCE, reused across all strips!).
-    let max_strip_pixels = out_w * strip_height as usize;
-    let mut low_acc = vec![[0.0f32; 4]; max_strip_pixels];
-    let mut high_acc = if config.blend_mode == BlendMode::MultiBand {
-        vec![[0.0f32; 4]; max_strip_pixels]
-    } else {
-        Vec::new()
-    };
-    let mut out_strip_rgb = vec![0u8; max_strip_pixels * 3];
-
-    let mut strips_rendered = 0u32;
-    let mut y0 = 0u32;
-
-    while y0 < out_h {
+    let mut sums = vec![[0.0f32; 4]; width * rows as usize];
+    let mut rgb = vec![0u8; width * rows as usize * 3];
+    let mut strips_rendered = 0;
+    let mut y0 = 0;
+    while y0 < height {
         cancel.check()?;
-        let y1 = (y0 + strip_height).min(out_h);
-        let cur_h = (y1 - y0) as usize;
-        let strip_pixels = out_w * cur_h;
-
-        low_acc[..strip_pixels].fill([0.0; 4]);
-        if config.blend_mode == BlendMode::MultiBand {
-            high_acc[..strip_pixels].fill([0.0; 4]);
-        }
-
-        for i in 0..inputs.len() {
-            cancel.check()?;
-            let fp = footprints[i];
-            if !fp.overlaps_strip(y0, y1) {
-                continue;
-            }
-            let frame = cache.get(i)?;
-            let gain = gains[i];
-
-            match config.blend_mode {
-                BlendMode::Feather => {
-                    accumulate_frame_feather(
-                        &frame.rgb,
-                        frame.width,
-                        frame.height,
-                        &cams[i],
-                        fp,
-                        gain,
-                        projection,
-                        y0,
-                        cur_h,
-                        out_w,
-                        wrap_x,
-                        &mut low_acc[..strip_pixels],
-                    );
+        let y1 = (y0 + rows).min(height);
+        let pixels = width * (y1 - y0) as usize;
+        let sums = &mut sums[..pixels];
+        sums.fill([0.0; 4]);
+        cache.drop_finished(|i| spans[i].1 <= y0);
+        let wanted: Vec<usize> = (0..inputs.len())
+            .filter(|&i| spans[i].0 < y1 && spans[i].1 > y0)
+            .collect();
+        let mut open = &wanted[..];
+        while !open.is_empty() {
+            let (now, later) = open.split_at(cache.batch(open));
+            open = later;
+            let photos = cache.load(now, cancel)?;
+            each_row(sums, width, |row, line| {
+                let y = y0 + row as u32;
+                for (&i, photo) in now.iter().zip(&photos) {
+                    draw_row(line, y, photo, &views[i], gains[i], &grid, seams, i);
                 }
-                BlendMode::MultiBand => {
-                    accumulate_frame_multiband(
-                        &frame.rgb,
-                        frame.width,
-                        frame.height,
-                        &cams[i],
-                        fp,
-                        gain,
-                        projection,
-                        y0,
-                        cur_h,
-                        out_w,
-                        out_h,
-                        wrap_x,
-                        blur_radius,
-                        &mut low_acc[..strip_pixels],
-                        &mut high_acc[..strip_pixels],
-                    );
-                }
-            }
+            });
         }
-
+        let out = &mut rgb[..pixels * 3];
+        finish_rows(sums, out, width, y0, seams);
         cancel.check()?;
-        // Finalize strip pixels to RGB24.
-        let strip_rgb = &mut out_strip_rgb[..strip_pixels * 3];
-        match config.blend_mode {
-            BlendMode::Feather => {
-                for (p, acc) in low_acc[..strip_pixels].iter().enumerate() {
-                    let dst = p * 3;
-                    if acc[3] > 0.0 {
-                        let inv_w = 1.0 / acc[3];
-                        strip_rgb[dst] = (acc[0] * inv_w).clamp(0.0, 255.0).round() as u8;
-                        strip_rgb[dst + 1] = (acc[1] * inv_w).clamp(0.0, 255.0).round() as u8;
-                        strip_rgb[dst + 2] = (acc[2] * inv_w).clamp(0.0, 255.0).round() as u8;
-                    } else {
-                        strip_rgb[dst] = 0;
-                        strip_rgb[dst + 1] = 0;
-                        strip_rgb[dst + 2] = 0;
-                    }
-                }
-            }
-            BlendMode::MultiBand => {
-                for p in 0..strip_pixels {
-                    let dst = p * 3;
-                    let lw = low_acc[p][3];
-                    if lw > 0.0 {
-                        let inv_lw = 1.0 / lw;
-                        let hw = high_acc[p][3];
-                        let inv_hw = if hw > 0.0 { 1.0 / hw } else { 0.0 };
-                        for c in 0..3 {
-                            let val = low_acc[p][c] * inv_lw + high_acc[p][c] * inv_hw;
-                            strip_rgb[dst + c] = val.clamp(0.0, 255.0).round() as u8;
-                        }
-                    } else {
-                        strip_rgb[dst] = 0;
-                        strip_rgb[dst + 1] = 0;
-                        strip_rgb[dst + 2] = 0;
-                    }
-                }
-            }
-        }
-
-        on_strip(strip_rgb, cur_h as u32)?;
+        on_strip(out, y1 - y0)?;
         strips_rendered += 1;
         y0 = y1;
-
-        if let Some(cb) = progress_cb.as_deref_mut() {
-            let frac = 0.2 + 0.8 * (f32::from(y0 as u16) / f32::from((out_h as u16).max(1)));
-            cb(frac.clamp(0.0, 1.0));
-        }
-        cancel.check()?;
+        progress(y0 as f32 / height as f32);
     }
-
-    let cache_stats = cache.stats();
-    cache.clear();
-
     Ok(RenderReport {
         strips_rendered,
-        strip_working_bytes,
-        cache_stats,
+        strip_working_bytes: strip_bytes,
+        cache_stats: cache.stats,
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn accumulate_frame_feather(
-    rgb: &[u8],
-    src_w: u32,
-    src_h: u32,
-    cam: &CameraModel,
-    fp: CanvasFootprint,
-    gain: f32,
-    projection: &OutputProjection,
-    strip_y0: u32,
-    strip_h: usize,
-    out_w: usize,
-    wrap_x: bool,
-    acc: &mut [[f32; 4]],
-) {
-    let local_y0 = fp.y_start.max(strip_y0);
-    let local_y1 = fp.y_end.min(strip_y0 + strip_h as u32);
-
-    for y in local_y0..local_y1 {
-        let row_off = (y - strip_y0) as usize * out_w;
-        let y_i32 = y as i32;
-        for x_unwrapped in fp.x_start..fp.x_end {
-            let ray = projection.output_to_world(x_unwrapped, y_i32);
-            if let Some((px, py, edge_dist)) = cam.world_to_pixel(ray) {
-                let sample = sample_rgb_bilinear(rgb, src_w, src_h, px, py);
-                let w = (edge_dist as f32).powf(1.5) + 1e-5;
-                let dst_x = if wrap_x {
-                    x_unwrapped.rem_euclid(out_w as i32) as usize
-                } else {
-                    x_unwrapped as usize
+/// Runs `work(row, pixels)` for all rows, shared between the threads.
+fn each_row<T: Send>(data: &mut [T], width: usize, work: impl Fn(usize, &mut [T]) + Sync) {
+    let rows = Mutex::new(data.chunks_mut(width).enumerate());
+    std::thread::scope(|scope| {
+        for _ in 0..threads() {
+            scope.spawn(|| loop {
+                let next = rows.lock().map(|mut r| r.next()).unwrap_or(None);
+                let Some((row, line)) = next else {
+                    break;
                 };
-                let slot = &mut acc[row_off + dst_x];
-                slot[0] += sample[0] * gain * w;
-                slot[1] += sample[1] * gain * w;
-                slot[2] += sample[2] * gain * w;
-                slot[3] += w;
-            }
+                work(row, line);
+            });
+        }
+    });
+}
+
+/// Sine and cosine of every column and row. Rays are products of them, no trigonometry per pixel.
+struct RayGrid {
+    columns: Vec<(f32, f32)>,
+    rows: Vec<(f32, f32)>,
+}
+
+impl RayGrid {
+    fn new(projection: &OutputProjection) -> Self {
+        let (left, top, focal) = match *projection {
+            OutputProjection::Equirectangular {
+                yaw_min,
+                pitch_max,
+                px_per_rad,
+                ..
+            } => (yaw_min, pitch_max, px_per_rad),
+            OutputProjection::TransverseVertical {
+                alpha_min,
+                beta_max,
+                px_per_rad,
+                ..
+            } => (alpha_min, beta_max, px_per_rad),
+        };
+        let table = |count: u32, start: f64, step: f64| {
+            (0..count)
+                .map(|i| {
+                    let (s, c) = (start + (f64::from(i) + 0.5) * step).sin_cos();
+                    (s as f32, c as f32)
+                })
+                .collect()
+        };
+        Self {
+            columns: table(projection.width(), left, 1.0 / focal),
+            rows: table(projection.height(), top, -1.0 / focal),
         }
     }
 }
 
-/// Two-band Burt-Adelson-style multi-band blending in streaming strip coordinates.
-///
-/// Warps each frame into a compact local strip patch with a vertical halo of `blur_radius` rows
-/// (guaranteeing seamless results across strip boundaries!), splits into smooth low-frequency and
-/// crisp high-frequency components via normalized separable box blur (2 passes = triangular filter,
-/// zero dark edge halos), and blends low frequencies with wide smooth feather weights while
-/// blending high frequencies with sharp center-preferring weights to eliminate double-edge ghosting.
-#[allow(clippy::too_many_arguments)]
-fn accumulate_frame_multiband(
-    rgb: &[u8],
-    src_w: u32,
-    src_h: u32,
-    cam: &CameraModel,
-    fp: CanvasFootprint,
-    gain: f32,
-    projection: &OutputProjection,
-    strip_y0: u32,
-    strip_h: usize,
-    out_w: usize,
-    out_h: u32,
-    wrap_x: bool,
-    blur_radius: usize,
-    low_acc: &mut [[f32; 4]],
-    high_acc: &mut [[f32; 4]],
-) {
-    let patch_w = fp.width();
-    if patch_w == 0 {
-        return;
-    }
+/// Canvas to photo as a linear map of the [`RayGrid`] values.
+struct View {
+    /// Camera axes in canvas coordinates: x, y (down), z, x and y already times the focal length.
+    m: [[f32; 3]; 3],
+    transverse: bool,
+    cx: f32,
+    cy: f32,
+}
 
-    let halo = blur_radius as i32;
-    let strip_y0_i32 = strip_y0 as i32;
-    let strip_y1_i32 = (strip_y0 as usize + strip_h) as i32;
-    let patch_y0 = (strip_y0_i32 - halo).max(0);
-    let patch_y1 = (strip_y1_i32 + halo).min(out_h as i32);
-    let patch_h = (patch_y1 - patch_y0) as usize;
-    let patch_len = patch_w * patch_h;
-
-    // Each element stores [r, g, b, valid_mask (0 or 1)] and edge distance in separate compact Vec.
-    let mut warped = vec![[0.0f32; 4]; patch_len];
-    let mut edges = vec![0.0f32; patch_len];
-
-    for py_idx in 0..patch_h {
-        let y_i32 = patch_y0 + py_idx as i32;
-        let row_off = py_idx * patch_w;
-        for px_idx in 0..patch_w {
-            let x_unwrapped = fp.x_start + px_idx as i32;
-            let ray = projection.output_to_world(x_unwrapped, y_i32);
-            if let Some((sx, sy, edge_dist)) = cam.world_to_pixel(ray) {
-                let sample = sample_rgb_bilinear(rgb, src_w, src_h, sx, sy);
-                warped[row_off + px_idx] =
-                    [sample[0] * gain, sample[1] * gain, sample[2] * gain, 1.0];
-                edges[row_off + px_idx] = edge_dist as f32;
+impl View {
+    fn new(cam: &CameraModel, projection: &OutputProjection) -> Self {
+        let (r, transverse) = match projection {
+            OutputProjection::Equirectangular { .. } => (cam.rot_c2w.transpose(), false),
+            OutputProjection::TransverseVertical { rot_center_yaw, .. } => {
+                (cam.rot_c2w.transpose().mul_mat(*rot_center_yaw), true)
             }
+        };
+        let scaled = |row: [f64; 3], f: f64| row.map(|v| (v * f) as f32);
+        Self {
+            m: [
+                scaled(r.m[0], cam.focal_px),
+                scaled(r.m[1], -cam.focal_px),
+                scaled(r.m[2], 1.0),
+            ],
+            transverse,
+            cx: cam.cx as f32,
+            cy: cam.cy as f32,
         }
     }
 
-    // Two-pass separable box blur produces a smooth triangular low-pass filter in O(patch_len).
-    let mut low = warped.clone();
-    let mut tmp = vec![[0.0f32; 4]; patch_len];
-    for _ in 0..2 {
-        box_blur_horizontal(&low, &mut tmp, patch_w, patch_h, blur_radius);
-        box_blur_vertical(&tmp, &mut low, patch_w, patch_h, blur_radius);
+    /// `(a, b, c)` with `position = a * column.sin + b * column.cos + c`.
+    fn row(&self, (s, c): (f32, f32)) -> [[f32; 3]; 3] {
+        self.m.map(|[x, y, z]| {
+            if self.transverse {
+                [x, y * s + z * c, 0.0]
+            } else {
+                [x * c, z * c, y * s]
+            }
+        })
     }
+}
 
-    // Accumulate only the non-halo core rows belonging to [strip_y0 .. strip_y1].
-    let core_y_start = (strip_y0_i32 - patch_y0) as usize;
-    let core_y_end = core_y_start + strip_h;
+#[allow(clippy::too_many_arguments)]
+fn draw_row(
+    line: &mut [[f32; 4]],
+    y: u32,
+    photo: &Cutout,
+    view: &View,
+    gain: f32,
+    grid: &RayGrid,
+    seams: &SeamPlan,
+    index: usize,
+) {
+    let weights = &seams.layers[index];
+    let scale = seams.scale as f32;
+    let v = (y as f32 + 0.5) * scale - 0.5 - weights.y0 as f32;
+    let row = v.floor();
+    let blend = v - row;
+    let row = row as i32;
+    let empty: &[f32] = &[];
+    let values = |r: i32| {
+        if r >= 0 && r < weights.height as i32 {
+            &weights.values[r as usize * weights.width..][..weights.width]
+        } else {
+            empty
+        }
+    };
+    let (upper, lower) = (values(row), values(row + 1));
+    let at = |line: &[f32], x: i32| usize::try_from(x).ok().and_then(|x| line.get(x)).copied();
+    let weight =
+        |x: i32| at(upper, x).unwrap_or(0.0) * (1.0 - blend) + at(lower, x).unwrap_or(0.0) * blend;
+    let [px, py, pz] = view.row(grid.rows[y as usize]);
+    let rect = photo.rect;
+    let (left, top) = (view.cx - rect.x0 as f32, view.cy - rect.y0 as f32);
+    let (max_x, max_y) = ((rect.width - 1) as f32, (rect.height - 1) as f32);
+    let stride = rect.width as usize * 3;
+    let width = line.len() as i32;
+    // A layer around the whole ring repeats its ends. Draw every canvas pixel once.
+    let ring = weights.width as f32 / scale > width as f32 + 2.0;
 
-    for (local_row, py_idx) in (core_y_start..core_y_end).enumerate() {
-        let dst_row_off = local_row * out_w;
-        let src_row_off = py_idx * patch_w;
-        for px_idx in 0..patch_w {
-            let idx = src_row_off + px_idx;
-            let orig = warped[idx];
-            if orig[3] <= 0.5 {
+    for cell in -1..weights.width as i32 {
+        let (w0, w1) = (weight(cell), weight(cell + 1));
+        if w0 <= 0.0 && w1 <= 0.0 {
+            continue;
+        }
+        // Full-size pixels between the centers of two small ones.
+        let start = |c: i32| (((weights.x0 + c) as f32 + 0.5) / scale - 0.5).ceil() as i32;
+        let (mut from, mut to) = (start(cell), start(cell + 1));
+        if ring || !seams.wraps {
+            (from, to) = (from.max(0), to.min(width));
+        }
+        for x in from..to {
+            let column = x.rem_euclid(width) as usize;
+            let u = (x as f32 + 0.5) * scale - 0.5 - (weights.x0 + cell) as f32;
+            let w = w0 + (w1 - w0) * u;
+            let (s, c) = grid.columns[column];
+            let z = pz[0] * s + pz[1] * c + pz[2];
+            if w <= 0.0 || z < 1e-3 {
                 continue;
             }
-            let lp = low[idx];
-            let lp_norm = if lp[3] > 1e-5 { 1.0 / lp[3] } else { 0.0 };
-            let low_r = lp[0] * lp_norm;
-            let low_g = lp[1] * lp_norm;
-            let low_b = lp[2] * lp_norm;
+            let inv = 1.0 / z;
+            let sx = ((px[0] * s + px[1] * c + px[2]) * inv + left).clamp(0.0, max_x);
+            let sy = ((py[0] * s + py[1] * c + py[2]) * inv + top).clamp(0.0, max_y);
+            let (ix, iy) = (sx as usize, sy as usize);
+            let (fx, fy) = (sx - ix as f32, sy - iy as f32);
+            let a = iy * stride + ix * 3;
+            let right = if (ix as f32) < max_x { 3 } else { 0 };
+            let down = if (iy as f32) < max_y { stride } else { 0 };
+            let slot = &mut line[column];
+            for (n, sum) in slot[..3].iter_mut().enumerate() {
+                let p = |o: usize| f32::from(photo.rgb[a + n + o]);
+                let upper = p(0) + (p(right) - p(0)) * fx;
+                let lower = p(down) + (p(down + right) - p(down)) * fx;
+                *sum += (upper + (lower - upper) * fy) * gain * w;
+            }
+            slot[3] += w;
+        }
+    }
+}
 
-            let high_r = orig[0] - low_r;
-            let high_g = orig[1] - low_g;
-            let high_b = orig[2] - low_b;
-
-            let ed = edges[idx];
-            let w_low = ed.powf(1.5) + 1e-5;
-            let w_high = ed.powf(6.0) + 1e-6;
-
-            let x_unwrapped = fp.x_start + px_idx as i32;
-            let dst_x = if wrap_x {
-                x_unwrapped.rem_euclid(out_w as i32) as usize
-            } else {
-                x_unwrapped as usize
+/// Adds the correction map and converts to 8 bits.
+fn finish_rows(sums: &[[f32; 4]], out: &mut [u8], width: usize, y0: u32, seams: &SeamPlan) {
+    let scale = seams.scale as f32;
+    each_row(out, width * 3, |row, line| {
+        let v = ((y0 as f32 + row as f32 + 0.5) * scale - 0.5).max(0.0);
+        let upper = (v as usize).min(seams.height - 1);
+        let lower = (upper + 1).min(seams.height - 1);
+        let fy = v - upper as f32;
+        let mix = |x: usize| -> [f32; 3] {
+            let (a, b) = (
+                seams.correction[upper * seams.width + x],
+                seams.correction[lower * seams.width + x],
+            );
+            std::array::from_fn(|n| a[n] + (b[n] - a[n]) * fy)
+        };
+        for (x, pixel) in line.chunks_exact_mut(3).enumerate() {
+            let sum = sums[row * width + x];
+            if sum[3] <= 1e-4 {
+                pixel.fill(0);
+                continue;
+            }
+            let u = (x as f32 + 0.5) * scale - 0.5;
+            let base = u.floor();
+            let fx = u - base;
+            let column = |c: i32| {
+                let last = seams.width as i32;
+                let c = if seams.wraps {
+                    c.rem_euclid(last)
+                } else {
+                    c.clamp(0, last - 1)
+                };
+                mix(c as usize)
             };
-            let dst_idx = dst_row_off + dst_x;
-
-            let la = &mut low_acc[dst_idx];
-            la[0] += low_r * w_low;
-            la[1] += low_g * w_low;
-            la[2] += low_b * w_low;
-            la[3] += w_low;
-
-            let ha = &mut high_acc[dst_idx];
-            ha[0] += high_r * w_high;
-            ha[1] += high_g * w_high;
-            ha[2] += high_b * w_high;
-            ha[3] += w_high;
+            let (a, b) = (column(base as i32), column(base as i32 + 1));
+            for n in 0..3 {
+                let value = sum[n] / sum[3] + a[n] + (b[n] - a[n]) * fx;
+                pixel[n] = value.clamp(0.0, 255.0).round() as u8;
+            }
         }
-    }
-}
-
-fn box_blur_horizontal(src: &[[f32; 4]], dst: &mut [[f32; 4]], w: usize, h: usize, radius: usize) {
-    if radius == 0 || w == 0 {
-        dst.copy_from_slice(src);
-        return;
-    }
-    let r = radius.min(w.saturating_sub(1));
-    let mut prefix = vec![[0.0f32; 4]; w + 1];
-    for y in 0..h {
-        let off = y * w;
-        prefix[0] = [0.0; 4];
-        for x in 0..w {
-            let p = src[off + x];
-            let prev = prefix[x];
-            prefix[x + 1] = [
-                prev[0] + p[0],
-                prev[1] + p[1],
-                prev[2] + p[2],
-                prev[3] + p[3],
-            ];
-        }
-        for x in 0..w {
-            let x0 = x.saturating_sub(r);
-            let x1 = (x + r + 1).min(w);
-            let inv = 1.0 / (x1 - x0) as f32;
-            let hi = prefix[x1];
-            let lo = prefix[x0];
-            dst[off + x] = [
-                (hi[0] - lo[0]) * inv,
-                (hi[1] - lo[1]) * inv,
-                (hi[2] - lo[2]) * inv,
-                (hi[3] - lo[3]) * inv,
-            ];
-        }
-    }
-}
-
-fn box_blur_vertical(src: &[[f32; 4]], dst: &mut [[f32; 4]], w: usize, h: usize, radius: usize) {
-    if radius == 0 || h == 0 {
-        dst.copy_from_slice(src);
-        return;
-    }
-    let r = radius.min(h.saturating_sub(1));
-    let mut prefix = vec![[0.0f32; 4]; h + 1];
-    for x in 0..w {
-        prefix[0] = [0.0; 4];
-        for y in 0..h {
-            let p = src[y * w + x];
-            let prev = prefix[y];
-            prefix[y + 1] = [
-                prev[0] + p[0],
-                prev[1] + p[1],
-                prev[2] + p[2],
-                prev[3] + p[3],
-            ];
-        }
-        for y in 0..h {
-            let y0 = y.saturating_sub(r);
-            let y1 = (y + r + 1).min(h);
-            let inv = 1.0 / (y1 - y0) as f32;
-            let hi = prefix[y1];
-            let lo = prefix[y0];
-            dst[y * w + x] = [
-                (hi[0] - lo[0]) * inv,
-                (hi[1] - lo[1]) * inv,
-                (hi[2] - lo[2]) * inv,
-                (hi[3] - lo[3]) * inv,
-            ];
-        }
-    }
+    });
 }

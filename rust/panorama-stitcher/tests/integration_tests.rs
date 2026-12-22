@@ -1309,3 +1309,112 @@ fn shaky_vertical_sweeps_have_no_black_border_in_either_direction() {
         assert!(stats.output_height > stats.output_width * 2);
     }
 }
+
+/// Hard-edged coloured tiles, something corner matching can hold on to.
+fn tiled_world(dir: Vec3) -> [u8; 3] {
+    let (yaw, pitch) = dir_to_yaw_pitch(dir.normalized());
+    let (u, v) = (
+        (yaw.to_degrees() / 5.0).floor() as i64,
+        (pitch.to_degrees() / 5.0).floor() as i64,
+    );
+    let mut hash = (u.rem_euclid(72) * 73 + v * 151 + 9000) as u32;
+    hash = hash.wrapping_mul(0x9e37_79b1);
+    hash ^= hash >> 15;
+    hash = hash.wrapping_mul(0x85eb_ca77);
+    [0, 8, 16].map(|shift| 50 + ((hash >> shift) & 0x7f) as u8)
+}
+
+fn photo_of(cam: &CameraModel, w: u32, h: u32, world: impl Fn(Vec3) -> [u8; 3]) -> Vec<u8> {
+    (0..w * h)
+        .flat_map(|k| world(cam.pixel_to_world(f64::from(k % w), f64::from(k / w))))
+        .collect()
+}
+
+#[test]
+fn a_ring_with_wrong_roll_and_focal_length_is_straightened_and_decoded_once() {
+    let tmp = TempDirGuard::new("ring");
+    let (w, h, hfov) = (480u32, 640u32, 56.0);
+    let mut session = StitchSession::new(StitchConfig::default());
+    // Starts left of the middle, sweeps right, then adds the photos left of the start.
+    let order = [4, 5, 6, 7, 8, 9, 10, 3, 2, 1, 0];
+    for (i, slot) in order.into_iter().enumerate() {
+        let (dp, roll) = wobble(i);
+        let truth = CameraPose::new(-180.0 + 32.7 * f64::from(slot), dp, roll);
+        let path = tmp.path().join(format!("{i}.png"));
+        let photo = photo_of(&CameraModel::new(w, h, hfov, truth), w, h, tiled_world);
+        save_rgb_png(&path, w, h, photo);
+        let felt = CameraPose::new(
+            truth.yaw_deg + 0.3 * f64::from(slot),
+            dp + 0.5 * (i as f64).cos(),
+            roll + 0.8 * (i as f64 * 2.3).sin(),
+        );
+        session.add_frame_file(&path, felt, hfov * 1.03);
+    }
+    let (image, stats) = session.stitch_to_rgb(None).expect("stitch ring");
+    assert!(stats.loop_closure_applied);
+    assert_eq!(stats.disk_loads, 11, "each photo is decoded only once");
+
+    // Every canvas pixel shows the world colour. Tile edges may be off by a pixel or two.
+    let gpano = stats.gpano_metadata.expect("GPano");
+    let full = f64::from(gpano.full_pano_width_pixels);
+    let error = |shift_x: f64, shift_y: f64| -> f64 {
+        let (mut sum, mut count) = (0.0, 0.0);
+        for y in (4..image.height - 4).step_by(29) {
+            for x in (0..image.width).step_by(23) {
+                let yaw = (f64::from(x) + 0.5 + shift_x) / full * std::f64::consts::TAU
+                    - std::f64::consts::PI;
+                let row = f64::from(gpano.cropped_area_top_pixels + y) + 0.5 + shift_y;
+                let pitch = (0.5 - row / (full * 0.5)) * std::f64::consts::PI;
+                let want = tiled_world(
+                    CameraPose::new(yaw.to_degrees(), pitch.to_degrees(), 0.0).forward(),
+                );
+                let at = ((y * image.width + x) * 3) as usize;
+                for (c, want) in want.into_iter().enumerate() {
+                    sum += f64::from(image.rgb[at + c].abs_diff(want));
+                    count += 1.0;
+                }
+            }
+        }
+        sum / count
+    };
+    // The absolute heading keeps what drift is left, so search for it.
+    let best = (-60..=60)
+        .flat_map(|x| (-6..=6).map(move |y| (x, y)))
+        .map(|(x, y)| error(f64::from(x), f64::from(y)))
+        .fold(f64::MAX, f64::min);
+    assert!(best < 6.0, "mean error {best:.2}, tiles are not aligned");
+}
+
+#[test]
+fn a_near_object_that_moved_between_photos_is_not_blended_into_a_ghost() {
+    let (w, h, hfov) = (480u32, 640u32, 56.0);
+    let mut session = StitchSession::new(StitchConfig::default());
+    for (yaw, post) in [(-15.0, -0.7), (15.0, 0.7)] {
+        let pose = CameraPose::new(yaw, 0.0, 0.0);
+        let photo = photo_of(&CameraModel::new(w, h, hfov, pose), w, h, |dir| {
+            let (yaw, _) = dir_to_yaw_pitch(dir);
+            if (yaw.to_degrees() - post).abs() < 1.0 {
+                [255, 255, 255]
+            } else {
+                tiled_world(dir)
+            }
+        });
+        session.add_frame_rgb(w, h, photo, pose, hfov).unwrap();
+    }
+    let (image, _) = session.stitch_to_rgb(None).expect("stitch");
+    // The post is white, the wall never brighter than 177. Averaging both photos would leave only
+    // the 0.6 degrees solid where the post overlaps itself, see-through stripes on both sides.
+    // The brightness correction may tint the post a little, that is fine.
+    let solid = image
+        .rgb
+        .chunks_exact(3)
+        .filter(|p| p.iter().all(|&c| c >= 195))
+        .count();
+    let width = solid as f64 / f64::from(image.height);
+    let degree = f64::from(w) * 0.5 / (hfov * 0.5f64).to_radians().tan() * 1f64.to_radians();
+    assert!(
+        (1.5..3.6).contains(&(width / degree)),
+        "the post is {:.2} degrees wide",
+        width / degree
+    );
+}
