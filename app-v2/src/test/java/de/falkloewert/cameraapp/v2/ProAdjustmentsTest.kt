@@ -70,7 +70,7 @@ class ProAdjustmentsTest {
         assertNull(screen(camera.copy(warmthAvailable = false)).ruler(Control.PRO_WARMTH))
         assertNull(screen(camera.copy(exposureRange = null)).ruler(Control.PRO_BRIGHTNESS))
         assertNull(screen(camera, countdown = 1).ruler(Control.PRO_BRIGHTNESS))
-        assertEquals(5, ControlMap.entry(ScreenMode.PHOTO).upcoming.size)
+        assertEquals(setOf(Control.PRO_FOCUS, Control.PRO_ISO, Control.PRO_SHUTTER), ControlMap.entry(ScreenMode.PHOTO).upcoming)
     }
 
     @Test fun dragResumesWithoutJumpAndSnapsToZeroEvenOnAsymmetricRanges() {

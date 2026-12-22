@@ -8,15 +8,15 @@ import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
-import de.falkloewert.cameraapp.core.camera.capability.LensKind
-import de.falkloewert.cameraapp.core.camera.capability.PhysicalLens
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import org.junit.Assert.assertEquals
@@ -65,6 +65,20 @@ class ScreenStateTest {
         assertFalse(opensSettingsAfterRequest(true, PermissionCheck(false, true)))
         assertFalse(opensSettingsAfterRequest(true, PermissionCheck(true, false)))
         assertFalse(opensSettingsAfterRequest(false, PermissionCheck(false, false)))
+    }
+
+    @Test fun guidedRequiresRotationAndOpticsAndNeverBypassesFilmchenOrDual() {
+        val calibrated = caps.copy(cameras = caps.cameras.map { it.copy(shortTangent = .5) })
+        val rotation = granted.copy(hasRotationVector = true)
+        fun guided(engine: CameraUiState, sensors: LocalState = rotation, cameras: CameraCapabilities = calibrated) =
+            buildScreenState(engine, cameras, sensors).worldModes.filter { it.guided }
+        assertEquals(listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE), guided(bound()))
+        assertTrue(guided(bound(), granted).isEmpty())
+        assertTrue(guided(bound(), cameras = caps).isEmpty())
+        assertTrue(guided(bound().copy(dual = true)).isEmpty())
+        assertTrue(guided(bound().copy(captureFolder = "Filmchen/1")).isEmpty())
+        assertTrue(guided(bound(CaptureMode.VIDEO)).isEmpty())
+        assertEquals(ScreenMode.PHOTO, ScreenMode.of(CaptureMode.PHOTO, dual = false))
     }
 
     // Derived screen state
@@ -138,7 +152,9 @@ class ScreenStateTest {
         val screen = buildScreenState(night, caps, granted)
         assertTrue(screen.holdStill)
         assertEquals(0.4f, screen.captureProgress!!, 0.001f)
-        assertEquals(ShutterButtonState.PhotoCapturing, screen.shutter)
+        // The shutter stays a white, tappable button so its X cancels the night shot.
+        assertEquals(ShutterButtonState.PhotoIdle, screen.shutter)
+        assertTrue(screen.shutterEnabled)
         assertNull(buildScreenState(night.copy(captureProgress = null), caps, granted).captureProgress)
         // A normal photo in flight shows nothing extra.
         val normal = buildScreenState(bound().copy(photosInProgress = 1), caps, granted)
@@ -274,7 +290,7 @@ class ScreenStateTest {
         val back = buildScreenState(bound(), caps, granted)
         val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
 
-        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), back.zoomChips.map { it.ratio })
+        assertEquals(listOf(0.5f, 1f, 2f, 5f), back.zoomChips.map { it.ratio })
         assertEquals(listOf(1f, 2f), front.zoomChips.map { it.ratio })
     }
 
@@ -283,11 +299,9 @@ class ScreenStateTest {
         val photo = buildScreenState(bound(CaptureMode.PHOTO), caps, granted)
         val slow = buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted)
 
-        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), photo.zoomChips.map { it.ratio })
-        // The main sensor alone, at most 2x digital: no 5x or 10x that only enlarges pixels.
-        assertEquals(listOf(1f, 2f), slow.zoomChips.map { it.ratio })
-        assertEquals(ZoomRange(1f, 2f), zoomRangeFor(CaptureMode.SLOW_MOTION, ZoomRange(0.5f, 30f), null))
-        assertEquals(ZoomRange(0.5f, 30f), zoomRangeFor(CaptureMode.VIDEO, ZoomRange(0.5f, 30f), null))
+        assertEquals(listOf(0.5f, 1f, 2f, 5f), photo.zoomChips.map { it.ratio })
+        assertEquals(listOf(1f, 2f, 5f), slow.zoomChips.map { it.ratio })
+        assertEquals(ZoomRange(1f, 30f), slow.zoomRange)
     }
 
     @Test
@@ -300,33 +314,19 @@ class ScreenStateTest {
 
         val state = buildScreenState(bound().copy(lens = LensFacing.FRONT), wideFront, granted)
 
-        assertEquals(listOf(0.9f, 1f, 2f, 5f, 10f), state.zoomChips.map { it.ratio })
+        assertEquals(listOf(0.9f, 1f, 2f, 5f), state.zoomChips.map { it.ratio })
     }
 
     @Test
-    fun zoomChipsEndTwiceBeyondTheLongestLens() {
-        // Pixel 9 Pro: back up to a 9x tele crop, front one sensor (plus a slightly wider crop).
-        val pixel = caps.copy(
-            cameras = caps.cameras.map {
-                if (it.facing == LensFacing.FRONT) {
-                    it.copy(
-                        zoomRange = ZoomRange(0.896f, 10f),
-                        physicalLenses = listOf(
-                            PhysicalLens("7", 2.7f, 0.9f, LensKind.MAIN),
-                            PhysicalLens("8", 2.7f, 1f, LensKind.MAIN),
-                        ),
-                    )
-                } else {
-                    it.copy(physicalLenses = listOf(PhysicalLens("2", 6.9f, 1f, LensKind.MAIN), PhysicalLens("6", 17.9f, 9f, LensKind.TELE)))
-                }
-            },
-        )
-
-        val back = buildScreenState(bound(), pixel, granted)
-        val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), pixel, granted)
-
-        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), back.zoomChips.map { it.ratio })
-        assertEquals(listOf(0.9f, 1f, 2f), front.zoomChips.map { it.ratio })
+    fun zoomEndsWhereTheBoundSessionEndsButTheScanCountsWhileRebinding() {
+        // A session (night, high speed) may take less than the scan: no stop leads past its end.
+        val narrow = bound().copy(zoomRange = ZoomRange(1f, 4f))
+        assertEquals(ZoomRange(1f, 4f), buildScreenState(narrow, caps, granted).zoomRange)
+        assertEquals(listOf(1f, 2f), buildScreenState(narrow, caps, granted).zoomChips.map { it.ratio })
+        // The old session says nothing about the camera to come.
+        val rebinding = narrow.copy(binding = BindingStatus.BINDING)
+        assertEquals(ZoomRange(0.5f, 30f), buildScreenState(rebinding, caps, granted).zoomRange)
+        assertEquals(DualLayout.SWAPPED_ZOOM, buildScreenState(bound(CaptureMode.VIDEO).copy(dual = true, liveSwapped = true), caps, granted).zoomRange)
     }
 
     @Test
@@ -351,7 +351,7 @@ class ScreenStateTest {
     fun zoomChipsFallBackToTheBoundRangeBeforeTheScan() {
         val state = buildScreenState(bound(), CameraCapabilities.NOT_SCANNED, granted)
 
-        assertEquals(5, state.zoomChips.size)
+        assertEquals(4, state.zoomChips.size)
     }
 
     @Test
@@ -536,6 +536,18 @@ class ScreenStateTest {
         assertEquals(3f / 4f, viewfinderAspectForWindow(3f / 4f, landscapeWindow = false), 1e-4f)
         assertEquals(4f / 3f, viewfinderAspectForWindow(3f / 4f, landscapeWindow = true), 1e-4f)
         assertEquals(16f / 9f, viewfinderAspectForWindow(9f / 16f, landscapeWindow = true), 1e-4f)
+    }
+
+    @Test
+    fun redShutterCarriesTheModeSymbolOnlyInIdleSlowMotionAndTimeLapse() {
+        fun glyph(mode: CaptureMode, recording: Boolean = false, astro: Boolean = false) =
+            buildScreenState(bound(mode, recording).copy(astroMode = astro), caps, granted).shutterModeGlyph()
+        assertEquals(CoreUiR.drawable.ic_shutter_slow_motion, glyph(CaptureMode.SLOW_MOTION))
+        assertEquals(CoreUiR.drawable.ic_shutter_time_lapse, glyph(CaptureMode.TIME_LAPSE))
+        assertNull(glyph(CaptureMode.VIDEO))
+        assertNull(glyph(CaptureMode.PHOTO))
+        assertNull(glyph(CaptureMode.PHOTO, astro = true))
+        for (mode in listOf(CaptureMode.SLOW_MOTION, CaptureMode.TIME_LAPSE)) assertNull(glyph(mode, recording = true))
     }
 
     @Test

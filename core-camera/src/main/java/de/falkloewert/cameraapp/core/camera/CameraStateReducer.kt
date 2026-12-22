@@ -71,38 +71,21 @@ object CameraStateReducer {
     /** The high-speed session runs on the main camera only, so there is nothing to zoom out to. */
     private const val SLOW_MOTION_MIN_ZOOM = 1f
 
-    /**
-     * Digital zoom on top of the longest lens a session reaches; beyond it the picture is visibly pixelated
-     * (acceptance run 2026-11-30: slow motion at 5x kept 1/70 of the detail of 1x).
-     */
-    const val MAX_DIGITAL_ZOOM = 2f
+    /** Zoom ends here even where a camera reports more, as in the old app (Falk 2026-12-19, #269). */
+    const val MAX_ZOOM_BACK = 30f
+    const val MAX_ZOOM_FRONT = 10f
 
     /** Modes the dual camera runs in: CameraX composites the bubble into a preview plus video capture. */
     val DUAL_MODES = setOf(CaptureMode.PHOTO, CaptureMode.VIDEO)
 
-    /** Zoom limits of [range] as usable in [mode]. */
-    private fun limits(mode: CaptureMode, range: ZoomRange): ZoomRange =
-        if (mode == CaptureMode.SLOW_MOTION) range.withFloor(SLOW_MOTION_MIN_ZOOM) else range
-
     /**
-     * [range] without its purely digital end: at most [MAX_DIGITAL_ZOOM] beyond the longest physical lens of
-     * [camera] (in-sensor crops count, the Pixel 9 Pro back camera ends at 2 x 10x, its front at 2x). The
-     * high-speed session runs on the main sensor only, so slow motion ends at [MAX_DIGITAL_ZOOM]. A camera
-     * without lens data that zooms no wider than 1x is a single lens. The engines pass their bound range
-     * through here.
-     * ponytail: slow motion assumes the high-speed session never switches lenses, and a camera without lens
-     * data but with zoom-out (hidden multi-camera, e.g. Samsung) keeps its full range; revisit when such a
-     * device shows up in the acceptance run.
+     * What of [range] is offered in [mode] on the [lens] camera: up to [MAX_ZOOM_BACK] or [MAX_ZOOM_FRONT], never more
+     * than the camera reports; slow motion starts at 1x. The engines pass their bound range through here.
      */
-    fun usefulZoom(range: ZoomRange, mode: CaptureMode, camera: CameraCapability?): ZoomRange {
-        val lenses = camera?.physicalLenses.orEmpty()
-        val longest = when {
-            mode == CaptureMode.SLOW_MOTION -> 1f
-            lenses.isNotEmpty() -> lenses.maxOf { it.relativeZoom }
-            range.min >= 1f -> 1f
-            else -> return range
-        }
-        return ZoomRange(range.min, range.max.coerceAtMost(longest * MAX_DIGITAL_ZOOM).coerceAtLeast(range.min))
+    fun zoomLimits(range: ZoomRange, mode: CaptureMode, lens: LensFacing): ZoomRange {
+        val floored = if (mode == CaptureMode.SLOW_MOTION) range.withFloor(SLOW_MOTION_MIN_ZOOM) else range
+        val cap = if (lens == LensFacing.FRONT) MAX_ZOOM_FRONT else MAX_ZOOM_BACK
+        return ZoomRange(floored.min, floored.max.coerceAtMost(cap).coerceAtLeast(floored.min))
     }
 
     /** A device without the wished lens (front-only tablet) starts on the one it has. */
@@ -203,7 +186,11 @@ object CameraStateReducer {
     fun warmthSupported(mode: CaptureMode, nightSession: Boolean, camera: CameraCapability?): Boolean =
         camera?.supportsManualWhiteBalance == true && mode != CaptureMode.SLOW_MOTION && !nightSession
 
-    fun reduce(state: CameraUiState, action: CameraAction, caps: CameraCapabilities): Reduction =
+    fun reduce(
+        state: CameraUiState,
+        action: CameraAction,
+        caps: CameraCapabilities,
+    ): Reduction =
         when (action) {
             is CameraAction.BindPreview ->
                 accept(state.copy(binding = BindingStatus.BINDING, cameraError = null, liveSwapped = false).withoutOffer())
@@ -263,11 +250,12 @@ object CameraStateReducer {
                 }
                 !supports(action.mode, state.lens, caps) && !caps.isScanned ->
                     reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.mode == CaptureMode.SLOW_MOTION && !caps.isEnriched -> awaitingEnrichment(state)
                 !supports(action.mode, state.lens, caps) ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.mode} on ${state.lens}")
                 else -> {
                     // A zoom-out from the previous mode must not carry into slow motion.
-                    val range = usefulZoom(limits(action.mode, state.zoomRange), action.mode, caps.forFacing(state.lens))
+                    val range = zoomLimits(state.zoomRange, action.mode, state.lens)
                     accept(
                         rebinding(
                             state.copy(
@@ -293,6 +281,7 @@ object CameraStateReducer {
                 // taken already, only its file is still written.
                 !state.dual && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled && !caps.supportsDual -> reject(state, CameraErrorCode.UNSUPPORTED, "no dual camera")
                 else -> accept(
                     rebinding(
@@ -313,10 +302,11 @@ object CameraStateReducer {
                 // A rebind would fail the pending capture (a night shot takes seconds).
                 state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 action.enabled && !caps.isScanned -> reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                action.enabled && !caps.isEnriched -> awaitingEnrichment(state)
                 action.enabled && (caps.forFacing(state.lens)?.supportsNight != true || state.lens in state.nightRefused) ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
                 else -> {
-                    val range = usefulZoom(limits(CaptureMode.PHOTO, state.zoomRange), CaptureMode.PHOTO, caps.forFacing(state.lens))
+                    val range = zoomLimits(state.zoomRange, CaptureMode.PHOTO, state.lens)
                     val next = state.copy(
                         nightMode = action.enabled,
                         astroMode = false,
@@ -339,7 +329,7 @@ object CameraStateReducer {
                 action.enabled && caps.forFacing(state.lens)?.supportsAstro != true ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no astro mode on ${state.lens}")
                 else -> {
-                    val range = usefulZoom(limits(CaptureMode.PHOTO, state.zoomRange), CaptureMode.PHOTO, caps.forFacing(state.lens))
+                    val range = zoomLimits(state.zoomRange, CaptureMode.PHOTO, state.lens)
                     val next = state.copy(
                         astroMode = action.enabled,
                         nightMode = false,
@@ -398,6 +388,7 @@ object CameraStateReducer {
                     action.light == state.settings.light -> ignore(state)
                     action.light != LightMode.OFF && !caps.isScanned ->
                         reject(state, CameraErrorCode.NOT_READY, "capabilities not scanned yet")
+                    action.light == LightMode.AUTO_NIGHT && !caps.isEnriched -> awaitingEnrichment(state)
                     action.light == LightMode.AUTO_NIGHT && camera?.supportsNight != true ->
                         reject(state, CameraErrorCode.UNSUPPORTED, "no night mode on ${state.lens}")
                     action.light == LightMode.FLASH && camera?.hasFlashUnit != true ->
@@ -439,6 +430,7 @@ object CameraStateReducer {
             is CameraAction.SetSlowMotionRate -> when {
                 action.fps == state.slowMotionFps -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
+                !caps.isScanned || !caps.isEnriched -> awaitingEnrichment(state)
                 action.fps !in caps.forFacing(state.lens)?.slowMotionRates.orEmpty() ->
                     reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.fps} fps slow motion on ${state.lens}")
                 else -> state.copy(slowMotionFps = action.fps).let {
@@ -513,6 +505,8 @@ object CameraStateReducer {
                 state.astroMode -> reject(state, CameraErrorCode.NOT_READY, "astro needs its own capture action")
                 state.mode != CaptureMode.PHOTO || state.binding != BindingStatus.BOUND ->
                     reject(state, CameraErrorCode.NOT_READY, "photo needs bound photo mode")
+                // One night shot at a time; a second press would queue or abort it by accident.
+                state.nightCaptureRunning -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
                 // The bound session decides, not the wish: a lens may have fallen back to normal photos.
                 state.boundNight -> accept(
                     state.copy(
@@ -524,6 +518,9 @@ object CameraStateReducer {
                 )
                 else -> accept(triggered(state, ShutterTrigger.PHOTO).copy(photosInProgress = state.photosInProgress + 1))
             }
+
+            CameraAction.CancelNight ->
+                if (state.nightCaptureRunning) accept(rebinding(state.withoutPendingPhotos())) else ignore(state)
 
             CameraAction.StartAstro -> when {
                 !astroActive(state, caps) -> reject(state, CameraErrorCode.NOT_READY, "astro needs astro mode on a capable lens")
@@ -610,10 +607,22 @@ object CameraStateReducer {
                 if (state.isPaused && !state.isStopping) accept(state.copy(isPaused = false)) else ignore(state)
         }
 
+    private fun awaitingEnrichment(state: CameraUiState) =
+        reject(state, CameraErrorCode.NOT_READY, "capability scan still in progress")
+
+    /** Re-evaluate the latest plan on every Finished. Only the last outstanding capture may start a rebind. */
+    internal fun reconcileSession(state: CameraUiState, bound: BindPlan, next: BindPlan): CameraUiState {
+        if (state.isRecording || state.photosInProgress > 0) return state
+        if (state.binding != BindingStatus.BOUND && state.binding != BindingStatus.UNAVAILABLE) return state
+        // A clip carried over a lens switch has now ended. That alone does not change the video session.
+        val running = if (bound.recording) bound.copy(recording = false) else bound
+        return if (running == next) state else rebinding(state)
+    }
+
     fun reduce(state: CameraUiState, event: CameraEvent): CameraUiState = when (event) {
         // The wish for exposure and white balance stays (#112); what the new session takes is CameraUiState.effectiveExposure.
         is CameraEvent.Bound -> {
-            val range = limits(state.mode, event.zoomRange)
+            val range = zoomLimits(event.zoomRange, state.mode, state.lens)
             state.copy(
                 binding = BindingStatus.BOUND,
                 cameraError = null,

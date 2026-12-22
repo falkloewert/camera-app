@@ -36,9 +36,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -51,6 +51,12 @@ private const val COUNTDOWN_TICK_MS = 1000L
 
 /** Seconds of the astro countdown before the exposure starts (#224). */
 internal const val ASTRO_COUNTDOWN_SECONDS = 3
+
+/** A quick second tap after starting a night photo must not immediately discard it. */
+internal const val NIGHT_CANCEL_LOCK_MS = 500L
+
+/** Debounce window for continuous exposure/warmth slider writes to [SettingsStore]. */
+internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
 
 /**
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
@@ -66,6 +72,7 @@ internal const val ASTRO_COUNTDOWN_SECONDS = 3
 class CameraViewModel(
     private val engine: CameraEngine,
     private val clock: () -> Long = ::monotonicMillis,
+    private val wallClock: () -> Long = System::currentTimeMillis,
     private val onRelease: () -> Unit = {},
     private val settingsStore: SettingsStore = SettingsStore.InMemory(),
     hasLightSensor: Boolean = true,
@@ -73,6 +80,8 @@ class CameraViewModel(
     val exporter: FilmchenExporter? = null,
     val backup: FilmchenBackupKeeper? = null,
     val backupPickerStart: Uri? = null,
+    hasRotationVector: Boolean = false,
+    initialSettings: StoredSettings = settingsStore.load(),
 ) : ViewModel() {
 
     val filmchen: FilmchenController? = filmchenFactory?.invoke(viewModelScope)?.also { it.start() }
@@ -119,9 +128,10 @@ class CameraViewModel(
             seenResultSeq = engine.state.value.resultSeq,
             seenRejectionSeq = engine.state.value.rejectionSeq,
             seenTriggerSeq = engine.state.value.triggerSeq,
-            timerSeconds = settingsStore.load().timerSeconds,
-            grid = settingsStore.load().grid,
+            timerSeconds = initialSettings.timerSeconds,
+            grid = initialSettings.grid,
             hasLightSensor = hasLightSensor,
+            hasRotationVector = hasRotationVector,
         ),
     )
 
@@ -139,6 +149,9 @@ class CameraViewModel(
     private var astroShakeSent = false
     private var astroExposureActive = false
 
+    /** Start of the running night photo, for the short lock that swallows a double tap. */
+    private var nightStartedAt: Long? = null
+
     val previewReading = engine.previewReading
 
     val uiState: StateFlow<CameraScreenState> =
@@ -148,6 +161,10 @@ class CameraViewModel(
             initialValue = buildScreenState(engine.state.value, engine.capabilities.value, local.value),
         )
 
+    /** Debounced persistence for continuous exposure/warmth slider drags; discrete settings save at once. */
+    private var lastSavedSettings = currentSettings()
+    private var settingsSaveJob: Job? = null
+
     init {
         viewModelScope.launch {
             engine.state.collect {
@@ -155,18 +172,38 @@ class CameraViewModel(
                 stopCountdownIfInterrupted(it)
             }
         }
+        val uiSettings = local.distinctUntilChanged { a, b ->
+            a.timerSeconds == b.timerSeconds && a.grid == b.grid
+        }
+        val cameraSettings = engine.state.distinctUntilChanged { a, b ->
+            a.settings == b.settings && a.exposureEv == b.exposureEv && a.warmth == b.warmth
+        }
         viewModelScope.launch {
-            combine(engine.state, local) { camera, ui ->
-                StoredSettings(camera.settings, ui.timerSeconds, ui.grid, camera.exposureEv, camera.warmth)
+            // Only signal changes here. Materialize StoredSettings once when the drag settles.
+            combine(cameraSettings, uiSettings) { _, _ -> Unit }.collect {
+                val camera = engine.state.value
+                val ui = local.value
+                val saved = lastSavedSettings
+                settingsSaveJob?.cancel()
+                settingsSaveJob = null
+                if (camera.settings != saved.camera || ui.timerSeconds != saved.timerSeconds || ui.grid != saved.grid) {
+                    saveCurrentSettings()
+                } else if (camera.exposureEv != saved.exposureEv || camera.warmth != saved.warmth) {
+                    settingsSaveJob = viewModelScope.launch {
+                        delay(SETTINGS_SAVE_DEBOUNCE_MS)
+                        settingsSaveJob = null
+                        saveCurrentSettings()
+                    }
+                }
             }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect(settingsStore::save)
         }
         if (filmchen != null && backup != null) {
-            // Without brightness and warm/cold: they change with every slider move, a Filmchen-Sicherung is no place for that.
-            val settings = combine(engine.state, local) { camera, ui -> encode(StoredSettings(camera.settings, ui.timerSeconds, ui.grid)) }
-            backup.start(viewModelScope, filmchen, settings.distinctUntilChanged()) { applySettings(decode(it::get)) }
+            // Slider changes do not belong in a Filmchen-Sicherung.
+            val captureSettings = engine.state.map { it.settings }.distinctUntilChanged()
+            val settings = combine(captureSettings, uiSettings) { camera, ui ->
+                encode(StoredSettings(camera, ui.timerSeconds, ui.grid))
+            }
+            backup.start(viewModelScope, filmchen, settings) { applySettings(decode(it::get)) }
         }
     }
 
@@ -194,10 +231,14 @@ class CameraViewModel(
     fun startSceneLight() {
         sceneLightJob?.cancel()
         // Level, not edge: a dark/bright change that has to wait (a photo is saved, a countdown runs, both would
-        // break with the rebind) is sent once it may, since every engine or local change checks again.
+        // break with the rebind) is reconsidered when either blocker clears.
         sceneLightJob = viewModelScope.launch {
-            combine(ambientLux.sceneDark(), engine.state, local) { dark, camera, ui ->
-                dark.takeIf { it != camera.sceneDark && camera.photosInProgress == 0 && ui.countdown == null }
+            val scene = engine.state.distinctUntilChanged { a, b ->
+                a.sceneDark == b.sceneDark && a.photosInProgress == b.photosInProgress
+            }
+            val idle = local.map { it.countdown == null }.distinctUntilChanged()
+            combine(ambientLux.sceneDark(), scene, idle) { dark, camera, countdownIdle ->
+                dark.takeIf { it != camera.sceneDark && camera.photosInProgress == 0 && countdownIdle }
             }
                 .filterNotNull()
                 .collect { engine.dispatch(CameraAction.SetSceneDark(it)) }
@@ -249,6 +290,7 @@ class CameraViewModel(
             )
         }
         if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
+        if (!state.nightCaptureRunning) nightStartedAt = null
         // The pause timer holds for one resume only (#197): recording again or stopped, it is off.
         if (!state.isPaused && s.pauseTimerSeconds != 0) next = next.copy(pauseTimerSeconds = 0)
         val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
@@ -259,7 +301,9 @@ class CameraViewModel(
         if (state.resultSeq != s.seenResultSeq) {
             next = next.copy(seenResultSeq = state.resultSeq)
             val result = state.lastResult
-            if (result is CameraResult.Saved) next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder))
+            if (result is CameraResult.Saved) {
+                next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder), lastSavedAt = wallClock())
+            }
             if (result is CameraResult.Saved && result.shakeWarning) next = next.withMessage(MessageKind.ASTRO_SHAKE)
             if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
         }
@@ -316,6 +360,25 @@ class CameraViewModel(
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
+    /** The regular session remains detached until the guided screen leaves composition. */
+    private val _guided = MutableStateFlow<ScreenMode?>(null)
+    val guided: StateFlow<ScreenMode?> = _guided
+    val capabilities get() = engine.capabilities
+
+    fun closeGuided() { _guided.value = null }
+
+    /** [taken] in epoch milliseconds. Stitching takes a while, a photo taken since then stays in front. */
+    fun panoramaSaved(uri: String, sphere: Boolean, taken: Long) = local.update {
+        if (taken < it.lastSavedAt) it
+        else it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO, sphere = sphere), lastSavedAt = taken)
+    }
+
+    /** Sphere on display, opened from the thumbnail or the notification. */
+    private val _sphere = MutableStateFlow<String?>(null)
+    val sphere: StateFlow<String?> = _sphere
+
+    fun showSphere(uri: String?) { _sphere.value = uri }
+
     /**
      * Dual camera on or off first: it may change the capture mode (from slow motion to video). Where that is
      * rejected (recording, photo in progress) or waits for a running bind, the mode stays too, so the screen never
@@ -324,6 +387,15 @@ class CameraViewModel(
      * it (CameraStateReducer: SelectMode).
      */
     fun selectMode(mode: ScreenMode) {
+        if (mode.guided) {
+            val camera = engine.state.value
+            val state = currentScreenState()
+            if (state.modeBarVisible && mode in state.worldModes && camera.photosInProgress == 0 &&
+                (_guided.value != null || camera.binding == BindingStatus.BOUND)
+            ) _guided.value = mode
+            return
+        }
+        closeGuided()
         if (mode.astro) return engine.dispatch(CameraAction.SetAstroMode(true))
         if (mode.night) return engine.dispatch(CameraAction.SetNightMode(true))
         engine.dispatch(CameraAction.SetDual(mode.dual))
@@ -335,6 +407,7 @@ class CameraViewModel(
      * turn it off.
      */
     fun selectBarMode(mode: ScreenMode) {
+        if (mode.guided) return selectMode(mode)
         val dual = engine.state.value.dual
         selectMode(
             ScreenMode.entries.firstOrNull {
@@ -386,23 +459,37 @@ class CameraViewModel(
 
     /**
      * With a self-timer a press starts the countdown (photo and video alike, #180), a press during it cancels it.
-     * Otherwise photo: capture; video, slow motion and time lapse: start, or stop while recording (never delayed).
+     * During a night photo a press cancels it (after a short lock against a double tap). Otherwise photo: capture;
+     * video, slow motion and time lapse: start, or stop while recording (never delayed).
      */
     fun onShutter() {
         val state = engine.state.value
         if (state.mode == CaptureMode.PHOTO && state.astroMode && !state.dual) return onAstroShutter()
+        if (state.nightCaptureRunning) {
+            val started = nightStartedAt
+            if (started == null || clock() - started >= NIGHT_CANCEL_LOCK_MS) {
+                nightStartedAt = null
+                engine.dispatch(CameraAction.CancelNight)
+            }
+            return
+        }
         if (countdownJob != null) return cancelCountdown()
         val seconds = local.value.timerSeconds
         if (seconds > 0 && !state.isRecording && uiState.value.shutterEnabled) {
             return startCountdown(seconds, state.mode, state.lens, if (state.mode == CaptureMode.PHOTO) CameraAction.CapturePhoto else CameraAction.StartRecording)
         }
-        engine.dispatch(
+        dispatchShutter(
             when {
                 state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
                 state.isRecording -> CameraAction.StopRecording
                 else -> CameraAction.StartRecording
             },
         )
+    }
+
+    private fun dispatchShutter(action: CameraAction) {
+        engine.dispatch(action)
+        if (action == CameraAction.CapturePhoto && engine.state.value.nightCaptureRunning) nightStartedAt = clock()
     }
 
     /**
@@ -435,7 +522,7 @@ class CameraViewModel(
             countdownJob = null
             // Capture first: with the countdown gone a waiting auto night switch rebinds at once, the photo
             // must be pending by then (the switch then waits for it). Any change of mode stopped the countdown.
-            engine.dispatch(action)
+            dispatchShutter(action)
             local.update { it.copy(countdown = null) }
         }
     }
@@ -629,8 +716,21 @@ class CameraViewModel(
 
     fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
 
-    /** [factor] is the scale change of one pinch step; the engine clamps to the zoom range. */
-    fun pinchZoom(factor: Float) = setZoom(engine.state.value.zoomRatio * factor)
+    /** Zoom when the running pinch started, null without one. */
+    private var pinchStart: Float? = null
+
+    /** [factor] is the scale change of one pinch step. It counts double, as in the old app (#269): 0.5x to 30x in few moves. */
+    fun pinchZoom(factor: Float) {
+        val zoom = engine.state.value.zoomRatio
+        if (pinchStart == null) pinchStart = zoom
+        setZoom(zoom * factor * factor)
+    }
+
+    fun endPinch() {
+        val start = pinchStart ?: return
+        pinchStart = null
+        ZoomStops.pinchSnap(start, engine.state.value.zoomRatio, uiState.value.zoomRange)?.let(::setZoom)
+    }
 
     /** Raw `OrientationEventListener` angle; only a change of the snapped quarter turn reaches the camera. */
     fun onDeviceOrientation(sensorDegrees: Int) {
@@ -696,7 +796,30 @@ class CameraViewModel(
      */
     fun cameraState(): CameraUiState = engine.state.value
 
-    override fun onCleared() = onRelease()
+    private fun currentSettings(): StoredSettings {
+        val camera = engine.state.value
+        val ui = local.value
+        return StoredSettings(camera.settings, ui.timerSeconds, ui.grid, camera.exposureEv, camera.warmth)
+    }
+
+    private fun saveCurrentSettings() {
+        val next = currentSettings()
+        if (next == lastSavedSettings) return
+        settingsStore.save(next)
+        lastSavedSettings = next
+    }
+
+    /** Read the live values even if the settings collector is still queued when the scope is cancelled. */
+    fun flushPendingSettings() {
+        settingsSaveJob?.cancel()
+        settingsSaveJob = null
+        saveCurrentSettings()
+    }
+
+    override fun onCleared() {
+        flushPendingSettings()
+        onRelease()
+    }
 }
 
 /**

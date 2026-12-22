@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.view.Surface
+import androidx.compose.runtime.Immutable
 import de.falkloewert.cameraapp.core.camera.AstroCapture
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
@@ -21,7 +22,6 @@ import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
-import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -29,9 +29,11 @@ import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import java.util.Locale
 
 /** What the host knows about one runtime permission. */
+@Immutable
 data class PermissionCheck(val granted: Boolean, val showRationale: Boolean)
 
 /**
@@ -65,39 +67,49 @@ enum class MessageKind {
 }
 
 /** [id] is unique per message, so the same kind twice in a row still shows twice. */
+@Immutable
 data class UiMessage(val id: Long, val kind: MessageKind)
 
 /**
  * Last saved capture, for the thumbnail and the gallery link. [uri] is the MediaStore content URI, [subfolder] set =
  * it went into a Filmchen (see CameraResult.Saved.subfolder).
  */
-data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null)
+@Immutable
+data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null, val sphere: Boolean = false)
 
 /** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
+@Immutable
 data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
 
 /** One slow-motion speed button: the clip plays [factor] times slower than real time. */
+@Immutable
 data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean)
 
 /** Brightness slider at the focus ring: exposure compensation [index] in [min]..[max]; 0 is neutral. */
+@Immutable
 data class ExposureSlider(val index: Int, val min: Int, val max: Int)
 
 /**
  * What is shifted away from neutral right now (#112), for the badge that also resets: [exposureEv] in EV and [warmth]
  * from -1 to 1, each null while it is neutral or the bound session does not take it.
  */
+@Immutable
 data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 
 /** One time-lapse speed button: the clip plays [factor] times faster than real time. */
+@Immutable
 data class TimeLapseChip(val factor: Int, val active: Boolean)
 
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
+@Immutable
 data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boolean = true)
 
 /** One row of the settings sheet with several choices ticked at once; [selected] never goes empty. */
+@Immutable
 data class MultiSettingRow<T>(val options: List<T>, val selected: Set<T>)
 
 /** The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not offer it. */
+@Immutable
 data class SettingsSheetState(
     val photoAspect: SettingRow<PhotoAspect>? = null,
     val videoQuality: SettingRow<VideoQuality>? = null,
@@ -117,6 +129,7 @@ enum class LightKind { FLASH, TORCH, RING }
  * A button is null where [ControlMap] or the camera does not offer it right now. While recording, counting down or
  * taking a night photo only the torch stays; a recording adds the lens switch above it and, paused, the pause timer below.
  */
+@Immutable
 data class RailState(
     val light: LightKind? = null,
     val lightOn: Boolean = false,
@@ -142,9 +155,11 @@ data class RailState(
  * Rail buttons [mode] locks ([ModeEntry.locked]) and the lens could otherwise offer; [light] is what the light button
  * would be, for its symbol and name.
  */
+@Immutable
 data class RailLock(val mode: ScreenMode, val controls: Set<Control>, val light: LightKind? = null)
 
 /** Everything the screen renders, derived from the engine state plus what only the UI layer knows. */
+@Immutable
 data class CameraScreenState(
     val access: CameraAccess = CameraAccess.UNKNOWN,
     val micAccess: CameraAccess = CameraAccess.UNKNOWN,
@@ -189,6 +204,8 @@ data class CameraScreenState(
     val showPause: Boolean = false,
     val isPaused: Boolean = false,
     val zoomChips: List<ZoomChip> = emptyList(),
+    /** What the camera in the frame can zoom right now; the stops and the wheel end here. */
+    val zoomRange: ZoomRange = ZoomRange.FIXED,
     /** A night photo is being taken: the phone has to stay still until it is saved. */
     val holdStill: Boolean = false,
     /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
@@ -229,6 +246,8 @@ data class CameraScreenState(
     val adjustmentBadge: AdjustmentBadge? = null,
     /** Pending feedback, cleared by the UI after playing it, see [CameraViewModel.onCueHandled]. */
     val cue: ShutterCue? = null,
+    /** Engine shutter triggers; a night photo fires its PHOTO trigger when it is saved, not when pressed. */
+    val triggerSeq: Long = 0L,
     val notice: ViewfinderNotice? = null,
     /** Video mode without microphone permission: the clip would be silent. */
     val showMicHint: Boolean = false,
@@ -299,6 +318,7 @@ internal data class LocalState(
     val grid: Boolean = false,
     /** The device has an ambient light sensor, which auto night needs. */
     val hasLightSensor: Boolean = true,
+    val hasRotationVector: Boolean = false,
     /** Seconds left of the running self-timer, null while none runs. */
     val countdown: Int? = null,
     /** Astro flow before the exposure (#224): waiting for rest or counting down; IDLE once the engine captures. */
@@ -306,6 +326,8 @@ internal data class LocalState(
     /** Seconds left of the astro countdown (3..1), null while none runs. */
     val astroCountdown: Int? = null,
     val lastSaved: SavedMedia? = null,
+    /** Epoch milliseconds, a panorama finished in the background must not push away a newer photo. */
+    val lastSavedAt: Long = 0,
     val message: UiMessage? = null,
     val messageCount: Long = 0,
     val seenResultSeq: Long = 0,
@@ -335,11 +357,15 @@ fun monotonicMillis(): Long = System.nanoTime() / 1_000_000
 internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, local: LocalState): CameraScreenState {
     val slowMotion = caps.forFacing(engine.lens)?.supportsSlowMotion == true
     val timeLapse = caps.forFacing(engine.lens)?.supportsTimeLapse == true
-    val zoomRange = caps.forFacing(engine.lens)?.zoomRange ?: engine.zoomRange
+    val zoomRange = effectiveZoomRange(engine, caps)
     val modes = buildList {
         add(ScreenMode.PHOTO)
         if (caps.forFacing(engine.lens)?.supportsNight == true && engine.lens !in engine.nightRefused) add(ScreenMode.NIGHT)
         if (caps.forFacing(engine.lens)?.supportsAstro == true) add(ScreenMode.ASTRO)
+        if (local.hasRotationVector && !engine.dual && engine.captureFolder == null) {
+            if (caps.forFacing(engine.lens)?.shortTangent != null) add(ScreenMode.PANORAMA)
+            if (caps.forFacing(LensFacing.BACK)?.shortTangent != null) add(ScreenMode.SPHERE)
+        }
         add(ScreenMode.VIDEO)
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
@@ -386,7 +412,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode, nightChoice, openPanel = canOpenPro) else null,
         nightChoice = nightChoice,
         shutter = when {
-            engine.nightCaptureRunning -> ShutterButtonState.PhotoCapturing
+            // Night shots are cancellable: same white core with an X, not a locked capturing core.
+            engine.nightCaptureRunning -> ShutterButtonState.PhotoIdle
             astroCapture != null && astroCapture.framesDone > 0 && !astroCapture.saving -> ShutterButtonState.PhotoStop
             astroCapture?.saving == true -> ShutterButtonState.PhotoCapturing
             else -> shutterState(engine.mode, engine.isRecording)
@@ -408,11 +435,11 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         // After a live swap the frame zooms by a crop only, see DualLayout.SWAPPED_ZOOM.
         // Hidden while a night photo is running: zooming during multi-frame capture disturbs the shot.
         zoomChips = if (allows(Control.ZOOM) && !engine.nightCaptureRunning && !astroFlow) {
-            val range = if (engine.liveSwapped) DualLayout.SWAPPED_ZOOM else zoomRangeFor(engine.mode, zoomRange, caps.forFacing(engine.lens))
-            ZoomStops.chips(range, engine.zoomRatio)
+            ZoomStops.chips(zoomRange, engine.zoomRatio)
         } else {
             emptyList()
         },
+        zoomRange = zoomRange,
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
         nightTimes = engine.nightTimes,
@@ -436,6 +463,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
         adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) && !engine.liveSwapped },
         cue = local.cue,
+        triggerSeq = engine.triggerSeq,
         notice = noticeFor(engine),
         showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED && local.countdown == null,
         showFilmchen = allows(Control.FILMCHEN) && !busy(engine, local),
@@ -612,11 +640,18 @@ internal fun viewfinderAspectForWindow(portraitAspect: Float, landscapeWindow: B
     if (landscapeWindow && portraitAspect > 0f && portraitAspect < 1f) 1f / portraitAspect else portraitAspect
 
 /**
- * The high-speed session runs on the main camera only, so slow motion offers nothing below 1x; no mode
- * offers more digital zoom than [CameraStateReducer.usefulZoom] allows.
+ * The scan's range, narrowed to what the bound session takes (night and high speed may offer less), so no stop leads
+ * past the end. During a rebind only the scan knows the coming camera.
  */
-internal fun zoomRangeFor(mode: CaptureMode, range: ZoomRange, camera: CameraCapability?): ZoomRange =
-    CameraStateReducer.usefulZoom(if (mode == CaptureMode.SLOW_MOTION) range.withFloor(1f) else range, mode, camera)
+internal fun effectiveZoomRange(engine: CameraUiState, caps: CameraCapabilities): ZoomRange {
+    if (engine.liveSwapped) return DualLayout.SWAPPED_ZOOM
+    val session = engine.zoomRange
+    val scan = caps.forFacing(engine.lens)?.zoomRange ?: session
+    val min = maxOf(scan.min, session.min)
+    val max = minOf(scan.max, session.max)
+    val range = if (engine.binding == BindingStatus.BOUND && min <= max) ZoomRange(min, max) else scan
+    return CameraStateReducer.zoomLimits(range, engine.mode, engine.lens)
+}
 
 internal fun shutterState(mode: CaptureMode, isRecording: Boolean): ShutterButtonState = when {
     mode == CaptureMode.PHOTO -> ShutterButtonState.PhotoIdle
@@ -658,6 +693,8 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> ModeBarDefaults.MODE_PHOTO
     ScreenMode.NIGHT -> ModeBarDefaults.MODE_NIGHT
     ScreenMode.ASTRO -> ModeBarDefaults.MODE_ASTRO
+    ScreenMode.PANORAMA -> "panorama"
+    ScreenMode.SPHERE -> "sphere"
     ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> ModeBarDefaults.MODE_VIDEO
     ScreenMode.SLOW_MOTION -> ModeBarDefaults.MODE_SLOW_MOTION
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
@@ -698,10 +735,12 @@ fun formatElapsed(elapsedMs: Long): String {
 enum class AstroStage { IDLE, WAITING, COUNTDOWN }
 
 /** Short hint above the shutter during the astro exposure (#224): a shake warning or a rotating tip slot. */
+@Immutable
 sealed interface AstroNotice {
     data object SHAKE : AstroNotice
 
     /** [slot] is the 7 s cycle index; the UI picks the actual saying once per slot from the weighted pools. */
+    @Immutable
     data class Tip(val slot: Int) : AstroNotice
 }
 
@@ -738,6 +777,7 @@ enum class NightPillTap { NONE, OPEN_PANEL }
  * camera gives no estimate (then only the moon). [auto] draws the moon with an A while auto night runs in photo; a
  * tap always opens the night sheet (#218), never switches the mode by itself.
  */
+@Immutable
 data class NightPillState(
     val seconds: Int?,
     val tap: NightPillTap = NightPillTap.NONE,

@@ -387,7 +387,7 @@ class AgentControlTest {
 
     @Test
     fun zoomTakesOnlyTheStopsTheStatusLists() {
-        assertTrue(run("status").json, run("status").json.contains("\"zoom\":1.0,\"zoomstufen\":[0.5,1.0,2.0,5.0,10.0]"))
+        assertTrue(run("status").json, run("status").json.contains("\"zoom\":1.0,\"zoomstufen\":[0.5,1.0,2.0,5.0]"))
 
         assertTrue(run("zoom", "2").ok)
         assertEquals(2f, engine.state.value.zoomRatio)
@@ -479,6 +479,9 @@ class AgentControlTest {
         assertTrue(status, status.contains("\"beschaeftigt\":[\"nachtfoto\"],\"fortschritt\":40,\"frei\":false,\"bereit\":true"))
         assertEquals("zeitueberschreitung", await("frei", 300, control).fehler)
         assertEquals("nicht-verfuegbar", control.handle("modus", "video").fehler)
+        // The shutter cancels the night photo instead of saving it.
+        assertTrue(control.handle("ausloesen", null).ok)
+        assertFalse(night.state.value.nightCaptureRunning)
     }
 
     @Test

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
@@ -23,9 +24,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -50,8 +51,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Pure UI descriptor for one selectable entry in [ModeBar].
@@ -89,6 +92,9 @@ object ModeBarDefaults {
     )
 }
 
+/** Between two labels, whatever their length. Measured from Google Camera. */
+private val LabelGap = 42.dp
+
 private val ModeSnap = tween<Float>(300, easing = CubicBezierEasing(0.2f, 0f, 0.2f, 1f))
 
 /** Pager flips the sign of the offset when the next page becomes the nearest one. */
@@ -96,6 +102,56 @@ internal fun modeLabelWidth(widths: List<Int>, page: Int, offset: Float): Float 
     val neighbour = if (offset >= 0f) page + 1 else page - 1
     val current = widths[page]
     return lerp(current.toFloat(), widths.getOrElse(neighbour) { current }.toFloat(), kotlin.math.abs(offset))
+}
+
+/** Middles of the labels on one strip with the same [gap] between all of them. */
+internal fun modeLabelCenters(widths: List<Int>, gap: Float): List<Float> {
+    var left = 0f
+    return widths.map { width -> (left + width / 2f).also { left += width + gap } }
+}
+
+/** Where label [index] sits relative to the middle of the bar. */
+internal fun modeLabelPosition(centers: List<Float>, index: Int, page: Int, offset: Float): Float {
+    val neighbour = if (offset >= 0f) page + 1 else page - 1
+    val current = centers[page]
+    return centers[index] - lerp(current, centers.getOrElse(neighbour) { current }, kotlin.math.abs(offset))
+}
+
+/** Only the camera can confirm a selection. A tap never moves the pager on its own. */
+internal class ModeBarSelection(
+    private val active: () -> Int,
+    private val select: (Int) -> Unit,
+) {
+    private var syncingTo: Int? = null
+
+    fun onTap(page: Int) {
+        if (page != active()) select(page)
+    }
+
+    suspend fun syncToActive(animate: suspend (Int) -> Unit) {
+        val target = active()
+        syncingTo = target
+        try {
+            animate(target)
+        } finally {
+            if (syncingTo == target) syncingTo = null
+        }
+    }
+
+    /** A null page means motion is still in progress, including a fling or TalkBack action. */
+    suspend fun onPagerState(
+        page: Int?,
+        enabled: Boolean,
+        awaitUpdate: suspend () -> Unit,
+        snapBack: () -> Unit,
+    ) {
+        if (page == null || syncingTo != null || page == active()) return
+        if (enabled) {
+            select(page)
+            awaitUpdate()
+        }
+        if (page != active()) snapBack()
+    }
 }
 
 /** A change from the camera (lens, world or dual) re-centers without selecting a mode a second time. */
@@ -117,22 +173,50 @@ fun ModeBar(
     val widths = remember(modes, labelStyle, measurer) {
         modes.map { measurer.measure(it.label, labelStyle, maxLines = 1).size.width }
     }
-    key(modes, active, enabled) {
+    key(modes) {
         val pager = rememberPagerState(initialPage = active) { modes.size }
-        val scope = rememberCoroutineScope()
         val canScroll = enabled && modes.size > 1
-        if (canScroll) {
-            LaunchedEffect(pager) {
-                val index = snapshotFlow { pager.settledPage }.first { it != active }
-                select(modes[index])
+        val currentActive by rememberUpdatedState(active)
+        val currentCanScroll by rememberUpdatedState(canScroll)
+        val selection = remember(pager) {
+            ModeBarSelection(active = { currentActive }, select = { select(modes[it]) })
+        }
+
+        LaunchedEffect(pager, active) {
+            // A new gesture may cancel the animation. Keep the observer alive in its parent.
+            fun sync() {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    selection.syncToActive { pager.animateScrollToPage(it, animationSpec = ModeSnap) }
+                }
             }
+            if (pager.isScrollInProgress || pager.currentPage != active || pager.currentPageOffsetFraction != 0f) {
+                sync()
+            }
+            // One emission per settle. New motion cancels the rejection check, as does a new active mode.
+            snapshotFlow { if (pager.isScrollInProgress) null else pager.settledPage }
+                .collectLatest { page ->
+                    selection.onPagerState(
+                        page = page,
+                        enabled = currentCanScroll,
+                        awaitUpdate = { repeat(2) { withFrameNanos { } } },
+                        snapBack = {
+                            if (!pager.isScrollInProgress && pager.settledPage == page) sync()
+                        },
+                    )
+                }
         }
         BoxWithConstraints(modifier.fillMaxWidth().height(ModeBarDefaults.Height).selectableGroup()) {
-            val cell = with(LocalDensity.current) { maxOf(96.dp, widths.max().toDp() + 40.dp).coerceAtMost(maxWidth) }
+            val density = LocalDensity.current
+            val centers = remember(widths, density) { modeLabelCenters(widths, with(density) { LabelGap.toPx() }) }
+            // Pages are all as wide as the average step, so the strip follows the finger. Each label is then moved to its place.
+            val pitch = if (modes.size > 1) (centers.last() - centers.first()) / (modes.size - 1) else widths.first().toFloat()
+            val cell = with(density) { pitch.roundToInt().toDp() }.coerceAtMost(maxWidth)
             HorizontalPager(
                 state = pager,
                 pageSize = PageSize.Fixed(cell),
                 contentPadding = PaddingValues(horizontal = (maxWidth - cell) / 2),
+                // Moved labels may be visible although their page is not.
+                beyondViewportPageCount = modes.size,
                 userScrollEnabled = canScroll,
                 overscrollEffect = null,
                 flingBehavior = PagerDefaults.flingBehavior(pager, snapAnimationSpec = ModeSnap),
@@ -159,19 +243,26 @@ fun ModeBar(
                 },
             ) { index ->
                 val mode = modes[index]
-                val selected = index == pager.currentPage
+                val selected = index == active
                 Box(
-                    Modifier.fillMaxSize().testTag("mode_${mode.id}")
+                    Modifier.fillMaxSize().wrapContentWidth(unbounded = true)
+                        .graphicsLayer {
+                            val page = index - pager.currentPage - pager.currentPageOffsetFraction
+                            translationX = modeLabelPosition(centers, index, pager.currentPage, pager.currentPageOffsetFraction) -
+                                page * cell.roundToPx()
+                        }
+                        .testTag("mode_${mode.id}")
                         .semantics { contentDescription = mode.label }
                         .selectable(
                             selected = selected, enabled = canScroll, role = Role.RadioButton,
                             interactionSource = null, indication = null,
-                            onClick = { scope.launch { pager.animateScrollToPage(index, animationSpec = ModeSnap) } },
+                            onClick = { selection.onTap(index) },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        mode.label, Modifier.padding(horizontal = 16.dp),
+                        // The gap belongs to the touch targets, half to each side.
+                        mode.label, Modifier.padding(horizontal = LabelGap / 2),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = labelStyle.copy(shadow = Shadow(Color.Black.copy(alpha = 0.4f), blurRadius = 4f)),
                         color = colors.primary,

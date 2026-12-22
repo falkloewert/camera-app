@@ -1,7 +1,9 @@
 package de.falkloewert.cameraapp.v2
 
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -9,7 +11,7 @@ class ZoomStopsTest {
 
     @Test
     fun backCameraRangeOffersAllStops() {
-        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), ZoomStops.stops(ZoomRange(0.5f, 30f)))
+        assertEquals(listOf(0.5f, 1f, 2f, 5f), ZoomStops.stops(ZoomRange(0.5f, 30f)))
     }
 
     @Test
@@ -21,8 +23,8 @@ class ZoomStopsTest {
     @Test
     fun widestZoomBelowOneXBecomesAnExtraFirstStopWhenNoStandardOneFits() {
         // Pixel front camera: 0.896 rounds up to 0.9, never below what the camera can do.
-        assertEquals(listOf(0.9f, 1f, 2f, 5f, 10f), ZoomStops.stops(ZoomRange(0.896f, 10f)))
-        assertEquals(listOf(0.6f, 1f, 2f, 5f, 10f), ZoomStops.stops(ZoomRange(0.6f, 10f)))
+        assertEquals(listOf(0.9f, 1f, 2f, 5f), ZoomStops.stops(ZoomRange(0.896f, 10f)))
+        assertEquals(listOf(0.6f, 1f, 2f, 5f), ZoomStops.stops(ZoomRange(0.6f, 10f)))
         assertEquals(listOf(0.6f, 1f, 2f), ZoomStops.stops(ZoomRange(0.55f, 2.5f)))
         assertEquals(listOf(0.9f, 1f, 2f), ZoomStops.stops(ZoomRange(0.9f, 4f)))
     }
@@ -51,7 +53,7 @@ class ZoomStopsTest {
     fun wideFrontCameraChipFollowsItsRange() {
         val chips = ZoomStops.chips(ZoomRange(0.896f, 10f), 1f)
 
-        assertEquals(listOf(0.9f, 1f, 2f, 5f, 10f), chips.map { it.ratio })
+        assertEquals(listOf(0.9f, 1f, 2f, 5f), chips.map { it.ratio })
         assertEquals(1f, chips.single { it.active }.ratio)
     }
 
@@ -69,24 +71,31 @@ class ZoomStopsTest {
     fun exactStopIsTheActiveChip() {
         val chips = ZoomStops.chips(ZoomRange(0.5f, 30f), 1f)
 
-        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), chips.map { it.ratio })
-        assertEquals(listOf(false, true, false, false, false), chips.map { it.active })
+        assertEquals(listOf(0.5f, 1f, 2f, 5f), chips.map { it.ratio })
+        assertEquals(listOf(false, true, false, false), chips.map { it.active })
     }
 
     @Test
-    fun zoomWithinToleranceOfAStopCountsAsOnTheStop() {
-        val chips = ZoomStops.chips(ZoomRange(0.5f, 30f), 2.04f)
+    fun theExactValueStandsInTheNearestStopAndATapGoesToTheStop() {
+        fun active(zoom: Float) = ZoomStops.chips(ZoomRange(0.5f, 30f), zoom).also { assertEquals(4, it.size) }.single { it.active }
 
-        assertEquals(5, chips.size)
-        assertEquals(2f, chips.single { it.active }.ratio)
+        assertEquals(ZoomChip(2f, active = true, shown = 2.8f), active(2.8f))
+        // Nearest in ratio, not in distance: 3.4 is closer to 5 than to 2.
+        assertEquals(ZoomChip(5f, active = true, shown = 3.4f), active(3.4f))
+        assertEquals(ZoomChip(5f, active = true, shown = 17f), active(17f))
+        assertEquals(ZoomChip(0.5f, active = true, shown = 0.6f), active(0.6f))
     }
 
     @Test
-    fun pinchValueBetweenStopsIsInsertedAsTheActiveChip() {
-        val chips = ZoomStops.chips(ZoomRange(0.5f, 30f), 3.4f)
-
-        assertEquals(listOf(0.5f, 1f, 2f, 3.4f, 5f, 10f), chips.map { it.ratio })
-        assertEquals(3.4f, chips.single { it.active }.ratio)
+    fun aPinchSnapsToOneXOnlyTowardsItAndOnlyWithAWiderCamera() {
+        val back = ZoomRange(0.5f, 30f)
+        assertEquals(1f, ZoomStops.pinchSnap(2f, 1.08f, back))
+        assertEquals(1f, ZoomStops.pinchSnap(2f, 0.95f, back))
+        assertEquals(1f, ZoomStops.pinchSnap(0.5f, 0.92f, back))
+        assertNull(ZoomStops.pinchSnap(1f, 1.05f, back))
+        assertNull(ZoomStops.pinchSnap(1.04f, 1.08f, back))
+        assertNull(ZoomStops.pinchSnap(2f, 1.2f, back))
+        assertNull(ZoomStops.pinchSnap(2f, 1.05f, ZoomRange(1f, 8f)))
     }
 
     @Test

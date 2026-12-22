@@ -1,11 +1,10 @@
 package de.falkloewert.cameraapp.core.camera
 
 import android.view.Surface
+import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
-import de.falkloewert.cameraapp.core.camera.capability.LensKind
-import de.falkloewert.cameraapp.core.camera.capability.PhysicalLens
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import org.junit.Assert.assertEquals
@@ -113,6 +112,64 @@ class CameraStateReducerTest {
         )
         assertFalse(r.accepted)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
+    }
+
+    @Test
+    fun nightDualAndHighSpeedWaitForTheSecondScan() {
+        val fast = caps.copy(
+            isEnriched = false,
+            cameras = caps.cameras.map { it.copy(supportsNight = false, highSpeed = emptyList()) },
+        )
+        val state = bound().copy(settings = CaptureSettings(light = LightMode.OFF))
+        val actions = listOf(
+            CameraAction.SetNightMode(true),
+            CameraAction.SetLight(LightMode.AUTO_NIGHT),
+            CameraAction.SetDual(true),
+            CameraAction.SelectMode(CaptureMode.SLOW_MOTION),
+            CameraAction.SetSlowMotionRate(120),
+        )
+        for (action in actions) {
+            val early = CameraStateReducer.reduce(state, action, fast)
+            assertFalse(early.accepted)
+            assertEquals(action.toString(), CameraErrorCode.NOT_READY, errorCode(early.state))
+            val scanned = CameraCapabilities(fast.cameras, isScanned = true)
+            assertTrue(scanned.isEnriched)
+            val unsupported = CameraStateReducer.reduce(state, action, scanned)
+            assertEquals(action.toString(), CameraErrorCode.UNSUPPORTED, errorCode(unsupported.state))
+        }
+        assertTrue(CameraStateReducer.reduce(state, CameraAction.SetLight(LightMode.FLASH), fast).accepted)
+        assertTrue(CameraStateReducer.reduce(state, CameraAction.SelectMode(CaptureMode.TIME_LAPSE), fast).accepted)
+    }
+
+    @Test
+    fun autoNightWaitsForTheLastPhotoAndBlocksTheShutterBeforeRebinding() {
+        val burst = bound().copy(sceneDark = true, photosInProgress = 2)
+        val day = bindPlan(burst, caps, 1, extensionsAvailable = false)
+        fun reconcile(state: CameraUiState) =
+            CameraStateReducer.reconcileSession(state, day, bindPlan(state, caps, 1, extensionsAvailable = true))
+        val saved = CameraEvent.Finished(CameraResult.Saved("content://x/1", CaptureMode.PHOTO))
+        assertEquals(burst, reconcile(burst))
+        val pending = reconcile(CameraStateReducer.reduce(burst, saved))
+        assertEquals(1, pending.photosInProgress)
+        assertEquals(BindingStatus.BOUND, pending.binding)
+        val done = CameraStateReducer.reduce(pending, saved)
+        val switching = reconcile(done)
+        assertEquals(BindingStatus.BINDING, switching.binding)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(reduce(switching, CameraAction.CapturePhoto).state))
+        // A later light reading can make the deferred change unnecessary.
+        assertEquals(BindingStatus.BOUND, reconcile(done.copy(sceneDark = false)).binding)
+    }
+
+    @Test
+    fun enrichmentWaitsForRecordingAndFinishingACarriedClipAloneDoesNotRebind() {
+        val recording = bound(CaptureMode.VIDEO, recording = true)
+        val session = bindPlan(recording, caps, 1, extensionsAvailable = true)
+        val changed = session.copy(videoPhoto = false)
+        assertEquals(recording, CameraStateReducer.reconcileSession(recording, session, changed))
+        val stopped = CameraStateReducer.reduce(recording, CameraEvent.Finished(CameraResult.Saved("content://x/2", CaptureMode.VIDEO)))
+        val next = bindPlan(stopped, caps, 1, extensionsAvailable = true)
+        assertEquals(stopped, CameraStateReducer.reconcileSession(stopped, session, next))
+        assertEquals(BindingStatus.BINDING, CameraStateReducer.reconcileSession(stopped, session, next.copy(videoPhoto = false)).binding)
     }
 
     @Test
@@ -456,6 +513,38 @@ class CameraStateReducerTest {
     }
 
     @Test
+    fun cancelingANightShotRebindsWithoutASavedPhoto() {
+        val night = bound().copy(boundNight = true, nightMode = true)
+        val pressed = reduce(night, CameraAction.CapturePhoto).state
+        assertEquals(1, pressed.photosInProgress)
+        val running = pressed.copy(
+            captureProgress = 40,
+            nightTimes = NightTimes(captureMs = 400, processingMs = 1_500),
+        )
+        val canceled = reduce(running, CameraAction.CancelNight)
+        assertTrue(canceled.accepted)
+        assertEquals(0, canceled.state.photosInProgress)
+        assertFalse(canceled.state.nightCaptureRunning)
+        assertNull(canceled.state.captureProgress)
+        assertNull(canceled.state.nightTimes)
+        assertEquals(BindingStatus.BINDING, canceled.state.binding)
+        assertTrue(canceled.state.nightMode)
+        // A second press during the running night shot is rejected instead of queueing another one.
+        val second = reduce(running, CameraAction.CapturePhoto)
+        assertFalse(second.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(second.state))
+        assertEquals(1, second.state.photosInProgress)
+        assertEquals(0L, canceled.state.triggerSeq)
+    }
+
+    @Test
+    fun cancelingWithoutARunningNightShotIsIgnored() {
+        val r = reduce(bound(), CameraAction.CancelNight)
+        assertFalse(r.accepted)
+        assertNull(r.state.lastRejection)
+    }
+
+    @Test
     fun progressOutsideANightShotIsIgnored() {
         assertNull(CameraStateReducer.reduce(bound(), CameraEvent.CaptureProgress(50)).captureProgress)
     }
@@ -651,34 +740,24 @@ class CameraStateReducerTest {
         val r = reduce(bound(zoom = 0.5f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
         assertTrue(r.accepted)
         assertEquals(1f, r.state.zoomRatio, 0f)
-        assertEquals(ZoomRange(1f, 2f), r.state.zoomRange)
-        // Zoom in stays up to the digital limit of the main sensor.
+        assertEquals(ZoomRange(1f, 30f), r.state.zoomRange)
+        // Zoom in stays.
         assertEquals(1.5f, reduce(bound(zoom = 1.5f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION)).state.zoomRatio, 0f)
-        assertEquals(2f, reduce(bound(zoom = 5f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION)).state.zoomRatio, 0f)
+        assertEquals(5f, reduce(bound(zoom = 5f), CameraAction.SelectMode(CaptureMode.SLOW_MOTION)).state.zoomRatio, 0f)
     }
 
     @Test
-    fun usefulZoomEndsTwiceBeyondTheLongestLens() {
-        val lenses = listOf(
-            PhysicalLens("3", 2.02f, 0.5f, LensKind.ULTRA_WIDE),
-            PhysicalLens("2", 6.9f, 1f, LensKind.MAIN),
-            PhysicalLens("5", 6.9f, 2f, LensKind.MAIN),
-            PhysicalLens("6", 17.9f, 5f, LensKind.TELE),
-            PhysicalLens("4", 17.9f, 10f, LensKind.TELE),
-        )
-        val pixelBack = caps.forFacing(LensFacing.BACK)!!.copy(physicalLenses = lenses)
-        val pixelFront = caps.forFacing(LensFacing.FRONT)!!.copy(physicalLenses = listOf(PhysicalLens("7", 2.7f, 1f, LensKind.MAIN)))
-        assertEquals(ZoomRange(0.5f, 20f), CameraStateReducer.usefulZoom(back, CaptureMode.PHOTO, pixelBack))
-        assertEquals(ZoomRange(0.9f, 2f), CameraStateReducer.usefulZoom(ZoomRange(0.9f, 10f), CaptureMode.VIDEO, pixelFront))
-        // High speed runs on the main sensor, whatever lenses the camera has.
-        assertEquals(ZoomRange(1f, 2f), CameraStateReducer.usefulZoom(ZoomRange(1f, 30f), CaptureMode.SLOW_MOTION, pixelBack))
-        // A range below the limit stays as reported.
-        assertEquals(ZoomRange(1f, 4f), CameraStateReducer.usefulZoom(ZoomRange(1f, 4f), CaptureMode.PHOTO, pixelBack))
-        // Without lens data: no zoom-out means a single lens, zoom-out a hidden multi-camera that keeps its range.
-        val noLensData = caps.forFacing(LensFacing.BACK)
-        assertEquals(ZoomRange(1f, 2f), CameraStateReducer.usefulZoom(ZoomRange(1f, 8f), CaptureMode.VIDEO, noLensData))
-        assertEquals(back, CameraStateReducer.usefulZoom(back, CaptureMode.PHOTO, noLensData))
-        assertEquals(ZoomRange.FIXED, CameraStateReducer.usefulZoom(ZoomRange.FIXED, CaptureMode.SLOW_MOTION, null))
+    fun zoomEndsAtThirtyBackAndTenFrontAndNeverBeyondTheCamera() {
+        fun limits(range: ZoomRange, mode: CaptureMode = CaptureMode.PHOTO, lens: LensFacing = LensFacing.BACK) =
+            CameraStateReducer.zoomLimits(range, mode, lens)
+        assertEquals(back, limits(back))
+        assertEquals(back, limits(ZoomRange(0.5f, 100f)))
+        assertEquals(ZoomRange(1f, 8f), limits(ZoomRange(1f, 8f), CaptureMode.VIDEO))
+        assertEquals(ZoomRange(0.896f, 10f), limits(ZoomRange(0.896f, 10f), CaptureMode.VIDEO, LensFacing.FRONT))
+        assertEquals(ZoomRange(0.896f, 10f), limits(ZoomRange(0.896f, 20f), lens = LensFacing.FRONT))
+        // Slow motion starts at 1x but ends like the others.
+        assertEquals(ZoomRange(1f, 30f), limits(back, CaptureMode.SLOW_MOTION))
+        assertEquals(ZoomRange.FIXED, limits(ZoomRange.FIXED, CaptureMode.SLOW_MOTION))
     }
 
     @Test

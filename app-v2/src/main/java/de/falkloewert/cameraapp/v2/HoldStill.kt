@@ -19,7 +19,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -31,6 +30,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -59,7 +59,7 @@ internal fun holdStillDot(pitch: Float, yaw: Float): Offset = Offset(yaw, pitch)
 @Composable
 internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var turn by remember { mutableStateOf(Offset.Zero) }
+    val turn = remember { mutableStateOf(Offset.Zero) }
     DisposableEffect(Unit) {
         val sensors = context.getSystemService(SensorManager::class.java)
         val gyro = sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
@@ -72,7 +72,8 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
                 if (lastNs != 0L) {
                     val dt = (event.timestamp - lastNs) / 1e9f
                     summed = Offset(summed.x + event.values[0] * dt, summed.y + event.values[1] * dt) * exp(-dt / HOLD_STILL_LEAK_S)
-                    turn += (summed - turn) * (1f - exp(-dt / HOLD_STILL_SMOOTH_S))
+                    val current = turn.value
+                    turn.value = current + (summed - current) * (1f - exp(-dt / HOLD_STILL_SMOOTH_S))
                 }
                 lastNs = event.timestamp
             }
@@ -82,16 +83,29 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
         if (gyro != null) sensors.registerListener(listener, gyro, SensorManager.SENSOR_DELAY_GAME)
         onDispose { sensors?.unregisterListener(listener) }
     }
-    var elapsedMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        val start = withFrameMillis { it }
-        while (true) elapsedMs = withFrameMillis { it } - start
+    val startedAtMs = remember { monotonicMillis() }
+    var secondsLeft by remember(times) {
+        mutableStateOf(holdStillSecondsLeft(times, (monotonicMillis() - startedAtMs).coerceAtLeast(0L)))
+    }
+    LaunchedEffect(times) {
+        val activeTimes = times ?: return@LaunchedEffect
+        val total = nightTotalMs(activeTimes)
+        while (true) {
+            val elapsed = (monotonicMillis() - startedAtMs).coerceAtLeast(0L)
+            val next = holdStillSecondsLeft(activeTimes, elapsed)
+            secondsLeft = next
+            if (next == null) break
+            val remainingMs = total - elapsed
+            val msUntilNextTick = ((remainingMs - 1L) % 1_000L) + 1L
+            delay(msUntilNextTick.coerceIn(50L, 1_000L))
+        }
     }
     val colors = CameraChromeColors
     Box(modifier.size(HOLD_STILL_SIZE), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(HOLD_STILL_SIZE)) {
             val radius = HOLD_STILL_CIRCLE.toPx() / 2
-            val raw = holdStillDot(pitch = turn.x, yaw = turn.y)
+            val offset = turn.value
+            val raw = holdStillDot(pitch = offset.x, yaw = offset.y)
             val inside = hypot(raw.x, raw.y) <= 1f
             // At most a few radii out, so a big shake does not fly the dot off.
             val dot = raw * radius
@@ -105,7 +119,7 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
             )
         }
         // Below the circle, the circle itself stays small like Google Camera's.
-        holdStillSecondsLeft(times, elapsedMs)?.let {
+        secondsLeft?.let {
             Text(
                 text = "$it",
                 style = MaterialTheme.typography.titleLarge,
@@ -118,12 +132,19 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
 
 /** A short buzz when the night shot is over and the phone may move. */
 @Composable
-internal fun HoldStillDoneHaptic(holdStill: Boolean) {
+internal fun HoldStillDoneHaptic(holdStill: Boolean, triggerSeq: Long = 0L) {
     val haptics = LocalHapticFeedback.current
     var wasHolding by remember { mutableStateOf(false) }
-    LaunchedEffect(holdStill) {
-        if (wasHolding && !holdStill) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        wasHolding = holdStill
+    var startedTrigger by remember { mutableLongStateOf(triggerSeq) }
+    LaunchedEffect(holdStill, triggerSeq) {
+        if (holdStill) {
+            if (!wasHolding) startedTrigger = triggerSeq
+            wasHolding = true
+            return@LaunchedEffect
+        }
+        // Only a saved night photo fires its PHOTO trigger; a canceled one ends just as silently.
+        if (wasHolding && triggerSeq != startedTrigger) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        wasHolding = false
     }
 }
 

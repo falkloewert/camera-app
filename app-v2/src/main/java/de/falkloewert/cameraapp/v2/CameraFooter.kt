@@ -10,6 +10,6 @@ internal class CameraFooter(navigation: Dp, labelHeight: Dp) {
     val panelHeight = maxOf(173.dp, navigation + 48.dp + 56.dp + 4.dp + labelHeight)
     val dockHeight = panelHeight - CameraUiMetrics.ModeBarHeight
     val shutterBottom = panelHeight + 18.dp
-    val zoomBottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize + 29.dp
+    val zoomBottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize + CameraUiMetrics.ZoomPillGap
     val zoomTop = zoomBottom + CameraUiMetrics.ZoomPillHeight
 }

@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -43,6 +45,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupCard
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
@@ -50,6 +53,8 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
 import de.falkloewert.cameraapp.feature.filmchen.editor.FilmchenEditorScreen
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportSheet
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
+import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
+import de.falkloewert.cameraapp.feature.panorama.SphereViewer
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen,
@@ -60,8 +65,19 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val activity = LocalActivity.current ?: return
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filmchenList by viewModel.filmchenList.collectAsStateWithLifecycle()
+    val guided by viewModel.guided.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
+    val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
+    LaunchedEffect(panorama.finished) {
+        panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.sphere, it.taken) }
+    }
+    val sphere by viewModel.sphere.collectAsStateWithLifecycle()
+    sphere?.let { uri ->
+        Dialog(onDismissRequest = { viewModel.showSphere(null) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            SphereViewer(Uri.parse(uri)) { viewModel.showSphere(null) }
+        }
+    }
     val controller = viewModel.filmchen
     val filmchen = controller?.state?.collectAsStateWithLifecycle()?.value
 
@@ -149,10 +165,20 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     }
 
     // Ambient light for auto night, only while visible, measured on the side the lens looks to. To calibrate the
-    // thresholds: `adb shell setprop log.tag.SceneLight DEBUG` logs every reading.
+    // thresholds: `adb shell setprop log.tag.SceneLight DEBUG` logs every reading. Sensor lookup runs once per activity.
+    val lightSensors = remember(activity) {
+        val manager = activity.getSystemService(SensorManager::class.java)
+        LightSensors(
+            manager = manager,
+            rear = manager?.let {
+                lightSensorFor(LensFacing.BACK, it.getSensorList(Sensor.TYPE_ALL)) { s -> s.stringType }
+            },
+            default = manager?.getDefaultSensor(Sensor.TYPE_LIGHT),
+        )
+    }
     LifecycleStartEffect(activity, state.lens) {
-        val sensors = activity.getSystemService(SensorManager::class.java)
-        val light = sensors?.let { lightSensorFor(state.lens, it.getSensorList(Sensor.TYPE_ALL)) { s -> s.stringType } ?: it.getDefaultSensor(Sensor.TYPE_LIGHT) }
+        val sensors = lightSensors.manager
+        val light = lightSensors.forLens(state.lens)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 if (Log.isLoggable(SCENE_LIGHT_TAG, Log.DEBUG)) Log.d(SCENE_LIGHT_TAG, "${event.sensor.stringType} ${event.values.joinToString()}")
@@ -162,7 +188,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
         viewModel.startSceneLight()
-        if (light != null) sensors.registerListener(listener, light, SensorManager.SENSOR_DELAY_NORMAL)
+        if (light != null && sensors != null) sensors.registerListener(listener, light, SensorManager.SENSOR_DELAY_NORMAL)
         onStopOrDispose {
             sensors?.unregisterListener(listener)
             viewModel.stopSceneLight()
@@ -231,6 +257,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         } else if (helpOpen) {
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
+        } else if (guided != null) {
+            GuidedCamera(viewModel, state, checkNotNull(guided))
         } else {
             CameraScreen(
                 viewModel = viewModel,
@@ -288,6 +316,16 @@ internal fun openInGallery(context: Context, media: SavedMedia): Boolean {
     } catch (_: ActivityNotFoundException) {
         false
     }
+}
+
+/** Cached light sensors for an activity so lens flips never re-query `SensorManager.getSensorList`. */
+private class LightSensors(
+    val manager: SensorManager?,
+    val rear: Sensor?,
+    val default: Sensor?,
+) {
+    fun forLens(lens: LensFacing): Sensor? =
+        if (lens == LensFacing.BACK) rear ?: default else default
 }
 
 /** Log tag of the ambient light readings, see the light sensor in [CameraApp]. */

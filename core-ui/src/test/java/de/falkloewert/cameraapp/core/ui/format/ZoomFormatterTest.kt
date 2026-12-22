@@ -9,20 +9,20 @@ import org.junit.Test
 class ZoomFormatterTest {
 
     @Test
-    fun subOneZoomDropsLeadingZeroInGermanAndUsLocales() {
-        assertEquals(",5", ZoomFormatter.format(0.5f, isActive = false, locale = Locale.GERMANY))
-        assertEquals(",5×", ZoomFormatter.format(0.5f, isActive = true, locale = Locale.GERMANY))
-        assertEquals(".5", ZoomFormatter.format(0.5f, isActive = false, locale = Locale.US))
-        assertEquals(".5×", ZoomFormatter.format(0.5f, isActive = true, locale = Locale.US))
+    fun subOneZoomKeepsLeadingZeroInGermanAndUsLocales() {
+        assertEquals("0,5", ZoomFormatter.format(0.5f, isActive = false, locale = Locale.GERMANY))
+        assertEquals("0,5×", ZoomFormatter.format(0.5f, isActive = true, locale = Locale.GERMANY))
+        assertEquals("0.5", ZoomFormatter.format(0.5f, isActive = false, locale = Locale.US))
+        assertEquals("0.5×", ZoomFormatter.format(0.5f, isActive = true, locale = Locale.US))
 
-        assertEquals(",7×", ZoomFormatter.format(0.7f, isActive = true, locale = Locale.GERMANY))
-        assertEquals(",9", ZoomFormatter.format(0.9f, isActive = false, locale = Locale.GERMANY))
-        assertEquals(".9", ZoomFormatter.format(0.9f, isActive = false, locale = Locale.US))
+        assertEquals("0,7×", ZoomFormatter.format(0.7f, isActive = true, locale = Locale.GERMANY))
+        assertEquals("0,9", ZoomFormatter.format(0.9f, isActive = false, locale = Locale.GERMANY))
+        assertEquals("0.9", ZoomFormatter.format(0.9f, isActive = false, locale = Locale.US))
     }
 
     @Test
     fun subOneRoundingBoundaryAtZeroPointNineFivePromotesToOne() {
-        assertEquals(",9", ZoomFormatter.format(0.94f, isActive = false, locale = Locale.GERMANY))
+        assertEquals("0,9", ZoomFormatter.format(0.94f, isActive = false, locale = Locale.GERMANY))
         assertEquals("1", ZoomFormatter.format(0.95f, isActive = false, locale = Locale.GERMANY))
         assertEquals("1×", ZoomFormatter.format(0.95f, isActive = true, locale = Locale.GERMANY))
         assertEquals("1×", ZoomFormatter.format(0.99f, isActive = true, locale = Locale.US))
@@ -85,22 +85,22 @@ class ZoomFormatterTest {
         val formattedDe = stops.mapIndexed { idx, ratio ->
             ZoomFormatter.format(ratio, isActive = idx == 1, locale = Locale.GERMANY)
         }
-        assertEquals(listOf(",5", "1×", "2", "5"), formattedDe)
+        assertEquals(listOf("0,5", "1×", "2", "5"), formattedDe)
 
         val formattedUs = stops.mapIndexed { idx, ratio ->
             ZoomFormatter.format(ratio, isActive = idx == 1, locale = Locale.US)
         }
-        assertEquals(listOf(".5", "1×", "2", "5"), formattedUs)
+        assertEquals(listOf("0.5", "1×", "2", "5"), formattedUs)
     }
 
     @Test
     fun negativeZeroAndNonFiniteValuesClampSafely() {
-        assertEquals(",1", ZoomFormatter.format(0.0f, isActive = false, locale = Locale.GERMANY))
-        assertEquals(",1×", ZoomFormatter.format(-2.5f, isActive = true, locale = Locale.GERMANY))
-        assertEquals(".1", ZoomFormatter.format(0.01f, isActive = false, locale = Locale.US))
-        assertEquals(".1×", ZoomFormatter.format(Float.NaN, isActive = true, locale = Locale.US))
+        assertEquals("0,1", ZoomFormatter.format(0.0f, isActive = false, locale = Locale.GERMANY))
+        assertEquals("0,1×", ZoomFormatter.format(-2.5f, isActive = true, locale = Locale.GERMANY))
+        assertEquals("0.1", ZoomFormatter.format(0.01f, isActive = false, locale = Locale.US))
+        assertEquals("0.1×", ZoomFormatter.format(Float.NaN, isActive = true, locale = Locale.US))
         assertEquals(
-            ",1",
+            "0,1",
             ZoomFormatter.format(Float.NEGATIVE_INFINITY, isActive = false, locale = Locale.GERMANY),
         )
         assertEquals(
