@@ -627,6 +627,9 @@ class CameraXEngine(
             val now = SystemClock.elapsedRealtime()
             val sinceBind = now - lastBoundAt
             val error = camera?.cameraInfo?.cameraState?.value?.error != null
+            if (dualBinding != null && !dualStartTimedOut && !error) {
+                delay(dualWarmupRemaining(sinceBind))
+            }
             if (!dualStartTimedOut && needsFirstFrameWait(attachment?.streaming?.invoke(), error, sinceBind)) {
                 Trace.beginSection("CameraXEngine.waitFirstFrame")
                 val streamed = try {
@@ -754,8 +757,9 @@ class CameraXEngine(
 
         val bound = camera ?: return
         // bindToLifecycle returns well before the first composited frame. Until then keep BINDING:
-        // a second tap must not tear down the pair while it opens (#185, #283).
-        if (current.dual && target.streaming != null) {
+        // a second tap must not tear down the pair while it opens (#185, #283). On the way out,
+        // the secondary camera can still be closing when CameraX returns the single binding.
+        if (switchingDual && target.streaming != null) {
             val start = SystemClock.elapsedRealtime()
             val gate = DualPreviewStart()
             while (attachment === target && camera === bound) {
@@ -764,6 +768,11 @@ class CameraXEngine(
                     DualPreviewStart.Status.WAIT -> delay(if (foreground) FIRST_FRAME_POLL_MS else 250L)
                     DualPreviewStart.Status.READY -> break
                     DualPreviewStart.Status.TIMEOUT -> {
+                        if (!current.dual) {
+                            // Do not loop if even the single session cannot recover.
+                            unbind()
+                            return bindFailed(CameraError(CameraErrorCode.BIND_FAILED, "no preview after leaving dual"))
+                        }
                         Log.w(TAG, "Dual preview did not start, returning to single camera")
                         dualStartTimedOut = true
                         emit(CameraEvent.DualStartTimedOut)
@@ -775,11 +784,11 @@ class CameraXEngine(
                 }
             }
             if (attachment !== target || camera !== bound) return
-            if (plan != planFor(_state.value, _capabilities.value, target)) {
+            if (planFor(current, caps, target) != planFor(_state.value, _capabilities.value, target)) {
                 bindRequests.trySend(Unit)
                 return
             }
-            Log.d(TAG, "Dual first frame after ${SystemClock.elapsedRealtime() - start} ms")
+            Log.d(TAG, "Dual first frame after ${SystemClock.elapsedRealtime() - start} ms (dual=${current.dual})")
         }
         val zoom = bound.cameraInfo.zoomState.value
         // The session decides (extensions and high speed may offer less), so ask the bound camera.

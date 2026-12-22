@@ -25,6 +25,14 @@ class DualCameraTest {
         CameraStateReducer.reduce(state, action, capabilities)
 
     @Test
+    fun onlyRapidSwitchesWaitForTheBubbleBeforeClosing() {
+        assertEquals(500L, dualWarmupRemaining(0))
+        assertEquals(260L, dualWarmupRemaining(240))
+        assertEquals(0L, dualWarmupRemaining(500))
+        assertEquals(0L, dualWarmupRemaining(10_000))
+    }
+
+    @Test
     fun dualCanStartLateAndGetsAFreshDeadlineAfterBackgrounding() {
         val gate = DualPreviewStart()
         assertEquals(DualPreviewStart.Status.WAIT, gate.check(0, true, false))

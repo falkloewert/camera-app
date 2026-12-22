@@ -120,3 +120,10 @@ internal class DualPreviewStart {
         return if (nowMs - start >= 4_000L) Status.TIMEOUT else Status.WAIT
     }
 }
+
+/**
+ * The bubble can trail the main preview by 300 ms. A rapid switch 240 ms after the first composite
+ * broke the camera service on device (#283). Keep streaming through this short window, before freeze.
+ */
+internal fun dualWarmupRemaining(sinceFirstFrameMs: Long): Long =
+    (500L - sinceFirstFrameMs).coerceIn(0L, 500L)
