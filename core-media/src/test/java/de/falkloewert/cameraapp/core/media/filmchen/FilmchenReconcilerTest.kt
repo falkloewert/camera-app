@@ -79,11 +79,21 @@ class FilmchenReconcilerTest {
         assertTrue(FilmchenReconciler.reconcile(listOf(existing), listOf(scanned("u1", "2026-12-07", 10)), now).isEmpty())
     }
 
+    @Test fun aClipReadWhileStillRecordingGetsItsWholeLengthBackAndKeepsItsCut() {
+        val whole = FilmchenClip("u1", 10, 5_260)
+        val cut = FilmchenClip("u2", 20, 5_260, startMs = 1_000, endMs = 3_000)
+        val gallery = FilmchenClip("u3", 30, 5_260, imported = true)
+        val found = listOf("u1", "u2", "u3").map { scanned(it, "2026-12-07", 10, 17_260) }
+        val f = FilmchenReconciler.reconcile(listOf(film(clips = listOf(whole, cut, gallery))), found, now).single()
+        assertEquals(listOf(17_260L, 2_000L, 5_260L), f.clips.map { it.lengthMs })
+        assertEquals(listOf(17_260L, 17_260L, 5_260L), f.clips.map { it.durationMs })
+    }
+
     @Test fun fillsMissingDurationOnly() {
         val existing = film(clips = listOf(FilmchenClip("u1", 10, 0), FilmchenClip("u2", 20, 500)))
         val f = FilmchenReconciler.reconcile(
             listOf(existing),
-            listOf(scanned("u1", "2026-12-07", 10, 1234), scanned("u2", "2026-12-07", 20, 9999)),
+            listOf(scanned("u1", "2026-12-07", 10, 1234), scanned("u2", "2026-12-07", 20, 540)),
             now,
         ).single()
         assertEquals(listOf(1234L, 500L), f.clips.map { it.durationMs })

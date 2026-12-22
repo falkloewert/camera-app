@@ -110,7 +110,7 @@ class FilmchenControllerTest {
     private val media = FakeMedia()
     private val engine = FakeCameraEngine(
         FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true),
-        initialState = CameraUiState(binding = BindingStatus.BOUND, mode = CaptureMode.VIDEO),
+        initialState = CameraUiState(binding = BindingStatus.BOUND, mode = CaptureMode.VIDEO, boundVideoPhoto = true),
     )
 
     /** What [FilmchenController]'s adoptNewFolders answers: false while an old backup waits. */
@@ -370,6 +370,34 @@ class FilmchenControllerTest {
         assertEquals(listOf(false, true, true), pieces.map { it.photo })
         assertEquals(listOf(2000L, 3000L, 3000L), pieces.map { it.lengthMs })
         assertEquals(pieces.map { it.uri }, filmchen.state.value.all.single().ownRecordings)
+    }
+
+    @Test
+    fun aPhotoWhileFilmingDoesNotTakeInTheUnfinishedVideoAndStandsBehindIt() = runTest {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val first = record()
+        engine.dispatch(CameraAction.StartRecording)
+        runCurrent()
+        // The file of the running recording is in the folder and already has a length.
+        val start = now
+        media.onDisk += ScannedClip("running", "2026-12-07", start, 700, takenMs = start)
+        now += 1000
+        engine.dispatch(CameraAction.CapturePhoto)
+        val photo = (engine.state.value.lastResult as CameraResult.Saved).uri
+        runCurrent()
+        assertTrue(engine.state.value.isRecording)
+        assertEquals(listOf(first, photo), filmchen.state.value.all.single().clips.map { it.uri })
+
+        media.onDisk.removeAll { it.uri == "running" }
+        engine.dispatch(CameraAction.StopRecording)
+        val video = (engine.state.value.lastResult as CameraResult.Saved).uri
+        media.onDisk += ScannedClip(video, "2026-12-07", start, 9000, takenMs = start)
+        runCurrent()
+        val clips = filmchen.state.value.all.single().clips
+        assertEquals(listOf(first, video, photo), clips.map { it.uri })
+        assertEquals(9000L, clips[1].lengthMs)
     }
 
     @Test

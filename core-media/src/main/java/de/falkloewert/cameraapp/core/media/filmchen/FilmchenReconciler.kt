@@ -22,11 +22,14 @@ data class ScannedClip(
 object FilmchenReconciler {
     const val TRASH_DAYS = 30
 
+    /** A file this much longer than its clip in the manifest: the manifest has the length of an unfinished file. */
+    private const val CUT_SHORT_MS = 500L
+
     /**
      * Brings manifests in line with the clips on disk, e.g. after a crash before the manifest was written, or for a
      * folder without a manifest. Returns only the changed or new Filmchen (with updatedAt = now). Rules:
      * - known folder, not deleted: append clips whose uri is neither in the film nor removed from it, ordered by
-     *   dateAddedMs; fill durationMs of known pieces (in the film or removed) that have 0, and turn a piece the
+     *   dateAddedMs; fill durationMs of known pieces (in the film or removed) that have 0 or are cut short, and turn a piece the
      *   scan finds to be a photo into one.
      * - deleted Filmchen (deletedAt != null): never changed.
      * - folder without manifest: new Filmchen, createdAt = earliest dateAddedMs, dayIndex from parseFolder if it
@@ -73,7 +76,8 @@ object FilmchenReconciler {
                 found == null -> this
                 // Added before the scan saw it and taken for a video: a photo without a length.
                 found.photo && !photo -> copy(photo = true, durationMs = 0, startMs = 0, endMs = FilmchenEdit.DEFAULT_HOLD_MS)
-                durationMs == 0L && found.durationMs > 0 -> copy(durationMs = found.durationMs)
+                // Unknown, or an own clip read while it was still being recorded (photos while filming, before 2026-12-23).
+                durationMs == 0L && found.durationMs > 0 || !imported && !photo && found.durationMs > durationMs + CUT_SHORT_MS -> copy(durationMs = found.durationMs)
                 else -> this
             }
         }

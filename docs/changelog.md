@@ -5,7 +5,7 @@
 
 ## Einträge
 
-- **2026-12-23 (Filmchen, nach Falks Pixel-Test #236)** Foto während der Videoaufnahme steht im Filmchen jetzt hinter dem Video statt davor. „Stabilisieren“ ist ein An/aus-Knopf in der Werkzeugleiste und wirkt stärker (Zeitfenster bis ±1 s statt ±250 ms, Rand bis 8 % je Seite). Hinweise zu Randbeschnitt und 1080p entfernt.
+- **2026-12-23 (Filmchen, nach Falks Pixel-Test #236)** Ein Foto während der Videoaufnahme kürzte das Video im Filmchen auf die Länge bis zum Foto. Behoben, schon betroffene Filmchen bekommen beim nächsten Start die ganze Länge zurück. Das Foto steht immer hinter dem Video. „Stabilisieren“ ist ein An/aus-Knopf in der Werkzeugleiste und wirkt stärker (Zeitfenster bis ±1 s statt ±250 ms, Rand bis 8 % je Seite). Hinweise zu Randbeschnitt und 1080p entfernt.
 
 - **2026-12-19 (Filmchen stabilisieren #236)** Videos im Editor einzeln markieren und beim Film-Export in 1080p lokal beruhigen. Randbeschnitt, Fortschritt und Abbruch, Original und Ton bleiben erhalten. Vorschau und Schnitt-App-Clips zeigen keine Stabilisierung.
 
