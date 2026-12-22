@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use crate::frame::{Cutout, CutoutCache, FrameCacheStats, FrameDescriptor, FrameInput};
 use crate::math::{
     dir_to_yaw_pitch, sample_camera_grid, wrap_pi, CameraModel, CameraPose, Mat3, OutputProjection,
+    Vec3,
 };
 use crate::parallel::threads;
 use crate::seam::SeamPlan;
@@ -90,7 +91,8 @@ pub fn plan_output_projection(
             Ok(crop_to_covered(canvas, &cams))
         }
         PanoramaMode::Vertical => {
-            let canvas = plan_vertical_projection(&cams, px_per_rad, config.max_output_width)?;
+            let canvas =
+                plan_vertical_projection(descriptors, &cams, px_per_rad, config.max_output_width)?;
             Ok(crop_to_covered(canvas, &cams))
         }
     }
@@ -178,24 +180,36 @@ fn plan_horizontal_projection(
     })
 }
 
+/// Photos in the order of their elevation, as the sensor saw it.
+pub(crate) fn by_elevation(descriptors: &[FrameDescriptor]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..descriptors.len()).collect();
+    order.sort_by(|&a, &b| {
+        let pitch = |i: usize| descriptors[i].pose.pitch_deg;
+        pitch(a).total_cmp(&pitch(b))
+    });
+    order
+}
+
+/// `descriptors` still carry the sensor's poses, `cams` the refined ones.
+///
+/// Tilting a phone at arm's length also lifts it. Near things then pass by faster than the phone
+/// turns, and the refined photos fan out over more than the 180° between nadir and zenith. The
+/// canvas follows them instead of cutting off what no longer fits.
 fn plan_vertical_projection(
+    descriptors: &[FrameDescriptor],
     cams: &[CameraModel],
     mut px_per_rad: f64,
     max_output_width: Option<u32>,
 ) -> Result<OutputProjection, StitchError> {
-    // Compute circular mean yaw of all camera optical axes as the central vertical meridian.
-    let mut sum_x = 0.0f64;
-    let mut sum_z = 0.0f64;
+    // The common axis of the sweep is level and defines the central meridian.
+    let (mut sum_x, mut sum_z) = (0.0f64, 0.0f64);
     for cam in cams {
-        let fwd = cam.pixel_to_world(cam.cx, cam.cy);
-        let horiz_len = (fwd.x * fwd.x + fwd.z * fwd.z).sqrt();
-        if horiz_len > 1e-3 {
-            sum_x += fwd.x;
-            sum_z += fwd.z;
-        }
+        let right = cam.rot_c2w.mul_vec(Vec3::new(1.0, 0.0, 0.0));
+        sum_x += right.x;
+        sum_z += right.z;
     }
     let center_yaw = if sum_x * sum_x + sum_z * sum_z > 1e-8 {
-        sum_x.atan2(sum_z)
+        (-sum_z).atan2(sum_x)
     } else {
         0.0
     };
@@ -206,12 +220,26 @@ fn plan_vertical_projection(
     let mut max_alpha = f64::NEG_INFINITY;
     let mut min_beta = f64::INFINITY;
     let mut max_beta = f64::NEG_INFINITY;
-
-    for cam in cams {
+    // Elevation of the current photo, unwrapped along the sweep, and of nadir and zenith as seen by the end photos.
+    let mut center = 0.0f64;
+    let mut nadir = f64::NEG_INFINITY;
+    let mut zenith = f64::INFINITY;
+    let order = by_elevation(descriptors);
+    for (rank, &i) in order.iter().enumerate() {
+        let cam = &cams[i];
+        let forward = rot_center_yaw.mul_transpose_vec(cam.pixel_to_world(cam.cx, cam.cy));
+        center += wrap_pi(forward.y.atan2(forward.z) - center);
+        let sensor = descriptors[i].pose.pitch_deg.to_radians();
+        if rank == 0 {
+            nadir = center - (sensor + FRAC_PI_2);
+        }
+        if rank + 1 == order.len() {
+            zenith = center + (FRAC_PI_2 - sensor);
+        }
         sample_camera_grid(cam, 8, |dir| {
             let q = rot_center_yaw.mul_transpose_vec(dir);
             let alpha = q.x.clamp(-1.0, 1.0).asin();
-            let beta = q.y.atan2(q.z);
+            let beta = center + wrap_pi(q.y.atan2(q.z) - center);
             min_alpha = min_alpha.min(alpha);
             max_alpha = max_alpha.max(alpha);
             min_beta = min_beta.min(beta);
@@ -219,16 +247,19 @@ fn plan_vertical_projection(
         });
     }
 
-    // Clamp vertical sweep to 180° ([-PI/2, +PI/2]) per PM-18 spec.
-    min_beta = min_beta.max(-FRAC_PI_2);
-    max_beta = max_beta.min(FRAC_PI_2);
+    // Nothing beyond straight down and straight up (PM-18), and never more than one turn.
+    min_beta = min_beta.max(nadir);
+    max_beta = max_beta.min(zenith);
+    let excess = (max_beta - min_beta - TAU * 0.97).max(0.0);
+    min_beta += excess * 0.5;
+    max_beta -= excess * 0.5;
     if max_beta - min_beta < 0.05 {
-        min_beta = -0.25;
-        max_beta = 0.25;
+        min_beta = center - 0.25;
+        max_beta = center + 0.25;
     }
 
     let alpha_span = (max_alpha - min_alpha).clamp(0.05, PI * 0.85);
-    let beta_span = (max_beta - min_beta).clamp(0.05, PI);
+    let beta_span = (max_beta - min_beta).clamp(0.05, TAU);
 
     if let Some(max_dim) = max_output_width {
         if max_dim >= 64 {

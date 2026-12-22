@@ -108,6 +108,11 @@ class GuidanceTest {
         assertEquals(45.0, sweep.step(0f), 0.0)
         assertEquals(33.0, sweep.step(.5f), .01)
         assertEquals(20.0, sweep.step(3f), 0.0)
+        // Tilting moves the phone more than turning around.
+        val tall = planSweep(false, 1, false, Pose(0.0, 0.0), .5, .5f)
+        assertEquals(28.0, tall.step(null), 0.0)
+        assertEquals(28.0, tall.step(0f), 0.0)
+        assertEquals(21.0, tall.step(1f), .01)
         // The lens sets the upper limit.
         assertEquals(33.0, planSweep(false, 0, false, Pose(0.0, 0.0), .5, 1f).step(0f), .1)
         val counts = listOf(0f, .5f, 1f, 3f).map { walk(sweep, it) { open -> open.first() }.first.size }
@@ -193,6 +198,20 @@ class GuidanceTest {
                 })
             }
         }
+    }
+
+    @Test fun theTurnStaysVisibleWhileLookingStraightDown() {
+        val sense = RollSense()
+        assertEquals(7.0, sense.roll(Pose(10.0, -40.0, 7.0), 10.0), 0.0)
+        // No jump where the horizon gives way to the gyroscope.
+        assertEquals(7.0, sense.roll(Pose(10.0, -74.9, 7.0), 10.0), 0.0)
+        assertEquals(7.0, sense.roll(Pose(10.0, -75.1, 7.0), 10.0), .1)
+        // At the pole yaw and roll are the same turn, any split of it reads the same.
+        for (yaw in listOf(10.0, 100.0, -120.0)) assertEquals(12.0, sense.roll(Pose(yaw, -90.0, wrap(12.0 + yaw - 10)), 10.0), .1)
+        // Turned by a quarter on purpose: that is the new straight.
+        assertEquals(0.0, sense.roll(Pose(10.0, -90.0, 90.0), -80.0), .1)
+        assertEquals(5.0, sense.roll(Pose(-80.0, -90.0, 5.0), -85.0), .1)
+        assertEquals(-3.0, sense.roll(Pose(-80.0, -60.0, -3.0), -80.0), 0.0)
     }
 
     @Test fun dwellFiresAtRestAndNotInPassing() {

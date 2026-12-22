@@ -9,6 +9,7 @@
 //! Gravity (pitch, roll) and the sensor's step from photo to photo stay in as weak priors. They
 //! carry photos without texture, such as a white wall.
 
+use crate::blend::by_elevation;
 use crate::frame::{downsample_luma, FrameDescriptor, ProxyFrame};
 use crate::math::{sample_luma_bilinear, wrap_pi, CameraModel, CameraPose, Mat3, Vec3};
 use crate::parallel::map_parallel;
@@ -23,6 +24,9 @@ pub struct AlignmentConfig {
     pub search_range_deg: f64,
     /// Search radius (degrees) for all other pairs, sensor drift adds up between them.
     pub loop_search_range_deg: f64,
+    /// Search radius (degrees) along a vertical sweep. The arm lifts the phone while it tilts, indoors
+    /// that moves the picture as if it had turned ten degrees further.
+    pub tilt_search_range_deg: f64,
     /// Correlation needed to trust the coarse offset.
     pub min_zncc: f64,
 }
@@ -35,6 +39,7 @@ impl Default for AlignmentConfig {
             enable_360_loop_closure: true,
             search_range_deg: 6.0,
             loop_search_range_deg: 14.0,
+            tilt_search_range_deg: 18.0,
             min_zncc: 0.45,
         }
     }
@@ -86,32 +91,77 @@ pub(crate) fn align_and_compensate(
     if n >= 2 && config.enable_alignment {
         let candidates = overlapping_pairs(descriptors, mode, config);
         let corners = map_parallel(proxies.len(), |i| Ok(detect_corners(&proxies[i])))?;
-        let pairs: Vec<Pair> = map_parallel(candidates.len(), |k| {
+        let find = |k: usize, search: Search| {
             cancel.check()?;
-            let (i, j, closes_loop) = candidates[k];
-            let search = if j == i + 1 {
-                config.search_range_deg
-            } else {
-                config.loop_search_range_deg
-            };
-            let matches = match_pair(
+            let (i, j, _) = candidates[k];
+            Ok(match_pair(
                 [&descriptors[i], &descriptors[j]],
                 [&small[i], &small[j]],
                 [&proxies[i], &proxies[j]],
                 &corners[i],
                 search,
                 config.min_zncc,
-            );
-            Ok(matches.map(|matches| Pair {
-                i,
-                j,
-                matches,
-                closes_loop,
-            }))
-        })?
-        .into_iter()
-        .flatten()
-        .collect();
+            ))
+        };
+        let vertical = mode == PanoramaMode::Vertical;
+        let mut found = map_parallel(candidates.len(), |k| {
+            let (i, j, _) = candidates[k];
+            let search = if vertical {
+                Search {
+                    side: config.search_range_deg,
+                    // Always further in the direction of the sweep. Backwards only the sensor's error counts.
+                    up: (-config.search_range_deg * 0.5, config.tilt_search_range_deg),
+                }
+            } else if j == i + 1 {
+                Search::around(config.search_range_deg)
+            } else {
+                Search::around(config.loop_search_range_deg)
+            };
+            find(k, search)
+        })?;
+        if vertical {
+            // A ceiling or floor alone may fit in many places. The same arm moved the phone all along,
+            // so the pairs with clear details tell roughly where to look.
+            let step = |k: usize| {
+                let (i, j, _) = candidates[k];
+                descriptors[j].pose.pitch_deg - descriptors[i].pose.pitch_deg
+            };
+            let mut extra: Vec<f64> = (0..found.len())
+                .filter_map(|k| Some(found[k].as_ref()?.tilt? / step(k).max(5.0)))
+                .collect();
+            extra.sort_by(|a, b| a.total_cmp(b));
+            if extra.len() >= 2 {
+                let extra = extra[extra.len() / 2];
+                let again = map_parallel(found.len(), |k| {
+                    if found[k].as_ref().is_some_and(|f| f.tilt.is_some()) {
+                        return Ok(None);
+                    }
+                    let (middle, radius) = (extra * step(k), config.search_range_deg);
+                    let search = Search {
+                        side: radius,
+                        up: (middle - radius, middle + radius),
+                    };
+                    find(k, search).map(Some)
+                })?;
+                for (old, new) in found.iter_mut().zip(again) {
+                    if let Some(new) = new {
+                        *old = new;
+                    }
+                }
+            }
+        }
+        let pairs: Vec<Pair> = found
+            .into_iter()
+            .zip(&candidates)
+            .filter_map(|(found, &(i, j, closes_loop))| {
+                Some(Pair {
+                    i,
+                    j,
+                    matches: found?.matches,
+                    closes_loop,
+                })
+            })
+            .collect();
 
         result.pairs_matched = pairs.len();
         result.loop_closure_applied = pairs.iter().any(|p| p.closes_loop);
@@ -120,7 +170,8 @@ pub(crate) fn align_and_compensate(
                 .iter()
                 .map(|d| d.pose.camera_to_world())
                 .collect();
-            let (rotations, zoom) = bundle_adjust(&initial, &pairs, cancel)?;
+            let priors = Priors::new(descriptors, mode);
+            let (rotations, zoom) = bundle_adjust(&initial, &pairs, &priors, cancel)?;
             for (i, rot) in rotations.iter().enumerate() {
                 result.poses[i] = CameraPose::from_matrix(*rot);
                 let half = (descriptors[i].hfov_deg.to_radians() * 0.5).tan() / zoom;
@@ -165,6 +216,11 @@ fn overlapping_pairs(
         .collect();
     let slack = config.loop_search_range_deg.to_radians() * 0.5;
     let mut pairs = Vec::new();
+    if mode == PanoramaMode::Vertical {
+        // Neighbors only. The next but one may not overlap at all although the sensor says so.
+        let order = by_elevation(descriptors);
+        return order.windows(2).map(|w| (w[0], w[1], false)).collect();
+    }
     for i in 0..descriptors.len() {
         for j in i + 1..descriptors.len() {
             let cos = descriptors[i]
@@ -184,17 +240,44 @@ fn overlapping_pairs(
     pairs
 }
 
+/// Degrees to look for photo `b` around the place the sensor names.
+#[derive(Clone, Copy)]
+struct Search {
+    side: f64,
+    up: (f64, f64),
+}
+
+impl Search {
+    fn around(radius: f64) -> Self {
+        Self {
+            side: radius,
+            up: (-radius, radius),
+        }
+    }
+
+    fn widest(self) -> f64 {
+        self.side.max(-self.up.0).max(self.up.1)
+    }
+}
+
+struct Found {
+    matches: Vec<Match>,
+    /// Degrees `b` looks higher than the sensor says, if details in both photos agree on it.
+    tilt: Option<f64>,
+}
+
 /// Best offset of camera `b` around its own right and up axes. Unlike yaw and pitch this also
 /// works at the poles.
 fn coarse_offset(
     a: (&ProxyFrame, &CameraModel),
     b: (&ProxyFrame, &CameraModel),
-    search_deg: f64,
+    search: Search,
     min_zncc: f64,
 ) -> Option<Mat3> {
     const GRID: u32 = 20;
     const FINE: f64 = 0.25;
-    let margin = 1.3; // rays just outside of b may enter it under a candidate offset
+    let reach = search.widest().to_radians();
+    let margin = 1.3f64.max(1.0 + reach * b.1.focal_px / b.1.cy); // rays just outside of b may enter it under a candidate offset
     let mut rays: Vec<(Vec3, f64)> = Vec::new();
     for gy in 1..GRID {
         for gx in 1..GRID {
@@ -239,12 +322,15 @@ fn coarse_offset(
         (sab - sa * sb / n) / (var_a * var_b).sqrt()
     };
 
-    let mut best = (score(0.0, 0.0), 0.0, 0.0);
-    for (radius, step) in [(search_deg, 1.0), (1.0, FINE)] {
+    let mut best = (-1.0, 0.0, (search.up.0 + search.up.1) * 0.5);
+    let near = Search::around(1.0);
+    for (range, step) in [(search, 1.0), (near, FINE)] {
         let (_, right, up) = best;
-        let steps = (radius / step).round() as i32;
-        for iy in -steps..=steps {
-            for ix in -steps..=steps {
+        let steps = |radius: f64| (radius / step).round() as i32;
+        // The first pass covers the range itself, the second one the surroundings of its best place.
+        let up = if step == FINE { up } else { 0.0 };
+        for iy in steps(range.up.0)..=steps(range.up.1) {
+            for ix in -steps(range.side)..=steps(range.side) {
                 let candidate = (right + f64::from(ix) * step, up + f64::from(iy) * step);
                 let s = score(candidate.0, candidate.1);
                 if s > best.0 {
@@ -317,16 +403,16 @@ fn match_pair(
     small: [&ProxyFrame; 2],
     proxy: [&ProxyFrame; 2],
     corners: &[(f64, f64)],
-    search_deg: f64,
+    search: Search,
     min_zncc: f64,
-) -> Option<Vec<Match>> {
+) -> Option<Found> {
     let cam = |p: &ProxyFrame, d: &FrameDescriptor| {
         CameraModel::new(p.width, p.height, d.hfov_deg, d.pose)
     };
     let offset = coarse_offset(
         (small[0], &cam(small[0], desc[0])),
         (small[1], &cam(small[1], desc[1])),
-        search_deg,
+        search,
         min_zncc,
     );
     let cam_a = cam(proxy[0], desc[0]);
@@ -341,11 +427,21 @@ fn match_pair(
     if let Some(rotation) = ransac_rotation(&mut matches) {
         // Repeating patterns may agree on a wrong turn. The sensor knows better than that.
         let turn = rotation_vector(rotation.mul_mat(sensor.transpose())).norm();
-        if turn.to_degrees() < search_deg * 1.5 + 2.0 {
-            return Some(matches);
+        if turn.to_degrees() < search.widest() * 1.5 + 2.0 {
+            // Turning b up shows a's rays further down in it.
+            let tilt = rotation_vector(rotation.mul_mat(sensor.transpose())).x;
+            return Some(Found {
+                matches,
+                tilt: Some(tilt.to_degrees()),
+            });
         }
     }
-    offset.and_then(|_| matches_of_offset(&cam_a, &cam_b))
+    offset
+        .and_then(|_| matches_of_offset(&cam_a, &cam_b))
+        .map(|matches| Found {
+            matches,
+            tilt: None,
+        })
 }
 
 /// Soft scenes such as sky have too few corners. The coarse offset of the whole overlap still
@@ -519,10 +615,66 @@ fn ransac_rotation(matches: &mut Vec<Match>) -> Option<Mat3> {
     Some(best.1)
 }
 
+/// How far to trust the sensor, as information matrices in world axes.
+struct Priors {
+    /// Absolute attitude.
+    level: [[f64; 3]; 3],
+    /// Turn from one photo to the next.
+    step: [[f64; 3]; 3],
+}
+
+impl Priors {
+    fn new(descriptors: &[FrameDescriptor], mode: PanoramaMode) -> Self {
+        let mut level = [[0.0; 3]; 3];
+        let mut step = [[0.0; 3]; 3];
+        for (k, sigma) in [GRAVITY, HEADING, GRAVITY].into_iter().enumerate() {
+            level[k][k] = 1.0 / sigma / sigma;
+            step[k][k] = 1.0 / STEP / STEP;
+        }
+        if mode == PanoramaMode::Vertical {
+            // Around the axis of the sweep the pictures decide, see `tilt_search_range_deg`.
+            let mut axis = Vec3::new(0.0, 0.0, 0.0);
+            for d in descriptors {
+                let right = d.pose.right();
+                axis = Vec3::new(axis.x + right.x, 0.0, axis.z + right.z);
+            }
+            let u = axis.normalized();
+            let u = [u.x, u.y, u.z];
+            for (m, sigma, loose) in [(&mut level, GRAVITY, TILT), (&mut step, STEP, TILT_STEP)] {
+                let less = 1.0 / sigma / sigma - 1.0 / loose / loose;
+                for (r, row) in m.iter_mut().enumerate() {
+                    for (c, value) in row.iter_mut().enumerate() {
+                        *value -= less * u[r] * u[c];
+                    }
+                }
+            }
+        }
+        Self { level, step }
+    }
+
+    fn level(&self, first: bool) -> [[f64; 3]; 3] {
+        let mut m = self.level;
+        if first {
+            m[1][1] = 1.0 / FIXED / FIXED;
+        }
+        m
+    }
+}
+
+fn times(m: &[[f64; 3]; 3], v: Vec3) -> [f64; 3] {
+    m.map(|row| row[0] * v.x + row[1] * v.y + row[2] * v.z)
+}
+
+fn cost_of(m: &[[f64; 3]; 3], v: Vec3) -> f64 {
+    let w = times(m, v);
+    v.x * w[0] + v.y * w[1] + v.z * w[2]
+}
+
 /// Levenberg-Marquardt over all rotations and one zoom factor. Returns `(rotations, zoom)`.
 fn bundle_adjust(
     initial: &[Mat3],
     pairs: &[Pair],
+    priors: &Priors,
     cancel: CancelGuard<'_>,
 ) -> Result<(Vec<Mat3>, f64), StitchError> {
     let n = initial.len();
@@ -530,7 +682,7 @@ fn bundle_adjust(
     let mut rot = initial.to_vec();
     let mut zoom = 0.0f64; // logarithm
     let mut damping = 1e-3;
-    let mut cost = total_cost(initial, &rot, zoom, pairs);
+    let mut cost = total_cost(initial, &rot, zoom, pairs, priors);
 
     for _ in 0..40 {
         cancel.check()?;
@@ -577,26 +729,25 @@ fn bundle_adjust(
         // Priors, their Jacobians are close to identity.
         for i in 0..n {
             let e = rotation_vector(rot[i].mul_mat(initial[i].transpose()));
-            let heading = if i == 0 { FIXED } else { HEADING };
-            for (axis, (value, sigma)) in [(e.x, GRAVITY), (e.y, heading), (e.z, GRAVITY)]
-                .into_iter()
-                .enumerate()
-            {
-                let k = 3 * i + axis;
-                g[k] += value / sigma / sigma;
-                h[k * size + k] += 1.0 / sigma / sigma;
+            let level = priors.level(i == 0);
+            for (r, value) in times(&level, e).into_iter().enumerate() {
+                g[3 * i + r] += value;
+                for c in 0..3 {
+                    h[(3 * i + r) * size + 3 * i + c] += level[r][c];
+                }
             }
             if i > 0 {
                 let e = step_error(initial, &rot, i);
-                for (axis, value) in [e.x, e.y, e.z].into_iter().enumerate() {
-                    let (a, b) = (3 * (i - 1) + axis, 3 * i + axis);
-                    let w = 1.0 / STEP / STEP;
-                    g[b] += w * value;
-                    g[a] -= w * value;
-                    h[a * size + a] += w;
-                    h[b * size + b] += w;
-                    h[a * size + b] -= w;
-                    h[b * size + a] -= w;
+                for (r, value) in times(&priors.step, e).into_iter().enumerate() {
+                    let (a, b) = (3 * (i - 1), 3 * i);
+                    g[b + r] += value;
+                    g[a + r] -= value;
+                    for (c, w) in priors.step[r].into_iter().enumerate() {
+                        h[(a + r) * size + a + c] += w;
+                        h[(b + r) * size + b + c] += w;
+                        h[(a + r) * size + b + c] -= w;
+                        h[(b + r) * size + a + c] -= w;
+                    }
                 }
             }
         }
@@ -622,7 +773,7 @@ fn bundle_adjust(
                 })
                 .collect();
             let trial_zoom = zoom - delta[size - 1];
-            let trial_cost = total_cost(initial, &trial, trial_zoom, pairs);
+            let trial_cost = total_cost(initial, &trial, trial_zoom, pairs, priors);
             if trial_cost < cost {
                 improved = cost - trial_cost > cost * 1e-6;
                 (rot, zoom, cost) = (trial, trial_zoom, trial_cost);
@@ -644,6 +795,8 @@ const GRAVITY: f64 = 0.012;
 const HEADING: f64 = 0.35;
 const FIXED: f64 = 0.0001;
 const STEP: f64 = 0.02;
+const TILT: f64 = 1.0;
+const TILT_STEP: f64 = 0.15;
 const ZOOM: f64 = 0.03;
 /// Matches further off than this count less and less.
 const HUBER: f64 = 0.002;
@@ -678,7 +831,7 @@ fn step_error(initial: &[Mat3], rot: &[Mat3], i: usize) -> Vec3 {
     rotation_vector(now.mul_mat(before.transpose()))
 }
 
-fn total_cost(initial: &[Mat3], rot: &[Mat3], zoom: f64, pairs: &[Pair]) -> f64 {
+fn total_cost(initial: &[Mat3], rot: &[Mat3], zoom: f64, pairs: &[Pair], priors: &Priors) -> f64 {
     let mut cost = (zoom / ZOOM).powi(2);
     for pair in pairs {
         for m in &pair.matches {
@@ -695,11 +848,9 @@ fn total_cost(initial: &[Mat3], rot: &[Mat3], zoom: f64, pairs: &[Pair]) -> f64 
     }
     for i in 0..rot.len() {
         let e = rotation_vector(rot[i].mul_mat(initial[i].transpose()));
-        let heading = if i == 0 { FIXED } else { HEADING };
-        cost += (e.x * e.x + e.z * e.z) / GRAVITY / GRAVITY + (e.y / heading).powi(2);
+        cost += cost_of(&priors.level(i == 0), e);
         if i > 0 {
-            let s = step_error(initial, rot, i);
-            cost += s.dot(s) / STEP / STEP;
+            cost += cost_of(&priors.step, step_error(initial, rot, i));
         }
     }
     cost

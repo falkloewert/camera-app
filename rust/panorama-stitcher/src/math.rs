@@ -229,6 +229,12 @@ impl CameraPose {
         )
     }
 
+    /// Right edge of the picture. A vertical sweep turns around it, so it stays put even at the poles.
+    #[inline]
+    pub fn right(self) -> Vec3 {
+        self.camera_to_world().mul_vec(Vec3::new(1.0, 0.0, 0.0))
+    }
+
     /// Optical axis direction in world coordinates.
     #[inline]
     pub fn forward(self) -> Vec3 {
@@ -628,7 +634,9 @@ impl OutputProjection {
                 ..
             } => {
                 let center_q = rot_center_yaw.mul_transpose_vec(cam.pixel_to_world(cam.cx, cam.cy));
-                let center_beta = center_q.y.atan2(center_q.z);
+                // The canvas may reach beyond the poles, take the turn that lies closest to its middle.
+                let middle = beta_max - f64::from(height) * 0.5 / px_per_rad;
+                let center_beta = middle + wrap_pi(center_q.y.atan2(center_q.z) - middle);
 
                 let mut min_alpha = f64::INFINITY;
                 let mut max_alpha = f64::NEG_INFINITY;

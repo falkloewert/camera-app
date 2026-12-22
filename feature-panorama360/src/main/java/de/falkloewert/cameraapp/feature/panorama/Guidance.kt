@@ -123,10 +123,11 @@ internal data class Sweep(
 
     /**
      * Turning the phone also moves it, and that shifts near things against far ones. So close by the photos have to
-     * be denser. [diopters] is the focus distance as 1/m, null where the camera doesn't tell.
+     * be denser. [diopters] is the focus distance as 1/m, null where the camera doesn't tell. Tilting lifts the phone
+     * by the length of an arm, so there the steps stay below what the stitcher has proven to bridge in a small kitchen.
      */
     fun step(diopters: Float?): Double =
-        minOf(if (vertical) vfov * 0.6 else hfov * 0.62, if (diopters == null) 32.0 else (45.0 - 24 * diopters).coerceIn(20.0, 45.0))
+        minOf(if (vertical) minOf(vfov * 0.6, 28.0) else hfov * 0.62, if (diopters == null) 32.0 else (45.0 - 24 * diopters).coerceIn(20.0, 45.0))
 
     fun error(now: Pose, goal: Pose) = now.errorTo(goal, vertical)
 
@@ -189,6 +190,26 @@ internal fun validOptics(shortTangent: Double, zoom: Float): Boolean =
 
 /** Highest first target. A vertical series may begin anywhere, even at the ceiling. */
 internal fun startLimit(vertical: Boolean) = if (vertical) 90.0 else 30.0
+
+/**
+ * How far the picture is turned, at every tilt. Up to 75 degrees the horizon tells. Beyond, gravity hardly points
+ * along the picture any more, so from there on the turn since then counts. The gyroscope feels it even at the pole.
+ */
+internal class RollSense {
+    private var known: Pose? = null
+
+    /** [facing] as in [Attitude.facing], the new zero for a phone that has been turned on purpose. */
+    fun roll(now: Pose, facing: Double): Double {
+        if (abs(now.pitch) <= 75) {
+            known = now.copy(roll = 0.0)
+            return now.roll
+        }
+        val roll = known?.let { now.errorTo(it, alongMeridian = true).roll }
+        if (roll != null && abs(roll) <= 45) return roll
+        known = Pose(facing, now.pitch)
+        return 0.0
+    }
+}
 
 /** Level line of the guided viewfinder: snaps at 1 degree, lets go above 2.5 (DESIGN-SYSTEM 6.2). */
 internal fun levelled(roll: Double, before: Boolean) = abs(roll) <= if (before) 2.5 else 1.0

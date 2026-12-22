@@ -496,11 +496,7 @@ impl StitchSession {
             cancel,
         )?;
         let mut descriptors = descriptors;
-        for (d, (&pose, &hfov)) in descriptors
-            .iter_mut()
-            .zip(aligned.poses.iter().zip(&aligned.hfovs_deg))
-        {
-            d.pose = pose;
+        for (d, &hfov) in descriptors.iter_mut().zip(&aligned.hfovs_deg) {
             d.hfov_deg = hfov;
         }
         if let Some(cb) = progress.as_mut() {
@@ -509,6 +505,10 @@ impl StitchSession {
         cancel.check()?;
 
         let projection = plan_output_projection(&descriptors, &aligned.poses, &self.config)?;
+        // Only now, the canvas still needs the sensor's view of up and down.
+        for (d, &pose) in descriptors.iter_mut().zip(&aligned.poses) {
+            d.pose = pose;
+        }
         let cams: Vec<CameraModel> = descriptors
             .iter()
             .map(|d| CameraModel::new(d.width, d.height, d.hfov_deg, d.pose))

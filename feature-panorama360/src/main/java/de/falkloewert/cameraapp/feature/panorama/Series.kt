@@ -24,7 +24,7 @@ internal class Series(val plan: Sweep, val front: Boolean) {
     val fraction get() = stretch?.let {
         if (plan.projection == Projection.SPHERE) it.count.toFloat() / plan.sphere.size else (plan.covered(it) / plan.total).toFloat()
     } ?: 0f
-    val targets get() = plan.next(stretch).map { it.pose }
+    val goals get() = plan.next(stretch)
 
     fun finish() { if (canFinish) finishing = true }
 

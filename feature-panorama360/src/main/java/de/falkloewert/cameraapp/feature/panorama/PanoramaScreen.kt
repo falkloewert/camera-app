@@ -13,6 +13,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -161,21 +164,27 @@ fun PanoramaScreen(
     val vertical = !sphere && !horizontal
     val limit = startLimit(vertical)
     val steep = pose != null && abs(pose.pitch) > limit
-    // Straight up or down there is no horizon, so no roll either.
     val flat = pose != null && abs(pose.pitch) > 65
     val ready = pose != null && !steep && (vertical && flat || abs(pose.roll) < 25)
-    val aims = pose?.let { now -> active?.let { it.targets.map { goal -> goal to it.plan.error(now, goal) } } }.orEmpty()
+    val aims = pose?.let { now -> active?.let { it.goals.map { goal -> goal to it.plan.error(now, goal.pose) } } }.orEmpty()
     val errors = aims.map { it.second }
     val aim = aims.minByOrNull { (_, way) -> hypot(way.right, way.up) }
     val error = aim?.second
-    val roll = error?.roll ?: pose?.roll?.takeUnless { flat }
-    // How far to tilt back or forth: to the next target, before the start to the horizon.
-    val tilt = pose?.let { if (vertical && error != null) error.up else (aim?.first?.pitch ?: 0.0) - it.pitch }
+    val sense = remember(rotation, front) { RollSense() }
+    val turned = remember(sample, sense) { if (sample == null || pose == null) 0.0 else sense.roll(pose, sample.facing(rotation, front)) }
+    val roll = error?.roll ?: turned
+    // How far to tilt back or forth: to the next target. Before the start to the horizon, or straight up or down.
+    val rest = if (pose == null || abs(pose.pitch) < 45) 0.0 else 90 * sign(pose.pitch)
+    val tilt = when {
+        pose == null -> 0.0
+        vertical && error != null -> error.up
+        else -> (aim?.first?.pose?.pitch ?: rest) - pose.pitch
+    }
     var onLevel by remember { mutableStateOf(false) }
     var onTilt by remember { mutableStateOf(false) }
     SideEffect {
-        onLevel = roll != null && levelled(roll, onLevel)
-        onTilt = tilt != null && levelled(tilt, onTilt)
+        onLevel = pose != null && levelled(roll, onLevel)
+        onTilt = pose != null && levelled(tilt, onTilt)
     }
     // During a series a vibration means that a photo was taken, nothing else.
     LaunchedEffect(onLevel) {
@@ -246,8 +255,14 @@ fun PanoramaScreen(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }.padding(bottom = shutterBottom + 100.dp).statusBarsPadding(), contentAlignment = Alignment.Center) {
             AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
-            if (tilt != null) {
-                Guide(errors, roll, tilt, onLevel, onTilt, active?.capturing == true, (rotation - display) * 90f, front)
+            if (pose != null) {
+                Guide(
+                    aims = aims.associate { (goal, way) -> goal.before to way }, aiming = active != null, roll = roll, tilt = tilt,
+                    // Before the start the number is the plain tilt of the camera, in a series what is left to go.
+                    shown = if (active != null) tilt else if (onTilt) rest else pose.pitch,
+                    levelled = onLevel, tilted = onTilt, capturing = active?.capturing == true,
+                    angle = (rotation - display) * 90f, mirrored = front,
+                )
             }
             Column(
                 Modifier.align(Alignment.TopCenter)
@@ -333,76 +348,134 @@ private val RING = 28.dp
 private val DOT = 8.dp
 private val REACH = 150.dp
 
+/** Quick enough to feel attached, slow enough to hide the steps of the sensor. No overshoot. */
+private val GLIDE = spring<Float>(dampingRatio = 1f, stiffness = 600f)
+
+@Composable
+private fun glide(target: Float) = animateFloatAsState(target, GLIDE, label = "glide")
+
+@Composable
+private fun fade(shown: Boolean, full: Float = 1f) = animateFloatAsState(if (shown) full else 0f, tween(220), label = "fade")
+
+@Composable
+private fun signal(reached: Boolean) =
+    animateColorAsState(if (reached) CameraChromeColors.levelerFocusSignal else Color.White, tween(180), label = "signal")
+
+/** One of the two places for the next photo. It keeps its last place while it fades. */
+private class Dot(val x: State<Float>, val y: State<Float>, val alpha: State<Float>, val color: State<Color>)
+
+@Composable
+private fun dot(way: TargetError?, near: Boolean, capturing: Boolean, mirrored: Boolean): Dot {
+    // Begins in the ring: a new target slides out of the photo just taken.
+    var last by remember { mutableStateOf(Offset.Zero) }
+    if (way != null) {
+        val offset = Offset((if (mirrored) -way.right else way.right).toFloat(), -way.up.toFloat()) * DEGREE.value
+        val length = offset.getDistance()
+        last = if (length > REACH.value) offset * (REACH.value / length) else offset
+    }
+    val alpha = when {
+        way == null || capturing -> 0f
+        near -> 1f
+        else -> 0.4f
+    }
+    return Dot(glide(last.x), glide(last.y), animateFloatAsState(alpha, tween(220), label = "dot"), signal(way?.centered == true))
+}
+
 /**
- * One horizon for both ways to hold the phone wrong: it turns with the [roll] and moves up and down with the [tilt],
- * until it lies between the two fixed marks. During a series it runs through the next target. The numbers say the same.
- * All of it turns with the device, not with the screen.
+ * One line for both ways to hold the phone wrong: it turns with the [roll] and moves up and down with the [tilt],
+ * until it lies between the two fixed marks. During a series it runs through the next target. Before, it stays in the
+ * middle at any slant between level and straight up or down, there only its turn matters. The numbers say the same.
+ * All of it turns with the device, not with the screen. [aims] are keyed by [Goal.before].
  */
 @Composable
 private fun Guide(
-    errors: List<TargetError>,
-    roll: Double?,
+    aims: Map<Boolean, TargetError>,
+    aiming: Boolean,
+    roll: Double,
     tilt: Double,
+    shown: Double,
     levelled: Boolean,
     tilted: Boolean,
     capturing: Boolean,
     angle: Float,
     mirrored: Boolean,
 ) {
-    val signal = CameraChromeColors.levelerFocusSignal
-    Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = angle }, contentAlignment = Alignment.Center) {
+    val nearest = aims.values.minOfOrNull { hypot(it.right, it.up) } ?: 0.0
+    val dots = listOf(true, false).map { before ->
+        key(before) {
+            val way = aims[before]
+            dot(way, way != null && hypot(way.right, way.up) < nearest + 8, capturing, mirrored)
+        }
+    }
+    val hit = aims.values.any { it.centered }
+    // The shortest way round, not back through all quarters.
+    var quarter by remember { mutableFloatStateOf(angle) }
+    if (wrap((angle - quarter).toDouble()) != 0.0) quarter += wrap((angle - quarter).toDouble()).toFloat()
+    val device = glide(quarter)
+    // The roll belongs to the unmirrored photo, the horizon on the front preview tilts the other way.
+    val turn = glide(if (levelled) 0f else (if (mirrored) roll else -roll).toFloat())
+    val way = when {
+        tilted -> 0.0
+        aiming -> (-tilt * DEGREE.value).coerceIn(-REACH.value.toDouble(), REACH.value.toDouble())
+        else -> -tilt * DEGREE.value * (1 - ((abs(tilt) - 10) / 15).coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) })
+    }
+    val height = glide(way.toFloat())
+    val lineColor = signal(levelled)
+    val markColor = signal(levelled && tilted)
+    val ringColor = signal(capturing || hit)
+    val ring = fade(aiming)
+    val fill = fade(capturing, 0.35f)
+    var here by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { here = true }
+    val appear = fade(here)
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { rotationZ = device.value; alpha = appear.value },
+        contentAlignment = Alignment.Center,
+    ) {
         Canvas(Modifier.fillMaxSize()) {
             fun line(from: Offset, to: Offset, color: Color, width: Dp = 1.5.dp) {
                 drawLine(Color.Black.copy(alpha = 0.35f * color.alpha), from, to, (width + 2.dp).toPx(), StrokeCap.Round)
                 drawLine(color, from, to, width.toPx(), StrokeCap.Round)
             }
-            val reach = REACH.toPx()
             for (side in listOf(-1f, 1f)) {
                 val mark = center + Offset(side * 118.dp.toPx(), 0f)
-                line(mark, mark + Offset(side * 14.dp.toPx(), 0f), if (levelled && tilted) signal else Color.White, 3.dp)
+                line(mark, mark + Offset(side * 14.dp.toPx(), 0f), markColor.value, 3.dp)
             }
-            if (roll != null) {
-                val way = if (tilted) 0f else (-tilt * DEGREE.toPx()).toFloat().coerceIn(-reach, reach)
-                val color = (if (levelled) signal else Color.White).copy(alpha = if (abs(way) < reach) 1f else 0.4f)
-                // The roll belongs to the unmirrored photo, the horizon on the front preview tilts the other way.
-                val turn = if (levelled) 0f else (if (mirrored) roll else -roll).toFloat()
-                withTransform({ rotate(turn, center); translate(top = way) }) {
-                    // Leaves the ring free while passing it.
-                    val clear = (RING + 8.dp).toPx()
-                    val gap = if (abs(way) < clear) sqrt(clear * clear - way * way) else 0f
-                    for (side in listOf(-1f, 1f)) line(center + Offset(side * gap, 0f), center + Offset(side * 108.dp.toPx(), 0f), color)
-                }
+            val down = height.value.dp.toPx()
+            withTransform({ rotate(turn.value, center); translate(top = down) }) {
+                // Leaves the middle free while passing it.
+                val clear = (RING + 8.dp).toPx()
+                val gap = if (abs(down) < clear) sqrt(clear * clear - down * down) else 0f
+                for (side in listOf(-1f, 1f)) line(center + Offset(side * gap, 0f), center + Offset(side * 108.dp.toPx(), 0f), lineColor.value)
             }
-            if (errors.isEmpty()) {
+            if (ring.value < 1f) {
                 val arm = 6.dp.toPx()
-                line(center - Offset(arm, 0f), center + Offset(arm, 0f), Color.White)
-                line(center - Offset(0f, arm), center + Offset(0f, arm), Color.White)
-                return@Canvas
+                val color = Color.White.copy(alpha = 1f - ring.value)
+                line(center - Offset(arm, 0f), center + Offset(arm, 0f), color)
+                line(center - Offset(0f, arm), center + Offset(0f, arm), color)
             }
-            // The nearest dot counts, the one at the other end stays in the background.
-            val near = errors.minBy { hypot(it.right, it.up) }
-            drawCircle(Color.Black.copy(alpha = 0.35f), RING.toPx(), style = Stroke(4.dp.toPx()))
-            if (capturing) drawCircle(signal.copy(alpha = 0.35f), RING.toPx())
-            drawCircle(if (capturing || near.centered) signal else Color.White, RING.toPx(), style = Stroke(2.dp.toPx()))
-            if (capturing) return@Canvas
-            for (error in errors.sortedByDescending { hypot(it.right, it.up) }) {
-                val alpha = if (error == near || errors.all { abs(hypot(it.right, it.up) - hypot(near.right, near.up)) < 8 }) 1f else 0.4f
-                val way = Offset((if (mirrored) -error.right else error.right).toFloat(), -error.up.toFloat()) * DEGREE.toPx()
-                val dot = center + if (way.getDistance() > reach) way * (reach / way.getDistance()) else way
-                drawCircle(Color.Black.copy(alpha = 0.35f), (DOT + 1.5.dp).toPx(), dot, alpha)
-                drawCircle(if (error.centered) signal else Color.White, DOT.toPx(), dot, alpha)
+            if (ring.value > 0f) {
+                val radius = RING.toPx() * (0.6f + 0.4f * ring.value)
+                drawCircle(Color.Black.copy(alpha = 0.35f * ring.value), radius, style = Stroke(4.dp.toPx()))
+                drawCircle(CameraChromeColors.levelerFocusSignal.copy(alpha = fill.value), radius)
+                drawCircle(ringColor.value.copy(alpha = ring.value), radius, style = Stroke(2.dp.toPx()))
+            }
+            for (dot in dots.sortedBy { it.alpha.value }) {
+                val at = center + Offset(dot.x.value.dp.toPx(), dot.y.value.dp.toPx())
+                drawCircle(Color.Black.copy(alpha = 0.35f), (DOT + 1.5.dp).toPx(), at, dot.alpha.value)
+                drawCircle(dot.color.value, DOT.toPx(), at, dot.alpha.value)
             }
         }
         Row(
-            // Further out than any dot or the horizon can get.
+            // Further out than any dot or the line can get.
             Modifier.offset(y = REACH + 24.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
                 .padding(horizontal = 12.dp, vertical = 5.dp).testTag("PANO_LEVEL"),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (roll != null) Reading(roll, levelled) { arm, color ->
+            Reading(if (levelled) 0.0 else roll, levelled) { arm, color ->
                 rotate(-20f) { drawLine(color, center - Offset(arm, 0f), center + Offset(arm, 0f), 1.5.dp.toPx(), StrokeCap.Round) }
             }
-            Reading(tilt, tilted) { arm, color ->
+            Reading(if (aiming && tilted) 0.0 else shown, tilted) { arm, color ->
                 val head = arm * 0.45f
                 drawLine(color, center - Offset(0f, arm), center + Offset(0f, arm), 1.5.dp.toPx(), StrokeCap.Round)
                 for (end in listOf(-1f, 1f)) for (side in listOf(-1f, 1f)) {
@@ -417,11 +490,11 @@ private fun Guide(
 /** A small sign and whole degrees in a fixed width, so the numbers stand still while they change. */
 @Composable
 private fun Reading(value: Double, reached: Boolean, sign: DrawScope.(arm: Float, color: Color) -> Unit) {
-    val color = if (reached) CameraChromeColors.levelerFocusSignal else Color.White
+    val color by signal(reached)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(14.dp)) { sign(6.dp.toPx(), color) }
         Text(
-            stringResource(R.string.degrees, if (reached) 0 else abs(value).roundToInt()),
+            stringResource(R.string.degrees, abs(value).roundToInt()),
             color = color,
             textAlign = TextAlign.End,
             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),

@@ -1418,3 +1418,52 @@ fn a_near_object_that_moved_between_photos_is_not_blended_into_a_ghost() {
         width / degree
     );
 }
+
+#[test]
+fn a_vertical_sweep_at_arms_length_indoors_loses_nothing_between_the_photos() {
+    // The arm lifts the phone while it tilts: the picture moves on by 32 degrees where the sensor feels 22.5.
+    const STRETCH: f64 = 1.4;
+    let (w, h, hfov) = (640u32, 480u32, 70.0);
+    let mut session = StitchSession::new(StitchConfig {
+        mode: PanoramaMode::Vertical,
+        ..StitchConfig::default()
+    });
+    for i in 0..9 {
+        let felt = -90.0 + 22.5 * f64::from(i);
+        let truth = CameraPose::new(0.0, felt * STRETCH, 0.0);
+        let photo = photo_of(&CameraModel::new(w, h, hfov, truth), w, h, tiled_world);
+        session
+            .add_frame_rgb(w, h, photo, CameraPose::new(0.0, felt, 0.0), hfov)
+            .unwrap();
+    }
+    let (image, stats) = session.stitch_to_rgb(None).expect("stitch sweep");
+    assert_eq!(stats.alignment_pairs_matched, 8);
+    let px_per_deg = 320.0 / 35.0f64.to_radians().tan() * 1.0f64.to_radians();
+    let degrees = f64::from(image.height) / px_per_deg;
+    assert!(
+        (degrees - 180.0 * STRETCH).abs() < 6.0,
+        "{degrees:.0} degrees high"
+    );
+
+    // Down the middle every tile of the world is there, from below the feet to behind the head.
+    let error = |shift: i32, scale: f64| -> f64 {
+        let (mut sum, mut count) = (0.0, 0.0);
+        for y in (20..image.height - 20).step_by(5) {
+            let up = f64::from(image.height) * 0.5 - f64::from(y) - 0.5 + f64::from(shift);
+            let (sa, ca) = 2.5f64.to_radians().sin_cos();
+            let (sb, cb) = (up / px_per_deg * scale).to_radians().sin_cos();
+            let want = tiled_world(Vec3::new(sa, ca * sb, ca * cb));
+            let x = f64::from(image.width) * 0.5 + 2.5 * px_per_deg;
+            let at = ((y * image.width + x as u32) * 3) as usize;
+            for (c, want) in want.into_iter().enumerate() {
+                sum += f64::from(image.rgb[at + c].abs_diff(want));
+                count += 1.0;
+            }
+        }
+        sum / count
+    };
+    let best = (-24..=24)
+        .flat_map(|shift| (-4..=4).map(move |k| error(shift, 1.0 + 0.005 * f64::from(k))))
+        .fold(f64::MAX, f64::min);
+    assert!(best < 12.0, "mean error {best:.1}, tiles are missing");
+}
