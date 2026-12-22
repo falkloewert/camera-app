@@ -95,7 +95,7 @@ interface CameraEngine {
 - **FFI-/JNI-Grenze:**
   - **Eingabe:** `StitchRequest` (Pfad-Liste der Eingabe-Frames + Sensor-Pose/FOV, Modus `HORIZONTAL | VERTICAL | SPHERE`, Zielpfad, maximales RAM-Budget).
   - **Fortschritt/Abbruch:** Synchroner Fortschritts-Callback auf dem Worker. Abbruch signalisiert das atomare Session-Token. Nur Abbruch und Freigabe teilen eine Sperre.
-  - **Ausgabe:** Vollauflösungs-JPEG auf Disk. Kugel und horizontale Projektion erhalten **GPano-XMP** (`ProjectionType="equirectangular"`, `UsePanoramaViewer="True"`, exakte `FullPano*`/`CroppedArea*`-Dimensionen) aus dem Rust-Kern. Die transversale Vertikalprojektion bleibt ein gewöhnliches Hochformat. Die Diagnose enthält Breite, Höhe, Laufzeit, geschätzten Speicherbedarf, Paarzahl und Status des Nahtausgleichs.
+  - **Ausgabe:** Vollauflösungs-JPEG auf Disk. Panoramen ohne Rand: `crop_to_covered` verkleinert vor dem Rendern die Leinwand auf das größte von Bildern gefüllte Rechteck. Volle Runden behalten 360°, Kugeln bleiben unbeschnitten. Kugel und horizontale Projektion erhalten **GPano-XMP** (`ProjectionType="equirectangular"`, `UsePanoramaViewer="True"`, exakte `FullPano*`/`CroppedArea*`-Dimensionen) aus dem Rust-Kern. Die transversale Vertikalprojektion bleibt ein gewöhnliches Hochformat. Die Diagnose enthält Breite, Höhe, Laufzeit, geschätzten Speicherbedarf, Paarzahl und Status des Nahtausgleichs.
 - **Offline-Qualitätssicherung:** Der gesamte Rust-Kern wird über `cargo fmt --check`, `cargo clippy -- -D warnings` und `cargo test` mit synthetischen Testbildern (horizontal, vertikal, 360°-Sphäre, XMP-Roundtrip, RAM-Budget) getestet — ohne Android-Gerät.
 
 ### 3.3 Medien- & Filmchen-Vertrag (`:core-media`)

@@ -32,14 +32,14 @@ class GuidanceTest {
         assertFalse(validOptics(1.9, .4f))
         assertFalse(validOptics(.5, 0f))
         assertTrue(validOptics(.5, .5f))
-        val horizontal = planSweep(false, 0, false, 178.0, .5, 1f)
-        val vertical = planSweep(false, 1, false, 0.0, .5, 1f)
+        val horizontal = planSweeps(false, 0, false, Pose(178.0, 0.0), .5, 1f).first()
+        val vertical = planSweeps(false, 1, false, Pose(0.0, -startLimit(true, .5, 1f)), .5, 1f).single()
         assertEquals(Projection.HORIZONTAL, horizontal.projection)
         assertEquals(Projection.VERTICAL, vertical.projection)
         assertEquals(horizontal.hfov, vertical.vfov, .0001)
         assertEquals(horizontal.vfov, vertical.hfov, .0001)
-        assertEquals(Projection.VERTICAL, planSweep(false, 0, true, 0.0, .5, 1f).projection)
-        assertTrue(planSweep(false, 2, false, 0.0, .5, .5f).targets.size < horizontal.targets.size)
+        assertEquals(Projection.VERTICAL, planSweeps(false, 0, true, Pose(0.0, 0.0), .5, 1f).first().projection)
+        assertTrue(planSweeps(false, 2, false, Pose(0.0, 0.0), .5, .5f).first().targets.size < horizontal.targets.size)
         assertFalse(vertical.canFinish(2))
         assertTrue(vertical.canFinish(vertical.targets.size))
         assertTrue(vertical.targets.first().pitch - vertical.vfov / 2 < -90)
@@ -50,9 +50,41 @@ class GuidanceTest {
         }, .0001)
     }
 
+    @Test fun theFirstMovementChoosesBetweenBothDirections() {
+        val (right, left) = planSweeps(false, 0, false, Pose(178.0, -21.0), .5, 1f)
+        assertEquals(right.targets.first(), left.targets.first())
+        assertEquals(right.targets.size, left.targets.size)
+        right.targets.zip(left.targets).drop(1).forEach { (a, b) ->
+            assertEquals(0.0, wrap(a.yaw + b.yaw - 2 * 178.0), .0001)
+        }
+        assertTrue((right.targets + left.targets).all { it.pitch == -21.0 })
+        assertTrue(wrap(right.targets[1].yaw - 178.0) > 0)
+
+        val (up, down) = planSweeps(false, 1, false, Pose(5.0, 0.0), .5, 1f)
+        assertTrue(up.targets[1].pitch > 0 && down.targets[1].pitch < 0)
+        for (sweep in listOf(up, down)) {
+            assertTrue(abs(sweep.targets.last().pitch) + sweep.vfov / 2 > 90)
+            assertTrue(sweep.canFinish(sweep.targets.size))
+            assertTrue(sweep.targets.zipWithNext().all { (a, b) -> abs(a.pitch - b.pitch) <= sweep.vfov * .6 + .0001 })
+        }
+        val limit = startLimit(true, .5, 1f)
+        assertTrue(planSweeps(false, 1, false, Pose(5.0, limit), .5, 1f).single().targets.last().pitch < 0)
+        for (tangent in listOf(.35, .5, 1.05)) for (pitch in -10..10) {
+            val start = Pose(0.0, pitch / 10.0 * startLimit(true, tangent, 1f))
+            assertTrue(planSweeps(false, 1, false, start, tangent, 1f).isNotEmpty())
+        }
+    }
+
+    @Test fun levelLineSnapsWithHysteresis() {
+        assertFalse(levelled(1.4, false))
+        assertTrue(levelled(-.9, false))
+        assertTrue(levelled(2.4, true))
+        assertFalse(levelled(-2.6, true))
+    }
+
     @Test fun pinholeFootprintsCoverTheWholeSphereIncludingBothPolesAndSeam() {
         for (rotation in 0..1) for (tangent in listOf(.35, .55, 1.05)) {
-            val sweep = planSweep(true, rotation, false, 179.0, tangent, 1f)
+            val sweep = planSweeps(true, rotation, false, Pose(179.0, 12.0), tangent, 1f).single()
             assertFalse(sweep.canFinish(sweep.targets.size - 1))
             for (yaw in -180..180 step 5) for (pitch in -90..90 step 5) {
                 val p = Math.toRadians(pitch.toDouble())
@@ -83,7 +115,7 @@ class GuidanceTest {
     }
 
     @Test fun requestRejectsIncompleteSpheresAndInvalidResults() {
-        val sweep = planSweep(true, 0, false, -20.0, .5, 1f)
+        val sweep = planSweeps(true, 0, false, Pose(-20.0, 0.0), .5, 1f).single()
         val frames = sweep.targets.mapIndexed { i, pose -> Frame(File("$i.jpg"), pose) }
         fun request(inputs: List<Frame>) = StitchRequest(sweep, inputs, File("result.jpg"), Long.MAX_VALUE)
         assertThrows(IllegalArgumentException::class.java) { request(frames.dropLast(1)) }

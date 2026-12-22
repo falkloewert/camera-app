@@ -15,7 +15,7 @@ class NativeStitcherTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = Files.createTempDirectory(context.cacheDir.toPath(), "sphere").toFile()
         try {
-            val plan = planSweep(true, 0, false, 123.0, .85, 1f)
+            val plan = planSweeps(true, 0, false, Pose(123.0, 0.0), .85, 1f).single()
             val bitmap = Bitmap.createBitmap(96, 128, Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(0xff4382cc.toInt())
             val frames = plan.targets.mapIndexed { i, pose ->

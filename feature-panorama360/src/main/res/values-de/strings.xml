@@ -12,9 +12,13 @@
     <string name="hold">Stillhalten</string>
     <string name="aim">Punkt in den Kreis führen</string>
     <string name="straight">Linie gerade halten</string>
-    <string name="level">Zuerst auf den Horizont richten</string>
-    <string name="horizontal">Nach rechts schwenken · bis 360°</string>
-    <string name="vertical">Erst nach unten, dann nach oben · bis 180°</string>
+    <string name="lower">Kamera weiter nach unten richten</string>
+    <string name="higher">Kamera weiter nach oben richten</string>
+    <string name="horizontal">Nach links oder rechts schwenken · bis 360°</string>
+    <string name="vertical">Nach oben oder unten schwenken · für 180° ganz unten oder oben beginnen</string>
+    <string name="choose_side">Nach links oder rechts schwenken</string>
+    <string name="choose_height">Nach oben oder unten schwenken</string>
+    <string name="degrees">%1$.1f°</string>
     <string name="sphere">360° · Zielen rundum, oben und unten folgen</string>
     <string name="waiting">Wird vorbereitet…</string>
     <string name="stitching">Zusammenfügen · %1$d%%</string>

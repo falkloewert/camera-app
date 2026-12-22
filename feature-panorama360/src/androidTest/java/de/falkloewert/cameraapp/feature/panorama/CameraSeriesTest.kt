@@ -50,8 +50,9 @@ class CameraSeriesTest {
             val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
             val caps = CameraXCapabilityScanner.scan(context)
             val optics = checkNotNull(caps.forFacing(LensFacing.BACK)?.shortTangent)
-            val plan = planSweep(false, 0, false, 0.0, optics, 1f)
-            val series = Series(plan, false)
+            val sweeps = planSweeps(false, 0, false, Pose(0.0, 0.0), optics, 1f)
+            val plan = sweeps.last() // to the left, not the default order
+            val series = Series(sweeps, false)
             val sensor = mutableStateOf<Attitude?>(null)
             val camera = PanoramaCamera.open(context, owner, surface, LensFacing.BACK, 1f)
             try {
@@ -71,6 +72,7 @@ class CameraSeriesTest {
                     val result = series.record(context, camera, MediaConfig("PanoramaTest"), { sensor.value }) {}
                     motion.join()
                     assertEquals(2, series.count)
+                    assertEquals(plan, series.plan)
                     result
                 }
             } finally {

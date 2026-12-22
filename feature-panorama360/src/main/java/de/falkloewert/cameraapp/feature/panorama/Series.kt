@@ -17,7 +17,10 @@ import kotlinx.coroutines.flow.first
 private val cleaned = AtomicBoolean()
 
 /** One series, owned by the visible screen. Main-thread state, with processing and file IO off-main. */
-internal class Series(val plan: Sweep, val front: Boolean) {
+internal class Series(sweeps: List<Sweep>, val front: Boolean) {
+    /** Sweeps that still fit the photos taken so far. The second photo settles the direction. */
+    private var sweeps by mutableStateOf(sweeps)
+    val plan get() = sweeps.first()
     var count by mutableIntStateOf(0)
         private set
     var capturing by mutableStateOf(false)
@@ -29,7 +32,7 @@ internal class Series(val plan: Sweep, val front: Boolean) {
     var finishing by mutableStateOf(false)
         private set
     val canFinish get() = !finishing && !capturing && progress == null && plan.canFinish(count)
-    val target get() = plan.targets.getOrNull(count)
+    val targets get() = sweeps.mapNotNull { it.targets.getOrNull(count) }.distinct()
 
     fun finish() { if (canFinish) finishing = true }
 
@@ -50,12 +53,19 @@ internal class Series(val plan: Sweep, val front: Boolean) {
                 check(dir.mkdirs())
             }
             while (count < plan.targets.size) {
-                val goal = plan.targets[count]
-                val dwell = Dwell()
+                val dwells = targets.map { it to Dwell() }
+                var held: Pose? = null
                 val (locked, stop) = snapshotFlow { attitude() to finishing }.first { (reading, finish) ->
-                    finish || (reading != null && dwell.ready(reading.nanos, reading.pose(plan.rotation, front).errorTo(goal)))
+                    if (reading != null) {
+                        val now = reading.pose(plan.rotation, front)
+                        // No early exit: a dwell that misses readings starts over.
+                        held = dwells.filter { (target, dwell) -> dwell.ready(reading.nanos, now.errorTo(target)) }
+                            .firstOrNull()?.first
+                    }
+                    finish || held != null
                 }
                 if (stop) break
+                val goal = checkNotNull(held)
                 val file = File(dir, "$count.jpg")
                 capturing = true
                 var exposure = checkNotNull(locked)
@@ -66,6 +76,7 @@ internal class Series(val plan: Sweep, val front: Boolean) {
                 val pose = exposure.pose(plan.rotation, front)
                 if (pose.errorTo(goal).centered) {
                     frames += Frame(file, pose)
+                    sweeps = sweeps.filter { it.targets.getOrNull(count) == goal }
                     count++
                     confirm()
                 }

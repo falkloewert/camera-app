@@ -29,7 +29,7 @@ internal class StitchRequest(val sweep: Sweep, val frames: List<Frame>, val outp
         if (w <= 0 || h <= 0 || count != frames.size.toLong() || when (sweep.projection) {
                 Projection.SPHERE -> w != 2 * h || xmp != 1L
                 Projection.HORIZONTAL -> xmp != 1L
-                Projection.VERTICAL -> h <= w || xmp != 0L
+                Projection.VERTICAL -> xmp != 0L // cropped to the filled area, a short sweep may end up wide
             }
         ) throw IOException("Unexpected panorama dimensions or metadata")
         return StitchResult(w, h, stats[4], stats[5], stats[6] != 0L)

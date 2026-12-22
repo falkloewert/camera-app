@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-22 (Panorama: freie Richtung, Zuschnitt, Wasserwaage, #244)** Waagerecht nach links oder rechts, senkrecht nach oben oder unten, die erste Bewegung entscheidet. Die Startneigung bleibt erhalten. Der Rust-Kern schneidet schwarze Ränder automatisch weg und schreibt bei Teilschwenks die Blickrichtung der Bildmitte ins GPano. Der geführte Sucher zeigt durchgehend eine Wasserwaage, bei der Frontkamera jetzt richtig herum. Treffer sind signalgelb statt grün.
+
 - **2026-12-19 (Panorama und 360°, #244)** Die Foto-Welt führt durch Schwenks und mehrreihige Kugelaufnahmen. CameraX schreibt Einzelbilder in voller Auflösung auf Disk. Rust fügt sie lokal zusammen. Kugeln öffnen sich direkt zum Drehen und Zoomen. Pixel- und Immich-Abnahme stehen aus.
 
 - **2026-12-19 (Astro-Modus #224)** Nacht-Blatt/Modus-Leiste bieten jetzt **Astro** (vorher grauer Platzhalter): Auslöser mit Sternen, Start ohne Stativ, Warten auf Ruhe („Handy ablegen / hinstellen“, X bricht ab), 3-s-Countdown mit Ton (Lautlos-Modus bleibt stumm), Fokus ∞. Eigene Camera2-Pipeline (AE aus, manuelle Zeit/ISO, YUV-Frames) plant die Dauer aus dem Anfangsbild (am Pixel kalibrierte Kurve, max. 4 min) und stapelt die Frames als Mittelwert mit progressiver Vorschau; großer Timer + echter Fortschrittsring, X → Stopp-Viereck nach dem ersten Frame, „Für bessere Fotos länger warten“/Wackel-Warnung über dem Auslöser, 1,5-s-Aufhebe-Puffer und einmaliger Hinweis „Gespeichert · Wackler erkannt“. Stack in 1920×1440-Klasse ohne Subpixel-Registrierung (Begründung im PR).

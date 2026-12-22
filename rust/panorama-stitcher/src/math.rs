@@ -482,7 +482,10 @@ impl OutputProjection {
                         let w_i32 = width as i32;
                         let cov_main = (x1.min(w_i32) - x0.max(0)).max(0);
                         let cov_alt = (ax1.min(w_i32) - ax0.max(0)).max(0);
-                        if cov_alt > cov_main {
+                        if cov_alt > 0 && cov_main > 0 {
+                            // An almost closed sweep: this frame shows up at both ends.
+                            (0, w_i32)
+                        } else if cov_alt > cov_main {
                             (ax0.clamp(0, w_i32), ax1.clamp(0, w_i32))
                         } else {
                             (x0.clamp(0, w_i32), x1.clamp(0, w_i32))

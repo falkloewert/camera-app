@@ -609,8 +609,15 @@ fn build_gpano_for_projection(
             full_pano_height,
             cropped_left,
             cropped_top,
+            yaw_min,
+            px_per_rad,
             ..
         } => {
+            // GPano wants the heading of the full panorama's center column. The caller gives the
+            // heading of yaw 0, which a partial sweep usually does not have in its middle.
+            let center_yaw =
+                yaw_min + (f64::from(full_pano_width) / 2.0 - f64::from(cropped_left)) / px_per_rad;
+            let heading = config.pose_heading_deg + center_yaw.to_degrees() as f32;
             if width == full_pano_width
                 && height == full_pano_height
                 && cropped_left == 0
@@ -619,7 +626,7 @@ fn build_gpano_for_projection(
                 Some(GpanoMetadata::full_equirectangular(
                     full_pano_width,
                     full_pano_height,
-                    config.pose_heading_deg,
+                    heading,
                     Some(frame_count),
                 ))
             } else {
@@ -630,7 +637,7 @@ fn build_gpano_for_projection(
                     height,
                     cropped_left,
                     cropped_top,
-                    config.pose_heading_deg,
+                    heading,
                     Some(frame_count),
                 ))
             }

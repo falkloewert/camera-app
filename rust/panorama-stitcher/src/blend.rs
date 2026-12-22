@@ -83,10 +83,12 @@ pub fn plan_output_projection(
             })
         }
         PanoramaMode::Horizontal => {
-            plan_horizontal_projection(&cams, px_per_rad, config.max_output_width)
+            let canvas = plan_horizontal_projection(&cams, px_per_rad, config.max_output_width)?;
+            Ok(crop_to_covered(canvas, &cams))
         }
         PanoramaMode::Vertical => {
-            plan_vertical_projection(&cams, px_per_rad, config.max_output_width)
+            let canvas = plan_vertical_projection(&cams, px_per_rad, config.max_output_width)?;
+            Ok(crop_to_covered(canvas, &cams))
         }
     }
 }
@@ -251,6 +253,169 @@ fn plan_vertical_projection(
         beta_max: max_beta,
         px_per_rad,
     })
+}
+
+/// Shrinks the canvas to the largest rectangle that every pixel of some frame reaches, so the saved
+/// panorama has no black, ragged border. Purely geometric: a coarse coverage mask, no image data.
+///
+/// A closed 360° ring keeps its full width and loses rows only. If a gap leaves hardly any complete
+/// row, the ring becomes an ordinary partial sweep that starts at the gap.
+fn crop_to_covered(canvas: OutputProjection, cams: &[CameraModel]) -> OutputProjection {
+    const CELLS: u32 = 1024;
+    let (w, h) = (canvas.width(), canvas.height());
+    let wrap = canvas.wraps_horizontally();
+    let cell = (f64::from(w.max(h)) / f64::from(CELLS)).max(1.0);
+    let nx = (f64::from(w) / cell).ceil() as usize;
+    let ny = (f64::from(h) / cell).ceil() as usize;
+    let cell_w = f64::from(w) / nx as f64;
+    let cell_h = f64::from(h) / ny as f64;
+
+    let row_vertices = nx + 1;
+    let mut covered = vec![false; row_vertices * (ny + 1)];
+    for iy in 0..=ny {
+        let y = ((iy as f64 * cell_h) as i32).min(h as i32 - 1);
+        for ix in 0..=nx {
+            let x = ((ix as f64 * cell_w) as i32).min(w as i32 - 1);
+            let dir = canvas.output_to_world(x, y);
+            covered[iy * row_vertices + ix] =
+                cams.iter().any(|cam| cam.world_to_pixel(dir).is_some());
+        }
+    }
+    let filled = |ix: usize, iy: usize| {
+        let top = iy * row_vertices + ix;
+        let bottom = top + row_vertices;
+        covered[top] && covered[top + 1] && covered[bottom] && covered[bottom + 1]
+    };
+
+    // On a closed canvas, cut at the emptiest column so a partial crop never crosses the seam.
+    let start = if wrap {
+        (0..nx)
+            .min_by_key(|&ix| (0..ny).filter(|&iy| filled(ix, iy)).count())
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let best = largest_filled_rect(nx, ny, |ix, iy| filled((ix + start) % nx, iy));
+    let rows = largest_filled_rect(1, ny, |_, iy| (0..nx).all(|ix| filled(ix, iy)));
+    let closed = wrap && rows.height() > 0 && rows.height() * 2 >= best.height();
+    let rect = if closed { rows } else { best };
+
+    // One cell of safety on every open side: frame edges may cut between two mask vertices.
+    let top = ((rect.y0 + 1) as f64 * cell_h).ceil() as u32;
+    let bottom = (rect.y1.saturating_sub(1) as f64 * cell_h).floor() as u32;
+    let (left, right) = if closed {
+        (0, w)
+    } else {
+        (
+            ((rect.x0 + 1) as f64 * cell_w).ceil() as u32,
+            (rect.x1.saturating_sub(1) as f64 * cell_w).floor() as u32,
+        )
+    };
+    let new_w = right.saturating_sub(left);
+    let new_h = bottom.saturating_sub(top);
+    // Never trade most of the picture for a clean border.
+    if new_w < 16
+        || new_h < 16
+        || u64::from(new_w) * u64::from(new_h) * 4 < u64::from(w) * u64::from(h)
+    {
+        return canvas;
+    }
+
+    match canvas {
+        OutputProjection::Equirectangular {
+            full_pano_width,
+            full_pano_height,
+            cropped_top,
+            yaw_min,
+            pitch_max,
+            px_per_rad,
+            ..
+        } => OutputProjection::Equirectangular {
+            width: new_w,
+            height: new_h,
+            full_pano_width,
+            full_pano_height,
+            cropped_left: (full_pano_width - new_w) / 2,
+            cropped_top: cropped_top + top,
+            yaw_min: if closed {
+                yaw_min
+            } else {
+                wrap_pi(yaw_min + (start as f64 * cell_w + f64::from(left)) / px_per_rad)
+            },
+            pitch_max: pitch_max - f64::from(top) / px_per_rad,
+            px_per_rad,
+            wrap_horizontal: closed,
+        },
+        OutputProjection::TransverseVertical {
+            center_yaw,
+            rot_center_yaw,
+            alpha_min,
+            beta_max,
+            px_per_rad,
+            ..
+        } => OutputProjection::TransverseVertical {
+            width: new_w,
+            height: new_h,
+            center_yaw,
+            rot_center_yaw,
+            alpha_min: alpha_min + f64::from(left) / px_per_rad,
+            beta_max: beta_max - f64::from(top) / px_per_rad,
+            px_per_rad,
+        },
+    }
+}
+
+/// Half-open cell rectangle.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct CellRect {
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+}
+
+impl CellRect {
+    fn height(&self) -> usize {
+        self.y1 - self.y0
+    }
+
+    fn area(&self) -> usize {
+        (self.x1 - self.x0) * self.height()
+    }
+}
+
+/// Largest all-filled rectangle, one histogram per row.
+fn largest_filled_rect(nx: usize, ny: usize, filled: impl Fn(usize, usize) -> bool) -> CellRect {
+    let mut best = CellRect::default();
+    let mut heights = vec![0usize; nx + 1]; // trailing 0 closes every open bar
+    let mut open: Vec<(usize, usize)> = Vec::new(); // (leftmost column, bar height)
+    for iy in 0..ny {
+        for (ix, height) in heights.iter_mut().take(nx).enumerate() {
+            *height = if filled(ix, iy) { *height + 1 } else { 0 };
+        }
+        open.clear();
+        for (ix, &height) in heights.iter().enumerate() {
+            let mut left = ix;
+            while let Some(&(x0, bar)) = open.last() {
+                if bar < height {
+                    break;
+                }
+                let rect = CellRect {
+                    x0,
+                    x1: ix,
+                    y0: iy + 1 - bar,
+                    y1: iy + 1,
+                };
+                if rect.area() > best.area() {
+                    best = rect;
+                }
+                left = x0;
+                open.pop();
+            }
+            open.push((left, height));
+        }
+    }
+    best
 }
 
 fn find_largest_circular_gap(sorted_angles_0_tau: &[f64]) -> (f64, f64) {

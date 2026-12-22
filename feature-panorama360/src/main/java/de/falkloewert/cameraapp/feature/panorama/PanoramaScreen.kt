@@ -21,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -38,6 +39,7 @@ import de.falkloewert.cameraapp.core.camera.capability.*
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import kotlin.math.*
 import kotlinx.coroutines.*
 
@@ -135,8 +137,16 @@ fun PanoramaScreen(
     val rotation = active?.plan?.rotation ?: sample?.rotation ?: 0
     val pose = sample?.pose(rotation, front)
     val horizontal = (rotation % 2 == 0) != naturalLandscape
-    val level = pose != null && abs(pose.pitch) < 30 && abs(pose.roll) < 25
-    val error = active?.target?.let { pose?.errorTo(it) }
+    val limit = startLimit(!sphere && !horizontal, checkNotNull(lens.shortTangent), zoom)
+    val ready = pose != null && abs(pose.pitch) <= limit && abs(pose.roll) < 25
+    val errors = pose?.let { now -> active?.targets?.map { now.errorTo(it) } }.orEmpty()
+    val error = errors.minByOrNull { hypot(it.right, it.up) }
+    var onLevel by remember { mutableStateOf(false) }
+    SideEffect { onLevel = pose != null && levelled(pose.roll, onLevel) }
+    // During a series a vibration means that a photo was taken, nothing else.
+    LaunchedEffect(onLevel) {
+        if (onLevel && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    }
     val hint = when {
         message != null -> stringResource(checkNotNull(message))
         active?.saving == true -> stringResource(R.string.pano_saving)
@@ -147,10 +157,13 @@ fun PanoramaScreen(
                 error == null -> R.string.waiting
                 abs(error.roll) > 5 -> R.string.straight
                 error.centered -> R.string.hold
+                errors.size > 1 -> if (horizontal) R.string.choose_side else R.string.choose_height
                 else -> R.string.aim
             })
         camera == null || pose == null -> stringResource(R.string.waiting)
-        !level -> stringResource(R.string.level)
+        pose.pitch > limit -> stringResource(R.string.lower)
+        pose.pitch < -limit -> stringResource(R.string.higher)
+        !ready -> stringResource(R.string.straight)
         sphere -> stringResource(R.string.sphere)
         horizontal -> stringResource(R.string.horizontal)
         else -> stringResource(R.string.vertical)
@@ -164,10 +177,11 @@ fun PanoramaScreen(
     fun shutter() {
         if (active != null) { active.finish(); return }
         val session = camera ?: return
-        if (!level || pose == null || series != null) return
+        if (!ready || pose == null || series != null) return
         message = null
-        val plan = planSweep(sphere, rotation, naturalLandscape, pose.yaw, checkNotNull(lens.shortTangent), zoom)
-        val next = Series(plan, front)
+        val sweeps = planSweeps(sphere, rotation, naturalLandscape, pose, checkNotNull(lens.shortTangent), zoom)
+        if (sweeps.isEmpty()) return
+        val next = Series(sweeps, front)
         series = next
         task = scope.launch {
             try {
@@ -191,8 +205,8 @@ fun PanoramaScreen(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.fillMaxSize().padding(bottom = shutterBottom + 100.dp).statusBarsPadding(), contentAlignment = Alignment.Center) {
             AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
-            if (error != null && !stitching) {
-                Reticle(error, (rotation - display) * 90f, front)
+            if (pose != null && !stitching) {
+                Guide(errors, pose.roll, onLevel, (rotation - display) * 90f, front)
             }
             Column(
                 Modifier.align(if (stitching) Alignment.Center else Alignment.TopCenter)
@@ -245,7 +259,7 @@ fun PanoramaScreen(
             if (!stitching) {
                 ShutterButton(
                     state = if (busy) ShutterButtonState.PhotoStop else ShutterButtonState.PhotoIdle,
-                    enabled = active?.canFinish ?: (camera != null && level),
+                    enabled = active?.canFinish ?: (camera != null && ready),
                     contentDescription = stringResource(if (busy) R.string.finish else R.string.start),
                     onClick = ::shutter, modifier = Modifier.align(Alignment.Center),
                 )
@@ -258,20 +272,51 @@ fun PanoramaScreen(
     }
 }
 
+/** Level line, always there, plus ring and dots while a series runs. Turns with the device, not with the screen. */
 @Composable
-private fun Reticle(error: TargetError, angle: Float, mirrored: Boolean) {
-    Canvas(Modifier.fillMaxSize().graphicsLayer { rotationZ = angle }) {
-        val span = size.minDimension * 0.36f
-        val x = (error.right / 30).toFloat().coerceIn(-1f, 1f) * span * if (mirrored) -1 else 1
-        val y = -(error.up / 30).toFloat().coerceIn(-1f, 1f) * span
-        drawCircle(Color.Black.copy(alpha = 0.6f), 25.dp.toPx(), style = Stroke(5.dp.toPx()))
-        drawCircle(Color.White, 25.dp.toPx(), style = Stroke(2.dp.toPx()))
-        val dot = center.copy(x = center.x + x, y = center.y + y)
-        drawCircle(Color.Black, 12.dp.toPx(), dot)
-        drawCircle(if (error.centered) Color.Green else Color.White, 10.dp.toPx(), dot)
-        val offset = androidx.compose.ui.geometry.Offset(42.dp.toPx(), 0f)
-        withTransform({ rotate(-error.roll.toFloat(), center) }) {
-            drawLine(Color.White, center - offset, center + offset, 2.dp.toPx())
+private fun Guide(errors: List<TargetError>, roll: Double, levelled: Boolean, angle: Float, mirrored: Boolean) {
+    Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = angle }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            fun line(from: Offset, to: Offset, color: Color) {
+                drawLine(Color.Black.copy(alpha = 0.45f), from, to, 4.dp.toPx())
+                drawLine(color, from, to, 2.dp.toPx())
+            }
+            val outer = Offset(92.dp.toPx(), 0f)
+            val inner = Offset(34.dp.toPx(), 0f)
+            if (levelled) {
+                line(center - outer, center + outer, CameraChromeColors.levelerFocusSignal)
+            } else {
+                // The roll belongs to the unmirrored photo, the horizon on the front preview tilts the other way.
+                withTransform({ rotate((if (mirrored) roll else -roll).toFloat(), center) }) {
+                    line(center - outer, center - inner, Color.White)
+                    line(center + inner, center + outer, Color.White)
+                }
+            }
+            if (errors.isEmpty()) {
+                val mark = Offset(0f, 6.dp.toPx())
+                line(center - mark, center + mark, if (levelled) CameraChromeColors.levelerFocusSignal else Color.White)
+                return@Canvas
+            }
+            drawCircle(Color.Black.copy(alpha = 0.6f), 25.dp.toPx(), style = Stroke(5.dp.toPx()))
+            drawCircle(Color.White, 25.dp.toPx(), style = Stroke(2.dp.toPx()))
+            val span = size.minDimension * 0.36f
+            for (error in errors) {
+                val x = (error.right / 30).toFloat().coerceIn(-1f, 1f) * span * if (mirrored) -1 else 1
+                val y = -(error.up / 30).toFloat().coerceIn(-1f, 1f) * span
+                val dot = center + Offset(x, y)
+                drawCircle(Color.Black, 12.dp.toPx(), dot)
+                drawCircle(if (error.centered) CameraChromeColors.levelerFocusSignal else Color.White, 10.dp.toPx(), dot)
+            }
+        }
+        if (!levelled) {
+            Text(
+                stringResource(R.string.degrees, abs(roll)),
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.offset(y = 48.dp)
+                    .background(Color.Black.copy(alpha = 0.45f), MaterialTheme.shapes.small)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
         }
     }
 }

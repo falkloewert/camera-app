@@ -66,7 +66,7 @@ internal data class Sweep(
         Projection.SPHERE -> count == targets.size
         Projection.HORIZONTAL -> count in 2..targets.size
         Projection.VERTICAL -> count in 2..targets.size &&
-            targets[count - 1].pitch - targets.first().pitch + vfov * 0.8 > hfov + 8
+            abs(targets[count - 1].pitch - targets.first().pitch) + vfov * 0.8 > hfov + 8
     }
 }
 
@@ -74,16 +74,30 @@ internal data class Sweep(
 internal fun validOptics(shortTangent: Double, zoom: Float): Boolean =
     zoom.isFinite() && zoom > 0 && shortTangent / zoom in 0.18..1.9
 
-/** Short-side tangent of the 4:3 half-angle comes from the main sensor width and focal length. */
-internal fun planSweep(
+/** Last useful camera pitch of a vertical sweep, the frame then reaches past the pole. */
+private fun poleStop(vfov: Double) = 90 - vfov * 0.36
+
+/** How far above or below the horizon a series may start. */
+internal fun startLimit(vertical: Boolean, shortTangent: Double, zoom: Float): Double =
+    if (vertical) poleStop(2 * atan(shortTangent / zoom).deg()) else 30.0
+
+/** Level line of the guided viewfinder: snaps at 1 degree, lets go above 2.5 (DESIGN-SYSTEM 6.2). */
+internal fun levelled(roll: Double, before: Boolean) = abs(roll) <= if (before) 2.5 else 1.0
+
+/**
+ * All sweeps the user can still choose from with the first movement: right or left, up or down. They share
+ * the first target. A horizontal sweep keeps the start pitch, a vertical one runs from there to the pole.
+ * Short-side tangent of the 4:3 half-angle comes from the main sensor width and focal length.
+ */
+internal fun planSweeps(
     sphere: Boolean,
     rotation: Int,
     naturalLandscape: Boolean,
-    startYaw: Double,
+    start: Pose,
     shortTangent: Double,
     zoom: Float,
-): Sweep {
-    require(rotation in 0..3 && startYaw.isFinite() && validOptics(shortTangent, zoom))
+): List<Sweep> {
+    require(rotation in 0..3 && start.yaw.isFinite() && start.pitch.isFinite() && validOptics(shortTangent, zoom))
     val portrait = (rotation % 2 == 0) != naturalLandscape
     val short = 2 * atan(shortTangent / zoom).deg()
     val long = 2 * atan(shortTangent * 4 / 3 / zoom).deg()
@@ -94,31 +108,34 @@ internal fun planSweep(
         portrait -> Projection.HORIZONTAL
         else -> Projection.VERTICAL
     }
-    val targets = buildList<Pose> {
+    fun targets(direction: Int) = buildList<Pose> {
         fun ring(pitch: Double, reverse: Boolean = false) {
             // Smaller circles towards the poles. Use the wider edge of each latitude band
             // to keep neighboring photos overlapping there as well as along the equator.
             val latitude = (abs(pitch) - v * 0.32).coerceAtLeast(0.0)
             val count = ceil(360 * cos(latitude.rad()) / (h * 0.62)).toInt().coerceAtLeast(4)
-            val origin = lastOrNull()?.yaw ?: startYaw
+            val origin = lastOrNull()?.yaw ?: start.yaw
             repeat(count) { i -> add(Pose(wrap(origin + (if (reverse) -360.0 else 360.0) * i / count), pitch)) }
         }
         when (projection) {
-            Projection.HORIZONTAL -> ring(0.0)
+            Projection.HORIZONTAL -> ring(start.pitch, reverse = direction < 0)
             Projection.VERTICAL -> {
-                val end = 90 - v * 0.36
-                val steps = ceil(2 * end / (v * 0.6)).toInt()
-                repeat(steps + 1) { add(Pose(startYaw, -end + 2 * end * it / steps)) }
+                val way = direction * poleStop(v) - start.pitch
+                val steps = ceil(abs(way) / (v * 0.6)).toInt().coerceAtLeast(1)
+                repeat(steps + 1) { add(Pose(start.yaw, start.pitch + way * it / steps)) }
             }
             Projection.SPHERE -> {
                 ring(0.0)
                 val end = 90 - short * 0.35
                 val rows = ceil(end / (v * 0.58)).toInt()
-                for (direction in listOf(1, -1)) {
-                    for (i in 1..rows) ring(direction * end * i / rows, reverse = i % 2 == 1)
+                for (side in listOf(1, -1)) {
+                    for (i in 1..rows) ring(side * end * i / rows, reverse = i % 2 == 1)
                 }
             }
         }
     }
-    return Sweep(projection, rotation, h, v, targets)
+    // Too close to a pole, the way towards it is no panorama anymore.
+    return (if (sphere) listOf(1) else listOf(1, -1))
+        .map { Sweep(projection, rotation, h, v, targets(it)) }
+        .filter { it.canFinish(it.targets.size) }
 }

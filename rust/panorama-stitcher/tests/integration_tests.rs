@@ -1196,3 +1196,116 @@ fn c_abi_ffi_cancellation_via_session_cancel_and_concurrent_tokens_cleans_up_fil
         panorama_cancel_token_destroy(ext_token);
     }
 }
+
+/// Fraction-free check: the synthetic scene never goes below 8, so pure black is an uncovered pixel.
+fn uncovered_pixels(rgb: &[u8]) -> usize {
+    rgb.chunks_exact(3).filter(|px| px == &[0, 0, 0]).count()
+}
+
+fn stitch_sweep(mode: PanoramaMode, poses: &[CameraPose]) -> panorama_stitcher::StitchStats {
+    let (w, h, hfov) = if mode == PanoramaMode::Vertical {
+        (240, 180, 62.0)
+    } else {
+        (180, 240, 48.0)
+    };
+    let mut session = StitchSession::new(StitchConfig {
+        mode,
+        blend_mode: BlendMode::MultiBand,
+        pose_heading_deg: 100.0,
+        ..StitchConfig::default()
+    });
+    for &pose in poses {
+        let rgb = render_synthetic_frame(w, h, hfov, pose, 1.0);
+        session.add_frame_rgb(w, h, rgb, pose, hfov).unwrap();
+    }
+    let (image, stats) = session.stitch_to_rgb(None).expect("stitch sweep");
+    assert_eq!(
+        uncovered_pixels(&image.rgb),
+        0,
+        "black border in {mode:?} {}x{}",
+        stats.output_width,
+        stats.output_height
+    );
+    stats
+}
+
+/// Hand-held wobble within the capture tolerance.
+fn wobble(i: usize) -> (f64, f64) {
+    let t = i as f64;
+    (2.6 * (t * 2.1).sin(), 4.5 * (t * 1.3).cos())
+}
+
+#[test]
+fn shaky_partial_sweeps_have_no_black_border_and_the_heading_of_their_middle() {
+    for (pitch, direction) in [(0.0, 1.0), (0.0, -1.0), (28.0, 1.0)] {
+        let poses: Vec<_> = (0..4)
+            .map(|i| {
+                let (dp, roll) = wobble(i);
+                CameraPose::new(direction * 29.0 * i as f64, pitch + dp, roll)
+            })
+            .collect();
+        let stats = stitch_sweep(PanoramaMode::Horizontal, &poses);
+        assert!(
+            stats.output_width > stats.output_height,
+            "crop lost too much: {}x{}",
+            stats.output_width,
+            stats.output_height
+        );
+        let gpano = stats.gpano_metadata.expect("GPano");
+        let expected = 100.0 + direction * 43.5;
+        assert!(
+            (f64::from(gpano.pose_heading_degrees) - expected).abs() < 6.0,
+            "heading {} instead of {expected}",
+            gpano.pose_heading_degrees
+        );
+        assert_eq!(gpano.cropped_area_image_width_pixels, stats.output_width);
+        assert!(
+            gpano.cropped_area_top_pixels + gpano.cropped_area_image_height_pixels
+                <= gpano.full_pano_height_pixels
+        );
+    }
+}
+
+#[test]
+fn full_ring_keeps_360_degrees_and_a_missing_frame_leaves_a_clean_partial_sweep() {
+    let ring: Vec<_> = (0..12)
+        .map(|i| {
+            let (dp, roll) = wobble(i);
+            CameraPose::new(30.0 * i as f64, dp, roll)
+        })
+        .collect();
+    let full = stitch_sweep(PanoramaMode::Horizontal, &ring)
+        .gpano_metadata
+        .expect("GPano");
+    assert_eq!(
+        full.cropped_area_image_width_pixels,
+        full.full_pano_width_pixels
+    );
+    assert!((full.pose_heading_degrees - 100.0).abs() < 0.1);
+
+    // 12 degrees stay open here, still inside the planner's "full ring" tolerance.
+    let partial = stitch_sweep(PanoramaMode::Horizontal, &ring[..11]);
+    let gpano = partial.gpano_metadata.expect("GPano");
+    assert!(gpano.cropped_area_image_width_pixels < gpano.full_pano_width_pixels);
+    assert!(partial.output_width > gpano.full_pano_width_pixels * 8 / 10);
+    assert!(partial.output_height > 100);
+}
+
+#[test]
+fn shaky_vertical_sweeps_have_no_black_border_in_either_direction() {
+    for pitches in [
+        [-70.0, -42.0, -14.0, 14.0, 42.0, 70.0],
+        [70.0, 42.0, 14.0, -14.0, -42.0, -70.0],
+    ] {
+        let poses: Vec<_> = pitches
+            .iter()
+            .enumerate()
+            .map(|(i, &pitch)| {
+                let (dyaw, roll) = wobble(i);
+                CameraPose::new(dyaw, pitch, roll)
+            })
+            .collect();
+        let stats = stitch_sweep(PanoramaMode::Vertical, &poses);
+        assert!(stats.output_height > stats.output_width * 2);
+    }
+}

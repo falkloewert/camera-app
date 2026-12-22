@@ -12,9 +12,13 @@
     <string name="hold">Hold still</string>
     <string name="aim">Move the dot into the ring</string>
     <string name="straight">Keep the line level</string>
-    <string name="level">Aim at the horizon first</string>
-    <string name="horizontal">Pan right · up to 360°</string>
-    <string name="vertical">Tilt down, then up · up to 180°</string>
+    <string name="lower">Point the camera further down</string>
+    <string name="higher">Point the camera further up</string>
+    <string name="horizontal">Turn left or right · up to 360°</string>
+    <string name="vertical">Tilt up or down · for 180° start at the very bottom or top</string>
+    <string name="choose_side">Turn left or right</string>
+    <string name="choose_height">Tilt up or down</string>
+    <string name="degrees">%1$.1f°</string>
     <string name="sphere">360° · follow the targets around you, above and below</string>
     <string name="waiting">Getting ready…</string>
     <string name="stitching">Stitching · %1$d%%</string>
