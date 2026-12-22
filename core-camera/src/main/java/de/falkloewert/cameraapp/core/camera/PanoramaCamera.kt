@@ -1,6 +1,14 @@
 package de.falkloewert.cameraapp.core.camera
 
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageCapture
@@ -27,7 +35,24 @@ class PanoramaCamera private constructor(
     private val preview: Preview,
     private val photo: ImageCapture,
 ) : AutoCloseable {
+    private var camera: Camera? = null
+
     override fun close() = provider.unbind(preview, photo)
+
+    /** Holds exposure and white balance as they are now, where the camera can. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    fun lockExposure(locked: Boolean) {
+        val bound = camera ?: return
+        val info = Camera2CameraInfo.from(bound.cameraInfo)
+        val options = CaptureRequestOptions.Builder()
+        if (info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, locked)
+        }
+        if (info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) == true) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, locked)
+        }
+        Camera2CameraControl.from(bound.cameraControl).setCaptureRequestOptions(options.build())
+    }
 
     suspend fun take(file: File, rotation: Int, onStarted: () -> Unit) {
         photo.targetRotation = rotation
@@ -76,6 +101,7 @@ class PanoramaCamera private constructor(
             val session = PanoramaCamera(context, provider, preview, photo)
             try {
                 val camera = provider.bindToLifecycle(owner, selector, preview, photo)
+                session.camera = camera
                 withTimeout(10_000) {
                     val request = camera.cameraControl.setZoomRatio(zoom)
                     suspendCancellableCoroutine<Unit> { result ->

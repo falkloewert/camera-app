@@ -1,8 +1,8 @@
 package de.falkloewert.cameraapp.v2
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,17 +46,17 @@ internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: S
                 initialFacing = if (sphere) LensFacing.BACK else state.lens,
                 media = cameraMedia,
                 onClose = vm::closeGuided,
-                onSaved = vm::panoramaSaved,
                 shutterBottom = footer.shutterBottom,
                 switchButton = { flip ->
-                    IconButton(onClick = flip, modifier = Modifier.testTag(Control.LENS_SWITCH.name)) {
+                    FilledTonalIconButton(onClick = flip, modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name)) {
                         Icon(painterResource(R.drawable.ic_flip_camera), stringResource(R.string.switch_camera),
                             Modifier.graphicsLayer { rotationZ = angle.value })
                     }
                 },
                 thumbnail = {
                     LastCaptureThumbnail(state.lastSaved, angle, { media ->
-                        if (!openInGallery(context, media)) vm.onViewerMissing()
+                        if (media.sphere) vm.showSphere(media.uri)
+                        else if (!openInGallery(context, media)) vm.onViewerMissing()
                     }, vm::onThumbnailMissing)
                 },
                 chrome = { busy, lens ->

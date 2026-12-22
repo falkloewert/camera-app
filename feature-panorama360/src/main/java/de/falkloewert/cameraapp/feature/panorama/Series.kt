@@ -1,65 +1,50 @@
 package de.falkloewert.cameraapp.feature.panorama
 
-import android.app.ActivityManager
 import android.content.Context
-import android.net.Uri
-import android.util.Log
 import androidx.compose.runtime.*
 import de.falkloewert.cameraapp.core.camera.PanoramaCamera
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import java.io.File
 import java.time.Instant
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
-private val cleaned = AtomicBoolean()
-
-/** One series, owned by the visible screen. Main-thread state, with processing and file IO off-main. */
-internal class Series(sweeps: List<Sweep>, val front: Boolean) {
-    /** Sweeps that still fit the photos taken so far. The second photo settles the direction. */
-    private var sweeps by mutableStateOf(sweeps)
-    val plan get() = sweeps.first()
+/** One series, owned by the visible screen. Ends as a [PanoramaJob] on disk, [PanoramaQueue] does the rest. */
+internal class Series(val plan: Sweep, val front: Boolean) {
+    private var from by mutableIntStateOf(plan.start)
     var count by mutableIntStateOf(0)
         private set
     var capturing by mutableStateOf(false)
         private set
-    var progress by mutableStateOf<Float?>(null)
-        private set
-    var saving by mutableStateOf(false)
-        private set
-    var finishing by mutableStateOf(false)
-        private set
-    val canFinish get() = !finishing && !capturing && progress == null && plan.canFinish(count)
-    val targets get() = sweeps.mapNotNull { it.targets.getOrNull(count) }.distinct()
+    private var finishing by mutableStateOf(false)
+    val canFinish get() = !finishing && !capturing && plan.canFinish(from, count)
+    val targets get() = plan.next(from, count).map(plan::target)
 
     fun finish() { if (canFinish) finishing = true }
 
+    /** [north] is the compass direction at yaw 0 of [attitude]. */
     suspend fun record(
         context: Context,
         camera: PanoramaCamera,
         media: MediaConfig,
+        north: Double,
         attitude: () -> Attitude?,
         confirm: () -> Unit,
-    ): Uri {
+    ): PanoramaJob {
         val taken = Instant.now()
-        val root = File(context.cacheDir, "panoramas")
-        val dir = File(root, UUID.randomUUID().toString())
-        val frames = mutableListOf<Frame>()
+        val frames = sortedMapOf<Int, Frame>()
+        val dir = withContext(Dispatchers.IO) { PanoramaJob.newDir(context) }
+        var job: PanoramaJob? = null
         try {
-            withContext(Dispatchers.IO) {
-                if (cleaned.compareAndSet(false, true)) root.listFiles()?.forEach { it.deleteRecursively() }
-                check(dir.mkdirs())
-            }
-            while (count < plan.targets.size) {
-                val dwells = targets.map { it to Dwell() }
-                var held: Pose? = null
+            while (true) {
+                val dwells = plan.next(from, count).map { it to Dwell() }
+                if (dwells.isEmpty()) break
+                var held: Int? = null
                 val (locked, stop) = snapshotFlow { attitude() to finishing }.first { (reading, finish) ->
                     if (reading != null) {
                         val now = reading.pose(plan.rotation, front)
                         // No early exit: a dwell that misses readings starts over.
-                        held = dwells.filter { (target, dwell) -> dwell.ready(reading.nanos, now.errorTo(target)) }
+                        held = dwells.filter { (index, dwell) -> dwell.ready(reading.nanos, now.errorTo(plan.target(index))) }
                             .firstOrNull()?.first
                     }
                     finish || held != null
@@ -68,33 +53,32 @@ internal class Series(sweeps: List<Sweep>, val front: Boolean) {
                 val goal = checkNotNull(held)
                 val file = File(dir, "$count.jpg")
                 capturing = true
+                // One exposure and white balance for all photos, otherwise the seams show.
+                if (count == 0) camera.lockExposure(true)
                 var exposure = checkNotNull(locked)
                 withTimeout(20_000) {
                     camera.take(file, plan.rotation) { exposure = attitude() ?: exposure }
                 }
                 // A long AF delay may have let the user leave the target. Retake the same slot.
                 val pose = exposure.pose(plan.rotation, front)
-                if (pose.errorTo(goal).centered) {
-                    frames += Frame(file, pose)
-                    sweeps = sweeps.filter { it.targets.getOrNull(count) == goal }
+                if (pose.errorTo(plan.target(goal)).centered) {
+                    // Neighbors in the picture stay neighbors in the list, whatever end grew last.
+                    frames[goal] = Frame(file, pose)
+                    from = frames.firstKey()
                     count++
                     confirm()
                 }
                 capturing = false
             }
-            progress = 0f
-            val memory = ActivityManager.MemoryInfo()
-            checkNotNull(context.getSystemService(ActivityManager::class.java)).getMemoryInfo(memory)
-            val request = StitchRequest(plan, frames, File(dir, "result.jpg"), memory.availMem)
-            val started = System.nanoTime()
-            val result = NativeStitcher { progress = it }.run(request)
-            Log.i("Panorama", "${plan.projection} frames=$count ms=${(System.nanoTime() - started) / 1_000_000} $result")
-            saving = true
-            return withContext(Dispatchers.IO) {
-                publish(context, media, request.output, taken, plan.projection == Projection.SPHERE)
-            }
+            val origin = plan.target(plan.start).yaw
+            return withContext(Dispatchers.IO + NonCancellable) {
+                PanoramaJob(
+                    dir, plan.projection, plan.hfov, origin, (origin + north).mod(360.0), taken, media, frames.values.toList(),
+                ).also { it.save() }
+            }.also { job = it }
         } finally {
-            withContext(NonCancellable + Dispatchers.IO) { dir.deleteRecursively() }
+            camera.lockExposure(false)
+            if (job == null) withContext(NonCancellable + Dispatchers.IO) { dir.deleteRecursively() }
         }
     }
 }

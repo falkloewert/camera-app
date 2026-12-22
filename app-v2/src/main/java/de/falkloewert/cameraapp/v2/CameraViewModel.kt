@@ -69,6 +69,7 @@ internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
 class CameraViewModel(
     private val engine: CameraEngine,
     private val clock: () -> Long = ::monotonicMillis,
+    private val wallClock: () -> Long = System::currentTimeMillis,
     private val onRelease: () -> Unit = {},
     private val settingsStore: SettingsStore = SettingsStore.InMemory(),
     hasLightSensor: Boolean = true,
@@ -293,7 +294,9 @@ class CameraViewModel(
         if (state.resultSeq != s.seenResultSeq) {
             next = next.copy(seenResultSeq = state.resultSeq)
             val result = state.lastResult
-            if (result is CameraResult.Saved) next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder))
+            if (result is CameraResult.Saved) {
+                next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder), lastSavedAt = wallClock())
+            }
             if (result is CameraResult.Saved && result.shakeWarning) next = next.withMessage(MessageKind.ASTRO_SHAKE)
             if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
         }
@@ -357,9 +360,17 @@ class CameraViewModel(
 
     fun closeGuided() { _guided.value = null }
 
-    fun panoramaSaved(uri: String, sphere: Boolean) = local.update {
-        it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO, sphere = sphere))
+    /** [taken] in epoch milliseconds. Stitching takes a while, a photo taken since then stays in front. */
+    fun panoramaSaved(uri: String, sphere: Boolean, taken: Long) = local.update {
+        if (taken < it.lastSavedAt) it
+        else it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO, sphere = sphere), lastSavedAt = taken)
     }
+
+    /** Sphere on display, opened from the thumbnail or the notification. */
+    private val _sphere = MutableStateFlow<String?>(null)
+    val sphere: StateFlow<String?> = _sphere
+
+    fun showSphere(uri: String?) { _sphere.value = uri }
 
     /**
      * Dual camera on or off first: it may change the capture mode (from slow motion to video). Where that is

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
+import android.net.Uri
 import android.provider.MediaStore.Images.Media
 import android.view.Surface
 import androidx.camera.core.Preview
@@ -17,10 +18,10 @@ import de.falkloewert.cameraapp.core.camera.PanoramaCamera
 import de.falkloewert.cameraapp.core.camera.capability.CameraXCapabilityScanner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
-import java.io.File
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -50,16 +51,15 @@ class CameraSeriesTest {
             val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
             val caps = CameraXCapabilityScanner.scan(context)
             val optics = checkNotNull(caps.forFacing(LensFacing.BACK)?.shortTangent)
-            val sweeps = planSweeps(false, 0, false, Pose(0.0, 0.0), optics, 1f)
-            val plan = sweeps.last() // to the left, not the default order
-            val series = Series(sweeps, false)
+            val plan = planSweep(false, 0, false, Pose(0.0, 0.0), optics, 1f)
+            val series = Series(plan, false)
             val sensor = mutableStateOf<Attitude?>(null)
             val camera = PanoramaCamera.open(context, owner, surface, LensFacing.BACK, 1f)
             try {
                 withTimeout(120_000L) {
                     val motion = launch {
                         while (series.count < 2) {
-                            val yaw = Math.toRadians(plan.targets[series.count].yaw)
+                            val yaw = Math.toRadians(plan.target(-series.count).yaw) // to the left
                             val s = sin(yaw).toFloat()
                             val c = cos(yaw).toFloat()
                             sensor.value = Attitude(floatArrayOf(c, 0f, -s, -s, 0f, -c, 0f, 1f, 0f), System.nanoTime())
@@ -69,11 +69,18 @@ class CameraSeriesTest {
                         series.finish()
                         Snapshot.sendApplyNotifications()
                     }
-                    val result = series.record(context, camera, MediaConfig("PanoramaTest"), { sensor.value }) {}
+                    val job = series.record(context, camera, MediaConfig("PanoramaTest"), 90.0, { sensor.value }) {}
                     motion.join()
                     assertEquals(2, series.count)
-                    assertEquals(plan, series.plan)
-                    result
+                    assertEquals(90.0, job.heading, .001)
+                    assertEquals(listOf("1.jpg", "0.jpg"), job.frames.map { it.file.name })
+                    // From here on no screen is involved.
+                    val before = PanoramaQueue.work.value.finished
+                    PanoramaQueue.resume(context)
+                    val done = PanoramaQueue.work.first { it.finished != before && it.progress == null }
+                    assertEquals(0, done.stuck)
+                    assertFalse(job.dir.exists())
+                    Uri.parse(checkNotNull(done.finished).uri)
                 }
             } finally {
                 camera.close()
@@ -94,7 +101,6 @@ class CameraSeriesTest {
                 String(bytes, 0, stream.read(bytes), Charsets.ISO_8859_1)
             }
             assertTrue(header.contains("GPano:CroppedAreaImageWidthPixels=\"${info.outWidth}\""))
-            assertTrue(File(context.cacheDir, "panoramas").listFiles().isNullOrEmpty())
         } finally {
             resolver.delete(uri, null, null)
         }

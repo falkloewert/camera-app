@@ -3,8 +3,10 @@ package de.falkloewert.cameraapp.feature.panorama
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.test.platform.app.InstrumentationRegistry
+import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import java.io.File
 import java.nio.file.Files
+import java.time.Instant
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,7 +17,7 @@ class NativeStitcherTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = Files.createTempDirectory(context.cacheDir.toPath(), "sphere").toFile()
         try {
-            val plan = planSweeps(true, 0, false, Pose(123.0, 0.0), .85, 1f).single()
+            val plan = planSweep(true, 0, false, Pose(123.0, 0.0), .85, 1f)
             val bitmap = Bitmap.createBitmap(96, 128, Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(0xff4382cc.toInt())
             val frames = plan.targets.mapIndexed { i, pose ->
@@ -24,7 +26,8 @@ class NativeStitcherTest {
                 Frame(file, pose)
             }
             val output = File(dir, "sphere.jpg")
-            val request = StitchRequest(plan, frames, output, 0)
+            val job = PanoramaJob(dir, plan.projection, plan.hfov, 123.0, 123.0, Instant.now(), MediaConfig("PanoramaTest"), frames)
+            val request = StitchRequest(job, output, 0)
             var progress = 0f
             val result = NativeStitcher { progress = it }.run(request)
             assertEquals(1f, progress, .01f)
@@ -37,12 +40,12 @@ class NativeStitcherTest {
             assertTrue(header.contains("GPano:FullPanoWidthPixels=\"${result.width}\""))
             assertTrue(header.contains("GPano:CroppedAreaImageHeightPixels=\"${result.height}\""))
             assertTrue(output.delete())
-            val job = launch {
+            val stitching = launch {
                 val worker = coroutineContext.job
                 NativeStitcher { if (it > .2f) worker.cancel() }.run(request)
             }
-            job.join()
-            assertTrue(job.isCancelled)
+            stitching.join()
+            assertTrue(stitching.isCancelled)
             assertFalse(output.exists())
         } finally {
             dir.deleteRecursively()

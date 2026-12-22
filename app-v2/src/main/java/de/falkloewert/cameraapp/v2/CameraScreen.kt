@@ -161,6 +161,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenRecordingMark
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
+import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import java.io.FileNotFoundException
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -1262,15 +1263,6 @@ private fun Controls(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var sphereUri by remember { mutableStateOf<String?>(null) }
-    sphereUri?.let { uri ->
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { sphereUri = null },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            de.falkloewert.cameraapp.feature.panorama.SphereViewer(android.net.Uri.parse(uri)) { sphereUri = null }
-        }
-    }
     val scrim = CameraChromeColors.shutterRowScrim
     val modeItems = cameraModeItems(state.worldModes)
 
@@ -1325,7 +1317,7 @@ private fun Controls(
                         media = state.lastSaved,
                         glyphAngle = glyphAngle,
                         onClick = { media ->
-                            if (media.sphere) sphereUri = media.uri
+                            if (media.sphere) viewModel.showSphere(media.uri)
                             else if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
                         },
                         onMissing = viewModel::onThumbnailMissing,
@@ -1943,6 +1935,7 @@ internal fun LastCaptureThumbnail(
         }
     }
     val description = stringResource(if (media != null) R.string.open_last_capture else R.string.no_capture_yet)
+    val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     Box(
         modifier = modifier
             .size(SIDE_CONTROL_SIZE)
@@ -1968,6 +1961,17 @@ internal fun LastCaptureThumbnail(
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
             )
+        }
+        // A panorama is being stitched, it will appear here.
+        panorama.progress?.let { progress ->
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxSize().padding(8.dp).testTag("PANO_PROGRESS"),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                )
+            }
         }
     }
 }

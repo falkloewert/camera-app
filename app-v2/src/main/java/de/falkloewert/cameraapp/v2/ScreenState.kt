@@ -322,6 +322,8 @@ internal data class LocalState(
     /** Seconds left of the astro countdown (3..1), null while none runs. */
     val astroCountdown: Int? = null,
     val lastSaved: SavedMedia? = null,
+    /** Epoch milliseconds, a panorama finished in the background must not push away a newer photo. */
+    val lastSavedAt: Long = 0,
     val message: UiMessage? = null,
     val messageCount: Long = 0,
     val seenResultSeq: Long = 0,

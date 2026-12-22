@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-22 (Panorama: scharfe Nähte, Hintergrund, 180°, #244)** Nach Falks Pixel-Test: Eine volle Runde brauchte 20 min, weil jedes Foto für jeden Bildstreifen neu dekodiert wurde, auf nur einem Kern. Jetzt einmal pro Foto und auf mehreren Kernen. Statt Bilder zu mitteln, richtet der Rust-Kern sie über Eckpunkte aus und schneidet sie an unauffälligen Stellen. Zusammengefügt wird im Hintergrund, auch bei geschlossener App. Serien wachsen an beiden Enden, senkrecht bis 180° und mit Start nach oben. Weitwinkel-Ziele enger (höchstens 32°), feste Belichtung je Serie, Führung ohne Kompass. Umdrehknopf war schwarz auf schwarz, dazu Doppeltipp.
+
 - **2026-12-22 (Panorama: freie Richtung, Zuschnitt, Wasserwaage, #244)** Waagerecht nach links oder rechts, senkrecht nach oben oder unten, die erste Bewegung entscheidet. Die Startneigung bleibt erhalten. Der Rust-Kern schneidet schwarze Ränder automatisch weg und schreibt bei Teilschwenks die Blickrichtung der Bildmitte ins GPano. Der geführte Sucher zeigt durchgehend eine Wasserwaage, bei der Frontkamera jetzt richtig herum. Treffer sind signalgelb statt grün.
 
 - **2026-12-19 (Panorama und 360°, #244)** Die Foto-Welt führt durch Schwenks und mehrreihige Kugelaufnahmen. CameraX schreibt Einzelbilder in voller Auflösung auf Disk. Rust fügt sie lokal zusammen. Kugeln öffnen sich direkt zum Drehen und Zoomen. Pixel- und Immich-Abnahme stehen aus.

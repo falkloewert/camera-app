@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorManager
@@ -24,6 +25,8 @@ import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenMedia
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
+import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
+import de.falkloewert.cameraapp.feature.panorama.PanoramaService
 import de.falkloewert.cameraapp.v2.agent.AgentBridge
 import de.falkloewert.cameraapp.v2.agent.AgentControl
 import java.io.File
@@ -48,6 +51,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         appLog(this).start()
         help.update.checkIfDue()
+        if (savedInstanceState == null) showSphere(intent)
         // Light system bar icons over the always dark viewfinder.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -60,10 +64,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        showSphere(intent)
+    }
+
+    /** From the notification of a finished sphere. Any app can start this activity, so only media store entries. */
+    private fun showSphere(intent: Intent) {
+        val uri = intent.getStringExtra(PanoramaService.EXTRA_SPHERE)?.takeIf { it.startsWith("content://media/") }
+        if (uri != null) viewModel.showSphere(uri)
+    }
+
     // Only while visible: in the background the camera is unbound and the commands would act on nothing.
     override fun onStart() {
         super.onStart()
         AgentBridge.target = agentControl
+        PanoramaQueue.resume(this)
     }
 
     override fun onStop() {

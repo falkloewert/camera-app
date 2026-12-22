@@ -64,7 +64,7 @@ Abhängigkeiten zeigen streng **von oben nach unten**. Feature-Module hängen **
 | `:feature-camera` | Kotlin, Compose | Foto, Video, Zeitlupe, Zeitraffer, Pro-Steuerung, Fokus-Tippen-Regler (#10), Doppeltippen-Flip (#11) | Direkte Camera2-Hacks (läuft über `:core-camera`) |
 | `:feature-filmchen` | Kotlin, Compose, Media3 | Multi-Projekt-Liste, Clip-Aufnahme, Mini-Editor (Sortieren/Trimmen), 30-Tage-Papierkorb, Final-MP4- & CapCut-Ordner-Export | Eingriffe in normale Foto-/Video-Modi |
 | `:feature-dualcam` | Kotlin, Compose | Front+Back-Vorschau/Aufnahme, Selfie-Bubble, Zoom auf das große Bild (Blase bleibt weit, SPEC §4.3) | Hardcodierte Pixel-Auflösungen (nutzt `CameraCapabilities`) |
-| `:feature-panorama360` | Kotlin, Compose, JNI | Schwenk-/Kugel-Führung (Rotation-Vector), Frame-Capture direkt auf Disk, JNI-Aufruf an Rust-Kern, interaktiver 360°-Viewer | Java-Heap-Stitching von Vollauflösungs-Bitmaps |
+| `:feature-panorama360` | Kotlin, Compose, JNI | Schwenk-/Kugel-Führung (Bewegungssensor), Frame-Capture direkt auf Disk, Auftrags-Warteschlange mit Vordergrunddienst, JNI-Aufruf an Rust-Kern, interaktiver 360°-Viewer | Java-Heap-Stitching von Vollauflösungs-Bitmaps |
 | `rust/panorama-stitcher/` | Rust (2021+, `cargo-ndk`) | Disk-gestützte Vollauflösungs-Stitching-Engine: Proxy-Alignment, horizontale (360° + Drift-Ausgleich), vertikale (180° hochkant) & sphärische (360°) Projektion, Kachel-Blending, GPano-XMP-APP1-Writer, C-ABI/JNI-Fassade | Android-UI-Abhängigkeiten, unbegrenztes RAM-Buffering |
 
 ---
@@ -92,6 +92,8 @@ interface CameraEngine {
 
 - **Prinzip „Disk first, RAM bounded“:** Kotlin speichert aufgenommene Vollauflösungs-Frames direkt als Dateien in einem Session-Arbeitsordner (inkl. Orientierungs-/FOV-Metadaten) — **niemals** als Liste voller `Bitmap`-Objekte im Java-Heap.
 - **Build (#244)** Gradle startet CMake 3.22.1 mit NDK 29.0.14206865. `cargo-ndk` erzeugt pro ABI eine optimierte statische Bibliothek. `bridge.c` bindet den bestehenden C-Vertrag aus `panorama_stitcher.h` in `libpanorama.so` ein. Die reguläre Kamera gibt die Vorschau frei, dann bindet `PanoramaCamera` in `:core-camera` Preview und ImageCapture mit maximaler verfügbarer 4:3-Auflösung. Die Ausgabegröße bleibt unbeschränkt bis zur JPEG-Formatgrenze.
+- **Hintergrund:** `PanoramaQueue` rechnet auf einem eigenen Thread mit leicht gesenkter Priorität, `PanoramaService` (`mediaProcessing`, vor Android 15 `dataSync`) hält den Prozess am Leben. Unterbrochene Aufträge laufen beim nächsten Öffnen weiter.
+- **Bildkern:** Eckpunkte zwischen Nachbarbildern, RANSAC und Bündelausgleich korrigieren Drehungen und Brennweite, ein minimaler Schnitt legt die Nähte dorthin, wo beide Bilder gleich aussehen. Das Budget ist ein Viertel des freien RAM (64 bis 640 MB), damit jedes Foto nur einmal dekodiert wird.
 - **FFI-/JNI-Grenze:**
   - **Eingabe:** `StitchRequest` (Pfad-Liste der Eingabe-Frames + Sensor-Pose/FOV, Modus `HORIZONTAL | VERTICAL | SPHERE`, Zielpfad, maximales RAM-Budget).
   - **Fortschritt/Abbruch:** Synchroner Fortschritts-Callback auf dem Worker. Abbruch signalisiert das atomare Session-Token. Nur Abbruch und Freigabe teilen eine Sperre.

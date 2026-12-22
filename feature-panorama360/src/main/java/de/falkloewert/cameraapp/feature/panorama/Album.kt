@@ -6,19 +6,22 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore.Images.Media
 import de.falkloewert.cameraapp.core.camera.CaptureMode
-import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import java.io.File
 import java.io.IOException
-import java.time.Instant
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Copy bytes verbatim, including APP1. Only a successfully closed stream may become visible. */
-internal suspend fun publish(context: Context, media: MediaConfig, source: File, taken: Instant, sphere: Boolean): Uri {
+/**
+ * Copy bytes verbatim, including APP1. Only a successfully closed stream may become visible. [created] hears of the
+ * entry before that.
+ */
+internal suspend fun publish(context: Context, job: PanoramaJob, source: File, created: (Uri) -> Unit): Uri {
+    val media = job.media
+    val taken = job.taken
     val resolver = context.contentResolver
     val values = ContentValues().apply {
-        val tag = if (sphere) "SPHERE" else "PANO"
+        val tag = if (job.projection == Projection.SPHERE) "SPHERE" else "PANO"
         put(Media.DISPLAY_NAME, MediaNaming.fileName(media, CaptureMode.PHOTO, taken).replace("IMG_", "${tag}_"))
         put(Media.RELATIVE_PATH, MediaNaming.relativePath(Environment.DIRECTORY_PICTURES, media))
         put(Media.DATE_TAKEN, taken.toEpochMilli())
@@ -28,6 +31,7 @@ internal suspend fun publish(context: Context, media: MediaConfig, source: File,
     val uri = resolver.insert(Media.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Cannot create image")
     var committed = false
     try {
+        created(uri)
         val stream = resolver.openOutputStream(uri) ?: throw IOException("Cannot open image")
         stream.use { out ->
             source.inputStream().use { input ->
@@ -48,3 +52,8 @@ internal suspend fun publish(context: Context, media: MediaConfig, source: File,
         if (!committed) runCatching { resolver.delete(uri, null, null) }
     }
 }
+
+/** Whether an earlier run got as far as showing [uri] to everyone. */
+internal fun published(context: Context, uri: Uri): Boolean = runCatching {
+    context.contentResolver.query(uri, arrayOf(Media.IS_PENDING), null, null, null)?.use { it.moveToFirst() && it.getInt(0) == 0 }
+}.getOrNull() == true

@@ -7,7 +7,7 @@
     <string name="retry">Retry</string>
     <string name="sensor_failed">Motion sensor unavailable</string>
     <string name="camera_failed">Cannot open the camera</string>
-    <string name="series_failed">Could not save. Check free space and try again.</string>
+    <string name="series_failed">Capture failed. Check free space and try again.</string>
     <string name="viewer_failed">Choose a 2:1 equirectangular image.</string>
     <string name="hold">Hold still</string>
     <string name="aim">Move the dot into the ring</string>
@@ -15,16 +15,25 @@
     <string name="lower">Point the camera further down</string>
     <string name="higher">Point the camera further up</string>
     <string name="horizontal">Turn left or right · up to 360°</string>
-    <string name="vertical">Tilt up or down · for 180° start at the very bottom or top</string>
+    <string name="vertical">Tilt up or down · up to 180°</string>
     <string name="choose_side">Turn left or right</string>
     <string name="choose_height">Tilt up or down</string>
     <string name="degrees">%1$.1f°</string>
     <string name="sphere">360° · follow the targets around you, above and below</string>
     <string name="waiting">Getting ready…</string>
-    <string name="stitching">Stitching · %1$d%%</string>
     <string name="targets">%1$d / %2$d</string>
     <string name="zoom">%1$.1f×</string>
     <string name="saved">Panorama saved</string>
     <string name="discarded">Capture discarded</string>
-    <string name="pano_saving">Saving panorama…</string>
+    <string name="pano_channel">Panorama stitching</string>
+    <string name="pano_running">Stitching panorama</string>
+    <string name="pano_stop">Pause</string>
+    <string name="pano_view">Tap to view</string>
+    <string name="pano_queued">All photos taken. The panorama is finished in the background.</string>
+    <string name="pano_stuck_title">Panorama not finished</string>
+    <string name="pano_stuck_text">The photos are still there. Open to continue.</string>
+    <string name="pano_stuck">A panorama was not finished. Its photos are still there.</string>
+    <string name="pano_again">Try again</string>
+    <string name="pano_discard">Discard</string>
+    <string name="lower_flat">Point the camera further down. Hold it sideways for a tall panorama.</string>
 </resources>

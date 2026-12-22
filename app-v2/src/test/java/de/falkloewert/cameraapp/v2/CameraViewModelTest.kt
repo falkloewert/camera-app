@@ -135,8 +135,12 @@ class CameraViewModelTest {
         assertEquals(ScreenMode.PANORAMA, vm.guided.value)
         vm.selectBarMode(ScreenMode.SPHERE)
         assertEquals(ScreenMode.SPHERE, vm.guided.value)
-        vm.panoramaSaved("content://test/1", true)
+        val later = System.currentTimeMillis() + 60_000
+        vm.panoramaSaved("content://test/1", true, later)
         assertEquals(true, state.lastSaved?.sphere)
+        // Taken earlier, stitched later: the newer one stays in front.
+        vm.panoramaSaved("content://test/0", false, later - 1)
+        assertEquals("content://test/1", state.lastSaved?.uri)
         vm.selectWorld(CaptureWorld.VIDEO)
         assertNull(vm.guided.value)
         vm.bind(Preview.SurfaceProvider { }, NoLifecycle)
