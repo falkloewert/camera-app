@@ -59,7 +59,7 @@ class CameraSeriesTest {
                 withTimeout(120_000L) {
                     val motion = launch {
                         while (series.count < 2) {
-                            val yaw = Math.toRadians(plan.target(-series.count).yaw) // to the left
+                            val yaw = Math.toRadians(series.targets.last().yaw) // to the left
                             val s = sin(yaw).toFloat()
                             val c = cos(yaw).toFloat()
                             sensor.value = Attitude(floatArrayOf(c, 0f, -s, -s, 0f, -c, 0f, 1f, 0f), System.nanoTime())

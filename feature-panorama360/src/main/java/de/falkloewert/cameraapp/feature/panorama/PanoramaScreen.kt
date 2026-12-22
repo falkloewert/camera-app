@@ -27,7 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -156,21 +159,31 @@ fun PanoramaScreen(
     val pose = sample?.pose(rotation, front)
     val horizontal = (rotation % 2 == 0) != naturalLandscape
     val vertical = !sphere && !horizontal
-    val limit = startLimit(vertical, checkNotNull(lens.shortTangent), zoom)
+    val limit = startLimit(vertical)
     val steep = pose != null && abs(pose.pitch) > limit
-    // Straight up or down there is no roll. A vertical series then begins with a dot a little further back.
-    val ready = pose != null && if (steep) vertical else abs(pose.roll) < 25
-    val errors = pose?.let { now -> active?.targets?.map { now.errorTo(it) } }.orEmpty()
-    val error = errors.minByOrNull { hypot(it.right, it.up) }
+    // Straight up or down there is no horizon, so no roll either.
+    val flat = pose != null && abs(pose.pitch) > 65
+    val ready = pose != null && !steep && (vertical && flat || abs(pose.roll) < 25)
+    val aims = pose?.let { now -> active?.let { it.targets.map { goal -> goal to it.plan.error(now, goal) } } }.orEmpty()
+    val errors = aims.map { it.second }
+    val aim = aims.minByOrNull { (_, way) -> hypot(way.right, way.up) }
+    val error = aim?.second
+    val roll = error?.roll ?: pose?.roll?.takeUnless { flat }
+    // How far to tilt back or forth: to the next target, before the start to the horizon.
+    val tilt = pose?.let { if (vertical && error != null) error.up else (aim?.first?.pitch ?: 0.0) - it.pitch }
     var onLevel by remember { mutableStateOf(false) }
-    SideEffect { onLevel = pose != null && levelled(pose.roll, onLevel) }
+    var onTilt by remember { mutableStateOf(false) }
+    SideEffect {
+        onLevel = roll != null && levelled(roll, onLevel)
+        onTilt = tilt != null && levelled(tilt, onTilt)
+    }
     // During a series a vibration means that a photo was taken, nothing else.
     LaunchedEffect(onLevel) {
         if (onLevel && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
     val hint = when {
         message != null -> stringResource(checkNotNull(message))
-        active != null -> stringResource(R.string.targets, active.count, active.plan.targets.size) + "  " +
+        active != null -> progress(active) + "  " +
             stringResource(when {
                 active.capturing -> R.string.hold
                 error == null -> R.string.waiting
@@ -233,8 +246,8 @@ fun PanoramaScreen(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }.padding(bottom = shutterBottom + 100.dp).statusBarsPadding(), contentAlignment = Alignment.Center) {
             AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
-            if (pose != null) {
-                Guide(errors, pose.roll, onLevel, (rotation - display) * 90f, front)
+            if (tilt != null) {
+                Guide(errors, roll, tilt, onLevel, onTilt, active?.capturing == true, (rotation - display) * 90f, front)
             }
             Column(
                 Modifier.align(Alignment.TopCenter)
@@ -249,7 +262,7 @@ fun PanoramaScreen(
                 }
                 if (active != null) {
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { active.count.toFloat() / active.plan.targets.size })
+                    LinearProgressIndicator(progress = { active.fraction })
                 } else if (work.stuck > 0) {
                     Spacer(Modifier.height(8.dp))
                     Text(stringResource(R.string.pano_stuck), color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
@@ -307,54 +320,111 @@ fun PanoramaScreen(
     }
 }
 
-/** Level line, always there, plus ring and dots while a series runs. Turns with the device, not with the screen. */
+/** Degrees for a sweep, whose number of photos depends on the distance. A sphere has a fixed number. */
 @Composable
-private fun Guide(errors: List<TargetError>, roll: Double, levelled: Boolean, angle: Float, mirrored: Boolean) {
+private fun progress(series: Series) = when {
+    series.plan.projection == Projection.SPHERE -> stringResource(R.string.targets, series.count, series.plan.sphere.size)
+    else -> stringResource(R.string.covered, (series.fraction * series.plan.total).roundToInt(), series.plan.total.roundToInt())
+}
+
+/** Guide scale: this far apart on the screen is one degree. A target counts as hit when its dot is inside the ring. */
+private val DEGREE = 5.dp
+private val RING = 28.dp
+private val DOT = 8.dp
+private val REACH = 150.dp
+
+/**
+ * One horizon for both ways to hold the phone wrong: it turns with the [roll] and moves up and down with the [tilt],
+ * until it lies between the two fixed marks. During a series it runs through the next target. The numbers say the same.
+ * All of it turns with the device, not with the screen.
+ */
+@Composable
+private fun Guide(
+    errors: List<TargetError>,
+    roll: Double?,
+    tilt: Double,
+    levelled: Boolean,
+    tilted: Boolean,
+    capturing: Boolean,
+    angle: Float,
+    mirrored: Boolean,
+) {
+    val signal = CameraChromeColors.levelerFocusSignal
     Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = angle }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            fun line(from: Offset, to: Offset, color: Color) {
-                drawLine(Color.Black.copy(alpha = 0.45f), from, to, 4.dp.toPx())
-                drawLine(color, from, to, 2.dp.toPx())
+            fun line(from: Offset, to: Offset, color: Color, width: Dp = 1.5.dp) {
+                drawLine(Color.Black.copy(alpha = 0.35f * color.alpha), from, to, (width + 2.dp).toPx(), StrokeCap.Round)
+                drawLine(color, from, to, width.toPx(), StrokeCap.Round)
             }
-            val outer = Offset(92.dp.toPx(), 0f)
-            val inner = Offset(34.dp.toPx(), 0f)
-            if (levelled) {
-                line(center - outer, center + outer, CameraChromeColors.levelerFocusSignal)
-            } else {
+            val reach = REACH.toPx()
+            for (side in listOf(-1f, 1f)) {
+                val mark = center + Offset(side * 118.dp.toPx(), 0f)
+                line(mark, mark + Offset(side * 14.dp.toPx(), 0f), if (levelled && tilted) signal else Color.White, 3.dp)
+            }
+            if (roll != null) {
+                val way = if (tilted) 0f else (-tilt * DEGREE.toPx()).toFloat().coerceIn(-reach, reach)
+                val color = (if (levelled) signal else Color.White).copy(alpha = if (abs(way) < reach) 1f else 0.4f)
                 // The roll belongs to the unmirrored photo, the horizon on the front preview tilts the other way.
-                withTransform({ rotate((if (mirrored) roll else -roll).toFloat(), center) }) {
-                    line(center - outer, center - inner, Color.White)
-                    line(center + inner, center + outer, Color.White)
+                val turn = if (levelled) 0f else (if (mirrored) roll else -roll).toFloat()
+                withTransform({ rotate(turn, center); translate(top = way) }) {
+                    // Leaves the ring free while passing it.
+                    val clear = (RING + 8.dp).toPx()
+                    val gap = if (abs(way) < clear) sqrt(clear * clear - way * way) else 0f
+                    for (side in listOf(-1f, 1f)) line(center + Offset(side * gap, 0f), center + Offset(side * 108.dp.toPx(), 0f), color)
                 }
             }
             if (errors.isEmpty()) {
-                val mark = Offset(0f, 6.dp.toPx())
-                line(center - mark, center + mark, if (levelled) CameraChromeColors.levelerFocusSignal else Color.White)
+                val arm = 6.dp.toPx()
+                line(center - Offset(arm, 0f), center + Offset(arm, 0f), Color.White)
+                line(center - Offset(0f, arm), center + Offset(0f, arm), Color.White)
                 return@Canvas
             }
-            drawCircle(Color.Black.copy(alpha = 0.6f), 25.dp.toPx(), style = Stroke(5.dp.toPx()))
-            drawCircle(Color.White, 25.dp.toPx(), style = Stroke(2.dp.toPx()))
-            val span = size.minDimension * 0.36f
             // The nearest dot counts, the one at the other end stays in the background.
             val near = errors.minBy { hypot(it.right, it.up) }
+            drawCircle(Color.Black.copy(alpha = 0.35f), RING.toPx(), style = Stroke(4.dp.toPx()))
+            if (capturing) drawCircle(signal.copy(alpha = 0.35f), RING.toPx())
+            drawCircle(if (capturing || near.centered) signal else Color.White, RING.toPx(), style = Stroke(2.dp.toPx()))
+            if (capturing) return@Canvas
             for (error in errors.sortedByDescending { hypot(it.right, it.up) }) {
                 val alpha = if (error == near || errors.all { abs(hypot(it.right, it.up) - hypot(near.right, near.up)) < 8 }) 1f else 0.4f
-                val x = (error.right / 30).toFloat().coerceIn(-1f, 1f) * span * if (mirrored) -1 else 1
-                val y = -(error.up / 30).toFloat().coerceIn(-1f, 1f) * span
-                val dot = center + Offset(x, y)
-                drawCircle(Color.Black, 12.dp.toPx(), dot, alpha)
-                drawCircle(if (error.centered) CameraChromeColors.levelerFocusSignal else Color.White, 10.dp.toPx(), dot, alpha)
+                val way = Offset((if (mirrored) -error.right else error.right).toFloat(), -error.up.toFloat()) * DEGREE.toPx()
+                val dot = center + if (way.getDistance() > reach) way * (reach / way.getDistance()) else way
+                drawCircle(Color.Black.copy(alpha = 0.35f), (DOT + 1.5.dp).toPx(), dot, alpha)
+                drawCircle(if (error.centered) signal else Color.White, DOT.toPx(), dot, alpha)
             }
         }
-        if (!levelled) {
-            Text(
-                stringResource(R.string.degrees, abs(roll)),
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.offset(y = 48.dp)
-                    .background(Color.Black.copy(alpha = 0.45f), MaterialTheme.shapes.small)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+        Row(
+            Modifier.offset(y = 58.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                .padding(horizontal = 12.dp, vertical = 5.dp).testTag("PANO_LEVEL"),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (roll != null) Reading(roll, levelled) { arm, color ->
+                rotate(-20f) { drawLine(color, center - Offset(arm, 0f), center + Offset(arm, 0f), 1.5.dp.toPx(), StrokeCap.Round) }
+            }
+            Reading(tilt, tilted) { arm, color ->
+                val head = arm * 0.45f
+                drawLine(color, center - Offset(0f, arm), center + Offset(0f, arm), 1.5.dp.toPx(), StrokeCap.Round)
+                for (end in listOf(-1f, 1f)) for (side in listOf(-1f, 1f)) {
+                    val tip = center + Offset(0f, end * arm)
+                    drawLine(color, tip, tip + Offset(side * head, -end * head), 1.5.dp.toPx(), StrokeCap.Round)
+                }
+            }
         }
+    }
+}
+
+/** A small sign and whole degrees in a fixed width, so the numbers stand still while they change. */
+@Composable
+private fun Reading(value: Double, reached: Boolean, sign: DrawScope.(arm: Float, color: Color) -> Unit) {
+    val color = if (reached) CameraChromeColors.levelerFocusSignal else Color.White
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(14.dp)) { sign(6.dp.toPx(), color) }
+        Text(
+            stringResource(R.string.degrees, if (reached) 0 else abs(value).roundToInt()),
+            color = color,
+            textAlign = TextAlign.End,
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            modifier = Modifier.widthIn(min = 32.dp),
+        )
     }
 }

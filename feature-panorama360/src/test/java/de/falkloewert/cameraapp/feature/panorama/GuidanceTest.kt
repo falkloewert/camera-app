@@ -79,58 +79,95 @@ class GuidanceTest {
         assertEquals(horizontal.hfov, vertical.vfov, .0001)
         assertEquals(horizontal.vfov, vertical.hfov, .0001)
         assertEquals(Projection.VERTICAL, planSweep(false, 0, true, Pose(0.0, 0.0), .5, 1f).projection)
-        assertTrue(horizontal.targets.all { it.pitch == -21.0 })
-        assertEquals(360.0, horizontal.targets.indices.sumOf {
-            wrap(horizontal.targets[(it + 1) % horizontal.targets.size].yaw - horizontal.targets[it].yaw)
-        }, .0001)
-        // The ultra-wide lens sees far more, but near objects shift too much beyond this step.
-        assertEquals(12, planSweep(false, 0, false, Pose(0.0, 0.0), .5, .5f).targets.size)
     }
 
-    /** Takes all photos, always choosing among the open targets with [choose], and returns their indices. */
-    private fun walk(sweep: Sweep, choose: (List<Int>) -> Int): List<Int> {
-        val taken = mutableListOf<Int>()
+    /** Takes all photos, choosing among the open goals with [choose] and missing each by [miss] degrees. */
+    private fun walk(sweep: Sweep, diopters: Float?, miss: Double = 0.0, choose: (List<Goal>) -> Goal): Pair<List<Pose>, Stretch> {
+        val taken = mutableListOf<Pose>()
+        var done: Stretch? = null
         while (true) {
-            val open = sweep.next(taken.minOrNull() ?: 0, taken.size)
-            if (open.isEmpty()) return taken
-            taken += choose(open)
-            assertEquals("no gap", taken.size - 1, taken.max() - taken.min())
+            val open = sweep.next(done)
+            if (open.isEmpty()) return taken to done!!
+            val goal = choose(open)
+            val sign = if (taken.size % 2 == 0) miss else -miss
+            val pose = if (sweep.projection == Projection.VERTICAL) goal.pose.copy(pitch = (goal.pose.pitch + sign).coerceIn(-90.0, 90.0))
+            else goal.pose.copy(yaw = wrap(goal.pose.yaw + sign))
+            taken += pose
+            val before = done?.let(sweep::covered) ?: 0.0
+            done = sweep.add(done, goal, pose, diopters)
+            assertTrue(sweep.covered(done) > before)
+            assertTrue("endless", taken.size < 40)
         }
+    }
+
+    private val choices = listOf<(List<Goal>) -> Goal>({ it.first() }, { it.last() })
+
+    @Test fun nearThingsNeedMorePhotos() {
+        val sweep = planSweep(false, 0, false, Pose(0.0, 0.0), .5, .5f)
+        assertEquals(32.0, sweep.step(null), 0.0)
+        assertEquals(45.0, sweep.step(0f), 0.0)
+        assertEquals(33.0, sweep.step(.5f), .01)
+        assertEquals(20.0, sweep.step(3f), 0.0)
+        // The lens sets the upper limit.
+        assertEquals(33.0, planSweep(false, 0, false, Pose(0.0, 0.0), .5, 1f).step(0f), .1)
+        val counts = listOf(0f, .5f, 1f, 3f).map { walk(sweep, it) { open -> open.first() }.first.size }
+        assertEquals(counts.sorted(), counts)
+        assertTrue("$counts", counts.first() == 8 && counts.last() == 18)
     }
 
     @Test fun aHorizontalSweepGrowsAtBothEndsUntilTheRingIsClosed() {
-        val sweep = planSweep(false, 0, false, Pose(178.0, 0.0), .5, 1f)
-        val all = sweep.targets.indices.toSet()
-        for (choose in listOf<(List<Int>) -> Int>({ it.first() }, { it.last() }, { it.maxBy { i -> i.mod(3) } })) {
-            val taken = walk(sweep, choose)
-            assertEquals(all, taken.map { it.mod(all.size) }.toSet())
-            assertEquals(all.size, taken.size)
+        for (diopters in listOf(null, 0f, 1f)) for (miss in listOf(0.0, 3.5)) for (choose in choices) {
+            val sweep = planSweep(false, 0, false, Pose(178.0, -21.0), .5, 1f)
+            val (taken, done) = walk(sweep, diopters, miss, choose)
+            assertEquals(178.0, taken.first().yaw, 4.0)
+            assertTrue(taken.all { it.pitch == -21.0 })
+            val yaws = taken.map { it.yaw.mod(360.0) }.sorted()
+            val gaps = yaws.zipWithNext { a, b -> b - a } + (yaws.first() + 360 - yaws.last())
+            assertTrue("$gaps", gaps.all { it > 5 && it <= sweep.step(diopters) + 5 + 2 * miss })
+            assertEquals(360.0, sweep.covered(done), 0.0)
         }
-        assertEquals(1, sweep.next(-3, all.size - 1).size)
-        assertFalse(sweep.canFinish(0, 1))
-        assertTrue(sweep.canFinish(-1, 2))
+        val sweep = planSweep(false, 0, false, Pose(178.0, 0.0), .5, 1f)
+        val one = sweep.add(null, sweep.next(null).single(), Pose(178.0, 0.0), null)
+        assertFalse(sweep.canFinish(null))
+        assertFalse(sweep.canFinish(one))
+        val (right, left) = sweep.next(one)
+        assertTrue(wrap(right.pose.yaw - 178) > 0 && wrap(left.pose.yaw - 178) < 0 && left.before)
+        // A step chosen in the narrow hallway does not stick once there is room again.
+        val two = sweep.add(sweep.add(null, Goal(sweep.start), sweep.start, 2f), right, right.pose, 0f)
+        assertEquals(20.0, two.low.step, 0.0)
+        assertEquals(33.0, two.high.step, .1)
+        assertTrue(sweep.canFinish(two))
     }
 
-    @Test fun aVerticalSweepReachesBothPolesFromAnyStart() {
-        for (tangent in listOf(.35, .5, 1.05)) for (pitch in -90..90 step 5) {
+    @Test fun aVerticalSweepLooksStraightUpAndStraightDownFromAnyStart() {
+        for (tangent in listOf(.35, .5, 1.05)) for (pitch in -90..90 step 5) for (choose in choices) for (miss in listOf(0.0, 3.5)) {
             val sweep = planSweep(false, 1, false, Pose(5.0, pitch.toDouble()), tangent, 1f)
-            val limit = startLimit(true, tangent, 1f)
-            val pitches = sweep.targets.map { it.pitch }
-            assertEquals(pitches.sorted(), pitches)
-            assertEquals(pitch.toDouble().coerceIn(-limit, limit), pitches[sweep.start], .0001)
-            assertTrue(pitches.first() - sweep.vfov / 2 < -90 && pitches.last() + sweep.vfov / 2 > 90)
-            assertTrue(pitches.zipWithNext().all { (a, b) -> b - a <= minOf(sweep.vfov * .6, 32.0) + .0001 })
-            // Up first: at the ceiling the way down stays open, all 180 degrees are possible.
-            val up = walk(sweep) { it.first() }
-            assertEquals(sweep.start, up.first())
-            assertEquals(sweep.targets.indices.toSet(), up.toSet())
-            assertEquals(sweep.targets.size, walk(sweep) { it.last() }.size)
-            assertTrue(sweep.canFinish(0, sweep.targets.size))
+            val (taken, done) = walk(sweep, 1f, miss, choose)
+            val pitches = taken.map { it.pitch }.sorted()
+            assertTrue("$pitches", pitches.first() <= -85 && pitches.last() >= 85)
+            assertTrue("$pitches", pitches.zipWithNext().all { (a, b) -> b - a <= sweep.step(1f) + 5 + 2 * miss })
+            assertTrue(sweep.canFinish(done))
+            if (miss == 0.0) assertEquals(listOf(-90.0, 90.0), listOf(pitches.first(), pitches.last()).map { if (abs(abs(it) - 90) <= 5) sign(it) * 90 else it })
         }
+        assertEquals(90.0, startLimit(true), 0.0)
+        // Two photos of a tall panorama would still be wider than tall.
         val sweep = planSweep(false, 1, false, Pose(0.0, 0.0), .5, 1f)
-        assertFalse(sweep.canFinish(sweep.start, 1))
-        assertFalse(sweep.canFinish(sweep.start, 2))
-        assertTrue(sweep.canFinish(sweep.start - 1, 3))
+        val one = sweep.add(null, Goal(sweep.start), sweep.start, null)
+        assertFalse(sweep.canFinish(one))
+        assertFalse(sweep.canFinish(sweep.add(one, sweep.next(one).first(), Pose(0.0, 25.0), null)))
+        assertTrue(sweep.canFinish(sweep.add(one, sweep.next(one).first(), Pose(0.0, 40.0), null)))
+    }
+
+    @Test fun rollStaysReadableAtThePoles() {
+        for (pole in listOf(90.0, -90.0)) {
+            // A hair beside the pole the compass direction is arbitrary, the picture is not turned.
+            for (yaw in listOf(10.0, 100.0, -170.0)) {
+                val turned = if (pole > 0) yaw - 10 else 10 - yaw
+                val now = Pose(yaw, pole * .9999, wrap(turned))
+                assertEquals(0.0, now.errorTo(Pose(10.0, pole), alongMeridian = true).roll, .1)
+            }
+        }
+        assertEquals(4.0, Pose(0.0, 20.0, 4.0).errorTo(Pose(0.0, 50.0), alongMeridian = true).roll, .001)
     }
 
     @Test fun levelLineSnapsWithHysteresis() {
@@ -143,10 +180,10 @@ class GuidanceTest {
     @Test fun pinholeFootprintsCoverTheWholeSphereIncludingBothPolesAndSeam() {
         for (rotation in 0..1) for (tangent in listOf(.35, .55, 1.05)) {
             val sweep = planSweep(true, rotation, false, Pose(179.0, 12.0), tangent, 1f)
-            assertFalse(sweep.canFinish(0, sweep.targets.size - 1))
+            assertFalse(sweep.canFinish(Stretch(sweep.sphere.size - 1, End(0.0, 1.0), End(0.0, 1.0))))
             for (yaw in -180..180 step 5) for (pitch in -90..90 step 5) {
                 val p = Math.toRadians(pitch.toDouble())
-                assertTrue("hole at $yaw $pitch, rotation $rotation, tangent $tangent", sweep.targets.any {
+                assertTrue("hole at $yaw $pitch, rotation $rotation, tangent $tangent", sweep.sphere.any {
                     val y = Math.toRadians(yaw - it.yaw)
                     val t = Math.toRadians(it.pitch)
                     val z = sin(t) * sin(p) + cos(t) * cos(p) * cos(y)
@@ -158,23 +195,30 @@ class GuidanceTest {
         }
     }
 
-    @Test fun dwellRejectsRollSkippedUpdatesAndPassingThrough() {
+    @Test fun dwellFiresAtRestAndNotInPassing() {
+        fun at(right: Double, roll: Double = 0.0) = TargetError(right, 0.0, roll)
+        fun fires(sharp: Boolean = true, error: (Int) -> TargetError): Int? {
+            val dwell = Dwell()
+            return (0..1000 step 20).firstOrNull { dwell.ready(it * 1_000_000L, error(it), sharp) }
+        }
+        assertEquals(160, fires { at(2.0) })
+        // Swinging through the ring at 20 degrees per second is no rest, a lasting slow drift is served in the end.
+        assertNull(fires { at(it * .02 - 5) })
+        assertEquals(600, fires { at(it * .006 - 3) })
+        assertEquals(600, fires(sharp = false) { at(1.0) })
+        assertNull(fires { at(0.0, roll = 12.0) })
+        assertNull(fires { at(6.0) })
+        assertEquals(460, fires { at(if (it < 300) 6.0 else 1.0) })
+        // Missing readings: start over.
         val dwell = Dwell()
-        val near = Pose(179.0, 0.0).errorTo(Pose(-179.0, 0.0))
-        assertEquals(2.0, near.right, .01)
-        assertFalse(dwell.ready(0, near))
-        assertFalse(dwell.ready(500_000_000, near))
-        assertFalse(dwell.ready(600_000_000, near.copy(roll = 12.0)))
-        assertFalse(dwell.ready(700_000_000, near))
-        assertFalse(dwell.ready(800_000_000, near))
-        assertFalse(dwell.ready(900_000_000, near))
-        assertFalse(dwell.ready(1_000_000_000, near))
-        assertTrue(dwell.ready(1_100_000_000, near))
+        assertFalse(dwell.ready(0, at(0.0)))
+        assertFalse(dwell.ready(500_000_000, at(0.0)))
+        assertTrue(dwell.ready(640_000_000, at(0.0)) || dwell.ready(660_000_000, at(0.0)))
     }
 
     private fun job(dir: File = File("."), attempts: Int = 1): PanoramaJob {
         val sweep = planSweep(true, 0, false, Pose(-20.0, 0.0), .5, 1f)
-        val frames = sweep.targets.mapIndexed { i, pose -> Frame(File(dir, "$i.jpg"), pose) }
+        val frames = sweep.sphere.mapIndexed { i, pose -> Frame(File(dir, "$i.jpg"), pose) }
         return PanoramaJob(dir, sweep.projection, sweep.hfov, -20.0, 75.0, Instant.ofEpochMilli(5), MediaConfig("Album", "FK"), frames, attempts)
     }
 

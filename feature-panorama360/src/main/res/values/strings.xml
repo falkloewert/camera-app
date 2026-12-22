@@ -18,7 +18,8 @@
     <string name="vertical">Tilt up or down · up to 180°</string>
     <string name="choose_side">Turn left or right</string>
     <string name="choose_height">Tilt up or down</string>
-    <string name="degrees">%1$.1f°</string>
+    <string name="degrees">%1$d°</string>
+    <string name="covered">%1$d° of %2$d°</string>
     <string name="sphere">360° · follow the targets around you, above and below</string>
     <string name="waiting">Getting ready…</string>
     <string name="targets">%1$d / %2$d</string>
