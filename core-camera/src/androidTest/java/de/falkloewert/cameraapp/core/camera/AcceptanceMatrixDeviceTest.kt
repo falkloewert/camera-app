@@ -247,7 +247,7 @@ class AcceptanceMatrixDeviceTest {
     }
 
     private companion object {
-        /** The stops of the zoom row above the shutter (ZoomStops in :app-v2), besides the widest. */
+        /** The stops of the zoom pill (ZoomStops in :app-v2) besides the widest, plus 10x, which only the wheel reaches. */
         val ZOOM_STOPS = listOf(1f, 2f, 5f, 10f)
         const val SETTLE_MS = 3_000L
         const val RECORD_MS = 2_000L

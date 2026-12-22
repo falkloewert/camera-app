@@ -70,7 +70,7 @@ enum class Control(val label: String, val place: Place) {
 
     /** Badge while brightness or warm/cold is off neutral (#112); a tap resets both. Shows only what the session takes. */
     ADJUSTMENTS("Verstellt-Hinweis", Place.TOP_BAR),
-    ZOOM("Zoom-Stufen", Place.ABOVE_SHUTTER),
+    ZOOM("Zoom-Pille mit Rad", Place.ABOVE_SHUTTER),
 
     /** Moon and the estimated seconds right of the Foto/Video switch (#142): in photo only while night runs, a tap picks night mode. */
     NIGHT_PILL("Nacht-Pille", Place.DOCK_RIGHT),

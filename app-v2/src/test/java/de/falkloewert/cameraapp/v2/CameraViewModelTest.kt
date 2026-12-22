@@ -21,6 +21,7 @@ import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -839,26 +840,45 @@ class CameraViewModelTest {
         assertEquals(2f, engine.state.value.zoomRatio)
         assertEquals(2f, state.zoomChips.single { it.active }.ratio)
 
+        // A pinch counts double; the exact value stands in the nearest stop.
         vm.pinchZoom(1.5f)
-        assertEquals(3f, engine.state.value.zoomRatio)
-        assertEquals(3f, state.zoomChips.single { it.active }.ratio)
+        assertEquals(4.5f, engine.state.value.zoomRatio)
+        assertEquals(ZoomChip(5f, active = true, shown = 4.5f), state.zoomChips.single { it.active })
+        assertEquals(4, state.zoomChips.size)
+    }
+
+    @Test
+    fun aPinchThatComesToRestNearOneXSnapsToItOnlyWhenItEnds() {
+        startSession()
+        vm.setZoom(2f)
+        vm.pinchZoom(0.7211f)
+        assertEquals(1.04f, engine.state.value.zoomRatio, 0.001f)
+        vm.endPinch()
+        assertEquals(1f, engine.state.value.zoomRatio)
+
+        // Leaving 1x slowly is not pulled back.
+        vm.pinchZoom(1.03f)
+        vm.endPinch()
+        assertEquals(1.0609f, engine.state.value.zoomRatio, 0.001f)
+        vm.endPinch()
+        assertEquals(1.0609f, engine.state.value.zoomRatio, 0.001f)
     }
 
     @Test
     fun slowMotionOffersNoZoomBelowOneX() {
         startSession()
         vm.setZoom(0.5f)
-        assertEquals(listOf(0.5f, 1f, 2f, 5f, 10f), state.zoomChips.map { it.ratio })
+        assertEquals(listOf(0.5f, 1f, 2f, 5f), state.zoomChips.map { it.ratio })
 
         vm.selectMode(ScreenMode.SLOW_MOTION)
 
         assertEquals(1f, engine.state.value.zoomRatio)
-        assertEquals(listOf(1f, 2f), state.zoomChips.map { it.ratio })
+        assertEquals(listOf(1f, 2f, 5f), state.zoomChips.map { it.ratio })
         assertEquals(1f, state.zoomChips.single { it.active }.ratio)
         vm.pinchZoom(0.1f)
         assertEquals(1f, engine.state.value.zoomRatio)
         vm.pinchZoom(100f)
-        assertEquals(2f, engine.state.value.zoomRatio)
+        assertEquals(30f, engine.state.value.zoomRatio)
     }
 
     @Test

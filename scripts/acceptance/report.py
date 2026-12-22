@@ -15,15 +15,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RED, YELLOW, GREEN = "🔴", "🟡", "🟢"
 SLOW_MOTION_PLAYBACK_FPS = 30
-# Digital zoom beyond this on the active lens counts as visibly pixelated.
+# Digital zoom beyond this on the active lens counts as visibly pixelated. Yellow, not red: Falk wants the range up to
+# ZOOM_MAX although its end is digital only (#269).
 DIGITAL_LIMIT = 2.5
 # Slow motion detail as a share of normal video at 1x, measured like the device test (frame scaled to 480 px).
 # Reference per capture rate, Google camera in the same scene on the Pixel 9 Pro (2026-12-01): 120 fps
 # keeps 28 % (73 against video 261; this app 85). Below half of the reference counts as blurred. Rates
 # without a reference stay yellow; add them here once measured (Google camera 1/8x for 240 fps).
 SLOW_MOTION_REFERENCE = {120: 0.28}
-# CameraStateReducer.MAX_DIGITAL_ZOOM: slow motion runs on the main sensor only.
-SLOW_MOTION_ZOOM_MAX = 2.0
+# CameraStateReducer.MAX_ZOOM_BACK and MAX_ZOOM_FRONT.
+ZOOM_MAX = {"BACK": 30.0, "FRONT": 10.0}
+# Slow motion runs on the main sensor only: beyond this its detail says nothing about the capture.
+SLOW_MOTION_SHARP_ZOOM = 2.0
 # CaptureResult.CONTROL_AF_MODE_* and CONTROL_AF_STATE_* names.
 AF_MODES = {0: "aus", 1: "auto", 2: "makro", 3: "video", 4: "foto", 5: "edof"}
 AF_STATES = {0: "inaktiv", 1: "sucht", 2: "scharf", 3: "sucht", 4: "gesperrt", 5: "unscharf", 6: "unscharf"}
@@ -72,13 +75,16 @@ def judge_device(row: dict, sharp_at_1x: dict, video_sharp: dict) -> tuple[str, 
     if lens_zoom:
         digital = zoom / lens_zoom
         if digital > DIGITAL_LIMIT:
-            flag(RED, f"{digital:.1f}× digital auf dem {got}-Sensor")
+            flag(YELLOW, f"{digital:.1f}× digital auf dem {got}-Sensor")
     elif not row.get("night") and row.get("physicalLenses"):
         # No active lens reported (high-speed session): the detail against 1x tells digital zoom apart.
         if base and row.get("sharpness") is not None and zoom >= 3 and row["sharpness"] < 0.1 * base:
-            flag(RED, f"vermutlich nur digital: Schärfe {row['sharpness']:.0f} gegen {base:.0f} bei 1×")
+            flag(YELLOW, f"vermutlich nur digital: Schärfe {row['sharpness']:.0f} gegen {base:.0f} bei 1×")
         else:
             flag(YELLOW, "aktives Objektiv nicht gemeldet")
+    limit = ZOOM_MAX.get(row["lens"])
+    if limit and (row.get("zoomMax") or 0) > limit + 0.05:
+        flag(RED, f"Zoom bis {row['zoomMax']:g}× angeboten, erlaubt sind {limit:g}×")
     if mode != "PHOTO":
         dur = row.get("durationMs", 0)
         if mode == "VIDEO" and not 1300 <= dur <= 3000:
@@ -86,7 +92,7 @@ def judge_device(row: dict, sharp_at_1x: dict, video_sharp: dict) -> tuple[str, 
         if mode == "SLOW_MOTION":
             video_1x = video_sharp.get((row["lens"], 1))
             reference = SLOW_MOTION_REFERENCE.get(row.get("fps"))
-            if video_1x and row.get("sharpness") is not None:
+            if zoom <= SLOW_MOTION_SHARP_ZOOM and video_1x and row.get("sharpness") is not None:
                 share = row["sharpness"] / video_1x
                 if reference is None:
                     flag(YELLOW, f"{share:.0%} der Video-Schärfe (1×), keine Referenz für {row.get('fps')} fps")
@@ -94,8 +100,6 @@ def judge_device(row: dict, sharp_at_1x: dict, video_sharp: dict) -> tuple[str, 
                     flag(RED, f"unscharf: {share:.0%} der Video-Schärfe (1×), Google-Kamera {reference:.0%}")
                 else:
                     notes.append(f"{share:.0%} der Video-Schärfe (1×), Google-Kamera {reference:.0%}")
-            if (row.get("zoomMax") or 0) > SLOW_MOTION_ZOOM_MAX + 0.05:
-                flag(RED, f"Zoom bis {row['zoomMax']:g}× angeboten, Hauptsensor trägt {SLOW_MOTION_ZOOM_MAX:g}×")
             fps = row.get("fps") or 0
             want_ms = 2000 * fps / SLOW_MOTION_PLAYBACK_FPS
             if not 0.6 * want_ms <= dur <= 1.5 * want_ms:

@@ -4,18 +4,17 @@ import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.ln
 
 /**
- * Zoom shortcut buttons. The stops are device-independent, only those inside the zoom range the
- * camera reports are offered (a 1x to 4x front camera gets `1, 2`, a 0.5x to 30x back camera
- * `0.5, 1, 2, 5, 10`). A camera that zooms out below 1x but not to 0.5x (front: 0.896x) gets its widest
- * zoom as an extra first stop, see [widestStop].
+ * The fixed stops of the zoom pill (#269): `0.5, 1, 2, 5`, only those inside the zoom range the camera offers right
+ * now. A camera that zooms out below 1x but not to 0.5x (front: 0.896x) gets its widest zoom as first stop, see
+ * [widestStop]. Their number never changes while zooming, so the pill keeps its width.
  */
 object ZoomStops {
-    private val STANDARD = listOf(0.5f, 1f, 2f, 5f, 10f)
+    private val STANDARD = listOf(0.5f, 1f, 2f, 5f)
 
-    /** A zoom within this distance of a stop counts as being on it. */
-    private const val MATCH_TOLERANCE = 0.05f
+    private val PINCH_SNAP = 0.9f..1.1f
 
     /** Float slack so a range edge of 0.4999 still offers 0.5. */
     private const val RANGE_TOLERANCE = 0.01f
@@ -39,17 +38,23 @@ object ZoomStops {
     }
 
     /**
-     * Buttons for the current [current] zoom. Between two stops (pinch) the live value is inserted as the
-     * active button. Fewer than two stops means there is nothing to choose, so the list is empty.
+     * Buttons for the current zoom: the stop nearest to it in ratio is active and reads the exact value (`2,8×`), a tap
+     * goes to the stop itself. Fewer than two stops means there is nothing to choose, so the list is empty.
      */
     fun chips(range: ZoomRange, current: Float): List<ZoomChip> {
         val stops = stops(range)
         if (stops.size < 2) return emptyList()
-        val matched = stops.firstOrNull { abs(it - current) <= MATCH_TOLERANCE }
-        return if (matched != null) {
-            stops.map { ZoomChip(it, active = it == matched) }
-        } else {
-            (stops + current).sorted().map { ZoomChip(it, active = it == current) }
-        }
+        val nearest = stops.minBy { abs(ln(current / it)) }
+        return stops.map { if (it == nearest) ZoomChip(it, active = true, shown = current) else ZoomChip(it, active = false) }
+    }
+
+    /**
+     * Where a pinch that went from [start] to [end] comes to rest, as in the old app: on 1x when it ends close to it
+     * and moved towards or across it, so the main camera is easy to hit. Null: it stays. Only where [range] goes below 1x.
+     */
+    fun pinchSnap(start: Float, end: Float, range: ZoomRange): Float? {
+        if (range.min >= 1f || start == 1f || end == 1f || end !in PINCH_SNAP) return null
+        val movedAway = (start < 1f) == (end < 1f) && abs(end - 1f) >= abs(start - 1f)
+        return if (movedAway) null else 1f
     }
 }

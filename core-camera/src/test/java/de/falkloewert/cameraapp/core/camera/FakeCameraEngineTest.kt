@@ -30,8 +30,7 @@ class FakeCameraEngineTest {
     fun switchingLensRebindsWithNewRange() {
         bound().dispatch(CameraAction.SelectLens(LensFacing.FRONT))
         assertEquals(BindingStatus.BOUND, engine.state.value.binding)
-        // The front camera (1x to 4x, no lens data) is a single lens: at most 2x digital.
-        assertEquals(ZoomRange(1f, 2f), engine.state.value.zoomRange)
+        assertEquals(ZoomRange(1f, 4f), engine.state.value.zoomRange)
     }
 
     @Test
@@ -89,11 +88,11 @@ class FakeCameraEngineTest {
     }
 
     @Test
-    fun slowMotionZoomsOneToTwoXAndOtherModesGetTheirRangeBack() {
+    fun slowMotionStartsAtOneXAndOtherModesGetTheirRangeBack() {
         bound().dispatch(CameraAction.SetZoom(0.5f))
         engine.dispatch(CameraAction.SelectMode(CaptureMode.SLOW_MOTION))
         assertEquals(1f, engine.state.value.zoomRatio, 0f)
-        assertEquals(ZoomRange(1f, 2f), engine.state.value.zoomRange)
+        assertEquals(ZoomRange(1f, 30f), engine.state.value.zoomRange)
         engine.dispatch(CameraAction.SetZoom(0.5f))
         assertEquals(1f, engine.state.value.zoomRatio, 0f)
         engine.dispatch(CameraAction.SelectMode(CaptureMode.PHOTO))

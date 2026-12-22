@@ -695,8 +695,21 @@ class CameraViewModel(
 
     fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
 
-    /** [factor] is the scale change of one pinch step; the engine clamps to the zoom range. */
-    fun pinchZoom(factor: Float) = setZoom(engine.state.value.zoomRatio * factor)
+    /** Zoom when the running pinch started, null without one. */
+    private var pinchStart: Float? = null
+
+    /** [factor] is the scale change of one pinch step. It counts double, as in the old app (#269): 0.5x to 30x in few moves. */
+    fun pinchZoom(factor: Float) {
+        val zoom = engine.state.value.zoomRatio
+        if (pinchStart == null) pinchStart = zoom
+        setZoom(zoom * factor * factor)
+    }
+
+    fun endPinch() {
+        val start = pinchStart ?: return
+        pinchStart = null
+        ZoomStops.pinchSnap(start, engine.state.value.zoomRatio, uiState.value.zoomRange)?.let(::setZoom)
+    }
 
     /** Raw `OrientationEventListener` angle; only a change of the snapped quarter turn reaches the camera. */
     fun onDeviceOrientation(sensorDegrees: Int) {

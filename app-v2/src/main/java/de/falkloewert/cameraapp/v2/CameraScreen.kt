@@ -104,6 +104,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -149,7 +150,7 @@ import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
-import de.falkloewert.cameraapp.core.ui.components.ZoomPill
+import de.falkloewert.cameraapp.core.ui.components.ZoomControl
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
@@ -800,6 +801,8 @@ fun CameraScreen(
         if (timerPicking) timerPicking = false else sheet.moveTo(false)
     }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
+    // A pinch on the viewfinder is running: the zoom pill shows its wheel (#269).
+    var pinching by remember { mutableStateOf(false) }
     var bubbleMoving by remember { mutableStateOf(false) }
     // A tapped bubble shows its handle and arrows; a tap on the viewfinder then only lets go of it (Falk 2026-12-07:
     // no focus jump that a recording would keep).
@@ -873,7 +876,29 @@ fun CameraScreen(
                             )
                         }
                         .pointerInput(Unit) {
-                            detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) viewModel.pinchZoom(zoom) }
+                            detectTransformGestures { _, _, zoom, _ ->
+                                if (zoom != 1f) {
+                                    pinching = true
+                                    viewModel.pinchZoom(zoom)
+                                }
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            // The detector above does not tell when it ends: a pinch lasts as long as two fingers are down.
+                            val endPinch = {
+                                pinching = false
+                                viewModel.endPinch()
+                            }
+                            try {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.changes.count { it.pressed } < 2) endPinch()
+                                    }
+                                }
+                            } finally {
+                                endPinch()
+                            }
                         },
                 )
                 // Above the viewfinder gestures: a tap on the bubble does not focus the camera in the frame.
@@ -1093,6 +1118,7 @@ fun CameraScreen(
                 }
             },
             footer = footer,
+            pinching = pinching,
             onThumbnailBounds = { thumbnailBounds = it },
             filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             tipPicker = tipPicker,
@@ -1189,6 +1215,7 @@ private fun Controls(
     onOpenPanel: (Control) -> Unit,
     onPanelHint: (String) -> Unit,
     footer: CameraFooter,
+    pinching: Boolean,
     onThumbnailBounds: (Rect) -> Unit,
     filmchenOn: Boolean,
     tipPicker: AstroTipPicker,
@@ -1216,7 +1243,19 @@ private fun Controls(
             FadeAway(
                 state.zoomChips.takeIf { panel == null && it.isNotEmpty() },
                 Modifier.zIndex(if (panel == null) 1f else 0f),
-            ) { chips -> Tagged(Control.ZOOM) { ZoomPill(chips, onZoom = viewModel::setZoom) } }
+            ) { chips ->
+                Tagged(Control.ZOOM) {
+                    ZoomControl(
+                        chips = chips,
+                        range = state.zoomRange.min..state.zoomRange.max,
+                        onZoom = viewModel::setZoom,
+                        pinching = pinching,
+                        // The microphone would pick up the ticks.
+                        haptics = !state.isRecording,
+                        glyphAngle = glyphAngle,
+                    )
+                }
+            }
             FadeAway(ruler.takeIf { panel != null }) { value ->
                 ProRuler(value, state.adjustmentBadge) { step ->
                     if (value.control == Control.PRO_BRIGHTNESS) viewModel.setExposure(step)

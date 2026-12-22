@@ -772,10 +772,10 @@ class CameraXEngine(
         boundPlan = planFor(current, caps, target)
         emit(
             CameraEvent.Bound(
-                zoomRange = CameraStateReducer.usefulZoom(
+                zoomRange = CameraStateReducer.zoomLimits(
                     zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
                     current.mode,
-                    caps.forFacing(current.lens),
+                    current.lens,
                 ),
                 exposureRange = exposure,
                 warmthAvailable = watchWhiteBalance &&
