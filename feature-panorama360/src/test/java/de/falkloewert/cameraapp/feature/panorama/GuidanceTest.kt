@@ -278,6 +278,25 @@ class GuidanceTest {
         }
     }
 
+    @Test fun steepViewsAimAtStraightUpOrDown() {
+        assertFalse(overhead(-66.0, before = false))
+        assertTrue(overhead(-66.0, before = true))
+        assertTrue(overhead(-70.0, before = false))
+        assertTrue(overhead(70.0, before = false))
+        assertFalse(overhead(60.0, before = true))
+        // Held straight, down is further down. Turned by a quarter it lies at the side of the picture.
+        val down = Pose(30.0, -80.0).plumb()
+        assertEquals(0.0, down.right, 1e-6)
+        assertEquals(-10.0, down.up, 1e-6)
+        assertEquals(10.0, Pose(30.0, 80.0).plumb().up, 1e-6)
+        val side = Pose(30.0, -80.0, 90.0).plumb()
+        assertEquals(10.0, side.right, 1e-6)
+        assertEquals(0.0, side.up, 1e-6)
+        // Past the pole the compass direction flips, the way keeps its size and changes its side.
+        val past = Pose(-150.0, -88.0, 180.0).plumb()
+        assertEquals(2.0, past.up, 1e-6)
+    }
+
     @Test fun viewerWrapsAndStopsAtThePoles() {
         val view = ViewAngle(175f).move(-100f, 5000f, 10f, 500)
         assertEquals(-168f, view.yaw, .01f)

@@ -23,7 +23,6 @@
     <string name="sphere">360° · follow the targets around you, above and below</string>
     <string name="waiting">Getting ready…</string>
     <string name="targets">%1$d / %2$d</string>
-    <string name="zoom">%1$.1f×</string>
     <string name="saved">Panorama saved</string>
     <string name="discarded">Capture discarded</string>
     <string name="pano_channel">Panorama stitching</string>

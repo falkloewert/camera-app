@@ -23,7 +23,6 @@
     <string name="sphere">360° · Zielen rundum, oben und unten folgen</string>
     <string name="waiting">Wird vorbereitet…</string>
     <string name="targets">%1$d / %2$d</string>
-    <string name="zoom">%1$.1f×</string>
     <string name="saved">Panorama gespeichert</string>
     <string name="discarded">Serie verworfen</string>
     <string name="pano_channel">Panorama zusammenfügen</string>

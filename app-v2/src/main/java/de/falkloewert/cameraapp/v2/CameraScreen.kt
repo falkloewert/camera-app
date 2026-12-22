@@ -153,6 +153,7 @@ import de.falkloewert.cameraapp.core.ui.components.ModeBar
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import de.falkloewert.cameraapp.core.ui.components.ZoomPill
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors

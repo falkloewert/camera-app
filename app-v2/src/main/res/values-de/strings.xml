@@ -34,7 +34,6 @@
     <string name="world_video">Video</string>
     <string name="open_last_capture">Letzte Aufnahme öffnen</string>
     <string name="no_capture_yet">Noch keine Aufnahme</string>
-    <string name="zoom_to">Zoom %1$s</string>
     <string name="slow_motion_rate">%1$d-fach langsamer</string>
     <string name="time_lapse_factor">%1$d-fach schneller</string>
     <string name="mode_astro">Astro</string>

@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -42,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -51,7 +53,10 @@ import de.falkloewert.cameraapp.core.camera.capability.*
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
+import de.falkloewert.cameraapp.core.ui.components.ZoomChip
+import de.falkloewert.cameraapp.core.ui.components.ZoomPill
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlin.math.*
 import kotlinx.coroutines.*
 
@@ -182,13 +187,18 @@ fun PanoramaScreen(
     }
     var onLevel by remember { mutableStateOf(false) }
     var onTilt by remember { mutableStateOf(false) }
+    var over by remember { mutableStateOf(false) }
     SideEffect {
+        over = pose != null && overhead(pose.pitch, over)
         onLevel = pose != null && levelled(roll, onLevel)
         onTilt = pose != null && levelled(tilt, onTilt)
     }
     // During a series a vibration means that a photo was taken, nothing else.
     LaunchedEffect(onLevel) {
-        if (onLevel && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        if (onLevel && !over && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    }
+    LaunchedEffect(over && onTilt) {
+        if (over && onTilt && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
     val hint = when {
         message != null -> stringResource(checkNotNull(message))
@@ -260,7 +270,7 @@ fun PanoramaScreen(
                     aims = aims.associate { (goal, way) -> goal.before to way }, aiming = active != null, roll = roll, tilt = tilt,
                     // Before the start the number is the plain tilt of the camera, in a series what is left to go.
                     shown = if (active != null) tilt else if (onTilt) rest else pose.pitch,
-                    levelled = onLevel, tilted = onTilt, capturing = active?.capturing == true,
+                    plumb = if (over) pose.plumb() else null, levelled = onLevel, tilted = onTilt, capturing = active?.capturing == true,
                     angle = (rotation - display) * 90f, mirrored = front,
                 )
             }
@@ -291,21 +301,14 @@ fun PanoramaScreen(
         val wide = lens.zoomRange.min
         AnimatedVisibility(
             visible = !busy && wide < 0.95f && validOptics(checkNotNull(lens.shortTangent), wide),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = shutterBottom + 124.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize + CameraUiMetrics.ZoomPillGap),
             enter = fadeIn(tween(250)), exit = fadeOut(tween(250)),
         ) {
-            Row(Modifier.background(Color.Black.copy(alpha = .7f), CircleShape).testTag("PANO_LENS")) {
-                for (value in listOf(wide, 1f)) {
-                    TextButton(
-                        enabled = !busy,
-                        onClick = { zoom = value; message = null },
-                        colors = ButtonDefaults.textButtonColors(
-                            containerColor = if (zoom == value) Color.White else Color.Transparent,
-                            contentColor = if (zoom == value) Color.Black else Color.White,
-                        ),
-                    ) { Text(if (value == 1f) "1×" else stringResource(R.string.zoom, value)) }
-                }
-            }
+            ZoomPill(
+                listOf(wide, 1f).map { ZoomChip(it, active = it == zoom) },
+                onZoom = { if (!busy) { zoom = it; message = null } },
+                Modifier.testTag("PANO_LENS"),
+            )
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = shutterBottom, start = 28.dp, end = 28.dp)) {
             Box(Modifier.align(Alignment.CenterStart)) {
@@ -348,8 +351,14 @@ private val RING = 28.dp
 private val DOT = 8.dp
 private val REACH = 150.dp
 
+/** Looking straight down before the start: the ring, its edge this many degrees away. */
+private val BOWL = 34.dp
+private const val BOWL_DEGREES = 20.0
+
 /** Quick enough to feel attached, slow enough to hide the steps of the sensor. No overshoot. */
 private val GLIDE = spring<Float>(dampingRatio = 1f, stiffness = 600f)
+
+private fun lerp(from: Float, to: Float, part: Float) = from + (to - from) * part
 
 @Composable
 private fun glide(target: Float) = animateFloatAsState(target, GLIDE, label = "glide")
@@ -385,6 +394,8 @@ private fun dot(way: TargetError?, near: Boolean, capturing: Boolean, mirrored: 
  * One line for both ways to hold the phone wrong: it turns with the [roll] and moves up and down with the [tilt],
  * until it lies between the two fixed marks. During a series it runs through the next target. Before, it stays in the
  * middle at any slant between level and straight up or down, there only its turn matters. The numbers say the same.
+ * Looking steeply up or down there is no horizon: the line shrinks to a cross, which moves into the ring with
+ * [plumb], the way to straight up or down, and still turns with the roll. During a series it sits on the next target.
  * All of it turns with the device, not with the screen. [aims] are keyed by [Goal.before].
  */
 @Composable
@@ -394,6 +405,7 @@ private fun Guide(
     roll: Double,
     tilt: Double,
     shown: Double,
+    plumb: TargetError?,
     levelled: Boolean,
     tilted: Boolean,
     capturing: Boolean,
@@ -420,9 +432,27 @@ private fun Guide(
         else -> -tilt * DEGREE.value * (1 - ((abs(tilt) - 10) / 15).coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) })
     }
     val height = glide(way.toFloat())
-    val lineColor = signal(levelled)
+    val cross = animateFloatAsState(if (plumb != null) 1f else 0f, tween(350), label = "cross")
+    val target = if (aiming) aims.values.minByOrNull { hypot(it.right, it.up) } else plumb
+    var spot by remember { mutableStateOf(Offset.Zero) }
+    if (target != null) {
+        val scale = if (aiming) DEGREE.value else (BOWL.value / BOWL_DEGREES).toFloat()
+        val reach = if (aiming) REACH.value else BOWL.value
+        val offset = Offset((if (mirrored) -target.right else target.right).toFloat(), -target.up.toFloat()) * scale
+        val length = offset.getDistance()
+        spot = when {
+            !aiming && tilted -> Offset.Zero
+            length > reach -> offset * (reach / length)
+            else -> offset
+        }
+    }
+    val spotX = glide(spot.x)
+    val spotY = glide(spot.y)
+    val aimed = fade(!aiming || target != null && !capturing)
+    // Before the start the moving cross is always yellow, to tell it from the fixed one.
+    val lineColor = signal(levelled || plumb != null && !aiming)
     val markColor = signal(levelled && tilted)
-    val ringColor = signal(capturing || hit)
+    val ringColor = signal(capturing || hit || plumb != null && !aiming && tilted)
     val ring = fade(aiming)
     val fill = fade(capturing, 0.35f)
     var here by remember { mutableStateOf(false) }
@@ -437,16 +467,17 @@ private fun Guide(
                 drawLine(Color.Black.copy(alpha = 0.35f * color.alpha), from, to, (width + 2.dp).toPx(), StrokeCap.Round)
                 drawLine(color, from, to, width.toPx(), StrokeCap.Round)
             }
-            for (side in listOf(-1f, 1f)) {
-                val mark = center + Offset(side * 118.dp.toPx(), 0f)
-                line(mark, mark + Offset(side * 14.dp.toPx(), 0f), markColor.value, 3.dp)
-            }
-            val down = height.value.dp.toPx()
-            withTransform({ rotate(turn.value, center); translate(top = down) }) {
-                // Leaves the middle free while passing it.
-                val clear = (RING + 8.dp).toPx()
-                val gap = if (abs(down) < clear) sqrt(clear * clear - down * down) else 0f
-                for (side in listOf(-1f, 1f)) line(center + Offset(side * gap, 0f), center + Offset(side * 108.dp.toPx(), 0f), lineColor.value)
+            val steep = cross.value
+            val radius = lerp(BOWL, RING, ring.value)
+            // The two marks beside the line move in and become the notches of the ring.
+            val notch = lerp(118.dp, radius + 5.dp, steep).toPx()
+            val notchEnd = lerp(132.dp, radius + 11.dp, steep).toPx()
+            val notchWidth = lerp(3.dp, 2.dp, steep)
+            for (quarterTurn in 0..3) {
+                val upright = quarterTurn % 2 == 1
+                if (upright && steep == 0f) continue
+                val color = markColor.value.let { if (upright) it.copy(alpha = it.alpha * steep) else it }
+                rotate(quarterTurn * 90f) { line(center + Offset(notch, 0f), center + Offset(notchEnd, 0f), color, notchWidth) }
             }
             if (ring.value < 1f) {
                 val arm = 6.dp.toPx()
@@ -454,16 +485,37 @@ private fun Guide(
                 line(center - Offset(arm, 0f), center + Offset(arm, 0f), color)
                 line(center - Offset(0f, arm), center + Offset(0f, arm), color)
             }
-            if (ring.value > 0f) {
-                val radius = RING.toPx() * (0.6f + 0.4f * ring.value)
-                drawCircle(Color.Black.copy(alpha = 0.35f * ring.value), radius, style = Stroke(4.dp.toPx()))
-                drawCircle(CameraChromeColors.levelerFocusSignal.copy(alpha = fill.value), radius)
-                drawCircle(ringColor.value.copy(alpha = ring.value), radius, style = Stroke(2.dp.toPx()))
+            val round = max(ring.value, steep)
+            if (round > 0f) {
+                val size = radius.toPx() * (0.6f + 0.4f * round)
+                drawCircle(Color.Black.copy(alpha = 0.35f * round), size, style = Stroke(4.dp.toPx()))
+                drawCircle(CameraChromeColors.levelerFocusSignal.copy(alpha = fill.value), size)
+                drawCircle(ringColor.value.copy(alpha = round), size, style = Stroke(2.dp.toPx()))
+            }
+            // The line stands off the middle along its own upright, the cross anywhere.
+            val down = height.value.dp.toPx()
+            val lean = Math.toRadians(turn.value.toDouble())
+            val hung = Offset((-sin(lean) * down).toFloat(), (cos(lean) * down).toFloat())
+            val at = lerp(hung, Offset(spotX.value.dp.toPx(), spotY.value.dp.toPx()), steep)
+            // The line leaves the middle free while passing it, the cross only the dot of a series.
+            val clear = (RING + 8.dp).toPx()
+            val gap = lerp(if (abs(down) < clear) sqrt(clear * clear - down * down) else 0f, (DOT + 4.dp).toPx() * ring.value, steep)
+            val end = lerp(108.dp, lerp(10.dp, DOT + 14.dp, ring.value), steep).toPx()
+            val color = lineColor.value.let { it.copy(alpha = it.alpha * lerp(1f, aimed.value, steep)) }
+            withTransform({ translate(at.x, at.y); rotate(turn.value, center) }) {
+                for (side in listOf(-1f, 1f)) {
+                    line(center + Offset(side * gap, 0f), center + Offset(side * end, 0f), color)
+                    if (steep > 0f) {
+                        // Grows out of the line.
+                        val tip = gap + (end - gap).coerceAtMost(20.dp.toPx()) * steep
+                        line(center + Offset(0f, side * gap), center + Offset(0f, side * tip), color.copy(alpha = color.alpha * steep))
+                    }
+                }
             }
             for (dot in dots.sortedBy { it.alpha.value }) {
-                val at = center + Offset(dot.x.value.dp.toPx(), dot.y.value.dp.toPx())
-                drawCircle(Color.Black.copy(alpha = 0.35f), (DOT + 1.5.dp).toPx(), at, dot.alpha.value)
-                drawCircle(dot.color.value, DOT.toPx(), at, dot.alpha.value)
+                val place = center + Offset(dot.x.value.dp.toPx(), dot.y.value.dp.toPx())
+                drawCircle(Color.Black.copy(alpha = 0.35f), (DOT + 1.5.dp).toPx(), place, dot.alpha.value)
+                drawCircle(dot.color.value, DOT.toPx(), place, dot.alpha.value)
             }
         }
         Row(

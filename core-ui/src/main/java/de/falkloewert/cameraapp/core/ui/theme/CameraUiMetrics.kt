@@ -14,6 +14,9 @@ object CameraUiMetrics {
     val ZoomCellSize = 48.dp
     val ZoomActiveCircleDiameter = 44.dp
 
+    /** From the top of the shutter's touch target to the pill. */
+    val ZoomPillGap = 29.dp
+
     /** The four stops of §6.3 give 192 dp; a pinch value or a missing stop changes the width by a cell. */
     fun zoomPillWidth(stops: Int): Dp = ZoomCellSize * stops
 

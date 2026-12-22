@@ -211,6 +211,12 @@ internal class RollSense {
     }
 }
 
+/** Looking so steeply up or down that a horizon means nothing. Lets go later than it starts, so it doesn't flicker. */
+internal fun overhead(pitch: Double, before: Boolean) = abs(pitch) > if (before) 62 else 68
+
+/** Way to straight up or straight down, whichever is nearer. */
+internal fun Pose.plumb(): TargetError = errorTo(Pose(yaw, if (pitch < 0) -90.0 else 90.0))
+
 /** Level line of the guided viewfinder: snaps at 1 degree, lets go above 2.5 (DESIGN-SYSTEM 6.2). */
 internal fun levelled(roll: Double, before: Boolean) = abs(roll) <= if (before) 2.5 else 1.0
 

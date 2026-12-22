@@ -1,11 +1,9 @@
 package de.falkloewert.cameraapp.v2
 
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import kotlin.math.abs
 import kotlin.math.ceil
-
-/** One zoom button: [active] marks the current zoom (the exact stop, or the live pinch value). */
-data class ZoomChip(val ratio: Float, val active: Boolean)
 
 /**
  * Zoom shortcut buttons. The stops are device-independent, only those inside the zoom range the

@@ -1,4 +1,4 @@
-package de.falkloewert.cameraapp.v2
+package de.falkloewert.cameraapp.core.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,17 +19,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import de.falkloewert.cameraapp.core.ui.R
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraTextStyles
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 
+/** One zoom button: [active] marks the current zoom (the exact stop, or the live pinch value). */
+data class ZoomChip(val ratio: Float, val active: Boolean)
+
 /**
  * Zoom stops as one translucent pill (`docs/DESIGN-SYSTEM.md` §6.3): a 48 dp cell per stop, the active one a white
- * 44 dp circle. Which stops there are and which is active comes from [ZoomStops]; only the look lives here.
+ * 44 dp circle. Which stops there are and which is active is up to the caller; only the look lives here.
  */
 @Composable
-internal fun ZoomPill(chips: List<ZoomChip>, onZoom: (Float) -> Unit, modifier: Modifier = Modifier) {
+fun ZoomPill(chips: List<ZoomChip>, onZoom: (Float) -> Unit, modifier: Modifier = Modifier) {
     if (chips.isEmpty()) return
     Row(
         modifier = modifier
