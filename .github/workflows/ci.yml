@@ -1,15 +1,11 @@
 name: Android CI
 
 on:
+  # Every PR: "Build, Unit Tests & Lint" is a required check, so docs/rust-only PRs need this
+  # workflow to trigger too. The `changes` job skips the heavy build job for them, and GitHub
+  # treats a skipped job as passing the required check (same pattern as ui-evidence.yml).
   pull_request:
     branches: [master]
-    paths-ignore:
-      - 'docs/**'
-      - 'rust/**'
-      - 'scripts/check-rust.sh'
-      - 'docker/rust-builder.Dockerfile'
-      - '.github/workflows/rust-ci.yml'
-      - '*.md'
   push:
     branches: [master]
     paths-ignore:
@@ -26,8 +22,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Build needed?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          # push is filtered by paths-ignore above, workflow_dispatch always runs.
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          FILES="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename')"
+          if printf '%s\n' "$FILES" | grep -qvE '^(docs/|rust/|scripts/check-rust\.sh$|docker/rust-builder\.Dockerfile$|\.github/workflows/rust-ci\.yml$|[^/]+\.md$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Only docs/rust files changed: Android build skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   build-and-test:
     name: Build, Unit Tests & Lint
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
