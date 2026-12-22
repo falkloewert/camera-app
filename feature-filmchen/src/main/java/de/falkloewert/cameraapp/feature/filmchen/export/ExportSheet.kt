@@ -190,14 +190,6 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
         selected = !cuts,
         onClick = { cuts = false },
     )
-    if (film != null && film.analysisMs > 0) {
-        Text(
-            stringResource(R.string.filmchen_export_stabilized),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 72.dp, end = 24.dp, bottom = 4.dp),
-        )
-    }
     if (!cuts && bestSide != null && film != null) {
         Quality(bestSide, preferBest) {
             preferBest = it

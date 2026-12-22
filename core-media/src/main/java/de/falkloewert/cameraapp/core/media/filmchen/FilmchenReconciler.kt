@@ -31,6 +31,7 @@ object FilmchenReconciler {
      * - deleted Filmchen (deletedAt != null): never changed.
      * - folder without manifest: new Filmchen, createdAt = earliest dateAddedMs, dayIndex from parseFolder if it
      *   parses, else customName = folder.
+     * - photos taken while a video was recording are saved before it and go behind it ([joinedBy]).
      * - clips in the manifest that are missing on disk are kept (they may be imported from elsewhere).
      *   An own clip that a gallery app put back under a new URI takes its old place instead of being appended ([relinked]).
      */
@@ -57,7 +58,7 @@ object FilmchenReconciler {
             createdAt = sorted.first().dateAddedMs,
             dayIndex = parsed?.second ?: 1,
             customName = if (parsed == null) folder else null,
-            clips = sorted.distinctBy { it.uri }.map { it.piece() },
+            clips = sorted.distinctBy { it.uri }.fold(emptyList()) { clips, found -> clips.joinedBy(found) },
             updatedAt = now,
         )
     }
@@ -82,10 +83,20 @@ object FilmchenReconciler {
         val added = sorted
             .filter { it.uri !in knownUris }
             .distinctBy { it.uri }
-            .map { it.piece() }
         if (added.isEmpty() && filled == stored.clips && removed == stored.removed) return null
         // A clip joining a Filmchen whose clips are in the trash (#118) lifts the lock: it is not "Clips gelöscht" any more.
-        return known.copy(clips = filled + added, removed = removed, updatedAt = now, clipsTrashedAt = if (added.isEmpty()) known.clipsTrashedAt else null)
+        return known.copy(clips = added.fold(filled) { clips, found -> clips.joinedBy(found) }, removed = removed, updatedAt = now, clipsTrashedAt = if (added.isEmpty()) known.clipsTrashedAt else null)
+    }
+
+    /**
+     * [found] at the end of the film. A photo taken during a recording (#195) is in the film before the video is
+     * saved: the video goes in front of the own photos at the end that are not older than its start (the time in its
+     * name), else the photo would open the scene it was taken in.
+     */
+    private fun List<FilmchenClip>.joinedBy(found: ScannedClip): List<FilmchenClip> {
+        val start = found.takenMs?.takeUnless { found.photo } ?: return this + found.piece()
+        val during = takeLastWhile { it.photo && !it.imported && it.addedAt >= start }
+        return dropLast(during.size) + found.piece() + during
     }
 
     /** How far a file name's second may be off the clip's addedAt (rounding, the time the row was written). */

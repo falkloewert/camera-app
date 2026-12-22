@@ -33,6 +33,29 @@ class FilmchenReconcilerTest {
         assertEquals(existing.createdAt, f.createdAt)
     }
 
+    @Test fun photosTakenDuringARecordingGoBehindItsVideo() {
+        fun photo(uri: String, added: Long) = scanned(uri, "2026-12-07", added, 0).copy(photo = true)
+        fun video(uri: String, start: Long, end: Long) = scanned(uri, "2026-12-07", end).copy(takenMs = start)
+        val older = photo("older", 5)
+        val video = video("video", start = 20, end = 50)
+        val during = listOf(photo("a", 20), photo("b", 30))
+        val order = listOf("older", "video", "a", "b")
+
+        // One by one as the camera saves them: the photos are in the film before the video is.
+        val saved = FilmchenReconciler.reconcile(listOf(film(clips = listOf(older.piece()))), listOf(older) + during, now).single()
+        assertEquals(listOf("older", "a", "b"), saved.clips.map { it.uri })
+        assertEquals(order, FilmchenReconciler.reconcile(listOf(saved), listOf(older) + during + video, now).single().clips.map { it.uri })
+        // All at once after a crash, with and without a manifest.
+        assertEquals(order, FilmchenReconciler.reconcile(listOf(film()), listOf(older) + during + video, now).single().clips.map { it.uri })
+        assertEquals(order, FilmchenReconciler.reconcile(emptyList(), listOf(older) + during + video, now).single().clips.map { it.uri })
+        // The next recording goes behind them.
+        val next = video("next", start = 60, end = 90)
+        assertEquals(order + "next", FilmchenReconciler.reconcile(emptyList(), listOf(older) + during + video + next, now).single().clips.map { it.uri })
+        // A gallery photo the user added is not from the recording.
+        val gallery = FilmchenEdit.photoPiece("gallery", 40, imported = true)
+        assertEquals(listOf("gallery", "video"), FilmchenReconciler.reconcile(listOf(film(clips = listOf(gallery))), listOf(video), now).single().clips.map { it.uri })
+    }
+
     @Test fun removedPiecesAreNotAddedAgainButGetTheirDuration() {
         val existing = film(clips = listOf(FilmchenClip("u1", 10, 1000, id = "p1")))
             .copy(removed = listOf(RemovedPiece(FilmchenClip("u2", 20, 0, id = "p2"), afterId = "p1")))

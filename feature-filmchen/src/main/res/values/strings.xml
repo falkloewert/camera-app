@@ -111,8 +111,8 @@
     <string name="filmchen_editor_hold_less">Shorter</string>
     <string name="filmchen_editor_hold_more">Longer</string>
     <string name="filmchen_editor_stabilize">Stabilize</string>
-    <string name="filmchen_editor_stabilize_hint">Only in the exported film (1080p). Edges are cropped slightly.</string>
-    <string name="filmchen_export_stabilized">Stabilization crops the edges in the film only (1080p). Clips for editing apps remain unstabilized.</string>
+    <string name="filmchen_editor_stabilize_on">Stabilize on, visible in the exported film</string>
+    <string name="filmchen_editor_photo_no_stabilize">A photo cannot be stabilized</string>
     <string name="filmchen_export_analyzing">Analyzing motion</string>
     <string name="filmchen_export_failed_analysis">Could not analyze motion. Turn off Stabilize and try again. The originals are unchanged.</string>
     <string name="filmchen_editor_zoom">Gentle zoom</string>

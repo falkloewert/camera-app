@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-23 (Filmchen, nach Falks Pixel-Test #236)** Foto während der Videoaufnahme steht im Filmchen jetzt hinter dem Video statt davor. „Stabilisieren“ ist ein An/aus-Knopf in der Werkzeugleiste und wirkt stärker (Zeitfenster bis ±1 s statt ±250 ms, Rand bis 8 % je Seite). Hinweise zu Randbeschnitt und 1080p entfernt.
+
 - **2026-12-19 (Filmchen stabilisieren #236)** Videos im Editor einzeln markieren und beim Film-Export in 1080p lokal beruhigen. Randbeschnitt, Fortschritt und Abbruch, Original und Ton bleiben erhalten. Vorschau und Schnitt-App-Clips zeigen keine Stabilisierung.
 
 - **2026-12-19 (Astro-Modus #224)** Nacht-Blatt/Modus-Leiste bieten jetzt **Astro** (vorher grauer Platzhalter): Auslöser mit Sternen, Start ohne Stativ, Warten auf Ruhe („Handy ablegen / hinstellen“, X bricht ab), 3-s-Countdown mit Ton (Lautlos-Modus bleibt stumm), Fokus ∞. Eigene Camera2-Pipeline (AE aus, manuelle Zeit/ISO, YUV-Frames) plant die Dauer aus dem Anfangsbild (am Pixel kalibrierte Kurve, max. 4 min) und stapelt die Frames als Mittelwert mit progressiver Vorschau; großer Timer + echter Fortschrittsring, X → Stopp-Viereck nach dem ersten Frame, „Für bessere Fotos länger warten“/Wackel-Warnung über dem Auslöser, 1,5-s-Aufhebe-Puffer und einmaliger Hinweis „Gespeichert · Wackler erkannt“. Stack in 1920×1440-Klasse ohne Subpixel-Registrierung (Begründung im PR).

@@ -82,7 +82,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -134,6 +133,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import java.time.LocalDate
 import kotlinx.coroutines.coroutineScope
@@ -611,6 +611,8 @@ fun FilmchenEditorScreen(
     val photoNoSplit = stringResource(R.string.filmchen_editor_photo_no_split)
     val photoNoSound = stringResource(R.string.filmchen_editor_photo_no_sound)
     val photoNoTempo = stringResource(R.string.filmchen_editor_photo_no_tempo)
+    val photoNoStabilize = stringResource(R.string.filmchen_editor_photo_no_stabilize)
+    val stabilizeOn = stringResource(R.string.filmchen_editor_stabilize_on)
     val alreadyInGallery = stringResource(R.string.filmchen_editor_to_gallery_already)
     val saving = stringResource(R.string.filmchen_saving_to_gallery)
     val savedText = rememberSavedText()
@@ -823,11 +825,6 @@ fun FilmchenEditorScreen(
                     onZoom = { on -> editor.apply { FilmchenEdit.setZoom(it, selected.id, on) } },
                 )
             }
-            if (!readOnly && !tempoOpen && selected != null && !selected.photo && !selectedMissing && infos[selected.uri] != null) {
-                StabilizeRow(selected.stabilize) { on ->
-                    editor.apply { FilmchenEdit.setStabilize(it, selected.id, on) }
-                }
-            }
             when {
                 readOnly -> {
                     val daysLeft = FilmchenLabels.daysLeft(f.clipsTrashedAt ?: 0L, now())
@@ -892,6 +889,7 @@ fun FilmchenEditorScreen(
                     muted = selected?.muted == true,
                     rate = selected?.playbackRate ?: 1.0,
                     fit = selected?.fit == true,
+                    stabilize = selected?.photo == false && selected.stabilize,
                     removedCount = f.removed.size,
                     onSplit = {
                         player.pause()
@@ -930,6 +928,17 @@ fun FilmchenEditorScreen(
                             selected == null -> message(selectFirst)
                             selected.photo -> message(photoNoSound)
                             else -> editor.apply { FilmchenEdit.setMuted(it, selected.id, !selected.muted) }
+                        }
+                    },
+                    onStabilize = {
+                        when {
+                            selected == null -> message(selectFirst)
+                            selected.photo -> message(photoNoStabilize)
+                            else -> {
+                                editor.apply { FilmchenEdit.setStabilize(it, selected.id, !selected.stabilize) }
+                                // The preview shows the original: say where the effect is, else the button seems dead.
+                                if (!selected.stabilize) message(stabilizeOn)
+                            }
                         }
                     },
                     onRemoved = { sheet = Sheet.REMOVED },
@@ -1189,27 +1198,6 @@ private fun PhotoRow(holdMs: Long, zoom: Boolean, onHold: (Long) -> Unit, onZoom
     }
 }
 
-@Composable
-private fun StabilizeRow(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .testTag(VideoTool.EDITOR_STABILIZE.name)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(stringResource(R.string.filmchen_editor_stabilize), style = MaterialTheme.typography.bodyMedium)
-            Text(
-                stringResource(R.string.filmchen_editor_stabilize_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
 /** A button that fires on press and then repeats while held, from [REPEAT_START_MS] down to [REPEAT_FAST_MS]. */
 @Composable
 private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onStep: () -> Unit) {
@@ -1251,7 +1239,7 @@ private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onSte
     }
 }
 
-/** Up to six tools: they wrap into a second row on a narrow screen or a big font instead of cutting their labels. */
+/** Up to seven tools: they wrap into a second row on a narrow screen or a big font instead of cutting their labels. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Toolbar(
@@ -1260,12 +1248,14 @@ private fun Toolbar(
     muted: Boolean,
     rate: Double,
     fit: Boolean,
+    stabilize: Boolean,
     removedCount: Int,
     onSplit: () -> Unit,
     onTempo: () -> Unit,
     onRemove: () -> Unit,
     onFit: () -> Unit,
     onMute: () -> Unit,
+    onStabilize: () -> Unit,
     onRemoved: () -> Unit,
 ) {
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
@@ -1280,6 +1270,7 @@ private fun Toolbar(
             on = muted,
             onMute,
         )
+        Tool(R.drawable.ic_stabilize, stringResource(R.string.filmchen_editor_stabilize), selected && !photo, on = stabilize, onStabilize)
         if (removedCount > 0) {
             Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)
         }
@@ -1293,6 +1284,7 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
         Modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
+            .semantics { this.selected = on }
             .alpha(if (enabled) 1f else 0.38f)
             .widthIn(min = 48.dp)
             .heightIn(min = 48.dp)

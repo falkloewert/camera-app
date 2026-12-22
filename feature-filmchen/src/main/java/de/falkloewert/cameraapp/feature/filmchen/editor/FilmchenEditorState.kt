@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 
-/** Video-only switches above the toolbar, outside the capture screen's mode map. */
+/** Video-only on/off tools of the toolbar, outside the capture screen's mode map. */
 enum class VideoTool(val label: String) {
     EDITOR_STABILIZE("Stabilisieren"),
 }

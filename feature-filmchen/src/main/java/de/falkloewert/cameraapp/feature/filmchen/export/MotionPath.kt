@@ -14,34 +14,43 @@ internal class MotionPath {
     fun add(us: Long, shift: Shift?) {
         val prev = points.lastOrNull()
         require(prev == null || us > prev.us)
-        points += if (prev == null || shift == null || us - prev.us > WINDOW_US) {
+        points += if (prev == null || shift == null || us - prev.us > MAX_GAP_US) {
             Point(us, 0.0, 0.0, points.size)
         } else {
             Point(us, prev.x + shift.x, prev.y + shift.y, prev.shot)
         }
     }
 
-    /** Triangular time window, not a frame count. A steady pan through the window stays a pan. */
+    /**
+     * Triangular time window of up to [WINDOW_US] on both sides: long enough for the sway and steps of a handheld
+     * walk (0.5 to 2 Hz), while a steady pan stays a pan. Where the correction would leave the margin (a fast turn),
+     * the window narrows, and gradually before and after, so the picture neither jumps nor sticks at the margin.
+     */
     fun smooth(rotation: Int, checkActive: () -> Unit = {}): CorrectionTrack {
         check(points.isNotEmpty())
+        val ends = IntArray(points.size)
+        for (i in points.indices.reversed()) {
+            ends[i] = if (i < points.lastIndex && points[i + 1].shot == points[i].shot) ends[i + 1] else i
+        }
+        val windows = LongArray(points.size) { i ->
+            checkActive()
+            // Not longer than the shot, so mirroring it once fills the window on both sides.
+            var window = (points[ends[i]].us - points[points[i].shot].us).coerceIn(1L, WINDOW_US)
+            while (window > MIN_WINDOW_US && !offset(i, ends[i], window).fits()) window = window * 3 / 4
+            window
+        }
+        fun ease(i: Int, from: Int) {
+            if (points[i].shot == points[from].shot) windows[i] = minOf(windows[i], windows[from] + abs(points[i].us - points[from].us) / 2)
+        }
+        for (i in 1..points.lastIndex) ease(i, i - 1)
+        for (i in points.lastIndex - 1 downTo 0) ease(i, i + 1)
+
         var margin = 0f
         val samples = points.mapIndexed { i, p ->
             checkActive()
-            var dx = 0.0
-            var dy = 0.0
-            var total = 0.0
-            var first = i
-            while (first > p.shot && p.us - points[first - 1].us < WINDOW_US) first--
-            for (j in first..points.lastIndex) {
-                val q = points[j]
-                val weight = WINDOW_US - abs(q.us - p.us)
-                if (q.shot != p.shot || weight <= 0) break
-                dx += (q.x - p.x) * weight
-                dy += (q.y - p.y) * weight
-                total += weight
-            }
-            val x = (dx / total).toFloat().coerceIn(-MAX_MARGIN, MAX_MARGIN)
-            val y = (dy / total).toFloat().coerceIn(-MAX_MARGIN, MAX_MARGIN)
+            val raw = offset(i, ends[i], windows[i])
+            val x = raw.x.coerceIn(-MAX_MARGIN, MAX_MARGIN)
+            val y = raw.y.coerceIn(-MAX_MARGIN, MAX_MARGIN)
             margin = maxOf(margin, abs(x), abs(y))
             // The decoder gives unrotated buffers. Media3 effects see upright video.
             val upright = when (rotation) {
@@ -52,14 +61,43 @@ internal class MotionPath {
             }
             Correction(p.us - points.first().us, upright)
         }
-        // At most 5% on each side. A small allowance avoids edge sampling at the extreme shift.
+        // At most 8% on each side. A small allowance avoids edge sampling at the extreme shift.
         val scale = if (margin == 0f) 1f else 1f / (1f - 2f * (margin + 0.001f))
         return CorrectionTrack(samples, scale)
     }
 
+    /** From point [i] to the smoothed path. Beyond its first and last point ([end]) the shot goes on point-mirrored. */
+    private fun offset(i: Int, end: Int, window: Long): Shift {
+        val p = points[i]
+        var dx = 0.0
+        var dy = 0.0
+        var total = window.toDouble()
+        for (step in intArrayOf(-1, 1)) {
+            val edge = if (step < 0) p.shot else end
+            var j = i + step
+            while (true) {
+                val inside = if (step < 0) j >= edge else j <= edge
+                val q = points[if (inside) j else (2 * edge - j).takeIf { it in p.shot..end } ?: break]
+                val e = points[edge]
+                val weight = window - abs((if (inside) q.us else 2 * e.us - q.us) - p.us)
+                if (weight <= 0) break
+                dx += ((if (inside) q.x else 2 * e.x - q.x) - p.x) * weight
+                dy += ((if (inside) q.y else 2 * e.y - q.y) - p.y) * weight
+                total += weight
+                j += step
+            }
+        }
+        return Shift((dx / total).toFloat(), (dy / total).toFloat())
+    }
+
+    private fun Shift.fits() = abs(x) <= MAX_MARGIN && abs(y) <= MAX_MARGIN
+
     private companion object {
-        const val WINDOW_US = 250_000L
-        const val MAX_MARGIN = 0.049f
+        const val WINDOW_US = 1_000_000L
+        const val MIN_WINDOW_US = 60_000L
+        /** A longer gap between two frames starts a new shot. */
+        const val MAX_GAP_US = 250_000L
+        const val MAX_MARGIN = 0.079f
     }
 }
 
