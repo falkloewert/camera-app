@@ -194,7 +194,8 @@ fun Level(
                 drawText(
                     text,
                     color = rollColor.value,
-                    topLeft = center + Offset(2 * GAP.toPx(), -text.size.height - 1.dp.toPx()),
+                    // Beyond the fixed line, where neither of the moving ones gets.
+                    topLeft = center + Offset((LINE + TICK + 6.dp).toPx(), -text.size.height / 2f),
                     alpha = numberAlpha.value * upright,
                 )
             }
