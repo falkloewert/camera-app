@@ -1,6 +1,12 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
-import android.view.LayoutInflater
+import android.graphics.SurfaceTexture
+import android.util.Log
+import android.view.Gravity
+import android.view.Surface
+import android.view.TextureView
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,15 +26,16 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
-import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /**
@@ -59,7 +66,8 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
     val context = LocalContext.current
     val failed by rememberUpdatedState(layer.onFailed)
     val visible by rememberUpdatedState(layer.visible)
-    var ready by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) } // its view really holds a picture, the player's word is not enough
+    var aspect by remember { mutableStateOf(0f) }
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
             setSeekParameters(SeekParameters.EXACT)
@@ -71,7 +79,11 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
-                ready = true
+                Log.i("LAYER", "${layer.level} rendered first")
+            }
+
+            override fun onVideoSizeChanged(size: VideoSize) {
+                if (size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
             }
 
             override fun onPlayerError(error: PlaybackException) = failed()
@@ -100,13 +112,50 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
             snapshotFlow(timeMs).collectLatest {
                 if (!visible) delay(80) // the one in sight follows the finger, the others when it rests
                 player.seekTo(main.currentPosition)
+                // Paused there is only one frame, and it can miss the view: ask again. The player ignores a seek to where it is.
+                var nudge = 1L
+                while (withTimeoutOrNull(400) { snapshotFlow { ready }.first { it } } == null) {
+                    Log.i("LAYER", "${layer.level} nudge")
+                    player.seekTo(main.currentPosition + nudge)
+                    nudge = 1 - nudge
+                }
             }
         }
     }
     AndroidView(
-        factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.filmchen_player_view, null) as PlayerView).also { it.player = player } },
-        update = { it.resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM },
-        onRelease = { it.player = null },
+        factory = { ctx ->
+            val texture = TextureView(ctx).apply {
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    private var surface: Surface? = null
+
+                    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                        surface = Surface(texture).also(player::setVideoSurface)
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
+
+                    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+                        if (!ready) Log.i("LAYER", "${layer.level} updated px=${getBitmap(2, 2)?.getPixel(1, 1)?.toUInt()?.toString(16)}")
+                        ready = true
+                    }
+
+                    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                        ready = false
+                        player.clearVideoSurface(surface)
+                        surface?.release()
+                        return true
+                    }
+                }
+            }
+            val frame = AspectRatioFrameLayout(ctx).apply { addView(texture) }
+            FrameLayout(ctx).apply { addView(frame, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER)) }
+        },
+        update = {
+            (it.getChildAt(0) as AspectRatioFrameLayout).run {
+                resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                setAspectRatio(aspect)
+            }
+        },
         // Under the player's picture, not transparent: an unseen TextureView would get no frames.
         modifier = Modifier.fillMaxSize().zIndex(if (layer.visible && active && ready) 1f else -1f),
     )
