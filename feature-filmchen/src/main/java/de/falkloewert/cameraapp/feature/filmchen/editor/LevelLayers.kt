@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.view.Gravity
 import android.view.Surface
@@ -65,7 +66,8 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
     val context = LocalContext.current
     val failed by rememberUpdatedState(layer.onFailed)
     val visible by rememberUpdatedState(layer.visible)
-    var ready by remember { mutableStateOf(false) } // its view really holds a picture, the player's word is not enough
+    var ready by remember { mutableStateOf(false) } // its view really holds a picture
+    var view by remember { mutableStateOf<TextureView?>(null) }
     var aspect by remember { mutableStateOf(0f) }
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
@@ -89,6 +91,13 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
             player.release()
         }
     }
+    // The first frame can get lost on its way into the view although player and view both report it: look at the pixels.
+    LaunchedEffect(active, ready) {
+        while (active && !ready) {
+            delay(30)
+            ready = view?.holdsPicture() == true
+        }
+    }
     LaunchedEffect(active, playing, rate) {
         if (!active) {
             player.pause()
@@ -107,7 +116,7 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
             snapshotFlow(timeMs).collectLatest {
                 if (!visible) delay(80) // the one in sight follows the finger, the others when it rests
                 player.seekTo(main.currentPosition)
-                // Paused there is only one frame, and it can miss the view: ask again. The player ignores a seek to where it is.
+                // Paused there is only this one frame: ask again if it got lost. The player ignores a seek to where it is.
                 var nudge = 1L
                 while (withTimeoutOrNull(400) { snapshotFlow { ready }.first { it } } == null) {
                     player.seekTo(main.currentPosition + nudge)
@@ -119,6 +128,7 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
     AndroidView(
         factory = { ctx ->
             val texture = TextureView(ctx).apply {
+                view = this
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     private var surface: Surface? = null
 
@@ -128,9 +138,7 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
 
                     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
 
-                    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-                        ready = true
-                    }
+                    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 
                     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
                         ready = false
@@ -152,6 +160,12 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
         // Under the player's picture, not transparent: an unseen TextureView would get no frames.
         modifier = Modifier.fillMaxSize().zIndex(if (layer.visible && active && ready) 1f else -1f),
     )
+}
+
+/** An empty view is transparent, a black video is not. */
+private fun TextureView.holdsPicture(): Boolean {
+    val pixel = (if (isAvailable) getBitmap(1, 1) else null) ?: return false
+    return Color.alpha(pixel.getPixel(0, 0)).also { pixel.recycle() } != 0
 }
 
 private const val FINE_DRIFT_MS = 12
