@@ -577,7 +577,7 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
             protectSurface = false
             rebinds = cycle
             // The engine runs on Main.immediate without a Compose frame clock. Give the overlay one
-            // frame, yielding past the frame callback so unbind does not run before traversal.
+            // frame, yielding past the frame callback so the next bind does not take the surface before traversal.
             awaitFrame()
             yield()
             return
@@ -628,7 +628,7 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
         protectSurface = false
         rebinds = cycle
         // The engine runs on Main.immediate without a Compose frame clock. Give the overlay one
-        // frame, yielding past the frame callback so unbind does not run before traversal.
+        // frame, yielding past the frame callback so the next bind does not take the surface before traversal.
         awaitFrame()
         yield()
     }

@@ -689,7 +689,7 @@ class CameraXEngine(
         val closingDual = dualBinding
         val closingNight = boundNight
         val boundInfo = camera?.cameraInfo
-        var closedAt = 0L
+        var closed = false
         // Keep the old session's last frame before the next session takes the surface; the capture runs off the main
         // thread and is bounded, so a slow copy cannot hold the switch. The state is read again afterwards.
         if (camera != null) {
@@ -703,7 +703,7 @@ class CameraXEngine(
                         // meanwhile (#302). A clip films on until the last moment instead.
                         if (recording == null) {
                             unbind()
-                            closedAt = SystemClock.elapsedRealtime()
+                            closed = true
                         }
                         frozen.await()
                     }
@@ -727,10 +727,7 @@ class CameraXEngine(
                 // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
                 // and retries for seconds (Pixel 9 Pro). Leaving night alone only needs the bound camera.
                 recording?.stop()
-                if (closedAt == 0L) {
-                    unbind()
-                    closedAt = SystemClock.elapsedRealtime()
-                }
+                if (!closed) unbind()
                 val cameras = if (switchingDual) concurrentFrontBack(cameraProvider)?.toList().orEmpty() else listOfNotNull(boundInfo)
                 withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) { awaitClosed(cameras) }
                 // CLOSED precedes the physical teardown of a dual or night session (#185). The dual one says when it is
@@ -739,7 +736,7 @@ class CameraXEngine(
                     withTimeoutOrNull(HEAVY_SESSION_SETTLE_MS) { closingDual.inputs.awaitReleased() }
                         ?: Log.w(TAG, "Dual session did not report its end")
                 } else if (closingNight) {
-                    delay(HEAVY_SESSION_SETTLE_MS - (SystemClock.elapsedRealtime() - closedAt))
+                    delay(HEAVY_SESSION_SETTLE_MS)
                 }
             } finally {
                 heavyMs = SystemClock.elapsedRealtime() - heavyStarted
