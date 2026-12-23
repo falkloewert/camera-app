@@ -841,10 +841,10 @@ fun FilmchenEditorScreen(
                 layers = {
                     val span = committed.timed.firstOrNull { it.piece.id == compared?.id }
                     layers.forEach { layer ->
-                        key(layer.on, layer.item) {
+                        key(layer.on) {
                             CompareLayerView(
                                 layer, player, active = span != null && currentId == span.piece.id, playing = playing,
-                                rate = span?.playbackRate ?: 1.0, timeMs = { timeMs }, fit = compared?.fit == true,
+                                rate = span?.playbackRate ?: 1.0, moved = { timeMs to playlistNo }, fit = compared?.fit == true,
                             )
                         }
                     }

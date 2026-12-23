@@ -57,11 +57,11 @@ internal fun catchUpSpeed(driftMs: Long, rate: Double): Float? = when {
 
 /**
  * The picture of [layer] in step with [main]. Hidden it lies under the player's picture and stays up to date.
- * [active]: [main] is in this layer's piece. [timeMs] is only the signal that the paused player was moved.
+ * [active]: [main] is in this layer's piece. [moved] is only the signal that the paused player was moved or loaded anew.
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Boolean, playing: Boolean, rate: Double, timeMs: () -> Long, fit: Boolean) {
+internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Boolean, playing: Boolean, rate: Double, moved: () -> Any, fit: Boolean) {
     val context = LocalContext.current
     val failed by rememberUpdatedState(layer.onFailed)
     val visible by rememberUpdatedState(layer.visible)
@@ -72,9 +72,12 @@ internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Bool
         ExoPlayer.Builder(context).build().apply {
             setSeekParameters(SeekParameters.EXACT)
             trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
-            setMediaItem(layer.item, if (active) main.currentPosition else 0L)
-            prepare()
         }
+    }
+    // After a trim the view keeps its last picture until the new range is there.
+    LaunchedEffect(layer.item) {
+        player.setMediaItem(layer.item, if (active) main.currentPosition else 0L)
+        player.prepare()
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -112,7 +115,7 @@ internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Bool
         } else {
             player.pause()
             player.setScrubbingModeEnabled(true)
-            snapshotFlow(timeMs).collectLatest {
+            snapshotFlow(moved).collectLatest {
                 if (!visible) delay(80) // the one in sight follows the finger, a hidden one when it rests
                 player.seekTo(main.currentPosition)
                 // Paused there is only this one frame: ask again if it got lost. The player ignores a seek to where it is.
