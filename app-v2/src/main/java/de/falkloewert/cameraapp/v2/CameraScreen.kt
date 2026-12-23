@@ -181,7 +181,7 @@ import kotlinx.coroutines.yield
 private const val TIMER_TICK_MS = 250L
 
 /** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
-private const val FROZEN_FRAME_MAX_MS = 8_000L
+internal const val FROZEN_FRAME_MAX_MS = 8_000L
 
 /** The pre-blurred frozen frame fades into the new session's first frames (#142, like Google Camera). */
 private const val FROZEN_FRAME_FADE_MS = 150
@@ -747,9 +747,11 @@ fun CameraScreen(
     val band = with(density) { cameraTopInsets.getTop(density).toDp() }
     val flashAlpha = rememberShutterFeedback(state.cue, viewModel::onCueHandled)
     val currentState by rememberUpdatedState(state)
-    // Until the new picture starts to show through the frozen frame. A single camera is BOUND before its first picture.
+    // Until the new picture starts to show through the frozen frame. A single camera is BOUND before its first picture;
+    // where no frame could be frozen, the new session's stream counts.
     val lensCue = rememberLensCue(state.lens) {
-        currentState.notice == null && (currentState.isBinding || (frozen.image != null && frozenAlpha.value == 1f))
+        currentState.notice == null &&
+            (currentState.isBinding || frozen.streamed != frozen.rebinds || (frozen.image != null && frozenAlpha.value == 1f))
     }
     val tipPicker = remember { AstroTipPicker() }
     LaunchedEffect(state.astroCapture == null) { if (state.astroCapture == null) tipPicker.reset() }

@@ -36,6 +36,7 @@ import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The cue stays at least this long, also where no rebind follows (dual swap while recording). */
 private const val LENS_CUE_MIN_MS = 500L
@@ -58,7 +59,8 @@ internal fun rememberLensCue(lens: LensFacing, waiting: () -> Boolean): LensFaci
     LaunchedEffect(lens) {
         if (cue == null) return@LaunchedEffect
         delay(LENS_CUE_MIN_MS)
-        snapshotFlow { currentWaiting() }.first { !it }
+        // A stream that never reports must not leave the cue standing; the frozen frame gives up then too.
+        withTimeoutOrNull(FROZEN_FRAME_MAX_MS) { snapshotFlow { currentWaiting() }.first { !it } }
         cue = null
     }
     return cue
