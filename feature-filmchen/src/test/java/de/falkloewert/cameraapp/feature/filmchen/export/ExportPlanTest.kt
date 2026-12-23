@@ -21,6 +21,23 @@ class ExportPlanTest {
     private fun film(vararg pieces: FilmchenClip, name: String? = null, folder: String = "2026-12-07") =
         Filmchen(folder = folder, createdAt = 1, customName = name, clips = pieces.toList(), updatedAt = 5)
 
+    @Test fun onlyMarkedVideoRangesAreAnalyzedAndOnlyTheFilmIsLimitedTo1080p() {
+        val original = piece("p1", start = 1000, end = 3000).copy(imported = true, rate = 2.0, fit = true)
+        val f = film(original.copy(stabilize = true), original.copy(id = "p2", muted = true))
+        val infos = mapOf(original.uri to portrait.copy(shortSide = 2160))
+        assertNull(ExportPlan.bestShortSide(f, infos))
+        val plan = ExportPlan.of(f, false, infos, emptyList(), shortSide = 2160)
+        assertEquals(1080, plan.shortSide)
+        assertEquals(listOf(true, false), plan.pieces.map { it.stabilize })
+        assertEquals(listOf(false, true), plan.pieces.map { it.muted })
+        assertTrue(plan.pieces.all { it.fit && it.lengthMs == 1000L })
+        assertEquals(2000L, plan.analysisMs)
+        val cuts = ExportPlan.of(f, true, infos, emptyList())
+        assertTrue(cuts.pieces.none { it.stabilize })
+        assertEquals(0L, cuts.analysisMs)
+        assertEquals(2160, ExportPlan.bestShortSide(FilmchenEdit.setStabilize(f, "p1", false), infos))
+    }
+
     @Test fun tempoLengthensOrShortensTheFilmPieceButNotTheCutsForEditingApps() {
         // Old speed 2 is 0.5x: twice as long in the film, original length for editing apps.
         val f = film(piece("p1", end = 4_000).copy(speed = 2), piece("p2"))

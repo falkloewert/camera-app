@@ -556,7 +556,13 @@ class FilmchenController(
 
     /** The saved clip joins its Filmchen, a new one gets its manifest now; the folder on disk fills the rest. */
     private suspend fun Snapshot.addClip(folder: String, uri: String, photo: Boolean): Snapshot {
-        val scanned = scanOrEmpty().filter { it.folder == folder }
+        // While a recording runs (this is a photo of it, #195) its unfinished file is in the folder already, with the length
+        // it has right now. It joins when it is saved; so does any other video not known yet.
+        val before = engine.state.value.isRecording
+        val found = scanOrEmpty().filter { it.folder == folder }
+        val known = all.firstOrNull { it.folder == folder }?.allUris.orEmpty()
+        val running = before || engine.state.value.isRecording
+        val scanned = found.filter { !running || it.photo || it.uri == uri || it.uri in known }
         val clips = if (scanned.any { it.uri == uri }) scanned else scanned + ScannedClip(uri, folder, now(), 0, photo)
         val changed = FilmchenReconciler.reconcile(all, clips, now())
         changed.forEach(store::save)

@@ -110,6 +110,13 @@
     <string name="filmchen_editor_hold">Standzeit</string>
     <string name="filmchen_editor_hold_less">Kürzer</string>
     <string name="filmchen_editor_hold_more">Länger</string>
+    <string name="filmchen_editor_stabilize">Stabilisieren</string>
+    <string name="filmchen_editor_stabilize_note">Wird berechnet, das kann etwas dauern. Der Rand wird leicht beschnitten</string>
+    <string name="filmchen_editor_stabilize_note_1080">Wird berechnet, das kann etwas dauern. Der Rand wird leicht beschnitten, der Film bekommt 1080p</string>
+    <string name="filmchen_editor_stabilize_failed">Dieses Stück ließ sich nicht stabilisieren, die Vorschau zeigt das Original</string>
+    <string name="filmchen_editor_photo_no_stabilize">Ein Foto lässt sich nicht stabilisieren</string>
+    <string name="filmchen_export_analyzing">Bewegung wird analysiert</string>
+    <string name="filmchen_export_failed_analysis">Die Bewegung ließ sich nicht analysieren. Schalte „Stabilisieren“ aus und versuche es erneut. Die Originale sind unverändert.</string>
     <string name="filmchen_editor_zoom">Leichter Zoom</string>
     <string name="filmchen_editor_split_outside">Die Linie steht nicht im gewählten Stück</string>
     <string name="filmchen_editor_changed">Das Filmchen wurde inzwischen geändert und neu geladen</string>

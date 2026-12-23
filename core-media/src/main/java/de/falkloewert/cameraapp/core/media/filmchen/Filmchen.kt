@@ -30,6 +30,7 @@ data class FilmchenClip(
     val zoom: Boolean = false,
     val speed: Int = 1,
     val rate: Double? = null,
+    val stabilize: Boolean = false, // Motion correction in the film and the editor's preview, never in the cuts.
 ) {
     val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)
@@ -133,6 +134,7 @@ data class Filmchen(
             clips.forEach {
                 append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit)
                 if (it.zoom) append(" zoom")
+                if (!it.photo && it.stabilize) append(" stab")
                 val rate = it.playbackRate
                 if (rate != 1.0) {
                     when (rate) {

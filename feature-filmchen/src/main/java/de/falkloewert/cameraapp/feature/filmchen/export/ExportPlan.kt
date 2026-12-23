@@ -22,6 +22,8 @@ data class ExportPiece(
     val photo: Boolean = false,
     val zoom: Boolean = false,
     val rate: Double = 1.0,
+    val stabilize: Boolean = false,
+    val sourceLengthMs: Long = lengthMs,
 )
 
 /**
@@ -46,6 +48,7 @@ data class ExportPlan(
     val deleteClips: Boolean = false,
 ) {
     val totalMs: Long get() = pieces.sumOf { it.lengthMs }
+    val analysisMs: Long = pieces.sumOf { if (it.stabilize) it.sourceLengthMs else 0L }
 
     /** Output frame of the film, the short side [shortSide]; even, as encoders want it. */
     val width: Int get() = if (format.width >= format.height) even(shortSide * format.width / format.height) else shortSide
@@ -75,7 +78,8 @@ data class ExportPlan(
          * every photo is sharper than any video.
          */
         fun bestShortSide(f: Filmchen, infos: Map<String, ClipInfo?>): Int? =
-            f.clips.filterNot { it.photo }.mapNotNull { infos[it.uri]?.shortSide }.maxOrNull()
+            if (f.clips.any { !it.photo && it.stabilize }) null
+            else f.clips.filterNot { it.photo }.mapNotNull { infos[it.uri]?.shortSide }.maxOrNull()
                 ?.coerceAtMost(MAX_SHORT_SIDE)?.let(::even)?.takeIf { it > SHORT_SIDE }
 
         /** Pieces of [plan] recorded below its short side, which an upscaled film shows softer. */
@@ -103,7 +107,10 @@ data class ExportPlan(
                 // The clips for editing apps keep the clip's own speed; the editing app slows it down or speeds it up itself.
                 val rate = if (cuts) 1.0 else p.playbackRate
                 val length = if (cuts) clipLength else (clipLength / rate).roundToLong()
-                if (clipLength <= 0 || length <= 0) null else ExportPiece(p.uri, p.startMs, p.endMs, length, p.muted, p.fit, rate = rate)
+                if (clipLength <= 0 || length <= 0) null else ExportPiece(
+                    p.uri, p.startMs, p.endMs, length, p.muted, p.fit, rate = rate,
+                    stabilize = !cuts && p.stabilize, sourceLengthMs = clipLength,
+                )
             }
             val format = FilmFormat.of(f.format) ?: FilmFormat.auto(pieces.firstOrNull()?.let { infos[it.uri]?.portrait })
             return ExportPlan(
@@ -116,7 +123,7 @@ data class ExportPlan(
                 subfolder = if (cuts) "$CUTS_ROOT/${uniqueName(f, all)}" else null,
                 names = if (cuts) pieces.indices.map { cutFile(it, pieces.size) } else listOf(uniqueName(f, all) + ".mp4"),
                 replaces = (if (cuts) f.cuts else f.film)?.uris.orEmpty(),
-                shortSide = shortSide,
+                shortSide = if (pieces.any { it.stabilize }) SHORT_SIDE else shortSide,
             )
         }
 

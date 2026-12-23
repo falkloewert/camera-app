@@ -9,6 +9,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -99,7 +101,7 @@ fun ExportSheet(
         sheetState = sheetState,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !running),
     ) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             when (job) {
                 is ExportJob.Choosing -> if (filmchen != null) {
                     Choose(filmchen, all, albumName, exporter)
@@ -282,12 +284,12 @@ private fun resolution(shortSide: Int) = if (shortSide >= ExportPlan.MAX_SHORT_S
 @Composable
 private fun Progress(job: ExportJob.Running, onCancel: () -> Unit) {
     val plan = job.plan
-    Title(stringResource(if (plan.cuts) R.string.filmchen_export_running_cuts else R.string.filmchen_export_running_film))
+    Title(stringResource(job.titleRes))
     LinearProgressIndicator(progress = { job.fraction }, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         val style = MaterialTheme.typography.bodyMedium
         val color = MaterialTheme.colorScheme.onSurfaceVariant
-        Text(stringResource(R.string.filmchen_export_piece, plan.pieceAt(job.fraction), plan.pieces.size), style = style, color = color)
+        Text(stringResource(R.string.filmchen_export_piece, job.piece, plan.pieces.size), style = style, color = color)
         Text(stringResource(R.string.filmchen_export_percent, (job.fraction * 100).toInt()), style = style, color = color)
     }
     Text(
@@ -349,7 +351,12 @@ private fun Result(
 @Composable
 private fun Failed(job: ExportJob.Failed, onDone: () -> Unit) {
     Title(stringResource(R.string.filmchen_export_failed))
-    Note(stringResource(if (job.noSpace) R.string.filmchen_export_failed_space else R.string.filmchen_export_failed_text), warning = true)
+    val reason = when {
+        job.noSpace -> R.string.filmchen_export_failed_space
+        job.analysisFailed -> R.string.filmchen_export_failed_analysis
+        else -> R.string.filmchen_export_failed_text
+    }
+    Note(stringResource(reason), warning = true)
     Buttons { Button(onClick = onDone) { Text(stringResource(R.string.filmchen_export_done)) } }
 }
 

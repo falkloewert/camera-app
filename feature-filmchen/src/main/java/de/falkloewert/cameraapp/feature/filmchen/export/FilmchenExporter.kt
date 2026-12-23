@@ -41,15 +41,20 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.writeAtomically
+import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.editor.mimeTypeOf
+import de.falkloewert.cameraapp.feature.filmchen.editor.probeClip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,6 +65,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Collections
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -71,8 +77,13 @@ sealed interface ExportJob {
     /** The sheet offers "Film" and "Für Schnitt-Apps". */
     data class Choosing(override val folder: String) : ExportJob
 
-    /** [fraction] of the film's time written so far. */
-    data class Running(val plan: ExportPlan, val fraction: Float = 0f) : ExportJob {
+    /** [fraction] includes analysis. [analyzing] is the 1-based piece during that pass only. */
+    data class Running(
+        val plan: ExportPlan,
+        val fraction: Float = 0f,
+        val analyzing: Int? = null,
+        val piece: Int = 1,
+    ) : ExportJob {
         override val folder get() = plan.folder
     }
 
@@ -81,8 +92,15 @@ sealed interface ExportJob {
         override val folder get() = plan.folder
     }
 
-    data class Failed(override val folder: String, val noSpace: Boolean) : ExportJob
+    data class Failed(override val folder: String, val noSpace: Boolean, val analysisFailed: Boolean = false) : ExportJob
 }
+
+internal val ExportJob.Running.titleRes: Int
+    get() = when {
+        analyzing != null -> R.string.filmchen_export_analyzing
+        plan.cuts -> R.string.filmchen_export_running_cuts
+        else -> R.string.filmchen_export_running_film
+    }
 
 /** A written export the Filmchen's manifest does not know yet, see [FilmchenExporter.results]. */
 data class ExportOutcome(val folder: String, val cuts: Boolean, val record: ExportRecord, val deleteClips: Boolean = false)
@@ -171,6 +189,7 @@ class FilmchenExporter private constructor(
                     return@launch
                 }
                 val files = if (plan.cuts) writeCuts(plan, dir) else listOf(writeFilm(plan, dir))
+                currentCoroutineContext().ensureActive()
                 // Half a publish would leave a pending file or trash the old film without a new one.
                 val published = withContext(NonCancellable) {
                     publish(plan, files).also { (uris, _) ->
@@ -185,7 +204,9 @@ class FilmchenExporter private constructor(
             } catch (e: Exception) {
                 // Only the kind: messages can name paths.
                 Log.w(TAG, "Export failed: ${e.javaClass.simpleName}" + ((e as? ExportException)?.errorCodeName?.let { " $it" } ?: ""))
-                outcome = ExportJob.Failed(plan.folder, noSpace = e.isNoSpace())
+                outcome = ExportJob.Failed(
+                    plan.folder, noSpace = e.isNoSpace(), analysisFailed = (_job.value as? ExportJob.Running)?.analyzing != null,
+                )
             } finally {
                 // Clean cache before leaving Running so a subsequent export cannot race with this cleanup. Both inside
                 // NonCancellable: after a cancel, coming back from Dispatchers.IO into the cancelled job throws at once,
@@ -210,9 +231,23 @@ class FilmchenExporter private constructor(
             val mimes = plan.pieces.filter { it.photo }.map { it.uri }.distinct().associateWith { mimeTypeOf(app, it) }
             ends to mimes
         }
-        val items = plan.pieces.map { p ->
+        val work = Stabilization(plan)
+        val tracks = withContext(Dispatchers.Default) {
+            work.analyze({ index, fraction ->
+                progress(plan, fraction, index, analyzing = true)
+            }) { p, report ->
+                correction(p, clipEndMs(p.startMs, p.endMs, pictureEnds[p.uri]), report)
+            }
+        }
+        progress(plan, work.renderProgress(0f), 1)
+        val items = plan.pieces.mapIndexed { i, p ->
             val layout = if (p.fit) Presentation.LAYOUT_SCALE_TO_FIT else Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-            val video = listOfNotNull(Presentation.createForWidthAndHeight(plan.width, plan.height, layout), p.zoomEffect())
+            // Correct inside the source frame, then fit/crop that frame. Letterbox bars must stay put.
+            val video = listOfNotNull(
+                tracks[i]?.effect(p.rate),
+                Presentation.createForWidthAndHeight(plan.width, plan.height, layout),
+                p.zoomEffect(),
+            )
             if (p.photo) {
                 photoItem(p, video, photoMimes[p.uri])
             } else {
@@ -231,9 +266,56 @@ class FilmchenExporter private constructor(
         val out = File(dir, "film.mp4")
         // H.264 for messengers and older players, whatever the clips were.
         transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264), out, { it.start(composition, out.path) }) {
-            progress(plan, it)
+            progress(plan, work.renderProgress(it), plan.pieceAt(it))
         }
         return out
+    }
+
+    /** Kept while the app lives: a film right after the preview, or a second export, need not analyze again. */
+    private val corrections: MutableMap<String, CorrectionTrack> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CorrectionTrack>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CorrectionTrack>) = size > CORRECTIONS
+        },
+    )
+
+    private suspend fun correction(p: ExportPiece, end: Long?, report: (Long) -> Unit): CorrectionTrack {
+        val key = "${p.uri} ${p.startMs} $end"
+        return corrections[key] ?: analyzeVideo(app, p, end, report).also { corrections[key] = it }
+    }
+
+    /**
+     * The stabilized picture of [clip]'s range as a small file for the editor's preview (#236): the same correction as in
+     * the film, at normal speed, whole frame, with sound. [onProgress] gets 0..1 on the main thread.
+     */
+    internal suspend fun renderPreview(clip: FilmchenClip, out: File, onProgress: (Float) -> Unit) {
+        val piece = ExportPiece(clip.uri, clip.startMs, clip.endMs, clip.lengthMs, muted = false, fit = false, stabilize = true)
+        val (end, side) = withContext(Dispatchers.IO) {
+            check(StatFs(app.cacheDir.path).availableBytes > PREVIEW_FREE_BYTES) { "no space" }
+            clipEndMs(piece.startMs, piece.endMs, videoTrackMs(piece.uri)) to (probeClip(app, piece.uri)?.shortSide ?: PREVIEW_SHORT_SIDE)
+        }
+        val track = withContext(Dispatchers.Default) {
+            correction(piece, end) { us -> scope.launch { onProgress((us / 2000f / piece.lengthMs).coerceIn(0f, 0.5f)) } }
+        }
+        val effects = listOf(track.effect(rate = 1.0), Presentation.createForShortSide(side.coerceIn(2, PREVIEW_SHORT_SIDE) / 2 * 2))
+        val item = EditedMediaItem.Builder(piece.mediaItem(end)).setEffects(Effects(listOf(stereo()), effects)).build()
+        val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(item)))
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .build()
+        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264), out, { it.start(composition, out.path) }) {
+            onProgress(0.5f + it / 2)
+        }
+    }
+
+    private fun CorrectionTrack.effect(rate: Double): MatrixTransformation {
+        var firstUs: Long? = null
+        return MatrixTransformation { us ->
+            val start = firstUs ?: us.also { firstUs = it }
+            val warp = warp(us - start, rate)
+            Matrix().apply {
+                setScale(warp.scale, warp.scale)
+                postTranslate(warp.x, warp.y)
+            }
+        }
     }
 
     /** Mixes 1..8 channels (mono, stereo, surround gallery videos like 5.1/7.1) down to stereo without clipping. */
@@ -289,9 +371,13 @@ class FilmchenExporter private constructor(
         }
     }
 
-    private fun progress(plan: ExportPlan, fraction: Float) {
+    private fun progress(plan: ExportPlan, fraction: Float, piece: Int = plan.pieceAt(fraction), analyzing: Boolean = false) {
         val current = _job.value
-        if (current is ExportJob.Running && current.plan == plan) _job.value = current.copy(fraction = fraction)
+        if (current is ExportJob.Running && current.plan === plan) {
+            _job.value = current.copy(
+                fraction = maxOf(current.fraction, fraction), analyzing = piece.takeIf { analyzing }, piece = piece,
+            )
+        }
     }
 
     /**
@@ -494,6 +580,9 @@ class FilmchenExporter private constructor(
         private const val CACHE_DIR = "export"
         private const val PENDING_FILE = "filmchen-exports-pending.json"
         private const val PROGRESS_MS = 200L
+        private const val CORRECTIONS = 30
+        private const val PREVIEW_SHORT_SIDE = 720
+        private const val PREVIEW_FREE_BYTES = 300_000_000L
         private const val PHOTO_FPS = 30
         private const val FAST_MAX_FPS = 60
         private const val PREFS = "filmchen-export"
