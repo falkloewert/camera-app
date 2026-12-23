@@ -1,7 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import android.graphics.SurfaceTexture
-import android.util.Log
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
@@ -78,10 +77,6 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() {
-                Log.i("LAYER", "${layer.level} rendered first")
-            }
-
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
             }
@@ -115,7 +110,6 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
                 // Paused there is only one frame, and it can miss the view: ask again. The player ignores a seek to where it is.
                 var nudge = 1L
                 while (withTimeoutOrNull(400) { snapshotFlow { ready }.first { it } } == null) {
-                    Log.i("LAYER", "${layer.level} nudge")
                     player.seekTo(main.currentPosition + nudge)
                     nudge = 1 - nudge
                 }
@@ -135,7 +129,6 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
                     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
 
                     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-                        if (!ready) Log.i("LAYER", "${layer.level} updated px=${getBitmap(2, 2)?.getPixel(1, 1)?.toUInt()?.toString(16)}")
                         ready = true
                     }
 
