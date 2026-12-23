@@ -740,12 +740,17 @@ fun CameraScreen(
 
     ImmersiveStatusBar()
     val glyphAngle = rememberAnimatedGlyphRotation(state.glyphRotation)
+    val switchTurn = rememberSwitchTurn(state.lens)
     val chrome = CameraChromeColors
     // Height of the black band over the viewfinder, the status bar's space (see cameraTopInsets).
     val density = LocalDensity.current
     val band = with(density) { cameraTopInsets.getTop(density).toDp() }
     val flashAlpha = rememberShutterFeedback(state.cue, viewModel::onCueHandled)
     val currentState by rememberUpdatedState(state)
+    // Until the new picture starts to show through the frozen frame. A single camera is BOUND before its first picture.
+    val lensCue = rememberLensCue(state.lens) {
+        currentState.notice == null && (currentState.isBinding || (frozen.image != null && frozenAlpha.value == 1f))
+    }
     val tipPicker = remember { AstroTipPicker() }
     LaunchedEffect(state.astroCapture == null) { if (state.astroCapture == null) tipPicker.reset() }
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
@@ -972,6 +977,13 @@ fun CameraScreen(
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 FadeAway(state.countdown, Modifier.align(Alignment.Center)) { Countdown(it, glyphAngle) }
+                // Over the countdown, which a switch cancels. One lens only: the engine picks it at the start, nobody switched.
+                LensCue(
+                    lensCue.takeIf { state.canSwitchLens && state.notice == null },
+                    small = state.isRecording,
+                    glyphAngle = glyphAngle,
+                    modifier = Modifier.align(Alignment.Center),
+                )
                 // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
                 FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) { HoldStillTarget(state.nightTimes, glyphAngle) }
                 HoldStillDoneHaptic(state.holdStill, state.triggerSeq)
@@ -1064,6 +1076,7 @@ fun CameraScreen(
             onGrid = viewModel::setGrid,
             onPauseTimer = viewModel::setPauseTimer,
             onSwitchLens = viewModel::switchLens,
+            switchTurn = switchTurn,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(

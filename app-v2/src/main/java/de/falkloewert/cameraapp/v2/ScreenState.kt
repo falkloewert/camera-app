@@ -261,6 +261,8 @@ data class CameraScreenState(
     val settings: SettingsSheetState? = null,
     /** The settings button can open the sheet; not during a countdown or a night shot. */
     val canOpenSettings: Boolean = false,
+    /** The camera is being rebound, also while a recording goes on. */
+    val isBinding: Boolean = false,
     /** Keep the previous dock symbol (locked) during the auto-night rebind, then crossfade. */
     val photoDockBinding: Boolean = false,
     /** The Regler-Blatt can open: in photo via the Regler button (also in auto-night dark via the night pill), in night mode via the night pill; only while bound and not busy (#218). */
@@ -471,6 +473,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         message = local.message,
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
         settings = settings,
+        isBinding = engine.binding == BindingStatus.BINDING,
         photoDockBinding = allows(Control.PRO) && !busy(engine, local) && engine.binding == BindingStatus.BINDING,
         canOpenPro = canOpenPro,
         proSheetAllowed = proSheetAllowed,
