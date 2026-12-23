@@ -36,8 +36,9 @@ class StabilizedPreviews(
 
     suspend fun load() {
         val found = withContext(Dispatchers.IO) {
+            // An empty file is left when the phone goes off right after writing.
             dir.listFiles()?.mapNotNull { file ->
-                val parts = file.name.takeIf { it.endsWith(".mp4") }?.removeSuffix(".mp4")?.split('-')
+                val parts = file.name.takeIf { it.endsWith(".mp4") && file.length() > 0 }?.removeSuffix(".mp4")?.split('-')
                 if (parts?.size == 3) Copy(parts[0], parts[1].toLongOrNull() ?: return@mapNotNull null, parts[2].toLongOrNull() ?: return@mapNotNull null, file) else null
             }.orEmpty()
         }

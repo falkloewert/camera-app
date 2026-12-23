@@ -36,6 +36,9 @@ class StabilizedPreviewsTest {
         val again = previews().apply { load() }
         assertFalse(again.pending(a))
         assertEquals(first.of(a), again.of(a))
+
+        first.of(a)!!.file.writeText("")
+        assertTrue("empty after a power cut", previews().apply { load() }.pending(a))
     }
 
     @Test fun aTrimmedPieceShowsTheLongerCopyUntilItsOwnIsReady() = runTest {
