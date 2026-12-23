@@ -8,7 +8,6 @@ import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
-import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
@@ -346,7 +345,6 @@ class ScreenStateTest {
         // The old session says nothing about the camera to come.
         val rebinding = narrow.copy(binding = BindingStatus.BINDING)
         assertEquals(ZoomRange(0.5f, 30f), buildScreenState(rebinding, caps, granted).zoomRange)
-        assertEquals(DualLayout.SWAPPED_ZOOM, buildScreenState(bound(CaptureMode.VIDEO).copy(dual = true, liveSwapped = true), caps, granted).zoomRange)
     }
 
     @Test

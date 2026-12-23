@@ -56,6 +56,9 @@ class FakeCameraEngine(
         if (action == CameraAction.StartRecording) recordingFolder = _state.value.captureFolder
         if (_state.value.binding == BindingStatus.BINDING) return completeBind()
         when (action) {
+            is CameraAction.SelectLens -> if (_state.value.dual && _state.value.binding == BindingStatus.BOUND) {
+                _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.DualSwapped(scannedZoom(), EXPOSURE_RANGE))
+            }
             CameraAction.CapturePhoto -> finish(CaptureMode.PHOTO, "content://fake/photo/${++photoCount}")
             CameraAction.StopRecording ->
                 finish(_state.value.mode, "content://fake/video/${++videoCount}")
@@ -69,6 +72,8 @@ class FakeCameraEngine(
         }
     }
 
+    private fun scannedZoom() = _capabilities.value.forFacing(_state.value.lens)?.zoomRange ?: ZoomRange.FIXED
+
     /** Finishes the pending bind synchronously, like a real bind that succeeded (or failed with [nextFailure]). */
     private fun completeBind() {
         val failure = takeFailure()
@@ -80,7 +85,7 @@ class FakeCameraEngine(
             val caps = _capabilities.value
             val camera = caps.forFacing(_state.value.lens)
             val bound = CameraEvent.Bound(
-                zoomRange = CameraStateReducer.zoomLimits(camera?.zoomRange ?: ZoomRange.FIXED, _state.value.mode, _state.value.lens),
+                zoomRange = CameraStateReducer.zoomLimits(scannedZoom(), _state.value.mode, _state.value.lens),
                 exposureRange = EXPOSURE_RANGE,
                 warmthAvailable = !_state.value.dual && CameraStateReducer.warmthSupported(
                     _state.value.mode,
@@ -100,10 +105,7 @@ class FakeCameraEngine(
         val failure = if (scripted) takeFailure() else null
         val folder = if (mode == CaptureMode.PHOTO) _state.value.captureFolder else recordingFolder
         val result = if (failure != null) CameraResult.Failed(failure) else CameraResult.Saved(uri, mode, subfolder = folder)
-        val wasBinding = _state.value.binding == BindingStatus.BINDING
         _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(result))
-        // Like the real engine: the end of a live-swapped dual recording rebinds.
-        if (!wasBinding && _state.value.binding == BindingStatus.BINDING) completeBind()
     }
 
     /** Lifecycle stop without an explicit stop (home button, screen off): the clip survives as interrupted. */

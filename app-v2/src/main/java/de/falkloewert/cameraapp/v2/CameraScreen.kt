@@ -771,7 +771,7 @@ fun CameraScreen(
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
     var focusTap by remember { mutableStateOf<FocusTap?>(null) }
     // A rebind (mode or lens change) cancels the focus, so the ring goes too; brightness and warmth stay (#112).
-    LaunchedEffect(state.mode) { focusTap = null }
+    LaunchedEffect(state.mode, state.lens) { focusTap = null }
     LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
     // A gallery can delete the last capture while the camera screen stays composed.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ThumbnailCache.clear() }
@@ -907,7 +907,11 @@ fun CameraScreen(
                                         bubbleSelection.select(false)
                                     } else if (currentState.canFocus) {
                                         focusTap = FocusTap(offset, showSliders = !proOpen)
-                                        viewModel.focusAt(previewView.meteringPointFactory.createPoint(offset.x, offset.y))
+                                        viewModel.focusAt(
+                                            previewView.meteringPointFactory.createPoint(offset.x, offset.y),
+                                            offset.x / size.width,
+                                            offset.y / size.height,
+                                        )
                                     }
                                 },
                                 onDoubleTap = {

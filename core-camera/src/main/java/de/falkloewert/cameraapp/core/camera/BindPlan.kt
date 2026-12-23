@@ -16,6 +16,7 @@ import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
  */
 internal data class BindPlan(
     val attachment: Int,
+    /** The primary camera: always the back one in dual, where a swap needs no rebind (#302). */
     val lens: LensFacing,
     val mode: CaptureMode,
     val dual: Boolean,
@@ -29,7 +30,7 @@ internal data class BindPlan(
     val ultraHdr: Boolean,
     /** Frame of the photo capture; null outside photo mode. */
     val photoAspect: PhotoAspect?,
-    /** Quality of normal video or time lapse; null outside those modes. */
+    /** Quality of normal video or time lapse; null outside those modes and in dual, which has its own. */
     val videoQuality: VideoQuality?,
     /** Target high-speed frame rate; null outside slow motion. */
     val slowMotionFps: Int?,
@@ -61,7 +62,7 @@ internal fun bindPlan(
     val astro = CameraStateReducer.astroActive(state, caps)
     return BindPlan(
         attachment = attachment,
-        lens = lens,
+        lens = if (state.dual) LensFacing.BACK else lens,
         mode = state.mode,
         dual = state.dual,
         recording = state.isRecording && videoMode && !state.dual,
@@ -70,7 +71,7 @@ internal fun bindPlan(
         ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode &&
             camera?.supportsUltraHdr == true && lens !in ultraHdrFailed,
         photoAspect = state.settings.photoAspect.takeIf { state.mode == CaptureMode.PHOTO },
-        videoQuality = if (videoOrLapse) CameraStateReducer.videoQuality(state, camera) else null,
+        videoQuality = if (videoOrLapse && !state.dual) CameraStateReducer.videoQuality(state, camera) else null,
         slowMotionFps = state.slowMotionFps.takeIf { state.mode == CaptureMode.SLOW_MOTION },
         slowMotionProfiles = if (state.mode == CaptureMode.SLOW_MOTION) camera?.highSpeed.orEmpty() else emptyList(),
         videoPhoto = videoMode && !state.dual &&

@@ -119,12 +119,13 @@ class DualModeTest {
         assertTrue(state.canSwitchLens)
         vm.onViewfinderDoubleTap()
         assertEquals(LensFacing.FRONT, engine.state.value.lens)
-        // The frame zooms by a crop now: no zoom-out, up to 2x.
+        // The front camera in the frame zooms and focuses like alone (#302).
         assertEquals(listOf(1f, 2f), state.zoomChips.map { it.ratio })
+        assertTrue(state.canFocus)
         vm.setZoom(2f)
         assertEquals(2f, engine.state.value.zoomRatio, 0f)
         vm.onShutter()
-        assertFalse(engine.state.value.liveSwapped)
+        assertEquals(LensFacing.FRONT, engine.state.value.lens)
         assertTrue(state.zoomChips.isNotEmpty())
         assertTrue(engine.state.value.dual)
     }
