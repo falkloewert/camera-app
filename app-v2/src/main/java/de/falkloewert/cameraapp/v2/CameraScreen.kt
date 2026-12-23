@@ -101,7 +101,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -686,6 +688,7 @@ fun CameraScreen(
         onDispose { previewView.previewStreamState.removeObserver(frozen.observer) }
     }
     val notice by rememberUpdatedState(state.notice)
+    val binding by rememberUpdatedState(state.isBinding)
     LaunchedEffect(frozen.rebinds) {
         val cycle = frozen.rebinds
         if (cycle == 0) return@LaunchedEffect
@@ -722,6 +725,8 @@ fun CameraScreen(
                 delay(if (useFastProbe) BLACK_FRAME_POLL_MS else BLACK_FRAME_FALLBACK_POLL_MS)
             }
         }
+        // Dual streams a moment before it counts as bound. Until then the lens cue stands, and it goes before the picture comes.
+        withTimeoutOrNull(BLACK_FRAME_MAX_MS) { snapshotFlow { binding && notice == null }.first { !it } }
         // Allow one extra frame for the less precise fallback before starting the fade.
         repeat(if (useFastProbe) 1 else 2) { withFrameNanos { } }
         frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
@@ -747,12 +752,13 @@ fun CameraScreen(
     val band = with(density) { cameraTopInsets.getTop(density).toDp() }
     val flashAlpha = rememberShutterFeedback(state.cue, viewModel::onCueHandled)
     val currentState by rememberUpdatedState(state)
-    // Until the new picture starts to show through the frozen frame. A single camera is BOUND before its first picture;
-    // where no frame could be frozen, the new session's stream counts.
+    // Until the new session streams, just before its picture fades in. A single camera is BOUND before its first picture.
     val lensCue = rememberLensCue(state.lens) {
-        currentState.notice == null &&
-            (currentState.isBinding || frozen.streamed != frozen.rebinds || (frozen.image != null && frozenAlpha.value == 1f))
+        currentState.notice == null && (currentState.isBinding || frozen.streamed != frozen.rebinds)
     }
+    // The dark tone belongs to the frozen frame and fades with it. Not while recording.
+    var frozenDim by remember { mutableStateOf(false) }
+    if (lensCue != null) frozenDim = !state.isRecording else if (frozen.image == null) frozenDim = false
     val tipPicker = remember { AstroTipPicker() }
     LaunchedEffect(state.astroCapture == null) { if (state.astroCapture == null) tipPicker.reset() }
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
@@ -859,6 +865,7 @@ fun CameraScreen(
                             .fillMaxSize()
                             .graphicsLayer { alpha = frozenAlpha.value },
                         contentScale = ContentScale.Crop,
+                        colorFilter = if (frozenDim) ColorFilter.tint(LENS_CUE_DIM, BlendMode.SrcAtop) else null,
                     )
                 }
                 if (state.showGrid) ThirdsGrid()
