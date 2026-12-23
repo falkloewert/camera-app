@@ -1131,6 +1131,7 @@ fun CameraScreen(
             viewModel = viewModel,
             state = state,
             glyphAngle = glyphAngle,
+            switchTurn = switchTurn,
             onOpenSettings = { settingsOpen = true },
             panel = panel,
             sheet = sheet,
@@ -1233,6 +1234,7 @@ private fun Controls(
     viewModel: CameraViewModel,
     state: CameraScreenState,
     glyphAngle: State<Float>,
+    switchTurn: State<Float>,
     onOpenSettings: () -> Unit,
     panel: ProPanelState?,
     sheet: ProSheetMotion,
@@ -1425,7 +1427,7 @@ private fun Controls(
                         Icon(
                             painter = painterResource(R.drawable.ic_flip_camera),
                             contentDescription = stringResource(R.string.switch_camera),
-                            modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
+                            modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value + switchTurn.value },
                         )
                     }
                 }

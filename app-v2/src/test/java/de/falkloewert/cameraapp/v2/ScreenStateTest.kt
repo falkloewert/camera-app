@@ -36,6 +36,18 @@ class ScreenStateTest {
         isRecording = recording,
     )
 
+    // Lens cue (#297)
+
+    @Test
+    fun bindingShowsAlsoWhileRecordingWhereTheShutterStaysOn() {
+        assertFalse(buildScreenState(bound(), caps, granted).isBinding)
+        assertTrue(buildScreenState(bound().copy(binding = BindingStatus.BINDING), caps, granted).isBinding)
+        val clip = buildScreenState(bound(CaptureMode.VIDEO, recording = true).copy(binding = BindingStatus.BINDING), caps, granted)
+        assertTrue(clip.isBinding)
+        assertTrue(clip.shutterEnabled)
+        assertFalse(buildScreenState(bound().copy(binding = BindingStatus.FAILED), caps, granted).isBinding)
+    }
+
     // Permissions
 
     @Test
