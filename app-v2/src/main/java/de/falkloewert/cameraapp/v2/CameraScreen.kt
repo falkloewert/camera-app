@@ -577,8 +577,11 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
         }
         val picture: Bitmap?
         val blurred: ImageBitmap?
+        val t0 = SystemClock.elapsedRealtime()
+        val t1: Long
         try {
             picture = captureFrozenBitmap(view)
+            t1 = SystemClock.elapsedRealtime()
             blurred = if (picture != null && isFrozenCaptureSized(picture.width, picture.height)) {
                 withContext(Dispatchers.Default) {
                     runCatching { prepareFrozenFrame(picture) }.getOrNull()
@@ -617,10 +620,12 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
         }
         protectSurface = false
         rebinds = cycle
+        val t2 = SystemClock.elapsedRealtime()
         // The engine runs on Main.immediate without a Compose frame clock. Give the overlay one
         // frame, yielding past the frame callback so unbind does not run before traversal.
         awaitFrame()
         yield()
+        Log.d("CameraScreen", "Freeze copy=${t1 - t0} blur=${t2 - t1} frame=${SystemClock.elapsedRealtime() - t2}")
     }
 
     fun clear(cycle: Int) {

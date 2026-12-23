@@ -6,8 +6,11 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CompositionSettings
 import androidx.camera.core.DynamicRange
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.impl.DeferrableSurface
 import androidx.camera.core.processing.ShaderProvider
 import androidx.camera.core.processing.util.GLUtils.InputFormat
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
  * CameraX 1.7 binds the dual compositor internally. Its factory is the only injection point
@@ -67,21 +70,31 @@ internal object DualEdgeAntialiasing {
 
     private val shaders = mapOf(InputFormat.DEFAULT to shader, InputFormat.YUV to shader)
 
-    /**
-     * [onSecondary] gets the second camera of the pair while it binds: `ConcurrentCamera` offers only the first one's
-     * control in a composition, this is the way to zoom and focus the other (#302).
-     */
-    fun install(onSecondary: (Camera) -> Unit) {
+    /** What `ConcurrentCamera` keeps to itself in a composition, filled while the pair binds (#302). */
+    class Inputs {
+        /** The second camera of the pair: the way to zoom and focus it. */
+        var secondary: Camera? = null
+            internal set
+        internal val surfaces = mutableListOf<DeferrableSurface>()
+
+        /** Suspends until both unbound cameras let go of the compositor: their capture sessions are really closed. */
+        suspend fun awaitReleased() = surfaces.forEach { surface ->
+            suspendCancellableCoroutine { cont -> surface.terminationFuture.addListener({ cont.resume(Unit) }, Runnable::run) }
+        }
+    }
+
+    /** The next dual binding reports its [inputs]. */
+    fun install(inputs: Inputs) {
         DualSurfaceProcessor.Factory.setSupplier { range, primary, secondary ->
             if (range == DynamicRange.SDR) {
                 try {
-                    Processor(range, shaders, primary, secondary, onSecondary)
+                    Processor(range, shaders, primary, secondary, inputs)
                 } catch (failure: IllegalStateException) {
                     Log.w("DualEdgeAntialiasing", "Using the default dual-camera shader", failure)
-                    Processor(range, emptyMap(), primary, secondary, onSecondary)
+                    Processor(range, emptyMap(), primary, secondary, inputs)
                 }
             } else {
-                Processor(range, emptyMap(), primary, secondary, onSecondary)
+                Processor(range, emptyMap(), primary, secondary, inputs)
             }
         }
     }
@@ -91,10 +104,11 @@ internal object DualEdgeAntialiasing {
         shaders: Map<InputFormat, ShaderProvider>,
         primary: CompositionSettings,
         secondary: CompositionSettings,
-        private val onSecondary: (Camera) -> Unit,
+        private val inputs: Inputs,
     ) : DualSurfaceProcessor(range, shaders, primary, secondary) {
         override fun onInputSurface(surfaceRequest: SurfaceRequest) {
-            if (!surfaceRequest.isPrimary) onSecondary(surfaceRequest.camera)
+            if (!surfaceRequest.isPrimary) inputs.secondary = surfaceRequest.camera
+            inputs.surfaces += surfaceRequest.deferrableSurface
             super.onInputSurface(surfaceRequest)
         }
     }

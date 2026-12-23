@@ -224,7 +224,12 @@ class CameraXEngine(
     private var lastBoundAt = 0L
 
     /** The bound dual camera and the width to height of its upright frame, see [bindDual]. */
-    private class DualBinding(val pair: ConcurrentCamera, val viewfinderAspect: Float, val cameras: List<LiveCamera>)
+    private class DualBinding(
+        val pair: ConcurrentCamera,
+        val viewfinderAspect: Float,
+        val cameras: List<LiveCamera>,
+        val inputs: DualEdgeAntialiasing.Inputs,
+    )
 
     private var dualBinding: DualBinding? = null
     private var dualStartTimedOut = false
@@ -699,9 +704,9 @@ class CameraXEngine(
         }
         // An independent guided session may now own the provider. A stale queued bind must not unbind it.
         if (attachment == null) return
-        val closingDual = dualBinding != null
+        val closingDual = dualBinding
         val closingNight = boundNight
-        val switchingDual = closingDual || _state.value.dual
+        val switchingDual = closingDual != null || _state.value.dual
         if (switchingDual || closingNight) {
             val heavyStarted = SystemClock.elapsedRealtime()
             Trace.beginSection("CameraXEngine.closeHeavy")
@@ -713,8 +718,14 @@ class CameraXEngine(
                 unbind()
                 val cameras = if (switchingDual) concurrentFrontBack(cameraProvider)?.toList().orEmpty() else listOfNotNull(boundInfo)
                 withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) { awaitClosed(cameras) }
-                // CLOSED may precede physical teardown of a dual or night session (#185).
-                if (closingDual || closingNight) delay(HEAVY_SESSION_SETTLE_MS)
+                // CLOSED precedes the physical teardown of a dual or night session (#185). The dual one says when it is
+                // done: about 80 ms on the Pixel 9 Pro (#302).
+                if (closingDual != null) {
+                    withTimeoutOrNull(HEAVY_SESSION_SETTLE_MS) { closingDual.inputs.awaitReleased() }
+                        ?: Log.w(TAG, "Dual session did not report its end")
+                } else if (closingNight) {
+                    delay(HEAVY_SESSION_SETTLE_MS)
+                }
             } finally {
                 heavyMs = SystemClock.elapsedRealtime() - heavyStarted
                 Trace.endSection()
@@ -802,7 +813,7 @@ class CameraXEngine(
             while (attachment === target && camera === bound) {
                 val foreground = target.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
                 when (gate.check(SystemClock.elapsedRealtime(), foreground, target.streaming())) {
-                    DualPreviewStart.Status.WAIT -> delay(if (foreground) FIRST_FRAME_POLL_MS else 250L)
+                    DualPreviewStart.Status.WAIT -> delay(if (foreground) DUAL_START_POLL_MS else 250L)
                     DualPreviewStart.Status.READY -> break
                     DualPreviewStart.Status.TIMEOUT -> {
                         if (!current.dual) {
@@ -1118,8 +1129,8 @@ class CameraXEngine(
         val (backSettings, frontSettings) =
             composition(bubbleFrame, current.bubbleStyle, current.settings.bubbleBorderColor, current.lens)
         // CameraX hands out only the primary camera's control; the compositor sees the other camera while it binds.
-        var frontCamera: Camera? = null
-        DualEdgeAntialiasing.install { frontCamera = it }
+        val inputs = DualEdgeAntialiasing.Inputs()
+        DualEdgeAntialiasing.install(inputs)
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
                 ConcurrentCamera.SingleCameraConfig(back.cameraSelector, group, backSettings, target.lifecycleOwner),
@@ -1129,11 +1140,12 @@ class CameraXEngine(
         // A recorder that fell back to the other ratio frames the photo (and the viewfinder, see Bound) differently.
         val boundAspect = capture.resolutionInfo?.resolution?.let(::aspectOf)?.takeIf { current.mode == CaptureMode.PHOTO }
         val primary = cameras.cameras.first()
-        val secondary = checkNotNull(frontCamera) { "no control for the front camera" }
+        val secondary = checkNotNull(inputs.secondary) { "no control for the front camera" }
         val binding = DualBinding(
             cameras,
             boundAspect?.let { it.short.toFloat() / it.long } ?: viewfinderAspect,
             listOf(LiveCamera(primary), LiveCamera(secondary)),
+            inputs,
         )
         dualBinding = binding
         // Also catches a bubble moved, resized or restyled while this bound from the older snapshot.
@@ -1941,7 +1953,10 @@ private const val DUAL_CLOSE_TIMEOUT_MS = 1500L
 private const val FIRST_FRAME_TIMEOUT_MS = 1500L
 internal const val FIRST_FRAME_POLL_MS = 30L
 
-/** Pause after a dual or night session closed, before the next session opens (see `bind`, #185). */
+/** How often a dual start looks for its first frame. Unlike [FIRST_FRAME_POLL_MS] nothing relies on the pause. */
+private const val DUAL_START_POLL_MS = 10L
+
+/** Pause after a night session closed, and the longest one after a dual session, before the next opens (see `bind`, #185). */
 private const val HEAVY_SESSION_SETTLE_MS = 300L
 
 /** Allow physical CameraX teardown to finish after CLOSED before opening Camera2 directly. */
