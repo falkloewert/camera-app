@@ -12,6 +12,9 @@ private fun Double.deg() = Math.toDegrees(this)
 
 /** Android's row-major device -> east/north/up rotation. Freeze the JPEG's up axis for the whole sweep. */
 internal class Attitude(private val matrix: FloatArray, val nanos: Long) {
+    /** Up, seen from the phone: to its right edge, its top edge and out of its screen. */
+    val up get() = matrix.copyOfRange(6, 9)
+
     // Surface quarter turns, including reverse portrait and both landscape directions.
     val rotation: Int get() = if (abs(matrix[6]) > abs(matrix[7])) {
         if (matrix[6] > 0) 1 else 3
@@ -190,35 +193,6 @@ internal fun validOptics(shortTangent: Double, zoom: Float): Boolean =
 
 /** Highest first target. A vertical series may begin anywhere, even at the ceiling. */
 internal fun startLimit(vertical: Boolean) = if (vertical) 90.0 else 30.0
-
-/**
- * How far the picture is turned, at every tilt. Up to 75 degrees the horizon tells. Beyond, gravity hardly points
- * along the picture any more, so from there on the turn since then counts. The gyroscope feels it even at the pole.
- */
-internal class RollSense {
-    private var known: Pose? = null
-
-    /** [facing] as in [Attitude.facing], the new zero for a phone that has been turned on purpose. */
-    fun roll(now: Pose, facing: Double): Double {
-        if (abs(now.pitch) <= 75) {
-            known = now.copy(roll = 0.0)
-            return now.roll
-        }
-        val roll = known?.let { now.errorTo(it, alongMeridian = true).roll }
-        if (roll != null && abs(roll) <= 45) return roll
-        known = Pose(facing, now.pitch)
-        return 0.0
-    }
-}
-
-/** Looking so steeply up or down that a horizon means nothing. Lets go later than it starts, so it doesn't flicker. */
-internal fun overhead(pitch: Double, before: Boolean) = abs(pitch) > if (before) 62 else 68
-
-/** Way to straight up or straight down, whichever is nearer. */
-internal fun Pose.plumb(): TargetError = errorTo(Pose(yaw, if (pitch < 0) -90.0 else 90.0))
-
-/** Level line of the guided viewfinder: snaps at 1 degree, lets go above 2.5 (DESIGN-SYSTEM 6.2). */
-internal fun levelled(roll: Double, before: Boolean) = abs(roll) <= if (before) 2.5 else 1.0
 
 /**
  * A horizontal sweep keeps the start pitch all around, a vertical one reaches from pole to pole through the start.

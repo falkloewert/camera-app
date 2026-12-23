@@ -51,6 +51,7 @@ class ControlMapTest {
         val standard = ScreenMode.entries.filterNot { it.guided }
         val guided = listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE)
         assertEquals(guided, modesWith(Control.GUIDE))
+        assertEquals(ScreenMode.entries.toList(), modesWith(Control.LEVEL))
         assertEquals(guided, modesWith(Control.PANO_CANCEL))
         assertEquals(guided, modesWith(Control.PANO_LENS))
         assertEquals(listOf(ScreenMode.SPHERE), modesWith(Control.SPHERE_VIEWER))

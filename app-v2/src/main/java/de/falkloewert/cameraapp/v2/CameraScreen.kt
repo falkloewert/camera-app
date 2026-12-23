@@ -144,6 +144,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
+import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
@@ -855,6 +856,14 @@ fun CameraScreen(
                     )
                 }
                 if (state.showGrid) ThirdsGrid()
+                // Below the gestures and the bubble. Not behind an open sheet, where it would still buzz.
+                ViewfinderLevel(
+                    active = state.showLevel && state.notice == null && !bubbleMoving && !settingsOpen && !filmchenSheetOpen,
+                    front = state.lens == LensFacing.FRONT,
+                    // As long as the ring and its sliders, a move of a slider keeps both.
+                    focusing = focusTap != null,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 Box(
                     Modifier
                         .fillMaxSize()

@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-23 (Wasserwaage der Alt-App, auch im normalen Sucher, #300)** Statt der bisherigen Zeichnung vor dem Panorama-Start gibt es wieder Linie, Neigungslinie und Fadenkreuz der alten App, der Übergang Linie → Kreuz bleibt. In allen anderen Modi erscheint sie wie bei Google nur, wenn man ruhig hält: nahe am Horizont die Linie, beim Blick nach unten das Kreuz, dazwischen nichts. Fokus-Tippen zeigt sie sofort und länger.
 - **2026-12-22 (Dual-Start, #283)** Beim Ein- und Ausschalten von Dual wartet die Kamera auf das erste Vorschaubild. Bei schnellen Wechseln läuft Dual mindestens 500 ms, bevor die Kamera die Blase abbaut. Knöpfe springen bei jedem Tipp sofort um, auch während die Kamera noch umbaut; sie zieht nach und baut nur den letzten Stand auf (Falk 2026-12-23). Ohne Bild nach vier Sekunden im Vordergrund wechselt die App mit Hinweis zurück zur Einzelkamera.
 - **2026-12-23 (Filmchen duplizieren, #293)** ⋮ › „Duplizieren“ legt eine Kopie des Schnitts an, ohne die Videos zu kopieren. So bleibt ein guter Stand erhalten, während man im anderen weiterarbeitet. Geteilte Clips kommen erst in den Papierkorb, wenn kein Filmchen sie mehr nutzt.
 
