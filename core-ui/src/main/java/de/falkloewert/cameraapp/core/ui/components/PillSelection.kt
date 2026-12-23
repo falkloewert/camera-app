@@ -18,15 +18,16 @@ val PillSelectionSpring: SpringSpec<Float> = spring(dampingRatio = 0.81f, stiffn
 /**
  * Draws a [color] selection disc of [radius] at [position] (cell index, fractional while gliding) over the content
  * of this pill. The content is isolated on an offscreen layer and the disc blends with Difference, so white labels
- * turn dark only where the disc covers them, even halfway between two cells.
+ * turn dark only where the disc covers them, even halfway between two cells. [position] is read while drawing, so
+ * gliding does not recompose the pill.
  */
-fun Modifier.pillSelectionCircle(position: Float, count: Int, radius: Dp, color: Color): Modifier =
+fun Modifier.pillSelectionCircle(position: () -> Float, count: Int, radius: Dp, color: Color): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
             if (count <= 0) return@drawWithContent
             val r = radius.toPx()
-            val x = pillCircleCenter(position, count, size.width, r, layoutDirection == LayoutDirection.Rtl)
+            val x = pillCircleCenter(position(), count, size.width, r, layoutDirection == LayoutDirection.Rtl)
             drawCircle(color, r, Offset(x, center.y), blendMode = BlendMode.Difference)
         }
 

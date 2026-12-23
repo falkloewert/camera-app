@@ -2,7 +2,6 @@ package de.falkloewert.cameraapp.core.ui.components
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -51,7 +50,6 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraTextStyles
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 
 private const val MORPH_MS = 120
-private const val PILL_FADE_MS = 100
 private const val MINOR_STROKE_ALPHA = 0.7f
 
 /**
@@ -122,7 +120,7 @@ fun WheelPill(
     label: (value: Float, current: Boolean) -> String,
     modifier: Modifier = Modifier,
     glyphAngle: State<Float>? = null,
-    pill: @Composable () -> Unit,
+    pill: @Composable (adjusting: Boolean) -> Unit,
 ) {
     val view = LocalView.current
     val container = CameraChromeColors.overlayContainer
@@ -132,9 +130,7 @@ fun WheelPill(
     val morph = animateFloatAsState(if (shown) 1f else 0f, tween(MORPH_MS, easing = GlyphRotationEasing), label = "wheelMorph")
     val open by remember { derivedStateOf { morph.value > 0f } }
     val wheel = shown || open
-    // The buttons leave at once and fade back in only when the wheel has shrunk to the pill again.
-    val pillAlpha = animateFloatAsState(if (wheel) 0f else 1f, if (wheel) snap() else tween(PILL_FADE_MS), label = "wheelPill")
-
+    // Scale and stops share the same progress, also on a reversal. No second fade after closing.
     val last = remember { floatArrayOf(current) }
     LaunchedEffect(current, shown) {
         if (shown && haptics && scale.crossesStroke(last[0], current)) {
@@ -178,9 +174,10 @@ fun WheelPill(
                 .background(container),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.requiredWidth(pillWidth).graphicsLayer { alpha = pillAlpha.value }) { pill() }
+            Box(Modifier.requiredWidth(pillWidth).graphicsLayer { alpha = 1f - morph.value }) { pill(shown) }
             if (wheel) {
                 FineWheel(
+                    modifier = Modifier.graphicsLayer { alpha = morph.value },
                     position = scale.position(current),
                     strokes = scale.strokesIn(range),
                     label = { stroke -> scale.markAt(stroke)?.let { label(it, false) } },
@@ -196,17 +193,18 @@ fun WheelPill(
                     .height(CameraUiMetrics.WheelBadgeHeight)
                     .graphicsLayer {
                         alpha = morph.value
+                        translationY = (1f - morph.value) * CameraUiMetrics.WheelBadgeGap.toPx()
                         rotationZ = glyphAngle?.value ?: 0f
                     }
                     .clip(CircleShape)
-                    .background(container)
+                    .background(CameraChromeColors.cameraAccent)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label(current, true),
                     style = CameraTextStyles.zoomStop,
-                    color = CameraChromeColors.primaryGlyph,
+                    color = CameraChromeColors.cameraOnAccent,
                     maxLines = 1,
                     softWrap = false,
                 )
