@@ -36,6 +36,8 @@ class StabilizedPreviews(
 
     suspend fun load() {
         val found = withContext(Dispatchers.IO) {
+            // Copies made with an older correction.
+            dir.parentFile?.listFiles { file -> file.name.startsWith("stabilized") && file.name != dir.name }?.forEach { it.deleteRecursively() }
             // An empty file is left when the phone goes off right after writing.
             dir.listFiles()?.mapNotNull { file ->
                 val parts = file.name.takeIf { it.endsWith(".mp4") && file.length() > 0 }?.removeSuffix(".mp4")?.split('-')
@@ -114,12 +116,14 @@ class StabilizedPreviews(
         copies.removeAll { it.file in gone }
     }
 
-    private companion object {
-        const val MAX_BYTES = 500_000_000L
+    companion object {
+        /** Counts up when the correction itself changes, so that copies of the old kind are made anew. */
+        const val FOLDER = "stabilized-3"
+        private const val MAX_BYTES = 500_000_000L
 
-        fun clipKey(uri: String): String =
+        private fun clipKey(uri: String): String =
             MessageDigest.getInstance("SHA-256").digest(uri.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
 
-        fun nameOf(p: FilmchenClip) = "${clipKey(p.uri)}-${p.startMs}-${p.outMs}.mp4"
+        private fun nameOf(p: FilmchenClip) = "${clipKey(p.uri)}-${p.startMs}-${p.outMs}.mp4"
     }
 }

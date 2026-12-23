@@ -149,6 +149,9 @@ import androidx.compose.ui.semantics.semantics
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.coroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -300,7 +303,7 @@ fun FilmchenEditorScreen(
 
     // Stabilized pieces (#236): made in the background one after the other, not while an export needs the codecs.
     val stabilized = remember {
-        StabilizedPreviews(File(context.applicationContext.cacheDir, "stabilized")) { clip, out, onProgress ->
+        StabilizedPreviews(File(context.applicationContext.cacheDir, StabilizedPreviews.FOLDER)) { clip, out, onProgress ->
             checkNotNull(FilmchenExporter.current).renderPreview(clip, out, onProgress)
         }
     }
@@ -320,7 +323,6 @@ fun FilmchenEditorScreen(
                 if (!stabilized.make(p, wanted)) message(stabilizeFailed)
             }
     }
-    fun FilmchenClip.stabilizedCopy() = if (stabilize && !photo) stabilized.of(this) else null
 
     // The preview player: every timed piece (playable or missing placeholder) as a 1:1 playlist.
     val missingPlaceholderUri = remember { RawResourceDataSource.buildRawResourceUri(R.raw.missing_placeholder) }
@@ -338,6 +340,8 @@ fun FilmchenEditorScreen(
             }
     }
     var playing by remember { mutableStateOf(false) }
+    var compare by remember { mutableStateOf<Compare?>(null) }
+    var playlistNo by remember { mutableIntStateOf(0) }
     var currentId by remember { mutableStateOf<String?>(null) }
     // The photo on screen, shown by the editor itself so only the photo zooms, from the moment it appears.
     var still by remember { mutableStateOf<Still?>(null) }
@@ -382,6 +386,7 @@ fun FilmchenEditorScreen(
 
             override fun onRenderedFirstFrame() {
                 still = null // a video frame is on screen
+                compare?.leftAt?.let { if (playlistNo > it) compare = null } // the player shows the chosen level itself
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -442,9 +447,14 @@ fun FilmchenEditorScreen(
         // Right after an edit the playlist may not be set yet; it starts at the time then anyway.
         if (index < player.mediaItemCount) player.seekTo(index, (offset * span.playbackRate).roundToLong())
     }
+    /** The copy the player itself plays; while off and on are compared it stays as it was. */
+    fun playerCopy(p: FilmchenClip): StabilizedPreviews.Copy? {
+        val on = compare?.takeIf { it.pieceId == p.id && it.leftAt == null }?.on ?: p.stabilize
+        return if (on && !p.photo) stabilized.of(p) else null
+    }
     val photoMimes = committed.timed.filter { !it.missing && it.piece.photo }.map { it.piece.uri to infos[it.piece.uri]?.mimeType }
     val photosProbed = committed.timed.none { !it.missing && it.piece.photo && it.piece.uri !in infos }
-    val playlist = committed.timed.map { PlaylistEntry(it.piece.id, it.piece.uri, it.piece.startMs, it.piece.endMs, it.missing, it.piece.filmMs, it.piece.stabilizedCopy()) }
+    val playlist = committed.timed.map { PlaylistEntry(it.piece.id, it.piece.uri, it.piece.startMs, it.piece.endMs, it.missing, it.piece.filmMs, playerCopy(it.piece)) }
     LaunchedEffect(playlist, photoMimes, photosProbed) {
         // Wait for photo MIME probes before feeding content:// images to ExoPlayer, else mimeType=null fails playback.
         if (!photosProbed) return@LaunchedEffect
@@ -461,31 +471,18 @@ fun FilmchenEditorScreen(
                     .setMimeType("image/png")
                     .build()
             } else {
-                val copy = p.stabilizedCopy()
-                val item = MediaItem.Builder().setUri(copy?.file?.toUri() ?: p.uri.toUri()).setMediaId(p.id)
                 if (p.photo) {
-                    item.setImageDurationMs(p.lengthMs).setMimeType(infos[p.uri]?.mimeType)
+                    MediaItem.Builder().setUri(p.uri).setMediaId(p.id).setImageDurationMs(p.lengthMs).setMimeType(infos[p.uri]?.mimeType).build()
                 } else {
-                    item.setClippingConfiguration(
-                        MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(p.startMs - (copy?.startMs ?: 0L))
-                            .setEndPositionMs(
-                                when {
-                                    copy == null -> p.endMs ?: C.TIME_END_OF_SOURCE
-                                    copy.endMs > p.outMs -> p.outMs - copy.startMs
-                                    else -> C.TIME_END_OF_SOURCE
-                                },
-                            )
-                            .build(),
-                    )
+                    videoItem(p, playerCopy(p))
                 }
-                item.build()
             }
         }
         if (items.isEmpty()) still = null // no video frame will come to clear the last photo
         val at = committed.timedAt(timeMs)
         player.setMediaItems(items, at?.let { committed.timed.indexOf(it.first) } ?: 0, at?.let { (it.second * it.first.playbackRate).roundToLong() } ?: 0)
         player.prepare()
+        playlistNo++
     }
     LaunchedEffect(mutedIds, currentId, missing) {
         val isMissing = committed.timed.firstOrNull { it.piece.id == currentId }?.missing == true
@@ -511,6 +508,48 @@ fun FilmchenEditorScreen(
             timeMs = span.startMs + (player.currentPosition / span.playbackRate).roundToLong().coerceIn(0, span.piece.filmMs)
         }
     }
+    val comparing = compare
+    val compared = f.clips.firstOrNull { it.id == comparing?.pieceId && !it.photo }
+    // What is in sight: the original while the stabilized picture is still being made.
+    val comparedOn = compared != null && compared.stabilize && stabilized.of(compared) != null
+    // The piece that is switched off and on; not while an export needs the codecs.
+    val comparable = editor.selected?.takeIf { !readOnly && !it.photo && it.uri !in missing && exportJob !is ExportJob.Running }?.id
+    val open = comparing != null && comparing.pieceId == comparable
+    val brokenLayers = remember(compare?.pieceId, open) { mutableStateListOf<Boolean>() }
+    val layers = comparing?.let { c ->
+        // Selected: the other picture. No longer: only what covers the player until it shows the chosen one itself.
+        (if (open) listOf(false, true) else listOf(comparedOn)).mapNotNull { on ->
+            val copy = if (on) compared?.let(stabilized::of) else null
+            // Without a copy there is nothing to compare, and no second decoder.
+            if (compared == null || compared.uri in missing || on in brokenLayers || stabilized.of(compared) == null) return@mapNotNull null
+            if (on == c.on && c.leftAt == null) return@mapNotNull null
+            CompareLayer(on, videoItem(compared, copy), visible = on == comparedOn) {
+                brokenLayers += on
+                if (copy != null) scope.launch(Dispatchers.IO) { if (!copy.file.exists()) withContext(Dispatchers.Main) { stabilized.lost(copy.file) } }
+            }
+        }
+    }.orEmpty()
+    LaunchedEffect(comparable) {
+        val p = f.clips.firstOrNull { it.id == comparable } ?: return@LaunchedEffect
+        // Selected again while it still plays: the player has not moved to the chosen picture yet, go on comparing.
+        if (compare?.pieceId == p.id && compare?.leftAt == null) return@LaunchedEffect
+        compare = Compare(p.id, p.stabilize && stabilized.of(p) != null)
+    }
+    LaunchedEffect(comparing, compared == null, comparedOn, open, playing, brokenLayers.size) {
+        // The one [compared] belongs to, not the state: selecting sets a new one in the same frame.
+        val c = comparing ?: return@LaunchedEffect
+        when {
+            compared == null -> compare = null
+            c.leftAt != null -> {}
+            // No decoder left for the layer: the player loads the picture itself.
+            comparedOn != c.on && comparedOn in brokenLayers -> compare = c.copy(on = comparedOn)
+            open -> {}
+            comparedOn == c.on -> compare = null
+            // Loading would interrupt the sound, so it waits for the next pause.
+            !playing -> compare = c.copy(leftAt = playlistNo)
+        }
+    }
+
     fun setTime(t: Long) {
         timeMs = t.coerceIn(0, committed.totalMs)
         seekPlayer(timeMs)
@@ -799,6 +838,17 @@ fun FilmchenEditorScreen(
         Column(Modifier.padding(padding).fillMaxSize()) {
             Preview(
                 player = player,
+                layers = {
+                    val span = committed.timed.firstOrNull { it.piece.id == compared?.id }
+                    layers.forEach { layer ->
+                        key(layer.on) {
+                            CompareLayerView(
+                                layer, player, active = span != null && currentId == span.piece.id, playing = playing,
+                                rate = span?.playbackRate ?: 1.0, moved = { timeMs to playlistNo }, fit = compared?.fit == true,
+                            )
+                        }
+                    }
+                },
                 stillOutput = stillOutput,
                 format = format,
                 fit = shownSpan?.first?.piece?.fit == true,
@@ -806,7 +856,7 @@ fun FilmchenEditorScreen(
                 still = still?.bitmap,
                 stillScale = stillScale,
                 peek = peek,
-                stabilizing = shownSpan?.first?.piece?.takeIf { p -> wanted.any { it.id == p.id } && p.stabilizedCopy() == null && stabilized.pending(p) }
+                stabilizing = shownSpan?.first?.piece?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.of(p) == null && stabilized.pending(p) }
                     ?.let { p -> { stabilized.progressOf(p) } },
                 note = stabilizeNote,
                 missing = shownSpan?.first?.missing == true,
@@ -1061,6 +1111,24 @@ private fun ExoPlayer.setPlaybackRate(rate: Double) {
 
 private enum class Sheet { FORMAT, ADD, REMOVED }
 
+/** The range of [p], from its stabilized [copy] or the original (null). */
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun videoItem(p: FilmchenClip, copy: StabilizedPreviews.Copy?): MediaItem =
+    MediaItem.Builder().setUri(copy?.file?.toUri() ?: p.uri.toUri()).setMediaId(p.id)
+        .setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(p.startMs - (copy?.startMs ?: 0L))
+                .setEndPositionMs(
+                    when {
+                        copy == null -> p.endMs ?: C.TIME_END_OF_SOURCE
+                        copy.endMs > p.outMs -> p.outMs - copy.startMs
+                        else -> C.TIME_END_OF_SOURCE
+                    },
+                )
+                .build(),
+        )
+        .build()
+
 /** Key for rebuilding the preview playlist whenever a piece, its range, missing state, film length or stabilized copy changes. */
 private data class PlaylistEntry(
     val id: String,
@@ -1091,6 +1159,7 @@ private data class TrimDrag(
 @Composable
 private fun Preview(
     player: ExoPlayer,
+    layers: @Composable () -> Unit,
     stillOutput: ImageOutput,
     format: FilmFormat,
     fit: Boolean,
@@ -1114,18 +1183,21 @@ private fun Preview(
                 .clipToBounds()
                 .border(1.dp, Color.White.copy(alpha = 0.16f)),
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    (LayoutInflater.from(ctx).inflate(R.layout.filmchen_player_view, null) as PlayerView).also {
-                        it.player = player
-                        player.setImageOutput(stillOutput) // after PlayerView took it: photos show in the Image over it
-                    }
-                },
-                update = {
-                    it.resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+            Box(Modifier.fillMaxSize()) {
+                AndroidView(
+                    factory = { ctx ->
+                        (LayoutInflater.from(ctx).inflate(R.layout.filmchen_player_view, null) as PlayerView).also {
+                            it.player = player
+                            player.setImageOutput(stillOutput) // after PlayerView took it: photos show in the Image over it
+                        }
+                    },
+                    update = {
+                        it.resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                layers()
+            }
             still?.let {
                 Image(
                     it.asImageBitmap(),

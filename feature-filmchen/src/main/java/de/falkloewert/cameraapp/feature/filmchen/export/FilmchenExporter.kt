@@ -311,10 +311,7 @@ class FilmchenExporter private constructor(
         return MatrixTransformation { us ->
             val start = firstUs ?: us.also { firstUs = it }
             val warp = warp(us - start, rate)
-            Matrix().apply {
-                setScale(warp.scale, warp.scale)
-                postTranslate(warp.x, warp.y)
-            }
+            Matrix().apply { setValues(warp.matrix()) }
         }
     }
 

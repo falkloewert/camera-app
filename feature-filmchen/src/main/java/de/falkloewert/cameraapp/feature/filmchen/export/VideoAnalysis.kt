@@ -37,17 +37,18 @@ internal suspend fun analyzeVideo(
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
         val name = checkNotNull(MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format))
         val decoder = MediaCodec.createByCodecName(name)
-        val path = MotionPath()
+        var path: MotionPath? = null
         try {
             decoder.configure(format, null, null, 0)
             decoder.start()
-            var previous: BlockTracker.Frame? = null
+            var previous: MotionTracker.Frame? = null
             var lastUs = -MIN_INTERVAL_US
             val sampler = LumaSampler()
             decode(extractor, decoder, startUs, endMs?.times(1000) ?: Long.MAX_VALUE, { active.ensureActive() }) { slot, us ->
                 if (us - lastUs >= MIN_INTERVAL_US) {
                     val frame = checkNotNull(decoder.getOutputImage(slot)).use(sampler::read)
-                    path.add(us, previous?.let { BlockTracker.track(it, frame) })
+                    (path ?: MotionPath(frame.aspect).also { path = it })
+                        .add(us, previous?.let { MotionTracker.track(it, frame) })
                     previous = frame
                     lastUs = us
                     progress(us - startUs)
@@ -56,7 +57,7 @@ internal suspend fun analyzeVideo(
         } finally {
             decoder.release()
         }
-        return path.smooth(rotation) { active.ensureActive() }
+        return checkNotNull(path) { "no frames" }.smooth(rotation) { active.ensureActive() }
     } finally {
         extractor.release()
     }
@@ -117,7 +118,7 @@ private fun decode(
 internal class LumaSampler {
     private var row = ByteArray(0)
 
-    fun read(image: Image): BlockTracker.Frame {
+    fun read(image: Image): MotionTracker.Frame {
         check(image.format == ImageFormat.YUV_420_888)
         val plane = image.planes.first()
         val crop = image.cropRect
@@ -126,9 +127,9 @@ internal class LumaSampler {
 
     fun sample(
         buffer: ByteBuffer, stride: Int, step: Int, left: Int, top: Int, width: Int, height: Int,
-    ): BlockTracker.Frame {
-        val w = BlockTracker.WIDTH
-        val h = BlockTracker.HEIGHT
+    ): MotionTracker.Frame {
+        val w = MotionTracker.WIDTH
+        val h = MotionTracker.HEIGHT
         val pixels = IntArray(w * h)
         val offsets = IntArray(w * 3) { (2 * it + 1) * width / (6 * w) * step }
         val size = (width - 1) * step + 1
@@ -146,6 +147,6 @@ internal class LumaSampler {
             }
         }
         for (i in pixels.indices) pixels[i] = (pixels[i] + 4) / 9
-        return BlockTracker.Frame(pixels)
+        return MotionTracker.Frame(pixels, width.toDouble() / height)
     }
 }
