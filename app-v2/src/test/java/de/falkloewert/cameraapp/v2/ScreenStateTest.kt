@@ -518,9 +518,9 @@ class ScreenStateTest {
         assertEquals(NightPillState(seconds = 3, tap = NightPillTap.OPEN_PANEL, auto = true), pill(autoNight))
         // Bright: the photo session runs normal, no pill.
         assertNull(pill(bound()))
-        // Night mode shows it also before the night session is bound, then without seconds; once bound it opens the sheet.
+        // Night mode shows it also before the night session is bound, then without seconds; its tap opens the sheet at once.
         assertEquals(NightPillState(seconds = 3, tap = NightPillTap.OPEN_PANEL, auto = false), pill(autoNight.copy(nightMode = true)))
-        assertEquals(NightPillState(seconds = null, tap = NightPillTap.NONE, auto = false), pill(autoNight.copy(nightMode = true, binding = BindingStatus.BINDING)))
+        assertEquals(NightPillState(seconds = null, tap = NightPillTap.OPEN_PANEL, auto = false), pill(autoNight.copy(nightMode = true, binding = BindingStatus.BINDING)))
         // Without an estimate only the moon; at least 1 s. With auto night wished off there is no auto-night pill.
         assertEquals(NightPillState(seconds = null, tap = NightPillTap.OPEN_PANEL, auto = true), pill(autoNight.copy(nightEstimateMs = null)))
         assertNull(pill(autoNight.copy(settings = CaptureSettings(light = LightMode.OFF))))
