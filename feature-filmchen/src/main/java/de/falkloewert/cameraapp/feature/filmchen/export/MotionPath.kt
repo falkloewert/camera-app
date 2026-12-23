@@ -93,7 +93,8 @@ private class Pose(val x: Double, val y: Double, val angle: Double, val zoom: Do
         // Seen from the turned source: the shown frame is a tilted box, moved by the shift.
         val left = abs(c * x + s * y)
         val up = abs(c * y - s * x)
-        return (1 - exp(zoom) * minOf((aspect - 2 * left) / (c * aspect + abs(s)), (1 - 2 * up) / (c + abs(s) * aspect))) / 2
+        val size = exp(zoom)
+        return (1 - minOf((aspect * size - 2 * left) / (c * aspect + abs(s)), (size - 2 * up) / (c + abs(s) * aspect))) / 2
     }
 }
 

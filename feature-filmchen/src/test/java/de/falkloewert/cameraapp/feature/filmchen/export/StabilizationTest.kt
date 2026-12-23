@@ -192,6 +192,19 @@ class StabilizationTest {
         assertTrue("${growth.min()}..${growth.max()}", growth.all { it in 0.001..0.003 })
     }
 
+    @Test fun shiftTurnAndZoomTogetherNeverShowTheOutside() {
+        val random = Random(17)
+        fun wild(size: Double) = (random.nextDouble() * 2 - 1) * size
+        for (level in StabilizeLevel.entries) {
+            val motion = MotionPath()
+            repeat(300) { i ->
+                motion.add(i * 33_333L, if (i == 0) null else Move(Shift(wild(0.05).toFloat(), wild(0.08).toFloat()), wild(0.04).toFloat(), wild(0.04).toFloat()))
+            }
+            val track = motion.smooth(0, level)
+            assertTrue("$level", (0 until 300).all { track.warp(it * 33_333L, 1.0).showsOnlyPicture() })
+        }
+    }
+
     /** Shaking far beyond the margin: the calm path swings along in wide curves, and what is cut away is really used. */
     @Test fun usesTheWholeMarginWhereItDoesNotSuffice() {
         val random = Random(291)
