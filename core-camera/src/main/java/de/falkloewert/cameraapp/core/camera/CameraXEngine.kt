@@ -1727,9 +1727,6 @@ class CameraXEngine(
         return true
     }
 
-    // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
-    @SuppressLint("MissingPermission")
-    @OptIn(ExperimentalPersistentRecording::class)
     /**
      * Stops the clip. One carried over a lens switch goes on until the recorder writes again: CameraX 1.7.0 crashes the
      * process when a stop arrives while it sets up the encoder for the new camera (`Recorder.onConfigured()` in
@@ -1757,6 +1754,9 @@ class CameraXEngine(
         )
     }
 
+    // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
+    @SuppressLint("MissingPermission")
+    @OptIn(ExperimentalPersistentRecording::class)
     private fun startRecording() {
         val capture = videoCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no video capture bound"))
         val mode = _state.value.mode
