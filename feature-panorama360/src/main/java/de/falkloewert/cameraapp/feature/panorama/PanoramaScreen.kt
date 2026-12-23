@@ -51,10 +51,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.PanoramaCamera
 import de.falkloewert.cameraapp.core.camera.capability.*
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
+import de.falkloewert.cameraapp.core.ui.components.Level
+import de.falkloewert.cameraapp.core.ui.components.LevelSense
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import de.falkloewert.cameraapp.core.ui.components.ZoomPill
+import de.falkloewert.cameraapp.core.ui.components.levelled
+import de.falkloewert.cameraapp.core.ui.components.overhead
+import de.falkloewert.cameraapp.core.ui.components.rememberLevelMorph
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlin.math.*
@@ -175,30 +180,23 @@ fun PanoramaScreen(
     val errors = aims.map { it.second }
     val aim = aims.minByOrNull { (_, way) -> hypot(way.right, way.up) }
     val error = aim?.second
-    val sense = remember(rotation, front) { RollSense() }
-    val turned = remember(sample, sense) { if (sample == null || pose == null) 0.0 else sense.roll(pose, sample.facing(rotation, front)) }
-    val roll = error?.roll ?: turned
-    // How far to tilt back or forth: to the next target. Before the start to the horizon, or straight up or down.
-    val rest = if (pose == null || abs(pose.pitch) < 45) 0.0 else 90 * sign(pose.pitch)
+    val sense = remember(front) { LevelSense() }
+    val level = remember(sample, sense) { sample?.up?.let { (x, y, z) -> sense.read(x, y, z, front, display) } }
+    val morph = rememberLevelMorph()
+    // What is left to turn and to tilt to the next target of the series.
+    val roll = error?.roll ?: 0.0
     val tilt = when {
-        pose == null -> 0.0
-        vertical && error != null -> error.up
-        else -> (aim?.first?.pose?.pitch ?: rest) - pose.pitch
+        pose == null || aim == null -> 0.0
+        vertical -> aim.second.up
+        else -> aim.first.pose.pitch - pose.pitch
     }
     var onLevel by remember { mutableStateOf(false) }
     var onTilt by remember { mutableStateOf(false) }
     var over by remember { mutableStateOf(false) }
     SideEffect {
         over = pose != null && overhead(pose.pitch, over)
-        onLevel = pose != null && levelled(roll, onLevel)
-        onTilt = pose != null && levelled(tilt, onTilt)
-    }
-    // During a series a vibration means that a photo was taken, nothing else.
-    LaunchedEffect(onLevel) {
-        if (onLevel && !over && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-    }
-    LaunchedEffect(onTilt) {
-        if (onTilt && series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        onLevel = error != null && levelled(roll, onLevel)
+        onTilt = error != null && levelled(tilt, onTilt)
     }
     val hint = when {
         message != null -> stringResource(checkNotNull(message))
@@ -265,12 +263,19 @@ fun PanoramaScreen(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }.padding(bottom = shutterBottom + 100.dp).statusBarsPadding(), contentAlignment = Alignment.Center) {
             AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
-            if (pose != null) {
+            // Before the start the level, during a series the way to the next target.
+            AnimatedVisibility(active == null && level != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
+                level?.let {
+                    // During a series a vibration means that a photo was taken, nothing else.
+                    Level(it, morph, Modifier.fillMaxSize().testTag("LEVEL")) {
+                        if (series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    }
+                }
+            }
+            AnimatedVisibility(active != null && pose != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
                 Guide(
-                    aims = aims.associate { (goal, way) -> goal.before to way }, aiming = active != null, roll = roll, tilt = tilt,
-                    // Before the start the number is the plain tilt of the camera, in a series what is left to go.
-                    shown = if (active != null) tilt else if (onTilt) rest else pose.pitch,
-                    plumb = if (over) pose.plumb() else null, levelled = onLevel, tilted = onTilt, capturing = active?.capturing == true,
+                    aims = aims.associate { (goal, way) -> goal.before to way }, roll = roll, tilt = tilt, steep = over,
+                    levelled = onLevel, tilted = onTilt, capturing = active?.capturing == true,
                     angle = (rotation - display) * 90f, mirrored = front,
                 )
             }
@@ -351,10 +356,6 @@ private val RING = 28.dp
 private val DOT = 8.dp
 private val REACH = 150.dp
 
-/** Looking straight down before the start: the ring, its edge this many degrees away. */
-private val BOWL = 34.dp
-private const val BOWL_DEGREES = 20.0
-
 /** Quick enough to feel attached, slow enough to hide the steps of the sensor. No overshoot. */
 private val GLIDE = spring<Float>(dampingRatio = 1f, stiffness = 600f)
 
@@ -391,21 +392,18 @@ private fun dot(way: TargetError?, near: Boolean, capturing: Boolean, mirrored: 
 }
 
 /**
- * One line for both ways to hold the phone wrong: it turns with the [roll] and moves up and down with the [tilt],
- * until it lies between the two fixed marks. During a series it runs through the next target. Before, it stays in the
- * middle at any slant between level and straight up or down, there only its turn matters. The numbers say the same.
- * Looking steeply up or down there is no horizon: the line shrinks to a cross, which moves into the ring with
- * [plumb], the way to straight up or down, and still turns with the roll. During a series it sits on the next target.
- * All of it turns with the device, not with the screen. [aims] are keyed by [Goal.before].
+ * The way to the next target of a series. One line for both ways to hold the phone wrong: it turns with the [roll] and
+ * moves up and down with the [tilt] until it lies between the two fixed marks. The numbers say the same. Looking
+ * [steep]ly up or down there is no horizon: the line shrinks to a cross around the next target, which still turns with
+ * the roll. All of it turns with the device, not with the screen. [aims] are keyed by [Goal.before]. Before the start
+ * [Level] is there instead.
  */
 @Composable
 private fun Guide(
     aims: Map<Boolean, TargetError>,
-    aiming: Boolean,
     roll: Double,
     tilt: Double,
-    shown: Double,
-    plumb: TargetError?,
+    steep: Boolean,
     levelled: Boolean,
     tilted: Boolean,
     capturing: Boolean,
@@ -426,40 +424,24 @@ private fun Guide(
     val device = glide(quarter)
     // The roll belongs to the unmirrored photo, the horizon on the front preview tilts the other way.
     val turn = glide(if (levelled) 0f else (if (mirrored) roll else -roll).toFloat())
-    val way = when {
-        tilted -> 0.0
-        aiming -> (-tilt * DEGREE.value).coerceIn(-REACH.value.toDouble(), REACH.value.toDouble())
-        else -> -tilt * DEGREE.value * (1 - ((abs(tilt) - 10) / 15).coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) })
-    }
-    val height = glide(way.toFloat())
-    val cross = animateFloatAsState(if (plumb != null) 1f else 0f, tween(350), label = "cross")
-    val target = if (aiming) aims.values.minByOrNull { hypot(it.right, it.up) } else plumb
+    val height = glide(if (tilted) 0f else (-tilt * DEGREE.value).toFloat().coerceIn(-REACH.value, REACH.value))
+    val cross = animateFloatAsState(if (steep) 1f else 0f, tween(350), label = "cross")
+    val target = aims.values.minByOrNull { hypot(it.right, it.up) }
     var spot by remember { mutableStateOf(Offset.Zero) }
     if (target != null) {
-        val scale = if (aiming) DEGREE.value else (BOWL.value / BOWL_DEGREES).toFloat()
-        val reach = if (aiming) REACH.value else BOWL.value
-        val offset = Offset((if (mirrored) -target.right else target.right).toFloat(), -target.up.toFloat()) * scale
+        val offset = Offset((if (mirrored) -target.right else target.right).toFloat(), -target.up.toFloat()) * DEGREE.value
         val length = offset.getDistance()
-        spot = when {
-            !aiming && tilted -> Offset.Zero
-            length > reach -> offset * (reach / length)
-            else -> offset
-        }
+        spot = if (length > REACH.value) offset * (REACH.value / length) else offset
     }
     val spotX = glide(spot.x)
     val spotY = glide(spot.y)
-    val aimed = fade(!aiming || target != null && !capturing)
-    // Before the start the moving cross is always yellow, to tell it from the fixed one.
-    val lineColor = signal(levelled || plumb != null && !aiming)
+    val aimed = fade(target != null && !capturing)
+    val lineColor = signal(levelled)
     val markColor = signal(levelled && tilted)
-    val ringColor = signal(capturing || hit || plumb != null && !aiming && tilted)
-    val ring = fade(aiming)
+    val ringColor = signal(capturing || hit)
     val fill = fade(capturing, 0.35f)
-    var here by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { here = true }
-    val appear = fade(here)
     Box(
-        Modifier.fillMaxSize().graphicsLayer { rotationZ = device.value; alpha = appear.value },
+        Modifier.fillMaxSize().graphicsLayer { rotationZ = device.value },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -467,48 +449,38 @@ private fun Guide(
                 drawLine(Color.Black.copy(alpha = 0.35f * color.alpha), from, to, (width + 2.dp).toPx(), StrokeCap.Round)
                 drawLine(color, from, to, width.toPx(), StrokeCap.Round)
             }
-            val steep = cross.value
-            val radius = lerp(BOWL, RING, ring.value)
+            val crossed = cross.value
             // The two marks beside the line move in and become the notches of the ring.
-            val notch = lerp(118.dp, radius + 5.dp, steep).toPx()
-            val notchEnd = lerp(132.dp, radius + 11.dp, steep).toPx()
-            val notchWidth = lerp(3.dp, 2.dp, steep)
+            val notch = lerp(118.dp, RING + 5.dp, crossed).toPx()
+            val notchEnd = lerp(132.dp, RING + 11.dp, crossed).toPx()
+            val notchWidth = lerp(3.dp, 2.dp, crossed)
             for (quarterTurn in 0..3) {
                 val upright = quarterTurn % 2 == 1
-                if (upright && steep == 0f) continue
-                val color = markColor.value.let { if (upright) it.copy(alpha = it.alpha * steep) else it }
+                if (upright && crossed == 0f) continue
+                val color = markColor.value.let { if (upright) it.copy(alpha = it.alpha * crossed) else it }
                 rotate(quarterTurn * 90f) { line(center + Offset(notch, 0f), center + Offset(notchEnd, 0f), color, notchWidth) }
             }
-            if (ring.value < 1f) {
-                val arm = 6.dp.toPx()
-                val color = Color.White.copy(alpha = 1f - ring.value)
-                line(center - Offset(arm, 0f), center + Offset(arm, 0f), color)
-                line(center - Offset(0f, arm), center + Offset(0f, arm), color)
-            }
-            val round = max(ring.value, steep)
-            if (round > 0f) {
-                val size = radius.toPx() * (0.6f + 0.4f * round)
-                drawCircle(Color.Black.copy(alpha = 0.35f * round), size, style = Stroke(4.dp.toPx()))
-                drawCircle(CameraChromeColors.levelerFocusSignal.copy(alpha = fill.value), size)
-                drawCircle(ringColor.value.copy(alpha = round), size, style = Stroke(2.dp.toPx()))
-            }
+            val ring = RING.toPx()
+            drawCircle(Color.Black.copy(alpha = 0.35f), ring, style = Stroke(4.dp.toPx()))
+            drawCircle(CameraChromeColors.levelerFocusSignal.copy(alpha = fill.value), ring)
+            drawCircle(ringColor.value, ring, style = Stroke(2.dp.toPx()))
             // The line stands off the middle along its own upright, the cross anywhere.
             val down = height.value.dp.toPx()
             val lean = Math.toRadians(turn.value.toDouble())
             val hung = Offset((-sin(lean) * down).toFloat(), (cos(lean) * down).toFloat())
-            val at = lerp(hung, Offset(spotX.value.dp.toPx(), spotY.value.dp.toPx()), steep)
-            // The line leaves the middle free while passing it, the cross only the dot of a series.
+            val at = lerp(hung, Offset(spotX.value.dp.toPx(), spotY.value.dp.toPx()), crossed)
+            // The line leaves the middle free while passing it, the cross only the dot.
             val clear = (RING + 8.dp).toPx()
-            val gap = lerp(if (abs(down) < clear) sqrt(clear * clear - down * down) else 0f, (DOT + 4.dp).toPx() * ring.value, steep)
-            val end = lerp(108.dp, lerp(10.dp, DOT + 14.dp, ring.value), steep).toPx()
-            val color = lineColor.value.let { it.copy(alpha = it.alpha * lerp(1f, aimed.value, steep)) }
+            val gap = lerp(if (abs(down) < clear) sqrt(clear * clear - down * down) else 0f, (DOT + 4.dp).toPx(), crossed)
+            val end = lerp(108.dp, DOT + 14.dp, crossed).toPx()
+            val color = lineColor.value.let { it.copy(alpha = it.alpha * lerp(1f, aimed.value, crossed)) }
             withTransform({ translate(at.x, at.y); rotate(turn.value, center) }) {
                 for (side in listOf(-1f, 1f)) {
                     line(center + Offset(side * gap, 0f), center + Offset(side * end, 0f), color)
-                    if (steep > 0f) {
+                    if (crossed > 0f) {
                         // Grows out of the line.
-                        val tip = gap + (end - gap).coerceAtMost(20.dp.toPx()) * steep
-                        line(center + Offset(0f, side * gap), center + Offset(0f, side * tip), color.copy(alpha = color.alpha * steep))
+                        val tip = gap + (end - gap).coerceAtMost(20.dp.toPx()) * crossed
+                        line(center + Offset(0f, side * gap), center + Offset(0f, side * tip), color.copy(alpha = color.alpha * crossed))
                     }
                 }
             }
@@ -527,7 +499,7 @@ private fun Guide(
             Reading(if (levelled) 0.0 else roll, levelled) { arm, color ->
                 rotate(-20f) { drawLine(color, center - Offset(arm, 0f), center + Offset(arm, 0f), 1.5.dp.toPx(), StrokeCap.Round) }
             }
-            Reading(if (aiming && tilted) 0.0 else shown, tilted) { arm, color ->
+            Reading(if (tilted) 0.0 else tilt, tilted) { arm, color ->
                 val head = arm * 0.45f
                 drawLine(color, center - Offset(0f, arm), center + Offset(0f, arm), 1.5.dp.toPx(), StrokeCap.Round)
                 for (end in listOf(-1f, 1f)) for (side in listOf(-1f, 1f)) {

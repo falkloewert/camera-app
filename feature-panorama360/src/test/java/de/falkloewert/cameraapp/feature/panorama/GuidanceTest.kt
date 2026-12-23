@@ -175,13 +175,6 @@ class GuidanceTest {
         assertEquals(4.0, Pose(0.0, 20.0, 4.0).errorTo(Pose(0.0, 50.0), alongMeridian = true).roll, .001)
     }
 
-    @Test fun levelLineSnapsWithHysteresis() {
-        assertFalse(levelled(1.4, false))
-        assertTrue(levelled(-.9, false))
-        assertTrue(levelled(2.4, true))
-        assertFalse(levelled(-2.6, true))
-    }
-
     @Test fun pinholeFootprintsCoverTheWholeSphereIncludingBothPolesAndSeam() {
         for (rotation in 0..1) for (tangent in listOf(.35, .55, 1.05)) {
             val sweep = planSweep(true, rotation, false, Pose(179.0, 12.0), tangent, 1f)
@@ -198,20 +191,6 @@ class GuidanceTest {
                 })
             }
         }
-    }
-
-    @Test fun theTurnStaysVisibleWhileLookingStraightDown() {
-        val sense = RollSense()
-        assertEquals(7.0, sense.roll(Pose(10.0, -40.0, 7.0), 10.0), 0.0)
-        // No jump where the horizon gives way to the gyroscope.
-        assertEquals(7.0, sense.roll(Pose(10.0, -74.9, 7.0), 10.0), 0.0)
-        assertEquals(7.0, sense.roll(Pose(10.0, -75.1, 7.0), 10.0), .1)
-        // At the pole yaw and roll are the same turn, any split of it reads the same.
-        for (yaw in listOf(10.0, 100.0, -120.0)) assertEquals(12.0, sense.roll(Pose(yaw, -90.0, wrap(12.0 + 10 - yaw)), 10.0), .1)
-        // Turned by a quarter on purpose: that is the new straight.
-        assertEquals(0.0, sense.roll(Pose(10.0, -90.0, 90.0), 100.0), .1)
-        assertEquals(5.0, sense.roll(Pose(100.0, -90.0, 5.0), 105.0), .1)
-        assertEquals(-3.0, sense.roll(Pose(100.0, -60.0, -3.0), 100.0), 0.0)
     }
 
     @Test fun dwellFiresAtRestAndNotInPassing() {
@@ -276,25 +255,6 @@ class GuidanceTest {
         } finally {
             dir.deleteRecursively()
         }
-    }
-
-    @Test fun steepViewsAimAtStraightUpOrDown() {
-        assertFalse(overhead(-66.0, before = false))
-        assertTrue(overhead(-66.0, before = true))
-        assertTrue(overhead(-70.0, before = false))
-        assertTrue(overhead(70.0, before = false))
-        assertFalse(overhead(60.0, before = true))
-        // Held straight, down is further down. Turned by a quarter it lies at the side of the picture.
-        val down = Pose(30.0, -80.0).plumb()
-        assertEquals(0.0, down.right, 1e-6)
-        assertEquals(-10.0, down.up, 1e-6)
-        assertEquals(10.0, Pose(30.0, 80.0).plumb().up, 1e-6)
-        val side = Pose(30.0, -80.0, 90.0).plumb()
-        assertEquals(10.0, side.right, 1e-6)
-        assertEquals(0.0, side.up, 1e-6)
-        // Past the pole the compass direction flips, the way keeps its size and changes its side.
-        val past = Pose(-150.0, -88.0, 180.0).plumb()
-        assertEquals(2.0, past.up, 1e-6)
     }
 
     @Test fun viewerWrapsAndStopsAtThePoles() {

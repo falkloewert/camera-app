@@ -44,6 +44,7 @@ class AgentCoverageTest {
     /** No command of its own, with why. */
     private val withoutCommand = mapOf(
         Control.GUIDE to "noch nicht, Zielpunkte erfordern eine reale Drehbewegung",
+        Control.LEVEL to "nur Anzeige, folgt der Haltung des Geräts",
         Control.PANO_LENS to "noch nicht, eigene Kamera-Sitzung ohne freien Zoom",
         Control.PANO_CANCEL to "noch nicht, die Serie startet nur am Gerät",
         Control.SPHERE_VIEWER to "noch nicht, öffnet den System-Bildwähler",

@@ -228,6 +228,8 @@ data class CameraScreenState(
     val ringLight: Boolean = false,
     /** Thirds over the viewfinder. */
     val showGrid: Boolean = false,
+    /** The level may show when the phone is held still (#300). Not while busy: a recording keeps the viewfinder free, the waits have their own sign in the middle. */
+    val showLevel: Boolean = false,
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
     val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
     /** Speed choice in time lapse before recording, see [timeLapseChips]. */
@@ -448,6 +450,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         rail = rail(engine, caps, local, screenMode),
         ringLight = CameraStateReducer.ringLightActive(engine),
         showGrid = allows(Control.GRID) && local.grid,
+        showLevel = allows(Control.LEVEL) && !busy(engine, local),
         // The strengths and the mic hint float over the viewfinder: gone in the countdown (§7), so no tap rebinds or
         // opens a dialog while a video waits to start (#180).
         slowMotionRates = if (allows(Control.SLOW_MOTION_RATE) && local.countdown == null) {
