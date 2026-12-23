@@ -305,7 +305,7 @@ fun FilmchenEditorScreen(
 
     // Stabilized pieces (#236): made in the background one after the other, not while an export needs the codecs.
     val stabilized = remember {
-        StabilizedPreviews(File(context.applicationContext.cacheDir, "stabilized")) { clip, out, onProgress ->
+        StabilizedPreviews(File(context.applicationContext.cacheDir, StabilizedPreviews.FOLDER)) { clip, out, onProgress ->
             checkNotNull(FilmchenExporter.current).renderPreview(clip, out, onProgress)
         }
     }
