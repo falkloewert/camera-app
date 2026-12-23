@@ -25,6 +25,42 @@ class DualCameraTest {
         CameraStateReducer.reduce(state, action, capabilities)
 
     @Test
+    fun onlyRapidSwitchesWaitForTheBubbleBeforeClosing() {
+        assertEquals(500L, dualWarmupRemaining(0))
+        assertEquals(260L, dualWarmupRemaining(240))
+        assertEquals(0L, dualWarmupRemaining(500))
+        assertEquals(0L, dualWarmupRemaining(10_000))
+    }
+
+    @Test
+    fun dualCanStartLateAndGetsAFreshDeadlineAfterBackgrounding() {
+        val gate = DualPreviewStart()
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(0, true, false))
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(1_501, true, false))
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(2_000, false, true))
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(20_000, true, false))
+        assertEquals(DualPreviewStart.Status.WAIT, gate.check(23_999, true, false))
+        assertEquals(DualPreviewStart.Status.TIMEOUT, gate.check(24_000, true, false))
+        assertEquals(DualPreviewStart.Status.READY, gate.check(24_000, true, true))
+    }
+
+    @Test
+    fun stalledDualReturnsToTheSameSingleModeOnlyWhileStarting() {
+        for (mode in listOf(CaptureMode.PHOTO, CaptureMode.VIDEO)) {
+            val starting = reduce(bound(mode), CameraAction.SetDual(true)).state
+            val fallback = CameraStateReducer.reduce(starting, CameraEvent.DualStartTimedOut)
+            assertFalse(fallback.dual)
+            assertEquals(mode, fallback.mode)
+            assertEquals(BindingStatus.BINDING, fallback.binding)
+            assertEquals(CameraErrorCode.DUAL_TIMEOUT, fallback.lastRejection?.code)
+            assertEquals(starting.rejectionSeq + 1, fallback.rejectionSeq)
+            for (other in listOf(fallback, bound(mode, true), bound(mode, true, true), starting.copy(binding = BindingStatus.UNBOUND))) {
+                assertEquals(other, CameraStateReducer.reduce(other, CameraEvent.DualStartTimedOut))
+            }
+        }
+    }
+
+    @Test
     fun dualNeedsADeviceThatRunsBackAndFrontTogether() {
         val r = reduce(bound(), CameraAction.SetDual(true), FakeCameraEngine.DEFAULT_CAPABILITIES)
         assertFalse(r.accepted)
@@ -107,27 +143,37 @@ class DualCameraTest {
         assertFalse(CameraStateReducer.torchActive(swapped.copy(lens = LensFacing.BACK), caps))
     }
 
+    /** The buttons answer at once, the engine lets the running bind finish and follows the last wish (#185, #283). */
     @Test
-    fun aDualSwapWaitsForTheOneBefore() {
+    fun tapsWhileTheDualCameraBindsChangeTheWishAtOnce() {
         val binding = bound(dual = true).copy(binding = BindingStatus.BINDING)
-        val r = reduce(binding, CameraAction.SelectLens(LensFacing.FRONT))
-        assertFalse(r.accepted)
-        assertEquals(null, r.state.lastRejection)
-        assertTrue(reduce(bound(dual = false).copy(binding = BindingStatus.BINDING), CameraAction.SelectLens(LensFacing.FRONT)).accepted)
-        assertFalse(reduce(binding, CameraAction.SelectMode(CaptureMode.VIDEO)).accepted)
-        assertFalse(reduce(binding, CameraAction.SetDual(false)).accepted)
+        for (action in listOf(
+            CameraAction.SelectLens(LensFacing.FRONT),
+            CameraAction.SelectMode(CaptureMode.VIDEO),
+            CameraAction.SetDual(false),
+            CameraAction.SetNightMode(true),
+        )) {
+            val r = reduce(binding, action)
+            assertTrue("$action", r.accepted)
+            assertEquals("$action", BindingStatus.BINDING, r.state.binding)
+        }
+        assertEquals(LensFacing.FRONT, reduce(binding, CameraAction.SelectLens(LensFacing.FRONT)).state.lens)
     }
 
-    /** #185: dual off and on again before the dual cameras closed left the camera service unavailable for seconds. */
     @Test
-    fun dualOnWaitsUntilTheDualCamerasClosed() {
-        val closing = reduce(bound(dual = true), CameraAction.SetDual(false)).state
-        assertEquals(BindingStatus.BINDING, closing.binding)
-        val r = reduce(closing, CameraAction.SetDual(true))
-        assertFalse(r.accepted)
-        assertFalse(r.state.dual)
-        assertEquals(null, r.state.lastRejection)
-        assertTrue(reduce(closing.copy(binding = BindingStatus.BOUND), CameraAction.SetDual(true)).accepted)
+    fun rapidDualTapsFlipEveryTimeAndTheLastOneCounts() {
+        var state = bound()
+        repeat(5) { tap ->
+            val r = reduce(state, CameraAction.SetDual(!state.dual))
+            assertTrue(r.accepted)
+            assertEquals(tap % 2 == 0, r.state.dual)
+            assertEquals(BindingStatus.BINDING, r.state.binding)
+            state = r.state
+        }
+        assertTrue(state.dual)
+        // A start that timed out after the user already left dual changes nothing.
+        val left = reduce(state, CameraAction.SetDual(false)).state
+        assertEquals(left, CameraStateReducer.reduce(left, CameraEvent.DualStartTimedOut))
     }
 
     @Test

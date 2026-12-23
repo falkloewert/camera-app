@@ -355,8 +355,9 @@ class CameraViewModel(
         owner: LifecycleOwner,
         snapshot: (() -> PreviewSnapshot?)? = null,
         streaming: (() -> Boolean)? = null,
+        preparePreview: ((dual: Boolean) -> Unit)? = null,
         beforeRebind: (suspend () -> Unit)? = null,
-    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming, beforeRebind))
+    ) = engine.dispatch(CameraAction.BindPreview(surfaceProvider, owner, snapshot, streaming, preparePreview, beforeRebind))
 
     fun unbind() = engine.dispatch(CameraAction.UnbindPreview)
 
@@ -365,7 +366,13 @@ class CameraViewModel(
     val guided: StateFlow<ScreenMode?> = _guided
     val capabilities get() = engine.capabilities
 
-    fun closeGuided() { _guided.value = null }
+    fun closeGuided() {
+        guidedWish?.cancel()
+        _guided.value = null
+    }
+
+    /** A guided mode tapped while the camera still binds: opens once it is bound, the last mode tapped wins. */
+    private var guidedWish: Job? = null
 
     /** [taken] in epoch milliseconds. Stitching takes a while, a photo taken since then stays in front. */
     fun panoramaSaved(uri: String, sphere: Boolean, taken: Long) = local.update {
@@ -387,12 +394,15 @@ class CameraViewModel(
      * it (CameraStateReducer: SelectMode).
      */
     fun selectMode(mode: ScreenMode) {
+        guidedWish?.cancel()
         if (mode.guided) {
-            val camera = engine.state.value
-            val state = currentScreenState()
-            if (state.modeBarVisible && mode in state.worldModes && camera.photosInProgress == 0 &&
-                (_guided.value != null || camera.binding == BindingStatus.BOUND)
-            ) _guided.value = mode
+            if (_guided.value == null && engine.state.value.binding == BindingStatus.BINDING) {
+                guidedWish = viewModelScope.launch {
+                    if (engine.state.first { it.binding != BindingStatus.BINDING }.binding == BindingStatus.BOUND) openGuided(mode)
+                }
+            } else {
+                openGuided(mode)
+            }
             return
         }
         closeGuided()
@@ -400,6 +410,14 @@ class CameraViewModel(
         if (mode.night) return engine.dispatch(CameraAction.SetNightMode(true))
         engine.dispatch(CameraAction.SetDual(mode.dual))
         if (engine.state.value.dual == mode.dual) engine.dispatch(CameraAction.SelectMode(mode.capture))
+    }
+
+    private fun openGuided(mode: ScreenMode) {
+        val camera = engine.state.value
+        val state = currentScreenState()
+        if (state.modeBarVisible && mode in state.worldModes && camera.photosInProgress == 0 &&
+            (_guided.value != null || camera.binding == BindingStatus.BOUND)
+        ) _guided.value = mode
     }
 
     /**

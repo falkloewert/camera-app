@@ -91,16 +91,16 @@ class DualModeTest {
         assertEquals(false, state.rail.dual)
     }
 
-    /** #185: dual waits for a running bind; the mode must not change without it. */
+    /** The buttons never wait for the camera (#283): mode and dual change together, at once. */
     @Test
-    fun aDualModeDuringABindKeepsTheModeToo() {
+    fun aDualModeDuringABindCountsAtOnce() {
         val binding = FakeCameraEngine(
             FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true),
             CameraUiState(binding = BindingStatus.BINDING, mode = CaptureMode.SLOW_MOTION),
         )
         CameraViewModel(binding).selectMode(ScreenMode.DUAL_VIDEO)
-        assertEquals(CaptureMode.SLOW_MOTION, binding.state.value.mode)
-        assertFalse(binding.state.value.dual)
+        assertEquals(CaptureMode.VIDEO, binding.state.value.mode)
+        assertTrue(binding.state.value.dual)
     }
 
     @Test

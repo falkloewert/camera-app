@@ -176,6 +176,7 @@
     <string name="message_photo_failed">Foto konnte nicht gespeichert werden</string>
     <string name="message_recording_failed">Aufnahme fehlgeschlagen</string>
     <string name="message_recording_interrupted">Aufnahme vorzeitig beendet, das Video wurde gespeichert</string>
+    <string name="message_dual_timeout">Dual konnte nicht starten. Die Einzelkamera ist wieder ausgewählt.</string>
     <string name="message_not_ready">Gerade nicht möglich</string>
     <string name="message_unsupported">Von dieser Kamera nicht unterstützt</string>
     <string name="message_no_viewer">Keine Galerie-App gefunden</string>

@@ -287,8 +287,8 @@ class AgentControlTest {
     }
 
     @Test
-    fun aDualTapWhileTheCameraBindsAnswersOkButCountsAsSwallowed() {
-        // Held in BINDING: the fake finishes binds at once, the real camera takes up to 1.5 s (#185).
+    fun dualTapsWhileTheCameraBindsAllCount() {
+        // Held in BINDING: the fake finishes binds at once, the real camera takes seconds; the switch flips at once (#283).
         val binding = FakeCameraEngine(
             FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true),
             CameraUiState(binding = BindingStatus.BINDING),
@@ -297,13 +297,14 @@ class AgentControlTest {
         val allowed = PermissionCheck(granted = true, showRationale = false)
         stuck.onPermissionsChecked(allowed, allowed, afterRequest = false)
         val control = AgentControl(stuck)
-        assertTrue("like the button: no refusal, the camera just ignores it", control.handle("dual", "wechseln").ok)
+        assertTrue(control.handle("dual", "wechseln").ok)
+        assertTrue(binding.state.value.dual)
 
         var answer: AgentAnswer? = null
         control.series("dual", "wechseln", 4, 150, ticker, { true }) { answer = it }
 
-        assertTrue(answer!!.json, answer!!.json.contains("\"angenommen\":0,\"verschluckt\":4"))
-        assertFalse(binding.state.value.dual)
+        assertTrue(answer!!.json, answer!!.json.contains("\"angenommen\":4,\"verschluckt\":0"))
+        assertTrue(binding.state.value.dual)
     }
 
     @Test

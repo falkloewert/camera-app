@@ -171,6 +171,7 @@ class CameraXEngine(
         val lifecycleOwner: LifecycleOwner,
         val snapshot: (() -> PreviewSnapshot?)?,
         val streaming: (() -> Boolean)?,
+        val preparePreview: ((Boolean) -> Unit)?,
         val beforeRebind: (suspend () -> Unit)?,
     ) {
         private val observer = LifecycleEventObserver { _, event ->
@@ -223,6 +224,7 @@ class CameraXEngine(
     private class DualBinding(val cameras: ConcurrentCamera, val viewfinderAspect: Float)
 
     private var dualBinding: DualBinding? = null
+    private var dualStartTimedOut = false
 
     /** The bound photo session runs the night extension. */
     private var boundNight = false
@@ -492,7 +494,7 @@ class CameraXEngine(
                 if (action.lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) {
                     return emit(CameraEvent.BindFailed(CameraError(CameraErrorCode.BIND_FAILED, "lifecycle owner already destroyed")))
                 }
-                attachment = Attachment(nextAttachmentId++, action.surfaceProvider, action.lifecycleOwner, action.snapshot, action.streaming, action.beforeRebind)
+                attachment = Attachment(nextAttachmentId++, action.surfaceProvider, action.lifecycleOwner, action.snapshot, action.streaming, action.preparePreview, action.beforeRebind)
                 bindRequests.trySend(Unit)
             }
             CameraAction.UnbindPreview -> {
@@ -586,8 +588,7 @@ class CameraXEngine(
 
     /**
      * Binds the use cases of the current mode. Everything that may suspend (waits, the old preview's frozen
-     * frame) comes before the atomic part; from the reads of state and attachment
-     * on, nothing suspends, so no action can change them in between.
+     * frame) precedes the atomic bind. Dual also waits after binding, rechecking ownership before publishing.
      */
     private suspend fun bind() {
         Trace.beginSection("CameraXEngine.bind")
@@ -644,7 +645,10 @@ class CameraXEngine(
             val now = SystemClock.elapsedRealtime()
             val sinceBind = now - lastBoundAt
             val error = camera?.cameraInfo?.cameraState?.value?.error != null
-            if (needsFirstFrameWait(attachment?.streaming?.invoke(), error, sinceBind)) {
+            if (dualBinding != null && !dualStartTimedOut && !error) {
+                delay(dualWarmupRemaining(sinceBind))
+            }
+            if (!dualStartTimedOut && needsFirstFrameWait(attachment?.streaming?.invoke(), error, sinceBind)) {
                 Trace.beginSection("CameraXEngine.waitFirstFrame")
                 val streamed = try {
                     withTimeoutOrNull(FIRST_FRAME_TIMEOUT_MS) {
@@ -727,6 +731,7 @@ class CameraXEngine(
         val useCasesStarted = SystemClock.elapsedRealtime()
         Trace.beginSection("CameraXEngine.bindUseCases")
         try {
+            target.preparePreview?.invoke(current.dual)
             camera = if (current.dual) bindDual(cameraProvider, target, current) else when (current.mode) {
                 CaptureMode.PHOTO -> bindPhoto(cameraProvider, target, selector, current, caps, plan)
                 CaptureMode.VIDEO -> {
@@ -769,6 +774,43 @@ class CameraXEngine(
         }
 
         val bound = camera ?: return
+        // bindToLifecycle returns well before the first composited frame. Until then keep BINDING:
+        // a second tap changes only the wish, it must not tear down the pair while it opens (#185, #283). On the way out,
+        // the secondary camera can still be closing when CameraX returns the single binding.
+        // Dual can also have been wished while a night session closed above, so ask the bound state too.
+        if ((switchingDual || current.dual) && target.streaming != null) {
+            val start = SystemClock.elapsedRealtime()
+            val gate = DualPreviewStart()
+            while (attachment === target && camera === bound) {
+                val foreground = target.lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                when (gate.check(SystemClock.elapsedRealtime(), foreground, target.streaming())) {
+                    DualPreviewStart.Status.WAIT -> delay(if (foreground) FIRST_FRAME_POLL_MS else 250L)
+                    DualPreviewStart.Status.READY -> break
+                    DualPreviewStart.Status.TIMEOUT -> {
+                        if (!current.dual) {
+                            // Do not loop if even the single session cannot recover.
+                            unbind()
+                            return bindFailed(CameraError(CameraErrorCode.BIND_FAILED, "no preview after leaving dual"))
+                        }
+                        Log.w(TAG, "Dual preview did not start, returning to single camera")
+                        dualStartTimedOut = true
+                        emit(CameraEvent.DualStartTimedOut)
+                        // Already BINDING. Use the normal teardown including CLOSED and settling, but
+                        // do not wait a second time for the missing frame.
+                        bindRequests.trySend(Unit)
+                        return
+                    }
+                }
+            }
+            if (attachment !== target || camera !== bound) return
+            // Also for the rebind below (astro tapped while dual opened): its warm-up counts from this first frame.
+            lastBoundAt = SystemClock.elapsedRealtime()
+            if (planFor(current, caps, target) != planFor(_state.value, _capabilities.value, target)) {
+                bindRequests.trySend(Unit)
+                return
+            }
+            Log.d(TAG, "Dual first frame after ${SystemClock.elapsedRealtime() - start} ms (dual=${current.dual})")
+        }
         val zoom = bound.cameraInfo.zoomState.value
         // The session decides (extensions and high speed may offer less), so ask the bound camera.
         val exposure = bound.cameraInfo.exposureState.takeIf { it.isExposureCompensationSupported }?.let {
@@ -1283,6 +1325,7 @@ class CameraXEngine(
         astroSession = null
         lastAstroShakeElapsedMs = null
         dualBinding = null
+        dualStartTimedOut = false
         camera = null
         boundNight = false
         imageCapture = null

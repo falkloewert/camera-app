@@ -86,7 +86,7 @@ adb shell am broadcast -n de.falkloewert.cameraapp.v2.debug/de.falkloewert.camer
   --es cmd dual --es wert wechseln --ei mal 10 --ei abstand 150
 ```
 
-Antwort nach dem letzten Tipp: `{"ok":true,"mal":10,"angenommen":8,"verschluckt":2,"status":{…}}`. Verschluckt heißt: der Knopf war nicht da, die Kamera hat abgelehnt, oder (bei `wechseln`) der Tipp hat nichts geändert, z. B. Dual, während die Kamera gerade band. Grenzen: `mal` 1–50, `abstand` 0–2000 ms, zusammen höchstens 9000 ms (sonst `ungueltig`). Danach `warte`, der Status direkt nach dem letzten Tipp zeigt oft noch `BINDING`.
+Antwort nach dem letzten Tipp: `{"ok":true,"mal":10,"angenommen":8,"verschluckt":2,"status":{…}}`. Verschluckt heißt: der Knopf war nicht da, die Kamera hat abgelehnt, oder (bei `wechseln`) der Tipp hat nichts geändert. Während die Kamera bindet, zählen Tipps (seit #283). Grenzen: `mal` 1–50, `abstand` 0–2000 ms, zusammen höchstens 9000 ms (sonst `ungueltig`). Danach `warte`, der Status direkt nach dem letzten Tipp zeigt oft noch `BINDING`.
 
 ### Warten (#188)
 

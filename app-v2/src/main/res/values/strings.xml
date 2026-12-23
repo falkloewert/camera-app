@@ -176,6 +176,7 @@
     <string name="message_photo_failed">Photo could not be saved</string>
     <string name="message_recording_failed">Recording failed</string>
     <string name="message_recording_interrupted">Recording ended early, the video was saved</string>
+    <string name="message_dual_timeout">Dual could not start. Switched back to a single camera.</string>
     <string name="message_not_ready">Not possible right now</string>
     <string name="message_unsupported">Not supported by this camera</string>
     <string name="message_no_viewer">No gallery app found</string>
