@@ -113,6 +113,12 @@
     <string name="filmchen_editor_stabilize">Stabilize</string>
     <string name="filmchen_editor_stabilize_normal">Stable: normal</string>
     <string name="filmchen_editor_stabilize_strong">Stable: strong</string>
+    <string name="filmchen_editor_stabilize_off">Off</string>
+    <string name="filmchen_editor_stabilize_off_hint">Original</string>
+    <string name="filmchen_editor_stabilize_choice_normal">Normal</string>
+    <string name="filmchen_editor_stabilize_normal_hint">Small shakes</string>
+    <string name="filmchen_editor_stabilize_choice_strong">Strong</string>
+    <string name="filmchen_editor_stabilize_strong_hint">Walking too</string>
     <string name="filmchen_editor_stabilize_note">Working on it, this can take a while. The edges are cropped slightly</string>
     <string name="filmchen_editor_stabilize_note_strong">Working on it, this can take a while. More of the edges is cropped</string>
     <!-- Appended to one of the two notes above. -->

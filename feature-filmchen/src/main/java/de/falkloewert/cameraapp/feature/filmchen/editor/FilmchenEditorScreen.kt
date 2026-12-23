@@ -95,6 +95,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -656,6 +657,7 @@ fun FilmchenEditorScreen(
 
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var tempoOpen by remember { mutableStateOf(false) }
+    var stabilizeOpen by remember { mutableStateOf(false) }
     val selectFirst = stringResource(R.string.filmchen_editor_select_first)
     val tooClose = stringResource(R.string.filmchen_editor_split_too_close)
     val outside = stringResource(R.string.filmchen_editor_split_outside)
@@ -876,8 +878,13 @@ fun FilmchenEditorScreen(
             }
             val selected = editor.selected
             val selectedMissing = selected != null && selected.uri in missing
+            val stabilizing: (() -> Float)? =
+                selected?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.pending(p) }?.let { p -> { stabilized.progressOf(p) } }
             LaunchedEffect(selected?.id, selectedMissing, readOnly) {
-                if (tempoOpen && (readOnly || selected == null || selected.photo || selectedMissing)) tempoOpen = false
+                if (readOnly || selected == null || selected.photo || selectedMissing) {
+                    tempoOpen = false
+                    stabilizeOpen = false
+                }
             }
             if (!readOnly && selected?.photo == true && !selectedMissing) {
                 PhotoRow(
@@ -945,6 +952,19 @@ fun FilmchenEditorScreen(
                             onBack = { tempoOpen = false },
                         )
                     }
+                } else if (stabilizeOpen && selected != null && !selected.photo) {
+                    StabilizeBar(
+                        level = selected.stabilizeLevel,
+                        progress = stabilizing,
+                        onLevel = { level ->
+                            editor.apply { FilmchenEdit.setStabilize(it, selected.id, level) }
+                            val waits = level != null && editor.selected?.let(stabilized::pending) == true
+                            val smaller = f.clips.any { !it.photo && (infos[it.uri]?.shortSide ?: 0) > ExportPlan.SHORT_SIDE }
+                            stabilizeNote = if (!waits) null else
+                                (if (level == StabilizeLevel.STRONG) noteCropStrong else noteCrop) + (if (smaller) noteSize else "")
+                        },
+                        onBack = { stabilizeOpen = false },
+                    )
                 } else Toolbar(
                     selected = selected != null,
                     photo = selected?.photo == true,
@@ -952,7 +972,7 @@ fun FilmchenEditorScreen(
                     rate = selected?.playbackRate ?: 1.0,
                     fit = selected?.fit == true,
                     stabilize = selected?.stabilizeLevel,
-                    stabilizing = selected?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.pending(p) }?.let { p -> { stabilized.progressOf(p) } },
+                    stabilizing = stabilizing,
                     removedCount = f.removed.size,
                     onSplit = {
                         player.pause()
@@ -997,18 +1017,7 @@ fun FilmchenEditorScreen(
                         when {
                             selected == null -> message(selectFirst)
                             selected.photo -> message(photoNoStabilize)
-                            else -> {
-                                val level = when (selected.stabilizeLevel) {
-                                    null -> StabilizeLevel.NORMAL
-                                    StabilizeLevel.NORMAL -> StabilizeLevel.STRONG
-                                    StabilizeLevel.STRONG -> null
-                                }
-                                editor.apply { FilmchenEdit.setStabilize(it, selected.id, level) }
-                                val waits = level != null && editor.selected?.let(stabilized::pending) == true
-                                val smaller = f.clips.any { !it.photo && (infos[it.uri]?.shortSide ?: 0) > ExportPlan.SHORT_SIDE }
-                                stabilizeNote = if (!waits) null else
-                                    (if (level == StabilizeLevel.STRONG) noteCropStrong else noteCrop) + (if (smaller) noteSize else "")
-                            }
+                            else -> stabilizeOpen = true
                         }
                     },
                     onRemoved = { sheet = Sheet.REMOVED },
@@ -1378,11 +1387,11 @@ private fun Toolbar(
 
 /** How far the stabilized picture is; turns while it waits for its turn (0). */
 @Composable
-private fun StabilizeRing(progress: () -> Float, modifier: Modifier) {
+internal fun StabilizeRing(progress: () -> Float, modifier: Modifier, stroke: Dp = 3.dp) {
     if (progress() > 0f) {
-        CircularProgressIndicator(progress = progress, modifier = modifier, color = Color.White, strokeWidth = 3.dp, trackColor = Color.White.copy(alpha = 0.25f))
+        CircularProgressIndicator(progress = progress, modifier = modifier, color = Color.White, strokeWidth = stroke, trackColor = Color.White.copy(alpha = 0.25f))
     } else {
-        CircularProgressIndicator(modifier = modifier, color = Color.White, strokeWidth = 3.dp)
+        CircularProgressIndicator(modifier = modifier, color = Color.White, strokeWidth = stroke)
     }
 }
 

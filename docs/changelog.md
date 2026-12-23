@@ -5,7 +5,7 @@
 
 ## Einträge
 
-- **2026-12-23 (Filmchen stabilisieren: Stufe Stark, #291)** „Stabilisieren“ schaltet Aus → Normal → Stark. Normal rechnet wie bisher. Stark beruhigt auch größeres Schwanken und gleicht das Kippen des Handys aus, dafür bis 15 % Rand je Seite. Gemessen wird nur einmal, jede Stufe hat ihre eigene Vorschau und fertige wechseln sofort.
+- **2026-12-23 (Filmchen stabilisieren: Stufe Stark, #291)** „Stabilisieren“ öffnet wie das Tempo eine Auswahl: Aus · Normal · Stark. Normal rechnet wie bisher. Stark beruhigt auch größeres Schwanken und gleicht das Kippen des Handys aus, dafür bis 15 % Rand je Seite. Gemessen wird nur einmal, jede Stufe hat ihre eigene Vorschau und fertige wechseln sofort.
 
 - **2026-12-23 (Filmchen, nach Falks Pixel-Test #236)** Ein Foto während der Videoaufnahme kürzte das Video im Filmchen auf die Länge bis zum Foto. Behoben, schon betroffene Filmchen bekommen beim nächsten Start die ganze Länge zurück. Das Foto steht immer hinter dem Video. „Stabilisieren“ ist ein An/aus-Knopf in der Werkzeugleiste und wirkt stärker (Zeitfenster bis ±1 s statt ±250 ms, Rand bis 8 % je Seite). Die Vorschau zeigt das beruhigte Bild: Berechnung im Hintergrund mit Laderingen, danach wechselt An/Aus sofort. Rand und 1080p nennt ein Schild für 5 s beim Einschalten.
 

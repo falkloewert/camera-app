@@ -113,6 +113,12 @@
     <string name="filmchen_editor_stabilize">Stabilisieren</string>
     <string name="filmchen_editor_stabilize_normal">Stabil: normal</string>
     <string name="filmchen_editor_stabilize_strong">Stabil: stark</string>
+    <string name="filmchen_editor_stabilize_off">Aus</string>
+    <string name="filmchen_editor_stabilize_off_hint">Original</string>
+    <string name="filmchen_editor_stabilize_choice_normal">Normal</string>
+    <string name="filmchen_editor_stabilize_normal_hint">gegen Wackeln</string>
+    <string name="filmchen_editor_stabilize_choice_strong">Stark</string>
+    <string name="filmchen_editor_stabilize_strong_hint">auch beim Gehen</string>
     <string name="filmchen_editor_stabilize_note">Wird berechnet, das kann etwas dauern. Der Rand wird leicht beschnitten</string>
     <string name="filmchen_editor_stabilize_note_strong">Wird berechnet, das kann etwas dauern. Der Rand wird stärker beschnitten</string>
     <!-- Appended to one of the two notes above. -->
