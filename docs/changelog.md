@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-23 (Filmchen duplizieren, #293)** ⋮ › „Duplizieren“ legt eine Kopie des Schnitts an, ohne die Videos zu kopieren. So bleibt ein guter Stand erhalten, während man im anderen weiterarbeitet. Geteilte Clips kommen erst in den Papierkorb, wenn kein Filmchen sie mehr nutzt.
+
 - **2026-12-23 (Filmchen: Stabilisieren viel ruhiger, #291)** Bei starkem Wackeln verlor die Rechnung bisher fast jedes zweite Bild und ließ es unkorrigiert. Jetzt misst sie am ganzen Bild (in Falks Test-Clips keins verloren), nutzt den Rand (weiter bis 8 % je Seite) für den ruhigsten Weg und gleicht auch Kippen und Pumpen aus. An/Aus wechselt sofort, auch beim Abspielen. Eine zweite Stufe „Stark“ wurde gebaut und wieder verworfen: kaum ruhiger, mehr Rand weg.
 
 - **2026-12-23 (Filmchen, nach Falks Pixel-Test #236)** Ein Foto während der Videoaufnahme kürzte das Video im Filmchen auf die Länge bis zum Foto. Behoben, schon betroffene Filmchen bekommen beim nächsten Start die ganze Länge zurück. Das Foto steht immer hinter dem Video. „Stabilisieren“ ist ein An/aus-Knopf in der Werkzeugleiste und wirkt stärker (Zeitfenster bis ±1 s statt ±250 ms, Rand bis 8 % je Seite). Die Vorschau zeigt das beruhigte Bild: Berechnung im Hintergrund mit Laderingen, danach wechselt An/Aus sofort. Rand und 1080p nennt ein Schild für 5 s beim Einschalten.

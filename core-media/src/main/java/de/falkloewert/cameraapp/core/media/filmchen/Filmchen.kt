@@ -160,6 +160,13 @@ data class Filmchen(
     val finished: Boolean get() = deletedAt == null && currentExport != null
 }
 
+/**
+ * Clips that another Filmchen than [folder] still needs (a duplicate shares the files, #293): these never go to the
+ * system trash with it. One in the trash or with trashed clips needs none.
+ */
+fun List<Filmchen>.clipsUsedBesides(folder: String): Set<String> =
+    filter { it.folder != folder && it.deletedAt == null && !it.clipsTrashed }.flatMapTo(HashSet()) { it.allUris }
+
 /** Where the next photo or video goes: [enabled] false = normal saving; [folder] null while enabled = a new Filmchen. */
 @Serializable
 data class FilmchenTarget(val enabled: Boolean = false, val folder: String? = null)

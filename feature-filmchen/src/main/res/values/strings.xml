@@ -15,6 +15,11 @@
     <string name="filmchen_section_open">Open</string>
     <string name="filmchen_section_finished">Done</string>
     <string name="filmchen_section_trash">Trash</string>
+    <string name="filmchen_duplicate">Duplicate</string>
+    <string name="filmchen_copy_word">copy</string>
+    <string name="filmchen_duplicated">“%1$s” created, see “Open”</string>
+    <string name="filmchen_duplicate_failed">Could not duplicate, please try again</string>
+    <string name="filmchen_delete_shared">Clips another Filmchen still uses stay.</string>
     <string name="filmchen_rename">Rename</string>
     <string name="filmchen_rename_named">Rename %1$s</string>
     <string name="filmchen_name">Name</string>

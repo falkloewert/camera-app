@@ -15,6 +15,11 @@
     <string name="filmchen_section_open">Offen</string>
     <string name="filmchen_section_finished">Fertig</string>
     <string name="filmchen_section_trash">Papierkorb</string>
+    <string name="filmchen_duplicate">Duplizieren</string>
+    <string name="filmchen_copy_word">Kopie</string>
+    <string name="filmchen_duplicated">„%1$s“ angelegt, zu finden unter „Offen“</string>
+    <string name="filmchen_duplicate_failed">Duplizieren ging nicht, bitte nochmal versuchen</string>
+    <string name="filmchen_delete_shared">Clips, die ein anderes Filmchen noch nutzt, bleiben.</string>
     <string name="filmchen_rename">Umbenennen</string>
     <string name="filmchen_rename_named">%1$s umbenennen</string>
     <string name="filmchen_name">Name</string>

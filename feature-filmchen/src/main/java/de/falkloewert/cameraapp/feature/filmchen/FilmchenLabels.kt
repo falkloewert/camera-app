@@ -31,6 +31,10 @@ object FilmchenLabels {
     fun pendingName(folder: String, dateText: (LocalDate) -> String): String? =
         FilmchenNaming.parseFolder(folder)?.let { (date, index) -> dayName(date, index, dateText) }
 
+    /** Name for a duplicate of [name]: "<name> [word]"; that of a duplicate keeps one [word], the number comes on saving. */
+    fun copyName(name: String, word: String): String =
+        name.replace(Regex(" ${Regex.escape(word)}( \\(\\d+\\))?$"), "") + " $word"
+
     private fun dayName(date: LocalDate, index: Int, dateText: (LocalDate) -> String) =
         dateText(date) + if (index > 1) " ($index)" else ""
 
