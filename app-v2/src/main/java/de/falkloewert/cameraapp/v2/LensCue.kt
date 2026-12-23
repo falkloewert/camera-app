@@ -1,8 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -62,10 +61,10 @@ internal fun rememberLensCue(lens: LensFacing, waiting: () -> Boolean): LensFaci
     return cue
 }
 
-/** One turn of the switch's arrows: slow enough to be seen as a turn (Falk 2026-12-23), it starts with the tap. */
-private const val SWITCH_TURN_MS = 450
-
-/** A full turn of the switch's arrows per change of [lens], always onwards, so every tap shows. */
+/**
+ * Half a turn of the switch's arrows per change of [lens], the way they point, until they took each other's place (Falk
+ * 2026-12-23). Always onwards, so every tap shows; the spring has no bounce and keeps its speed over fast taps.
+ */
 @Composable
 internal fun rememberSwitchTurn(lens: LensFacing): State<Float> {
     var known by remember { mutableStateOf(lens) }
@@ -74,7 +73,7 @@ internal fun rememberSwitchTurn(lens: LensFacing): State<Float> {
         known = lens
         turns += 1
     }
-    return animateFloatAsState(turns * 360f, tween(SWITCH_TURN_MS, easing = FastOutSlowInEasing), label = "switchTurn")
+    return animateFloatAsState(turns * -180f, spring(stiffness = 150f), label = "switchTurn")
 }
 
 /** The arrows of a lens switch button, larger than other glyphs so their [turn] shows. */

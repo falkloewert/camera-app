@@ -1436,6 +1436,12 @@ private fun Controls(
                         onClick = viewModel::switchLens,
                         enabled = state.canSwitchLens,
                         modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
+                        // See-through like the zoom pill (Falk 2026-12-23).
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = overlayContainer(),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            disabledContainerColor = overlayContainer(),
+                        ),
                     ) {
                         SwitchArrows(36.dp, glyphAngle, switchTurn)
                     }

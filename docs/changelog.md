@@ -5,7 +5,7 @@
 
 ## Einträge
 
-- **2026-12-23 (Kamerawechsel zeigt das Ziel, #297)** Beim Wechsel zeigt ein kleines weißes Symbol oben im Sucher sofort, welche Kamera kommt (Person vorne, Landschaft hinten). Es ist weg, bevor ihr Bild erscheint. Schnelle Tipps tauschen es sofort. Die Pfeile im Knopf sind größer und drehen je Wechsel eine volle Umdrehung; die alte Regel dagegen ist aufgehoben.
+- **2026-12-23 (Kamerawechsel zeigt das Ziel, #297)** Beim Wechsel zeigt ein kleines weißes Symbol oben im Sucher sofort, welche Kamera kommt (Person vorne, Landschaft hinten). Es ist weg, bevor ihr Bild erscheint. Schnelle Tipps tauschen es sofort. Die Pfeile im Knopf sind größer und drehen je Wechsel weich eine halbe Umdrehung, der Kreis dahinter ist durchscheinend wie die Zoom-Pille; die alte Regel dagegen ist aufgehoben.
 - **2026-12-22 (Dual-Start, #283)** Beim Ein- und Ausschalten von Dual wartet die Kamera auf das erste Vorschaubild. Bei schnellen Wechseln läuft Dual mindestens 500 ms, bevor die Kamera die Blase abbaut. Knöpfe springen bei jedem Tipp sofort um, auch während die Kamera noch umbaut; sie zieht nach und baut nur den letzten Stand auf (Falk 2026-12-23). Ohne Bild nach vier Sekunden im Vordergrund wechselt die App mit Hinweis zurück zur Einzelkamera.
 - **2026-12-23 (Filmchen duplizieren, #293)** ⋮ › „Duplizieren“ legt eine Kopie des Schnitts an, ohne die Videos zu kopieren. So bleibt ein guter Stand erhalten, während man im anderen weiterarbeitet. Geteilte Clips kommen erst in den Papierkorb, wenn kein Filmchen sie mehr nutzt.
 
