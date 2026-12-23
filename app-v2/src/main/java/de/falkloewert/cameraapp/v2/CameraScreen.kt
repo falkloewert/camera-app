@@ -545,11 +545,14 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
 
     private val transition = ViewfinderTransition()
 
+    /** The engine closes the old session while its last picture is still being copied (#302). */
+    private var copying = false
+
     val observer = Observer<PreviewView.StreamState> {
         val wasStreaming = transition.streaming
         val live = it == PreviewView.StreamState.STREAMING
         transition.streamState(live)
-        protectSurface = live && transition.phase != ViewfinderTransition.Phase.WAITING
+        protectSurface = copying || live && transition.phase != ViewfinderTransition.Phase.WAITING
         if (!wasStreaming && transition.streaming) streamed = transition.cycle
     }
 
@@ -579,6 +582,7 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
         val blurred: ImageBitmap?
         val t0 = SystemClock.elapsedRealtime()
         val t1: Long
+        copying = true
         try {
             picture = captureFrozenBitmap(view)
             t1 = SystemClock.elapsedRealtime()
@@ -595,6 +599,8 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
                 rebinds = cycle
             }
             throw e
+        } finally {
+            copying = false
         }
         if (transition.cycle != cycle) {
             picture?.recycle()

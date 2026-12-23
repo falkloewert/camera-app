@@ -91,10 +91,12 @@ import de.falkloewert.cameraapp.core.camera.media.SnapshotPhoto
 import de.falkloewert.cameraapp.core.camera.media.TimeLapseClip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -684,14 +686,27 @@ class CameraXEngine(
                 Log.d(TAG, "Rebind waited $waitMs ms for the first frame (streamed=$streamed)")
             }
         }
-        // Keep the old session's last frame before any session closes; the capture runs off the main thread and
-        // is bounded, so a slow copy cannot hold the switch. The state is read again afterwards.
+        val closingDual = dualBinding
+        val closingNight = boundNight
+        val boundInfo = camera?.cameraInfo
+        var closedAt = 0L
+        // Keep the old session's last frame before the next session takes the surface; the capture runs off the main
+        // thread and is bounded, so a slow copy cannot hold the switch. The state is read again afterwards.
         if (camera != null) {
             val freezeStarted = SystemClock.elapsedRealtime()
             Trace.beginSection("CameraXEngine.freeze")
             try {
                 try {
-                    withTimeoutOrNull(FREEZE_TIMEOUT_MS) { attachment?.beforeRebind?.invoke() }
+                    withTimeoutOrNull(FREEZE_TIMEOUT_MS) {
+                        val frozen = async(start = CoroutineStart.UNDISPATCHED) { attachment?.beforeRebind?.invoke() }
+                        // The copy is requested and the surface keeps its last picture, so the old session closes
+                        // meanwhile (#302). A clip films on until the last moment instead.
+                        if (recording == null) {
+                            unbind()
+                            closedAt = SystemClock.elapsedRealtime()
+                        }
+                        frozen.await()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
@@ -704,8 +719,6 @@ class CameraXEngine(
         }
         // An independent guided session may now own the provider. A stale queued bind must not unbind it.
         if (attachment == null) return
-        val closingDual = dualBinding
-        val closingNight = boundNight
         val switchingDual = closingDual != null || _state.value.dual
         if (switchingDual || closingNight) {
             val heavyStarted = SystemClock.elapsedRealtime()
@@ -713,9 +726,11 @@ class CameraXEngine(
             try {
                 // The cameras open again in other roles; opened before the old binding let go, CameraX finds them busy
                 // and retries for seconds (Pixel 9 Pro). Leaving night alone only needs the bound camera.
-                val boundInfo = camera?.cameraInfo
                 recording?.stop()
-                unbind()
+                if (closedAt == 0L) {
+                    unbind()
+                    closedAt = SystemClock.elapsedRealtime()
+                }
                 val cameras = if (switchingDual) concurrentFrontBack(cameraProvider)?.toList().orEmpty() else listOfNotNull(boundInfo)
                 withTimeoutOrNull(DUAL_CLOSE_TIMEOUT_MS) { awaitClosed(cameras) }
                 // CLOSED precedes the physical teardown of a dual or night session (#185). The dual one says when it is
@@ -724,7 +739,7 @@ class CameraXEngine(
                     withTimeoutOrNull(HEAVY_SESSION_SETTLE_MS) { closingDual.inputs.awaitReleased() }
                         ?: Log.w(TAG, "Dual session did not report its end")
                 } else if (closingNight) {
-                    delay(HEAVY_SESSION_SETTLE_MS)
+                    delay(HEAVY_SESSION_SETTLE_MS - (SystemClock.elapsedRealtime() - closedAt))
                 }
             } finally {
                 heavyMs = SystemClock.elapsedRealtime() - heavyStarted
