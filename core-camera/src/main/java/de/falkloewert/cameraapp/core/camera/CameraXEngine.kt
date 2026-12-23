@@ -203,6 +203,11 @@ class CameraXEngine(
     private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
     private var recording: Recording? = null
+
+    /** The clip the last bind took over from another lens, what it had recorded by then, and what [recording] has now. */
+    private var carried: Recording? = null
+    private var carriedFromNanos = 0L
+    private var recordedNanos = 0L
     private var released = false
 
     /** Lenses where Ultra HDR failed once (bind or capture); they stay on plain JPEG until the engine ends. */
@@ -554,7 +559,7 @@ class CameraXEngine(
             // Read when the next recording starts.
             is CameraAction.SetCaptureFolder -> Unit
             CameraAction.StartRecording -> startRecording()
-            CameraAction.StopRecording -> recording?.stop()
+            CameraAction.StopRecording -> stopRecording()
             // An interrupted recording is stopped but kept until its finalize; CameraX throws on it then.
             CameraAction.PauseRecording -> runCatching { recording?.pause() }
             CameraAction.ResumeRecording -> runCatching { recording?.resume() }
@@ -724,6 +729,8 @@ class CameraXEngine(
         unbind()
         unbindMs = SystemClock.elapsedRealtime() - unbindStarted
         recording = kept
+        carried = kept
+        carriedFromNanos = recordedNanos
         // A paused clip stays paused on the new lens, as the state says.
         if (current.isPaused) runCatching { kept?.pause() }
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
@@ -1723,6 +1730,33 @@ class CameraXEngine(
     // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
     @SuppressLint("MissingPermission")
     @OptIn(ExperimentalPersistentRecording::class)
+    /**
+     * Stops the clip. One carried over a lens switch goes on until the recorder writes again: CameraX 1.7.0 crashes the
+     * process when a stop arrives while it sets up the encoder for the new camera (`Recorder.onConfigured()` in
+     * STOPPING, #299).
+     * ponytail: leaving the app right after a switch still stops at once, there is no time to wait; guard it if that shows.
+     */
+    private fun stopRecording() {
+        val clip = recording ?: return
+        scope.launch {
+            withTimeoutOrNull(CARRIED_CLIP_TIMEOUT_MS) {
+                while (recording === clip && !maySafelyStop(clip)) delay(FIRST_FRAME_POLL_MS)
+            } ?: Log.w(TAG, "Carried clip did not go on, stopping anyway")
+            if (recording === clip) clip.stop()
+        }
+    }
+
+    private fun maySafelyStop(clip: Recording): Boolean {
+        // A clip only ever sees a rebind that carries it over.
+        if (_state.value.binding == BindingStatus.BINDING) return false
+        return carried !== clip || carriedClipRuns(
+            wroteNanos = recordedNanos - carriedFromNanos,
+            paused = _state.value.isPaused,
+            streaming = attachment?.streaming?.invoke() != false,
+            sinceBindMs = SystemClock.elapsedRealtime() - lastBoundAt,
+        )
+    }
+
     private fun startRecording() {
         val capture = videoCapture ?: return emit(failure(CameraErrorCode.NOT_READY, "no video capture bound"))
         val mode = _state.value.mode
@@ -1753,10 +1787,12 @@ class CameraXEngine(
         if (timeLapseFile != null) {
             frameSelector = FrameSelector(TimeLapse.frameIntervalNanos(factor))
         }
+        recordedNanos = 0L
         // Callbacks arrive asynchronously, so `started` is assigned before the first one runs.
         lateinit var started: Recording
         started = try {
             (if (withAudio) pending.withAudioEnabled(initialMuted = true) else pending).start(mainExecutor) { event ->
+                if (recording === started) recordedNanos = event.recordingStats.recordedDurationNanos
                 if (event is VideoRecordEvent.Finalize) {
                     // A late finalize of an old recording must neither drop nor end a newer one in the state.
                     val newerRunning = recording != null && recording !== started
@@ -1904,6 +1940,19 @@ private const val DUAL_CLOSE_TIMEOUT_MS = 1500L
 /** How long a rebind waits for the first frame of the bound session, and how often it looks. */
 private const val FIRST_FRAME_TIMEOUT_MS = 1500L
 internal const val FIRST_FRAME_POLL_MS = 30L
+
+/** How long a stop waits for a clip carried over a lens switch to go on, see [carriedClipRuns]. */
+private const val CARRIED_CLIP_TIMEOUT_MS = 3_000L
+
+/** A paused clip writes nothing that tells: the new camera streams and the encoder had this long. */
+private const val CARRIED_PAUSED_SETTLE_MS = 500L
+
+/**
+ * Whether the recorder took over the new camera after a lens switch. Its duration only grows with video frames
+ * ([wroteNanos] since the rebind); the old encoder may still deliver some, so the new preview must run as well.
+ */
+internal fun carriedClipRuns(wroteNanos: Long, paused: Boolean, streaming: Boolean, sinceBindMs: Long): Boolean =
+    streaming && !freshBind(sinceBindMs) && if (paused) sinceBindMs >= CARRIED_PAUSED_SETTLE_MS else wroteNanos > 0
 
 /** Pause after a dual or night session closed, before the next session opens (see `bind`, #185). */
 private const val HEAVY_SESSION_SETTLE_MS = 300L
