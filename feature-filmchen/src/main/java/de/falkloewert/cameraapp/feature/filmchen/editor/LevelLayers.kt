@@ -1,0 +1,116 @@
+package de.falkloewert.cameraapp.feature.filmchen.editor
+
+import android.view.LayoutInflater
+import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
+import de.falkloewert.cameraapp.feature.filmchen.R
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.abs
+
+/**
+ * Comparing the levels of one piece (#291): the preview player keeps playing [level], sound and time included, and the
+ * other levels lie over it as pictures of their own. A tap only changes which one is on top, nothing is loaded.
+ * [leftAt] is set once the comparison is over: the player then loads the chosen level (its playlist number goes past
+ * [leftAt]) while the layer still covers it.
+ */
+internal data class Compare(val pieceId: String, val level: StabilizeLevel?, val leftAt: Int? = null)
+
+/** What a layer shows and where: [level] null = the original, [visible] = the chosen one. */
+internal class LevelLayer(val level: StabilizeLevel?, val item: MediaItem, val visible: Boolean, val onFailed: () -> Unit)
+
+/** How a layer catches up with the preview player: a small drift by its speed, unseen, a big one by a jump (null). */
+internal fun catchUpSpeed(driftMs: Long, rate: Double): Float? = when {
+    abs(driftMs) > MAX_DRIFT_MS * maxOf(1.0, rate) -> null
+    abs(driftMs) <= FINE_DRIFT_MS * maxOf(1.0, rate) -> rate.toFloat()
+    else -> (rate * (1 + (driftMs / (rate * 500)).coerceIn(-0.25, 0.25))).toFloat()
+}
+
+/**
+ * The picture of [layer] in step with [main]. Hidden it lies under the player's picture and stays up to date.
+ * [active]: [main] is in this layer's piece. [timeMs] is only the signal that the paused player was moved.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean, playing: Boolean, rate: Double, timeMs: () -> Long, fit: Boolean) {
+    val context = LocalContext.current
+    val failed by rememberUpdatedState(layer.onFailed)
+    val visible by rememberUpdatedState(layer.visible)
+    var ready by remember { mutableStateOf(false) }
+    val player = remember {
+        ExoPlayer.Builder(context).build().apply {
+            setSeekParameters(SeekParameters.EXACT)
+            trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+            setMediaItem(layer.item, if (active) main.currentPosition else 0L)
+            prepare()
+        }
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                ready = true
+            }
+
+            override fun onPlayerError(error: PlaybackException) = failed()
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    LaunchedEffect(active, playing, rate) {
+        if (!active) {
+            player.pause()
+        } else if (playing) {
+            player.setScrubbingModeEnabled(false)
+            player.setPlaybackSpeed(rate.toFloat())
+            player.play()
+            while (true) {
+                val speed = catchUpSpeed(main.currentPosition - player.currentPosition, rate)
+                if (speed == null) player.seekTo(main.currentPosition) else if (speed != player.playbackParameters.speed) player.setPlaybackSpeed(speed)
+                delay(if (speed == null) 400 else 100) // a jump needs a moment to land
+            }
+        } else {
+            player.pause()
+            player.setScrubbingModeEnabled(true)
+            snapshotFlow(timeMs).collectLatest {
+                if (!visible) delay(80) // the one in sight follows the finger, the others when it rests
+                player.seekTo(main.currentPosition)
+            }
+        }
+    }
+    AndroidView(
+        factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.filmchen_player_view, null) as PlayerView).also { it.player = player } },
+        update = { it.resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM },
+        onRelease = { it.player = null },
+        // Under the player's picture, not transparent: an unseen TextureView would get no frames.
+        modifier = Modifier.fillMaxSize().zIndex(if (layer.visible && active && ready) 1f else -1f),
+    )
+}
+
+private const val FINE_DRIFT_MS = 12
+private const val MAX_DRIFT_MS = 400

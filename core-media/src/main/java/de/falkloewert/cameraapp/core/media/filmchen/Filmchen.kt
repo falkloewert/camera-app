@@ -42,6 +42,10 @@ data class FilmchenClip(
         stabilizeStrong -> StabilizeLevel.STRONG
         else -> StabilizeLevel.NORMAL
     }
+    /** Null = off. A photo stays as it is. */
+    fun withStabilize(level: StabilizeLevel?): FilmchenClip =
+        if (photo) this else copy(stabilize = level != null, stabilizeStrong = level == StabilizeLevel.STRONG)
+
     val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)
 
