@@ -111,6 +111,7 @@ internal fun Rail(
     onPauseTimer: (Int) -> Unit,
     onSwitchLens: () -> Unit,
     modifier: Modifier = Modifier,
+    switchTurn: State<Float>? = null,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     val fold = open.takeIf { rail.hasMore }
@@ -163,7 +164,9 @@ internal fun Rail(
                         disabledContentColor = MaterialTheme.colorScheme.onSurface,
                     ),
                     modifier = Modifier.testTag(Control.RECORDING_LENS_SWITCH.name).graphicsLayer { this.alpha = alpha.value },
-                ) { RailIcon(R.drawable.ic_flip_camera, stringResource(R.string.switch_camera), glyphAngle) }
+                ) {
+                    SwitchArrows(32.dp, glyphAngle, switchTurn)
+                }
             }
         }
         val lightKind = rail.light ?: lock?.light

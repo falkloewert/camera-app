@@ -101,7 +101,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -182,7 +184,7 @@ import kotlinx.coroutines.yield
 private const val TIMER_TICK_MS = 250L
 
 /** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
-private const val FROZEN_FRAME_MAX_MS = 8_000L
+internal const val FROZEN_FRAME_MAX_MS = 8_000L
 
 /** The pre-blurred frozen frame fades into the new session's first frames (#142, like Google Camera). */
 private const val FROZEN_FRAME_FADE_MS = 150
@@ -687,6 +689,7 @@ fun CameraScreen(
         onDispose { previewView.previewStreamState.removeObserver(frozen.observer) }
     }
     val notice by rememberUpdatedState(state.notice)
+    val binding by rememberUpdatedState(state.isBinding)
     LaunchedEffect(frozen.rebinds) {
         val cycle = frozen.rebinds
         if (cycle == 0) return@LaunchedEffect
@@ -723,6 +726,8 @@ fun CameraScreen(
                 delay(if (useFastProbe) BLACK_FRAME_POLL_MS else BLACK_FRAME_FALLBACK_POLL_MS)
             }
         }
+        // Dual streams a moment before it counts as bound. Until then the lens cue stands, and it goes before the picture comes.
+        withTimeoutOrNull(BLACK_FRAME_MAX_MS) { snapshotFlow { binding && notice == null }.first { !it } }
         // Allow one extra frame for the less precise fallback before starting the fade.
         repeat(if (useFastProbe) 1 else 2) { withFrameNanos { } }
         frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
@@ -741,12 +746,20 @@ fun CameraScreen(
 
     ImmersiveStatusBar()
     val glyphAngle = rememberAnimatedGlyphRotation(state.glyphRotation)
+    val switchTurn = rememberSwitchTurn(state.lens)
     val chrome = CameraChromeColors
     // Height of the black band over the viewfinder, the status bar's space (see cameraTopInsets).
     val density = LocalDensity.current
     val band = with(density) { cameraTopInsets.getTop(density).toDp() }
     val flashAlpha = rememberShutterFeedback(state.cue, viewModel::onCueHandled)
     val currentState by rememberUpdatedState(state)
+    // Until the new session streams, just before its picture fades in. A single camera is BOUND before its first picture.
+    val lensCue = rememberLensCue(state.lens) {
+        currentState.notice == null && (currentState.isBinding || frozen.streamed != frozen.rebinds)
+    }
+    // The dark tone belongs to the frozen frame and fades with it. Not while recording.
+    var frozenDim by remember { mutableStateOf(false) }
+    if (lensCue != null) frozenDim = !state.isRecording else if (frozen.image == null) frozenDim = false
     val tipPicker = remember { AstroTipPicker() }
     LaunchedEffect(state.astroCapture == null) { if (state.astroCapture == null) tipPicker.reset() }
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
@@ -853,6 +866,7 @@ fun CameraScreen(
                             .fillMaxSize()
                             .graphicsLayer { alpha = frozenAlpha.value },
                         contentScale = ContentScale.Crop,
+                        colorFilter = if (frozenDim) ColorFilter.tint(LENS_CUE_DIM, BlendMode.SrcAtop) else null,
                     )
                 }
                 if (state.showGrid) ThirdsGrid()
@@ -981,6 +995,17 @@ fun CameraScreen(
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 FadeAway(state.countdown, Modifier.align(Alignment.Center)) { Countdown(it, glyphAngle) }
+                // Top middle, below whatever stands there. One lens only: the engine picks it at the start, nobody switched.
+                val cueTop = when {
+                    panel != null && hasInfo -> (railTop(band) - band).coerceAtLeast(CameraSpacing.Sm) + infoBarHeight
+                    topSlot(state) != TopSlot.NONE -> CameraSpacing.Sm * 2 + CameraSpacing.MinTouchTarget
+                    else -> CameraSpacing.Sm
+                }
+                LensCue(
+                    lensCue.takeIf { state.canSwitchLens && state.notice == null },
+                    glyphAngle = glyphAngle,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = cueTop),
+                )
                 // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
                 FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) { HoldStillTarget(state.nightTimes, glyphAngle) }
                 HoldStillDoneHaptic(state.holdStill, state.triggerSeq)
@@ -1073,6 +1098,7 @@ fun CameraScreen(
             onGrid = viewModel::setGrid,
             onPauseTimer = viewModel::setPauseTimer,
             onSwitchLens = viewModel::switchLens,
+            switchTurn = switchTurn,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(
@@ -1127,6 +1153,7 @@ fun CameraScreen(
             viewModel = viewModel,
             state = state,
             glyphAngle = glyphAngle,
+            switchTurn = switchTurn,
             onOpenSettings = { settingsOpen = true },
             panel = panel,
             sheet = sheet,
@@ -1229,6 +1256,7 @@ private fun Controls(
     viewModel: CameraViewModel,
     state: CameraScreenState,
     glyphAngle: State<Float>,
+    switchTurn: State<Float>,
     onOpenSettings: () -> Unit,
     panel: ProPanelState?,
     sheet: ProSheetMotion,
@@ -1417,12 +1445,14 @@ private fun Controls(
                         onClick = viewModel::switchLens,
                         enabled = state.canSwitchLens,
                         modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
+                        // See-through like the zoom pill (Falk 2026-12-23).
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = overlayContainer(),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            disabledContainerColor = overlayContainer(),
+                        ),
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_flip_camera),
-                            contentDescription = stringResource(R.string.switch_camera),
-                            modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value },
-                        )
+                        SwitchArrows(36.dp, glyphAngle, switchTurn)
                     }
                 }
                 Presence(if (state.videoPhoto != null) Presence.SHOWN else Presence.GONE) {
