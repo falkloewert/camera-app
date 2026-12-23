@@ -14,17 +14,22 @@ import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
+import de.falkloewert.cameraapp.core.camera.CameraEvent
+import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -323,6 +328,61 @@ class CameraViewModelTest {
         assertEquals(CameraAction.CapturePhoto, engine.actions.last())
         assertEquals(SavedMedia("content://fake/photo/1", CaptureMode.PHOTO), state.lastSaved)
         assertNull(state.message)
+    }
+
+    /** A night capture that stays pending until it is canceled; a cancel rebinds the night session. */
+    private class NightCaptureEngine : CameraEngine {
+        private val _capabilities = MutableStateFlow(FakeCameraEngine.DEFAULT_CAPABILITIES)
+        private val _state = MutableStateFlow(
+            CameraUiState(
+                binding = BindingStatus.BOUND,
+                mode = CaptureMode.PHOTO,
+                nightMode = true,
+                boundNight = true,
+                zoomRange = ZoomRange(0.5f, 30f),
+            ),
+        )
+        override val capabilities: StateFlow<CameraCapabilities> = _capabilities
+        override val state: StateFlow<CameraUiState> = _state
+        val actions = mutableListOf<CameraAction>()
+
+        override fun dispatch(action: CameraAction) {
+            actions += action
+            val reduction = CameraStateReducer.reduce(_state.value, action, _capabilities.value)
+            _state.value = reduction.state
+            if (reduction.accepted && action == CameraAction.CancelNight) {
+                _state.value = CameraStateReducer.reduce(
+                    _state.value,
+                    CameraEvent.Bound(ZoomRange(0.5f, 30f), night = true),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun nightPhotoCancelsAfterAShortLockAndSavesNothing() {
+        val nightEngine = NightCaptureEngine()
+        val model = CameraViewModel(nightEngine, clock = { now })
+        model.onPermissionsChecked(allowed, allowed, afterRequest = false)
+
+        model.onShutter()
+        assertTrue(nightEngine.state.value.nightCaptureRunning)
+        assertTrue(model.uiState.value.holdStill)
+        assertEquals(ShutterButtonState.PhotoIdle, model.uiState.value.shutter)
+        assertTrue(model.uiState.value.shutterEnabled)
+
+        // A quick second tap right after the press is swallowed, not a cancel.
+        model.onShutter()
+        assertTrue(nightEngine.state.value.nightCaptureRunning)
+        assertTrue(nightEngine.actions.none { it == CameraAction.CancelNight })
+
+        now += NIGHT_CANCEL_LOCK_MS
+        model.onShutter()
+        assertFalse(nightEngine.state.value.nightCaptureRunning)
+        assertFalse(model.uiState.value.holdStill)
+        assertTrue(nightEngine.actions.contains(CameraAction.CancelNight))
+        assertNull(model.uiState.value.lastSaved)
+        assertNull(model.uiState.value.message)
     }
 
     // Self-timer (#159, #180)

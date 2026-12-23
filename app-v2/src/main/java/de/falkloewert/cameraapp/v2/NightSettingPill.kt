@@ -1,9 +1,11 @@
 package de.falkloewert.cameraapp.v2
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +33,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import de.falkloewert.cameraapp.core.ui.components.PillSelectionSpring
+import de.falkloewert.cameraapp.core.ui.components.pillSelectionCircle
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.core.ui.theme.CameraTextStyles
@@ -51,9 +55,9 @@ internal fun nightCellIndex(x: Float, cellWidth: Float): Int =
 
 /**
  * Night choice of the night tile (#218): the small limit pill above and the pill Aus/Auto/Max/Astro in the zoom
- * pill's look. Dragging across the pill switches cells like a tap; the pill itself stays still (Falk 2026-12-19).
- * The limit pill shows the reference for Auto and Max and leaves while Off. Astro is the long-exposure astro mode
- * of #224 and switches straight into it.
+ * pill's look (#288). The active circle glides like the zoom selection with the shared spring; dragging across the
+ * pill switches cells like a tap, the pill itself stays still (Falk 2026-12-19). The limit pill shows the reference
+ * for Auto and Max, fades in and away, and is gone while Off. Astro is the long-exposure astro mode of #224.
  */
 @Composable
 internal fun NightSettingPill(
@@ -70,21 +74,30 @@ internal fun NightSettingPill(
         if (tick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         select(choice)
     }
+    val selectedIndex = NIGHT_CHOICES.indexOf(setting)
+    val position = animateFloatAsState(
+        selectedIndex.toFloat(),
+        PillSelectionSpring,
+        label = "nightSelection",
+    )
+    val limitSeconds = setting.takeIf { it == NightSetting.AUTO || it == NightSetting.MAX }?.let(::nightLimitSeconds)
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (setting == NightSetting.AUTO || setting == NightSetting.MAX) {
-            Text(
-                text = stringResource(R.string.night_limit, nightLimitSeconds(setting)),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.overlayContainer)
-                    .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
-                    .testTag("NIGHT_SETTING_INFO"),
-                style = CameraTextStyles.zoomStop,
-                color = colors.primaryGlyph,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Spacer(Modifier.height(CameraSpacing.Sm))
+        FadeAway(limitSeconds, slide = Orientation.Vertical) { seconds ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = stringResource(R.string.night_limit, seconds),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.overlayContainer)
+                        .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
+                        .testTag("NIGHT_SETTING_INFO"),
+                    style = CameraTextStyles.zoomStop,
+                    color = colors.primaryGlyph,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Spacer(Modifier.height(CameraSpacing.Sm))
+            }
         }
         Row(
             modifier = Modifier
@@ -124,7 +137,13 @@ internal fun NightSettingPill(
                             }
                         }
                     }
-                },
+                }
+                .pillSelectionCircle(
+                    position = { position.value },
+                    count = NIGHT_CHOICES.size,
+                    radius = CameraUiMetrics.ZoomActiveCircleDiameter / 2,
+                    color = colors.cameraAccent,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             NIGHT_CHOICES.forEach { choice ->
@@ -144,13 +163,10 @@ internal fun NightSettingPill(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (active) {
-                        Box(Modifier.size(CameraUiMetrics.ZoomActiveCircleDiameter).background(colors.cameraAccent, CircleShape))
-                    }
                     Text(
                         text = label,
                         style = CameraTextStyles.zoomStop,
-                        color = if (active) colors.cameraOnAccent else colors.primaryGlyph,
+                        color = colors.primaryGlyph,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         softWrap = false,

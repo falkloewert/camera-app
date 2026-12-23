@@ -241,6 +241,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     viewModel.closeFilmchenList()
                 },
                 onSaveToGallery = { folder, onDone -> controller.saveToGallery(folder, onDone = onDone) },
+                onDuplicate = controller::duplicate,
                 onRename = controller::rename,
                 onDelete = controller::delete,
                 onRestore = controller::restore,

@@ -479,6 +479,9 @@ class AgentControlTest {
         assertTrue(status, status.contains("\"beschaeftigt\":[\"nachtfoto\"],\"fortschritt\":40,\"frei\":false,\"bereit\":true"))
         assertEquals("zeitueberschreitung", await("frei", 300, control).fehler)
         assertEquals("nicht-verfuegbar", control.handle("modus", "video").fehler)
+        // The shutter cancels the night photo instead of saving it.
+        assertTrue(control.handle("ausloesen", null).ok)
+        assertFalse(night.state.value.nightCaptureRunning)
     }
 
     @Test

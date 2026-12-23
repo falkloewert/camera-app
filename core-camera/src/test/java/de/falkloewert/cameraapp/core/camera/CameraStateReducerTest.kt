@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
 import android.view.Surface
+import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -509,6 +510,38 @@ class CameraStateReducerTest {
         val failed = CameraStateReducer.reduce(pressed, CameraEvent.Finished(CameraResult.Failed(CameraError(CameraErrorCode.CAPTURE_FAILED))))
         assertEquals(0L, failed.triggerSeq)
         assertFalse(failed.nightCaptureRunning)
+    }
+
+    @Test
+    fun cancelingANightShotRebindsWithoutASavedPhoto() {
+        val night = bound().copy(boundNight = true, nightMode = true)
+        val pressed = reduce(night, CameraAction.CapturePhoto).state
+        assertEquals(1, pressed.photosInProgress)
+        val running = pressed.copy(
+            captureProgress = 40,
+            nightTimes = NightTimes(captureMs = 400, processingMs = 1_500),
+        )
+        val canceled = reduce(running, CameraAction.CancelNight)
+        assertTrue(canceled.accepted)
+        assertEquals(0, canceled.state.photosInProgress)
+        assertFalse(canceled.state.nightCaptureRunning)
+        assertNull(canceled.state.captureProgress)
+        assertNull(canceled.state.nightTimes)
+        assertEquals(BindingStatus.BINDING, canceled.state.binding)
+        assertTrue(canceled.state.nightMode)
+        // A second press during the running night shot is rejected instead of queueing another one.
+        val second = reduce(running, CameraAction.CapturePhoto)
+        assertFalse(second.accepted)
+        assertEquals(CameraErrorCode.NOT_READY, errorCode(second.state))
+        assertEquals(1, second.state.photosInProgress)
+        assertEquals(0L, canceled.state.triggerSeq)
+    }
+
+    @Test
+    fun cancelingWithoutARunningNightShotIsIgnored() {
+        val r = reduce(bound(), CameraAction.CancelNight)
+        assertFalse(r.accepted)
+        assertNull(r.state.lastRejection)
     }
 
     @Test

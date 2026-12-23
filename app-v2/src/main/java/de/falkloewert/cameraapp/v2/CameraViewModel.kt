@@ -52,6 +52,9 @@ private const val COUNTDOWN_TICK_MS = 1000L
 /** Seconds of the astro countdown before the exposure starts (#224). */
 internal const val ASTRO_COUNTDOWN_SECONDS = 3
 
+/** A quick second tap after starting a night photo must not immediately discard it. */
+internal const val NIGHT_CANCEL_LOCK_MS = 500L
+
 /** Debounce window for continuous exposure/warmth slider writes to [SettingsStore]. */
 internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
 
@@ -145,6 +148,9 @@ class CameraViewModel(
     private var astroCountdownJob: Job? = null
     private var astroShakeSent = false
     private var astroExposureActive = false
+
+    /** Start of the running night photo, for the short lock that swallows a double tap. */
+    private var nightStartedAt: Long? = null
 
     val previewReading = engine.previewReading
 
@@ -284,6 +290,7 @@ class CameraViewModel(
             )
         }
         if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
+        if (!state.nightCaptureRunning) nightStartedAt = null
         // The pause timer holds for one resume only (#197): recording again or stopped, it is off.
         if (!state.isPaused && s.pauseTimerSeconds != 0) next = next.copy(pauseTimerSeconds = 0)
         val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
@@ -452,23 +459,37 @@ class CameraViewModel(
 
     /**
      * With a self-timer a press starts the countdown (photo and video alike, #180), a press during it cancels it.
-     * Otherwise photo: capture; video, slow motion and time lapse: start, or stop while recording (never delayed).
+     * During a night photo a press cancels it (after a short lock against a double tap). Otherwise photo: capture;
+     * video, slow motion and time lapse: start, or stop while recording (never delayed).
      */
     fun onShutter() {
         val state = engine.state.value
         if (state.mode == CaptureMode.PHOTO && state.astroMode && !state.dual) return onAstroShutter()
+        if (state.nightCaptureRunning) {
+            val started = nightStartedAt
+            if (started == null || clock() - started >= NIGHT_CANCEL_LOCK_MS) {
+                nightStartedAt = null
+                engine.dispatch(CameraAction.CancelNight)
+            }
+            return
+        }
         if (countdownJob != null) return cancelCountdown()
         val seconds = local.value.timerSeconds
         if (seconds > 0 && !state.isRecording && uiState.value.shutterEnabled) {
             return startCountdown(seconds, state.mode, state.lens, if (state.mode == CaptureMode.PHOTO) CameraAction.CapturePhoto else CameraAction.StartRecording)
         }
-        engine.dispatch(
+        dispatchShutter(
             when {
                 state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
                 state.isRecording -> CameraAction.StopRecording
                 else -> CameraAction.StartRecording
             },
         )
+    }
+
+    private fun dispatchShutter(action: CameraAction) {
+        engine.dispatch(action)
+        if (action == CameraAction.CapturePhoto && engine.state.value.nightCaptureRunning) nightStartedAt = clock()
     }
 
     /**
@@ -501,7 +522,7 @@ class CameraViewModel(
             countdownJob = null
             // Capture first: with the countdown gone a waiting auto night switch rebinds at once, the photo
             // must be pending by then (the switch then waits for it). Any change of mode stopped the countdown.
-            engine.dispatch(action)
+            dispatchShutter(action)
             local.update { it.copy(countdown = null) }
         }
     }

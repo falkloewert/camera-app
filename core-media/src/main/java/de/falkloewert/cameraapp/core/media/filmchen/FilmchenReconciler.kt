@@ -22,32 +22,53 @@ data class ScannedClip(
 object FilmchenReconciler {
     const val TRASH_DAYS = 30
 
+    /** A file this much longer than its clip in the manifest: the manifest has the length of an unfinished file. */
+    private const val CUT_SHORT_MS = 500L
+
     /**
      * Brings manifests in line with the clips on disk, e.g. after a crash before the manifest was written, or for a
      * folder without a manifest. Returns only the changed or new Filmchen (with updatedAt = now). Rules:
      * - known folder, not deleted: append clips whose uri is neither in the film nor removed from it, ordered by
-     *   dateAddedMs; fill durationMs of known pieces (in the film or removed) that have 0, and turn a piece the
+     *   dateAddedMs; fill durationMs of known pieces (in the film or removed) that have 0 or are cut short, and turn a piece the
      *   scan finds to be a photo into one.
-     * - deleted Filmchen (deletedAt != null): never changed.
-     * - folder without manifest: new Filmchen, createdAt = earliest dateAddedMs, dayIndex from parseFolder if it
+     * - deleted Filmchen (deletedAt != null): never changed, except for a clip's new URI.
+     * - folder without manifest: new Filmchen from the clips no manifest knows (a duplicate may still use the clips of
+     *   an expired one, #293), createdAt = earliest dateAddedMs, dayIndex from parseFolder if it
      *   parses, else customName = folder.
+     * - photos taken while a video was recording are saved before it and go behind it ([joinedBy]).
      * - clips in the manifest that are missing on disk are kept (they may be imported from elsewhere).
-     *   An own clip that a gallery app put back under a new URI takes its old place instead of being appended ([relinked]).
+     *   An own clip that a gallery app put back under a new URI takes its old place instead of being appended ([relinked]),
+     *   in every Filmchen that uses it.
+     * [present]: every clip on disk, if [scanned] is only a part of them.
      */
-    fun reconcile(existing: List<Filmchen>, scanned: List<ScannedClip>, now: Long): List<Filmchen> {
-        val byFolder = existing.associateBy { it.folder }
-        return scanned
-            .filter { FilmchenNaming.isValidFolder(it.folder) }
-            .groupBy { it.folder }
-            .mapNotNull { (folder, found) ->
-                val sorted = found.sortedBy { it.dateAddedMs }
-                val known = byFolder[folder]
-                when {
-                    known == null -> newFilmchen(folder, sorted, now)
-                    known.deletedAt != null -> null
-                    else -> update(known, sorted, now)
-                }
+    fun reconcile(
+        existing: List<Filmchen>,
+        scanned: List<ScannedClip>,
+        now: Long,
+        present: Set<String> = scanned.mapTo(HashSet()) { it.uri },
+    ): List<Filmchen> {
+        var all = existing
+        for (folder in existing.filter { it.deletedAt == null }.map { it.folder }) {
+            val filmchen = all.first { it.folder == folder }
+            val moved = relinked(filmchen, scanned, filmchen.allUris.filterTo(HashSet()) { it !in present }, all)
+            if (moved.isNotEmpty()) all = all.map { it.withUris(moved) }
+        }
+        val byFolder = all.associateBy { it.folder }
+        val knownUris = all.flatMapTo(HashSet()) { it.allUris }
+        val byUri = scanned.associateBy { it.uri }
+        val inFolder = scanned.groupBy { it.folder }
+        val updated = all.mapIndexedNotNull { i, filmchen ->
+            val next = if (filmchen.deletedAt != null) filmchen else update(filmchen, inFolder[filmchen.folder].orEmpty().sortedBy { it.dateAddedMs }, byUri)
+            when {
+                next == existing[i] -> null
+                next.deletedAt != null -> next
+                else -> next.copy(updatedAt = now)
             }
+        }
+        return updated + scanned
+            .filter { it.folder !in byFolder && it.uri !in knownUris && FilmchenNaming.isValidFolder(it.folder) }
+            .groupBy { it.folder }
+            .map { (folder, found) -> newFilmchen(folder, found.sortedBy { it.dateAddedMs }, now) }
     }
 
     private fun newFilmchen(folder: String, sorted: List<ScannedClip>, now: Long): Filmchen {
@@ -57,22 +78,21 @@ object FilmchenReconciler {
             createdAt = sorted.first().dateAddedMs,
             dayIndex = parsed?.second ?: 1,
             customName = if (parsed == null) folder else null,
-            clips = sorted.distinctBy { it.uri }.map { it.piece() },
+            clips = sorted.distinctBy { it.uri }.fold(emptyList()) { clips, found -> clips.joinedBy(found) },
             updatedAt = now,
         )
     }
 
-    private fun update(stored: Filmchen, sorted: List<ScannedClip>, now: Long): Filmchen? {
-        val present = sorted.mapTo(HashSet()) { it.uri }
-        val known = stored.withUris(relinked(stored, sorted, stored.allUris.filterTo(HashSet()) { it !in present }))
-        val byUri = sorted.associateBy { it.uri }
+    /** [known] with the new clips of its folder ([sorted]) and what [byUri] tells about its pieces. */
+    private fun update(known: Filmchen, sorted: List<ScannedClip>, byUri: Map<String, ScannedClip>): Filmchen {
         fun FilmchenClip.filled(): FilmchenClip {
             val found = byUri[uri]
             return when {
                 found == null -> this
                 // Added before the scan saw it and taken for a video: a photo without a length.
                 found.photo && !photo -> copy(photo = true, durationMs = 0, startMs = 0, endMs = FilmchenEdit.DEFAULT_HOLD_MS)
-                durationMs == 0L && found.durationMs > 0 -> copy(durationMs = found.durationMs)
+                // Unknown, or an own clip read while it was still being recorded (photos while filming, before 2026-12-23).
+                durationMs == 0L && found.durationMs > 0 || !imported && !photo && found.durationMs > durationMs + CUT_SHORT_MS -> copy(durationMs = found.durationMs)
                 else -> this
             }
         }
@@ -82,10 +102,19 @@ object FilmchenReconciler {
         val added = sorted
             .filter { it.uri !in knownUris }
             .distinctBy { it.uri }
-            .map { it.piece() }
-        if (added.isEmpty() && filled == stored.clips && removed == stored.removed) return null
         // A clip joining a Filmchen whose clips are in the trash (#118) lifts the lock: it is not "Clips gelöscht" any more.
-        return known.copy(clips = filled + added, removed = removed, updatedAt = now, clipsTrashedAt = if (added.isEmpty()) known.clipsTrashedAt else null)
+        return known.copy(clips = added.fold(filled) { clips, found -> clips.joinedBy(found) }, removed = removed, clipsTrashedAt = if (added.isEmpty()) known.clipsTrashedAt else null)
+    }
+
+    /**
+     * [found] at the end of the film. A photo taken during a recording (#195) is in the film before the video is
+     * saved: the video goes in front of the own photos at the end that are not older than its start (the time in its
+     * name), else the photo would open the scene it was taken in.
+     */
+    private fun List<FilmchenClip>.joinedBy(found: ScannedClip): List<FilmchenClip> {
+        val start = found.takenMs?.takeUnless { found.photo } ?: return this + found.piece()
+        val during = takeLastWhile { it.photo && !it.imported && it.addedAt >= start }
+        return dropLast(during.size) + found.piece() + during
     }
 
     /** How far a file name's second may be off the clip's addedAt (rounding, the time the row was written). */
@@ -94,17 +123,21 @@ object FilmchenReconciler {
     /**
      * Missing own clips a gallery app put back under a new URI (#113, Aves and Google Fotos delete the row and add a
      * new one on restore, measured 14.12.2026): pairs each of [missing] (not imported) with a [scanned] clip of the
-     * same folder and kind that the Filmchen does not know, whose file name time fits its addedAt (a video is named
-     * at its start, its row may be written at its end). Closest first, each clip once; old URI to new URI.
+     * same kind that the Filmchen does not know (in another folder, as for a duplicate: that none of [all] knows,
+     * or only as the same piece, its addedAt, because that Filmchen got the new URI first),
+     * whose file name time fits its addedAt (a video is named at its start, its row may be written at its end). Closest first, each clip once; old URI to new URI.
      */
-    fun relinked(filmchen: Filmchen, scanned: List<ScannedClip>, missing: Set<String>): Map<String, String> {
+    fun relinked(filmchen: Filmchen, scanned: List<ScannedClip>, missing: Set<String>, all: List<Filmchen> = listOf(filmchen)): Map<String, String> {
+        if (missing.isEmpty()) return emptyMap()
+        val elsewhere = all.flatMap { f -> f.clips + f.removed.map { it.piece } }.groupBy({ it.uri }, { it.addedAt })
         val known = filmchen.allUris
         val gone = (filmchen.clips + filmchen.removed.map { it.piece })
             .filter { it.uri in missing && !it.imported }
             .distinctBy { it.uri }
-        val back = scanned.filter { it.folder == filmchen.folder && it.uri !in known && it.takenMs != null }.distinctBy { it.uri }
+        val back = scanned.filter { it.uri !in known && it.takenMs != null }.distinctBy { it.uri }
         val pairs = gone.flatMap { piece ->
             back.mapNotNull { clip ->
+                if (clip.folder != filmchen.folder && elsewhere[clip.uri]?.contains(piece.addedAt) == false) return@mapNotNull null
                 val late = piece.addedAt - clip.takenMs!!
                 if (clip.photo != piece.photo || late < -NAME_SLACK_MS || late > NAME_SLACK_MS + piece.durationMs) null
                 else Triple(abs(late), piece.uri, clip.uri)
