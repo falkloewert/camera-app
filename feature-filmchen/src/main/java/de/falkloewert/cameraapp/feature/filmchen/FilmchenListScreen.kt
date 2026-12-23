@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.clipsUsedBesides
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +72,7 @@ import java.time.ZoneId
 /**
  * All Filmchen in three sections: open, finished (exported and unchanged since), trash. Tapping an open or
  * finished one opens the editor; the menu exports it, continues filming into it (makes it the target, back to the
- * camera), saves its clips as copies into the gallery, renames, deletes (with confirmation) or restores. Each row
+ * camera), saves its clips as copies into the gallery, duplicates (#293), renames, deletes (with confirmation) or restores. Each row
  * shows what its own clips occupy ([sizes], the total on top); a finished one can drop its clips and keep the film
  * (#118): it then stays in the list, locked, and can get them back for 30 days. [highlight] is the one the camera's thumbnail pointed
  * at. [top] sits above the list, also above the empty note (the backup card after a reinstall).
@@ -85,12 +86,13 @@ fun FilmchenListScreen(
     onExport: (String) -> Unit,
     onContinue: (String) -> Unit,
     onSaveToGallery: (folder: String, onDone: (saved: Int, of: Int) -> Unit) -> Unit,
+    onDuplicate: (folder: String, name: String, onDone: (String?) -> Unit) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (folder: String, onFailed: () -> Unit) -> Unit,
     onRestore: (folder: String, onFailed: () -> Unit) -> Unit,
     onTrashClips: (folder: String, onFailed: (filmMissing: Boolean) -> Unit) -> Unit,
     onRestoreClips: (folder: String, onFailed: () -> Unit) -> Unit,
-    sizes: suspend () -> Map<String, Long>,
+    sizes: suspend () -> FilmchenSizes,
     highlight: String? = null,
     now: () -> Long = System::currentTimeMillis,
     top: @Composable () -> Unit = {},
@@ -99,8 +101,8 @@ fun FilmchenListScreen(
     var renaming by remember { mutableStateOf<Filmchen?>(null) }
     var deleting by remember { mutableStateOf<Filmchen?>(null) }
     var trashingClips by remember { mutableStateOf<Filmchen?>(null) }
-    // Per folder, null until known; asked again whenever a Filmchen changes (clips added, deleted, restored).
-    val bytes by produceState<Map<String, Long>?>(null, state.all) { value = sizes() }
+    // Null until known; asked again whenever a Filmchen changes (clips added, deleted, restored).
+    val bytes by produceState<FilmchenSizes?>(null, state.all) { value = sizes() }
     val clipsTrashFailed = stringResource(R.string.filmchen_clips_trash_failed)
     val filmMissing = stringResource(R.string.filmchen_clips_film_missing)
     val clipsRestoreFailed = stringResource(R.string.filmchen_clips_restore_failed)
@@ -110,6 +112,9 @@ fun FilmchenListScreen(
     val restoreFailed = stringResource(R.string.filmchen_restore_failed)
     val saving = stringResource(R.string.filmchen_saving_to_gallery)
     val savedText = rememberSavedText()
+    val copyWord = stringResource(R.string.filmchen_copy_word)
+    val duplicated = stringResource(R.string.filmchen_duplicated)
+    val duplicateFailed = stringResource(R.string.filmchen_duplicate_failed)
     fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) = snackbar.message(scope, text, duration)
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -136,7 +141,7 @@ fun FilmchenListScreen(
                 bytes?.let { sizes ->
                     item(key = "storage") {
                         Text(
-                            stringResource(R.string.filmchen_storage_total, FilmchenLabels.size(sizes.values.sum())),
+                            stringResource(R.string.filmchen_storage_total, FilmchenLabels.size(sizes.total)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -182,11 +187,11 @@ fun FilmchenListScreen(
                                     if (days > 0) append(" (" + pluralStringResource(R.plurals.filmchen_days_left, days, days) + ")")
                                 }
                                 // Own clips only, gallery media do not count; not for the trash.
-                                if (!inTrash) bytes?.get(filmchen.folder)?.let { append(" · " + FilmchenLabels.size(it)) }
+                                if (!inTrash) bytes?.byFolder?.get(filmchen.folder)?.let { append(" · " + FilmchenLabels.size(it)) }
                             },
                             note = if (!inTrash && !filmchen.finished && exportedOn != null) {
                                 stringResource(R.string.filmchen_changed_since_export, exportedOn)
-                            } else if (!inTrash && !filmchen.clipsTrashed && filmchen.folder in state.clipsNotTrashed) {
+                            } else if (!inTrash && !filmchen.clipsTrashed && filmchen.folder in state.clipsNotTrashed && state.all.canFreeClips(filmchen)) {
                                 // The tick at the export was not met (media store, clips of an earlier install): the menu can do it.
                                 stringResource(R.string.filmchen_clips_not_trashed)
                             } else {
@@ -217,10 +222,15 @@ fun FilmchenListScreen(
                                         onSaveToGallery(filmchen.folder) { saved, of -> message(savedText(saved, of)) }
                                     },
                                     // Only a finished one (the film exists), and only if there are own clips to free.
-                                    if (filmchen.finished && filmchen.ownRecordings.isNotEmpty()) {
+                                    if (filmchen.finished && state.all.canFreeClips(filmchen)) {
                                         stringResource(R.string.filmchen_clips_trash) to { trashingClips = filmchen }
                                     } else {
                                         null
+                                    },
+                                    stringResource(R.string.filmchen_duplicate) to {
+                                        onDuplicate(filmchen.folder, FilmchenLabels.copyName(FilmchenLabels.name(filmchen, dateText), copyWord)) { made ->
+                                            message(if (made != null) duplicated.format(made) else duplicateFailed)
+                                        }
                                     },
                                     stringResource(R.string.filmchen_rename) to { renaming = filmchen },
                                     stringResource(R.string.filmchen_delete) to { deleting = filmchen },
@@ -240,7 +250,7 @@ fun FilmchenListScreen(
         AlertDialog(
             onDismissRequest = { trashingClips = null },
             title = { Text(stringResource(R.string.filmchen_clips_trash_title, FilmchenLabels.name(filmchen, dateText))) },
-            text = { Text(stringResource(R.string.filmchen_clips_trash_text)) },
+            text = { Text(stringResource(R.string.filmchen_clips_trash_text) + sharedNote(filmchen, state.all)) },
             confirmButton = {
                 TextButton(onClick = {
                     onTrashClips(filmchen.folder) { missing -> message(if (missing) filmMissing else clipsTrashFailed) }
@@ -254,7 +264,7 @@ fun FilmchenListScreen(
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.filmchen_delete_title, FilmchenLabels.name(filmchen, dateText))) },
-            text = { Text(stringResource(R.string.filmchen_delete_text)) },
+            text = { Text(stringResource(R.string.filmchen_delete_text) + sharedNote(filmchen, state.all)) },
             confirmButton = {
                 TextButton(onClick = {
                     onDelete(filmchen.folder) { message(deleteFailed) }
@@ -264,6 +274,19 @@ fun FilmchenListScreen(
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.filmchen_cancel)) } },
         )
     }
+}
+
+/** For the delete questions: clips another Filmchen uses stay (#293). Empty if there are none. */
+@Composable
+private fun sharedNote(filmchen: Filmchen, all: List<Filmchen>): String {
+    val used = all.clipsUsedBesides(filmchen.folder)
+    return if (!filmchen.clipsTrashed && filmchen.ownRecordings.any { it in used }) " " + stringResource(R.string.filmchen_delete_shared) else ""
+}
+
+/** Whether "Clips löschen" would free anything: own clips no other Filmchen uses (#293). */
+internal fun List<Filmchen>.canFreeClips(filmchen: Filmchen): Boolean {
+    val used = clipsUsedBesides(filmchen.folder)
+    return !filmchen.clipsTrashed && filmchen.ownRecordings.any { it !in used }
 }
 
 /** What "In Galerie speichern" reports: [saved] of [of] clips copied, 0 of 0 = nothing of its own to copy. */

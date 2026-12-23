@@ -56,7 +56,7 @@ class FilmchenBackupKeeperTest {
     private class FakeMedia : FilmchenMedia {
         val onDisk = mutableListOf<ScannedClip>()
         override suspend fun scan() = onDisk.toList()
-        override suspend fun clipsIn(folder: String) = onDisk.filter { it.folder == folder }.mapTo(HashSet()) { it.uri }
+        override suspend fun clipsInFilmchen() = onDisk.mapTo(HashSet()) { it.uri }
         override suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean) = uris
         override suspend fun copyToAlbum(uri: String, photo: Boolean) = true
     }

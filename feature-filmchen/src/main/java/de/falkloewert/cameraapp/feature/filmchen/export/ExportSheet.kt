@@ -63,6 +63,7 @@ import kotlinx.coroutines.withContext
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
+import de.falkloewert.cameraapp.feature.filmchen.canFreeClips
 import de.falkloewert.cameraapp.feature.filmchen.editor.ClipInfo
 import de.falkloewert.cameraapp.feature.filmchen.editor.probeClip
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
@@ -112,7 +113,7 @@ fun ExportSheet(
                 is ExportJob.Done -> Result(
                     job = job,
                     clipsTrashed = filmchen?.clipsTrashed == true,
-                    clipsNotTrashed = job.folder in clipsNotTrashed && filmchen?.clipsTrashed != true,
+                    clipsNotTrashed = job.folder in clipsNotTrashed && filmchen != null && all.canFreeClips(filmchen),
                     onTrashClips = { onTrashClips(job.folder) },
                     onDone = exporter::dismiss,
                 )
@@ -148,8 +149,8 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
             mapOf(false to ExportPlan.of(filmchen, false, i, all, side), true to ExportPlan.of(filmchen, true, i, all))
         }
     }
-    // "Danach Clips löschen": off by default, only for a Filmchen that has own clips to trash.
-    val canDeleteClips = filmchen.ownRecordings.isNotEmpty() && !filmchen.clipsTrashed
+    // "Danach Clips löschen": off by default, only for a Filmchen that has own clips to trash (not all needed by a duplicate).
+    val canDeleteClips = all.canFreeClips(filmchen)
     var deleteClips by rememberSaveable(filmchen.folder) { mutableStateOf(false) }
     val last = if (cuts) filmchen.cuts else filmchen.film
     val replaced by produceState(emptyList<String>(), last) { value = last?.uris?.let { exporter.existing(it) }.orEmpty() }

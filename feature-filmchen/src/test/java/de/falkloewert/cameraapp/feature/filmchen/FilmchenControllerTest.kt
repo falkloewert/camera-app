@@ -17,6 +17,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
 import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -76,9 +77,9 @@ class FilmchenControllerTest {
         override suspend fun scan() = onDisk.filter { it.uri !in trashed }
 
         /** Like the media store's: trashed clips stay in their folder, only the normal scan hides them. */
-        override suspend fun clipsIn(folder: String): Set<String> {
+        override suspend fun clipsInFilmchen(): Set<String> {
             check(!failScan) { "media store gone" }
-            return onDisk.filter { it.folder == folder && it.uri !in hidden }.mapTo(HashSet()) { it.uri }
+            return onDisk.filter { it.uri !in hidden }.mapTo(HashSet()) { it.uri }
         }
 
         override suspend fun copyToAlbum(uri: String, photo: Boolean): Boolean {
@@ -1162,11 +1163,11 @@ class FilmchenControllerTest {
     @Test
     fun theSizeCountsOnlyOwnClipsOnceAndNothingOfADeletedOrEmptiedFilmchen() = runTest {
         val m = mixed()
-        assertEquals(mapOf("2026-12-07" to 1_300_000_000L), m.controller.sizes())
+        assertEquals(mapOf("2026-12-07" to 1_300_000_000L), m.controller.sizes().byFolder)
 
         export(m, deleteClips = true)
         // Trashed clips are no longer listed by the media store, the Filmchen shows 0.
-        assertEquals(mapOf("2026-12-07" to 0L), m.controller.sizes())
+        assertEquals(mapOf("2026-12-07" to 0L), m.controller.sizes().byFolder)
     }
 
     @Test
@@ -1178,7 +1179,7 @@ class FilmchenControllerTest {
         filmchen.start()
         runCurrent()
 
-        assertTrue(filmchen.sizes().isEmpty())
+        assertTrue(filmchen.sizes().byFolder.isEmpty())
     }
 
     @Test
@@ -1425,6 +1426,161 @@ class FilmchenControllerTest {
         runCurrent()
         assertTrue(media.trashed.isEmpty())
         assertTrue(filmchen.state.value.all.single().clips.first().imported)
+    }
+
+    /** A Filmchen of two clips and its duplicate (#293). */
+    private class Twins(val controller: FilmchenController, val clips: List<String>) {
+        val original = "2026-12-07"
+        val duplicate = "2026-12-07 (2)"
+        fun of(folder: String) = controller.state.value.all.first { it.folder == folder }
+    }
+
+    private fun TestScope.twins(): Twins {
+        val filmchen = controller()
+        filmchen.chooseNew()
+        runCurrent()
+        val clips = listOf(record(), record())
+        var made: String? = null
+        now += 60_000
+        filmchen.duplicate("2026-12-07", "Mein Film Kopie") { made = it }
+        runCurrent()
+        assertEquals("Mein Film Kopie", made)
+        return Twins(filmchen, clips)
+    }
+
+    @Test
+    fun aDuplicateHasTheSamePiecesNoExportsAndItsOwnEdits() = runTest {
+        val t = twins()
+        t.controller.recordExport(t.original, cuts = false, ExportRecord(now, t.of(t.original).exportKey(), listOf("film")))
+        t.controller.duplicate(t.original, "Mein Film Kopie")
+        runCurrent()
+        val third = t.of("2026-12-07 (3)")
+        assertEquals("Mein Film Kopie (2)", third.customName)
+        assertEquals(t.of(t.original).clips, third.clips)
+        assertNull(third.film)
+        assertTrue(t.of(t.original).finished)
+        assertFalse(third.finished)
+
+        val copy = t.of(t.duplicate)
+        t.controller.replace(copy, copy.copy(clips = copy.clips.take(1))) { error("conflict") }
+        runCurrent()
+        assertEquals(1, t.of(t.duplicate).clips.size)
+        assertEquals(2, t.of(t.original).clips.size)
+        // The target stays where it was, and a restart keeps all three as they are.
+        assertEquals(t.original, t.controller.state.value.target.folder)
+        assertEquals(t.controller.state.value.all.toSet(), controller().state.value.all.toSet())
+    }
+
+    @Test
+    fun sharedClipsGoToTheTrashOnlyWithTheLastFilmchenThatUsesThem() = runTest {
+        val t = twins()
+        t.controller.delete(t.original)
+        runCurrent()
+        assertTrue(media.trashed.isEmpty())
+        t.controller.delete(t.duplicate)
+        runCurrent()
+        assertEquals(t.clips.toSet(), media.trashed)
+
+        t.controller.restore(t.original)
+        runCurrent()
+        assertTrue(media.trashed.isEmpty())
+        assertEquals(listOf(t.original), t.controller.state.value.open.map { it.folder })
+    }
+
+    @Test
+    fun aDuplicateComesBackWithItsClipsAfterTheOriginalHasExpired() = runTest {
+        val t = twins()
+        t.controller.delete(t.original)
+        runCurrent()
+        now += TimeUnit.DAYS.toMillis(20)
+        t.controller.delete(t.duplicate)
+        runCurrent()
+        now += TimeUnit.DAYS.toMillis(11)
+        val later = controller()
+        assertEquals(listOf(t.duplicate), later.state.value.all.map { it.folder })
+        later.restore(t.duplicate)
+        runCurrent()
+        assertTrue(media.trashed.isEmpty())
+        // The clips still lie in the folder of the original: that makes no new Filmchen of them.
+        assertEquals(listOf(t.duplicate), controller().state.value.all.map { it.folder })
+    }
+
+    @Test
+    fun aFailedRestoreNeverTrashesClipsTheDuplicateUses() = runTest {
+        val t = twins()
+        t.controller.delete(t.original)
+        runCurrent()
+        media.refused += t.clips[1]
+        var failed = false
+        t.controller.restore(t.original) { failed = true }
+        runCurrent()
+        assertTrue(failed)
+        assertTrue(media.trashed.isEmpty())
+
+        media.refused.clear()
+        media.trashOnlyFirst = 1
+        t.controller.restore(t.original)
+        runCurrent()
+        assertTrue(media.trashed.isEmpty())
+    }
+
+    @Test
+    fun deletingTheClipsOfAFinishedFilmchenLeavesTheSharedOnes() = runTest {
+        val t = twins()
+        val own = record() // the target is still the original
+        assertTrue(t.controller.state.value.all.canFreeClips(t.of(t.original)))
+        assertFalse(t.controller.state.value.all.canFreeClips(t.of(t.duplicate)))
+        t.controller.recordExport(t.original, cuts = false, ExportRecord(now, t.of(t.original).exportKey(), listOf("film")), deleteClips = true)
+        runCurrent()
+        assertEquals(setOf(own), media.trashed)
+        assertTrue(t.of(t.original).clipsTrashed)
+
+        t.controller.recordExport(t.duplicate, cuts = false, ExportRecord(now, t.of(t.duplicate).exportKey(), listOf("film2")), deleteClips = true)
+        runCurrent()
+        // The original is locked and needs none any more: the duplicate takes the rest along.
+        assertEquals((t.clips + own).toSet(), media.trashed)
+    }
+
+    @Test
+    fun aClipBackUnderANewUriIsTakenOverByEveryFilmchenThatUsesIt() = runTest {
+        val t = twins()
+        t.controller.delete(t.original)
+        runCurrent()
+        media.onDisk.removeAll { it.uri == t.clips[0] }
+        media.onDisk += ScannedClip("back", t.original, now, 2000, takenMs = t.of(t.duplicate).clips[0].addedAt)
+        val moved = mutableMapOf<String, String>()
+        backgroundScope.launch { moved += t.controller.relinkMissing(t.of(t.duplicate), listOf(t.clips[0])) }
+        runCurrent()
+        assertEquals(mapOf(t.clips[0] to "back"), moved)
+        assertEquals("back", t.of(t.original).clips[0].uri)
+
+        // The app died before the editor saved its own: the start catches up.
+        val later = controller()
+        assertEquals(listOf("back", "back"), later.state.value.all.map { it.clips[0].uri })
+        assertEquals(2, later.state.value.all.size)
+    }
+
+    @Test
+    fun sharedClipsCountOnceInTheTotalAndTheirThumbnailOpensTheOriginal() = runTest {
+        val t = twins()
+        t.clips.forEach { media.bytes[it] = 100L }
+        var sizes = FilmchenSizes()
+        backgroundScope.launch { sizes = t.controller.sizes() }
+        runCurrent()
+        assertEquals(mapOf(t.original to 200L, t.duplicate to 200L), sizes.byFolder)
+        assertEquals(200L, sizes.total)
+        now += 1000
+        val copy = t.of(t.duplicate)
+        t.controller.replace(copy, copy.copy(format = "1:1")) { error("conflict") }
+        runCurrent()
+        assertEquals(t.original, t.controller.filmchenOf(t.clips[0])?.folder)
+    }
+
+    @Test
+    fun theNameOfADuplicateSaysCopyOnce() {
+        assertEquals("Urlaub Kopie", FilmchenLabels.copyName("Urlaub", "Kopie"))
+        assertEquals("Urlaub Kopie", FilmchenLabels.copyName("Urlaub Kopie", "Kopie"))
+        assertEquals("Urlaub Kopie", FilmchenLabels.copyName("Urlaub Kopie (2)", "Kopie"))
     }
 
     /** What [FilmchenController.saveToGallery] reported: saved of total, null = not yet. */
