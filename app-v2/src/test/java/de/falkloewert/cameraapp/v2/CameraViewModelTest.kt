@@ -125,6 +125,28 @@ class CameraViewModelTest {
         assertEquals(1, releases)
     }
 
+    /** A tap while the camera binds is not lost (#283): it opens once bound, a later mode replaces it. */
+    @Test
+    fun guidedModeTappedDuringABindOpensOnceBound() {
+        val caps = FakeCameraEngine.DEFAULT_CAPABILITIES
+        fun binding() = FakeCameraEngine(
+            caps.copy(cameras = caps.cameras.map { it.copy(shortTangent = .5) }),
+            CameraUiState(binding = BindingStatus.BINDING),
+        )
+        val camera = binding()
+        vm = CameraViewModel(camera, hasRotationVector = true)
+        vm.selectBarMode(ScreenMode.PANORAMA)
+        assertNull(vm.guided.value)
+        // Any accepted action lets the fake finish the bind.
+        camera.dispatch(CameraAction.SetZoom(2f))
+        assertEquals(ScreenMode.PANORAMA, vm.guided.value)
+
+        vm = CameraViewModel(binding(), hasRotationVector = true)
+        vm.selectBarMode(ScreenMode.PANORAMA)
+        vm.selectBarMode(ScreenMode.VIDEO)
+        assertNull(vm.guided.value)
+    }
+
     @Test
     fun guidedSelectionSurvivesPreviewDetachmentAndRestoresStandardControls() {
         val caps = FakeCameraEngine.DEFAULT_CAPABILITIES
