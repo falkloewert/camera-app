@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -44,6 +45,7 @@ private const val LEVEL_SMOOTH_S = 0.12f
 /**
  * When the level shows in the normal modes, like Google Camera: once the phone is held still, near the horizon or
  * looking straight down. In between it means nothing, so it leaves at once and needs a new rest to come back.
+ * A tap to focus is a picture about to be taken: then it comes without a rest and no swing takes it away.
  */
 internal class LevelGate {
     var shown = false
@@ -54,8 +56,11 @@ internal class LevelGate {
     private var stillSince: Long? = null
     private var swingSince: Long? = null
 
-    /** One sensor sample at [nanos]: how the phone is held and how far it [turned] since the one before, in degrees. */
-    fun update(reading: LevelReading, turned: Float, nanos: Long): Boolean {
+    /**
+     * One sensor sample at [nanos]: how the phone is held and how far it [turned] since the one before, in degrees.
+     * [focusing] while the focus ring or its sliders are there.
+     */
+    fun update(reading: LevelReading, turned: Float, nanos: Long, focusing: Boolean = false): Boolean {
         val dt = (nanos - last) / 1e9f
         last = nanos
         // First sample, or the sensor was off: nothing known about the time between.
@@ -67,8 +72,8 @@ internal class LevelGate {
             speed += (turned / dt - speed) * (1f - exp(-dt / LEVEL_SMOOTH_S))
         }
         val looksDown = reading.steep && reading.pitch < 0
-        val near = !reading.steep && abs(reading.pitch) <= (if (shown) LEVEL_FAR else LEVEL_NEAR) &&
-            abs(reading.roll) <= (if (shown) LEVEL_FAR else LEVEL_NEAR)
+        val reach = if (shown || focusing) LEVEL_FAR else LEVEL_NEAR
+        val near = !reading.steep && abs(reading.pitch) <= reach && abs(reading.roll) <= reach
         if (!(looksDown || near) || shown && looksDown != down) {
             shown = false
             stillSince = null
@@ -76,9 +81,13 @@ internal class LevelGate {
             return false
         }
         stillSince = if (speed < LEVEL_STILL) stillSince ?: nanos else null
-        swingSince = if (speed > LEVEL_SWING) swingSince ?: nanos else null
+        swingSince = if (speed > LEVEL_SWING && !focusing) swingSince ?: nanos else null
         val since = if (shown) swingSince else stillSince
-        if (since != null && nanos - since >= if (shown) LEVEL_SWING_NS else LEVEL_STILL_NS) shown = !shown
+        if (focusing) {
+            shown = true
+        } else if (since != null && nanos - since >= if (shown) LEVEL_SWING_NS else LEVEL_STILL_NS) {
+            shown = !shown
+        }
         down = looksDown
         return shown
     }
@@ -100,7 +109,8 @@ internal fun turnBetween(a: FloatArray, b: FloatArray): Float {
 
 /** The level over the live viewfinder, shown by [LevelGate] while [active]. Without the sensor there is none. */
 @Composable
-internal fun ViewfinderLevel(active: Boolean, front: Boolean, modifier: Modifier = Modifier) {
+internal fun ViewfinderLevel(active: Boolean, front: Boolean, focusing: Boolean, modifier: Modifier = Modifier) {
+    val focus by rememberUpdatedState(focusing)
     val view = LocalView.current
     val morph = rememberLevelMorph()
     // Stands still while the level fades out.
@@ -119,7 +129,7 @@ internal fun ViewfinderLevel(active: Boolean, front: Boolean, modifier: Modifier
                 SensorManager.getRotationMatrixFromVector(matrix, event.values)
                 SensorManager.getQuaternionFromVector(now, event.values)
                 val held = sense.read(matrix[6], matrix[7], matrix[8], front, view.display?.rotation ?: 0)
-                shown = gate.update(held, turnBetween(before, now), event.timestamp)
+                shown = gate.update(held, turnBetween(before, now), event.timestamp, focus)
                 if (shown) reading = held
                 before = now.also { now = before }
             }

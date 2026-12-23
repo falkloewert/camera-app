@@ -13,6 +13,7 @@ class LevelGateTest {
     private val gate = LevelGate()
     private var pitch = 0f
     private var nanos = 1_000_000_000L
+    private var focusing = false
 
     /** Tilts to [to] in [ms], or pans that fast with [pan] degrees per second; true if the level was there all the time. */
     private fun move(ms: Int, to: Float = pitch, pan: Float = 0f): Boolean {
@@ -24,7 +25,7 @@ class LevelGateTest {
             nanos += STEP_MS * 1_000_000L
             val rad = Math.toRadians(pitch.toDouble())
             val reading = sense.read(0f, cos(rad).toFloat(), -sin(rad).toFloat(), front = false)
-            always = gate.update(reading, kotlin.math.abs(step) + pan * STEP_MS / 1000f, nanos) && always
+            always = gate.update(reading, kotlin.math.abs(step) + pan * STEP_MS / 1000f, nanos, focusing) && always
         }
         return always
     }
@@ -67,6 +68,25 @@ class LevelGateTest {
         assertFalse(gate.shown)
         move(1_000)
         assertTrue(gate.shown)
+    }
+
+    @Test
+    fun aTapToFocusShowsItAtOnceAndKeepsIt() {
+        move(200, pan = 60f)
+        focusing = true
+        move(20, pan = 60f)
+        assertTrue(gate.shown)
+        assertTrue(move(1_000, pan = 60f))
+        // Between horizon and floor it still means nothing, at the floor it is back at once.
+        move(500, to = -45f)
+        assertFalse(gate.shown)
+        move(500, to = -80f)
+        assertTrue(gate.shown)
+        // Afterwards the usual rules: resting it stays, a swing takes it away.
+        focusing = false
+        assertTrue(move(1_000))
+        move(800, pan = 60f)
+        assertFalse(gate.shown)
     }
 
     @Test

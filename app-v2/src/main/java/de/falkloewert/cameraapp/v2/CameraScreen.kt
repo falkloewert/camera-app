@@ -860,6 +860,8 @@ fun CameraScreen(
                 ViewfinderLevel(
                     active = state.showLevel && state.notice == null && !bubbleMoving && !settingsOpen && !filmchenSheetOpen,
                     front = state.lens == LensFacing.FRONT,
+                    // As long as the ring and its sliders, a move of a slider keeps both.
+                    focusing = focusTap != null,
                     modifier = Modifier.fillMaxSize(),
                 )
                 Box(
