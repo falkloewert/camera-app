@@ -1,9 +1,10 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,14 +56,14 @@ class StabilizedPreviewsTest {
     @Test fun theSelectedPieceGoesFirstButDoesNotStopTheRunningOne() = runTest {
         val a = clip("a")
         val b = clip("b")
-        val p = previews { _, _, _ -> awaitCancellation() }.apply { load() }
+        val rendering = CompletableDeferred<Unit>()
+        val p = previews { _, _, _ -> rendering.complete(Unit); awaitCancellation() }.apply { load() }
         assertEquals(b, p.next(listOf(a, b), b.id))
         val job = launch { p.make(a, listOf(a, b)) }
-        runCurrent()
+        rendering.await()
         assertEquals(a, p.next(listOf(a, b), b.id))
         assertEquals("switched off meanwhile", b, p.next(listOf(b), null))
-        job.cancel()
-        runCurrent()
+        job.cancelAndJoin()
         assertNull(p.working)
         assertTrue("a cancelled piece may start again", p.pending(a))
         assertEquals(0, tmp.root.listFiles()!!.size)
