@@ -148,13 +148,6 @@ class DualCameraTest {
         assertEquals(BindingStatus.BINDING, reduce(dead, CameraAction.SelectLens(LensFacing.FRONT)).state.binding)
     }
 
-    @Test
-    fun theDualTorchLightsWhereverTheBackCameraIs() {
-        val lit = bound(CaptureMode.VIDEO, dual = true).copy(torch = true)
-        assertTrue(CameraStateReducer.torchActive(lit, caps))
-        assertTrue(CameraStateReducer.torchActive(lit.copy(lens = LensFacing.FRONT), caps))
-    }
-
     /** The buttons answer at once, the engine lets the running bind finish and follows the last wish (#185, #283). */
     @Test
     fun tapsWhileTheDualCameraBindsChangeTheWishAtOnce() {

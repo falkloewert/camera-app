@@ -199,15 +199,15 @@ class CaptureSettingsTest {
     }
 
     @Test
-    fun dualLightsTheBubbleWithARingAndTheBackFrameWithTheTorch() {
+    fun dualLightsBothSidesWithRingAndTorch() {
         for (mode in listOf(CaptureMode.PHOTO, CaptureMode.VIDEO)) {
             val dual = reduce(bound(mode = mode).copy(dual = true), CameraAction.SetTorch(true)).state
             assertTrue("$mode", CameraStateReducer.ringLightActive(dual))
             assertTrue("$mode", CameraStateReducer.torchActive(dual, caps))
-            // The front camera in the frame: only the ring, CameraX gives no control of the bubble's back camera.
+            // The same with the back camera in the bubble (#302).
             val frontFrame = dual.copy(lens = LensFacing.FRONT)
             assertTrue("$mode", CameraStateReducer.ringLightActive(frontFrame))
-            assertFalse("$mode", CameraStateReducer.torchActive(frontFrame, caps))
+            assertTrue("$mode", CameraStateReducer.torchActive(frontFrame, caps))
         }
         // Without dual a photo has the flash, not the torch.
         assertFalse(CameraStateReducer.torchActive(bound(torch = true), caps))
