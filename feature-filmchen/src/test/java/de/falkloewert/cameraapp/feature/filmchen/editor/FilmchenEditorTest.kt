@@ -19,6 +19,24 @@ class FilmchenEditorTest {
         clips = listOf(piece("p1"), piece("p2", 3_000), piece("p3")),
     )
 
+    @Test fun stabilizationIsSavedPerVideoAndUndoRestoresThePreviousExportKey() {
+        val saves = mutableListOf<Filmchen>()
+        val editor = FilmchenEditorState(film) { _, next -> saves += next }
+        editor.selectedId = "p2"
+        editor.apply { FilmchenEdit.setStabilize(it, "p2", true) }
+        val on = saves.single()
+        assertEquals(listOf(false, true, false), on.clips.map { it.stabilize })
+        assertFalse(film.exportKey() == on.exportKey())
+        editor.undo()
+        assertEquals(film.exportKey(), saves.last().exportKey())
+        editor.redo()
+        assertEquals(on, saves.last())
+        editor.apply { FilmchenEdit.split(it, "p2", 1500) }
+        assertEquals(listOf(false, true, true, false), editor.filmchen.clips.map { it.stabilize })
+        val photo = film.copy(clips = listOf(FilmchenEdit.photoPiece("img", 1).copy(id = "p1")))
+        assertEquals(photo, FilmchenEdit.setStabilize(photo, "p1", true))
+    }
+
     @Test fun everyStepIsSavedFromTheStateItWasMadeOnAndUndoRedoWalkBack() {
         val saves = mutableListOf<Pair<Filmchen, Filmchen>>()
         val editor = FilmchenEditorState(film) { expected, next -> saves += expected to next }

@@ -54,11 +54,12 @@ interface FilmchenMedia {
     suspend fun scan(): List<ScannedClip>
 
     /**
-     * The clips lying in the folder of [folder] right now, also those in the system trash (which [scan] does not
-     * list), each with its URI only: the Filmchen's own recordings among them are the ones delete and restore may touch.
+     * The clips lying in any Filmchen folder right now, also those in the system trash (which [scan] does not list),
+     * each with its URI only: a Filmchen's own recordings among them are the ones delete and restore may touch. Any
+     * folder, as a duplicate's clips lie in the one of its original, which may be gone from the list by now (#293).
      * Throws when the media store does not answer: an empty answer would let restore leave the clips in the trash.
      */
-    suspend fun clipsIn(folder: String): Set<String>
+    suspend fun clipsInFilmchen(): Set<String>
 
     /**
      * Moves the clips into (true) or out of (false) the system trash; returns the ones that moved (or were already
@@ -94,7 +95,7 @@ interface FilmchenMedia {
     suspend fun existing(uris: List<String>): List<String> = uris
 
     /**
-     * False while the media store hides the clips of an earlier install (no read permission): [clipsIn] then cannot
+     * False while the media store hides the clips of an earlier install (no read permission): [clipsInFilmchen] then cannot
      * tell a clip that left the folder from one that is only invisible.
      */
     fun canSeeEarlierInstalls(): Boolean = true
@@ -127,9 +128,9 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
 
     override fun canAskConsent(): Boolean = MediaConsent.canAsk()
 
-    override suspend fun clipsIn(folder: String): Set<String> = withContext(Dispatchers.IO) {
-        urisIn(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix, folder) +
-            urisIn(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix, folder)
+    override suspend fun clipsInFilmchen(): Set<String> = withContext(Dispatchers.IO) {
+        urisIn(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix) +
+            urisIn(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix)
     }
 
     private fun scan(collection: Uri, prefix: String, photo: Boolean): List<ScannedClip> {
@@ -164,11 +165,11 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
         return result
     }
 
-    /** The clips of one Filmchen folder in [collection], trashed rows included (hidden from queries unless asked for), nothing else read. */
-    private fun urisIn(collection: Uri, prefix: String, folder: String): Set<String> {
+    /** The clips of all Filmchen folders in [collection], trashed rows included (hidden from queries unless asked for), nothing else read. */
+    private fun urisIn(collection: Uri, prefix: String): Set<String> {
         val query = Bundle().apply {
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?")
-            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$prefix$folder%"))
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$prefix%"))
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
         }
         val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.RELATIVE_PATH)
@@ -179,8 +180,7 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             val idCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val pathCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
             while (it.moveToNext()) {
-                // "<folder>%" also matches "<folder> (2)": only the exact folder counts.
-                if (folderOfPath(prefix, it.getString(pathCol)) == folder) found += ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
+                if (folderOfPath(prefix, it.getString(pathCol)) != null) found += ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
             }
         }
         return found

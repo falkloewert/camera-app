@@ -30,6 +30,7 @@ data class FilmchenClip(
     val zoom: Boolean = false,
     val speed: Int = 1,
     val rate: Double? = null,
+    val stabilize: Boolean = false, // Motion correction in the film and the editor's preview, never in the cuts.
 ) {
     val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)
@@ -133,6 +134,7 @@ data class Filmchen(
             clips.forEach {
                 append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit)
                 if (it.zoom) append(" zoom")
+                if (!it.photo && it.stabilize) append(" stab")
                 val rate = it.playbackRate
                 if (rate != 1.0) {
                     when (rate) {
@@ -157,6 +159,13 @@ data class Filmchen(
     /** "Fertig": exported and the content is still what an export was made from. */
     val finished: Boolean get() = deletedAt == null && currentExport != null
 }
+
+/**
+ * Clips that another Filmchen than [folder] still needs (a duplicate shares the files, #293): these never go to the
+ * system trash with it. One in the trash or with trashed clips needs none.
+ */
+fun List<Filmchen>.clipsUsedBesides(folder: String): Set<String> =
+    filter { it.folder != folder && it.deletedAt == null && !it.clipsTrashed }.flatMapTo(HashSet()) { it.allUris }
 
 /** Where the next photo or video goes: [enabled] false = normal saving; [folder] null while enabled = a new Filmchen. */
 @Serializable

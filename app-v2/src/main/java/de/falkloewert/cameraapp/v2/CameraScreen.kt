@@ -83,6 +83,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -973,7 +974,7 @@ fun CameraScreen(
                 FadeAway(state.countdown, Modifier.align(Alignment.Center)) { Countdown(it, glyphAngle) }
                 // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
                 FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) { HoldStillTarget(state.nightTimes, glyphAngle) }
-                HoldStillDoneHaptic(state.holdStill)
+                HoldStillDoneHaptic(state.holdStill, state.triggerSeq)
                 // Astro (#224): progressive preview of the latest stacked frame, waiting hint, countdown and big timer.
                 state.astroCapture?.preview?.let { frame ->
                     val image = remember(frame) { frame.asImageBitmap() }
@@ -1337,6 +1338,7 @@ private fun Controls(
                     contentDescription = when {
                         astroDescription != null -> stringResource(astroDescription)
                         state.countdown != null -> stringResource(R.string.shutter_cancel_countdown)
+                        state.holdStill -> stringResource(R.string.night_cancel)
                         else -> null
                     },
                     // The cross: a tap cancels the running self-timer (#159) or the astro wait (#224). The moon: this
@@ -1344,7 +1346,7 @@ private fun Controls(
                     // slow motion and time lapse show their own symbol until they record (#270); otherwise the film
                     // mark while the capture goes into a Filmchen (#152); moon, stars and mode symbol win.
                     centerOverlay = when {
-                        state.countdown != null || astroAbortX -> {
+                        state.countdown != null || astroAbortX || state.holdStill -> {
                             // White on the red video shutter (#180) and on the red stop of a paused recording (#197).
                             val tint = if (state.shutter == ShutterButtonState.PhotoIdle) Color.Black else Color.White
                             { Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
@@ -1374,10 +1376,15 @@ private fun Controls(
                 // Each night shot gets a fresh ring; it stays until it has filled up after the photo is saved.
                 var nightRing by remember { mutableIntStateOf(0) }
                 var nightRingFilling by remember { mutableStateOf(false) }
+                var nightRingStartTrigger by remember { mutableLongStateOf(0L) }
                 LaunchedEffect(state.holdStill) {
                     if (state.holdStill) {
                         nightRing++
                         nightRingFilling = true
+                        nightRingStartTrigger = state.triggerSeq
+                    } else if (nightRingFilling && state.triggerSeq == nightRingStartTrigger) {
+                        // Canceled or failed: the ring disappears instead of filling up as if the photo were saved.
+                        nightRingFilling = false
                     }
                 }
                 if (nightRingFilling) {

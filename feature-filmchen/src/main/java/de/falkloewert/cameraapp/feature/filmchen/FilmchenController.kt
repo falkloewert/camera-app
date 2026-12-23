@@ -14,6 +14,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
 import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
 import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
+import de.falkloewert.cameraapp.core.media.filmchen.clipsUsedBesides
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -65,6 +66,9 @@ data class FilmchenState(
 
 /** Result of [FilmchenController.restoreMissingClips]: URIs that are back vs URIs that could not be restored. */
 data class MissingRestoreResult(val restored: List<String>, val failed: List<String>)
+
+/** Bytes of the own clips: [byFolder] per Filmchen (0 in the trash or with trashed clips), [total] with a clip that several use once. */
+data class FilmchenSizes(val byFolder: Map<String, Long> = emptyMap(), val total: Long = 0)
 
 /**
  * Filmchen as a capture target: while on, every photo (also dual) and recording (video, dual, slow motion, time lapse)
@@ -140,7 +144,8 @@ class FilmchenController(
     private suspend fun Snapshot.reconciledWithDisk(adoptAll: Boolean = false): Snapshot {
         val known = all.mapTo(HashSet()) { it.folder }
         val adopt = adoptAll || adoptNewFolders()
-        val reconciled = FilmchenReconciler.reconcile(all, scanOrEmpty().filter { adopt || it.folder in known }, now())
+        val scan = scanOrEmpty()
+        val reconciled = FilmchenReconciler.reconcile(all, scan.filter { adopt || it.folder in known }, now(), scan.mapTo(HashSet()) { it.uri })
         runCatching { reconciled.forEach(store::save) }.onFailure { Log.w(TAG, "Filmchen reconcile not saved: ${it.javaClass.simpleName}") }
         // The app died before it added the first clip of a new Filmchen: that Filmchen is the target.
         val pending = _state.value.pendingFolder
@@ -312,10 +317,20 @@ class FilmchenController(
 
     /**
      * Missing clips of [filmchen] that a gallery app put back under a new URI (#113), old URI to new URI; empty if
-     * none or the media store does not answer. The editor takes them over itself, without an undo step.
+     * none or the media store does not answer. The editor takes them over itself, without an undo step; every
+     * other Filmchen that uses the clip (a duplicate, also one in the trash) gets the new URI here, else deleting one
+     * would take the file from the other.
      */
-    suspend fun relinkMissing(filmchen: Filmchen, missing: Collection<String>): Map<String, String> =
-        if (missing.isEmpty()) emptyMap() else withContext(io) { FilmchenReconciler.relinked(filmchen, scanOrEmpty(), missing.toSet()) }
+    suspend fun relinkMissing(filmchen: Filmchen, missing: Collection<String>): Map<String, String> {
+        if (missing.isEmpty()) return emptyMap()
+        val moved = withContext(io) { FilmchenReconciler.relinked(filmchen, scanOrEmpty(), missing.toSet(), _state.value.all) }
+        if (moved.isNotEmpty()) mutate {
+            val others = all.filter { f -> f.folder != filmchen.folder && f.allUris.any { it in moved } }.map { it.withUris(moved) }
+            others.forEach(store::save)
+            copy(all = merge(all, others))
+        }
+        return moved
+    }
 
     /** Explains why each of [uris] is missing in the editor (#113); empty if the media store does not answer. */
     suspend fun inspectMissing(uris: Collection<String>): Map<String, MissingClipCause> = withContext(io) {
@@ -364,7 +379,7 @@ class FilmchenController(
      */
     private suspend fun Snapshot.withClipsTrashed(filmchen: Filmchen, ask: Boolean = true): Snapshot {
         if (!filmchen.finished || filmchen.clipsTrashed) return this
-        val clips = ownClipsHere(filmchen)
+        val clips = clipsToTrash(filmchen)
         if (clips.isEmpty()) return this
         // Save the target before locking & trashing (like delete()): if target.json cannot be saved nothing moved,
         // and if trashing fails afterwards the old target is restored.
@@ -386,17 +401,17 @@ class FilmchenController(
         }
     }
 
-    /** Sizes in bytes of every Filmchen's own clips by folder (0 for one in the trash or with trashed clips); empty if the media store does not answer. */
-    suspend fun sizes(): Map<String, Long> = withContext(io) {
+    /** What the own clips occupy; empty if the media store does not answer. */
+    suspend fun sizes(): FilmchenSizes = withContext(io) {
         val filmchen = _state.value.all
         try {
             val bySize = media.sizes(filmchen.filter { it.deletedAt == null && !it.clipsTrashed }.flatMap { it.ownRecordings }.distinct())
-            filmchen.associate { it.folder to it.ownBytes(bySize) }
+            FilmchenSizes(filmchen.associate { it.folder to it.ownBytes(bySize) }, total = bySize.values.sum())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Filmchen sizes failed: ${e.javaClass.simpleName}")
-            emptyMap()
+            FilmchenSizes()
         }
     }
 
@@ -421,14 +436,41 @@ class FilmchenController(
     }
 
     /**
-     * Into the trash: the clips go to the system trash, the Filmchen stays restorable for 30 days. [onFailed] runs on
+     * "Duplizieren" (#293): a second Filmchen named [name] ("(2)" if taken) with the same pieces, shelf and format, to
+     * work on while the other keeps its state. No export of its own yet, and no copied files: both use the same clips,
+     * see [clipsToTrash]. [onDone] gets on [scope] the new one's name, null if it did not work.
+     */
+    fun duplicate(folder: String, name: String, onDone: (String?) -> Unit = {}) {
+        var made: String? = null
+        mutate(done = { ok -> onDone(made.takeIf { ok }) }) {
+            val original = all.firstOrNull { it.folder == folder && it.deletedAt == null && !it.clipsTrashed } ?: return@mutate this
+            // Not the folder of a recording or a new Filmchen on its way, nor one on disk without a manifest.
+            val taken = all.map { it.folder } + scanOrEmpty().map { it.folder } + listOfNotNull(_state.value.pendingFolder, _state.value.recordingInto)
+            val (free, dayIndex) = FilmchenNaming.newFolder(Instant.ofEpochMilli(now()).atZone(zone).toLocalDate(), taken.toSet())
+            val duplicate = original.copy(
+                folder = free,
+                createdAt = now(),
+                dayIndex = dayIndex,
+                customName = freeName(name, free),
+                updatedAt = now(),
+                film = null,
+                cuts = null,
+            )
+            store.save(duplicate)
+            made = duplicate.customName
+            copy(all = merge(all, listOf(duplicate)))
+        }
+    }
+
+    /**
+     * Into the trash: the clips go to the system trash (except those another Filmchen uses), the Filmchen stays restorable for 30 days. [onFailed] runs on
      * [scope] when nothing was changed because the media store did not answer (the user should try again).
      */
     fun delete(folder: String, onFailed: () -> Unit = {}) = mutate {
         val filmchen = all.firstOrNull { it.folder == folder } ?: return@mutate this
         try {
             // Clips trashed after the export (#118) are in the trash already, deleting leaves them there.
-            val clips = if (filmchen.clipsTrashed) emptyList() else ownClipsHere(filmchen)
+            val clips = if (filmchen.clipsTrashed) emptyList() else clipsToTrash(filmchen)
             // The target first: if it cannot be saved nothing else changed; once the clips are in the trash, a target
             // still pointing here would save the manifest as open again with the next clip.
             val nextTarget = if (target.folder == folder) FilmchenTarget(target.enabled) else target
@@ -481,9 +523,9 @@ class FilmchenController(
      * the clips, the manifest keeps its old state, so the clips go back to where the manifest says they are (else
      * Android would empty the trash for a Filmchen that counts as open), and the failure goes on. Only what moved goes
      * back (one of an earlier install the user just said no to is not asked about again); after a failure midway,
-     * where that is unknown, the own clips.
+     * where that is unknown, the own clips. A failed restore never trashes a clip another Filmchen uses (#293).
      */
-    private suspend fun trashAndSave(next: Filmchen, clips: List<String>, trashed: Boolean, previous: Filmchen? = null, ask: Boolean = true) {
+    private suspend fun Snapshot.trashAndSave(next: Filmchen, clips: List<String>, trashed: Boolean, previous: Filmchen? = null, ask: Boolean = true) {
         var moved: List<String>? = null
         var savedFirst = false
         try {
@@ -502,8 +544,9 @@ class FilmchenController(
         } catch (e: Exception) {
             withContext(NonCancellable) {
                 try {
-                    val back = moved
-                    if (back == null) media.setTrashed(clips, !trashed, ask = false) else if (back.isNotEmpty()) media.setTrashed(back, !trashed, ask)
+                    val keep = if (trashed) emptySet() else all.clipsUsedBesides(next.folder)
+                    val back = (moved ?: clips).filter { it !in keep }
+                    if (back.isNotEmpty()) media.setTrashed(back, !trashed, ask = ask && moved != null)
                 } catch (undo: Exception) {
                     Log.w(TAG, "Filmchen trash not undone: ${undo.javaClass.simpleName}")
                 }
@@ -514,14 +557,18 @@ class FilmchenController(
     }
 
     /**
-     * What delete and restore may move in and out of the system trash: the own recordings that lie in this Filmchen's
-     * folder. A clip that left it (moved to the album by an older version whose manifest save failed, deleted
+     * What restore may move out of the system trash: the own recordings that lie in a Filmchen folder (a duplicate's in
+     * its original's). A clip that left it (moved to the album by an older version whose manifest save failed, deleted
      * elsewhere) is still listed as own, but is not the Filmchen's to trash. Trashed clips count, they stay in their folder.
      */
     private suspend fun ownClipsHere(filmchen: Filmchen): List<String> {
-        val here = media.clipsIn(filmchen.folder)
+        val here = media.clipsInFilmchen()
         return filmchen.ownRecordings.filter { it in here }
     }
+
+    /** What may go to the system trash: [ownClipsHere] without those another Filmchen uses, so the last one takes them along (#293). */
+    private suspend fun Snapshot.clipsToTrash(filmchen: Filmchen): List<String> =
+        ownClipsHere(filmchen) - all.clipsUsedBesides(filmchen.folder)
 
     /**
      * "In Galerie speichern": copies the own recordings in [folder]'s film, or only the clip at [uri], as new files into
@@ -551,14 +598,22 @@ class FilmchenController(
         }
     }
 
-    /** The Filmchen a saved clip belongs to, e.g. for the thumbnail of the last capture. */
-    fun filmchenOf(uri: String): Filmchen? = _state.value.all.firstOrNull { f -> f.deletedAt == null && uri in f.allUris }
+    /** The Filmchen a saved clip belongs to (the oldest, not its duplicate), e.g. for the thumbnail of the last capture. */
+    fun filmchenOf(uri: String): Filmchen? =
+        _state.value.all.filter { f -> f.deletedAt == null && uri in f.allUris }.minByOrNull { it.createdAt }
 
     /** The saved clip joins its Filmchen, a new one gets its manifest now; the folder on disk fills the rest. */
     private suspend fun Snapshot.addClip(folder: String, uri: String, photo: Boolean): Snapshot {
-        val scanned = scanOrEmpty().filter { it.folder == folder }
+        // While a recording runs (this is a photo of it, #195) its unfinished file is in the folder already, with the length
+        // it has right now. It joins when it is saved; so does any other video not known yet.
+        val before = engine.state.value.isRecording
+        val onDisk = scanOrEmpty()
+        val found = onDisk.filter { it.folder == folder }
+        val known = all.firstOrNull { it.folder == folder }?.allUris.orEmpty()
+        val running = before || engine.state.value.isRecording
+        val scanned = found.filter { !running || it.photo || it.uri == uri || it.uri in known }
         val clips = if (scanned.any { it.uri == uri }) scanned else scanned + ScannedClip(uri, folder, now(), 0, photo)
-        val changed = FilmchenReconciler.reconcile(all, clips, now())
+        val changed = FilmchenReconciler.reconcile(all, clips, now(), onDisk.mapTo(hashSetOf(uri)) { it.uri })
         changed.forEach(store::save)
         val next = merge(all, changed)
         // The new Filmchen now exists: keep recording into it.

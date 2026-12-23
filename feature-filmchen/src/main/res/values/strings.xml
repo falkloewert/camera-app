@@ -15,6 +15,11 @@
     <string name="filmchen_section_open">Open</string>
     <string name="filmchen_section_finished">Done</string>
     <string name="filmchen_section_trash">Trash</string>
+    <string name="filmchen_duplicate">Duplicate</string>
+    <string name="filmchen_copy_word">copy</string>
+    <string name="filmchen_duplicated">“%1$s” created, see “Open”</string>
+    <string name="filmchen_duplicate_failed">Could not duplicate, please try again</string>
+    <string name="filmchen_delete_shared">Clips another Filmchen still uses stay.</string>
     <string name="filmchen_rename">Rename</string>
     <string name="filmchen_rename_named">Rename %1$s</string>
     <string name="filmchen_name">Name</string>
@@ -110,6 +115,13 @@
     <string name="filmchen_editor_hold">Duration</string>
     <string name="filmchen_editor_hold_less">Shorter</string>
     <string name="filmchen_editor_hold_more">Longer</string>
+    <string name="filmchen_editor_stabilize">Stabilize</string>
+    <string name="filmchen_editor_stabilize_note">Working on it, this can take a while. The edges are cropped slightly</string>
+    <string name="filmchen_editor_stabilize_note_1080">Working on it, this can take a while. The edges are cropped slightly, the film becomes 1080p</string>
+    <string name="filmchen_editor_stabilize_failed">This clip could not be stabilized, the preview shows the original</string>
+    <string name="filmchen_editor_photo_no_stabilize">A photo cannot be stabilized</string>
+    <string name="filmchen_export_analyzing">Analyzing motion</string>
+    <string name="filmchen_export_failed_analysis">Could not analyze motion. Turn off Stabilize and try again. The originals are unchanged.</string>
     <string name="filmchen_editor_zoom">Gentle zoom</string>
     <string name="filmchen_editor_split_outside">The line is not in the selected piece</string>
     <string name="filmchen_editor_changed">The Filmchen changed meanwhile and was reloaded</string>

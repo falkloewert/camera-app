@@ -246,6 +246,8 @@ data class CameraScreenState(
     val adjustmentBadge: AdjustmentBadge? = null,
     /** Pending feedback, cleared by the UI after playing it, see [CameraViewModel.onCueHandled]. */
     val cue: ShutterCue? = null,
+    /** Engine shutter triggers; a night photo fires its PHOTO trigger when it is saved, not when pressed. */
+    val triggerSeq: Long = 0L,
     val notice: ViewfinderNotice? = null,
     /** Video mode without microphone permission: the clip would be silent. */
     val showMicHint: Boolean = false,
@@ -410,7 +412,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode, nightChoice, openPanel = canOpenPro) else null,
         nightChoice = nightChoice,
         shutter = when {
-            engine.nightCaptureRunning -> ShutterButtonState.PhotoCapturing
+            // Night shots are cancellable: same white core with an X, not a locked capturing core.
+            engine.nightCaptureRunning -> ShutterButtonState.PhotoIdle
             astroCapture != null && astroCapture.framesDone > 0 && !astroCapture.saving -> ShutterButtonState.PhotoStop
             astroCapture?.saving == true -> ShutterButtonState.PhotoCapturing
             else -> shutterState(engine.mode, engine.isRecording)
@@ -460,6 +463,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
         adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) && !engine.liveSwapped },
         cue = local.cue,
+        triggerSeq = engine.triggerSeq,
         notice = noticeFor(engine),
         showMicHint = allows(Control.MIC_HINT) && local.micAccess != CameraAccess.GRANTED && local.countdown == null,
         showFilmchen = allows(Control.FILMCHEN) && !busy(engine, local),

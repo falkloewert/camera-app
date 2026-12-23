@@ -66,12 +66,14 @@ class ExportService : Service() {
             watching = true
             scope.launch {
                 var shown = -1
+                var analyzing = false
                 exporter.job.collect { current ->
                     if (current is ExportJob.Running) {
                         // Whole percents only, the system drops too frequent updates.
                         val percent = (current.fraction * 100).toInt()
-                        if (percent != shown) manager.notify(RUNNING_ID, running(current))
+                        if (percent != shown || analyzing != (current.analyzing != null)) manager.notify(RUNNING_ID, running(current))
                         shown = percent
+                        analyzing = current.analyzing != null
                     } else {
                         shown = -1
                         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -100,7 +102,7 @@ class ExportService : Service() {
     private fun running(job: ExportJob.Running?): Notification {
         val percent = ((job?.fraction ?: 0f) * 100).toInt()
         return builder()
-            .setContentTitle(getString(if (job?.plan?.cuts == true) R.string.filmchen_export_running_cuts else R.string.filmchen_export_running_film))
+            .setContentTitle(getString(job?.titleRes ?: R.string.filmchen_export_running_film))
             .setProgress(100, percent, job == null)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

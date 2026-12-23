@@ -129,6 +129,12 @@ sealed interface CameraAction {
     data class SetTargetRotation(val rotation: Int) : CameraAction
     data object CapturePhoto : CameraAction
 
+    /**
+     * Aborts a running night photo without saving it. The engine closes and rebinds the night session, which
+     * cancels the pending camera request, and discards its temporary file.
+     */
+    data object CancelNight : CameraAction
+
     /** Starts the long astro exposure on the bound astro mode (#224), after the stillness wait and countdown. */
     data object StartAstro : CameraAction
 

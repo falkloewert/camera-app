@@ -355,7 +355,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "pausiert" to state.isPaused,
             // #195: the photo button while recording, null while it is not there.
             "foto" to state.videoPhoto,
-            // #191: `bereit` stays true through a night photo, the other controls are gone until it is saved.
+            // #191: `bereit` stays true through a night photo (the shutter cancels it), the other controls are gone until saved.
             "beschaeftigt" to busy(state),
             "fortschritt" to camera.captureProgress?.takeIf { camera.nightCaptureRunning },
             "frei" to free(),

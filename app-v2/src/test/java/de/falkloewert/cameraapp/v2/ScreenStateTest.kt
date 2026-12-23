@@ -152,7 +152,9 @@ class ScreenStateTest {
         val screen = buildScreenState(night, caps, granted)
         assertTrue(screen.holdStill)
         assertEquals(0.4f, screen.captureProgress!!, 0.001f)
-        assertEquals(ShutterButtonState.PhotoCapturing, screen.shutter)
+        // The shutter stays a white, tappable button so its X cancels the night shot.
+        assertEquals(ShutterButtonState.PhotoIdle, screen.shutter)
+        assertTrue(screen.shutterEnabled)
         assertNull(buildScreenState(night.copy(captureProgress = null), caps, granted).captureProgress)
         // A normal photo in flight shows nothing extra.
         val normal = buildScreenState(bound().copy(photosInProgress = 1), caps, granted)

@@ -33,6 +33,29 @@ class FilmchenReconcilerTest {
         assertEquals(existing.createdAt, f.createdAt)
     }
 
+    @Test fun photosTakenDuringARecordingGoBehindItsVideo() {
+        fun photo(uri: String, added: Long) = scanned(uri, "2026-12-07", added, 0).copy(photo = true)
+        fun video(uri: String, start: Long, end: Long) = scanned(uri, "2026-12-07", end).copy(takenMs = start)
+        val older = photo("older", 5)
+        val video = video("video", start = 20, end = 50)
+        val during = listOf(photo("a", 20), photo("b", 30))
+        val order = listOf("older", "video", "a", "b")
+
+        // One by one as the camera saves them: the photos are in the film before the video is.
+        val saved = FilmchenReconciler.reconcile(listOf(film(clips = listOf(older.piece()))), listOf(older) + during, now).single()
+        assertEquals(listOf("older", "a", "b"), saved.clips.map { it.uri })
+        assertEquals(order, FilmchenReconciler.reconcile(listOf(saved), listOf(older) + during + video, now).single().clips.map { it.uri })
+        // All at once after a crash, with and without a manifest.
+        assertEquals(order, FilmchenReconciler.reconcile(listOf(film()), listOf(older) + during + video, now).single().clips.map { it.uri })
+        assertEquals(order, FilmchenReconciler.reconcile(emptyList(), listOf(older) + during + video, now).single().clips.map { it.uri })
+        // The next recording goes behind them.
+        val next = video("next", start = 60, end = 90)
+        assertEquals(order + "next", FilmchenReconciler.reconcile(emptyList(), listOf(older) + during + video + next, now).single().clips.map { it.uri })
+        // A gallery photo the user added is not from the recording.
+        val gallery = FilmchenEdit.photoPiece("gallery", 40, imported = true)
+        assertEquals(listOf("gallery", "video"), FilmchenReconciler.reconcile(listOf(film(clips = listOf(gallery))), listOf(video), now).single().clips.map { it.uri })
+    }
+
     @Test fun removedPiecesAreNotAddedAgainButGetTheirDuration() {
         val existing = film(clips = listOf(FilmchenClip("u1", 10, 1000, id = "p1")))
             .copy(removed = listOf(RemovedPiece(FilmchenClip("u2", 20, 0, id = "p2"), afterId = "p1")))
@@ -56,11 +79,21 @@ class FilmchenReconcilerTest {
         assertTrue(FilmchenReconciler.reconcile(listOf(existing), listOf(scanned("u1", "2026-12-07", 10)), now).isEmpty())
     }
 
+    @Test fun aClipReadWhileStillRecordingGetsItsWholeLengthBackAndKeepsItsCut() {
+        val whole = FilmchenClip("u1", 10, 5_260)
+        val cut = FilmchenClip("u2", 20, 5_260, startMs = 1_000, endMs = 3_000)
+        val gallery = FilmchenClip("u3", 30, 5_260, imported = true)
+        val found = listOf("u1", "u2", "u3").map { scanned(it, "2026-12-07", 10, 17_260) }
+        val f = FilmchenReconciler.reconcile(listOf(film(clips = listOf(whole, cut, gallery))), found, now).single()
+        assertEquals(listOf(17_260L, 2_000L, 5_260L), f.clips.map { it.lengthMs })
+        assertEquals(listOf(17_260L, 17_260L, 5_260L), f.clips.map { it.durationMs })
+    }
+
     @Test fun fillsMissingDurationOnly() {
         val existing = film(clips = listOf(FilmchenClip("u1", 10, 0), FilmchenClip("u2", 20, 500)))
         val f = FilmchenReconciler.reconcile(
             listOf(existing),
-            listOf(scanned("u1", "2026-12-07", 10, 1234), scanned("u2", "2026-12-07", 20, 9999)),
+            listOf(scanned("u1", "2026-12-07", 10, 1234), scanned("u2", "2026-12-07", 20, 540)),
             now,
         ).single()
         assertEquals(listOf(1234L, 500L), f.clips.map { it.durationMs })
@@ -239,6 +272,20 @@ class FilmchenRelinkTest {
         assertTrue(FilmchenReconciler.relinked(manifest, otherTime, missing).isEmpty())
         val asVideo = scan.map { it.copy(photo = false) }
         assertTrue(FilmchenReconciler.relinked(manifest, asVideo, missing).isEmpty())
+    }
+
+    @Test fun aMissingPhotoNeverTakesOneAnotherFilmchenHasFromTheSameSecond() {
+        // Two photos in quick succession into two Filmchen, the first deleted for good (#293 looks in every folder).
+        val t = at("2026-12-14T10:00:00")
+        val gone = Filmchen("2026-12-14", createdAt = 1, updatedAt = 5, clips = listOf(FilmchenClip("a", t, id = "p1", endMs = 3000, photo = true)))
+        val other = Filmchen("2026-12-14 (2)", createdAt = 2, updatedAt = 5, clips = listOf(FilmchenClip("b", t + 2000, id = "p1", endMs = 3000, photo = true)))
+        val found = listOf(ScannedClip("b", other.folder, t + 2000, 0, photo = true, takenMs = t + 2000))
+        assertTrue(FilmchenReconciler.reconcile(listOf(gone, other), found, 99).isEmpty())
+        // A clip on disk outside the part that was scanned is not missing.
+        val new = listOf(ScannedClip("c", other.folder, t + 2500, 0, photo = true, takenMs = t + 2500))
+        val changed = FilmchenReconciler.reconcile(listOf(gone, other), new, 99, present = setOf("a", "b", "c"))
+        assertEquals(listOf(other.folder), changed.map { it.folder })
+        assertEquals(listOf("b", "c"), changed.single().clips.map { it.uri })
     }
 
     @Test fun aLongVideoNamedAtItsStartStillMatchesARowAddedAtItsEnd() {
