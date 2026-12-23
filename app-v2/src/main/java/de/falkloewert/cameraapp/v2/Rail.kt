@@ -165,9 +165,7 @@ internal fun Rail(
                     ),
                     modifier = Modifier.testTag(Control.RECORDING_LENS_SWITCH.name).graphicsLayer { this.alpha = alpha.value },
                 ) {
-                    Box(Modifier.graphicsLayer { rotationZ = switchTurn?.value ?: 0f }) {
-                        RailIcon(R.drawable.ic_flip_camera, stringResource(R.string.switch_camera), glyphAngle)
-                    }
+                    SwitchArrows(32.dp, glyphAngle, switchTurn)
                 }
             }
         }

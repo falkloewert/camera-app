@@ -986,12 +986,16 @@ fun CameraScreen(
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = flashAlpha.value }.background(Color.Black))
                 FadeAway(state.countdown, Modifier.align(Alignment.Center)) { Countdown(it, glyphAngle) }
-                // Over the countdown, which a switch cancels. One lens only: the engine picks it at the start, nobody switched.
+                // Top middle, below whatever stands there. One lens only: the engine picks it at the start, nobody switched.
+                val cueTop = when {
+                    panel != null && hasInfo -> (railTop(band) - band).coerceAtLeast(CameraSpacing.Sm) + infoBarHeight
+                    topSlot(state) != TopSlot.NONE -> CameraSpacing.Sm * 2 + CameraSpacing.MinTouchTarget
+                    else -> CameraSpacing.Sm
+                }
                 LensCue(
                     lensCue.takeIf { state.canSwitchLens && state.notice == null },
-                    small = state.isRecording,
                     glyphAngle = glyphAngle,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = cueTop),
                 )
                 // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
                 FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) { HoldStillTarget(state.nightTimes, glyphAngle) }
@@ -1433,11 +1437,7 @@ private fun Controls(
                         enabled = state.canSwitchLens,
                         modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_flip_camera),
-                            contentDescription = stringResource(R.string.switch_camera),
-                            modifier = Modifier.graphicsLayer { rotationZ = glyphAngle.value + switchTurn.value },
-                        )
+                        SwitchArrows(36.dp, glyphAngle, switchTurn)
                     }
                 }
                 Presence(if (state.videoPhoto != null) Presence.SHOWN else Presence.GONE) {
