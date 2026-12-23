@@ -43,6 +43,9 @@ import kotlin.math.roundToInt
 /** How long controls take to fade in, out or to dimmed. */
 internal const val FADE_MS = 250
 
+/** A switch turning on or off under the finger: at once, only the edge taken off (Falk 2026-12-23). */
+internal const val TAP_MS = 80
+
 /** How a control's space opens and closes: fast off, soft landing, like the demo in #160 (Falk 2026-12-16). */
 internal val SLIDE_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 

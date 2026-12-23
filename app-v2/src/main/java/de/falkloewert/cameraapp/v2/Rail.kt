@@ -341,8 +341,8 @@ private fun RailToggle(
     val scheme = MaterialTheme.colorScheme
     val alpha = animateFloatAsState(if (slot.locked) LOCKED_ALPHA else 1f, tween(FADE_MS), label = "locked")
     val unavailable = stringResource(R.string.rail_locked_state)
-    val container by animateColorAsState(if (slot.on) scheme.onSurface else overlayContainer(), tween(FADE_MS), label = "container")
-    val content by animateColorAsState(if (slot.on) scheme.surface else scheme.onSurface, tween(FADE_MS), label = "content")
+    val container by animateColorAsState(if (slot.on) scheme.onSurface else overlayContainer(), tween(TAP_MS), label = "container")
+    val content by animateColorAsState(if (slot.on) scheme.surface else scheme.onSurface, tween(TAP_MS), label = "content")
     RailRow(label, open, hint) {
         IconToggleButton(
             checked = slot.on,
