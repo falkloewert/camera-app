@@ -508,11 +508,12 @@ fun FilmchenEditorScreen(
             timeMs = span.startMs + (player.currentPosition / span.playbackRate).roundToLong().coerceIn(0, span.piece.filmMs)
         }
     }
-    val compared = f.clips.firstOrNull { it.id == compare?.pieceId && !it.photo }
+    val comparing = compare
+    val compared = f.clips.firstOrNull { it.id == comparing?.pieceId && !it.photo }
     // The level in sight: the original while the chosen one is still being made.
     val comparedLevel = compared?.let { p -> p.stabilizeLevel.takeIf { stabilized.of(p) != null } }
     val brokenLayers = remember(compare?.pieceId, stabilizeOpen) { mutableStateListOf<StabilizeLevel?>() }
-    val layers = compare?.let { c ->
+    val layers = comparing?.let { c ->
         // Open: all that are ready. Closed: only the one that covers the player until it shows that level itself.
         (if (stabilizeOpen) listOf(null) + StabilizeLevel.entries else listOf(comparedLevel)).mapNotNull { level ->
             val copy = level?.let { stabilized.of((compared ?: return@let null).withStabilize(it)) }
@@ -530,8 +531,9 @@ fun FilmchenEditorScreen(
         if (compare?.pieceId == p?.id && compare?.leftAt == null && compare != null) return@LaunchedEffect
         if (stabilizeOpen && p != null && !p.photo) compare = Compare(p.id, p.stabilizeLevel.takeIf { stabilized.of(p) != null })
     }
-    LaunchedEffect(compare, comparedLevel, stabilizeOpen, playing, brokenLayers.size) {
-        val c = compare ?: return@LaunchedEffect
+    LaunchedEffect(comparing, compared == null, comparedLevel, stabilizeOpen, playing, brokenLayers.size) {
+        // The one [compared] belongs to, not the state: opening sets a new one in the same frame.
+        val c = comparing ?: return@LaunchedEffect
         when {
             compared == null -> compare = null
             c.leftAt != null -> {}
