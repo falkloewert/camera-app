@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.core.ui.components
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.cos
@@ -43,6 +44,17 @@ class LevelTest {
         }
         assertTrue(sense.at(2.4, 0.5).let { it.rollLevel && it.pitchLevel })
         assertFalse(sense.at(2.6, 0.5).rollLevel)
+    }
+
+    @Test
+    fun sensorNoiseAtRestIsNoNewReadingButASlowTurnIs() {
+        val sense = LevelSense()
+        val rest = sense.at(7.0, -12.0)
+        assertSame(rest, sense.at(7.05, -12.05))
+        assertSame(rest, sense.at(6.95, -11.95))
+        // Small steps add up, they are measured from the reading that is shown.
+        assertEquals(7.15f, sense.at(7.15, -12.0).roll, .01f)
+        assertEquals(-12.15f, sense.at(7.15, -12.15).pitch, .01f)
     }
 
     @Test
