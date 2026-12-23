@@ -10,15 +10,9 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
 import androidx.core.net.toUri
-import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.nio.ByteBuffer
-
-/** What [analyzeVideo] measured; the correction of each level comes from it without decoding again. */
-internal class Motion(private val path: MotionPath, private val rotation: Int) {
-    fun track(level: StabilizeLevel, checkActive: () -> Unit) = path.smooth(rotation, level, checkActive)
-}
 
 /** Sequential decode, off the UI thread. Only two small luma grids and the trajectory survive between frames. */
 internal suspend fun analyzeVideo(
@@ -26,7 +20,7 @@ internal suspend fun analyzeVideo(
     piece: ExportPiece,
     endMs: Long?,
     progress: (Long) -> Unit,
-): Motion {
+): CorrectionTrack {
     val active = currentCoroutineContext()
     val extractor = MediaExtractor()
     try {
@@ -63,7 +57,7 @@ internal suspend fun analyzeVideo(
         } finally {
             decoder.release()
         }
-        return Motion(checkNotNull(path) { "no frames" }, rotation)
+        return checkNotNull(path) { "no frames" }.smooth(rotation) { active.ensureActive() }
     } finally {
         extractor.release()
     }

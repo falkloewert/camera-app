@@ -15,9 +15,6 @@ import kotlin.math.roundToLong
  * the range stays in clip time, so [filmMs] is what the piece takes in the film. [speed] is the old whole-number
  * slow-down (1, 2, 3 = so many times slower) from manifests before #158; it is only read, [rate] wins when set.
  */
-/** How much "Stabilisieren" calms: [STRONG] also evens out larger sway and roll, for more of the edge (#291). */
-enum class StabilizeLevel { NORMAL, STRONG }
-
 @Serializable
 data class FilmchenClip(
     val uri: String,
@@ -34,18 +31,7 @@ data class FilmchenClip(
     val speed: Int = 1,
     val rate: Double? = null,
     val stabilize: Boolean = false, // Motion correction in the film and the editor's preview, never in the cuts.
-    val stabilizeStrong: Boolean = false, // Only with [stabilize]; read both through [stabilizeLevel].
 ) {
-    /** Null = off, always for a photo. */
-    val stabilizeLevel: StabilizeLevel? get() = when {
-        photo || !stabilize -> null
-        stabilizeStrong -> StabilizeLevel.STRONG
-        else -> StabilizeLevel.NORMAL
-    }
-    /** Null = off. A photo stays as it is. */
-    fun withStabilize(level: StabilizeLevel?): FilmchenClip =
-        if (photo) this else copy(stabilize = level != null, stabilizeStrong = level == StabilizeLevel.STRONG)
-
     val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)
 
@@ -148,11 +134,7 @@ data class Filmchen(
             clips.forEach {
                 append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit)
                 if (it.zoom) append(" zoom")
-                when (it.stabilizeLevel) {
-                    StabilizeLevel.NORMAL -> append(" stab")
-                    StabilizeLevel.STRONG -> append(" stab2")
-                    null -> {}
-                }
+                if (!it.photo && it.stabilize) append(" stab")
                 val rate = it.playbackRate
                 if (rate != 1.0) {
                     when (rate) {

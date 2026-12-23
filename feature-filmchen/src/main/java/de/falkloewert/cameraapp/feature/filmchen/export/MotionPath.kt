@@ -1,6 +1,5 @@
 package de.falkloewert.cameraapp.feature.filmchen.export
 
-import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -24,7 +23,7 @@ internal data class Warp(val scale: Float, val x: Float, val y: Float, val angle
 }
 
 /**
- * The measured movement of a piece in source time, once for all levels; [smooth] makes the correction of one level.
+ * The measured movement of a piece in source time; [smooth] makes the correction.
  * [aspect]: width to height of the encoded frame.
  */
 internal class MotionPath(private val aspect: Double = 16.0 / 9) {
@@ -38,12 +37,9 @@ internal class MotionPath(private val aspect: Double = 16.0 / 9) {
     }
 
     /** See [Smoothing]. A lost match starts a new shot, never smoothed across. [rotation]: how the encoded frames are turned for viewing. */
-    fun smooth(rotation: Int, level: StabilizeLevel = StabilizeLevel.NORMAL, checkActive: () -> Unit = {}): CorrectionTrack {
+    fun smooth(rotation: Int, checkActive: () -> Unit = {}): CorrectionTrack {
         check(steps.isNotEmpty())
-        val smoothing = when (level) {
-            StabilizeLevel.NORMAL -> Smoothing(aspect, calmUs = 2_000_000L, maxMargin = 0.079)
-            StabilizeLevel.STRONG -> Smoothing(aspect, calmUs = 4_000_000L, maxMargin = 0.149)
-        }
+        val smoothing = Smoothing(aspect, calmUs = 2_000_000L, maxMargin = 0.079)
         val poses = mutableListOf<Pose>()
         var from = 0
         for (i in 1..steps.size) {

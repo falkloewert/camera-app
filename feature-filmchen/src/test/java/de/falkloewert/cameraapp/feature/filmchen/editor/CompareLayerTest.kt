@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 
-class LevelLayersTest {
+class CompareLayerTest {
     @Test fun aLayerInStepKeepsTheSpeedOfThePieceAndABigGapIsAJump() {
         for (rate in listOf(0.5, 1.0, 4.0)) {
             assertEquals(rate.toFloat(), catchUpSpeed(0, rate))

@@ -88,10 +88,7 @@ internal fun tempoNearest(position: Double): Int =
     position.roundToInt().coerceIn(0, FilmchenEdit.RATES.lastIndex)
 
 private val TICK_SPACING = 44.dp
-
-/** Of the row that takes the tools' place: tempo and stabilize. */
-internal val TOOL_BAR_HEIGHT = 84.dp
-
+private val BAR_HEIGHT = 84.dp
 private const val FLING_PROJECTION_S = 0.15f
 private const val FLING_MIN_TICKS_PER_S = 1.5f
 
@@ -180,7 +177,7 @@ internal fun TempoScale(
     Row(
         modifier
             .fillMaxWidth()
-            .height(TOOL_BAR_HEIGHT)
+            .height(BAR_HEIGHT)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

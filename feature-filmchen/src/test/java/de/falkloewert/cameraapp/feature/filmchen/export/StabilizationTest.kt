@@ -1,6 +1,5 @@
 package de.falkloewert.cameraapp.feature.filmchen.export
 
-import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -160,7 +159,7 @@ class StabilizationTest {
         }
     }
 
-    @Test fun bothLevelsCalmRollWithoutBlackCorners() {
+    @Test fun calmsRollWithoutBlackCorners() {
         // A walk: sway to the side and tilting, seen upright and as a rotated portrait clip.
         val sway = List(300) { 0.05 * sin(2 * PI * 0.8 * it / 30) }
         val roll = List(300) { 0.035 * sin(2 * PI * 1.1 * it / 30 + 1) }
@@ -169,13 +168,13 @@ class StabilizationTest {
             val shift = Shift(if (i == 0) 0f else (sway[i] - sway[i - 1]).toFloat(), 0f)
             motion.add(i * 33_333L, Move(shift, if (i == 0) 0f else (roll[i] - roll[i - 1]).toFloat()))
         }
-        for (level in StabilizeLevel.entries) for (rotation in listOf(0, 90, 180, 270)) {
-            val track = motion.smooth(rotation, level)
+        for (rotation in listOf(0, 90, 180, 270)) {
+            val track = motion.smooth(rotation)
             val warps = sway.indices.map { track.warp(it * 33_333L, 1.0) }
             assertTrue(warps.all { it.showsOnlyPicture() })
-            assertTrue(warps.first().scale <= if (level == StabilizeLevel.STRONG) 1f / 0.7f else 1f / 0.84f)
+            assertTrue(warps.first().scale <= 1f / 0.84f)
             val left = roll.indices.maxOf { abs(roll[it] + warps[it].angle) }
-            assertTrue("$level $rotation: $left", left < 0.035 * if (level == StabilizeLevel.STRONG) 0.35 else 0.75)
+            assertTrue("$rotation: $left", left < 0.035 * 0.75)
         }
     }
 
@@ -184,7 +183,7 @@ class StabilizationTest {
         val sizes = List(240) { exp(0.002 * it + 0.03 * sin(2 * PI * 1.5 * it / 30)) }
         val motion = MotionPath()
         sizes.forEachIndexed { i, z -> motion.add(i * 33_333L, if (i == 0) null else Move(Shift(0f, 0f), zoom = (z / sizes[i - 1] - 1).toFloat())) }
-        val track = motion.smooth(0, StabilizeLevel.STRONG)
+        val track = motion.smooth(0)
         val warps = sizes.indices.map { track.warp(it * 33_333L, 1.0) }
         assertTrue(warps.all { it.showsOnlyPicture() })
         val seen = sizes.indices.map { ln(sizes[it] * warps[it].scale) }
@@ -195,14 +194,12 @@ class StabilizationTest {
     @Test fun shiftTurnAndZoomTogetherNeverShowTheOutside() {
         val random = Random(17)
         fun wild(size: Double) = (random.nextDouble() * 2 - 1) * size
-        for (level in StabilizeLevel.entries) {
-            val motion = MotionPath()
-            repeat(300) { i ->
-                motion.add(i * 33_333L, if (i == 0) null else Move(Shift(wild(0.05).toFloat(), wild(0.08).toFloat()), wild(0.04).toFloat(), wild(0.04).toFloat()))
-            }
-            val track = motion.smooth(0, level)
-            assertTrue("$level", (0 until 300).all { track.warp(it * 33_333L, 1.0).showsOnlyPicture() })
+        val motion = MotionPath()
+        repeat(300) { i ->
+            motion.add(i * 33_333L, if (i == 0) null else Move(Shift(wild(0.05).toFloat(), wild(0.08).toFloat()), wild(0.04).toFloat(), wild(0.04).toFloat()))
         }
+        val track = motion.smooth(0)
+        assertTrue((0 until 300).all { track.warp(it * 33_333L, 1.0).showsOnlyPicture() })
     }
 
     /** Shaking far beyond the margin: the calm path swings along in wide curves, and what is cut away is really used. */
@@ -211,27 +208,14 @@ class StabilizationTest {
         val shake = List(240) { 0.22 * sin(2 * PI * 0.7 * it / 30) + 0.03 * sin(2 * PI * 5 * it / 30) + 0.01 * random.nextDouble() }
         val motion = MotionPath()
         shake.forEachIndexed { i, x -> motion.add(i * 33_333L, if (i == 0) null else sideways(x - shake[i - 1])) }
-        val track = motion.smooth(0, StabilizeLevel.STRONG)
+        val track = motion.smooth(0)
         val warps = shake.indices.map { track.warp(it * 33_333L, 1.0) }
         assertTrue(warps.all { it.showsOnlyPicture() })
         val used = warps.map { abs(it.x) / (2.0 * it.scale) }
-        assertTrue("${used.max()}", used.max() > 0.13)
+        assertTrue("${used.max()}", used.max() > 0.07)
         fun jerk(p: List<Double>) = sqrt(p.windowed(3) { (a, b, c) -> (a - 2 * b + c) * (a - 2 * b + c) }.average())
         val after = jerk(shake.indices.map { shake[it] + warps[it].x / (2.0 * warps[it].scale) })
         assertTrue("${jerk(shake)} -> $after", after < jerk(shake) * 0.15)
-    }
-
-    @Test fun strongCalmsASlowSwayThatNormalLetsThrough() {
-        val slow = List(300) { 0.06 * sin(2 * PI * 0.4 * it / 30) }
-        val motion = MotionPath()
-        slow.forEachIndexed { i, x -> motion.add(i * 33_333L, if (i == 0) null else sideways(x - slow[i - 1])) }
-        fun speed(level: StabilizeLevel) = motion.smooth(0, level).let { t ->
-            val seen = slow.indices.map { i -> t.warp(i * 33_333L, 1.0).let { slow[i] + it.x / (2 * it.scale) } }
-            sqrt(seen.zipWithNext { x, y -> (y - x) * (y - x) }.average())
-        }
-        val normal = speed(StabilizeLevel.NORMAL)
-        val strong = speed(StabilizeLevel.STRONG)
-        assertTrue("$normal -> $strong", strong < normal * 0.6)
     }
 
     @Test fun aTurnedPictureStaysAPictureNotASkewedOne() {
@@ -242,9 +226,9 @@ class StabilizationTest {
         assertEquals(sin(0.1f) / 2, m[1], 1e-6f)
     }
 
-    private val piece = ExportPiece("u", 0, 2000, 1000, false, false, rate = 2.0, stabilize = StabilizeLevel.NORMAL, sourceLengthMs = 2000)
+    private val piece = ExportPiece("u", 0, 2000, 1000, false, false, rate = 2.0, stabilize = true, sourceLengthMs = 2000)
     private val plan = ExportPlan(
-        "film", false, listOf(piece, piece.copy(stabilize = null), piece.copy(startMs = 2000, endMs = 4000)),
+        "film", false, listOf(piece, piece.copy(stabilize = false), piece.copy(startMs = 2000, endMs = 4000)),
         FilmFormat.SQUARE, 0, "key", null, listOf("film.mp4"), emptyList(),
     )
 
@@ -260,7 +244,7 @@ class StabilizationTest {
         assertEquals(listOf(0f, 1f / 7, 2f / 7, 3f / 7), values.map { it.second })
         assertEquals(4f / 7, work.renderProgress(0f), 0f)
         assertEquals(1f, work.renderProgress(1f), 0f)
-        val plain = Stabilization(plan.copy(pieces = listOf(piece.copy(stabilize = null))))
+        val plain = Stabilization(plan.copy(pieces = listOf(piece.copy(stabilize = false))))
         assertEquals(0.5f, plain.renderProgress(0.5f), 0f)
     }
 

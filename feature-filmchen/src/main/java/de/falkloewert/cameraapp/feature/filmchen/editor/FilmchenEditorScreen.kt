@@ -95,7 +95,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -121,7 +120,6 @@ import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
-import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import de.falkloewert.cameraapp.core.media.filmchen.canReadAllMedia
 import de.falkloewert.cameraapp.core.media.filmchen.mediaReadPermissions
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
@@ -312,13 +310,13 @@ fun FilmchenEditorScreen(
     val exportJob by remember { FilmchenExporter.current?.job ?: MutableStateFlow(null) }.collectAsState()
     val wanted by rememberUpdatedState(
         if (readOnly || exportJob is ExportJob.Running) emptyList()
-        else f.clips.filter { it.stabilizeLevel != null && it.lengthMs > 0 && infos[it.uri] != null && it.uri !in missing },
+        else f.clips.filter { it.stabilize && !it.photo && it.lengthMs > 0 && infos[it.uri] != null && it.uri !in missing },
     )
     val stabilizeFailed = stringResource(R.string.filmchen_editor_stabilize_failed)
     LaunchedEffect(stabilized) {
         stabilized.load()
         snapshotFlow { stabilized.next(wanted, editor.selectedId) }
-            .distinctUntilChangedBy { p -> p?.let(StabilizedPreviews::nameOf) }
+            .distinctUntilChangedBy { p -> p?.let { Triple(it.uri, it.startMs, it.outMs) } }
             .collectLatest { p ->
                 if (p == null) return@collectLatest
                 delay(PLAYLIST_SETTLE_MS) // a trim or split in a row restarts it once
@@ -342,7 +340,6 @@ fun FilmchenEditorScreen(
             }
     }
     var playing by remember { mutableStateOf(false) }
-    var stabilizeOpen by remember { mutableStateOf(false) }
     var compare by remember { mutableStateOf<Compare?>(null) }
     var playlistNo by remember { mutableIntStateOf(0) }
     var currentId by remember { mutableStateOf<String?>(null) }
@@ -450,8 +447,11 @@ fun FilmchenEditorScreen(
         // Right after an edit the playlist may not be set yet; it starts at the time then anyway.
         if (index < player.mediaItemCount) player.seekTo(index, (offset * span.playbackRate).roundToLong())
     }
-    /** The copy the player itself plays; while levels are compared it stays on the one it had. */
-    fun playerCopy(p: FilmchenClip) = stabilized.of(compare?.takeIf { it.pieceId == p.id && it.leftAt == null }?.let { p.withStabilize(it.level) } ?: p)
+    /** The copy the player itself plays; while off and on are compared it stays as it was. */
+    fun playerCopy(p: FilmchenClip): StabilizedPreviews.Copy? {
+        val on = compare?.takeIf { it.pieceId == p.id && it.leftAt == null }?.on ?: p.stabilize
+        return if (on && !p.photo) stabilized.of(p) else null
+    }
     val photoMimes = committed.timed.filter { !it.missing && it.piece.photo }.map { it.piece.uri to infos[it.piece.uri]?.mimeType }
     val photosProbed = committed.timed.none { !it.missing && it.piece.photo && it.piece.uri !in infos }
     val playlist = committed.timed.map { PlaylistEntry(it.piece.id, it.piece.uri, it.piece.startMs, it.piece.endMs, it.missing, it.piece.filmMs, playerCopy(it.piece)) }
@@ -510,37 +510,41 @@ fun FilmchenEditorScreen(
     }
     val comparing = compare
     val compared = f.clips.firstOrNull { it.id == comparing?.pieceId && !it.photo }
-    // The level in sight: the original while the chosen one is still being made.
-    val comparedLevel = compared?.let { p -> p.stabilizeLevel.takeIf { stabilized.of(p) != null } }
-    val brokenLayers = remember(compare?.pieceId, stabilizeOpen) { mutableStateListOf<StabilizeLevel?>() }
+    // What is in sight: the original while the stabilized picture is still being made.
+    val comparedOn = compared != null && compared.stabilize && stabilized.of(compared) != null
+    // The piece that is switched off and on; not while an export needs the codecs.
+    val comparable = editor.selected?.takeIf { !readOnly && !it.photo && it.uri !in missing && exportJob !is ExportJob.Running }?.id
+    val open = comparing != null && comparing.pieceId == comparable
+    val brokenLayers = remember(compare?.pieceId, open) { mutableStateListOf<Boolean>() }
     val layers = comparing?.let { c ->
-        // Open: all that are ready. Closed: only the one that covers the player until it shows that level itself.
-        (if (stabilizeOpen) listOf(null) + StabilizeLevel.entries else listOf(comparedLevel)).mapNotNull { level ->
-            val copy = level?.let { stabilized.of((compared ?: return@let null).withStabilize(it)) }
-            if (compared == null || compared.uri in missing || level in brokenLayers || (level != null && copy == null)) return@mapNotNull null
-            if (level == c.level && c.leftAt == null) return@mapNotNull null
-            LevelLayer(level, videoItem(compared, copy), visible = level == comparedLevel) {
-                brokenLayers += level
+        // Selected: the other picture. No longer: only what covers the player until it shows the chosen one itself.
+        (if (open) listOf(false, true) else listOf(comparedOn)).mapNotNull { on ->
+            val copy = if (on) compared?.let(stabilized::of) else null
+            // Without a copy there is nothing to compare, and no second decoder.
+            if (compared == null || compared.uri in missing || on in brokenLayers || stabilized.of(compared) == null) return@mapNotNull null
+            if (on == c.on && c.leftAt == null) return@mapNotNull null
+            CompareLayer(on, videoItem(compared, copy), visible = on == comparedOn) {
+                brokenLayers += on
                 if (copy != null) scope.launch(Dispatchers.IO) { if (!copy.file.exists()) withContext(Dispatchers.Main) { stabilized.lost(copy.file) } }
             }
         }
     }.orEmpty()
-    LaunchedEffect(stabilizeOpen, editor.selectedId) {
-        val p = editor.selected
-        // Opened again while it still plays: the player has not moved to the chosen level yet, go on comparing.
-        if (compare?.pieceId == p?.id && compare?.leftAt == null && compare != null) return@LaunchedEffect
-        if (stabilizeOpen && p != null && !p.photo) compare = Compare(p.id, p.stabilizeLevel.takeIf { stabilized.of(p) != null })
+    LaunchedEffect(comparable) {
+        val p = f.clips.firstOrNull { it.id == comparable } ?: return@LaunchedEffect
+        // Selected again while it still plays: the player has not moved to the chosen picture yet, go on comparing.
+        if (compare?.pieceId == p.id && compare?.leftAt == null) return@LaunchedEffect
+        compare = Compare(p.id, p.stabilize && stabilized.of(p) != null)
     }
-    LaunchedEffect(comparing, compared == null, comparedLevel, stabilizeOpen, playing, brokenLayers.size) {
-        // The one [compared] belongs to, not the state: opening sets a new one in the same frame.
+    LaunchedEffect(comparing, compared == null, comparedOn, open, playing, brokenLayers.size) {
+        // The one [compared] belongs to, not the state: selecting sets a new one in the same frame.
         val c = comparing ?: return@LaunchedEffect
         when {
             compared == null -> compare = null
             c.leftAt != null -> {}
-            // No decoder left for the layer: the player loads the level itself, as before.
-            comparedLevel != c.level && comparedLevel in brokenLayers -> compare = c.copy(level = comparedLevel)
-            stabilizeOpen -> {}
-            comparedLevel == c.level -> compare = null
+            // No decoder left for the layer: the player loads the picture itself.
+            comparedOn != c.on && comparedOn in brokenLayers -> compare = c.copy(on = comparedOn)
+            open -> {}
+            comparedOn == c.on -> compare = null
             // Loading would interrupt the sound, so it waits for the next pause.
             !playing -> compare = c.copy(leftAt = playlistNo)
         }
@@ -699,8 +703,7 @@ fun FilmchenEditorScreen(
     val photoNoTempo = stringResource(R.string.filmchen_editor_photo_no_tempo)
     val photoNoStabilize = stringResource(R.string.filmchen_editor_photo_no_stabilize)
     val noteCrop = stringResource(R.string.filmchen_editor_stabilize_note)
-    val noteCropStrong = stringResource(R.string.filmchen_editor_stabilize_note_strong)
-    val noteSize = stringResource(R.string.filmchen_editor_stabilize_note_1080)
+    val noteCropSize = stringResource(R.string.filmchen_editor_stabilize_note_1080)
     // A sign on the picture for a few seconds, not a snackbar: that would cover the tool with its ring.
     var stabilizeNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(stabilizeNote) {
@@ -838,8 +841,8 @@ fun FilmchenEditorScreen(
                 layers = {
                     val span = committed.timed.firstOrNull { it.piece.id == compared?.id }
                     layers.forEach { layer ->
-                        key(layer.level, layer.item) {
-                            LevelLayerView(
+                        key(layer.on, layer.item) {
+                            CompareLayerView(
                                 layer, player, active = span != null && currentId == span.piece.id, playing = playing,
                                 rate = span?.playbackRate ?: 1.0, timeMs = { timeMs }, fit = compared?.fit == true,
                             )
@@ -922,13 +925,8 @@ fun FilmchenEditorScreen(
             }
             val selected = editor.selected
             val selectedMissing = selected != null && selected.uri in missing
-            val stabilizing: (() -> Float)? =
-                selected?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.pending(p) }?.let { p -> { stabilized.progressOf(p) } }
             LaunchedEffect(selected?.id, selectedMissing, readOnly) {
-                if (readOnly || selected == null || selected.photo || selectedMissing) {
-                    tempoOpen = false
-                    stabilizeOpen = false
-                }
+                if (tempoOpen && (readOnly || selected == null || selected.photo || selectedMissing)) tempoOpen = false
             }
             if (!readOnly && selected?.photo == true && !selectedMissing) {
                 PhotoRow(
@@ -996,27 +994,14 @@ fun FilmchenEditorScreen(
                             onBack = { tempoOpen = false },
                         )
                     }
-                } else if (stabilizeOpen && selected != null && !selected.photo) {
-                    StabilizeBar(
-                        level = selected.stabilizeLevel,
-                        progress = stabilizing,
-                        onLevel = { level ->
-                            editor.apply { FilmchenEdit.setStabilize(it, selected.id, level) }
-                            val waits = level != null && editor.selected?.let(stabilized::pending) == true
-                            val smaller = f.clips.any { !it.photo && (infos[it.uri]?.shortSide ?: 0) > ExportPlan.SHORT_SIDE }
-                            stabilizeNote = if (!waits) null else
-                                (if (level == StabilizeLevel.STRONG) noteCropStrong else noteCrop) + (if (smaller) noteSize else "")
-                        },
-                        onBack = { stabilizeOpen = false },
-                    )
                 } else Toolbar(
                     selected = selected != null,
                     photo = selected?.photo == true,
                     muted = selected?.muted == true,
                     rate = selected?.playbackRate ?: 1.0,
                     fit = selected?.fit == true,
-                    stabilize = selected?.stabilizeLevel,
-                    stabilizing = stabilizing,
+                    stabilize = selected?.photo == false && selected.stabilize,
+                    stabilizing = selected?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.pending(p) }?.let { p -> { stabilized.progressOf(p) } },
                     removedCount = f.removed.size,
                     onSplit = {
                         player.pause()
@@ -1061,7 +1046,14 @@ fun FilmchenEditorScreen(
                         when {
                             selected == null -> message(selectFirst)
                             selected.photo -> message(photoNoStabilize)
-                            else -> stabilizeOpen = true
+                            else -> {
+                                editor.apply { FilmchenEdit.setStabilize(it, selected.id, !selected.stabilize) }
+                                stabilizeNote = when {
+                                    selected.stabilize || !stabilized.pending(selected) -> null
+                                    f.clips.any { !it.photo && (infos[it.uri]?.shortSide ?: 0) > ExportPlan.SHORT_SIDE } -> noteCropSize
+                                    else -> noteCrop
+                                }
+                            }
                         }
                     },
                     onRemoved = { sheet = Sheet.REMOVED },
@@ -1416,7 +1408,7 @@ private fun Toolbar(
     muted: Boolean,
     rate: Double,
     fit: Boolean,
-    stabilize: StabilizeLevel?,
+    stabilize: Boolean,
     stabilizing: (() -> Float)?,
     removedCount: Int,
     onSplit: () -> Unit,
@@ -1439,12 +1431,7 @@ private fun Toolbar(
             on = muted,
             onMute,
         )
-        val stabilizeText = when (stabilize) {
-            null -> R.string.filmchen_editor_stabilize
-            StabilizeLevel.NORMAL -> R.string.filmchen_editor_stabilize_normal
-            StabilizeLevel.STRONG -> R.string.filmchen_editor_stabilize_strong
-        }
-        Tool(R.drawable.ic_stabilize, stringResource(stabilizeText), selected && !photo, on = stabilize != null, onStabilize, ring = stabilizing)
+        Tool(R.drawable.ic_stabilize, stringResource(R.string.filmchen_editor_stabilize), selected && !photo, on = stabilize, onStabilize, ring = stabilizing)
         if (removedCount > 0) {
             Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)
         }
@@ -1453,11 +1440,11 @@ private fun Toolbar(
 
 /** How far the stabilized picture is; turns while it waits for its turn (0). */
 @Composable
-internal fun StabilizeRing(progress: () -> Float, modifier: Modifier, stroke: Dp = 3.dp) {
+private fun StabilizeRing(progress: () -> Float, modifier: Modifier) {
     if (progress() > 0f) {
-        CircularProgressIndicator(progress = progress, modifier = modifier, color = Color.White, strokeWidth = stroke, trackColor = Color.White.copy(alpha = 0.25f))
+        CircularProgressIndicator(progress = progress, modifier = modifier, color = Color.White, strokeWidth = 3.dp, trackColor = Color.White.copy(alpha = 0.25f))
     } else {
-        CircularProgressIndicator(modifier = modifier, color = Color.White, strokeWidth = stroke)
+        CircularProgressIndicator(modifier = modifier, color = Color.White, strokeWidth = 3.dp)
     }
 }
 

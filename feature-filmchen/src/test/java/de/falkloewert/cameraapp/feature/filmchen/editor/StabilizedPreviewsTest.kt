@@ -1,6 +1,5 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
-import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -68,19 +67,6 @@ class StabilizedPreviewsTest {
         assertNull(p.working)
         assertTrue("a cancelled piece may start again", p.pending(a))
         assertEquals(0, tmp.root.listFiles()!!.size)
-    }
-
-    @Test fun everyLevelHasItsOwnCopyAndBothStay() = runTest {
-        val normal = clip("a")
-        val strong = normal.copy(stabilizeStrong = true)
-        val p = previews().apply { load(); make(normal, listOf(normal)) }
-        assertNull("not the weaker picture under the stronger name", p.of(strong))
-        assertEquals(strong, p.next(listOf(strong), null))
-        p.make(strong, listOf(strong))
-        val again = previews().apply { load() }
-        assertEquals(setOf(p.of(normal), p.of(strong)), setOf(again.of(normal), again.of(strong)))
-        assertFalse(again.of(normal) == again.of(strong) || again.pending(normal) || again.pending(strong))
-        assertNull(again.of(normal.copy(stabilize = false)))
     }
 
     @Test fun aFailedPieceIsNotTriedForever() = runTest {

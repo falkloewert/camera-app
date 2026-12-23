@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
-import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,14 +15,14 @@ import java.security.MessageDigest
 /**
  * Small stabilized copies of pieces (#236) for the editor's preview, in the cache only: the manifest knows just the
  * switch, the export always works from the original. A copy stays when the switch goes off, so off and on compare at
- * once, also after leaving the editor. Its name says what it shows: clip, start, end and level (#291). Main thread only.
+ * once, also after leaving the editor. Its name says what it shows: clip, start and end. Main thread only.
  */
 class StabilizedPreviews(
     private val dir: File,
     private val maxBytes: Long = MAX_BYTES,
     private val render: suspend (FilmchenClip, File, (Float) -> Unit) -> Unit,
 ) {
-    data class Copy(val clip: String, val startMs: Long, val endMs: Long, val level: StabilizeLevel, val file: File)
+    data class Copy(val clip: String, val startMs: Long, val endMs: Long, val file: File)
 
     private val copies = mutableStateListOf<Copy>()
     private val failed = mutableStateListOf<String>()
@@ -42,12 +41,7 @@ class StabilizedPreviews(
             // An empty file is left when the phone goes off right after writing.
             dir.listFiles()?.mapNotNull { file ->
                 val parts = file.name.takeIf { it.endsWith(".mp4") && file.length() > 0 }?.removeSuffix(".mp4")?.split('-')
-                val level = when {
-                    parts?.size == 3 -> StabilizeLevel.NORMAL
-                    parts?.size == 4 && parts[3] == STRONG -> StabilizeLevel.STRONG
-                    else -> return@mapNotNull null
-                }
-                Copy(parts[0], parts[1].toLongOrNull() ?: return@mapNotNull null, parts[2].toLongOrNull() ?: return@mapNotNull null, level, file)
+                if (parts?.size == 3) Copy(parts[0], parts[1].toLongOrNull() ?: return@mapNotNull null, parts[2].toLongOrNull() ?: return@mapNotNull null, file) else null
             }.orEmpty()
         }
         copies.clear()
@@ -55,11 +49,10 @@ class StabilizedPreviews(
         loaded = true
     }
 
-    /** What the preview plays for [p]: its own copy, or until that is there one of a longer range of the clip. Null when off. */
+    /** What the preview plays for [p]: its own copy, or until that is there one of a longer range of the clip. */
     fun of(p: FilmchenClip): Copy? {
-        val level = p.stabilizeLevel ?: return null
         val clip = clipKey(p.uri)
-        return copies.filter { it.clip == clip && it.level == level && it.startMs <= p.startMs && it.endMs >= p.outMs }.minByOrNull { it.endMs - it.startMs }
+        return copies.filter { it.clip == clip && it.startMs <= p.startMs && it.endMs >= p.outMs }.minByOrNull { it.endMs - it.startMs }
     }
 
     /** Whether [p] still waits for its own copy. Its margin fits this range, that of a longer one may be wider than the film's. */
@@ -89,7 +82,7 @@ class StabilizedPreviews(
             render(p, part) { fraction = it }
             val file = File(dir, name)
             check(withContext(Dispatchers.IO) { part.renameTo(file) }) { "not renamed" }
-            copies += Copy(clipKey(p.uri), p.startMs, p.outMs, checkNotNull(p.stabilizeLevel), file)
+            copies += Copy(clipKey(p.uri), p.startMs, p.outMs, file)
             makeRoom((inUse + p).mapNotNull { of(it)?.file }.toSet())
             return true
         } catch (e: CancellationException) {
@@ -124,17 +117,13 @@ class StabilizedPreviews(
     }
 
     companion object {
-        private const val STRONG = "strong"
+        /** Counts up when the correction itself changes, so that copies of the old kind are made anew. */
+        const val FOLDER = "stabilized-3"
         private const val MAX_BYTES = 500_000_000L
 
         private fun clipKey(uri: String): String =
             MessageDigest.getInstance("SHA-256").digest(uri.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
 
-        /** Counts up when the correction itself changes, so that copies of the old kind are made anew. */
-        const val FOLDER = "stabilized-2"
-
-        /** The file of [p] at its level; equal names mean equal pictures. */
-        fun nameOf(p: FilmchenClip) =
-            "${clipKey(p.uri)}-${p.startMs}-${p.outMs}${if (p.stabilizeLevel == StabilizeLevel.STRONG) "-$STRONG" else ""}.mp4"
+        private fun nameOf(p: FilmchenClip) = "${clipKey(p.uri)}-${p.startMs}-${p.outMs}.mp4"
     }
 }

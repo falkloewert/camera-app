@@ -31,7 +31,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
-import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -39,15 +38,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /**
- * Comparing the levels of one piece (#291): the preview player keeps playing [level], sound and time included, and the
- * other levels lie over it as pictures of their own. A tap only changes which one is on top, nothing is loaded.
- * [leftAt] is set once the comparison is over: the player then loads the chosen level (its playlist number goes past
- * [leftAt]) while the layer still covers it.
+ * Off and on of "Stabilisieren" at once (#291): while a piece is selected the preview player keeps playing it as [on],
+ * sound and time included, and the other picture lies over or under it with a player of its own. A tap only changes
+ * which one is on top, nothing is loaded. [leftAt] is set once the piece is no longer selected: the player then loads
+ * the chosen picture (its playlist number goes past [leftAt]) while the layer still covers it.
  */
-internal data class Compare(val pieceId: String, val level: StabilizeLevel?, val leftAt: Int? = null)
+internal data class Compare(val pieceId: String, val on: Boolean, val leftAt: Int? = null)
 
-/** What a layer shows and where: [level] null = the original, [visible] = the chosen one. */
-internal class LevelLayer(val level: StabilizeLevel?, val item: MediaItem, val visible: Boolean, val onFailed: () -> Unit)
+/** The stabilized picture ([on]) or the original; [visible] = the chosen one. */
+internal class CompareLayer(val on: Boolean, val item: MediaItem, val visible: Boolean, val onFailed: () -> Unit)
 
 /** How a layer catches up with the preview player: a small drift by its speed, unseen, a big one by a jump (null). */
 internal fun catchUpSpeed(driftMs: Long, rate: Double): Float? = when {
@@ -62,7 +61,7 @@ internal fun catchUpSpeed(driftMs: Long, rate: Double): Float? = when {
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean, playing: Boolean, rate: Double, timeMs: () -> Long, fit: Boolean) {
+internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Boolean, playing: Boolean, rate: Double, timeMs: () -> Long, fit: Boolean) {
     val context = LocalContext.current
     val failed by rememberUpdatedState(layer.onFailed)
     val visible by rememberUpdatedState(layer.visible)
@@ -114,7 +113,7 @@ internal fun LevelLayerView(layer: LevelLayer, main: ExoPlayer, active: Boolean,
             player.pause()
             player.setScrubbingModeEnabled(true)
             snapshotFlow(timeMs).collectLatest {
-                if (!visible) delay(80) // the one in sight follows the finger, the others when it rests
+                if (!visible) delay(80) // the one in sight follows the finger, a hidden one when it rests
                 player.seekTo(main.currentPosition)
                 // Paused there is only this one frame: ask again if it got lost. The player ignores a seek to where it is.
                 var nudge = 1L

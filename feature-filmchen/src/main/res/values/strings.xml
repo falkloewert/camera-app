@@ -111,18 +111,8 @@
     <string name="filmchen_editor_hold_less">Shorter</string>
     <string name="filmchen_editor_hold_more">Longer</string>
     <string name="filmchen_editor_stabilize">Stabilize</string>
-    <string name="filmchen_editor_stabilize_normal">Stable: normal</string>
-    <string name="filmchen_editor_stabilize_strong">Stable: strong</string>
-    <string name="filmchen_editor_stabilize_off">Off</string>
-    <string name="filmchen_editor_stabilize_off_hint">Original</string>
-    <string name="filmchen_editor_stabilize_choice_normal">Normal</string>
-    <string name="filmchen_editor_stabilize_normal_hint">Small shakes</string>
-    <string name="filmchen_editor_stabilize_choice_strong">Strong</string>
-    <string name="filmchen_editor_stabilize_strong_hint">Walking too</string>
     <string name="filmchen_editor_stabilize_note">Working on it, this can take a while. The edges are cropped slightly</string>
-    <string name="filmchen_editor_stabilize_note_strong">Working on it, this can take a while. More of the edges is cropped</string>
-    <!-- Appended to one of the two notes above. -->
-    <string name="filmchen_editor_stabilize_note_1080">, the film becomes 1080p</string>
+    <string name="filmchen_editor_stabilize_note_1080">Working on it, this can take a while. The edges are cropped slightly, the film becomes 1080p</string>
     <string name="filmchen_editor_stabilize_failed">This clip could not be stabilized, the preview shows the original</string>
     <string name="filmchen_editor_photo_no_stabilize">A photo cannot be stabilized</string>
     <string name="filmchen_export_analyzing">Analyzing motion</string>
