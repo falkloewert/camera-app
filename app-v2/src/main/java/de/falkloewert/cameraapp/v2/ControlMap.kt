@@ -58,6 +58,8 @@ enum class Place(val label: String) {
 /** Every control the camera screen can show, each at exactly one [place]. */
 enum class Control(val label: String, val place: Place) {
     GUIDE("Ziel und Fortschritt", Place.VIEWFINDER),
+    /** Line at the horizon, cross looking straight down (#300). In the normal modes only while the phone is held still. */
+    LEVEL("Wasserwaage", Place.VIEWFINDER),
     PANO_LENS("Feste Linsenstufen", Place.ABOVE_SHUTTER),
     PANO_CANCEL("Serie abbrechen", Place.SHUTTER_ROW),
     SPHERE_VIEWER("Kugel öffnen", Place.SHUTTER_ROW),
@@ -153,7 +155,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.HELP, Control.LEVEL, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
                 Control.LENS_SWITCH, Control.SETTINGS, Control.PRO, Control.PRO_BRIGHTNESS, Control.PRO_WARMTH, Control.PRO_RESET,
                 Control.PRO_RULER, Control.PRO_NIGHT,
                 Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
@@ -166,7 +168,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.DUAL_PHOTO, "Dual", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.LIGHT,
+                Control.HELP, Control.LEVEL, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.LIGHT,
                 Control.DUAL, Control.FILMCHEN,
                 Control.TIMER, Control.GRID, Control.PHOTO_ASPECT, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
@@ -179,7 +181,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.HELP, Control.LEVEL, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
                 Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
                 Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
             ),
@@ -192,7 +194,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.ASTRO, "Astro", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.HELP, Control.LEVEL, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
                 Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
                 Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.GRID, Control.PHOTO_ASPECT,
             ),
@@ -203,19 +205,19 @@ object ControlMap {
         // Independent, fixed 4:3 capture sessions. Never route a series past an active Filmchen.
         ModeEntry(
             ScreenMode.PANORAMA, "Panorama", CaptureWorld.PHOTO,
-            setOf(Control.GUIDE, Control.PANO_LENS, Control.PANO_CANCEL, Control.LENS_SWITCH),
+            setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.LENS_SWITCH),
             locked = setOf(Control.LIGHT, Control.DUAL),
         ),
         ModeEntry(
             ScreenMode.SPHERE, "360°", CaptureWorld.PHOTO,
-            setOf(Control.GUIDE, Control.PANO_LENS, Control.PANO_CANCEL, Control.SPHERE_VIEWER),
+            setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.SPHERE_VIEWER),
             locked = setOf(Control.LIGHT, Control.DUAL),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).
         ModeEntry(
             ScreenMode.VIDEO, "Video", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
+                Control.HELP, Control.LEVEL, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE,
                 Control.VIDEO_PHOTO, Control.RECORDING_LENS_SWITCH, Control.PAUSE_TIMER, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN,
                 Control.TIMER, Control.GRID, Control.VIDEO_QUALITY,
             ),
@@ -225,7 +227,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.DUAL_VIDEO, "Dual", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.PAUSE_TIMER,
+                Control.HELP, Control.LEVEL, Control.MIC_HINT, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.PAUSE_TIMER,
                 Control.VIDEO_PHOTO, Control.RECORDING_LENS_SWITCH,
                 Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.BUBBLE_SIZE, Control.BUBBLE_LOOK,
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
@@ -236,7 +238,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.SLOW_MOTION, "Zeitlupe", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH,
+                Control.HELP, Control.LEVEL, Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH,
                 Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID,
             ),
         ),
@@ -244,7 +246,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.TIME_LAPSE, "Zeitraffer", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
+                Control.HELP, Control.LEVEL, Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
                 Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),

@@ -147,6 +147,14 @@ class ScreenStateTest {
     }
 
     @Test
+    fun theLevelLeavesWhileBusy() {
+        assertTrue(buildScreenState(bound(), caps, granted).showLevel)
+        assertFalse(buildScreenState(bound(CaptureMode.VIDEO, recording = true), caps, granted).showLevel)
+        assertFalse(buildScreenState(bound(), caps, granted.copy(countdown = 2)).showLevel)
+        assertFalse(buildScreenState(bound().copy(nightCaptureRunning = true), caps, granted).showLevel)
+    }
+
+    @Test
     fun holdStillWithRingOnlyWhileANightPhotoIsPending() {
         val night = bound().copy(boundNight = true, photosInProgress = 1, nightCaptureRunning = true, captureProgress = 40)
         val screen = buildScreenState(night, caps, granted)
