@@ -132,7 +132,8 @@ private class Smoothing(private val points: List<Point>, private val aspect: Dou
                 if (weight <= 0) break
                 dx += ((if (inside) q.x else 2 * e.x - q.x) - p.x) * weight
                 dy += ((if (inside) q.y else 2 * e.y - q.y) - p.y) * weight
-                turn += ((if (inside) q.angle else 2 * e.angle - q.angle) - p.angle) * weight
+                // A tilt sways around level and does not go on like a pan: mirrored plainly, so it is calm at the ends too.
+                turn += (q.angle - p.angle) * weight
                 total += weight
                 j += step
             }

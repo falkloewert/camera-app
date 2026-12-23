@@ -120,7 +120,7 @@ class StabilizationTest {
         for (aspect in listOf(16.0 / 9, 4.0 / 3, 9.0 / 16)) for (angle in listOf(0.01, -0.03)) {
             val votes = BlockTracker.votes(seen(0.0, 0.0, 0.0, aspect), seen(3.0, -2.0, angle, aspect))
             val turn = BlockTracker.turn(votes, aspect)!!
-            assertEquals("$aspect", angle, turn.angle.toDouble(), 0.002)
+            assertEquals("$aspect", angle, turn.angle.toDouble(), 0.003) // a quarter of a grid pixel at the outer blocks
             assertEquals("$aspect", 3.0, turn.shift.x.toDouble() * w, 0.35)
             assertEquals("$aspect", -2.0, turn.shift.y.toDouble() * h, 0.35)
         }
