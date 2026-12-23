@@ -271,16 +271,18 @@ class FilmchenExporter private constructor(
         return out
     }
 
-    /** Kept while the app lives: a film right after the preview, or a second export, need not analyze again. */
-    private val corrections: MutableMap<String, CorrectionTrack> = Collections.synchronizedMap(
-        object : LinkedHashMap<String, CorrectionTrack>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CorrectionTrack>) = size > CORRECTIONS
+    /** Kept while the app lives: a film right after the preview, or a second export, need not analyze again, nor does another level. */
+    private val motions: MutableMap<String, Motion> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, Motion>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Motion>) = size > MOTIONS
         },
     )
 
     private suspend fun correction(p: ExportPiece, end: Long?, report: (Long) -> Unit): CorrectionTrack {
         val key = "${p.uri} ${p.startMs} $end"
-        return corrections[key] ?: analyzeVideo(app, p, end, report).also { corrections[key] = it }
+        val motion = motions[key] ?: analyzeVideo(app, p, end, report).also { motions[key] = it }
+        val context = currentCoroutineContext()
+        return motion.track(checkNotNull(p.stabilize)) { context.ensureActive() }
     }
 
     /**
@@ -288,13 +290,17 @@ class FilmchenExporter private constructor(
      * the film, at normal speed, whole frame, with sound. [onProgress] gets 0..1 on the main thread.
      */
     internal suspend fun renderPreview(clip: FilmchenClip, out: File, onProgress: (Float) -> Unit) {
-        val piece = ExportPiece(clip.uri, clip.startMs, clip.endMs, clip.lengthMs, muted = false, fit = false, stabilize = true)
+        val piece = ExportPiece(clip.uri, clip.startMs, clip.endMs, clip.lengthMs, muted = false, fit = false, stabilize = clip.stabilizeLevel)
         val (end, side) = withContext(Dispatchers.IO) {
             check(StatFs(app.cacheDir.path).availableBytes > PREVIEW_FREE_BYTES) { "no space" }
             clipEndMs(piece.startMs, piece.endMs, videoTrackMs(piece.uri)) to (probeClip(app, piece.uri)?.shortSide ?: PREVIEW_SHORT_SIDE)
         }
+        var analyzed = false // measured before, for another level: the ring starts with the rendering
         val track = withContext(Dispatchers.Default) {
-            correction(piece, end) { us -> scope.launch { onProgress((us / 2000f / piece.lengthMs).coerceIn(0f, 0.5f)) } }
+            correction(piece, end) { us ->
+                analyzed = true
+                scope.launch { onProgress((us / 2000f / piece.lengthMs).coerceIn(0f, 0.5f)) }
+            }
         }
         val effects = listOf(track.effect(rate = 1.0), Presentation.createForShortSide(side.coerceIn(2, PREVIEW_SHORT_SIDE) / 2 * 2))
         val item = EditedMediaItem.Builder(piece.mediaItem(end)).setEffects(Effects(listOf(stereo()), effects)).build()
@@ -302,7 +308,7 @@ class FilmchenExporter private constructor(
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
         transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264), out, { it.start(composition, out.path) }) {
-            onProgress(0.5f + it / 2)
+            onProgress(if (analyzed) 0.5f + it / 2 else it)
         }
     }
 
@@ -311,10 +317,7 @@ class FilmchenExporter private constructor(
         return MatrixTransformation { us ->
             val start = firstUs ?: us.also { firstUs = it }
             val warp = warp(us - start, rate)
-            Matrix().apply {
-                setScale(warp.scale, warp.scale)
-                postTranslate(warp.x, warp.y)
-            }
+            Matrix().apply { setValues(warp.matrix()) }
         }
     }
 
@@ -580,7 +583,7 @@ class FilmchenExporter private constructor(
         private const val CACHE_DIR = "export"
         private const val PENDING_FILE = "filmchen-exports-pending.json"
         private const val PROGRESS_MS = 200L
-        private const val CORRECTIONS = 30
+        private const val MOTIONS = 30
         private const val PREVIEW_SHORT_SIDE = 720
         private const val PREVIEW_FREE_BYTES = 300_000_000L
         private const val PHOTO_FPS = 30

@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.feature.filmchen.export
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import de.falkloewert.cameraapp.feature.filmchen.editor.ClipInfo
 import kotlin.math.max
 import kotlin.math.roundToLong
@@ -22,7 +23,7 @@ data class ExportPiece(
     val photo: Boolean = false,
     val zoom: Boolean = false,
     val rate: Double = 1.0,
-    val stabilize: Boolean = false,
+    val stabilize: StabilizeLevel? = null,
     val sourceLengthMs: Long = lengthMs,
 )
 
@@ -48,7 +49,7 @@ data class ExportPlan(
     val deleteClips: Boolean = false,
 ) {
     val totalMs: Long get() = pieces.sumOf { it.lengthMs }
-    val analysisMs: Long = pieces.sumOf { if (it.stabilize) it.sourceLengthMs else 0L }
+    val analysisMs: Long = pieces.sumOf { if (it.stabilize != null) it.sourceLengthMs else 0L }
 
     /** Output frame of the film, the short side [shortSide]; even, as encoders want it. */
     val width: Int get() = if (format.width >= format.height) even(shortSide * format.width / format.height) else shortSide
@@ -78,7 +79,7 @@ data class ExportPlan(
          * every photo is sharper than any video.
          */
         fun bestShortSide(f: Filmchen, infos: Map<String, ClipInfo?>): Int? =
-            if (f.clips.any { !it.photo && it.stabilize }) null
+            if (f.clips.any { it.stabilizeLevel != null }) null
             else f.clips.filterNot { it.photo }.mapNotNull { infos[it.uri]?.shortSide }.maxOrNull()
                 ?.coerceAtMost(MAX_SHORT_SIDE)?.let(::even)?.takeIf { it > SHORT_SIDE }
 
@@ -109,7 +110,7 @@ data class ExportPlan(
                 val length = if (cuts) clipLength else (clipLength / rate).roundToLong()
                 if (clipLength <= 0 || length <= 0) null else ExportPiece(
                     p.uri, p.startMs, p.endMs, length, p.muted, p.fit, rate = rate,
-                    stabilize = !cuts && p.stabilize, sourceLengthMs = clipLength,
+                    stabilize = if (cuts) null else p.stabilizeLevel, sourceLengthMs = clipLength,
                 )
             }
             val format = FilmFormat.of(f.format) ?: FilmFormat.auto(pieces.firstOrNull()?.let { infos[it.uri]?.portrait })
@@ -123,7 +124,7 @@ data class ExportPlan(
                 subfolder = if (cuts) "$CUTS_ROOT/${uniqueName(f, all)}" else null,
                 names = if (cuts) pieces.indices.map { cutFile(it, pieces.size) } else listOf(uniqueName(f, all) + ".mp4"),
                 replaces = (if (cuts) f.cuts else f.film)?.uris.orEmpty(),
-                shortSide = if (pieces.any { it.stabilize }) SHORT_SIDE else shortSide,
+                shortSide = if (pieces.any { it.stabilize != null }) SHORT_SIDE else shortSide,
             )
         }
 

@@ -111,8 +111,12 @@
     <string name="filmchen_editor_hold_less">Kürzer</string>
     <string name="filmchen_editor_hold_more">Länger</string>
     <string name="filmchen_editor_stabilize">Stabilisieren</string>
+    <string name="filmchen_editor_stabilize_normal">Stabil: normal</string>
+    <string name="filmchen_editor_stabilize_strong">Stabil: stark</string>
     <string name="filmchen_editor_stabilize_note">Wird berechnet, das kann etwas dauern. Der Rand wird leicht beschnitten</string>
-    <string name="filmchen_editor_stabilize_note_1080">Wird berechnet, das kann etwas dauern. Der Rand wird leicht beschnitten, der Film bekommt 1080p</string>
+    <string name="filmchen_editor_stabilize_note_strong">Wird berechnet, das kann etwas dauern. Der Rand wird stärker beschnitten</string>
+    <!-- Appended to one of the two notes above. -->
+    <string name="filmchen_editor_stabilize_note_1080">, der Film bekommt 1080p</string>
     <string name="filmchen_editor_stabilize_failed">Dieses Stück ließ sich nicht stabilisieren, die Vorschau zeigt das Original</string>
     <string name="filmchen_editor_photo_no_stabilize">Ein Foto lässt sich nicht stabilisieren</string>
     <string name="filmchen_export_analyzing">Bewegung wird analysiert</string>

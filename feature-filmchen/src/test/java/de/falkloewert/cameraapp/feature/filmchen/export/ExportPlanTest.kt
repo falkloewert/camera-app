@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.export
 
+import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
@@ -28,14 +29,14 @@ class ExportPlanTest {
         assertNull(ExportPlan.bestShortSide(f, infos))
         val plan = ExportPlan.of(f, false, infos, emptyList(), shortSide = 2160)
         assertEquals(1080, plan.shortSide)
-        assertEquals(listOf(true, false), plan.pieces.map { it.stabilize })
+        assertEquals(listOf(StabilizeLevel.NORMAL, null), plan.pieces.map { it.stabilize })
         assertEquals(listOf(false, true), plan.pieces.map { it.muted })
         assertTrue(plan.pieces.all { it.fit && it.lengthMs == 1000L })
         assertEquals(2000L, plan.analysisMs)
         val cuts = ExportPlan.of(f, true, infos, emptyList())
-        assertTrue(cuts.pieces.none { it.stabilize })
+        assertTrue(cuts.pieces.none { it.stabilize != null })
         assertEquals(0L, cuts.analysisMs)
-        assertEquals(2160, ExportPlan.bestShortSide(FilmchenEdit.setStabilize(f, "p1", false), infos))
+        assertEquals(2160, ExportPlan.bestShortSide(FilmchenEdit.setStabilize(f, "p1", null), infos))
     }
 
     @Test fun tempoLengthensOrShortensTheFilmPieceButNotTheCutsForEditingApps() {

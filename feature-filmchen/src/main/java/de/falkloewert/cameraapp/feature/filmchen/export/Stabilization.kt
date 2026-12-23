@@ -19,7 +19,7 @@ internal class Stabilization(private val plan: ExportPlan) {
         val context = currentCoroutineContext()
         return plan.pieces.mapIndexed { index, p ->
             context.ensureActive()
-            if (!p.stabilize) return@mapIndexed null
+            if (p.stabilize == null) return@mapIndexed null
             progress(index + 1, (doneMs / workMs).toFloat())
             val track = decode(p) { elapsedUs ->
                 context.ensureActive()

@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
@@ -23,10 +24,11 @@ class FilmchenEditorTest {
         val saves = mutableListOf<Filmchen>()
         val editor = FilmchenEditorState(film) { _, next -> saves += next }
         editor.selectedId = "p2"
-        editor.apply { FilmchenEdit.setStabilize(it, "p2", true) }
+        editor.apply { FilmchenEdit.setStabilize(it, "p2", StabilizeLevel.NORMAL) }
         val on = saves.single()
         assertEquals(listOf(false, true, false), on.clips.map { it.stabilize })
-        assertFalse(film.exportKey() == on.exportKey())
+        val strong = FilmchenEdit.setStabilize(on, "p2", StabilizeLevel.STRONG)
+        assertEquals(3, setOf(film, on, strong).map { it.exportKey() }.toSet().size)
         editor.undo()
         assertEquals(film.exportKey(), saves.last().exportKey())
         editor.redo()
@@ -34,7 +36,7 @@ class FilmchenEditorTest {
         editor.apply { FilmchenEdit.split(it, "p2", 1500) }
         assertEquals(listOf(false, true, true, false), editor.filmchen.clips.map { it.stabilize })
         val photo = film.copy(clips = listOf(FilmchenEdit.photoPiece("img", 1).copy(id = "p1")))
-        assertEquals(photo, FilmchenEdit.setStabilize(photo, "p1", true))
+        assertEquals(photo, FilmchenEdit.setStabilize(photo, "p1", StabilizeLevel.STRONG))
     }
 
     @Test fun everyStepIsSavedFromTheStateItWasMadeOnAndUndoRedoWalkBack() {

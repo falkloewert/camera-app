@@ -144,8 +144,9 @@ object FilmchenEdit {
         }
     }
 
-    fun setStabilize(f: Filmchen, id: String, on: Boolean): Filmchen =
-        update(f, id) { if (it.photo) it else it.copy(stabilize = on) }
+    /** Null = off. */
+    fun setStabilize(f: Filmchen, id: String, level: StabilizeLevel?): Filmchen =
+        update(f, id) { if (it.photo) it else it.copy(stabilize = level != null, stabilizeStrong = level == StabilizeLevel.STRONG) }
 
     /** "Leichter Zoom" of a photo. */
     fun setZoom(f: Filmchen, id: String, zoom: Boolean): Filmchen = update(f, id) { if (it.photo) it.copy(zoom = zoom) else it }

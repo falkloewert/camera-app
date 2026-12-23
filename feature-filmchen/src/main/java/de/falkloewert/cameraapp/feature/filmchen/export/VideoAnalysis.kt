@@ -10,9 +10,15 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
 import androidx.core.net.toUri
+import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.nio.ByteBuffer
+
+/** What [analyzeVideo] measured; the correction of each level comes from it without decoding again. */
+internal class Motion(private val path: MotionPath, private val rotation: Int) {
+    fun track(level: StabilizeLevel, checkActive: () -> Unit) = path.smooth(rotation, level, checkActive)
+}
 
 /** Sequential decode, off the UI thread. Only two small luma grids and the trajectory survive between frames. */
 internal suspend fun analyzeVideo(
@@ -20,7 +26,7 @@ internal suspend fun analyzeVideo(
     piece: ExportPiece,
     endMs: Long?,
     progress: (Long) -> Unit,
-): CorrectionTrack {
+): Motion {
     val active = currentCoroutineContext()
     val extractor = MediaExtractor()
     try {
@@ -37,7 +43,7 @@ internal suspend fun analyzeVideo(
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
         val name = checkNotNull(MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format))
         val decoder = MediaCodec.createByCodecName(name)
-        val path = MotionPath()
+        var path: MotionPath? = null
         try {
             decoder.configure(format, null, null, 0)
             decoder.start()
@@ -47,7 +53,9 @@ internal suspend fun analyzeVideo(
             decode(extractor, decoder, startUs, endMs?.times(1000) ?: Long.MAX_VALUE, { active.ensureActive() }) { slot, us ->
                 if (us - lastUs >= MIN_INTERVAL_US) {
                     val frame = checkNotNull(decoder.getOutputImage(slot)).use(sampler::read)
-                    path.add(us, previous?.let { BlockTracker.track(it, frame) })
+                    val votes = previous?.let { BlockTracker.votes(it, frame) }.orEmpty()
+                    (path ?: MotionPath(frame.aspect).also { path = it })
+                        .add(us, BlockTracker.shift(votes), BlockTracker.turn(votes, frame.aspect))
                     previous = frame
                     lastUs = us
                     progress(us - startUs)
@@ -56,7 +64,7 @@ internal suspend fun analyzeVideo(
         } finally {
             decoder.release()
         }
-        return path.smooth(rotation) { active.ensureActive() }
+        return Motion(checkNotNull(path) { "no frames" }, rotation)
     } finally {
         extractor.release()
     }
@@ -146,6 +154,6 @@ internal class LumaSampler {
             }
         }
         for (i in pixels.indices) pixels[i] = (pixels[i] + 4) / 9
-        return BlockTracker.Frame(pixels)
+        return BlockTracker.Frame(pixels, width.toDouble() / height)
     }
 }

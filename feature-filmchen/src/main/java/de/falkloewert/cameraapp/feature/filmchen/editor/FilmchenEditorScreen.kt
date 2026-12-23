@@ -120,6 +120,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
+import de.falkloewert.cameraapp.core.media.filmchen.StabilizeLevel
 import de.falkloewert.cameraapp.core.media.filmchen.canReadAllMedia
 import de.falkloewert.cameraapp.core.media.filmchen.mediaReadPermissions
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
@@ -307,20 +308,19 @@ fun FilmchenEditorScreen(
     val exportJob by remember { FilmchenExporter.current?.job ?: MutableStateFlow(null) }.collectAsState()
     val wanted by rememberUpdatedState(
         if (readOnly || exportJob is ExportJob.Running) emptyList()
-        else f.clips.filter { it.stabilize && !it.photo && it.lengthMs > 0 && infos[it.uri] != null && it.uri !in missing },
+        else f.clips.filter { it.stabilizeLevel != null && it.lengthMs > 0 && infos[it.uri] != null && it.uri !in missing },
     )
     val stabilizeFailed = stringResource(R.string.filmchen_editor_stabilize_failed)
     LaunchedEffect(stabilized) {
         stabilized.load()
         snapshotFlow { stabilized.next(wanted, editor.selectedId) }
-            .distinctUntilChangedBy { p -> p?.let { Triple(it.uri, it.startMs, it.outMs) } }
+            .distinctUntilChangedBy { p -> p?.let(StabilizedPreviews::nameOf) }
             .collectLatest { p ->
                 if (p == null) return@collectLatest
                 delay(PLAYLIST_SETTLE_MS) // a trim or split in a row restarts it once
                 if (!stabilized.make(p, wanted)) message(stabilizeFailed)
             }
     }
-    fun FilmchenClip.stabilizedCopy() = if (stabilize && !photo) stabilized.of(this) else null
 
     // The preview player: every timed piece (playable or missing placeholder) as a 1:1 playlist.
     val missingPlaceholderUri = remember { RawResourceDataSource.buildRawResourceUri(R.raw.missing_placeholder) }
@@ -444,7 +444,7 @@ fun FilmchenEditorScreen(
     }
     val photoMimes = committed.timed.filter { !it.missing && it.piece.photo }.map { it.piece.uri to infos[it.piece.uri]?.mimeType }
     val photosProbed = committed.timed.none { !it.missing && it.piece.photo && it.piece.uri !in infos }
-    val playlist = committed.timed.map { PlaylistEntry(it.piece.id, it.piece.uri, it.piece.startMs, it.piece.endMs, it.missing, it.piece.filmMs, it.piece.stabilizedCopy()) }
+    val playlist = committed.timed.map { PlaylistEntry(it.piece.id, it.piece.uri, it.piece.startMs, it.piece.endMs, it.missing, it.piece.filmMs, stabilized.of(it.piece)) }
     LaunchedEffect(playlist, photoMimes, photosProbed) {
         // Wait for photo MIME probes before feeding content:// images to ExoPlayer, else mimeType=null fails playback.
         if (!photosProbed) return@LaunchedEffect
@@ -461,7 +461,7 @@ fun FilmchenEditorScreen(
                     .setMimeType("image/png")
                     .build()
             } else {
-                val copy = p.stabilizedCopy()
+                val copy = stabilized.of(p)
                 val item = MediaItem.Builder().setUri(copy?.file?.toUri() ?: p.uri.toUri()).setMediaId(p.id)
                 if (p.photo) {
                     item.setImageDurationMs(p.lengthMs).setMimeType(infos[p.uri]?.mimeType)
@@ -664,7 +664,8 @@ fun FilmchenEditorScreen(
     val photoNoTempo = stringResource(R.string.filmchen_editor_photo_no_tempo)
     val photoNoStabilize = stringResource(R.string.filmchen_editor_photo_no_stabilize)
     val noteCrop = stringResource(R.string.filmchen_editor_stabilize_note)
-    val noteCropSize = stringResource(R.string.filmchen_editor_stabilize_note_1080)
+    val noteCropStrong = stringResource(R.string.filmchen_editor_stabilize_note_strong)
+    val noteSize = stringResource(R.string.filmchen_editor_stabilize_note_1080)
     // A sign on the picture for a few seconds, not a snackbar: that would cover the tool with its ring.
     var stabilizeNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(stabilizeNote) {
@@ -806,7 +807,7 @@ fun FilmchenEditorScreen(
                 still = still?.bitmap,
                 stillScale = stillScale,
                 peek = peek,
-                stabilizing = shownSpan?.first?.piece?.takeIf { p -> wanted.any { it.id == p.id } && p.stabilizedCopy() == null && stabilized.pending(p) }
+                stabilizing = shownSpan?.first?.piece?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.of(p) == null && stabilized.pending(p) }
                     ?.let { p -> { stabilized.progressOf(p) } },
                 note = stabilizeNote,
                 missing = shownSpan?.first?.missing == true,
@@ -950,7 +951,7 @@ fun FilmchenEditorScreen(
                     muted = selected?.muted == true,
                     rate = selected?.playbackRate ?: 1.0,
                     fit = selected?.fit == true,
-                    stabilize = selected?.photo == false && selected.stabilize,
+                    stabilize = selected?.stabilizeLevel,
                     stabilizing = selected?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.pending(p) }?.let { p -> { stabilized.progressOf(p) } },
                     removedCount = f.removed.size,
                     onSplit = {
@@ -997,12 +998,16 @@ fun FilmchenEditorScreen(
                             selected == null -> message(selectFirst)
                             selected.photo -> message(photoNoStabilize)
                             else -> {
-                                editor.apply { FilmchenEdit.setStabilize(it, selected.id, !selected.stabilize) }
-                                stabilizeNote = when {
-                                    selected.stabilize || !stabilized.pending(selected) -> null
-                                    f.clips.any { !it.photo && (infos[it.uri]?.shortSide ?: 0) > ExportPlan.SHORT_SIDE } -> noteCropSize
-                                    else -> noteCrop
+                                val level = when (selected.stabilizeLevel) {
+                                    null -> StabilizeLevel.NORMAL
+                                    StabilizeLevel.NORMAL -> StabilizeLevel.STRONG
+                                    StabilizeLevel.STRONG -> null
                                 }
+                                editor.apply { FilmchenEdit.setStabilize(it, selected.id, level) }
+                                val waits = level != null && editor.selected?.let(stabilized::pending) == true
+                                val smaller = f.clips.any { !it.photo && (infos[it.uri]?.shortSide ?: 0) > ExportPlan.SHORT_SIDE }
+                                stabilizeNote = if (!waits) null else
+                                    (if (level == StabilizeLevel.STRONG) noteCropStrong else noteCrop) + (if (smaller) noteSize else "")
                             }
                         }
                     },
@@ -1336,7 +1341,7 @@ private fun Toolbar(
     muted: Boolean,
     rate: Double,
     fit: Boolean,
-    stabilize: Boolean,
+    stabilize: StabilizeLevel?,
     stabilizing: (() -> Float)?,
     removedCount: Int,
     onSplit: () -> Unit,
@@ -1359,7 +1364,12 @@ private fun Toolbar(
             on = muted,
             onMute,
         )
-        Tool(R.drawable.ic_stabilize, stringResource(R.string.filmchen_editor_stabilize), selected && !photo, on = stabilize, onStabilize, ring = stabilizing)
+        val stabilizeText = when (stabilize) {
+            null -> R.string.filmchen_editor_stabilize
+            StabilizeLevel.NORMAL -> R.string.filmchen_editor_stabilize_normal
+            StabilizeLevel.STRONG -> R.string.filmchen_editor_stabilize_strong
+        }
+        Tool(R.drawable.ic_stabilize, stringResource(stabilizeText), selected && !photo, on = stabilize != null, onStabilize, ring = stabilizing)
         if (removedCount > 0) {
             Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)
         }
