@@ -274,6 +274,20 @@ class FilmchenRelinkTest {
         assertTrue(FilmchenReconciler.relinked(manifest, asVideo, missing).isEmpty())
     }
 
+    @Test fun aMissingPhotoNeverTakesOneAnotherFilmchenHasFromTheSameSecond() {
+        // Two photos in quick succession into two Filmchen, the first deleted for good (#293 looks in every folder).
+        val t = at("2026-12-14T10:00:00")
+        val gone = Filmchen("2026-12-14", createdAt = 1, updatedAt = 5, clips = listOf(FilmchenClip("a", t, id = "p1", endMs = 3000, photo = true)))
+        val other = Filmchen("2026-12-14 (2)", createdAt = 2, updatedAt = 5, clips = listOf(FilmchenClip("b", t + 2000, id = "p1", endMs = 3000, photo = true)))
+        val found = listOf(ScannedClip("b", other.folder, t + 2000, 0, photo = true, takenMs = t + 2000))
+        assertTrue(FilmchenReconciler.reconcile(listOf(gone, other), found, 99).isEmpty())
+        // A clip on disk outside the part that was scanned is not missing.
+        val new = listOf(ScannedClip("c", other.folder, t + 2500, 0, photo = true, takenMs = t + 2500))
+        val changed = FilmchenReconciler.reconcile(listOf(gone, other), new, 99, present = setOf("a", "b", "c"))
+        assertEquals(listOf(other.folder), changed.map { it.folder })
+        assertEquals(listOf("b", "c"), changed.single().clips.map { it.uri })
+    }
+
     @Test fun aLongVideoNamedAtItsStartStillMatchesARowAddedAtItsEnd() {
         val start = at("2026-12-14T10:00:00")
         val film = Filmchen(folder = folder, createdAt = 1, updatedAt = 5, clips = listOf(FilmchenClip("old", start + 60_000, 60_000, id = "p1")))

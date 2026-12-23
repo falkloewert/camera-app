@@ -1441,6 +1441,7 @@ class FilmchenControllerTest {
         runCurrent()
         val clips = listOf(record(), record())
         var made: String? = null
+        now += 60_000
         filmchen.duplicate("2026-12-07", "Mein Film Kopie") { made = it }
         runCurrent()
         assertEquals("Mein Film Kopie", made)
@@ -1546,14 +1547,14 @@ class FilmchenControllerTest {
         t.controller.delete(t.original)
         runCurrent()
         media.onDisk.removeAll { it.uri == t.clips[0] }
-        media.onDisk += ScannedClip("back", t.original, now, 2000, takenMs = now)
+        media.onDisk += ScannedClip("back", t.original, now, 2000, takenMs = t.of(t.duplicate).clips[0].addedAt)
         val moved = mutableMapOf<String, String>()
         backgroundScope.launch { moved += t.controller.relinkMissing(t.of(t.duplicate), listOf(t.clips[0])) }
         runCurrent()
         assertEquals(mapOf(t.clips[0] to "back"), moved)
         assertEquals("back", t.of(t.original).clips[0].uri)
 
-        // The same at the start, for both.
+        // The app died before the editor saved its own: the start catches up.
         val later = controller()
         assertEquals(listOf("back", "back"), later.state.value.all.map { it.clips[0].uri })
         assertEquals(2, later.state.value.all.size)

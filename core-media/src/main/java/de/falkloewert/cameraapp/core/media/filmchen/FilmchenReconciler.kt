@@ -123,19 +123,21 @@ object FilmchenReconciler {
     /**
      * Missing own clips a gallery app put back under a new URI (#113, Aves and Google Fotos delete the row and add a
      * new one on restore, measured 14.12.2026): pairs each of [missing] (not imported) with a [scanned] clip of the
-     * same kind that the Filmchen does not know (in another folder, as for a duplicate: that none of [all] knows),
+     * same kind that the Filmchen does not know (in another folder, as for a duplicate: that none of [all] knows,
+     * or only as the same piece, its addedAt, because that Filmchen got the new URI first),
      * whose file name time fits its addedAt (a video is named at its start, its row may be written at its end). Closest first, each clip once; old URI to new URI.
      */
     fun relinked(filmchen: Filmchen, scanned: List<ScannedClip>, missing: Set<String>, all: List<Filmchen> = listOf(filmchen)): Map<String, String> {
         if (missing.isEmpty()) return emptyMap()
-        val knownToAny = all.flatMapTo(HashSet()) { it.allUris }
+        val elsewhere = all.flatMap { f -> f.clips + f.removed.map { it.piece } }.groupBy({ it.uri }, { it.addedAt })
         val known = filmchen.allUris
         val gone = (filmchen.clips + filmchen.removed.map { it.piece })
             .filter { it.uri in missing && !it.imported }
             .distinctBy { it.uri }
-        val back = scanned.filter { it.uri !in known && it.takenMs != null && (it.folder == filmchen.folder || it.uri !in knownToAny) }.distinctBy { it.uri }
+        val back = scanned.filter { it.uri !in known && it.takenMs != null }.distinctBy { it.uri }
         val pairs = gone.flatMap { piece ->
             back.mapNotNull { clip ->
+                if (clip.folder != filmchen.folder && elsewhere[clip.uri]?.contains(piece.addedAt) == false) return@mapNotNull null
                 val late = piece.addedAt - clip.takenMs!!
                 if (clip.photo != piece.photo || late < -NAME_SLACK_MS || late > NAME_SLACK_MS + piece.durationMs) null
                 else Triple(abs(late), piece.uri, clip.uri)
