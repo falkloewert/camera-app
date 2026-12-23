@@ -205,9 +205,8 @@ object CameraStateReducer {
 
             is CameraAction.SelectLens -> when {
                 action.facing == state.lens -> ignore(state)
-                // Each dual swap closes and reopens both cameras; one on top of a running one leaves the camera
-                // service busy (Falk 2026-12-01: rapid double taps hung the camera), so it waits for the last.
-                state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
+                // A tap during BINDING, also with the dual camera, changes the wish at once; the engine follows after
+                // the running bind is safe to close (see CameraXEngine.bind, #283).
                 // The composition swaps roles, the clip goes on; the binding follows once the recording ends.
                 state.dual && state.isRecording && !state.isStopping ->
                     accept(state.copy(lens = action.facing, liveSwapped = !state.liveSwapped, zoomRatio = 1f))
@@ -238,8 +237,6 @@ object CameraStateReducer {
 
             is CameraAction.SelectMode -> when {
                 action.mode == state.mode && !state.nightMode && !state.astroMode -> ignore(state)
-                // Like a swap, a dual rebind waits for the one before.
-                state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 // A rebind or switch to video would fail or race with the pending photo capture.
                 state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
@@ -274,9 +271,6 @@ object CameraStateReducer {
 
             is CameraAction.SetDual -> when {
                 action.enabled == state.dual -> ignore(state)
-                // Also while dual goes off: reopened before the dual cameras closed, the camera service failed
-                // for seconds (Falk 2026-12-16, #185: Dual tapped quickly, "Kamera nicht verfuegbar").
-                state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 // A rebind would fail the pending capture (a night shot takes seconds); a dual photo is a snapshot
                 // taken already, only its file is still written.
@@ -298,7 +292,6 @@ object CameraStateReducer {
 
             is CameraAction.SetNightMode -> when {
                 action.enabled == state.nightMode -> ignore(state)
-                state.dual && state.binding == BindingStatus.BINDING -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 // A rebind would fail the pending capture (a night shot takes seconds).
                 state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")

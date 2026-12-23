@@ -409,7 +409,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             .takeIf { allows(Control.VIDEO_PHOTO) && engine.isRecording && (engine.dual || engine.boundVideoPhoto) },
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
         lens = engine.lens,
-        nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode, nightChoice, openPanel = canOpenPro) else null,
+        nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode, nightChoice, openPanel = proSheetAllowed) else null,
         nightChoice = nightChoice,
         shutter = when {
             // Night shots are cancellable: same white core with an X, not a locked capturing core.
@@ -497,13 +497,11 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
 
 /**
  * A video recording continues with the other lens (dual: frame and bubble swap), slow motion and time lapse record on
- * one lens only: [ControlMap] gives the recording its own switch where the clip goes on (#195). A dual swap waits for
- * the one before.
+ * one lens only: [ControlMap] gives the recording its own switch where the clip goes on (#195).
  */
 private fun canSwitchLens(engine: CameraUiState, caps: CameraCapabilities, mode: ScreenMode): Boolean =
     ControlMap.allows(mode, if (engine.isRecording) Control.RECORDING_LENS_SWITCH else Control.LENS_SWITCH) &&
         caps.isScanned && bothLenses(caps) && !engine.isStopping &&
-        !(engine.dual && engine.binding == BindingStatus.BINDING) &&
         // A rebind would fail the pending capture (a night shot takes seconds, a photo while recording less).
         engine.photosInProgress == 0
 

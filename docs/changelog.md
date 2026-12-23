@@ -5,7 +5,7 @@
 
 ## Einträge
 
-- **2026-12-22 (Dual-Start, #283)** Beim Ein- und Ausschalten von Dual wartet die Kamera auf das erste Vorschaubild. Bei schnellen Wechseln läuft Dual mindestens 500 ms, bevor die Kamera die Blase abbaut. Schnelle Tipps können den Start nicht vorzeitig abbrechen. Ohne Bild nach vier Sekunden im Vordergrund wechselt die App mit Hinweis zurück zur Einzelkamera.
+- **2026-12-22 (Dual-Start, #283)** Beim Ein- und Ausschalten von Dual wartet die Kamera auf das erste Vorschaubild. Bei schnellen Wechseln läuft Dual mindestens 500 ms, bevor die Kamera die Blase abbaut. Knöpfe springen bei jedem Tipp sofort um, auch während die Kamera noch umbaut; sie zieht nach und baut nur den letzten Stand auf (Falk 2026-12-23). Ohne Bild nach vier Sekunden im Vordergrund wechselt die App mit Hinweis zurück zur Einzelkamera.
 - **2026-12-23 (Filmchen duplizieren, #293)** ⋮ › „Duplizieren“ legt eine Kopie des Schnitts an, ohne die Videos zu kopieren. So bleibt ein guter Stand erhalten, während man im anderen weiterarbeitet. Geteilte Clips kommen erst in den Papierkorb, wenn kein Filmchen sie mehr nutzt.
 
 - **2026-12-23 (Filmchen: Stabilisieren viel ruhiger, #291)** Bei starkem Wackeln verlor die Rechnung bisher fast jedes zweite Bild und ließ es unkorrigiert. Jetzt misst sie am ganzen Bild (in Falks Test-Clips keins verloren), nutzt den Rand (weiter bis 8 % je Seite) für den ruhigsten Weg und gleicht auch Kippen und Pumpen aus. An/Aus wechselt sofort, auch beim Abspielen. Eine zweite Stufe „Stark“ wurde gebaut und wieder verworfen: kaum ruhiger, mehr Rand weg.

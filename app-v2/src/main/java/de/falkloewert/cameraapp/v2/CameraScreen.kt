@@ -1500,9 +1500,10 @@ private fun Dock(
                 lastPro = state.canOpenPro && state.nightPill == null
                 lastMoon = state.nightPill
             }
-            Locked(state.photoDockBinding) {
+            // Taps count while the camera binds too: the sheet opens at once, its values follow.
+            Box {
                 FadeAway(true.takeIf { lastPro }) {
-                    Box(Modifier.proSheetDrag(sheet, state.canOpenPro)) {
+                    Box(Modifier.proSheetDrag(sheet, state.proSheetAllowed)) {
                         DockButton(Control.PRO, R.drawable.ic_settings, R.string.pro_open, glyphAngle) {
                             onOpenPanel(Control.PRO_BRIGHTNESS)
                         }

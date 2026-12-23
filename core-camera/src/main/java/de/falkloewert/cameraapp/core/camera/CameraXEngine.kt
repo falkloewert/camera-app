@@ -775,9 +775,10 @@ class CameraXEngine(
 
         val bound = camera ?: return
         // bindToLifecycle returns well before the first composited frame. Until then keep BINDING:
-        // a second tap must not tear down the pair while it opens (#185, #283). On the way out,
+        // a second tap changes only the wish, it must not tear down the pair while it opens (#185, #283). On the way out,
         // the secondary camera can still be closing when CameraX returns the single binding.
-        if (switchingDual && target.streaming != null) {
+        // Dual can also have been wished while a night session closed above, so ask the bound state too.
+        if ((switchingDual || current.dual) && target.streaming != null) {
             val start = SystemClock.elapsedRealtime()
             val gate = DualPreviewStart()
             while (attachment === target && camera === bound) {
