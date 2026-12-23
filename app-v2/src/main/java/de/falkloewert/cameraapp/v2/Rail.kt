@@ -81,6 +81,13 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
+// Manual expansion is quicker than the mode/recording visibility changes in Presence.
+private fun foldDuration(open: Boolean?) = when (open) {
+    true -> 150
+    false -> 120
+    null -> FADE_MS // No arrow during a recording or countdown.
+}
+
 /**
  * The rail top right (#125, like Snapchat): light, night, dual and Filmchen as symbols, the timer too while set
  * (#136), otherwise it and the grid sit behind the arrow; opened, every button carries its name. While recording the
@@ -106,6 +113,7 @@ internal fun Rail(
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
+    val fold = open.takeIf { rail.hasMore }
     LaunchedEffect(rail.hasMore) { if (!rail.hasMore) open = false }
     // The capsule (#136) closes whenever the timer or the pause timer (#197) comes or goes: recording, resuming, a countdown.
     LaunchedEffect(rail.timer == null, rail.pauseTimer == null) { onTimerPicking(false) }
@@ -124,7 +132,7 @@ internal fun Rail(
     fun slot(control: Control, on: Boolean?) = on?.let { RailSlot(it) } ?: RailSlot(on = false, locked = true).takeIf { lock?.controls?.contains(control) == true }
     val toggle = @Composable { control: Control, icon: Int, label: String, slot: RailSlot, onClick: () -> Unit ->
         RailToggle(
-            control, icon, label, slot, open, glyphAngle,
+            control, icon, label, slot, fold, glyphAngle,
             hint = lock?.takeIf { shownHint == control }?.let { stringResource(lockReason(it.mode), label) },
             onClick = if (slot.locked) {
                 {
@@ -137,12 +145,12 @@ internal fun Rail(
         )
     }
     // The arrow turns like the buttons fade, it does not flip.
-    val arrowAngle = animateFloatAsState(if (open) 180f else 0f, tween(FADE_MS), label = "arrow")
+    val arrowAngle = animateFloatAsState(if (open) 180f else 0f, tween(foldDuration(fold), easing = SLIDE_EASING), label = "arrow")
     RailColumn(modifier) {
         // Every button fades in and away (Presence.kt), also when a recording or countdown starts. One place per
         // button: a button turning grey only dims, nothing below moves; one that goes closes its gap gliding (§7).
         RailPlace(rail.lensSwitch) { enabled ->
-            RailRow(stringResource(R.string.switch_camera), open) {
+            RailRow(stringResource(R.string.switch_camera), fold) {
                 // Grey as a whole while a photo or a stop holds it (like a locked button), the disc stays.
                 val alpha = animateFloatAsState(if (enabled) 1f else LOCKED_ALPHA, tween(FADE_MS), label = "lensSwitch")
                 IconButton(
@@ -177,7 +185,7 @@ internal fun Rail(
         RailPlace(slot(Control.NIGHT, rail.night)) { s -> toggle(Control.NIGHT, R.drawable.ic_night_auto, stringResource(R.string.night_auto), s, onNight) }
         RailPlace(slot(Control.DUAL, rail.dual)) { s -> toggle(Control.DUAL, R.drawable.ic_dual, stringResource(R.string.mode_dual), s, onDual) }
         RailPlace(filmchen) {
-            RailRow(stringResource(R.string.rail_filmchen), open) {
+            RailRow(stringResource(R.string.rail_filmchen), fold) {
                 // The button sits bare when off; the circle behind gives it the rail's look, filled on top when on.
                 Box(contentAlignment = Alignment.Center) {
                     Box(Modifier.size(RAIL_BUTTON_SIZE).background(overlayContainer(), CircleShape))
@@ -195,12 +203,13 @@ internal fun Rail(
         RailFold(
             timer = rail.timer?.takeIf { open || it > 0 || timerPicking },
             grid = rail.grid?.takeIf { open },
-            arrow = rail.hasMore,
+            fold = fold,
             timerContent = { seconds ->
                 val label = stringResource(R.string.setting_timer)
                 Box(contentAlignment = Alignment.CenterEnd) {
                     RailLabel(
-                        label.takeIf { open && !timerPicking },
+                        label.takeIf { fold == true && !timerPicking },
+                        foldDuration(fold),
                         Modifier.padding(end = RAIL_BUTTON_SIZE + CAPSULE_GAP * 2),
                     )
                     TimerCapsule(Control.TIMER, label, seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
@@ -249,15 +258,15 @@ private fun RailColumn(modifier: Modifier, content: @Composable () -> Unit) {
 private fun RailFold(
     timer: Int?,
     grid: Boolean?,
-    arrow: Boolean,
+    fold: Boolean?,
     timerContent: @Composable (Int) -> Unit,
     gridContent: @Composable (Boolean) -> Unit,
     arrowContent: @Composable () -> Unit,
 ) {
     val places = listOf(
-        foldPlace(timer) { timerContent(it) },
-        foldPlace(grid) { gridContent(it) },
-        foldPlace(arrow.takeIf { it }) { arrowContent() },
+        foldPlace(timer, foldDuration(fold)) { timerContent(it) },
+        foldPlace(grid, foldDuration(fold)) { gridContent(it) },
+        foldPlace(fold, FADE_MS) { arrowContent() },
     )
     Layout(contents = places.map { it.content }) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
@@ -283,10 +292,10 @@ private class FoldPlace(val presence: State<Float>, val content: @Composable () 
 
 /** A place of [RailFold]: fades in and out with [value], the last value stays while it fades; gone, it is not composed. */
 @Composable
-private fun <T : Any> foldPlace(value: T?, content: @Composable (T) -> Unit): FoldPlace {
+private fun <T : Any> foldPlace(value: T?, durationMs: Int, content: @Composable (T) -> Unit): FoldPlace {
     var last by remember { mutableStateOf(value) }
     if (value != null) last = value
-    val presence = animateFloatAsState(if (value != null) 1f else 0f, tween(FADE_MS, easing = SLIDE_EASING), label = "fold")
+    val presence = animateFloatAsState(if (value != null) 1f else 0f, tween(durationMs, easing = SLIDE_EASING), label = "fold")
     val composed by remember { derivedStateOf { presence.value > 0f } }
     return FoldPlace(presence) {
         val shown = last
@@ -324,7 +333,7 @@ private fun RailToggle(
     @DrawableRes icon: Int,
     label: String,
     slot: RailSlot,
-    open: Boolean,
+    open: Boolean?,
     glyphAngle: State<Float>,
     hint: String? = null,
     onClick: () -> Unit,
@@ -332,8 +341,8 @@ private fun RailToggle(
     val scheme = MaterialTheme.colorScheme
     val alpha = animateFloatAsState(if (slot.locked) LOCKED_ALPHA else 1f, tween(FADE_MS), label = "locked")
     val unavailable = stringResource(R.string.rail_locked_state)
-    val container by animateColorAsState(if (slot.on) scheme.onSurface else overlayContainer(), tween(FADE_MS), label = "container")
-    val content by animateColorAsState(if (slot.on) scheme.surface else scheme.onSurface, tween(FADE_MS), label = "content")
+    val container by animateColorAsState(if (slot.on) scheme.onSurface else overlayContainer(), tween(TAP_MS), label = "container")
+    val content by animateColorAsState(if (slot.on) scheme.surface else scheme.onSurface, tween(TAP_MS), label = "content")
     RailRow(label, open, hint) {
         IconToggleButton(
             checked = slot.on,
@@ -358,7 +367,7 @@ private fun RailToggle(
 
 /** A button of the rail; opened, its [label] stands to the left. A [hint] takes that place, light so it stands out. */
 @Composable
-private fun RailRow(label: String, open: Boolean, hint: String? = null, button: @Composable () -> Unit) {
+private fun RailRow(label: String, open: Boolean?, hint: String? = null, button: @Composable () -> Unit) {
     // No spacedBy: a hidden hint has no width and must leave no gap; each pill brings its own.
     Row(verticalAlignment = Alignment.CenterVertically) {
         // The reason fades like every control and takes no height, so a second line never pushes the buttons below (§7).
@@ -385,14 +394,14 @@ private fun RailRow(label: String, open: Boolean, hint: String? = null, button: 
             }
         }
         // The name glides in from the button and back, so a reason taking its place slides over instead of jumping.
-        RailLabel(label.takeIf { open && hint == null })
+        RailLabel(label.takeIf { open == true && hint == null }, foldDuration(open))
         button()
     }
 }
 
 @Composable
-private fun RailLabel(label: String?, modifier: Modifier = Modifier) {
-    FadeAway(label, modifier, slide = Orientation.Horizontal) { name ->
+private fun RailLabel(label: String?, durationMs: Int, modifier: Modifier = Modifier) {
+    FadeAway(label, modifier, slide = Orientation.Horizontal, durationMs = durationMs) { name ->
         Surface(shape = CircleShape, color = overlayContainer(), modifier = Modifier.padding(end = CameraSpacing.Sm)) {
             Text(
                 name,

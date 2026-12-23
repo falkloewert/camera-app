@@ -139,7 +139,7 @@ internal fun NightSettingPill(
                     }
                 }
                 .pillSelectionCircle(
-                    position = position.value,
+                    position = { position.value },
                     count = NIGHT_CHOICES.size,
                     radius = CameraUiMetrics.ZoomActiveCircleDiameter / 2,
                     color = colors.cameraAccent,

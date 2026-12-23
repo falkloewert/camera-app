@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,16 +77,44 @@ fun ZoomControl(
         label = { value, current -> ZoomFormatter.format(value, isActive = current) },
         modifier = modifier,
         glyphAngle = glyphAngle,
-    ) { ZoomCells(chips, onZoom, glyphAngle) }
+    ) { adjusting -> ZoomCells(chips, onZoom, glyphAngle, adjusting = adjusting) }
 }
 
 @Composable
-private fun ZoomCells(chips: List<ZoomChip>, onZoom: (Float) -> Unit, glyphAngle: State<Float>?, modifier: Modifier = Modifier) {
+private fun ZoomCells(
+    chips: List<ZoomChip>,
+    onZoom: (Float) -> Unit,
+    glyphAngle: State<Float>?,
+    modifier: Modifier = Modifier,
+    adjusting: Boolean = false,
+) {
+    val selected = chips.indexOfFirst { it.active }
+    // A different lens can replace the stops. On wheel release start at the actual value, without
+    // replaying the last drag. A second tap in flight redirects the same spring.
+    val position = key(chips.map { it.ratio }, adjusting) {
+        animateFloatAsState(
+            selected.toFloat(),
+            PillSelectionSpring,
+            label = "zoomSelection",
+        )
+    }
     Row(
         modifier = modifier
             .width(CameraUiMetrics.zoomPillWidth(chips.size))
             .height(CameraUiMetrics.ZoomPillHeight)
-            .selectableGroup(),
+            .selectableGroup()
+            .then(
+                if (selected < 0) {
+                    Modifier
+                } else {
+                    Modifier.pillSelectionCircle(
+                        position = { position.value },
+                        count = chips.size,
+                        radius = CameraUiMetrics.ZoomActiveCircleDiameter / 2,
+                        color = CameraChromeColors.cameraAccent,
+                    )
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         chips.forEach { chip -> ZoomCell(chip, glyphAngle, onClick = { onZoom(chip.ratio) }) }
@@ -103,15 +133,22 @@ private fun ZoomCell(chip: ZoomChip, glyphAngle: State<Float>?, onClick: () -> U
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        if (chip.active) {
-            Box(Modifier.size(CameraUiMetrics.ZoomActiveCircleDiameter).background(colors.cameraAccent, CircleShape))
-        }
         Text(
             text = label,
-            modifier = Modifier.graphicsLayer { rotationZ = glyphAngle?.value ?: 0f },
+            modifier = Modifier.graphicsLayer {
+                rotationZ = glyphAngle?.value ?: 0f
+                // Keep even wide values inside the disc at larger system font scales.
+                val scale = if (chip.active && size.width > 0f) {
+                    (CameraUiMetrics.ZoomActiveCircleDiameter.toPx() / size.width).coerceIn(1f, 1.12f)
+                } else {
+                    1f
+                }
+                scaleX = scale
+                scaleY = scale
+            },
             style = CameraTextStyles.zoomStop,
             // Inactive stops white like Google Camera: grey dropped to about 3:1 over a bright viewfinder.
-            color = if (chip.active) colors.cameraOnAccent else colors.primaryGlyph,
+            color = colors.primaryGlyph,
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
