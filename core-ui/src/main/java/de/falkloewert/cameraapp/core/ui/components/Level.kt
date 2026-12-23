@@ -85,7 +85,7 @@ class LevelSense {
         val steep = overhead(pitch.toDouble(), before?.steep == true)
         val rollLevel = !steep && levelled(roll.toDouble(), before?.rollLevel == true)
         val side = (if (pitch < 0) lying else -lying).let { Offset(it * sin(radians(turn)), -it * cos(radians(turn))) }
-        return LevelReading(
+        val reading = LevelReading(
             quarter = quarter,
             roll = roll,
             pitch = pitch,
@@ -99,11 +99,20 @@ class LevelSense {
                 rollLevel -> 0
                 else -> before?.degrees?.takeIf { abs(roll - it) < NUMBER_STEP } ?: roll.roundToInt()
             },
-        ).also { last = it }
+        )
+        // The noise of a sensor at rest is no news: the same reading again, so a phone that stands still draws nothing.
+        return if (before != null && reading.sameAs(before)) before else reading.also { last = it }
     }
+
+    private fun LevelReading.sameAs(other: LevelReading) =
+        abs(pitch - other.pitch) < NOISE && (steep || abs(roll - other.roll) < NOISE) &&
+            (drift - other.drift).getDistance() < radians(NOISE) &&
+            copy(roll = other.roll, pitch = other.pitch, drift = other.drift) == other
 
     private companion object {
         const val FLAT = 0.35f
+        /** Degrees. Too little to see. */
+        const val NOISE = 0.1f
         const val NUMBER_MAX = 45f
         /** The number only changes when it is clearly another one. */
         const val NUMBER_STEP = 0.6f
