@@ -138,7 +138,7 @@ class CameraViewModelTest {
         vm.selectBarMode(ScreenMode.PANORAMA)
         assertNull(vm.guided.value)
         // Any accepted action lets the fake finish the bind.
-        camera.dispatch(CameraAction.SetZoom(2f))
+        camera.dispatch(CameraAction.SetTargetRotation(1))
         assertEquals(ScreenMode.PANORAMA, vm.guided.value)
 
         vm = CameraViewModel(binding(), hasRotationVector = true)
