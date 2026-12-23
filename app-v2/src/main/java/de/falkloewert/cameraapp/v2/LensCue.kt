@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,10 +50,13 @@ internal fun rememberLensCue(lens: LensFacing, waiting: () -> Boolean): LensFaci
     var known by remember { mutableStateOf(lens) }
     var cue by remember { mutableStateOf<LensFacing?>(null) }
     val currentWaiting by rememberUpdatedState(waiting)
-    LaunchedEffect(lens) {
-        if (known == lens) return@LaunchedEffect
+    // While composing, not in the effect: the cue belongs into the same frame as the tap, also on a busy main thread.
+    if (known != lens) {
         known = lens
         cue = lens
+    }
+    LaunchedEffect(lens) {
+        if (cue == null) return@LaunchedEffect
         delay(LENS_CUE_MIN_MS)
         snapshotFlow { currentWaiting() }.first { !it }
         cue = null
@@ -63,12 +68,10 @@ internal fun rememberLensCue(lens: LensFacing, waiting: () -> Boolean): LensFaci
 @Composable
 internal fun rememberSwitchTurn(lens: LensFacing): State<Float> {
     var known by remember { mutableStateOf(lens) }
-    var turns by remember { mutableStateOf(0) }
-    LaunchedEffect(lens) {
-        if (known != lens) {
-            known = lens
-            turns += 1
-        }
+    var turns by remember { mutableIntStateOf(0) }
+    if (known != lens) {
+        known = lens
+        turns += 1
     }
     return animateFloatAsState(turns * 180f, tween(FADE_MS, easing = SLIDE_EASING), label = "switchTurn")
 }
@@ -81,7 +84,7 @@ internal fun rememberSwitchTurn(lens: LensFacing): State<Float> {
 internal fun LensCue(lens: LensFacing?, small: Boolean, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
     var last by remember { mutableStateOf(lens) }
     if (lens != null) last = lens
-    val alpha = animateFloatAsState(if (lens != null) 1f else 0f, tween(TAP_MS), label = "lensCue")
+    val alpha = animateFloatAsState(if (lens != null) 1f else 0f, if (lens != null) snap() else tween(TAP_MS), label = "lensCue")
     val shown = last ?: return
     if (lens == null && alpha.value == 0f) return
     val front = shown == LensFacing.FRONT
