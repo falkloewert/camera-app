@@ -1,6 +1,6 @@
 ---
 name: test-camera-app
-description: Bauen, Unit-Tests, Lint und Headless-Emulator-UI-Beweise für camera-app (de.falkloewert.cameraapp) ausführen und aktuell halten.
+description: Bauen, Unit-Tests, Lint und Headless-Emulator-UI-Beweise für camera-app (de.falkloewert.cameraapp.v2) ausführen und aktuell halten.
 ---
 
 # Skill: `camera-app` bauen, testen & Beweise erzeugen
@@ -28,20 +28,14 @@ Docker-Image neu bauen (z. B. nach Änderungen an `docker/android-builder.Docker
 ```
 
 ### Erwartete Ausgaben
-- **Debug-APKs:** `app/build/outputs/apk/debug/app-debug.apk` (und `spike/build/outputs/apk/debug/spike-debug.apk` für den Hardware-Spike `de.falkloewert.cameraapp.spike`)
-- **Unit-Test-Ergebnisse:** `app/build/test-results/testDebugUnitTest/TEST-*.xml` und `spike/build/test-results/testDebugUnitTest/TEST-*.xml` (müssen `0 failed, 0 errors` sein)
-- **Android Lint:** `app/build/reports/lint-results-debug.html` (keine neuen Errors) und `spike/build/reports/lint-results-debug.html` (**0 Errors**, `abortOnError true`)
+- **Debug-APKs:** `app-v2/build/outputs/apk/debug/app-v2-debug.apk` (und `spike/build/outputs/apk/debug/spike-debug.apk` für den Hardware-Spike `de.falkloewert.cameraapp.spike`)
+- **Unit-Test-Ergebnisse:** `<Modul>/build/test-results/testDebugUnitTest/TEST-*.xml` je Modul (müssen `0 failed, 0 errors` sein)
+- **Android Lint:** `<Modul>/build/reports/lint-results-debug.html` je Modul (**0 Errors**, `abortOnError true`)
 
 ## 2. Neue JVM-Unit-Tests schreiben
 
-- Ablage:
-  - Legacy-App: `app/src/test/java/net/sourceforge/opencamera/test/`
-  - Kotlin/Compose Hardware-Spike: `spike/src/test/java/de/falkloewert/cameraapp/spike/` (`CapabilityModelsTest.kt`, `GpanoXmpInjectorTest.kt`)
-- Vorhandene Suites:
-  - `UnitTest.java` (Basis- & Kamera-Logik: Formatierung, Video/Panorama-Auflösungen, Hysterese, Weißabgleich, Zoom-Ratios)
-  - `PanoramaLogicTest.java` (Panorama Sample-Size-Budget, GPano-XMP-Metadaten horizontal 360° & vertikal 180°)
-- **Muster:** Hardware-unabhängige Berechnungen als `public static` (oder package-private static) Hilfsmethoden auslagern und ohne Android-Device-Abhängigkeit testen.
-- **Achtung:** `MyDebug.LOG` muss `false` bleiben (Android `Log.d` ist in reinen JVM-Tests nicht gemockt).
+- Ablage: `<Modul>/src/test/java/de/falkloewert/cameraapp/…` im jeweiligen Modul (`:app-v2`, `:core-*`, `:feature-*`, `:spike`).
+- **Muster:** Hardware-unabhängige Berechnungen und Zustandslogik als reine Funktionen auslagern und ohne Android-Device-Abhängigkeit testen.
 
 ## 2a. Geführte Serie und Kugel (#244)
 
@@ -93,11 +87,11 @@ Der Lauf prüft den Debug-Build **`de.falkloewert.cameraapp.v2.debug`** (`:app-v
    - Foto→Video, Video→Zeitraffer und Zeitraffer→Foto werden nach der Aufnahme im `screenrecord`-Video geprüft (`switch_without_black` merkt die Tipp-Zeit, `check_black_frames` misst die Suchermitte per ffmpeg, `YAVG < 20` gilt als schwarzer Zwischenframe; Bericht `black-frames.txt` im Artefakt): ein solcher Frame bricht den Lauf ab (#238).
 4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps, alles im Artefakt `ui-evidence-bundle`
 
-Neue Kern-Knöpfe oder umbenannte Beschriftungen: Labels in `scripts/emulator-smoke.sh` mitziehen. Die Alt-App (`:app`) hat keinen Emulator-Lauf mehr.
+Neue Kern-Knöpfe oder umbenannte Beschriftungen: Labels in `scripts/emulator-smoke.sh` mitziehen.
 
 ## 3b. v2-App am Gerät testen (`:app-v2`)
 
-- Package: Debug-Build `de.falkloewert.cameraapp.v2.debug` („Falks Kamera Dev“), Release `de.falkloewert.cameraapp.v2` („Falks Kamera v2“, Falks Alltags-App, nur über GitHub-Releases). Beide laufen nebeneinander, nie mit der Alt-App `de.falkloewert.cameraapp` verwechseln. Activity-Klasse bleibt `de.falkloewert.cameraapp.v2.MainActivity`, die Kurzform `.MainActivity` geht beim Debug-Build nicht. APK: `app-v2/build/outputs/apk/debug/app-v2-debug.apk` oder CI-Artefakt `camera-app-v2-debug-apk`.
+- Package: Debug-Build `de.falkloewert.cameraapp.v2.debug` („Falks Kamera Dev“), Release `de.falkloewert.cameraapp.v2` („Falks Kamera v2“, Falks Alltags-App, nur über GitHub-Releases). Beide laufen nebeneinander. Die entfernte Alt-App (`de.falkloewert.cameraapp`) kann noch auf dem Gerät liegen: nicht verwechseln, nicht anfassen. Activity-Klasse bleibt `de.falkloewert.cameraapp.v2.MainActivity`, die Kurzform `.MainActivity` geht beim Debug-Build nicht. APK: `app-v2/build/outputs/apk/debug/app-v2-debug.apk` oder CI-Artefakt `camera-app-v2-debug-apk`.
 - Am Pixel immer erst `agent-adb start "<Zweck>"`, am Ende `agent-adb end` (Skill `handy`): ohne bricht die adb-Hülle Tippen, Screenshots, `am`, `install` und `scripts/kamera` mit Exit 9 ab, damit Falk Rand und Blase sieht.
 - Pixel von docker01 aus erreichen: per Tailscale `adb connect 100.106.47.27:5555` (gilt nach einmaligem `adb tcpip 5555` bis zum Neustart des Handys, auch unterwegs). Sonst im Heim-WLAN den WLAN-Debugging-Port suchen (`adb mdns services` oder Portscan 30000–50000 auf die Handy-IP).
 - **Agenten-Steuerung (#151):** jedes Bedienelement außer Blase per adb, Zustand als JSON: Befehlskarte [`docs/agent-steuerung.md`](../../docs/agent-steuerung.md). Kurzform von docker01: `scripts/kamera status frei letztes`, `scripts/kamera modus nacht`, `scripts/kamera warte frei max=20000` (startet die App, wenn sie nicht offen ist). In der Dev-App ab Werk an (#188); Release-App: einmal von Falk freigeschaltet („?“ › 7× „Version“ › Agenten-Steuerung). Antwort `entwickler-aus`: Falk darum bitten, nicht selbst freitippen. Für Abläufe und Zustand die Steuerung nehmen, Tap-Tests nur noch für die Knöpfe selbst. Nach dem Auslösen `warte frei`, dann zeigt `letztes` das gespeicherte Bild oder den Fehler (kein Blick ins Album nötig). Vor dem Auslösen im Dunkeln `nachtaktiv` lesen. Schnelles Tippen mit `mal=10 abstand=150`; Kameraausfall steht in `status` (`bindung`, `kamerafehler`).

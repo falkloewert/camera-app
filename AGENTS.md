@@ -1,6 +1,6 @@
 # camera-app — Agenten- & Software-Factory-Regeln
 
-Aktuell noch Open-Camera-Fork (Java, GPLv3), im Übergang zum eigenen **Kotlin/Jetpack-Compose/CameraX/Media3 + Rust-Stitching-Neubau** (Beschluss 2026-11-21: Option C → B, siehe `docs/ARCHITECTURE-AUDIT.md`).
+Eigener **Kotlin/Jetpack-Compose/CameraX/Media3 + Rust-Stitching-Neubau** (`:app-v2`, Beschluss 2026-11-21: Option C → B, siehe `docs/ARCHITECTURE-AUDIT.md`). Der frühere Open-Camera-Fork (`:app`, GPLv3) ist seit #262 entfernt (Tag `v1-opencamera-archive`); daraus keinen Code und keine Assets zurückholen.
 Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristiges Ziel: **Public-Ready** (spätere Veröffentlichung für andere Android-Nutzer offenhalten).
 **Single Source of Truth (`docs/`):** Produkt-Spec `docs/SPEC.md` · Ziel-Architektur `docs/ARCHITECTURE.md` · UI & Maße `docs/DESIGN-SYSTEM.md` · Audit `docs/ARCHITECTURE-AUDIT.md` · Testgrenzen `docs/testing-boundaries.md` · Historie `docs/changelog.md` · Test-Skill `.agents/skills/test-camera-app.md`. *(Historisches liegt in `docs/archive/` und muss im Normalfall nicht gelesen werden.)*
 
@@ -23,7 +23,7 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
 - **Kein direkter Push auf `master` bei autonomen Läufen:** Immer eigenen Branch anlegen (`feat/...`, `fix/...`, `factory/...`, `chore/...`), testen und als Pull Request gegen `master` einreichen.
 - **Explizite Dateipfade beim Commit:** Immer `git commit -m "…" -- <Dateien>`, nie pfadlos (`git add -A`), damit keine fremden oder temporären Dateien mitrutschen.
 - **Parallele Arbeit:** Jede Aufgabe nutzt idealerweise einen eigenen Git-Worktree; vor Änderungen `git status` und `git fetch origin` prüfen.
-- **Reine Infrastruktur-/Test-/Doku-PRs** ohne App-Verhaltensänderung dürfen nach grüner CI direkt gemergt werden. **App-Feature-/Bugfix-PRs** bleiben mit fertiger Debug-APK (CI-Artifact `camera-app-debug-apk`) und Gerätebeweis im PR-Text zur kurzen Abnahme bereit. Der Emulator-Rundgang (`ui-evidence-bundle`) ist nur ein allgemeiner Absturz-Check, kein Beweis für den PR.
+- **Reine Infrastruktur-/Test-/Doku-PRs** ohne App-Verhaltensänderung dürfen nach grüner CI direkt gemergt werden. **App-Feature-/Bugfix-PRs** bleiben mit fertiger Debug-APK (CI-Artifact `camera-app-v2-debug-apk`) und Gerätebeweis im PR-Text zur kurzen Abnahme bereit. Der Emulator-Rundgang (`ui-evidence-bundle`) ist nur ein allgemeiner Absturz-Check, kein Beweis für den PR.
 
 ## 3. Pflicht-Checks & Selbstpflege
 
@@ -37,7 +37,7 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
 - **Gegenspieler vor jedem Feature (seit 2026-12-01):** Bevor ein neues Feature gebaut wird, prüft ein unabhängiger Agent (Opus, `reviewer`) den Plan: Was wird mit welchem bestehenden Modus, Regler oder Zustand kollidieren, was kann weg, passt es in die Landkarte? Er bekommt nur Plan und Landkarte, nicht die Begründung des Planers. Erst nach seinen Einwänden wird gebaut.
 - **Testen in Stufen (seit 2026-12-01):** Jeder Commit: JVM-Tests und CI. Jedes Feature: Emulator-Rundgang auf docker01 (`scripts/acceptance/`, APK auf dem PC bauen, auf docker01 nur Emulator). Nach größeren Themen: große Abnahme am Pixel (`.agents/skills/test-camera-app.md` §5) mit Bericht 🔴/🟡/🟢. Falk testet nur noch ganz am Ende.
 - **Falks Daten am Pixel schützen (seit 2026-12-11, #111):** Am Pixel nie `adb uninstall` oder `pm clear` für `de.falkloewert.cameraapp.v2` (Falks Release-App) oder `.v2.debug`, bevor `adb shell run-as <package> ls files/filmchen` geprüft ist (beim Release geht `run-as` nicht: dann immer erst Falk fragen); liegen dort Manifeste, erst Falk fragen (Vorfall 2026-12-11: alle Filmchen weg). Seit #111 schreibt die App eine Filmchen-Sicherung nach `Documents/Falks Kamera/` (prüfen: `adb shell ls '/sdcard/Documents/Falks Kamera/'`, Zeitstempel frisch) und holt sie nach einer Neuinstallation über die Karte in der Filmchen-Liste zurück. Das ist ein Netz, kein Freibrief: die Regel gilt weiter. Passt die Signatur nicht, ist das kein Grund zum Deinstallieren ohne Prüfung.
-- **Selbstpflegende Tests & Skills:** Wer neue hardware-unabhängige Logik baut, ergänzt JVM-Unit-Tests (`app/src/test/...`). Wer neue Kern-UI oder Modi baut, aktualisiert im selben PR `.agents/skills/test-camera-app.md` (und bei Bedarf `scripts/emulator-smoke.sh`).
+- **Selbstpflegende Tests & Skills:** Wer neue hardware-unabhängige Logik baut, ergänzt JVM-Unit-Tests (`<Modul>/src/test/...`). Wer neue Kern-UI oder Modi baut, aktualisiert im selben PR `.agents/skills/test-camera-app.md` (und bei Bedarf `scripts/emulator-smoke.sh`).
 
 ## 4. Abo-Kontingent schonen (keine API-Kosten)
 
@@ -49,5 +49,5 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
 
 ## 5. Gerät & Package-ID (ADB / Emulator)
 
-- Immer die eigene Package-ID verwenden: **`de.falkloewert.cameraapp`** (Activity `net.sourceforge.opencamera.MainActivity`), für den Neubau `:app-v2` **`de.falkloewert.cameraapp.v2`** (Release, Falks Alltags-App aus GitHub-Releases) und **`de.falkloewert.cameraapp.v2.debug`** (Debug-Build, „Falks Kamera Dev“, für Agenten-Tests; Activity voll: `de.falkloewert.cameraapp.v2.MainActivity`). Seit 2026-12-16: Debug-APK nie über die Release-App installieren, beide Schlüssel unterscheiden sich.
-- **Nie** die Upstream-App `net.sourceforge.opencamera` starten oder testen.
+- Immer die eigene Package-ID von `:app-v2` verwenden: **`de.falkloewert.cameraapp.v2`** (Release, Falks Alltags-App aus GitHub-Releases) und **`de.falkloewert.cameraapp.v2.debug`** (Debug-Build, „Falks Kamera Dev“, für Agenten-Tests; Activity voll: `de.falkloewert.cameraapp.v2.MainActivity`). Seit 2026-12-16: Debug-APK nie über die Release-App installieren, beide Schlüssel unterscheiden sich.
+- Die entfernte Alt-App (`de.falkloewert.cameraapp`) kann noch auf dem Gerät liegen: nicht starten, nicht testen, nicht deinstallieren. Die Upstream-App `net.sourceforge.opencamera` nie starten oder testen.

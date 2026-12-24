@@ -8,8 +8,8 @@ Ausführung: `./scripts/check.sh` (lokal im Docker-Container) sowie `.github/wor
 
 - **Compile & Packaging:** `./gradlew assembleDebug` (erzeugt direkt die installierbare Debug-APK)
 - **JVM-Unit-Tests:** `./gradlew testDebugUnitTest`
-  - Hardware-unabhängige Logik: Auflösungs- & Video-Auswahl, Fokus-Bracketing, Weißabgleich-Umrechnung, Speicherpfade, Panorama-Sample-Size & GPano-XMP-Metadaten (`UnitTest.java`, `PanoramaLogicTest.java`)
-- **Android Lint:** `./gradlew lintDebug` (Baseline und Trend-Beobachtung)
+  - Hardware-unabhängige Logik je Modul (`<Modul>/src/test/`), z. B. Bedien-Landkarte, Kamera-Zustand, Filmchen-Modell und GPano-XMP
+- **Android Lint:** `./gradlew lintDebug` (0 Errors, `abortOnError true`)
 
 ## 2. Emulator-Rundgang im Headless-Emulator (GitHub Actions, ~3–5 Min., 0 KI-Tokens)
 
@@ -42,4 +42,4 @@ Android ist eines, aber Hersteller und fremde Apps verhalten sich verschieden. R
 - **Akku-Sparen der Hersteller (Samsung, Xiaomi):** beenden Hintergrund-Exporte eher als das Pixel; nicht geprüft.
 - **Kamera-Fähigkeiten:** über Capability-Discovery gelöst (`minSdk 31`).
 
-Teile davon misst die Hardware-Matrix der großen Abnahme (`.agents/skills/test-camera-app.md` §5). Für den Handtest liefert jeder grüne PR die Debug-APK im Artifact `camera-app-v2-debug-apk` (Neubau) bzw. `camera-app-debug-apk` (Alt-App).
+Teile davon misst die Hardware-Matrix der großen Abnahme (`.agents/skills/test-camera-app.md` §5). Für den Handtest liefert jeder grüne PR die Debug-APK im Artifact `camera-app-v2-debug-apk`.

@@ -10,9 +10,9 @@
 
 | Phase | Module im Repo | Rolle |
 |---|---|---|
-| **Übergang (heute)** | `:app` (Java, Open-Camera-Fork, GPLv3) · `:app-v2` (Kotlin/Compose, Issue #39) · `:spike` (Kotlin/Compose/CameraX, PR #21) · `:core-camera` (CameraX 1.7.0, speichert Fotos/Videos/Zeitraffer selbst per MediaStore) · `:core-ui` · `:core-media` (nur Filmchen-Datenmodell, Manifest, Papierkorb, Sicherung `FilmchenBackupFile`) · `:feature-filmchen` (Filmchen-Liste, Editor, Export) | `:app` bleibt als tägliche Referenz bis Meilenstein 1; `:app-v2` (`de.falkloewert.cameraapp.v2`, „Falks Kamera“, Material 3) ist die erste eigene Kamera-App auf `:core-camera`/`:core-ui` und wird zu Meilenstein 1 zum neuen `:app`; `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
+| **Heute** | `:app-v2` (Kotlin/Compose, Issue #39) · `:spike` (Kotlin/Compose/CameraX, PR #21) · `:core-camera` (CameraX 1.7.0, speichert Fotos/Videos/Zeitraffer selbst per MediaStore) · `:core-ui` · `:core-media` (nur Filmchen-Datenmodell, Manifest, Papierkorb, Sicherung `FilmchenBackupFile`) · `:feature-filmchen` (Filmchen-Liste, Editor, Export) | `:app-v2` (`de.falkloewert.cameraapp.v2`, „Falks Kamera“, Material 3) ist die eigene Kamera-App auf `:core-camera`/`:core-ui`; `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
 | **Panorama (#244)** | `:feature-panorama360` · `rust/panorama-stitcher/` (Issue #23) | Eigenständiger, offline getesteter Rust-Stitching-Kern für Vollauflösungs-Panorama & 360°-Photo-Sphere. |
-| **v2-Neubau (Ziel)** | `:app`, `:feature-*`, `:core-*` + `rust/panorama-stitcher/` | Vor Ablösung von `:app` wird der Open-Camera-Stand als Git-Tag `v1-opencamera-archive` eingefroren. Ab v2 **100 % eigener Code**, `minSdk = 31`, Public-Ready. |
+| **v2-Neubau (Ziel)** | `:app-v2`, `:feature-*`, `:core-*` + `rust/panorama-stitcher/` | **100 % eigener Code**, `minSdk = 31`, Public-Ready. Die Alt-App `:app` (Java, Open-Camera-Fork, GPLv3) ist seit #262 entfernt; ihr Stand liegt im Git-Tag `v1-opencamera-archive` und in der Git-Historie. |
 
 ---
 
@@ -22,7 +22,7 @@ Abhängigkeiten zeigen streng **von oben nach unten**. Feature-Module hängen **
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│  :app  (App-Hülle: Navigation, DI, Permissions, Branding/Icon #16)          │
+│  :app-v2  (App-Hülle: Navigation, DI, Permissions, Branding/Icon #16)       │
 └───────────┬──────────────────┬───────────────────┬──────────────────────────┘
             │                  │                   │
  ┌──────────▼────────┐ ┌───────▼─────────┐ ┌───────▼──────────┐ ┌────────────┐
@@ -57,7 +57,7 @@ Abhängigkeiten zeigen streng **von oben nach unten**. Feature-Module hängen **
 
 | Modul | Sprache / Stack | Verantwortung | Darf NICHT enthalten |
 |---|---|---|---|
-| `:app` | Kotlin, Compose | `MainActivity`, Top-Level-Navigation, DI-Verdrahtung, Laufzeitrechte, Adaptive Icon & Branding (#16) | Kamera-Logik, Stitching, direkte Camera2-Aufrufe |
+| `:app-v2` | Kotlin, Compose | `MainActivity`, Top-Level-Navigation, DI-Verdrahtung, Laufzeitrechte, Adaptive Icon & Branding (#16) | Kamera-Logik, Stitching, direkte Camera2-Aufrufe |
 | `:core-camera` | Kotlin, CameraX 1.7.0, Camera2Interop | Kamera-Lifecycle, dynamische `CameraCapabilities`, Extensions (`AUTO`/`HDR`/`NIGHT`/`BOKEH`), Ultra HDR, `HighSpeedVideoSessionConfig` (Vorschau + 240 fps erst ab CameraX 1.7.0-alpha03, 1.6.2 verwirft die Kombination am Pixel 9 Pro), `ConcurrentCamera`, manuelle Pro-Werte, Gyro/Orientierung/Wasserwaage | Compose/Android-Views, Farben, UI-Strings |
 | `:core-media` | Kotlin, Media3 | `MediaStore`-Speicherung, EXIF-Orientierung, GPano-XMP-Injektion, Video-Trimming/Muxing (Media3 Transformer), Clip-Manifest-Speicher & 30-Tage-Papierkorb | Kamera-Sessions, Compose-UI |
 | `:core-ui` | Kotlin, Jetpack Compose (M3) | Design-System-Tokens, `ShutterButton`, `ZoomWheel`, `ModeBar`, `SettingsSheet`, `ProPanel`, `RulerSlider`, Sucher-Overlays, Pixel-Drehmodell | `CameraX`-/HAL-Aufrufe, Disk-I/O, Business-Logik |

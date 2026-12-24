@@ -9,7 +9,7 @@
 ## 1. Produktvision & Leitplanken
 
 - **Was:** Eigene, moderne Android-Kamera-App im klaren Material-3-Kamera-Look (dunkel, neutral Schwarz-Weiß) mit Wunsch-Features, die keine bestehende Kamera-App zusammen bietet: **Vollauflösungs-Panorama + 360°-Photo-Sphere (Immich-tauglich)**, **Filmchen-Clip-Tagebuch**, **Dual-Kamera mit Selfie-Blase** sowie **Zeitraffer/Zeitlupe** und **Pro-Steuerung**.
-- **Architektur-Beschluss (2026-11-21, Option C → B):** Übergang vom bisherigen Java-/Open-Camera-Fork (`:app`, GPLv3) zu einem sauberen modularen Neubau als **Hybrid-Stack**:
+- **Architektur-Beschluss (2026-11-21, Option C → B):** Übergang vom bisherigen Java-/Open-Camera-Fork (`:app`, GPLv3, seit #262 entfernt) zu einem sauberen modularen Neubau als **Hybrid-Stack**:
   - **UI, Kamera-Engine, Dual-Cam & Filmchen:** **Kotlin + Jetpack Compose + CameraX 1.7 (`Camera2Interop`, Extensions, Ultra HDR, `ConcurrentCamera`, `HighSpeedVideoSessionConfig`) + AndroidX Media3**.
   - **Vollauflösungs-Panorama & 360°-Stitching:** Eigener **Rust-Stitching-Kern** unter `rust/panorama-stitcher/` (Android NDK, Disk-Streaming statt Java-Heap-OOM, offline per `cargo test` prüfbar).
 - **Strategisches Ziel – Public-Ready ab Neubau:**
@@ -20,7 +20,7 @@
 - **Branding (Issue #16, entschieden 2026-11-21):**
   - **App-Name:** Bleibt während der privaten Bauphase vorläufig **„Falks Kamera“**; für ein späteres Public Release wird ein neutraler, eigenständiger Markenname gewählt.
   - **Icon-Stil (geändert 2026-11-30):** Neutrale Blende weiß auf Schwarz, App-Farben M3 Schwarz-Weiß als schlichte Basis für ein späteres Branding (Details in [`docs/DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md) §2.2 und §4).
-  - **Package-IDs:** Produktiv `de.falkloewert.cameraapp` · Hardware-Spike parallel `de.falkloewert.cameraapp.spike`.
+  - **Package-IDs:** Produktiv `de.falkloewert.cameraapp.v2` · Hardware-Spike parallel `de.falkloewert.cameraapp.spike`.
 - **Arbeitsmodell:** Autonome Mini-Software-Factory (GitHub Issue → Branch/Worktree → `./scripts/check.sh` → PR → CI/Emulator-Beweis → kurze Pixel-Abnahme bei Hardware-Änderungen). Maßgeblich: [`AGENTS.md`](../AGENTS.md).
 
 ---
@@ -31,7 +31,7 @@
 |---|---|---|---|---|
 | 0 | **Hardware-Machbarkeits-Spike** (Extensions, Ultra HDR, Dual-Cam, Pro/240 fps, Immich 360°) | **Abgeschlossen (2026-11-23)**: am Pixel 9 Pro bestätigt, Ergebnisse in Issue #20 | `:spike` | Issue #20 |
 | R | **Rust-Stitching-Kern** (Voll-Pano, Vertikal-Fix, 360°-Sphäre, GPano-XMP, EXIF & Abbruch) | **Gebaut & gemergt (PR #25, Issue #27)**, NDK-Anbindung #244 | `rust/panorama-stitcher/` | Issue #23, #27 |
-| B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Erledigt** (neutrale Basis, PR #61) | `:app`, `:core-*` | Issue #16 |
+| B | **Branding, Adaptive Icon & sauberes v2-Fundament** | **Erledigt** (neutrale Basis, PR #61) | `:app-v2`, `:core-*` | Issue #16 |
 | 1 | **360°-Photo-Sphere + interaktiver Viewer + Immich** | **MVP #244** · Abnahme am Pixel und in Immich offen | `:feature-panorama360` | §4.1 |
 | 2 | **Filmchen-Modus** (Clip-Tagebuch, Papierkorb, Mini-Editor, Media3/CapCut) | **Gebaut**: Aufnahme-Ziel, Speicherung, Liste mit Papierkorb (#88); Editor #89, Export #90, Fotos #96 (2026-12-08), Sicherung in `Documents/` (#111); Feinschliff in Einzel-Issues | `:feature-filmchen`, `:core-media` | §4.2 |
 | 3 | **Dual-Kamera** (Selfie-Blase, Zoom auf dem großen Bild) | **Erledigt (2026-12-01, `:app-v2`)**: Schalter „Dual“ in der Leiste (seit #125, vorher Modus) für Foto und Video, Blase in jede Ecke ziehbar | `:app-v2`, `:core-camera` | §4.3, Issue #58 |
@@ -51,7 +51,7 @@
 2. **Schritt 2 – Aufräumen & Offline-Vorarbeit (parallel):**
    - **2a (Issue #22):** `docs/` auf Single Source of Truth verschlanken & `_docs/` entfernen.
    - **2b (Issue #23 & #27, PR #25 gemergt – erledigt):** Offline **Rust-Stitching-Kern** (`rust/panorama-stitcher/`) mit Disk-Streaming, Vollauflösung, Vertikal-Projektion, 360°-Sphäre, GPano-XMP, EXIF-Orientierung, Abbruch-Token und `cargo test`-CI aufgebaut.
-3. **Schritt 3 – v2-Fundament aufsetzen:** Aktuellen Open-Camera-Stand als Git-Tag `v1-opencamera-archive` einfrieren; neues Multi-Modul-Fundament (`:core-camera`, `:core-media`, `:core-ui`, `:app`) in Kotlin/Compose/CameraX 1.7 mit `minSdk = 31`, eigenem Branding/Logo (Issue #16) und 0 Lint-Errors (`abortOnError true`) etablieren.
+3. **Schritt 3 – v2-Fundament aufsetzen:** Aktuellen Open-Camera-Stand als Git-Tag `v1-opencamera-archive` einfrieren; neues Multi-Modul-Fundament (`:core-camera`, `:core-media`, `:core-ui`, `:app-v2`) in Kotlin/Compose/CameraX 1.7 mit `minSdk = 31`, eigenem Branding/Logo (Issue #16) und 0 Lint-Errors (`abortOnError true`) etablieren. **Erledigt;** die Alt-App ist seit #262 entfernt.
 4. **Meilenstein 1 – Alltags-Kamera-Parität (`:feature-camera`):** Foto, Video, Zeitlupe/Zeitraffer, Material-3-Kamera-UI aus [`docs/DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md), Doppeltippen (Feature 8 / Issue #11) und Fokus-Regler Helligkeit/Warm-Kalt (Feature 10 / PM-19) → kurze Abnahme am Pixel 9 Pro.
    - **Einstellungen in Meilenstein 1 (Falk, 2026-12-01):** Foto: Timer, Seitenverhältnis, Blitz. Video: Auflösung, Taschenlampe. Später im Pro-Bereich: Videostabilisierung, Foto-Auflösung, RAW, manuelle Objektivwahl, fps, Pro-Regler. Neue Einstellungen zuerst in die Bedien-Landkarte (AGENTS.md). Umgesetzt 2026-12-01 (Einstellungs-Blatt, `SETTINGS`); Nacht und Blitz sind seit 2026-12-01 eine Zeile „Mehr Licht“ (`Nichts · Auto-Nacht · Blitz an`, Falk): Auto-Nacht misst das Umgebungslicht (hinten mit dem Rück-Lichtsensor, wo das Gerät einen meldet, sonst vorn; dunkel unter 3 lx, hell über 8 lx, #142) und nimmt im Modus Foto selbst die Nacht-Aufnahme. Daneben gibt es seit #142 den Modus „Nacht“ in der Foto-Welt (`ScreenMode.NIGHT`): immer Nacht, ohne Licht, Dual und Warm/Kalt, mit Nacht-Pille und dreiteiligem Ring im Auslöser (siehe `docs/datenmodell.md`). Seit #125 (Falk 2026-12-11) sitzen Licht, Nacht, Timer und Taschenlampe in der Leiste oben rechts (zwei Knöpfe Licht und Nacht, weiter ein Feld), dazu Dual und Raster; im Blatt bleiben Seitenverhältnis, Video-Auflösung und die Blase. Seit #123 leuchtet vorne der Bildschirm als Ringlicht (Dauerlicht) bei Selfie-Foto, Selfie-Video und Dual; kein Bildschirm-Blitz (Falk 2026-12-11, siehe `docs/datenmodell.md`). Nacht bei Dual ist technisch nicht möglich (Schnappschuss der Vorschau) und wird nicht angeboten.
 5. **Meilenstein 2 – Parallele Feature-Module (getrennte Worktrees):**
