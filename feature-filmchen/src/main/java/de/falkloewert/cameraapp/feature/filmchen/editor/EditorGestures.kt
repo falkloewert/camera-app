@@ -77,6 +77,19 @@ internal fun EditorTimelineState.gestures(
                 x = edge
             }
             snapEdge = edge
+            moveTo(x)
+        }
+
+        override fun glide(dx: Float): Boolean {
+            val raw = (panRaw ?: dragX ?: shown.xOf(timeMs)) - dx
+            val x = raw.coerceIn(0f, shown.widthPx)
+            panRaw = x
+            snapEdge = null
+            moveTo(x)
+            return x == raw
+        }
+
+        private fun moveTo(x: Float) {
             dragX = x
             timeMs = shown.timeAt(x)
             seekPlayer(timeMs)

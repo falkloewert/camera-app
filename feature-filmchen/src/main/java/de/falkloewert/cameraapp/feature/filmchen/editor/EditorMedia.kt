@@ -12,12 +12,14 @@ import android.util.Size
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToLong
 
@@ -125,8 +127,8 @@ suspend fun probeClip(context: Context, uri: String): ClipInfo? = withContext(Di
 }
 
 /**
- * The editor's reads of the clip files: facts, timeline frames (cached) and exact frames for trimming. One
- * retriever per clip for the [OPEN_RETRIEVERS] most recently read clips, all calls one at a time (retrievers are
+ * The editor's reads of the clip files: facts, timeline frames (cached) and exact frames for trimming. For frames one
+ * retriever per clip for the [OPEN_RETRIEVERS] most recently read clips, one read at a time (retrievers are
  * not thread-safe and decoding is heavy). Photos are read by the content resolver instead, their frame is the
  * system thumbnail. [close] when the editor goes.
  */
@@ -139,12 +141,22 @@ class EditorMedia(context: Context) {
     }
     private val frames = LruCache<String, Bitmap>(FRAME_CACHE)
     private val photos = ConcurrentHashMap<String, Boolean>()
+    private val playerReady = CompletableDeferred<Unit>()
     @Volatile
     private var closed = false
 
-    /** Null = the clip is gone or unreadable ("Clip fehlt"). */
-    suspend fun info(uri: String): ClipInfo? =
-        if (photo(uri)) withContext(Dispatchers.IO) { photoInfo(appContext, uri) } else read(uri) { it.clipInfo() }
+    /** The player is ready or failed: from now on the timeline's frames may take the processor and the decoders. */
+    fun playerStarted() {
+        playerReady.complete(Unit)
+    }
+
+    /** Null = the clip is gone or unreadable ("Clip fehlt"). Does not queue behind the timeline's frames (#336). */
+    suspend fun info(uri: String): ClipInfo? = probeClip(appContext, uri)
+
+    /** What kind of photo each of [uris] is, for the player; one that is gone is left out. */
+    suspend fun photoTypes(uris: Collection<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        uris.mapNotNull { uri -> mimeTypeOf(appContext, uri)?.let { uri to it } }.toMap()
+    }
 
     /** A small frame near [timeMs] (nearest key frame) for the timeline; a photo's thumbnail. */
     suspend fun thumb(uri: String, timeMs: Long, sizePx: Int): Bitmap? {
@@ -154,6 +166,8 @@ class EditorMedia(context: Context) {
         val frame = if (photo) {
             still(uri, sizePx)
         } else {
+            // The film first: decoding the frames beside it held up its start (#336).
+            withTimeoutOrNull(PLAYER_FIRST_MS) { playerReady.await() }
             read(uri) { r -> r.getScaledFrameAtTime(timeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, sizePx, sizePx) }
         }
         return frame?.also { frames.put(key, it) }
@@ -247,5 +261,6 @@ class EditorMedia(context: Context) {
     private companion object {
         const val FRAME_CACHE = 160
         const val OPEN_RETRIEVERS = 8
+        const val PLAYER_FIRST_MS = 1_500L
     }
 }
