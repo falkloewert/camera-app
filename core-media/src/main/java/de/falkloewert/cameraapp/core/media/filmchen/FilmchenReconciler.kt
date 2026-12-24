@@ -129,9 +129,9 @@ object FilmchenReconciler {
      */
     fun relinked(filmchen: Filmchen, scanned: List<ScannedClip>, missing: Set<String>, all: List<Filmchen> = listOf(filmchen)): Map<String, String> {
         if (missing.isEmpty()) return emptyMap()
-        val elsewhere = all.flatMap { f -> f.clips + f.removed.map { it.piece } }.groupBy({ it.uri }, { it.addedAt })
+        val elsewhere = all.flatMap { it.pieces }.groupBy({ it.uri }, { it.addedAt })
         val known = filmchen.allUris
-        val gone = (filmchen.clips + filmchen.removed.map { it.piece })
+        val gone = filmchen.pieces
             .filter { it.uri in missing && !it.imported }
             .distinctBy { it.uri }
         val back = scanned.filter { it.uri !in known && it.takenMs != null }.distinctBy { it.uri }
@@ -147,7 +147,6 @@ object FilmchenReconciler {
         pairs.forEach { (_, old, new) -> if (old !in moved && new !in moved.values) moved[old] = new }
         return moved
     }
-
 
     /** Folders of deleted Filmchen whose deletedAt is more than [TRASH_DAYS] ago. */
     fun expired(existing: List<Filmchen>, now: Long): List<String> {

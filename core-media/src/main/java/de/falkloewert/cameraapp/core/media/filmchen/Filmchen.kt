@@ -1,8 +1,15 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import kotlin.math.roundToLong
+
+/** How manifests, target and backup are written; unknown keys are ignored for forward compatibility. */
+internal val filmchenJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
 
 /**
  * One piece ("Stück") of the film: a range of a clip. [uri] is the clip's content URI (MediaStore, or the photo
@@ -83,8 +90,11 @@ data class Filmchen(
     /** Distinct clips in the film (pieces of a split clip count once). */
     val clipCount: Int get() = clips.distinctBy { it.uri }.size
 
+    /** Every piece, in the film or removed. */
+    val pieces: List<FilmchenClip> get() = clips + removed.map { it.piece }
+
     /** Every clip URI the Filmchen knows, in the film or removed. */
-    val allUris: Set<String> get() = clips.mapTo(LinkedHashSet()) { it.uri }.apply { removed.mapTo(this) { it.piece.uri } }
+    val allUris: Set<String> get() = pieces.mapTo(LinkedHashSet()) { it.uri }
 
     /** The same Filmchen with the clips of [moved] (old URI to new URI) under their new URI, cuts and order kept. */
     fun withUris(moved: Map<String, String>): Filmchen = if (moved.isEmpty()) this else copy(
@@ -96,7 +106,7 @@ data class Filmchen(
      * Own recordings and photos only, never imported gallery media: what deleting moves to the system trash.
      */
     val ownRecordings: List<String>
-        get() = (clips + removed.map { it.piece }).filter { !it.imported }.map { it.uri }.distinct()
+        get() = pieces.filter { !it.imported }.map { it.uri }.distinct()
 
     /** The own clips are in the system trash while the Filmchen itself is not ([deletedAt] is the other way round). */
     val clipsTrashed: Boolean get() = clipsTrashedAt != null
@@ -110,7 +120,6 @@ data class Filmchen(
 
     /** Gives pieces without an id the next free "p<n>"; deterministic, so a reload yields the same ids. */
     fun withIds(): Filmchen {
-        val pieces = clips + removed.map { it.piece }
         if (pieces.none { it.id.isEmpty() }) return this
         var next = pieces.maxOfOrNull { it.id.removePrefix("p").toIntOrNull() ?: 0 } ?: 0
         fun FilmchenClip.ided() = if (id.isEmpty()) copy(id = "p${++next}") else this

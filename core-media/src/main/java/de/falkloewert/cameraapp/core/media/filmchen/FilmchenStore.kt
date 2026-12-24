@@ -1,7 +1,6 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
 import android.util.Log
-import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -31,7 +30,7 @@ class FilmchenStore(private val dir: File) {
 
     fun save(filmchen: Filmchen) {
         require(FilmchenNaming.isValidFolder(filmchen.folder)) { "Invalid folder name: ${filmchen.folder}" }
-        write(File(dir, filmchen.folder + EXT), json.encodeToString(Filmchen.serializer(), filmchen))
+        write(File(dir, filmchen.folder + EXT), filmchenJson.encodeToString(Filmchen.serializer(), filmchen))
     }
 
     fun remove(folder: String) {
@@ -42,7 +41,7 @@ class FilmchenStore(private val dir: File) {
     fun loadTarget(): FilmchenTarget = read<FilmchenTarget>(File(dir, TARGET_FILE)) ?: FilmchenTarget()
 
     fun saveTarget(target: FilmchenTarget) {
-        write(File(dir, TARGET_FILE), json.encodeToString(FilmchenTarget.serializer(), target))
+        write(File(dir, TARGET_FILE), filmchenJson.encodeToString(FilmchenTarget.serializer(), target))
     }
 
     private fun write(file: File, text: String) {
@@ -52,7 +51,7 @@ class FilmchenStore(private val dir: File) {
 
     private inline fun <reified T> read(file: File): T? =
         try {
-            json.decodeFromString<T>(file.readText())
+            filmchenJson.decodeFromString<T>(file.readText())
         } catch (e: Exception) {
             // Without the exception: its message quotes the file, names and clip URIs included.
             if (file.exists()) Log.w(TAG, "Unreadable Filmchen file ${file.name}: ${e.javaClass.simpleName}")
@@ -73,10 +72,6 @@ class FilmchenStore(private val dir: File) {
         const val TARGET_FILE = "target.json"
         const val BROKEN_SUFFIX = ".broken"
         const val TAG = "Filmchen"
-        val json = Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
     }
 }
 

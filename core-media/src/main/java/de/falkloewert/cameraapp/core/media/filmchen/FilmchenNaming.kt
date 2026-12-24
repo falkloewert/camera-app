@@ -14,7 +14,7 @@ object FilmchenNaming {
     fun newFolder(date: LocalDate, taken: Set<String>): Pair<String, Int> {
         var n = 1
         while (true) {
-            val folder = if (n == 1) date.toString() else "$date ($n)"
+            val folder = folderName(date, n)
             if (folder !in taken) return folder to n
             n++
         }
@@ -30,9 +30,10 @@ object FilmchenNaming {
         }
         val index = if (m.groupValues[2].isEmpty()) 1 else m.groupValues[2].toIntOrNull() ?: return null
         // Only what newFolder produces: no "(1)", no leading zeros.
-        val canonical = if (index == 1) date.toString() else "$date ($index)"
-        return if (canonical == folder) date to index else null
+        return if (folderName(date, index) == folder) date to index else null
     }
+
+    private fun folderName(date: LocalDate, n: Int): String = if (n == 1) date.toString() else "$date ($n)"
 
     /** Subfolder below the app album for the camera engine: "Filmchen/<folder>". */
     fun subfolder(folder: String): String = "$ROOT/$folder"
