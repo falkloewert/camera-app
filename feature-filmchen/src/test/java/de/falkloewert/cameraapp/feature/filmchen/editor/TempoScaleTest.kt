@@ -1,9 +1,11 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class TempoScaleTest {
     @Test fun scaleValuesSitOnTheirOwnTickAndOldOneThirdSitsBetweenItsNeighbours() {
@@ -12,8 +14,8 @@ class TempoScaleTest {
         val between = tempoPosition(third)
         assertTrue(between > 0.0 && between < 1.0)
         assertEquals((third - 0.2) / (0.5 - 0.2), between, 1e-9)
-        // The shown value of an old 1/3x stays exact (0.33x) until the user moves the scale.
-        assertEquals("0.33x", FilmchenEdit.rateText(third))
+        // The shown value of an old 1/3x stays exact (0,33×) until the user moves the scale.
+        assertEquals("0,33×", FilmchenLabels.tempo(third, Locale.GERMANY))
     }
 
     @Test fun nearestSnapsToTheClosestTickAndStaysInRange() {
