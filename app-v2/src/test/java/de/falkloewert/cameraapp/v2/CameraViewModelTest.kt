@@ -137,14 +137,25 @@ class CameraViewModelTest {
         vm = CameraViewModel(camera, hasRotationVector = true)
         vm.selectBarMode(ScreenMode.PANORAMA)
         assertNull(vm.guided.value)
+        // The mode bar already marks it (#328), nothing else does.
+        assertEquals(ScreenMode.PANORAMA, state.barMode)
+        assertEquals(ScreenMode.PHOTO, state.screenMode)
         // Any accepted action lets the fake finish the bind.
         camera.dispatch(CameraAction.SetTargetRotation(1))
         assertEquals(ScreenMode.PANORAMA, vm.guided.value)
+        assertEquals(ScreenMode.PHOTO, state.barMode)
 
         vm = CameraViewModel(binding(), hasRotationVector = true)
         vm.selectBarMode(ScreenMode.PANORAMA)
         vm.selectBarMode(ScreenMode.VIDEO)
         assertNull(vm.guided.value)
+        assertEquals(ScreenMode.VIDEO, state.barMode)
+
+        // Dual has no series: the wish must not leave the bar without a marked mode.
+        vm = CameraViewModel(binding(), hasRotationVector = true)
+        vm.selectBarMode(ScreenMode.PANORAMA)
+        vm.setDual(true)
+        assertTrue(state.barMode in state.worldModes || state.barMode.dual)
     }
 
     @Test

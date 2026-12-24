@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
+import de.falkloewert.cameraapp.core.ui.components.rememberModeBarState
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupCard
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
@@ -68,6 +69,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val guided by viewModel.guided.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
+    // Shared by the camera and the guided series, so a tap survives the change between them (#328).
+    val modeBar = rememberModeBarState()
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     LaunchedEffect(panorama.finished) {
         panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.sphere, it.taken) }
@@ -259,11 +262,12 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
         } else if (guided != null) {
-            GuidedCamera(viewModel, state, checkNotNull(guided))
+            GuidedCamera(viewModel, state, checkNotNull(guided), modeBar)
         } else {
             CameraScreen(
                 viewModel = viewModel,
                 state = state,
+                modeBar = modeBar,
                 updateAvailable = updateStatus is UpdateStatus.Available,
                 onMicHintClick = {
                     if (state.micAccess == CameraAccess.SETTINGS) {

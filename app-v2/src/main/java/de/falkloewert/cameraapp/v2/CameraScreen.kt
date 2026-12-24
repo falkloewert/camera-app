@@ -87,6 +87,7 @@ import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.FADE_MS
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.Locked
+import de.falkloewert.cameraapp.core.ui.components.ModeBarState
 import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
 import de.falkloewert.cameraapp.core.ui.components.TopSlideBar
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
@@ -120,6 +121,7 @@ internal fun overlayContainer(): Color = CameraChromeColors.overlayContainer
 fun CameraScreen(
     viewModel: CameraViewModel,
     state: CameraScreenState,
+    modeBar: ModeBarState,
     onMicHintClick: () -> Unit,
     updateAvailable: Boolean = false,
 ) {
@@ -660,6 +662,7 @@ fun CameraScreen(
             onThumbnailBounds = { thumbnailBounds = it },
             filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             tipPicker = tipPicker,
+            modeBar = modeBar,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha.value },
         )
         CaptureFlight(

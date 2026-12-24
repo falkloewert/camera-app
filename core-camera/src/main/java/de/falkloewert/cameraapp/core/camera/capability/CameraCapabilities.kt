@@ -61,6 +61,8 @@ data class CameraCapability(
     val supportsRaw: Boolean = false,
     /** The vendor's night photo processing, offered as CameraX extension NIGHT. */
     val supportsNight: Boolean = false,
+    /** Zoom of the night session. Reading it takes the vendor about 100 ms on the Pixel 9 Pro, so once here and not per bind (#328). */
+    val nightZoomRange: ZoomRange? = null,
     /**
      * Long astro exposure (#224): manual sensor control with an exposure range that reaches at least one second, so
      * the Camera2 pipeline can capture several stacked frames with manual exposure.

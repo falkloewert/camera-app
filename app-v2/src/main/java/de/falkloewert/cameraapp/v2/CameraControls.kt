@@ -48,6 +48,7 @@ import de.falkloewert.cameraapp.core.ui.components.FADE_MS
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
+import de.falkloewert.cameraapp.core.ui.components.ModeBarState
 import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
@@ -99,6 +100,7 @@ internal fun Controls(
     onThumbnailBounds: (Rect) -> Unit,
     filmchenOn: Boolean,
     tipPicker: AstroTipPicker,
+    modeBar: ModeBarState,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -290,11 +292,12 @@ internal fun Controls(
                     Presence(state.fixed(state.modeBarVisible, exists = modeItems.isNotEmpty()), Modifier.height(CameraUiMetrics.ModeBarHeight)) {
                         ModeBar(
                             modes = modeItems,
-                            selectedModeId = state.screenMode.modeBarId(),
+                            selectedModeId = state.barMode.modeBarId(),
                             onModeSelected = { item ->
                                 state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
                             },
                             enabled = state.modeBarVisible && panel == null,
+                            state = modeBar,
                         )
                     }
                     Dock(state, glyphAngle, onOpenSettings, sheet, viewModel, onOpenPanel)

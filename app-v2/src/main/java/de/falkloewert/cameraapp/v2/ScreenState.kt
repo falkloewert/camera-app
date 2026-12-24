@@ -170,6 +170,8 @@ data class CameraScreenState(
     val world: CaptureWorld = CaptureWorld.PHOTO,
     /** The available modes of [world], for the mode bar; one mode alone needs no bar. */
     val worldModes: List<ScreenMode> = listOf(ScreenMode.PHOTO),
+    /** What the mode bar marks: [screenMode], or the guided series already tapped that waits for the camera (#328). */
+    val barMode: ScreenMode = screenMode,
     /** Corner of the dual camera's selfie bubble; null outside the dual camera. */
     val bubbleCorner: BubbleCorner? = null,
     /** Size of the dual camera's selfie bubble. */
@@ -313,6 +315,8 @@ internal data class LocalState(
     val recordingPausedAt: Long? = null,
     /** Video mode (without the dual camera) to return to when the switch goes back to video. */
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
+    /** Guided series tapped while the camera binds, until it opens or something else is chosen; only for the mode bar. */
+    val guidedWish: ScreenMode? = null,
     /** Self-timer setting, one of [TIMER_SECONDS]. */
     val timerSeconds: Int = 0,
     /** Pause timer (#197): delays the next resume, one of [TIMER_SECONDS]; never stored, off again once it records or stops. */
@@ -401,6 +405,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         modes = modes,
         world = world,
         worldModes = worldModes,
+        barMode = local.guidedWish?.takeIf { it in worldModes } ?: screenMode,
         bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
         bubbleSize = engine.bubbleSize,
         bubbleStyle = engine.bubbleStyle,
