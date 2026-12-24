@@ -168,6 +168,9 @@ internal class FrozenFrame(private val view: PreviewView) {
     /** The engine closes the old session while its last picture is still being copied (#302). */
     private var copying = false
 
+    /** The running session is dual or replaced one, see [streaming]. */
+    private var aroundDual = false
+
     val observer = Observer<PreviewView.StreamState> {
         val wasStreaming = transition.streaming
         val live = it == PreviewView.StreamState.STREAMING
@@ -179,12 +182,16 @@ internal class FrozenFrame(private val view: PreviewView) {
     // PERFORMANCE can report STREAMING before the dual compositor has produced a picture.
     // COMPATIBLE waits for the TextureView update. Keep the low-power SurfaceView for single cameras.
     fun preparePreview(dual: Boolean) {
+        aroundDual = dual || view.implementationMode == PreviewView.ImplementationMode.COMPATIBLE
         view.implementationMode = if (dual) PreviewView.ImplementationMode.COMPATIBLE else PreviewView.ImplementationMode.PERFORMANCE
         if (dual) transition.streamState(false)
     }
 
-    fun streaming(): Boolean = view.streaming() &&
-        (view.implementationMode != PreviewView.ImplementationMode.COMPATIBLE || transition.phase != ViewfinderTransition.Phase.WAITING)
+    /**
+     * Into and out of dual the view may still report the old session. Taken for the new one, the engine is BOUND too
+     * early and a quick switch back to dual finds cameras that just opened: no picture for seconds (Pixel 9 Pro, #334).
+     */
+    fun streaming(): Boolean = transition.newSessionStreams(view.streaming(), aroundDual)
 
     suspend fun freeze() {
         val capture = transition.begin(view.streaming())
