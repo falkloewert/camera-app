@@ -1,6 +1,5 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
-import java.util.Locale
 import kotlin.math.abs
 
 /** The film's frame. Automatic (null in the manifest) follows the first piece: portrait 9:16, else 16:9. */
@@ -115,12 +114,6 @@ object FilmchenEdit {
         speed <= 1 -> 1.0
         speed == 2 -> LEGACY_RATE_TWICE_SLOWER
         else -> LEGACY_RATE_THREE_TIMES_SLOWER
-    }
-
-    /** The rate as shown on the scale: [RATES] exact to two decimals, e.g. "0.5x", "1x", old 1/3 as "0.33x". */
-    fun rateText(rate: Double): String {
-        val number = String.format(Locale.US, "%.2f", rate).trimEnd('0').trimEnd('.')
-        return (number.ifEmpty { "0" }) + "x"
     }
 
     private fun crossedIntoSilentRegion(from: Double, to: Double): Boolean {

@@ -218,16 +218,6 @@ class FilmchenEditTest {
         assertEquals(film(photo), FilmchenEdit.setRate(film(photo), "p1", 0.5))
     }
 
-    @Test fun rateTextShowsTheScaleExactAndOtherValuesWithTwoDecimals() {
-        assertEquals(
-            listOf("0.2x", "0.5x", "0.75x", "1x", "1.5x", "2x", "3x", "5x", "10x", "20x"),
-            FilmchenEdit.RATES.map(FilmchenEdit::rateText),
-        )
-        assertEquals("0.33x", FilmchenEdit.rateText(FilmchenEdit.LEGACY_RATE_THREE_TIMES_SLOWER))
-        assertEquals("0.33x", FilmchenEdit.rateText(0.33))
-        assertEquals("4x", FilmchenEdit.rateText(4.0))
-    }
-
     @Test fun aSplitInASlowedPieceCutsWhereTheLineIsInTheClip() {
         // The film line 6 s into a 0.5x piece is 3 s into the clip.
         val slow = FilmchenEdit.setRate(abc, "p1", 0.5)

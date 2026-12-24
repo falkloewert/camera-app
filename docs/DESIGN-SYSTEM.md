@@ -84,6 +84,7 @@ Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**,
   - `1..9,9`: maximal eine Nachkommastelle (`1×`, `6,7×`)
   - Ab `10`: ganzzahlig (`17×`), damit jeder Wert sicher in den 44-dp-Zoom-Kreis passt
   - Nur die **aktive** Zoom-Stufe trägt das `×` (`0,5 · 1× · 2 · 5`).
+  - **Tempo im Filmchen-Editor** (`FilmchenLabels.tempo`, nicht `ZoomFormatter`): unter `1` bis zwei Stellen (`0,5×`, `0,75×`, altes Drittel `0,33×`), sonst wie oben (`1×`, `1,5×`, `20×`). Knopf und großer Wert tragen das `×`, die Zahlen am Lineal nicht.
 
 ---
 

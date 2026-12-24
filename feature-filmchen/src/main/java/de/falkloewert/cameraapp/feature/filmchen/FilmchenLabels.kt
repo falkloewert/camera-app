@@ -1,9 +1,12 @@
 package de.falkloewert.cameraapp.feature.filmchen
 
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
-import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenReconciler
+import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.DecimalFormatSymbols
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -54,8 +57,24 @@ object FilmchenLabels {
     /** `3,0 s`, tenths, for a photo's hold time. */
     fun seconds(ms: Long): String = "%d,%d s".format(ms / 1000, ms % 1000 / 100)
 
-    /** Tempo as on the scale: `0.5x`, `1x`, old 1/3 as `0.33x`. */
-    fun tempo(rate: Double): String = FilmchenEdit.rateText(rate)
+    /** Tempo with its sign: `0,5×`, `1×`, old 1/3 as `0,33×` (decimal separator of [locale]). */
+    fun tempo(rate: Double, locale: Locale = Locale.getDefault()): String =
+        tempoNumber(rate, locale) + ZoomFormatter.MULTIPLICATION_SIGN
+
+    /**
+     * Tempo without the sign, for the ticks of the scale (`docs/DESIGN-SYSTEM.md` §3): below 1 up to two decimals
+     * (`0,75`, which the zoom format would round to `0,8`), below 10 at most one, from 10 on whole numbers.
+     */
+    fun tempoNumber(rate: Double, locale: Locale = Locale.getDefault()): String {
+        val exact = BigDecimal.valueOf(rate)
+        val decimals = when {
+            rate < 1.0 -> 2
+            rate < 10.0 -> 1
+            else -> 0
+        }
+        return exact.setScale(decimals, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+            .replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
+    }
 
     /** "1,2 GB" from 1 GB on (decimal units as the system's storage page), "340 MB" below, "0 GB" for nothing. */
     fun size(bytes: Long, locale: Locale = Locale.getDefault()): String = when {

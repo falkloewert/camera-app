@@ -90,7 +90,7 @@
     <string name="filmchen_editor_missing_cancelled">Restore cancelled</string>
     <string name="filmchen_editor_missing_gone">Not found. Deleted in a gallery app? Restore it there and the clip comes back here.</string>
     <string name="filmchen_editor_missing_unreadable">File is damaged or unreadable</string>
-    <string name="filmchen_editor_missing_picker">From the gallery — please restore it there</string>
+    <string name="filmchen_editor_missing_picker">From the gallery – please restore it there</string>
     <string name="filmchen_editor_missing_needs_permission">Media access is needed for old clips</string>
     <string name="filmchen_editor_missing_no_edit">Missing clip cannot be edited</string>
     <string name="filmchen_editor_missing_no_save">Missing clip cannot be saved to the gallery</string>
@@ -110,7 +110,7 @@
     <string name="filmchen_editor_tempo_normal">normal</string>
     <string name="filmchen_editor_tempo_fast">Time-lapse</string>
     <string name="filmchen_editor_tempo_back">Back to tools</string>
-    <string name="filmchen_editor_tempo_reset">Reset to 1x</string>
+    <string name="filmchen_editor_tempo_reset">Reset to 1×</string>
     <string name="filmchen_editor_photo_piece">Photo · %1$s</string>
     <string name="filmchen_editor_hold">Duration</string>
     <string name="filmchen_editor_hold_less">Shorter</string>
@@ -151,8 +151,8 @@
         <item quantity="other">%1$d pieces have a lower resolution and look a little softer. File about %2$d× as large.</item>
     </plurals>
     <plurals name="filmchen_export_missing">
-        <item quantity="one">%d piece is missing — restore it in the editor first (or remove it if permanently deleted).</item>
-        <item quantity="other">%d pieces are missing — restore them in the editor first (or remove them if permanently deleted).</item>
+        <item quantity="one">%d piece is missing – restore it in the editor first (or remove it if permanently deleted).</item>
+        <item quantity="other">%d pieces are missing – restore them in the editor first (or remove them if permanently deleted).</item>
     </plurals>
     <string name="filmchen_export_replace_film">Replace the film of %1$s (the old one goes to the trash for 30 days)</string>
     <string name="filmchen_export_replaces_cuts">The clips of %1$s are replaced, the old ones go to the trash (30 days).</string>
