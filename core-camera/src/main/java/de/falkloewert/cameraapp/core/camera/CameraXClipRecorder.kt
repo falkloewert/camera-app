@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
 import androidx.annotation.OptIn
@@ -24,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.Executor
 
@@ -35,10 +37,18 @@ internal class ClipRecorder(
     private val fileScope: CoroutineScope,
     private val state: StateFlow<CameraUiState>,
     private val useCases: BoundUseCases,
+    /** Whether the preview gets frames, null while nothing can tell. */
+    private val streaming: () -> Boolean?,
+    private val lastBoundAt: () -> Long,
     private val contentValues: (CaptureMode, String, String?) -> ContentValues,
     private val emit: (CameraEvent) -> Unit,
 ) {
     var recording: Recording? = null
+
+    /** The clip the last bind took over from another lens, what it had recorded by then, and what [recording] has now. */
+    private var carried: Recording? = null
+    private var carriedFromNanos = 0L
+    private var recordedNanos = 0L
 
     /** Read on [effectThread] for every camera frame, replaced (not changed) from the main thread. */
     @Volatile
@@ -52,6 +62,40 @@ internal class ClipRecorder(
         val running = recording ?: return
         interrupted = running
         running.stop()
+    }
+
+    /** Puts the clip a rebind carries over back in place; null when the rebind carries none. */
+    fun carryOver(kept: Recording?) {
+        recording = kept
+        carried = kept
+        carriedFromNanos = recordedNanos
+    }
+
+    /**
+     * Stops the clip. One carried over a lens switch goes on until the recorder writes again: CameraX 1.7.0 crashes the
+     * process when a stop arrives while it sets up the encoder for the new camera (`Recorder.onConfigured()` in
+     * STOPPING, #299).
+     * ponytail: leaving the app right after a switch still stops at once, there is no time to wait; guard it if that shows.
+     */
+    fun stopRecording() {
+        val clip = recording ?: return
+        scope.launch {
+            withTimeoutOrNull(CARRIED_CLIP_TIMEOUT_MS) {
+                while (recording === clip && !maySafelyStop(clip)) delay(FIRST_FRAME_POLL_MS)
+            } ?: Log.w(TAG, "Carried clip did not go on, stopping anyway")
+            if (recording === clip) clip.stop()
+        }
+    }
+
+    private fun maySafelyStop(clip: Recording): Boolean {
+        // A clip only ever sees a rebind that carries it over.
+        if (state.value.binding == BindingStatus.BINDING) return false
+        return carried !== clip || carriedClipRuns(
+            wroteNanos = recordedNanos - carriedFromNanos,
+            paused = state.value.isPaused,
+            streaming = streaming() != false,
+            sinceBindMs = SystemClock.elapsedRealtime() - lastBoundAt(),
+        )
     }
 
     // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
@@ -87,10 +131,12 @@ internal class ClipRecorder(
         if (timeLapseFile != null) {
             frameSelector = FrameSelector(TimeLapse.frameIntervalNanos(factor))
         }
+        recordedNanos = 0L
         // Callbacks arrive asynchronously, so `started` is assigned before the first one runs.
         lateinit var started: Recording
         started = try {
             (if (withAudio) pending.withAudioEnabled(initialMuted = true) else pending).start(mainExecutor) { event ->
+                if (recording === started) recordedNanos = event.recordingStats.recordedDurationNanos
                 if (event is VideoRecordEvent.Finalize) {
                     // A late finalize of an old recording must neither drop nor end a newer one in the state.
                     val newerRunning = recording != null && recording !== started
@@ -155,6 +201,19 @@ private const val TAG = ENGINE_TAG
 
 /** Pixel 9 Pro: the start sound lasts until about 0.45 s into the clip, which starts about 0.3 s after start(). */
 private const val START_CUE_MUTE_MS = 1000L
+
+/** How long a stop waits for a clip carried over a lens switch to go on, see [carriedClipRuns]. */
+private const val CARRIED_CLIP_TIMEOUT_MS = 3_000L
+
+/** A paused clip writes nothing that tells: the new camera streams and the encoder had this long. */
+private const val CARRIED_PAUSED_SETTLE_MS = 500L
+
+/**
+ * Whether the recorder took over the new camera after a lens switch. Its duration only grows with video frames
+ * ([wroteNanos] since the rebind); the old encoder may still deliver some, so the new preview must run as well.
+ */
+internal fun carriedClipRuns(wroteNanos: Long, paused: Boolean, streaming: Boolean, sinceBindMs: Long): Boolean =
+    streaming && !freshBind(sinceBindMs) && if (paused) sinceBindMs >= CARRIED_PAUSED_SETTLE_MS else wroteNanos > 0
 
 internal const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
 
