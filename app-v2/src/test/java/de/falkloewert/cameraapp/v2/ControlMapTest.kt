@@ -136,4 +136,16 @@ class ControlMapTest {
             table,
         )
     }
+
+    @Test
+    fun aLockedControlNamesTheModeThatRulesItOut() {
+        assertEquals(R.string.rail_locked_astro_mode, lockReason(ScreenMode.ASTRO))
+        assertEquals(R.string.rail_locked_night_mode, lockReason(ScreenMode.NIGHT))
+        assertEquals(R.string.rail_locked_dual, lockReason(ScreenMode.DUAL_PHOTO))
+        assertEquals(R.string.rail_locked_guided, lockReason(ScreenMode.PANORAMA))
+        assertEquals(R.string.pro_astro_unavailable, unavailableReason(ScreenMode.ASTRO))
+        assertEquals(R.string.pro_night_unavailable, unavailableReason(ScreenMode.NIGHT))
+        // Auto night running in photo: white balance is grey because of night.
+        assertEquals(R.string.pro_night_unavailable, unavailableReason(ScreenMode.PHOTO))
+    }
 }

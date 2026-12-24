@@ -58,6 +58,7 @@ import de.falkloewert.cameraapp.core.camera.BubbleRect
 import de.falkloewert.cameraapp.core.camera.BubbleSize
 import de.falkloewert.cameraapp.core.camera.BubbleStyle
 import de.falkloewert.cameraapp.core.camera.DualLayout
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -341,9 +342,11 @@ internal fun DualBubble(
  * camera controls (the bubble's bottom corners lie behind them): the handle sits on its rounded corner toward the
  * viewfinder middle and steps the [size] as it is pulled in or out, the arrows sit on its side toward the middle
  * (above a bubble in a bottom corner) and step the [style] through the ticked [looks]. No tick while [recording].
+ * They fade in and away with [visible] (Presence.kt).
  */
 @Composable
 internal fun BubbleControls(
+    visible: Boolean,
     corner: BubbleCorner,
     size: BubbleSize,
     style: BubbleStyle,
@@ -375,7 +378,10 @@ internal fun BubbleControls(
         selection.touch()
     }
     val handle = stringResource(R.string.dual_bubble_handle)
-    Box(
+    // Each fades at its own place: locked while fading out, they cover nothing else of the viewfinder.
+    val present = true.takeIf { visible }
+    FadeAway(
+        present,
         Modifier
             .offset {
                 val width = rect.width * viewfinderWidth.toPx()
@@ -387,57 +393,64 @@ internal fun BubbleControls(
                     (innerX * viewfinderWidth.toPx() + (if (right) inset else -inset) - half).roundToInt(),
                     (innerY * viewfinderHeight.toPx() + (if (bottom) inset else -inset) - half).roundToInt(),
                 )
-            }
-            .size(ControlTarget)
-            .testTag(Control.BUBBLE_SIZE.name)
-            .semantics { contentDescription = handle }
-            // From the first touch on, so the selection cannot time out under a finger still within touch slop.
-            .holding(selection::hold)
-            .pointerInput(corner, viewfinderWidth, viewfinderHeight) {
-                var grabbed = currentSize
-                // Its own count, as the state comes back a frame later.
-                var shown = currentSize
-                var inward = 0f
-                detectDragGestures(
-                    onDragStart = {
-                        grabbed = currentSize
-                        shown = grabbed
-                        inward = 0f
-                    },
-                ) { change, amount ->
-                    change.consume()
-                    // The bubble grows from its corner by the same fraction of width and height.
-                    val x = (if (right) -amount.x else amount.x) / viewfinderWidth.toPx()
-                    val y = (if (bottom) -amount.y else amount.y) / viewfinderHeight.toPx()
-                    inward += (x + y) / 2f
-                    val target = DualLayout.handleSize(grabbed, inward, shown)
-                    if (target != shown) {
-                        shown = target
-                        currentOnResize(target)
-                        if (!currentRecording) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                }
             },
-        contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .size(HandleDot)
-                .background(Color.White, CircleShape)
-                .border(2.dp, Color.Black.copy(alpha = 0.4f), CircleShape),
-        )
+                .size(ControlTarget)
+                .testTag(Control.BUBBLE_SIZE.name)
+                .semantics { contentDescription = handle }
+                // From the first touch on, so the selection cannot time out under a finger still within touch slop.
+                .holding(selection::hold)
+                .pointerInput(corner, viewfinderWidth, viewfinderHeight) {
+                    var grabbed = currentSize
+                    // Its own count, as the state comes back a frame later.
+                    var shown = currentSize
+                    var inward = 0f
+                    detectDragGestures(
+                        onDragStart = {
+                            grabbed = currentSize
+                            shown = grabbed
+                            inward = 0f
+                        },
+                    ) { change, amount ->
+                        change.consume()
+                        // The bubble grows from its corner by the same fraction of width and height.
+                        val x = (if (right) -amount.x else amount.x) / viewfinderWidth.toPx()
+                        val y = (if (bottom) -amount.y else amount.y) / viewfinderHeight.toPx()
+                        inward += (x + y) / 2f
+                        val target = DualLayout.handleSize(grabbed, inward, shown)
+                        if (target != shown) {
+                            shown = target
+                            currentOnResize(target)
+                            if (!currentRecording) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(HandleDot)
+                    .background(Color.White, CircleShape)
+                    .border(2.dp, Color.Black.copy(alpha = 0.4f), CircleShape),
+            )
+        }
     }
     // One look alone leaves nothing to step to (the settings sheet ticks the looks).
-    if (looks.size > 1) {
+    FadeAway(
+        present.takeIf { looks.size > 1 },
+        Modifier.offset {
+            val width = (ControlTarget * 2 + ArrowGap).toPx()
+            val x = ((rect.left + rect.width / 2f) * viewfinderWidth.toPx() - width / 2f)
+                .coerceIn(0f, (viewfinderWidth.toPx() - width).coerceAtLeast(0f))
+            val gap = (ControlTarget / 2).toPx()
+            val y = innerY * viewfinderHeight.toPx() + if (bottom) -gap - ControlTarget.toPx() else gap
+            IntOffset(x.roundToInt(), y.roundToInt())
+        },
+    ) {
         Row(
-            Modifier.offset {
-                val width = (ControlTarget * 2 + ArrowGap).toPx()
-                val x = ((rect.left + rect.width / 2f) * viewfinderWidth.toPx() - width / 2f)
-                    .coerceIn(0f, (viewfinderWidth.toPx() - width).coerceAtLeast(0f))
-                val gap = (ControlTarget / 2).toPx()
-                val y = innerY * viewfinderHeight.toPx() + if (bottom) -gap - ControlTarget.toPx() else gap
-                IntOffset(x.roundToInt(), y.roundToInt())
-            }
+            Modifier
                 .testTag(Control.BUBBLE_LOOK.name)
                 .holding(selection::hold),
             horizontalArrangement = Arrangement.spacedBy(ArrowGap),

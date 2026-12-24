@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
-import java.util.Locale
 
 /** Seconds left of the self-timer in the middle of the viewfinder; a live region, so TalkBack counts too. */
 @Composable
@@ -63,8 +62,8 @@ internal fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifie
 @Composable
 internal fun AdjustmentBadgeChip(badge: AdjustmentBadge, onReset: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val exposure = badge.exposureEv?.let { String.format(Locale.getDefault(), "%+.1f", it) }
-    val warmth = badge.warmth?.let { String.format(Locale.getDefault(), "%+.1f", it) }
+    val exposure = badge.exposureEv?.let { exposureText(it) }
+    val warmth = badge.warmth?.let { warmthText(it) }
     val description = listOfNotNull(
         exposure?.let { stringResource(R.string.adjustment_brightness, it) },
         warmth?.let { stringResource(R.string.adjustment_warmth, it) },

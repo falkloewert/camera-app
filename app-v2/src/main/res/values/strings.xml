@@ -41,7 +41,19 @@
     <string name="mode_astro">Astro</string>
     <string name="astro_waiting_hint">Put the phone down or prop it up</string>
     <string name="astro_waiting_description">Movement detected. Put the phone down or prop it up until the countdown starts.</string>
-    <string name="astro_countdown_description">Astro starts in %1$d seconds</string>
+    <plurals name="astro_countdown_description">
+        <item quantity="one">Astro starts in %1$d second</item>
+        <item quantity="other">Astro starts in %1$d seconds</item>
+    </plurals>
+    <string name="astro_remaining">%1$s left</string>
+    <plurals name="astro_remaining_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="astro_remaining_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
     <string name="astro_shake_hint">Shake detected – hold still</string>
     <string name="astro_cancel">Cancel astro</string>
     <string name="astro_stop_save">Stop astro and save</string>
@@ -70,7 +82,7 @@
         <item>Take a breath.\nThe sky is not going anywhere.</item>
         <item>**Night mode** for your head.</item>
         <item>Some stars in this picture\nmay no longer exist.</item>
-        <item>Just don\'t look at your phone\nfor four minutes.</item>
+        <item>Just don\'t look at your phone\nfor a while.</item>
         <item>Darkness is just light\nthat hasn\'t arrived yet.</item>
     </string-array>
     <string-array name="astro_tips_humor">
@@ -110,9 +122,9 @@
     </string-array>
     <string-array name="astro_tips_egg">
         <item>👽 Message from Kepler-186f:\n⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
-        <item>🛸 **[SIGNAL RECEIVED]**\n... translating ... \"Nice camera.\"</item>
+        <item>🛸 **[SIGNAL RECEIVED]**\n… translating … \"Nice camera.\"</item>
         <item>⚠️ **Warning:** Too many stars found.\nJust kidding, carry on.</item>
-        <item>👀 Wait… did that dot\njust move?</item>
+        <item>👀 Wait … did that dot\njust move?</item>
         <item>**404:** Clouds not found.\n(Thankfully.)</item>
         <item>🌌 Calculating the answer to the universe …\n**(42 %)**</item>
         <item>✨ Fun fact: tonight\'s **best photo**.</item>
@@ -157,8 +169,8 @@
     <string name="timer_seconds">%1$d s</string>
     <string name="timer_off">Timer off</string>
     <plurals name="countdown_description">
-        <item quantity="one">Photo in %1$d second, tap the shutter to cancel</item>
-        <item quantity="other">Photo in %1$d seconds, tap the shutter to cancel</item>
+        <item quantity="one">%1$d second left, tap the shutter to cancel</item>
+        <item quantity="other">%1$d seconds left, tap the shutter to cancel</item>
     </plurals>
 
     <string name="notice_in_use_title">Camera in use</string>
@@ -192,6 +204,7 @@
     <string name="rail_ring_light">Ring light</string>
     <string name="rail_locked_dual">%1$s does not work with Dual.</string>
     <string name="rail_locked_night_mode">%1$s does not work in Night mode.</string>
+    <string name="rail_locked_astro_mode">%1$s does not work in Astro mode.</string>
     <string name="rail_locked_state">unavailable</string>
 
     <string name="help">Info &amp; help</string>
@@ -214,8 +227,8 @@
     <string name="help_developer_hide_summary">Also turns the agent control off</string>
     <string name="help_section_help">Help</string>
     <string name="help_modes">Modes explained</string>
-    <string name="help_modes_summary">Photo, Night, Video, Slow motion, Time lapse, Dual, Filmchen</string>
-    <string name="help_modes_text">Photo: normal photos. With „Auto night“ on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake. Tap the X to cancel it without saving.\n\nAstro: long exposure for stars and darkness. Start it, put the phone down or prop it up; after a short wait and a 3-second countdown it stacks pictures for up to 4 minutes. Tap the X to cancel, the stop square to keep what is there.\n\nVideo: normal videos with sound.\n\nSlow motion: the video plays slower, pick the strength at the top. No sound, main camera only, up to 2× zoom.\n\nTime lapse: the video plays faster, pick the strength at the top. No sound.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nFilmchen (switch in the rail): not a mode but a target. Photos and videos collect over days in a Filmchen that later becomes a film.</string>
+    <string name="help_modes_summary">Photo, Night, Astro, Panorama, 360°, Video, Slow motion, Time lapse, Dual, Filmchen</string>
+    <string name="help_modes_text">Photo: normal photos. With „Auto night“ on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake. Tap the X to cancel it without saving.\n\nAstro: long exposure for stars and darkness. Start it, put the phone down or prop it up; after a short wait and a 3-second countdown it stacks pictures for up to 4 minutes. Tap the X to cancel, the stop square to keep what is there.\n\nPanorama: a wide or tall picture made of several photos. Hold the phone upright and sweep sideways, or hold it sideways and sweep up or down; guide the dots into the circle as you go. The stop square also saves a part. Not with Dual or Filmchen.\n\n360°: a picture all around you to look around in later. Line up the back camera with the horizon, tap the shutter and guide every dot into the circle; only then the picture is made. Tap the thumbnail to view it; with „Open 360°“ you pick a different one. Not with Dual or Filmchen.\n\nVideo: normal videos with sound.\n\nSlow motion: the video plays slower, pick the strength at the top. No sound, main camera only, up to 2× zoom.\n\nTime lapse: the video plays faster, pick the strength at the top. No sound.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nFilmchen (switch in the rail): not a mode but a target. Photos and videos collect over days in a Filmchen that later becomes a film.</string>
     <string name="help_report">Report a problem</string>
     <string name="help_report_summary">With the time, so it can be found in the log</string>
     <string name="help_report_hint">What happened?</string>
@@ -263,6 +276,7 @@
     <string name="pro_soon">Coming soon</string>
     <string name="pro_unsupported">Unavailable on this camera</string>
     <string name="pro_night_unavailable">Not available in Night mode</string>
+    <string name="pro_astro_unavailable">Not available in Astro mode</string>
     <string name="pro_info_night">Night · the camera sets the values itself</string>
     <string name="pro_more">Increase</string>
     <string name="pro_less">Decrease</string>

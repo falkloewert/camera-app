@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.camera.AstroCapture
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CaptureSettings
@@ -658,7 +659,16 @@ class ScreenStateTest {
         assertEquals("0:01", formatAstroRemaining(9_001, 10_000))
         assertEquals("0:00", formatAstroRemaining(10_000, 10_000))
         assertEquals("0:00", formatAstroRemaining(60_000, 10_000))
+        assertEquals(239, astroRemainingSeconds(1_001, 240_000))
+        assertEquals(0, astroRemainingSeconds(60_000, 10_000))
         assertEquals("00:00", formatElapsed(0))
+    }
+
+    @Test
+    fun theBigAstroTimerFitsNarrowViewfinders() {
+        assertEquals(176.dp, astroTimerSize(427.dp))
+        assertEquals(176.dp, astroTimerSize(360.dp))
+        assertEquals(160.dp, astroTimerSize(320.dp))
     }
 
     @Test
