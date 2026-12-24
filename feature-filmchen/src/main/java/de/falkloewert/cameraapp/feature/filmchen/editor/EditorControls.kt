@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
@@ -50,13 +52,14 @@ import kotlinx.coroutines.launch
 
 /**
  * The row over the timeline (#128, like Snapchat): time / length left, ‹ play › in the middle, undo / redo right.
- * Zoom is two fingers on the timeline.
+ * Zoom is two fingers on the timeline. [looping]: a piece is selected, play repeats it; a small sign on play says so.
  */
 @Composable
 internal fun TimeRow(
     timeMs: Long,
     totalMs: Long,
     playing: Boolean,
+    looping: Boolean,
     canPlay: Boolean,
     canUndo: Boolean,
     canRedo: Boolean,
@@ -89,15 +92,31 @@ internal fun TimeRow(
             IconButton(onClick = { onFrame(-1) }) {
                 Icon(painterResource(R.drawable.ic_frame_back), contentDescription = stringResource(R.string.filmchen_editor_frame_back))
             }
-            IconButton(
-                onClick = onPlay,
-                enabled = canPlay,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
-            ) {
-                Icon(
-                    painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
-                    contentDescription = stringResource(if (playing) R.string.filmchen_editor_pause else R.string.filmchen_editor_play),
-                )
+            Box {
+                IconButton(
+                    onClick = onPlay,
+                    enabled = canPlay,
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                ) {
+                    Icon(
+                        painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
+                        contentDescription = stringResource(
+                            when {
+                                playing -> R.string.filmchen_editor_pause
+                                looping -> R.string.filmchen_editor_play_loop
+                                else -> R.string.filmchen_editor_play
+                            },
+                        ),
+                    )
+                }
+                FadeAway(looping.takeIf { it }, Modifier.align(Alignment.BottomEnd)) {
+                    Icon(
+                        painterResource(R.drawable.ic_loop),
+                        contentDescription = null, // the button says it
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surface, CircleShape).padding(2.dp).size(14.dp),
+                    )
+                }
             }
             IconButton(onClick = { onFrame(1) }) {
                 Icon(painterResource(R.drawable.ic_frame_next), contentDescription = stringResource(R.string.filmchen_editor_frame_next))

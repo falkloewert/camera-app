@@ -166,6 +166,47 @@ class FilmchenEditorTest {
         assertEquals(2.0, fastLayout.spans[0].piece.playbackRate, 0.0)
     }
 
+    // p1 0..2000, p2 2000..4000, p3 4000..6000
+    private fun layout(vararg pieces: FilmchenClip) = TimelineLayout(pieces.toList(), emptySet(), pxPerMs = 1f, missingWidthPx = 50f)
+
+    @Test fun anEditKeepsTheLineOnThePictureOfTheSelectedPiece() {
+        val before = layout(piece("a"), piece("b"), piece("c"))
+        val faster = layout(piece("a"), piece("b").copy(rate = 2.0), piece("c"))
+        assertEquals(2_750L, faster.timeAfter(before, "b", 3_500)) // was in c, had the line kept its film time
+        val trimmed = layout(piece("a"), piece("b").copy(startMs = 500, endMs = 1_000), piece("c"))
+        assertEquals(2_300L, trimmed.timeAfter(before, "b", 2_800))
+        assertEquals(2_499L, trimmed.timeAfter(before, "b", 3_800)) // that picture is cut off: the nearest one
+        val undone = layout(piece("x"), piece("a"), piece("b"), piece("c"))
+        assertEquals(5_500L, undone.timeAfter(before, "b", 3_500)) // a piece before it came back
+    }
+
+    @Test fun withoutASelectionTheLineKeepsItsFilmTime() {
+        val before = layout(piece("a"), piece("b"))
+        val faster = layout(piece("a"), piece("b").copy(rate = 2.0))
+        assertEquals(2_500L, faster.timeAfter(before, null, 2_500))
+        assertEquals(3_000L, faster.timeAfter(before, null, 3_500))
+    }
+
+    @Test fun theSelectionGoesAlongWithTheLineButNeverStartsByItself() {
+        val clips = listOf(piece("a"), piece("b"))
+        val editor = FilmchenEditorState(film.copy(clips = clips)) { _, _ -> }
+        val layout = layout(*clips.toTypedArray())
+        editor.followLine(layout, 2_500)
+        assertNull(editor.selectedId)
+        editor.selectedId = "a"
+        editor.followLine(layout, 1_999)
+        assertEquals("a", editor.selectedId)
+        editor.followLine(layout, 2_000)
+        assertEquals("b", editor.selectedId)
+    }
+
+    @Test fun aPieceWithoutLengthDoesNotLoop() {
+        val layout = layout(piece("a"), piece("gone", len = 0))
+        assertNull(layout.timed("gone"))
+        assertNull(layout.timed(null))
+        assertEquals("a", layout.timed("a")?.piece?.id)
+    }
+
     @Test fun steppingBackwardAtUntrimmedPieceStartCrossesIntoPreviousPiece() {
         // Untrimmed clip (pieceStartMs = 0) starting at film time 2000 ms, playhead at exact cut (offset = 0):
         // must step to 1999 ms instead of getting stuck at 2000 ms.
