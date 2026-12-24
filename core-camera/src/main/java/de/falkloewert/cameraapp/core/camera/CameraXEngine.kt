@@ -20,8 +20,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraXCapabilityScanner
-import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.concurrentFrontBack
+import de.falkloewert.cameraapp.core.camera.capability.toCameraX
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import kotlinx.coroutines.CancellationException
@@ -689,8 +689,6 @@ class CameraXEngine(
     }
 
     private fun fail(code: CameraErrorCode, t: Throwable) {
-        boundPlan = null
-        lastBoundAt = 0L
         Log.w(TAG, "Bind failed ($code)", t)
         bindFailed(CameraError(code, "${t::class.simpleName}: ${t.message}"))
     }
@@ -700,11 +698,6 @@ class CameraXEngine(
         if (before.binding != after.binding || before.lens != after.lens || before.mode != after.mode || before.dual != after.dual) {
             Log.i(TAG, "State ${after.binding} lens=${after.lens} mode=${after.mode} dual=${after.dual}")
         }
-    }
-
-    private fun LensFacing.toCameraX(): Int = when (this) {
-        LensFacing.BACK -> CameraSelector.LENS_FACING_BACK
-        LensFacing.FRONT -> CameraSelector.LENS_FACING_FRONT
     }
 }
 

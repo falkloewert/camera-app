@@ -9,6 +9,13 @@ import android.provider.MediaStore
 
 private const val JPEG_QUALITY = 95
 
+/** This bitmap turned clockwise by [degrees], itself when there is nothing to turn; the caller recycles. */
+internal fun Bitmap.turnedClockwise(degrees: Int): Bitmap = if (degrees % 360 == 0) {
+    this
+} else {
+    Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
+}
+
 /** Saves a preview snapshot (the dual camera's photo) as JPEG, see `CameraAction.BindPreview.snapshot`. */
 internal object SnapshotPhoto {
 
@@ -17,12 +24,7 @@ internal object SnapshotPhoto {
      * blocking, call off the main thread.
      */
     fun save(context: Context, bitmap: Bitmap, clockwiseDegrees: Int, values: ContentValues): Uri {
-        val upright = if (clockwiseDegrees % 360 == 0) {
-            bitmap
-        } else {
-            val turn = Matrix().apply { postRotate(clockwiseDegrees.toFloat()) }
-            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, turn, true)
-        }
+        val upright = bitmap.turnedClockwise(clockwiseDegrees)
         val resolver = context.contentResolver
         return resolver.writePending(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) { uri ->
             val out = resolver.openOutputStream(uri) ?: error("cannot open $uri")

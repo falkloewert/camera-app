@@ -408,11 +408,7 @@ object CameraStateReducer {
                     next.settings == state.settings -> ignore(state)
                     state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                     nightChanges && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
-                    else -> {
-                        val qualityChanges = (state.mode == CaptureMode.VIDEO || state.mode == CaptureMode.TIME_LAPSE) &&
-                            videoQuality(next, camera) != videoQuality(state, camera)
-                        accept(if (nightChanges || qualityChanges) rebinding(next) else next)
-                    }
+                    else -> accept(if (nightChanges || qualityRebinds(state, next, camera)) rebinding(next) else next)
                 }
             }
 
@@ -455,9 +451,7 @@ object CameraStateReducer {
                     action.quality !in camera?.videoQualities.orEmpty() ->
                         reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.quality} video on ${state.lens}")
                     else -> state.copy(settings = state.settings.copy(videoQuality = action.quality)).let {
-                        val rebind = (state.mode == CaptureMode.VIDEO || state.mode == CaptureMode.TIME_LAPSE) &&
-                            videoQuality(it, camera) != videoQuality(state, camera)
-                        accept(if (rebind) rebinding(it) else it)
+                        accept(if (qualityRebinds(state, it, camera)) rebinding(it) else it)
                     }
                 }
             }
@@ -593,6 +587,10 @@ object CameraStateReducer {
             CameraAction.ResumeRecording ->
                 if (state.isPaused && !state.isStopping) accept(state.copy(isPaused = false)) else ignore(state)
         }
+
+    private fun qualityRebinds(before: CameraUiState, after: CameraUiState, camera: CameraCapability?) =
+        (before.mode == CaptureMode.VIDEO || before.mode == CaptureMode.TIME_LAPSE) &&
+            videoQuality(after, camera) != videoQuality(before, camera)
 
     private fun awaitingEnrichment(state: CameraUiState) =
         reject(state, CameraErrorCode.NOT_READY, "capability scan still in progress")

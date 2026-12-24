@@ -111,7 +111,8 @@ internal suspend fun dualPreviewTimedOut(
  */
 @MainThread
 internal suspend fun awaitClosed(cameras: List<CameraInfo>, mainExecutor: Executor) {
-    if (cameras.isEmpty() || cameras.all { it.cameraState.value?.type == CameraState.Type.CLOSED }) return
+    fun allClosed() = cameras.all { it.cameraState.value?.type == CameraState.Type.CLOSED }
+    if (allClosed()) return
     suspendCancellableCoroutine { cont ->
         val registered = mutableListOf<Pair<LiveData<CameraState>, Observer<CameraState>>>()
         val finished = AtomicBoolean(false)
@@ -124,9 +125,7 @@ internal suspend fun awaitClosed(cameras: List<CameraInfo>, mainExecutor: Execut
         }
         fun check() {
             if (finished.get()) return
-            if (cameras.all { it.cameraState.value?.type == CameraState.Type.CLOSED } &&
-                finished.compareAndSet(false, true)
-            ) {
+            if (allClosed() && finished.compareAndSet(false, true)) {
                 cleanup()
                 cont.resume(Unit)
             }
