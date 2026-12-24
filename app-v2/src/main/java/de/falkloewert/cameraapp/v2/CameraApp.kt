@@ -75,7 +75,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val sphere by viewModel.sphere.collectAsStateWithLifecycle()
     sphere?.let { uri ->
         Dialog(onDismissRequest = { viewModel.showSphere(null) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            SphereViewer(Uri.parse(uri)) { viewModel.showSphere(null) }
+            SphereViewer(uri.toUri()) { viewModel.showSphere(null) }
         }
     }
     val controller = viewModel.filmchen
@@ -198,7 +198,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     when (state.access) {
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
         // Instead of the camera, which unbinds meanwhile.
-        CameraAccess.GRANTED -> if (filmchenList?.editing != null && filmchen != null && controller != null) {
+        CameraAccess.GRANTED -> if (filmchenList?.editing != null && filmchen != null) {
             val folder = filmchenList?.editing
             val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null }
             BackHandler(onBack = viewModel::closeFilmchenEditor)
@@ -229,7 +229,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     },
                 )
             }
-        } else if (filmchenList != null && filmchen != null && controller != null) {
+        } else if (filmchenList != null && filmchen != null) {
             BackHandler(onBack = viewModel::closeFilmchenList)
             FilmchenListScreen(
                 state = filmchen,
