@@ -68,7 +68,7 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `kamera` | `hinten` `vorne` | Kamera-wechseln-Knopf, beim Filmen der oben in der Leiste (#195) | Knopf aktiv (gleiche Linse: nichts zu tun, ok) |
 | `foto` | – | Foto-Knopf beim Filmen rechts neben dem Auslöser (#195); die Aufnahme läuft weiter, auch pausiert | `foto` im Status `true` (Video oder Dual-Video läuft) |
 | `ausloesen` | – | Auslöser (Foto, Video Start/Stopp, Countdown oder laufendes Nachtfoto abbrechen) | Auslöser aktiv (`bereit`) |
-| `seite` | `hilfe` `filmchen-liste` `kamera` | „?“, „Alle Filmchen“ bzw. Zurück | von der Kamera-Seite, „?“ bzw. Filmchen-Knopf sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
+| `seite` | `hilfe` `galerie` `filmchen-liste` `kamera` | „?“, Vorschaubild, „Alle Filmchen“ bzw. Zurück | von der Kamera-Seite, „?“, Vorschaubild bzw. Filmchen-Knopf sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
 | `warte` | – | – | immer (App offen), siehe unten |
 
 Alle Befehle außer `status`, `seite` und `warte` gehen nur auf der Kamera-Seite. Gleicher Modus, gleiche Linse, `an` bei schon an: ok, ohne Wirkung.
@@ -107,7 +107,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 
 | Feld | Werte |
 |---|---|
-| `seite` | `kamera` `hilfe` `filmchen-liste` `filmchen-editor` `berechtigung` |
+| `seite` | `kamera` `hilfe` `galerie` `filmchen-liste` `filmchen-editor` `berechtigung` |
 | `modus` | wie bei `modus`; Dual ist kein Modus, sondern `dual` |
 | `welt` | `foto` `video` |
 | `dual` | `true` `false` |

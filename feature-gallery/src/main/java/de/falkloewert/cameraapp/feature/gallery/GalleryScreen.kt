@@ -56,26 +56,26 @@ fun GalleryScreen(
         return
     }
     Box(Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground)) {
-        val loaded = all ?: return@Box
-        key(viewing) {
+        val loaded = all
+        if (loaded != null) key(viewing) {
             val first = remember { loaded.firstOrNull { it.uri == viewing.uri } }
             val list = remember(loaded) { loaded.filter { first != null && it.filmchen == first.filmchen } }
             if (first == null || list.isEmpty()) {
                 // Deleted elsewhere, or not visible to the app.
                 LaunchedEffect(Unit) { opened = null }
-                return@key
+            } else {
+                Viewer(
+                    first = first,
+                    captures = list,
+                    tiles = tiles,
+                    filmchenOf = filmchenOf,
+                    onSeen = { lastSeen = it.uri },
+                    onBack = { if (viewing.fromOverview) opened = null else onClose() },
+                    onOverview = { folder -> if (folder != null) onFilmchen(folder) else opened = null },
+                    onEditFilmchen = onEditFilmchen,
+                    onSphere = onSphere,
+                )
             }
-            Viewer(
-                first = first,
-                captures = list,
-                tiles = tiles,
-                filmchenOf = filmchenOf,
-                onSeen = { lastSeen = it.uri },
-                onBack = { if (viewing.fromOverview) opened = null else onClose() },
-                onOverview = { folder -> if (folder != null) onFilmchen(folder) else opened = null },
-                onEditFilmchen = onEditFilmchen,
-                onSphere = onSphere,
-            )
         }
     }
 }

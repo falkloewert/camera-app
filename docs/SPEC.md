@@ -42,6 +42,7 @@
 | 8 | **Doppeltippen auf Sucher wechselt Kamera (Selfie ↔ hinten)** | **Erledigt (2026-11-23, `:app-v2`)** | `:app-v2` | Issue #11, PR #43 |
 | 9 | **Serienbilder als Galerie-/Immich-Stapel** | **Offen** (Format-Recherche nötig) | `:feature-camera`, `:core-media` | §4.6 |
 | 10 | **Fokus-Tippen: Helligkeit + Warm/Kalt, Regler am Sucher-Rand** (PM-19, Lage seit #112) | **Erledigt (2026-11-30, `:app-v2`)** | `:app-v2`, `:core-camera` | Issue #55, PR #56 |
+| 11 | **Eigene Galerie** (nur Aufnahmen dieser Kamera: Betrachter, Übersicht, Teilen, Bearbeiten in anderer App) | **Teil 1 gebaut, Abnahme am Pixel offen.** Danach: Löschen mit Rückgängig, Reiter „Filmchen“, frühere Aufnahmen | `:feature-gallery`, `:core-media` | §4.6, Issue #117 |
 
 ---
 
@@ -68,7 +69,7 @@
 - **Pflicht-Anforderung Immich:** Gespeicherte JPEGs müssen von Immich zuverlässig als interaktive 360°-Kugel gerendert werden → standardkonformes **Equirectangular-JPEG** mit vollständigem **GPano-XMP** (`GPano:ProjectionType="equirectangular"`, `GPano:UsePanoramaViewer="True"`, exakte `FullPano*`/`CroppedArea*`-Tags).
 - **Auflösung:** Volle Auflösung ohne OOM (gleiche harte Vorgabe wie PM-17) über den Disk-gestützten Rust-Stitching-Kern (`rust/panorama-stitcher/`).
 - **Bedienung (#244)** In der Foto-Welt „Pano & 360°“ wählen, unten rechts auf die Pille tippen und „360°“ nehmen (#335). Rückkamera am Horizont ausrichten und auslösen. Nacheinander die Punkte in den Kreis führen und die Linie waagerecht halten. Der Sensor steuert die Aufnahmen rundum, dann oberhalb und unterhalb des Horizonts. Erst nach allen Zielen entsteht ein 2:1-JPEG.
-- **Ansehen** Die fertige Kugel öffnet ein Tipp auf das Vorschaubild oder die Benachrichtigung. Wischen dreht den Blick, zwei Finger zoomen. Für frühere Kugeln „360° öffnen“ antippen und ein 2:1-Bild auswählen. Nur die Vorschau ist auf 2048 × 1024 begrenzt.
+- **Ansehen** Die fertige Kugel öffnet die Benachrichtigung oder ein Tipp auf das Vorschaubild und dann „360° ansehen“. Wischen dreht den Blick, zwei Finger zoomen. Für frühere Kugeln „360° öffnen“ antippen und ein 2:1-Bild auswählen. Nur die Vorschau ist auf 2048 × 1024 begrenzt.
 - **Grenzen beider Serien** Rotation-Vector und bekannte Optik erforderlich. Bei aktivem Filmchen oder Dual entfallen beide Modi. Abbruch oder Zurück verwirft die Serie. Das Zusammenfügen läuft im Hintergrund, auch bei geschlossener App, die Kamera ist sofort wieder frei. In die Galerie kommt erst das fertige Bild, sonst lüde Immich es doppelt hoch. Der Wechsel zu einer anderen App beendet eine laufende Aufnahme, ein begonnenes Zusammenfügen geht auch nach Prozessende weiter.
 
 ### 4.2 Feature 2 – Filmchen-Modus (Clip-Tagebuch)
@@ -112,6 +113,7 @@
 
 ### 4.6 Features 8, 9, 10 (Alltags-Wünsche für v2)
 - **Feature 8 (Issue #11) – Doppeltippen wechselt Kamera:** Doppeltippen auf den Sucher wechselt direkt zwischen Front- und Rückkamera (ersetzt das alte Open-Camera-Fotoauslösen auf Doppeltipp).
+- **Feature 11 – Eigene Galerie (#117):** kein Ersatz für die Galerie des Handys, nur die Aufnahmen dieser Kamera. Tipp auf das Vorschaubild zeigt die letzte groß, „Übersicht“ alle nach Tagen. Filmchen-Clips bleiben getrennt. Aufbau und Gesten: `DESIGN-SYSTEM.md` §6.9.
 - **Feature 9 – Serienbilder als Stapel:** Serienbilder sollen in Android-Galerie & Immich als zusammengehöriger Stapel erscheinen (z. B. über Google-Burst-Dateinamen/XMP-Konvention — vor Umsetzung kurz gegen Immich/Galerie verifizieren).
 - **Feature 10 (PM-19) – Fokus-Tippen mit Helligkeit & Warm/Kalt:** Nach Tippen auf eine Sucher-Stelle erscheinen links übereinander am Sucher-Rand (damit rechts die aufklappbare Leiste frei bleibt; im Dual-Modus weicht Helligkeit einer Blase links in die freie Hälfte aus) zwei vertikale Regler für **Helligkeit (Belichtungskompensation)** und **Warm/Kalt (Weißabgleich)** samt Reset-Pfeil (`↺`). Geltungsdauer (Falks Wunsch 2026-12-11, #112, löst die Entscheidung vom 2026-11-30 ab): die Werte bleiben über Tippen, Modus-, Kamerawechsel und App-Neustart, global für alle Kameras und Modi; ein Abzeichen oben links zeigt, solange etwas verstellt wirkt, Tippen darauf setzt beide auf neutral; nahe 0 rastet der Regler mit Haptik auf 0 ein; Helligkeit wird in EV gespeichert, höchstens ±2 EV. Foto und Video gleich. Zeitlupe, Dual und Nacht-Foto nur Helligkeit (die Session nimmt keinen manuellen Weißabgleich; im Dual-Modus wirkt Helligkeit auf das große Bild). Jeder Regler nur, wenn die Kamera ihn meldet. Das Pro-Panel gibt es in v2 noch nicht.
 

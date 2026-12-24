@@ -266,6 +266,20 @@ switch_without_black "timelapse-photo" "Photo|Foto"
 sleep 3
 assert_alive "photo_mode_again"
 
+# Step 7: the thumbnail opens the gallery at the video, its overview shows it too, back returns to the camera (#117)
+tap_ui "Open last capture|Letzte Aufnahme öffnen"
+find_ui "Overview|Übersicht" >/dev/null
+assert_alive "gallery_viewer"
+capture_shot "07-gallery-viewer"
+tap_ui "Overview|Übersicht"
+find_ui "Gallery|Galerie" >/dev/null
+sleep 2
+assert_alive "gallery_overview"
+capture_shot "08-gallery-overview"
+adb shell input keyevent KEYCODE_BACK
+find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
+assert_alive "gallery_closed"
+
 # Final UI hierarchy dump
 dump_ui "${OUT_DIR}/ui-hierarchy-final.xml" || true
 
