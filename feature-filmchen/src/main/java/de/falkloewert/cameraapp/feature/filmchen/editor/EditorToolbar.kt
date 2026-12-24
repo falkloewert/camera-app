@@ -1,0 +1,219 @@
+package de.falkloewert.cameraapp.feature.filmchen.editor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.exoplayer.ExoPlayer
+import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
+import de.falkloewert.cameraapp.feature.filmchen.R
+import de.falkloewert.cameraapp.feature.filmchen.export.ExportPlan
+import de.falkloewert.cameraapp.feature.filmchen.message
+import kotlin.math.abs
+import kotlin.math.roundToLong
+import kotlinx.coroutines.CoroutineScope
+
+/** The toolbar with what each tool does to the [selected] piece. */
+@Composable
+internal fun PieceToolbar(
+    editor: FilmchenEditorState,
+    f: Filmchen,
+    selected: FilmchenClip?,
+    committed: TimelineLayout,
+    timeline: EditorTimelineState,
+    player: ExoPlayer,
+    infos: Map<String, ClipInfo?>,
+    stabilized: StabilizedPreviews,
+    wanted: List<FilmchenClip>,
+    snackbar: SnackbarHostState,
+    scope: CoroutineScope,
+    onTempoOpen: () -> Unit,
+    onStabilizeNote: (String?) -> Unit,
+    onRemoved: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    fun message(text: String) = snackbar.message(scope, text)
+    val selectFirst = stringResource(R.string.filmchen_editor_select_first)
+    val tooClose = stringResource(R.string.filmchen_editor_split_too_close)
+    val outside = stringResource(R.string.filmchen_editor_split_outside)
+    val photoNoSplit = stringResource(R.string.filmchen_editor_photo_no_split)
+    val photoNoSound = stringResource(R.string.filmchen_editor_photo_no_sound)
+    val photoNoTempo = stringResource(R.string.filmchen_editor_photo_no_tempo)
+    val photoNoStabilize = stringResource(R.string.filmchen_editor_photo_no_stabilize)
+    val noteCrop = stringResource(R.string.filmchen_editor_stabilize_note)
+    val noteCropSize = stringResource(R.string.filmchen_editor_stabilize_note_1080)
+    val missingNoEdit = stringResource(R.string.filmchen_editor_missing_no_edit)
+    Toolbar(
+        selected = selected != null,
+        photo = selected?.photo == true,
+        muted = selected?.muted == true,
+        rate = selected?.playbackRate ?: 1.0,
+        fit = selected?.fit == true,
+        stabilize = selected?.photo == false && selected.stabilize,
+        stabilizing = selected?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.pending(p) }?.let { p -> { stabilized.progressOf(p) } },
+        removedCount = f.removed.size,
+        onSplit = {
+            player.pause()
+            val at = committed.timedAt(timeline.timeMs)
+            val span = at?.first
+            if (selected != null && span?.piece?.id != selected.id) {
+                message(outside)
+            } else if (span?.missing == true) {
+                message(missingNoEdit)
+            } else if (span?.piece?.photo == true) {
+                message(photoNoSplit)
+            } else if (span == null) {
+                message(tooClose)
+            } else {
+                val atMs = span.piece.startMs + (at.second * span.piece.playbackRate).roundToLong()
+                val ok = editor.apply { FilmchenEdit.split(it, span.piece.id, atMs) }
+                if (ok) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    editor.selectedId = null
+                } else {
+                    message(tooClose)
+                }
+            }
+        },
+        onTempo = {
+            when {
+                selected == null -> message(selectFirst)
+                selected.photo -> message(photoNoTempo)
+                else -> onTempoOpen()
+            }
+        },
+        onRemove = { selected?.let { p -> editor.apply { FilmchenEdit.remove(it, p.id) } } ?: message(selectFirst) },
+        onFit = { selected?.let { p -> editor.apply { FilmchenEdit.setFit(it, p.id, !p.fit) } } ?: message(selectFirst) },
+        onMute = {
+            when {
+                selected == null -> message(selectFirst)
+                selected.photo -> message(photoNoSound)
+                else -> editor.apply { FilmchenEdit.setMuted(it, selected.id, !selected.muted) }
+            }
+        },
+        onStabilize = {
+            when {
+                selected == null -> message(selectFirst)
+                selected.photo -> message(photoNoStabilize)
+                else -> {
+                    editor.apply { FilmchenEdit.setStabilize(it, selected.id, !selected.stabilize) }
+                    onStabilizeNote(when {
+                        selected.stabilize || !stabilized.pending(selected) -> null
+                        f.clips.any { !it.photo && (infos[it.uri]?.shortSide ?: 0) > ExportPlan.SHORT_SIDE } -> noteCropSize
+                        else -> noteCrop
+                    })
+                }
+            }
+        },
+        onRemoved = onRemoved,
+    )
+}
+
+/** Up to seven tools: they wrap into a second row on a narrow screen or a big font instead of cutting their labels. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Toolbar(
+    selected: Boolean,
+    photo: Boolean,
+    muted: Boolean,
+    rate: Double,
+    fit: Boolean,
+    stabilize: Boolean,
+    stabilizing: (() -> Float)?,
+    removedCount: Int,
+    onSplit: () -> Unit,
+    onTempo: () -> Unit,
+    onRemove: () -> Unit,
+    onFit: () -> Unit,
+    onMute: () -> Unit,
+    onStabilize: () -> Unit,
+    onRemoved: () -> Unit,
+) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+        Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = !photo, on = false, onSplit)
+        Tool(R.drawable.ic_speed, stringResource(R.string.filmchen_editor_tempo, FilmchenLabels.tempo(rate)), selected && !photo, on = abs(rate - 1.0) > FilmchenEdit.RATE_TOLERANCE, onTempo)
+        Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected, on = false, onRemove)
+        Tool(R.drawable.ic_fit, stringResource(R.string.filmchen_editor_fit), selected, on = fit, onFit)
+        Tool(
+            if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+            stringResource(if (muted) R.string.filmchen_editor_sound_off else R.string.filmchen_editor_sound_on),
+            selected && !photo,
+            on = muted,
+            onMute,
+        )
+        Tool(R.drawable.ic_stabilize, stringResource(R.string.filmchen_editor_stabilize), selected && !photo, on = stabilize, onStabilize, ring = stabilizing)
+        if (removedCount > 0) {
+            Tool(R.drawable.ic_restore, stringResource(R.string.filmchen_editor_removed, removedCount), enabled = true, on = false, onRemoved)
+        }
+    }
+}
+
+/** How far the stabilized picture is; turns while it waits for its turn (0). */
+@Composable
+internal fun StabilizeRing(progress: () -> Float, modifier: Modifier) {
+    if (progress() > 0f) {
+        CircularProgressIndicator(progress = progress, modifier = modifier, color = Color.White, strokeWidth = 3.dp, trackColor = Color.White.copy(alpha = 0.25f))
+    } else {
+        CircularProgressIndicator(modifier = modifier, color = Color.White, strokeWidth = 3.dp)
+    }
+}
+
+/** A disabled tool still answers a tap (with "tap a piece first"), so it is only dimmed. */
+@Composable
+private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClick: () -> Unit, ring: (() -> Float)? = null) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .semantics { if (on) this.selected = true }
+            .alpha(if (enabled) 1f else 0.38f)
+            .widthIn(min = 48.dp)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier
+                    .then(if (on) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp)) else Modifier)
+                    .padding(2.dp),
+            )
+            // Around the icon, over its padding: the row keeps its height.
+            if (ring != null) StabilizeRing(ring, Modifier.matchParentSize().requiredSize(38.dp))
+        }
+        Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false)
+    }
+}
