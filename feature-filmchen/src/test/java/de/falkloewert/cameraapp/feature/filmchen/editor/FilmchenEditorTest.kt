@@ -166,7 +166,6 @@ class FilmchenEditorTest {
         assertEquals(2.0, fastLayout.spans[0].piece.playbackRate, 0.0)
     }
 
-    // p1 0..2000, p2 2000..4000, p3 4000..6000
     private fun layout(vararg pieces: FilmchenClip) = TimelineLayout(pieces.toList(), emptySet(), pxPerMs = 1f, missingWidthPx = 50f)
 
     @Test fun anEditKeepsTheLineOnThePictureOfTheSelectedPiece() {
