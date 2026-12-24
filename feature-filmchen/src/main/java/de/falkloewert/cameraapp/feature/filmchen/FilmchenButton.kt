@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -294,7 +295,7 @@ private fun ChoiceRow(
         leadingContent = { RadioButton(selected = selected, onClick = null, modifier = choice) },
         trailingContent = trailing,
         colors = colors,
-        modifier = Modifier.clickableRow(onClick),
+        modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick),
     )
 }
 
