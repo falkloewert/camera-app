@@ -45,6 +45,8 @@ import kotlinx.coroutines.delay
 /** What the preview player shows right now; the player writes it, the editor screen draws it. */
 internal class PreviewState {
     var playing by mutableStateOf(false)
+    // Play was tapped, also while the player still loads: what the button shows and toggles.
+    var playWanted by mutableStateOf(false)
     var compare by mutableStateOf<Compare?>(null)
     var playlistNo by mutableIntStateOf(0)
     var currentId by mutableStateOf<String?>(null)
@@ -94,8 +96,9 @@ internal fun PreviewState.syncPlayer(
     timeline: EditorTimelineState,
     f: Filmchen,
     committed: TimelineLayout,
+    selectedId: () -> String?,
     missing: Set<String>,
-    infos: Map<String, ClipInfo?>,
+    media: EditorMedia,
     failed: MutableList<String>,
     stabilized: StabilizedPreviews,
 ): ImageOutput {
@@ -131,6 +134,10 @@ internal fun PreviewState.syncPlayer(
                 if (isPlaying) still = still?.copy(offsetMs = player.currentPosition, shownAtNanos = System.nanoTime())
             }
 
+            override fun onEvents(player: Player, events: Player.Events) {
+                playWanted = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+            }
+
             override fun onRenderedFirstFrame() {
                 still = null // a video frame is on screen
                 compare?.leftAt?.let { if (playlistNo > it) compare = null } // the player shows the chosen level itself
@@ -159,10 +166,15 @@ internal fun PreviewState.syncPlayer(
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) timeline.timeMs = currentCommitted.totalMs
+                if (state == Player.STATE_READY) media.playerStarted()
+                if (state == Player.STATE_ENDED) {
+                    timeline.timeMs = currentCommitted.totalMs
+                    player.pause() // else the next move of the line would start the film again
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                media.playerStarted()
                 // A clip vanished or lost its grant while the editor was open: it becomes "Clip fehlt".
                 val span = currentCommitted.timed.getOrNull(player.currentMediaItemIndex)
                 val copy = player.currentMediaItem?.localConfiguration?.uri?.takeIf { it.scheme == "file" }?.path
@@ -185,18 +197,21 @@ internal fun PreviewState.syncPlayer(
         val on = compare?.takeIf { it.pieceId == p.id && it.leftAt == null }?.on ?: p.stabilize
         return if (on && !p.photo) stabilized.of(p) else null
     }
-    val photoMimes = committed.timed.filter { !it.missing && it.piece.photo }.map { it.piece.uri to infos[it.piece.uri]?.mimeType }
-    val photosProbed = committed.timed.none { !it.missing && it.piece.photo && it.piece.uri !in infos }
     val playlist = committed.timed.map { PlaylistEntry(it.piece.id, it.piece.uri, it.piece.startMs, it.piece.endMs, it.missing, it.piece.filmMs, playerCopy(it.piece)) }
-    LaunchedEffect(playlist, photoMimes, photosProbed) {
-        // Wait for photo MIME probes before feeding content:// images to ExoPlayer, else mimeType=null fails playback.
-        if (!photosProbed) return@LaunchedEffect
+    LaunchedEffect(playlist, stabilized.loaded) {
+        // Else the copies made earlier would replace the playlist right after it was set.
+        if (!stabilized.loaded) return@LaunchedEffect
         // ponytail: the whole playlist is set again after every edit (a short re-buffer); diff by id if it flickers.
         // A short wait first, so holding ‹ › at a photo sets it once at the end instead of 20 times a second.
-        delay(PLAYLIST_SETTLE_MS)
+        // The first one goes in at once: play works as soon as the editor is there (#336).
+        if (playlistNo > 0) delay(PLAYLIST_SETTLE_MS)
+        // Only the kind of each photo, a content URI has no file extension and without it playback fails. The full
+        // probe of all clips took seconds.
+        val photoTypes = media.photoTypes(committed.timed.filter { !it.missing && it.piece.photo }.map { it.piece.uri }.distinct())
         val items = committed.timed.map { span ->
             val p = span.piece
-            if (span.missing) {
+            // A photo without a type is gone; the probe marks it missing in a moment.
+            if (span.missing || p.photo && p.uri !in photoTypes) {
                 MediaItem.Builder()
                     .setUri(missingPlaceholderUri)
                     .setMediaId(p.id)
@@ -205,7 +220,7 @@ internal fun PreviewState.syncPlayer(
                     .build()
             } else {
                 if (p.photo) {
-                    MediaItem.Builder().setUri(p.uri).setMediaId(p.id).setImageDurationMs(p.lengthMs).setMimeType(infos[p.uri]?.mimeType).build()
+                    MediaItem.Builder().setUri(p.uri).setMediaId(p.id).setImageDurationMs(p.lengthMs).setMimeType(photoTypes[p.uri]).build()
                 } else {
                     videoItem(p, playerCopy(p))
                 }
@@ -217,6 +232,9 @@ internal fun PreviewState.syncPlayer(
         player.prepare()
         playlistNo++
     }
+    // A selected piece plays in a loop (#342). A photo or placeholder repeats the same way.
+    val looping = committed.timed(selectedId()) != null
+    LaunchedEffect(looping) { player.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
     LaunchedEffect(mutedIds, currentId, missing) {
         val isMissing = committed.timed.firstOrNull { it.piece.id == currentId }?.missing == true
         player.volume = if (isMissing || currentId in mutedIds) 0f else 1f
@@ -237,8 +255,17 @@ internal fun PreviewState.syncPlayer(
     LaunchedEffect(playing) {
         while (playing) {
             withFrameNanos { frameNanos = it }
-            val span = currentCommitted.timed.getOrNull(player.currentMediaItemIndex) ?: continue
-            timeline.timeMs = span.startMs + (player.currentPosition / span.playbackRate).roundToLong().coerceIn(0, span.piece.filmMs)
+            // By id: right after an edit the player still has the old playlist, its index may be another piece's.
+            val id = player.currentMediaItem?.mediaId
+            val chosen = currentCommitted.timed(selectedId())
+            if (chosen != null && chosen.piece.id != id) {
+                // It ran on into the next piece just as this one was selected.
+                (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == chosen.piece.id }?.let { player.seekTo(it, 0) }
+                continue
+            }
+            val span = currentCommitted.timed(id) ?: continue
+            val t = span.startMs + (player.currentPosition / span.playbackRate).roundToLong().coerceIn(0, span.piece.filmMs)
+            timeline.timeMs = if (chosen != null) chosen.inside(t) else t
         }
     }
     return stillOutput

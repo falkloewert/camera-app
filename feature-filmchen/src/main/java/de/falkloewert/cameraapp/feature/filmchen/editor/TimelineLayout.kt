@@ -21,6 +21,9 @@ class TimelineLayout(
         val endMs: Long get() = startMs + piece.filmMs
         val right: Float get() = x + width
 
+        /** [timeMs] or the nearest time inside this piece; its end belongs to the next one. */
+        fun inside(timeMs: Long): Long = timeMs.coerceIn(startMs, maxOf(startMs, endMs - 1))
+
         /** Playback rate in the preview player: a missing placeholder already has [FilmchenClip.filmMs] as its item duration. */
         val playbackRate: Double get() = if (missing) 1.0 else piece.playbackRate
     }
@@ -67,6 +70,20 @@ class TimelineLayout(
         val list = timed
         val span = list.firstOrNull { timeMs < it.endMs } ?: list.lastOrNull() ?: return null
         return span to (timeMs - span.startMs).coerceIn(0, span.piece.filmMs)
+    }
+
+    /** The piece [id] if it has a time of its own: selected it plays in a loop with the line inside it (#342). */
+    fun timed(id: String?): Span? = if (id == null) null else timed.firstOrNull { it.piece.id == id }
+
+    /**
+     * The film time after an edit that turned [before] into this layout: with the piece [selectedId] selected the line
+     * stays on the picture it was on, or at least inside that piece.
+     */
+    fun timeAfter(before: TimelineLayout, selectedId: String?, timeMs: Long): Long {
+        val now = timed(selectedId) ?: return timeMs.coerceAtMost(totalMs)
+        val old = before.timed(selectedId)?.takeIf { timeMs in it.startMs until it.endMs } ?: return now.inside(timeMs)
+        val clipMs = old.piece.startMs + (timeMs - old.startMs) * old.playbackRate
+        return now.inside(now.startMs + ((clipMs - now.piece.startMs) / now.playbackRate).roundToLong())
     }
 
     /** Piece boundaries in px, for snapping. */
