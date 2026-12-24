@@ -459,6 +459,16 @@ class ScreenStateTest {
         assertEquals(ModeBarDefaults.MODE_PHOTO, ScreenMode.DUAL_PHOTO.modeBarId())
         assertEquals(ModeBarDefaults.MODE_VIDEO, ScreenMode.DUAL_VIDEO.modeBarId())
 
+        // Panorama and 360° are one entry (#335), also where the lens takes only one of them.
+        assertEquals(listOf("photo", "panorama"), modeBarItems(listOf(ScreenMode.PHOTO, ScreenMode.PANORAMA, ScreenMode.SPHERE)) { it.name }.map { it.id })
+        assertEquals(listOf("photo", "panorama"), modeBarItems(listOf(ScreenMode.PHOTO, ScreenMode.SPHERE)) { it.name }.map { it.id })
+        val both = CameraScreenState(worldModes = listOf(ScreenMode.PHOTO, ScreenMode.PANORAMA, ScreenMode.SPHERE))
+        assertEquals(ScreenMode.PANORAMA, both.modeOfBarItem("panorama"))
+        assertEquals(ScreenMode.SPHERE, both.copy(guidedKind = ScreenMode.SPHERE).modeOfBarItem("panorama"))
+        assertEquals(ScreenMode.PHOTO, both.copy(guidedKind = ScreenMode.SPHERE).modeOfBarItem("photo"))
+        assertEquals(ScreenMode.SPHERE, both.copy(worldModes = listOf(ScreenMode.SPHERE)).modeOfBarItem("panorama"))
+        assertNull(both.copy(worldModes = listOf(ScreenMode.PHOTO)).modeOfBarItem("panorama"))
+
         val items = modeBarItems(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO)) { it.name }
         assertEquals(listOf("PHOTO", "VIDEO"), items.map { it.label })
         assertEquals(listOf(ModeBarDefaults.MODE_PHOTO, ModeBarDefaults.MODE_VIDEO), items.map { it.id })

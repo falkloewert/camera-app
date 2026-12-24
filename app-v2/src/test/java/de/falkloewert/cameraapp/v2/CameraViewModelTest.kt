@@ -174,6 +174,10 @@ class CameraViewModelTest {
         assertEquals(ScreenMode.PANORAMA, vm.guided.value)
         vm.selectBarMode(ScreenMode.SPHERE)
         assertEquals(ScreenMode.SPHERE, vm.guided.value)
+        // Only the choice in the sheet is remembered, the entry of the bar opens it again (#335).
+        vm.chooseGuided(ScreenMode.SPHERE)
+        assertEquals(ScreenMode.SPHERE, vm.guided.value)
+        assertEquals(ScreenMode.SPHERE, state.modeOfBarItem(ScreenMode.PANORAMA.modeBarId()))
         val later = System.currentTimeMillis() + 60_000
         vm.panoramaSaved("content://test/1", true, later)
         assertEquals(true, state.lastSaved?.sphere)
@@ -1333,7 +1337,7 @@ class CameraViewModelTest {
     fun worldSwitchReturnsToTheLastVideoMode() {
         startSession()
         assertEquals(CaptureWorld.PHOTO, state.world)
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), state.worldModes)
+        assertEquals(listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO), state.worldModes)
 
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)

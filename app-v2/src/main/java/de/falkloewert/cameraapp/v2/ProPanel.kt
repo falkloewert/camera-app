@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.view.HapticFeedbackConstants
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -27,6 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -156,17 +159,31 @@ private fun Control.tileLabel() = when (this) {
     else -> error("No tile for $this")
 }
 
+@DrawableRes
+private fun Control.tileIcon(): Int? = when (this) {
+    Control.PRO_BRIGHTNESS -> R.drawable.ic_brightness
+    Control.PRO_WARMTH -> R.drawable.ic_warmth
+    Control.PRO_FOCUS -> R.drawable.ic_focus
+    Control.PRO_ISO -> null
+    Control.PRO_SHUTTER -> R.drawable.ic_shutter_speed
+    Control.PRO_NIGHT -> R.drawable.ic_night
+    else -> error("No tile for $this")
+}
+
+/** One tile of a sheet: symbol (ISO is a word instead) and [label]. */
 @Composable
-private fun TileIcon(tile: Control, active: Boolean, angle: State<Float>) {
-    val icon = when (tile) {
-        Control.PRO_BRIGHTNESS -> R.drawable.ic_brightness
-        Control.PRO_WARMTH -> R.drawable.ic_warmth
-        Control.PRO_FOCUS -> R.drawable.ic_focus
-        Control.PRO_ISO -> null
-        Control.PRO_SHUTTER -> R.drawable.ic_shutter_speed
-        Control.PRO_NIGHT -> R.drawable.ic_night
-        else -> error("No tile for $tile")
+private fun Tile(@DrawableRes icon: Int?, label: String, active: Boolean, angle: State<Float>, modifier: Modifier = Modifier) {
+    Column(modifier.widthIn(min = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        TileIcon(icon, active, angle)
+        Text(
+            label, Modifier.padding(top = CameraSpacing.Xs),
+            color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+        )
     }
+}
+
+@Composable
+private fun TileIcon(@DrawableRes icon: Int?, active: Boolean, angle: State<Float>) {
     val colors = MaterialTheme.colorScheme
     val glyph = if (active) CameraChromeColors.cameraOnAccent else colors.onSurface
     Box(
@@ -201,6 +218,46 @@ private fun Modifier.sheetSurface() = clip(RoundedCornerShape(topStart = SheetCo
         }
     }
 
+/** The sheet itself: surface, grip and closing by a tap beside the tiles. */
+@Composable
+private fun ProSheet(onClose: () -> Unit, tiles: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().sheetSurface()
+            .pointerInput(Unit) { detectTapGestures { onClose() } },
+    ) {
+        val close = stringResource(R.string.pro_close)
+        Box(
+            Modifier.fillMaxWidth().height(CameraSpacing.MinTouchTarget).testTag("PRO_HANDLE")
+                .semantics { dismiss(close) { onClose(); true } },
+            contentAlignment = Alignment.Center,
+        ) { Box(Modifier.size(36.dp, 3.dp).background(MaterialTheme.colorScheme.outline, CircleShape)) }
+        tiles()
+    }
+}
+
+/** Sheet of „Pano & 360°“ (#335): one tile per kind this camera can take, a tap changes it at once and the sheet stays. */
+@Composable
+internal fun PanoSheet(kinds: List<ScreenMode>, chosen: ScreenMode, angle: State<Float>, onChoose: (ScreenMode) -> Unit, onClose: () -> Unit) {
+    ProSheet(onClose) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = CameraSpacing.Md).selectableGroup().testTag(Control.PANO_KIND.name),
+            horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Md),
+        ) {
+            kinds.forEach { kind ->
+                val active = kind == chosen
+                Tile(
+                    kind.kindIcon(), ControlMap.entry(kind).label, active, angle,
+                    Modifier.testTag("${Control.PANO_KIND.name}_${kind.name}")
+                        .selectable(active, role = Role.RadioButton) { if (!active) onChoose(kind) },
+                )
+            }
+        }
+    }
+}
+
+@DrawableRes
+internal fun ScreenMode.kindIcon(): Int = if (this == ScreenMode.SPHERE) R.drawable.ic_sphere else R.drawable.ic_panorama
+
 @Composable
 internal fun ProPanel(
     panel: ProPanelState,
@@ -221,16 +278,7 @@ internal fun ProPanel(
         (it in entry.controls || it in entry.upcoming || it in entry.unavailable) && (it != Control.PRO_NIGHT || nightTile)
     }
     val inset by animateDpAsState(if (changed) 72.dp else CameraSpacing.Md, tween(FADE_MS), label = "resetInset")
-    Column(
-        Modifier.fillMaxSize().sheetSurface()
-            .pointerInput(Unit) { detectTapGestures { onClose() } },
-    ) {
-        val close = stringResource(R.string.pro_close)
-        Box(
-            Modifier.fillMaxWidth().height(CameraSpacing.MinTouchTarget).testTag("PRO_HANDLE")
-                .semantics { dismiss(close) { onClose(); true } },
-            contentAlignment = Alignment.Center,
-        ) { Box(Modifier.size(36.dp, 3.dp).background(colors.outline, CircleShape)) }
+    ProSheet(onClose) {
         Box(Modifier.fillMaxWidth()) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(start = inset, end = CameraSpacing.Md),
@@ -247,19 +295,13 @@ internal fun ProPanel(
                         },
                     )
                     val current = active == tile
-                    Column(
-                        Modifier.widthIn(min = 60.dp)
+                    Tile(
+                        tile.tileIcon(), stringResource(tile.tileLabel()), current, angle,
+                        Modifier
                             .alpha(if (enabled) 1f else LOCKED_ALPHA).testTag(tile.name)
                             .semantics { selected = current; if (!enabled) stateDescription = hint }
                             .clickable(role = Role.Button) { if (enabled) panel.selected = tile else onHint(hint) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        TileIcon(tile, current, angle)
-                        Text(
-                            stringResource(tile.tileLabel()), Modifier.padding(top = CameraSpacing.Xs),
-                            color = colors.onSurface, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                        )
-                    }
+                    )
                 }
             }
             FadeAway(panel.takeIf { changed && Control.PRO_RESET in entry.controls }, Modifier.padding(CameraSpacing.Sm, CameraSpacing.Xs)) {

@@ -183,8 +183,8 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 
 ### 6.5 Modus-Karussell & Unterstes Dock
 - **Modus-Karussell:** Mitte **149 dp** von unten, Höhe **32 dp**, waagerechtes Scrollen mit Snap-to-Center (300 ms), zwischen zwei Texten immer **42 dp** wie bei Google (nicht gleich breite Zellen, sonst zieht das längste Wort alle auseinander), **40 dp** Alpha-Fade an beiden Rändern. Nur echte, hardware-verfügbare Modi anzeigen:
-  - Foto-Welt: `Foto`, `Nacht` (gebaut, #142), `Astro` (#224, nur wo die Linse manuellen Sensor mit Langzeitbelichtung kann) · `Panorama` · `360°` (#244, mit Rotation-Vector und bekanntem Sichtwinkel, außerhalb von Dual und Filmchen)
-  - Video-Welt: `Video · Zeitlupe · Zeitraffer`. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
+  - Foto-Welt (Falk 2026-12-24, #335): `Astro` (#224, nur wo die Linse manuellen Sensor mit Langzeitbelichtung kann) · `Nacht` (#142) · **`Foto`** · `Pano & 360°` (#244, mit Rotation-Vector und bekanntem Sichtwinkel, außerhalb von Dual und Filmchen). Links steht, was mehr Licht einfängt.
+  - Video-Welt: **`Video`** `· Zeitlupe · Zeitraffer`. Links von Video ist Platz für Modi, die mehr Licht einfangen (#266). Foto bzw. Video ist beim Start gewählt. Fehlt ein Modus, bleibt die Reihenfolge der übrigen gleich. Nur Aufnahme-Arten (#125): Dual ist ein Schalter in der Leiste (§6.5b), bei Dual an bleibt Foto bzw. Video markiert. Filmchen ist kein Modus, sondern ein Aufnahme-Ziel (Knopf in der Leiste, SPEC §4.2).
   - Antippen oder wischen. Beim Tippen gleitet die Pille sofort los und die Kamera wechselt gleichzeitig, beim Wischen wechselt sie beim Einrasten (#328). Der zuletzt gewählte Modus gewinnt, auch mitten im Gleiten und beim Wechsel in oder aus Panorama. Zurück geht die Pille nur, wenn die Kamera den Modus ablehnt. Ein zweiter Tipp an derselben Stelle innerhalb von 400 ms gehört zum ersten, auch wenn dort inzwischen ein anderer Modus steht. Die hellgraue Pille bleibt in der Mitte. Ihre Breite folgt beim Gleiten dem Abstand zwischen den Modi und den gemessenen Textbreiten. Die Schrift ist genau innerhalb der Pille dunkel (`onSecondary` auf `secondary`), außerhalb weiß. Kein rechteckiger Tipp-Effekt. Jede Touchfläche ist 48 dp hoch. Ein einzelner Modus bleibt als mittige Beschriftung sichtbar. Während der Aufnahme bleibt der Platz frei.
 - **Unterstes Dock:** Mitte **85 dp** von unten:
   - **Links:** Zahnrad im grauen Kreis (48 dp, `surfaceContainerHighest`, 16 dp zum Rand) öffnet das Einstellungs-Blatt.
@@ -203,53 +203,55 @@ Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11)
 ### 6.5a Bedien-Landkarte (verbindlich, seit 2026-11-30)
 Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschalter) gehört und welches Bedienelement wo erscheinen darf. Quelle im Code: `ControlMap` in `:app-v2`; ein JVM-Test hält diese Tabelle und den Code gleich, ein zweiter prüft sie gegen die Kamera-Regeln (z. B. Warm/Kalt nur wo die Sitzung es erlaubt). Die Oberfläche zeigt höchstens, was hier steht; die Kamera kann weiter einschränken (Capability-Discovery, im Nacht-Foto kein Warm/Kalt). **Ein neues Feature ändert zuerst diese Tabelle**, dann den Code.
 
-**Geführte Serien (#244)** verwenden den Foto-Modusstreifen und das Dock. Die Kamera bindet separat mit 4:3. Vor dem Start gibt es nur feste Linsenstufen (kein Pinch), Licht und Dual bleiben grau. Links liegt das Vorschaubild, rechts der Kamerawechsel (auch per Doppeltipp auf den Sucher), bei 360° stattdessen „360° öffnen“ mit dem Bildwähler. Bei der Aufnahme weichen Leiste, Stufen und Moduswahl der Führung. Nach dem ersten Bild stehen beim Panorama zwei Zielpunkte bereit (links/rechts oder oben/unten), einer an jedem Ende des Aufgenommenen. Der entferntere ist blass. Ein getroffener Punkt ist Signalgelb `#FEE75C`. Abbruch links oder Android-Zurück verwirft die Serie. Das Stopp-Viereck speichert auch einen ausreichend langen Teilschwenk. Für eine Kugel sind alle Ziele nötig. Das Zusammenfügen zeigt ein Ring über dem Vorschaubild, überall wo es steht, und eine Benachrichtigung mit „Anhalten“. Ein liegengebliebenes Panorama bietet die Hinweiskarte mit „Nochmal“ und „Verwerfen“ an.
+**Geführte Serien (#244)** verwenden den Foto-Modusstreifen und das Dock. Panorama und 360° sind in der Moduswahl ein Eintrag, „Pano & 360°“ (#335). Was davon läuft, steht rechts im Dock in der **Pano-Pille** (`PANO_PILL`, Form und Farben der Nacht-Pille, Symbol und Wort). Ein Tipp öffnet das Regler-Blatt mit zwei Kacheln, „Panorama“ und „360°“ (`PANO_KIND`); ein Tipp darauf wechselt sofort, das Blatt bleibt offen und schließt wie in Foto (Griff, Tipp auf leere Fläche, Zurück). Beim Auslösen gehen Pille und Blatt. Die Wahl bleibt, bis die App beendet wird; danach wieder Panorama. In der Kopfzeile steht nichts davon (Falk 2026-12-24). Die Kamera bindet separat mit 4:3. Vor dem Start gibt es nur feste Linsenstufen (kein Pinch), Licht und Dual bleiben grau. Links liegt das Vorschaubild, rechts der Kamerawechsel (auch per Doppeltipp auf den Sucher), bei 360° stattdessen „360° öffnen“ mit dem Bildwähler. Bei der Aufnahme weichen Leiste, Stufen und Moduswahl der Führung. Nach dem ersten Bild stehen beim Panorama zwei Zielpunkte bereit (links/rechts oder oben/unten), einer an jedem Ende des Aufgenommenen. Der entferntere ist blass. Ein getroffener Punkt ist Signalgelb `#FEE75C`. Abbruch links oder Android-Zurück verwirft die Serie. Das Stopp-Viereck speichert auch einen ausreichend langen Teilschwenk. Für eine Kugel sind alle Ziele nötig. Das Zusammenfügen zeigt ein Ring über dem Vorschaubild, überall wo es steht, und eine Benachrichtigung mit „Anhalten“. Ein liegengebliebenes Panorama bietet die Hinweiskarte mit „Nochmal“ und „Verwerfen“ an.
 
 <!-- control-map:start -->
-| Bedienelement | Ort | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Nacht (Foto) `NIGHT` | Astro (Foto) `ASTRO` | Panorama (Foto) `PANORAMA` | 360° (Foto) `SPHERE` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
+| Bedienelement | Ort | Astro (Foto) `ASTRO` | Nacht (Foto) `NIGHT` | Foto (Foto) `PHOTO` | Dual (Foto) `DUAL_PHOTO` | Panorama (Foto) `PANORAMA` | 360° (Foto) `SPHERE` | Video (Video) `VIDEO` | Dual (Video) `DUAL_VIDEO` | Zeitlupe (Video) `SLOW_MOTION` | Zeitraffer (Video) `TIME_LAPSE` |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Ziel und Fortschritt `GUIDE` | Sucher | – | – | – | – | ✓ | ✓ | – | – | – | – |
 | Wasserwaage `LEVEL` | Sucher | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Feste Linsenstufen `PANO_LENS` | über dem Auslöser | – | – | – | – | ✓ | ✓ | – | – | – | – |
 | Serie abbrechen `PANO_CANCEL` | Auslöser-Zeile | – | – | – | – | ✓ | ✓ | – | – | – | – |
 | Kugel öffnen `SPHERE_VIEWER` | Auslöser-Zeile | – | – | – | – | – | ✓ | – | – | – | – |
+| Pano-Pille `PANO_PILL` | Dock rechts | – | – | – | – | ✓ | ✓ | – | – | – | – |
+| Panorama oder 360° `PANO_KIND` | Regler-Blatt | – | – | – | – | ✓ | ✓ | – | – | – | – |
 | Info & Hilfe `HELP` | Schwarzband oben | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Zeitlupen-Stärke `SLOW_MOTION_RATE` | Kopfzeile | – | – | – | – | – | – | – | – | ✓ | – |
 | Zeitraffer-Stärke `TIME_LAPSE_FACTOR` | Kopfzeile | – | – | – | – | – | – | – | – | – | ✓ |
 | Hinweis „Kein Ton“ `MIC_HINT` | Kopfzeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
 | Helligkeit `BRIGHTNESS` | am Fokus-Ring | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
-| Warm/Kalt `WARMTH` | am Fokus-Ring | ✓ | – | – | – | – | – | ✓ | – | – | ✓ |
+| Warm/Kalt `WARMTH` | am Fokus-Ring | – | – | ✓ | – | – | – | ✓ | – | – | ✓ |
 | Verstellt-Hinweis `ADJUSTMENTS` | Kopfzeile | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Zoom-Pille mit Rad `ZOOM` | über dem Auslöser | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
-| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
-| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
-| Regler öffnen `PRO` | Dock rechts | ✓ | – | – | – | – | – | – | – | – | – |
-| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
-| Weißabgleich `PRO_WARMTH` | Regler-Blatt | ✓ | – | grau | grau | – | – | – | – | – | – |
-| Fokus `PRO_FOCUS` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
-| ISO `PRO_ISO` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
-| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | – | grau | grau | – | – | – | – | – | – |
-| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
-| Maßband `PRO_RULER` | über dem Auslöser | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
-| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | – | ✓ | ✓ | – | – | – | – | – | – |
+| Nacht-Pille `NIGHT_PILL` | Dock rechts | ✓ | ✓ | ✓ | – | – | – | – | – | – | – |
+| Nacht-Stufen `NIGHT_SETTING` | über dem Auslöser | ✓ | ✓ | ✓ | – | – | – | – | – | – | – |
+| Regler öffnen `PRO` | Dock rechts | – | – | ✓ | – | – | – | – | – | – | – |
+| Helligkeit `PRO_BRIGHTNESS` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – |
+| Weißabgleich `PRO_WARMTH` | Regler-Blatt | grau | grau | ✓ | – | – | – | – | – | – | – |
+| Fokus `PRO_FOCUS` | Regler-Blatt | grau | grau | grau | – | – | – | – | – | – | – |
+| ISO `PRO_ISO` | Regler-Blatt | grau | grau | grau | – | – | – | – | – | – | – |
+| Verschlusszeit `PRO_SHUTTER` | Regler-Blatt | grau | grau | grau | – | – | – | – | – | – | – |
+| Alle zurücksetzen `PRO_RESET` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – |
+| Maßband `PRO_RULER` | über dem Auslöser | ✓ | ✓ | ✓ | – | – | – | – | – | – | – |
+| Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
 | Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
 | Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
 | Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | – | ✓ |
 | Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| Licht `LIGHT` | Leiste oben rechts | ✓ | ✓ | grau | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
-| Nacht `NIGHT` | Leiste oben rechts | ✓ | grau | – | – | – | – | – | – | – | – |
-| Dual `DUAL` | Leiste oben rechts | ✓ | ✓ | grau | grau | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Licht `LIGHT` | Leiste oben rechts | grau | grau | ✓ | ✓ | grau | grau | ✓ | ✓ | ✓ | ✓ |
+| Nacht `NIGHT` | Leiste oben rechts | – | – | ✓ | grau | – | – | – | – | – | – |
+| Dual `DUAL` | Leiste oben rechts | grau | grau | ✓ | ✓ | grau | grau | ✓ | ✓ | ✓ | ✓ |
 | Filmchen `FILMCHEN` | Leiste oben rechts | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Pause-Timer `PAUSE_TIMER` | Leiste oben rechts | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| Timer `TIMER` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ |
+| Timer `TIMER` | Leiste, aufgeklappt | – | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – |
 | Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | – | – | ✓ | – | – | ✓ |
-| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | ✓ | – | – | – | – | – | ✓ | – | – |
-| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | ✓ | – | – | – | – | – | ✓ | – | – |
-| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | ✓ | – | – | – | – | – | ✓ | – | – |
-| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | ✓ | – | – | – | – | – | ✓ | – | – |
+| Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | – | – | ✓ | – | – | – | ✓ | – | – |
+| Blasen-Look `BUBBLE_LOOK` | an der Blase | – | – | – | ✓ | – | – | – | ✓ | – | – |
+| Blasen-Looks im Durchschalten `BUBBLE_LOOKS` | Einstellungs-Blatt | – | – | – | ✓ | – | – | – | ✓ | – | – |
+| Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | – | – | ✓ | – | – | – | ✓ | – | – |
 
 | Filmchen-Editor | Ort | Sichtbar |
 |---|---|---|
