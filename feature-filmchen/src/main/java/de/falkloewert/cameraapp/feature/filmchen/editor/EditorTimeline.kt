@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -71,9 +72,11 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /** Sorting after a long press: the pieces become equal tiles, the held one follows the finger. */
 internal class Reorder(val id: String, val from: Int, val startX: Float) {
@@ -202,6 +205,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timeline
     val down = awaitFirstDown() // a trim handle consumes its own downs
     val slop = viewConfiguration.touchSlop
     val velocity = VelocityTracker().apply { addPointerInputChange(down) }
+    var way = Offset.Zero // of the finger when it became a pan
+    var lifted = false
     // A finger that stopped a glide has the timeline at once, as in any list.
     val kind = if (fling.caught) Kind.PAN else withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
         while (true) {
@@ -209,9 +214,14 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timeline
             if (event.changes.any { it.isConsumed }) return@withTimeoutOrNull Kind.NONE
             if (event.changes.count { it.pressed } > 1) return@withTimeoutOrNull Kind.PAN
             val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull Kind.NONE
-            if (!change.pressed) return@withTimeoutOrNull Kind.TAP
             velocity.addPointerInputChange(change)
-            if ((change.position - down.position).getDistance() > slop) return@withTimeoutOrNull Kind.PAN
+            // The way first: on a busy phone a quick swipe may come as down and up alone, that is no tap.
+            if ((change.position - down.position).getDistance() > slop) {
+                way = change.position - down.position
+                lifted = !change.pressed
+                return@withTimeoutOrNull Kind.PAN
+            }
+            if (!change.pressed) return@withTimeoutOrNull Kind.TAP
         }
         @Suppress("UNREACHABLE_CODE")
         Kind.NONE
@@ -220,8 +230,10 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timeline
         Kind.TAP -> handler().tap(left() + down.position.x)
         Kind.PAN -> {
             handler().panStart()
+            // What a quick finger did in its first step counts, only the slop is lost.
+            if (abs(way.x) > slop) handler().pan(way.x - slop * sign(way.x))
             var glides = true
-            while (true) {
+            while (!lifted) {
                 val event = awaitPointerEvent()
                 if (event.changes.size > 1) glides = false // the last finger of a zoom does not throw the timeline
                 event.changes.firstOrNull { it.id == down.id }?.let(velocity::addPointerInputChange)

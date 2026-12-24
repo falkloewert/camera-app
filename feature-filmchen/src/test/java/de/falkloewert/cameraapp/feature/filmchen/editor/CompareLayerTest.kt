@@ -16,6 +16,13 @@ class CompareLayerTest {
         }
     }
 
+    @Test fun inALoopTheShortWayRoundCounts() {
+        assertEquals(-20L, loopDrift(4_980, 5_000)) // the layer has started over, the player has not yet
+        assertEquals(20L, loopDrift(-4_980, 5_000))
+        assertEquals(1_000L, loopDrift(1_000, 5_000))
+        assertEquals(-9L, loopDrift(-9, Long.MIN_VALUE + 1)) // length unknown
+    }
+
     @Test fun aSmallGapClosesWithinTwoSecondsWithoutSwinging() {
         for (rate in listOf(0.5, 1.0, 4.0)) for (start in listOf(-200.0, 150.0)) {
             var drift = start
