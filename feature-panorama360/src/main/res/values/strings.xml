@@ -4,7 +4,7 @@
     <string name="cancel">Cancel</string>
     <string name="close">Close</string>
     <string name="open">Open 360°</string>
-    <string name="retry">Retry</string>
+    <string name="retry">Try again</string>
     <string name="sensor_failed">Motion sensor unavailable</string>
     <string name="camera_failed">Cannot open the camera</string>
     <string name="series_failed">Capture failed. Check free space and try again.</string>
@@ -21,7 +21,7 @@
     <string name="degrees">%1$d°</string>
     <string name="covered">%1$d° of %2$d°</string>
     <string name="sphere">360° · follow the targets around you, above and below</string>
-    <string name="waiting">Getting ready…</string>
+    <string name="waiting">Getting ready …</string>
     <string name="targets">%1$d / %2$d</string>
     <string name="saved">Panorama saved</string>
     <string name="discarded">Capture discarded</string>
