@@ -83,6 +83,7 @@ class PieceTrimTest {
         assertEquals(tempo.key, EditorBar.Tempo(video.copy(rate = 2.0)).key)
         assertNotEquals(tempo.key, EditorBar.Tempo(video.copy(id = "p2")).key)
         assertEquals(EditorBar.Trashed(true).key, EditorBar.Trashed(false).key)
-        assertNotEquals(EditorBar.Tools.key, EditorBar.Trashed(true).key)
+        assertEquals(EditorBar.Tools(null).key, EditorBar.Tools(photo).key)
+        assertNotEquals(EditorBar.Tools(null).key, EditorBar.Trashed(true).key)
     }
 }

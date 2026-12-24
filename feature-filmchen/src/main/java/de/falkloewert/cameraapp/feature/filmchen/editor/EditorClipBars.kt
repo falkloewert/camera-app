@@ -38,12 +38,12 @@ import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
 import de.falkloewert.cameraapp.feature.filmchen.R
 
-/** What the slot under the timeline shows. It carries what a bar needs, so one fading out keeps its text. */
+/** What the slot under the timeline shows. It carries what a bar needs, so one fading out keeps its text and its grey. */
 internal sealed interface EditorBar {
     data class Trashed(val canRestore: Boolean) : EditorBar
     data class Missing(val piece: FilmchenClip, val cause: MissingClipCause, val restorable: List<String>) : EditorBar
     data class Tempo(val piece: FilmchenClip) : EditorBar
-    data object Tools : EditorBar
+    data class Tools(val piece: FilmchenClip?) : EditorBar
 
     /** The same key is the same bar with new contents: it changes in place, without a fade. */
     val key: Any get() = if (this is Tempo) piece.id else this::class
