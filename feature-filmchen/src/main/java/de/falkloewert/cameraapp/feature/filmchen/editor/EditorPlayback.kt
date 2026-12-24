@@ -96,6 +96,7 @@ internal fun PreviewState.syncPlayer(
     timeline: EditorTimelineState,
     f: Filmchen,
     committed: TimelineLayout,
+    selectedId: () -> String?,
     missing: Set<String>,
     media: EditorMedia,
     failed: MutableList<String>,
@@ -166,7 +167,10 @@ internal fun PreviewState.syncPlayer(
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) media.playerStarted()
-                if (state == Player.STATE_ENDED) timeline.timeMs = currentCommitted.totalMs
+                if (state == Player.STATE_ENDED) {
+                    timeline.timeMs = currentCommitted.totalMs
+                    player.pause() // else the next move of the line would start the film again
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -228,6 +232,9 @@ internal fun PreviewState.syncPlayer(
         player.prepare()
         playlistNo++
     }
+    // A selected piece plays in a loop (#342). A photo or placeholder repeats the same way.
+    val looping = committed.timed(selectedId()) != null
+    LaunchedEffect(looping) { player.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
     LaunchedEffect(mutedIds, currentId, missing) {
         val isMissing = committed.timed.firstOrNull { it.piece.id == currentId }?.missing == true
         player.volume = if (isMissing || currentId in mutedIds) 0f else 1f
@@ -248,8 +255,17 @@ internal fun PreviewState.syncPlayer(
     LaunchedEffect(playing) {
         while (playing) {
             withFrameNanos { frameNanos = it }
-            val span = currentCommitted.timed.getOrNull(player.currentMediaItemIndex) ?: continue
-            timeline.timeMs = span.startMs + (player.currentPosition / span.playbackRate).roundToLong().coerceIn(0, span.piece.filmMs)
+            // By id: right after an edit the player still has the old playlist, its index may be another piece's.
+            val id = player.currentMediaItem?.mediaId
+            val chosen = currentCommitted.timed(selectedId())
+            if (chosen != null && chosen.piece.id != id) {
+                // It ran on into the next piece just as this one was selected.
+                (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == chosen.piece.id }?.let { player.seekTo(it, 0) }
+                continue
+            }
+            val span = currentCommitted.timed(id) ?: continue
+            val t = span.startMs + (player.currentPosition / span.playbackRate).roundToLong().coerceIn(0, span.piece.filmMs)
+            timeline.timeMs = if (chosen != null) chosen.inside(t) else t
         }
     }
     return stillOutput

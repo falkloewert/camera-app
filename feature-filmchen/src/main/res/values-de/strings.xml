@@ -135,6 +135,7 @@
     <string name="filmchen_editor_split_outside">Die Linie steht nicht im gewählten Stück</string>
     <string name="filmchen_editor_changed">Das Filmchen wurde inzwischen geändert und neu geladen</string>
     <string name="filmchen_editor_play">Abspielen</string>
+    <string name="filmchen_editor_play_loop">Stück in Schleife abspielen</string>
     <string name="filmchen_editor_pause">Pause</string>
     <string name="filmchen_editor_frame_back">Ein Bild zurück</string>
     <string name="filmchen_editor_frame_next">Ein Bild vor</string>
