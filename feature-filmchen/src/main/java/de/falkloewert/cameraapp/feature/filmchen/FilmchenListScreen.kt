@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -368,7 +367,7 @@ private fun Thumbnail(uri: String?) {
             }
         }
     }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = MaterialTheme.shapes.small
     val tile = Modifier.size(56.dp).clip(shape)
     bitmap?.let {
         Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = tile)

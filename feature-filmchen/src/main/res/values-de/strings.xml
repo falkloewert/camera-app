@@ -78,7 +78,6 @@
     <string name="filmchen_editor_removed_text">Nicht im Film. Die Dateien selbst bleiben erhalten.</string>
     <string name="filmchen_editor_bring_back">Zurückholen</string>
     <string name="filmchen_editor_missing">Clip fehlt</string>
-    <string name="filmchen_editor_missing_supporting">Gelöscht oder verschoben</string>
     <string name="filmchen_editor_missing_restore">Wiederherstellen</string>
     <string name="filmchen_editor_missing_restore_all">Alle wiederherstellen (%1$d)</string>
     <string name="filmchen_editor_missing_restored_one">Clip wiederhergestellt</string>
@@ -129,12 +128,9 @@
     <string name="filmchen_editor_pause">Pause</string>
     <string name="filmchen_editor_frame_back">Ein Bild zurück</string>
     <string name="filmchen_editor_frame_next">Ein Bild vor</string>
-    <string name="filmchen_editor_sorting">Ziehen und loslassen</string>
     <string name="filmchen_editor_import_failed">Ließ sich nicht hinzufügen</string>
     <string name="filmchen_editor_empty">Noch keine Stücke. Füge Fotos oder Videos hinzu oder nimm weiter auf.</string>
     <string name="filmchen_editor_piece_range">%1$s bis %2$s</string>
-    <string name="filmchen_editor_new_start">Neuer Anfang</string>
-    <string name="filmchen_editor_new_end">Neues Ende</string>
     <string name="filmchen_export">Exportieren</string>
     <string name="filmchen_export_film">Film</string>
     <string name="filmchen_export_film_supporting">Ein Video, %1$s · %5$s · %2$s · Stereo\nAlbum „%3$s“ · %4$s</string>

@@ -23,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -36,6 +35,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportPlan
@@ -183,9 +183,9 @@ private fun Toolbar(
 @Composable
 internal fun StabilizeRing(progress: () -> Float, modifier: Modifier) {
     if (progress() > 0f) {
-        CircularProgressIndicator(progress = progress, modifier = modifier, color = Color.White, strokeWidth = 3.dp, trackColor = Color.White.copy(alpha = 0.25f))
+        CircularProgressIndicator(progress = progress, modifier = modifier, color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp, trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
     } else {
-        CircularProgressIndicator(modifier = modifier, color = Color.White, strokeWidth = 3.dp)
+        CircularProgressIndicator(modifier = modifier, color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp)
     }
 }
 
@@ -197,7 +197,7 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .semantics { if (on) this.selected = true }
-            .alpha(if (enabled) 1f else 0.38f)
+            .alpha(if (enabled) 1f else CameraUiMetrics.DisabledAlpha)
             .widthIn(min = 48.dp)
             .heightIn(min = 48.dp)
             .padding(horizontal = 4.dp, vertical = 6.dp),
@@ -208,7 +208,7 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
                 painterResource(icon),
                 contentDescription = null,
                 modifier = Modifier
-                    .then(if (on) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp)) else Modifier)
+                    .then(if (on) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small) else Modifier)
                     .padding(2.dp),
             )
             // Around the icon, over its padding: the row keeps its height.

@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.message
 import de.falkloewert.cameraapp.feature.filmchen.rememberSavedText
@@ -96,7 +97,7 @@ internal fun EditorTopBar(
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.filmchen_editor_save_piece)) },
                             // Dimmed but tappable like the tools: the tap says why.
-                            modifier = Modifier.alpha(if (piece != null && !piece.imported && !pieceMissing) 1f else 0.38f),
+                            modifier = Modifier.alpha(if (piece != null && !piece.imported && !pieceMissing) 1f else CameraUiMetrics.DisabledAlpha),
                             onClick = {
                                 menuOpen = false
                                 when {
