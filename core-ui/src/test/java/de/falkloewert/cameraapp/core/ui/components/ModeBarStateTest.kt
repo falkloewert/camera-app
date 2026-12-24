@@ -51,7 +51,7 @@ class ModeBarStateTest {
         fun tap(id: String) = state.choose(ids.indexOf(id))
 
         /** A finger [x] px beside the middle; all labels are 58 px wide and 100 px apart in this test. */
-        fun press(x: Float) = state.choose(modeLabelAt(ids.indices.map { it * 100f }, ids.map { 58 }, 42f, state.position, x))
+        fun press(x: Float) = state.choose(modeLabelAt(modes.indices.map { it * 100f }, modes.map { 58 }, 42f, state.position, x))
 
         fun rests(id: String) {
             test.advanceTimeBy(2_000)
