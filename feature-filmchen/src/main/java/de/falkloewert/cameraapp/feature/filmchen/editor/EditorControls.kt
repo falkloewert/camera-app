@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlinx.coroutines.coroutineScope
@@ -91,7 +91,7 @@ internal fun TimeRow(
             IconButton(
                 onClick = onPlay,
                 enabled = canPlay,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color(0xFF1B1B1B)),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
             ) {
                 Icon(
                     painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
@@ -157,7 +157,7 @@ private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onSte
         Modifier
             .size(48.dp)
             .clip(CircleShape)
-            .alpha(if (enabled) 1f else 0.38f)
+            .alpha(if (enabled) 1f else CameraUiMetrics.DisabledAlpha)
             .semantics {
                 contentDescription = description
                 role = Role.Button

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlin.math.ceil
@@ -143,7 +144,7 @@ internal fun EditorTimeline(
                 .offset { IntOffset((viewWidth / 2f - with(density) { 1.dp.toPx() }).roundToInt(), with(density) { PIECE_TOP.roundToPx() } - 4) }
                 .width(2.dp)
                 .height(PIECE_HEIGHT + 8.dp)
-                .background(Color.White),
+                .background(MaterialTheme.colorScheme.primary),
         )
     }
 }
@@ -259,7 +260,7 @@ private fun PieceView(
             .size(with(density) { width.toDp() }, PIECE_HEIGHT)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier),
+            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
     ) {
         if (span.missing) {
             Column(
@@ -280,13 +281,13 @@ private fun PieceView(
                 Text(
                     FilmchenLabels.seconds(span.piece.filmMs),
                     fontSize = 10.sp,
-                    color = Color.White,
+                    color = CameraChromeColors.primaryGlyph,
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = with(density) { (-x0).coerceAtLeast(0f).toDp() } + handle + 4.dp, bottom = 4.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f), MaterialTheme.shapes.extraSmall)
                         .padding(horizontal = 4.dp),
                 )
             }
@@ -294,9 +295,9 @@ private fun PieceView(
                 Icon(
                     painterResource(R.drawable.ic_volume_off),
                     contentDescription = stringResource(R.string.filmchen_editor_sound_off),
-                    tint = Color.White,
+                    tint = CameraChromeColors.primaryGlyph,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = if (selected) 22.dp else 4.dp, bottom = 4.dp)
-                        .size(16.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)),
+                        .size(16.dp).background(Color.Black.copy(alpha = 0.55f), MaterialTheme.shapes.extraSmall),
                 )
             }
         }
@@ -338,7 +339,7 @@ private fun Handle(x: Float, top: Int, left: Boolean, gestures: TimelineGestures
             .offset { IntOffset(x.roundToInt(), top - 4) }
             .size(HANDLE_WIDTH, PIECE_HEIGHT + 8.dp)
             .clip(shape)
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.primary)
             .pointerInput(left) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -389,7 +390,7 @@ private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifi
             .size(TILE_WIDTH, TILE_HEIGHT)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .then(if (lifted) Modifier.border(3.dp, Color.White, shape) else Modifier),
+            .then(if (lifted) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (span.missing) {
@@ -399,7 +400,7 @@ private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifi
             Text(
                 FilmchenLabels.duration(span.piece.filmMs),
                 fontSize = 10.sp,
-                color = Color.White,
+                color = CameraChromeColors.primaryGlyph,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp),
             )
         }
@@ -411,7 +412,7 @@ private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifi
 internal fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     FilledIconButton(
         onClick = onClick,
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color(0xFF1B1B1B)),
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
         modifier = modifier.size(ADD_SIZE),
     ) {
         Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.filmchen_editor_add))

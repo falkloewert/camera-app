@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -97,8 +98,8 @@ fun recordingName(state: FilmchenState): String? {
 }
 
 /**
- * Round button right of the Foto/Video switch: off it is a plain film mark, on it is filled in the accent colour and
- * carries the clip count of the Filmchen the next clip goes to. The name shows in the sheet and while recording
+ * Round button in the rail top right (`Rail` in `:app-v2`): off it is a plain film mark, on it is filled in the accent
+ * colour and carries the clip count of the Filmchen the next clip goes to. The name shows in the sheet and while recording
  * ([FilmchenRecordingMark]). A tap opens [FilmchenSheet].
  */
 @Composable
@@ -119,7 +120,7 @@ fun FilmchenButton(state: FilmchenState, onClick: () -> Unit, modifier: Modifier
     ) {
         IconButton(
             onClick = onClick,
-            // primary like the active zoom; off it sits bare on the scrim like the settings button.
+            // primary like the active zoom; off it sits bare on the circle the rail puts behind it.
             colors = if (on) {
                 IconButtonDefaults.filledIconButtonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary)
             } else {
@@ -286,7 +287,7 @@ private fun ChoiceRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     // Dimmed only the choice itself: rename and editor stay usable.
-    val choice = Modifier.alpha(if (dimmed) 0.38f else 1f)
+    val choice = Modifier.alpha(if (dimmed) CameraUiMetrics.DisabledAlpha else 1f)
     ListItem(
         headlineContent = { Text(title, modifier = choice) },
         supportingContent = supporting?.let { { Text(it, modifier = choice) } },

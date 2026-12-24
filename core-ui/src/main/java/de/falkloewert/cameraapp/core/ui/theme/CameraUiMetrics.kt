@@ -41,6 +41,9 @@ object CameraUiMetrics {
     // Mode carousel (§6.5)
     val ModeBarHeight = 48.dp
 
-    /** Material 3 disabled opacity (38 %): the disabled shutter and locked rail buttons (#160). */
+    /**
+     * Material 3 disabled opacity (38 %): the disabled shutter, locked controls of rail and Pro panel (#160),
+     * dimmed Filmchen tools and choices.
+     */
     const val DisabledAlpha: Float = 0.38f
 }
