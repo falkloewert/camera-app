@@ -125,7 +125,7 @@ class FilmchenController(
             val all = stored.filterNot { it.folder in expired }
             // Gallery videos keep a persisted read grant; give back the ones no Filmchen uses any more.
             val stillUsed = all.flatMapTo(HashSet()) { it.allUris }
-            val released = stored.filter { it.folder in expired }.flatMap { f -> (f.clips + f.removed.map { it.piece }).filter { it.imported } }
+            val released = stored.filter { it.folder in expired }.flatMap { f -> f.pieces.filter { it.imported } }
                 .map { it.uri }.filter { it !in stillUsed }.distinct()
             if (released.isNotEmpty()) runCatching { media.releaseAccess(released) }
             // A target whose Filmchen is gone (deleted, expired) falls back to a new one.
@@ -383,21 +383,31 @@ class FilmchenController(
         if (clips.isEmpty()) return this
         // Save the target before locking & trashing (like delete()): if target.json cannot be saved nothing moved,
         // and if trashing fails afterwards the old target is restored.
-        val nextTarget = if (target.folder == filmchen.folder) FilmchenTarget(target.enabled) else target
+        val nextTarget = targetWithout(filmchen.folder)
         if (nextTarget != target) store.saveTarget(nextTarget)
         try {
             val locked = filmchen.copy(clipsTrashedAt = now(), updatedAt = now())
             trashAndSave(locked, clips, trashed = true, previous = filmchen, ask = ask)
             return copy(all = merge(all, listOf(locked)), target = nextTarget)
         } catch (e: Exception) {
-            if (target.folder == filmchen.folder) withContext(NonCancellable) {
-                try {
-                    store.saveTarget(target)
-                } catch (undo: Exception) {
-                    Log.w(TAG, "Filmchen target not undone: ${undo.javaClass.simpleName}")
-                }
-            }
+            putTargetBack(filmchen.folder)
             throw e
+        }
+    }
+
+    /** The target once [folder] is locked or gone: it no longer points there, on or off as before. */
+    private fun Snapshot.targetWithout(folder: String): FilmchenTarget =
+        if (target.folder == folder) FilmchenTarget(target.enabled) else target
+
+    /** A failed lock or delete of [folder] may have saved [targetWithout] already: put the old target back. */
+    private suspend fun Snapshot.putTargetBack(folder: String) {
+        if (target.folder != folder) return
+        withContext(NonCancellable) {
+            try {
+                store.saveTarget(target)
+            } catch (undo: Exception) {
+                Log.w(TAG, "Filmchen target not undone: ${undo.javaClass.simpleName}")
+            }
         }
     }
 
@@ -473,7 +483,7 @@ class FilmchenController(
             val clips = if (filmchen.clipsTrashed) emptyList() else clipsToTrash(filmchen)
             // The target first: if it cannot be saved nothing else changed; once the clips are in the trash, a target
             // still pointing here would save the manifest as open again with the next clip.
-            val nextTarget = if (target.folder == folder) FilmchenTarget(target.enabled) else target
+            val nextTarget = targetWithout(folder)
             if (nextTarget != target) store.saveTarget(nextTarget)
             val deleted = filmchen.copy(deletedAt = now(), updatedAt = now())
             trashAndSave(deleted, clips, trashed = true)
@@ -482,14 +492,8 @@ class FilmchenController(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Filmchen delete failed: ${e.javaClass.simpleName}")
-            // The target may already be on disk: put the old one back, else a restart records into a new Filmchen.
-            if (target.folder == folder) withContext(NonCancellable) {
-                try {
-                    store.saveTarget(target)
-                } catch (undo: Exception) {
-                    Log.w(TAG, "Filmchen target not undone: ${undo.javaClass.simpleName}")
-                }
-            }
+            // Else a restart records into a new Filmchen.
+            putTargetBack(folder)
             scope.launch { onFailed() }
             this
         }

@@ -199,7 +199,6 @@ class FilmchenExporter private constructor(
                 }
                 outcome = ExportJob.Done(plan, published.first, published.second)
             } catch (e: CancellationException) {
-                outcome = null
                 throw e
             } catch (e: Exception) {
                 // Only the kind: messages can name paths.
@@ -228,8 +227,7 @@ class FilmchenExporter private constructor(
     private suspend fun writeFilm(plan: ExportPlan, dir: File): File {
         val (pictureEnds, photoMimes) = withContext(Dispatchers.IO) {
             val ends = plan.pieces.filterNot { it.photo }.map { it.uri }.distinct().associateWith(::videoTrackMs)
-            val mimes = plan.pieces.filter { it.photo }.map { it.uri }.distinct().associateWith { mimeTypeOf(app, it) }
-            ends to mimes
+            ends to photoMimeTypes(plan)
         }
         val work = Stabilization(plan)
         val tracks = withContext(Dispatchers.Default) {
@@ -259,15 +257,8 @@ class FilmchenExporter private constructor(
                     .build()
             }
         }
-        val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
-            // Gallery videos may be HDR, own clips are not; one SDR film plays everywhere.
-            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .build()
         val out = File(dir, "film.mp4")
-        // H.264 for messengers and older players, whatever the clips were.
-        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264), out, { it.start(composition, out.path) }) {
-            progress(plan, work.renderProgress(it), plan.pieceAt(it))
-        }
+        transformSdr(items, out) { progress(plan, work.renderProgress(it), plan.pieceAt(it)) }
         return out
     }
 
@@ -298,12 +289,7 @@ class FilmchenExporter private constructor(
         }
         val effects = listOf(track.effect(rate = 1.0), Presentation.createForShortSide(side.coerceIn(2, PREVIEW_SHORT_SIDE) / 2 * 2))
         val item = EditedMediaItem.Builder(piece.mediaItem(end)).setEffects(Effects(listOf(stereo()), effects)).build()
-        val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(item)))
-            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
-            .build()
-        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264), out, { it.start(composition, out.path) }) {
-            onProgress(0.5f + it / 2)
-        }
+        transformSdr(listOf(item), out) { onProgress(0.5f + it / 2) }
     }
 
     private fun CorrectionTrack.effect(rate: Double): MatrixTransformation {
@@ -348,9 +334,7 @@ class FilmchenExporter private constructor(
      * becomes a still clip of its hold time (with its zoom), in its own frame, so editing apps take it like a video.
      */
     private suspend fun writeCuts(plan: ExportPlan, dir: File): List<File> {
-        val photoMimes = withContext(Dispatchers.IO) {
-            plan.pieces.filter { it.photo }.map { it.uri }.distinct().associateWith { mimeTypeOf(app, it) }
-        }
+        val photoMimes = withContext(Dispatchers.IO) { photoMimeTypes(plan) }
         var doneMs = 0L
         return plan.pieces.mapIndexed { i, p ->
             val item = if (p.photo) {
@@ -376,6 +360,10 @@ class FilmchenExporter private constructor(
             )
         }
     }
+
+    /** The MIME type per photo of [plan], for [photoItem]. Blocking. */
+    private fun photoMimeTypes(plan: ExportPlan): Map<String, String?> =
+        plan.pieces.filter { it.photo }.map { it.uri }.distinct().associateWith { mimeTypeOf(app, it) }
 
     /**
      * A photo as a still clip of [ExportPiece.lengthMs] at the rate of own clips; it has no sound of its own. The MIME
@@ -422,6 +410,17 @@ class FilmchenExporter private constructor(
         val clipping = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs)
         end?.takeIf { it > startMs }?.let(clipping::setEndPositionMs)
         return MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping.build()).build()
+    }
+
+    /**
+     * [items] in a row as one file, for the film and the editor's preview: H.264 for messengers and older players,
+     * whatever the clips were, and SDR, as gallery videos may be HDR (own clips are not).
+     */
+    private suspend fun transformSdr(items: List<EditedMediaItem>, out: File, onProgress: (Float) -> Unit) {
+        val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .build()
+        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264), out, { it.start(composition, out.path) }, onProgress)
     }
 
     /** Runs one Transformer export; cancelling the coroutine cancels it. [onProgress] gets 0..1. */
@@ -604,7 +603,7 @@ class FilmchenExporter private constructor(
             MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
                 info.isEncoder && !info.isSoftwareOnly && info.supportedTypes.any { it.equals(MimeTypes.VIDEO_H264, ignoreCase = true) } &&
                     runCatching {
-                        val caps = info.getCapabilitiesForType(MimeTypes.VIDEO_H264).videoCapabilities
+                        val caps = checkNotNull(info.getCapabilitiesForType(MimeTypes.VIDEO_H264).videoCapabilities)
                         caps.areSizeAndRateSupported(width, height, 30.0) || caps.areSizeAndRateSupported(height, width, 30.0)
                     }.getOrDefault(false)
             }
