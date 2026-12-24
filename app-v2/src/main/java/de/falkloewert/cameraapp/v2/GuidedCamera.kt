@@ -13,13 +13,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
+import de.falkloewert.cameraapp.core.ui.components.ModeBarState
 import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.feature.panorama.PanoramaScreen
 
 /** CameraScreen detaches its preview on disposal before the series opens a dedicated 4:3 session. */
 @Composable
-internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: ScreenMode) {
+internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: ScreenMode, modeBar: ModeBarState) {
     val caps by vm.capabilities.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val angle = rememberAnimatedGlyphRotation(state.glyphRotation)
@@ -73,7 +74,7 @@ internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: S
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             ModeBar(items, mode.modeBarId(), { item ->
                                 state.worldModes.find { it.modeBarId() == item.id }?.let(vm::selectBarMode)
-                            }, enabled = !busy)
+                            }, enabled = !busy, state = modeBar)
                             Spacer(Modifier.height(16.dp))
                             WorldSwitch(CaptureWorld.PHOTO, vm::selectWorld, angle)
                         }
