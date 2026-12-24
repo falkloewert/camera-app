@@ -1,12 +1,12 @@
 # Design- & Sprach-Audit (2026-12-24)
 
-**Stand:** `master` @ `3e5eea972` (nach [#305](https://github.com/falkloewert/camera-app/pull/305)); Datei-/Zeilenbezüge nachgezogen auf `e4af6b47f` (nach [#311](https://github.com/falkloewert/camera-app/pull/311)) und für `CameraScreen.kt` auf [#312](https://github.com/falkloewert/camera-app/pull/312) (`8804aff`, beim Nachziehen noch offen, siehe Tabelle unten). **Umfang:** Oberfläche von `:app-v2`, `:core-ui`, `:feature-filmchen`, `:feature-panorama360`, deutsche Texte aller vier Module.
+**Stand:** `master` @ `3e5eea972` (nach [#305](https://github.com/falkloewert/camera-app/pull/305)); Datei-/Zeilenbezüge nachgezogen auf `120b8424b` (nach [#311](https://github.com/falkloewert/camera-app/pull/311) und [#312](https://github.com/falkloewert/camera-app/pull/312), Zuordnung für `CameraScreen.kt` unten). **Umfang:** Oberfläche von `:app-v2`, `:core-ui`, `:feature-filmchen`, `:feature-panorama360`, deutsche Texte aller vier Module.
 **Methode:** Code gelesen und gegen [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) geprüft, Kontraste gerechnet. **Nicht** am Gerät, im Emulator oder mit TalkBack ausprobiert; davon abhängige Punkte tragen „zu prüfen“. Der Bericht ändert keinen Code.
 **Bezug:** [#262](https://github.com/falkloewert/camera-app/issues/262) (Aufräumen), [#161](https://github.com/falkloewert/camera-app/issues/161) (Grautöne).
 
-**`CameraScreen.kt` nach der Aufteilung (#312).** Die Befunde nennen die neuen Orte. Solange #312 nicht gemergt ist, gelten die alten Zeilen:
+**`CameraScreen.kt` nach der Aufteilung (#312).** Die Befunde nennen die neuen Orte:
 
-| alt: `CameraScreen.kt` | neu (#312) |
+| alt: `CameraScreen.kt` (`3e5eea972`) | neu |
 |---|---|
 | `:192` | `FrozenFrame.kt:37` |
 | `:1039`, `:1050`, `:1170`, `:1210` | `CameraScreen.kt:490`, `:501`, `:621`, `:661` |
@@ -122,7 +122,7 @@ Umfang = grob geänderte Zeilen. Jede Spur gehört **einem** Worker, die Pakete 
 ### Unsichtbar (kein Pixel ändert sich)
 | Paket | Spur | Inhalt | Dateien | Umfang |
 |---|---|---|---|---|
-| **U1** zuerst | Kamera | `Presence.kt` nach `:core-ui` (öffentlich), 38-%-Token, `glide` öffentlich | `Presence.kt`, `ShutterButton.kt`, `Level.kt`, Importe in den nutzenden `:app-v2`-Dateien (nach #312 etwa 13 statt 9) | ~60 + Umzug |
+| **U1** zuerst | Kamera | `Presence.kt` nach `:core-ui` (öffentlich), 38-%-Token, `glide` öffentlich | `Presence.kt`, `ShutterButton.kt`, `Level.kt`, Importe in 13 `:app-v2`-Dateien (vor #312: 9) | ~60 + Umzug |
 | **U2** | Filmchen | Tokens, Ecken, 38 %, tote Texte, KDoc | `EditorTimeline.kt`, `EditorControls.kt`, `EditorPreview.kt`, `EditorSheets.kt`, `EditorTopBar.kt`, `EditorToolbar.kt`, `FilmchenButton.kt`, `FilmchenListScreen.kt`, filmchen `strings.xml` | ~50 |
 | **U3** | Filmchen | TalkBack: Häkchen, Auswahl, Werkzeuge | `ExportSheet.kt`, `FilmchenButton.kt`, `EditorToolbar.kt`, `EditorControls.kt` | ~40 |
 | **U4** | Kamera | Tokens; TalkBack: Astro-Zeit, Randregler, Timer-Wahl, Nacht-Stufen, Countdown-Texte | `CameraControls.kt`, `CameraHints.kt`, `AstroUi.kt`, `ViewfinderOverlays.kt`, `Rail.kt`, `NightSettingPill.kt`, app `strings.xml` | ~80 |
@@ -144,6 +144,6 @@ U3 sowie die TalkBack-Teile von U4 und U5 ändern nichts am Bild, wohl aber die 
 - Filmchen: U2 → U3 → S1 → S4 · Kamera: U1 → U4 → S2 → S3 · Panorama: U5 → S5 · Doku: U6 jederzeit.
 - U2 und U5 brauchen das gemergte U1. Danach laufen Filmchen, Kamera und Panorama parallel. `DESIGN-SYSTEM.md` ändert nur die Doku-Spur; S1 bis S3 melden ihr nötige Textänderungen.
 - [#243](https://github.com/falkloewert/camera-app/pull/243) und [#245](https://github.com/falkloewert/camera-app/pull/245) ändern ebenfalls `CameraScreen.kt` (nach #312 aufgeteilt), app `strings.xml` und `DESIGN-SYSTEM.md`, dazu `ProPanel.kt` bzw. `Rail.kt`: Kamera- und Doku-Spur mit ihnen abstimmen.
-- Das Zerlegen der großen Dateien (#262, PR 2) nicht gleichzeitig mit Kamera- oder Filmchen-Spur (Filmchen-Editor mit #311 gemergt, `CameraScreen.kt` mit #312 noch offen).
+- Das Zerlegen der großen Dateien (#262, PR 2) nicht gleichzeitig mit Kamera- oder Filmchen-Spur (erledigt mit #311 und #312).
 
 **Offen für Falk (bei S3/S5):** reines Weiß oder `#E2E2E2` für „An“, und wie viele Schwarz-Stufen über dem Bild bleiben (#161). Empfehlung: reines Weiß, weil Doku und Zoom-Pille es schon so halten.
