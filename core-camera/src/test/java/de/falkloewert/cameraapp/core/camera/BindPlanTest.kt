@@ -249,4 +249,19 @@ class BindPlanTest {
             assertEquals(plan(back), plan(back.copy(lens = LensFacing.FRONT)))
         }
     }
+
+    @Test
+    fun aCarriedClipMayStopOnlyOnceTheNewCameraWritesIntoIt() {
+        fun runs(wrote: Long = 1, paused: Boolean = false, streaming: Boolean = true, since: Long = 1_000) =
+            carriedClipRuns(wrote, paused, streaming, since)
+        assertTrue(runs())
+        assertFalse(runs(wrote = 0))
+        // Late frames of the old encoder do not count while the new preview is dark or may still report the old one.
+        assertFalse(runs(streaming = false))
+        assertFalse(runs(since = FRESH_BIND_MS - 1))
+        // Paused, nothing is written: the time since the bind decides.
+        assertTrue(runs(wrote = 0, paused = true))
+        assertFalse(runs(wrote = 0, paused = true, since = 499))
+        assertFalse(runs(wrote = 0, paused = true, streaming = false))
+    }
 }

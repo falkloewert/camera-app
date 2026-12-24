@@ -134,6 +134,8 @@ class CameraXEngine(
         fileScope = fileScope,
         state = _state,
         useCases = useCases,
+        streaming = { attachment?.streaming?.invoke() },
+        lastBoundAt = { lastBoundAt },
         contentValues = ::contentValues,
         emit = ::emit,
     )
@@ -352,7 +354,7 @@ class CameraXEngine(
             // Read when the next recording starts.
             is CameraAction.SetCaptureFolder -> Unit
             CameraAction.StartRecording -> clips.startRecording()
-            CameraAction.StopRecording -> clips.recording?.stop()
+            CameraAction.StopRecording -> clips.stopRecording()
             // An interrupted recording is stopped but kept until its finalize; CameraX throws on it then.
             CameraAction.PauseRecording -> runCatching { clips.recording?.pause() }
             CameraAction.ResumeRecording -> runCatching { clips.recording?.resume() }
@@ -507,7 +509,7 @@ class CameraXEngine(
         val unbindStarted = SystemClock.elapsedRealtime()
         unbind()
         unbindMs = SystemClock.elapsedRealtime() - unbindStarted
-        clips.recording = kept
+        clips.carryOver(kept)
         // A paused clip stays paused on the new lens, as the state says.
         if (current.isPaused) runCatching { kept?.pause() }
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
