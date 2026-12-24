@@ -36,6 +36,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -199,28 +206,30 @@ fun PanoramaScreen(
         onLevel = error != null && levelled(roll, onLevel)
         onTilt = error != null && levelled(tilt, onTilt)
     }
-    val hint = when {
-        message != null -> stringResource(checkNotNull(message))
-        active != null -> progress(active) + "  " +
-            stringResource(when {
-                active.capturing -> R.string.hold
-                error == null -> R.string.waiting
-                hypot(error.right, error.up) < 12 && abs(error.roll) > 5 -> R.string.straight
-                error.centered -> R.string.hold
-                active.count == 1 && errors.size > 1 -> if (horizontal) R.string.choose_side else R.string.choose_height
-                else -> R.string.aim
-            })
-        camera == null || pose == null -> stringResource(R.string.waiting)
-        steep && !vertical -> stringResource(when {
+    val note = message
+    val instruction = stringResource(when {
+        note != null -> note
+        active != null -> when {
+            active.capturing -> R.string.hold
+            error == null -> R.string.waiting
+            hypot(error.right, error.up) < 12 && abs(error.roll) > 5 -> R.string.straight
+            error.centered -> R.string.hold
+            active.count == 1 && errors.size > 1 -> if (horizontal) R.string.choose_side else R.string.choose_height
+            else -> R.string.aim
+        }
+        camera == null || pose == null -> R.string.waiting
+        steep && !vertical -> when {
             pose.pitch < 0 -> R.string.higher
             sphere -> R.string.lower
             else -> R.string.lower_flat
-        })
-        !ready -> stringResource(R.string.straight)
-        sphere -> stringResource(R.string.sphere)
-        horizontal -> stringResource(R.string.horizontal)
-        else -> stringResource(R.string.vertical)
-    }
+        }
+        !ready -> R.string.straight
+        sphere -> R.string.sphere
+        horizontal -> R.string.horizontal
+        else -> R.string.vertical
+    })
+    val covered = active?.let { progress(it) }
+    val hint = if (note == null && covered != null) "$covered  $instruction" else instruction
     LaunchedEffect(message) {
         if (message == R.string.pano_queued || message == R.string.series_failed || message == R.string.discarded) {
             delay(3500)
@@ -285,16 +294,29 @@ fun PanoramaScreen(
                     .padding(horizontal = 14.dp, vertical = 10.dp).testTag("GUIDE"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(hint, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                // TalkBack announces a new instruction, not every degree: the progress is read at the bar below.
+                Text(
+                    hint, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.clearAndSetSemantics {
+                        text = AnnotatedString(instruction)
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
                 if (message == R.string.camera_failed) {
                     TextButton(onClick = { message = null; retry++ }) { Text(stringResource(R.string.retry)) }
                 }
                 if (active != null) {
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { active.fraction })
+                    LinearProgressIndicator(
+                        progress = { active.fraction },
+                        modifier = Modifier.semantics { covered?.let { stateDescription = it } },
+                    )
                 } else if (work.stuck > 0) {
                     Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.pano_stuck), color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(R.string.pano_stuck), color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                     // One below the other where the two do not fit, instead of a squeezed label.
                     FlowRow(horizontalArrangement = Arrangement.Center) {
                         TextButton(onClick = { PanoramaQueue.discardStuck(context) }) { Text(stringResource(R.string.pano_discard)) }

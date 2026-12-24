@@ -9,6 +9,7 @@
     <string name="camera_failed">Kamera konnte nicht starten</string>
     <string name="series_failed">Aufnahme fehlgeschlagen. Speicherplatz prüfen und erneut versuchen.</string>
     <string name="viewer_failed">Bitte ein 2:1-Kugelbild auswählen.</string>
+    <string name="viewer_image">360°-Kugelbild</string>
     <string name="hold">Ruhig halten</string>
     <string name="aim">Punkt in den Kreis führen</string>
     <string name="straight">Gerade halten</string>

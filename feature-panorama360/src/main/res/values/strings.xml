@@ -9,6 +9,7 @@
     <string name="camera_failed">Cannot open the camera</string>
     <string name="series_failed">Capture failed. Check free space and try again.</string>
     <string name="viewer_failed">Choose a 2:1 equirectangular image.</string>
+    <string name="viewer_image">360° photo</string>
     <string name="hold">Hold still</string>
     <string name="aim">Move the dot into the ring</string>
     <string name="straight">Hold it straight</string>
