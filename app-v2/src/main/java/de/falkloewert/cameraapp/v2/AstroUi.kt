@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -187,7 +188,7 @@ internal fun AstroWaitingHint(modifier: Modifier = Modifier) {
  */
 @Composable
 internal fun AstroCountdownOverlay(seconds: Int, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
-    val description = stringResource(R.string.astro_countdown_description, seconds)
+    val description = pluralStringResource(R.plurals.astro_countdown_description, seconds, seconds)
     var current by remember { mutableIntStateOf(seconds) }
     var previous by remember { mutableStateOf<Int?>(null) }
     var epoch by remember { mutableIntStateOf(0) }
@@ -260,17 +261,16 @@ private val ASTRO_TIMER_TEXT = TextStyle(
 
 /**
  * Large remaining timer of the astro exposure (#224): counts down from the planned total to `0:00`, without a
- * container, in the size of the reference screenshot. Hidden until the first frame gave the plan.
+ * container, in the size of the reference screenshot. Hidden until the first frame gave the plan. TalkBack reads the
+ * time left in words when asked; no live region, it would talk every second for up to four minutes.
  */
 @Composable
 internal fun AstroTimerOverlay(elapsedMs: Long, totalMs: Long, modifier: Modifier = Modifier) {
     if (totalMs <= 0L) return
     val remaining = formatAstroRemaining(elapsedMs, totalMs)
+    val description = astroRemainingDescription(astroRemainingSeconds(elapsedMs, totalMs))
     Box(
-        modifier = modifier.semantics {
-            liveRegion = LiveRegionMode.Polite
-            contentDescription = remaining
-        },
+        modifier = modifier.semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -282,6 +282,18 @@ internal fun AstroTimerOverlay(elapsedMs: Long, totalMs: Long, modifier: Modifie
             softWrap = false,
         )
     }
+}
+
+/** „Noch 3 Minuten 59 Sekunden“; a part that is zero is left out. */
+@Composable
+private fun astroRemainingDescription(seconds: Int): String {
+    val minutes = seconds / 60
+    val rest = seconds % 60
+    val parts = listOfNotNull(
+        if (minutes > 0) pluralStringResource(R.plurals.astro_remaining_minutes, minutes, minutes) else null,
+        if (rest > 0 || minutes == 0) pluralStringResource(R.plurals.astro_remaining_seconds, rest, rest) else null,
+    )
+    return stringResource(R.string.astro_remaining, parts.joinToString(" "))
 }
 
 /**
