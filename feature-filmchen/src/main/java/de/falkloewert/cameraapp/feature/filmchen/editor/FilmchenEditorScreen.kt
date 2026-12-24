@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -54,6 +56,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
 import de.falkloewert.cameraapp.core.media.filmchen.canReadAllMedia
 import de.falkloewert.cameraapp.core.media.filmchen.mediaReadPermissions
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.MissingRestoreResult
 import de.falkloewert.cameraapp.feature.filmchen.R
@@ -421,19 +424,33 @@ fun FilmchenEditorScreen(
             LaunchedEffect(selected?.id, selectedMissing, readOnly) {
                 if (tempoOpen && (readOnly || selected == null || selected.photo || selectedMissing)) tempoOpen = false
             }
-            if (!readOnly && selected?.photo == true && !selectedMissing) {
+            FadeAway(
+                selected?.takeIf { it.photo && !readOnly && !selectedMissing },
+                Modifier.clipToBounds(),
+                slide = Orientation.Vertical,
+            ) { photo ->
                 PhotoRow(
-                    holdMs = selected.lengthMs,
-                    zoom = selected.zoom,
-                    onHold = { ms -> editor.apply { FilmchenEdit.setHold(it, selected.id, ms) } },
-                    onZoom = { on -> editor.apply { FilmchenEdit.setZoom(it, selected.id, on) } },
+                    holdMs = photo.lengthMs,
+                    zoom = photo.zoom,
+                    onHold = { ms -> editor.apply { FilmchenEdit.setHold(it, photo.id, ms) } },
+                    onZoom = { on -> editor.apply { FilmchenEdit.setZoom(it, photo.id, on) } },
                 )
             }
-            when {
-                readOnly -> {
-                    val daysLeft = FilmchenLabels.daysLeft(f.clipsTrashedAt ?: 0L, now())
-                    TrashedClipsBar(
-                        canRestore = daysLeft > 0,
+            fun causeOf(uri: String) = missingCauses[uri] ?: MissingClipCause.IN_TRASH
+            val bar = when {
+                readOnly -> EditorBar.Trashed(canRestore = FilmchenLabels.daysLeft(f.clipsTrashedAt ?: 0L, now()) > 0)
+                selected != null && selectedMissing -> EditorBar.Missing(
+                    piece = selected,
+                    cause = causeOf(selected.uri),
+                    restorable = f.clips.map { it.uri }.distinct().filter { it in missing && causeOf(it) == MissingClipCause.IN_TRASH },
+                )
+                tempoOpen && selected != null && !selected.photo -> EditorBar.Tempo(selected)
+                else -> EditorBar.Tools(selected)
+            }
+            EditorBarSlot(bar) { shownBar ->
+                when (shownBar) {
+                    is EditorBar.Trashed -> TrashedClipsBar(
+                        canRestore = shownBar.canRestore,
                         restoring = restoring,
                         onRestoreAll = {
                             if (restoring) return@TrashedClipsBar
@@ -454,19 +471,12 @@ fun FilmchenEditorScreen(
                             )
                         },
                     )
-                }
-                selectedMissing -> {
-                    val piece = selected!!
-                    val cause = missingCauses[piece.uri] ?: MissingClipCause.IN_TRASH
-                    val restorableUris = f.clips.map { it.uri }.distinct().filter {
-                        it in missing && (missingCauses[it] ?: MissingClipCause.IN_TRASH) == MissingClipCause.IN_TRASH
-                    }
-                    MissingClipBar(
-                        cause = cause,
-                        restorableCount = restorableUris.size,
+                    is EditorBar.Missing -> MissingClipBar(
+                        cause = shownBar.cause,
+                        restorableCount = shownBar.restorable.size,
                         restoring = restoring,
-                        onRestore = { restoreUris(listOf(piece.uri)) },
-                        onRestoreAll = { restoreUris(restorableUris) },
+                        onRestore = { restoreUris(listOf(shownBar.piece.uri)) },
+                        onRestoreAll = { restoreUris(shownBar.restorable) },
                         onGrantPermission = {
                             if (askedPermissionOnce) {
                                 context.startActivity(
@@ -476,33 +486,33 @@ fun FilmchenEditorScreen(
                                 forReading.launch(mediaReadPermissions())
                             }
                         },
-                        onRemove = { editor.apply { FilmchenEdit.remove(it, piece.id) } },
+                        onRemove = { editor.apply { FilmchenEdit.remove(it, shownBar.piece.id) } },
+                    )
+                    is EditorBar.Tempo -> TempoScale(
+                        rate = shownBar.piece.playbackRate,
+                        // Fading out, a scale still settling must not write over an undo.
+                        onRate = { next ->
+                            if (tempoOpen && editor.selectedId == shownBar.piece.id) editor.apply { FilmchenEdit.setRate(it, shownBar.piece.id, next) }
+                        },
+                        onBack = { tempoOpen = false },
+                    )
+                    is EditorBar.Tools -> PieceToolbar(
+                        editor = editor,
+                        f = f,
+                        selected = shownBar.piece,
+                        committed = committed,
+                        timeline = timeline,
+                        player = player,
+                        infos = infos,
+                        stabilized = stabilized,
+                        wanted = wanted,
+                        snackbar = snackbar,
+                        scope = scope,
+                        onTempoOpen = { tempoOpen = true },
+                        onStabilizeNote = { stabilizeNote = it },
+                        onRemoved = { sheet = Sheet.REMOVED },
                     )
                 }
-                else -> if (tempoOpen && selected != null && !selected.photo) {
-                    key(selected.id) {
-                        TempoScale(
-                            rate = selected.playbackRate,
-                            onRate = { next -> editor.apply { FilmchenEdit.setRate(it, selected.id, next) } },
-                            onBack = { tempoOpen = false },
-                        )
-                    }
-                } else PieceToolbar(
-                    editor = editor,
-                    f = f,
-                    selected = selected,
-                    committed = committed,
-                    timeline = timeline,
-                    player = player,
-                    infos = infos,
-                    stabilized = stabilized,
-                    wanted = wanted,
-                    snackbar = snackbar,
-                    scope = scope,
-                    onTempoOpen = { tempoOpen = true },
-                    onStabilizeNote = { stabilizeNote = it },
-                    onRemoved = { sheet = Sheet.REMOVED },
-                )
             }
         }
     }

@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-24 (Filmchen-Editor: TalkBack und ruhige Leisten, Design-Audit U3 + S4, Refs #262)** Mit TalkBack lassen sich Stücke der Zeitleiste jetzt wählen und in 0,5-s-Schritten kürzen oder verlängern; Export-Häkchen, Auswahlzeilen und blasse Werkzeuge nennen ihren Zustand. Griffe reagieren auf 48 statt 18 dp (Aussehen gleich). Werkzeuge, Tempo-Skala und Hinweisleisten blenden in einer festen Höhe über, die Standzeit-Zeile gleitet. Länge auf „Clip fehlt“ in 11 statt 9 sp und hellerem Grau.
 - **2026-12-24 (Filmchen: Tempo und Wortwahl, Design-Audit S1)** Das Tempo im Editor steht jetzt als „0,5×“ statt „0.5x“ (auf Englisch „0.5×“), 0,75 bleibt genau. Tippfehler „kein tempo“ behoben, Fehlertexte sagen „bitte erneut versuchen“, Striche einheitlich „–“.
 - **2026-12-24 (Doku-Wahrheitscheck, Refs #262)** Design-System, Test-Skill, SPEC, ARCHITECTURE und Prüfgrenzen an den Code angeglichen (Nacht-Anzeige, Astro wählbar, Standbild 150 ms, Filmchen-Knopf in der Leiste, `pc-check.sh` statt `check.sh` für docker01); Datei- und Zeilenbezüge im Design-Audit auf die aufgeteilten Dateien gezogen. Kein App-Verhalten geändert.
 - **2026-12-24 (Alt-App entfernt, #262 Teil 1)** `:app` (Open-Camera-Fork), `fastlane/`, `opencamera_source.txt`, `makesrcarchive.bat`, `gpl-3.0.txt`, das alte IDE-Prüfprofil und alte Ignore-Regeln sind weg; CI lädt nur noch die v2- und Spike-APK hoch. `:spike` bleibt. Die Alt-App liegt im Tag `v1-opencamera-archive` und in der Git-Historie. Kein App-Verhalten geändert.

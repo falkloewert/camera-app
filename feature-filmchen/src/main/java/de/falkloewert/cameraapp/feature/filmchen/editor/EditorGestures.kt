@@ -157,6 +157,14 @@ internal fun EditorTimelineState.gestures(
             editor.apply { FilmchenEdit.trim(it, t.id, p.startMs, p.outMs) }
             if (x != null) pendingTime = TimelineLayout(d.clips, missing, pxPerMs, missingWidth).timeAt(x)
         }
+
+        override fun trimTo(id: String, left: Boolean, clipMs: Long): Boolean {
+            val p = editor.filmchen.clips.firstOrNull { it.id == id } ?: return false
+            if (readOnly || p.uri in missing) return false
+            val range = p.trimmedTo(left, clipMs) ?: return false
+            player.pause()
+            return editor.apply { FilmchenEdit.trim(it, id, range.first, range.last) }
+        }
     }
 }
 

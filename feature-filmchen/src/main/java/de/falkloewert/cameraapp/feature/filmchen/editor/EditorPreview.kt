@@ -42,6 +42,7 @@ import androidx.media3.exoplayer.image.ImageOutput
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
@@ -128,14 +129,13 @@ internal fun Preview(
                     contentAlignment = Alignment.Center,
                 ) { StabilizeRing(stabilizing, Modifier.size(44.dp)) }
             }
-            if (note != null) {
+            FadeAway(note, Modifier.align(Alignment.BottomCenter)) {
                 Text(
-                    note,
+                    it,
                     color = CameraChromeColors.primaryGlyph,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .padding(12.dp)
                         .background(Color.Black.copy(alpha = 0.7f), MaterialTheme.shapes.medium)
                         .padding(horizontal = 12.dp, vertical = 8.dp)

@@ -89,7 +89,7 @@ internal fun tempoNearest(position: Double): Int =
     position.roundToInt().coerceIn(0, FilmchenEdit.RATES.lastIndex)
 
 private val TICK_SPACING = 44.dp
-private val BAR_HEIGHT = 84.dp
+internal val BAR_HEIGHT = 84.dp
 private const val FLING_PROJECTION_S = 0.15f
 private const val FLING_MIN_TICKS_PER_S = 1.5f
 
