@@ -100,7 +100,7 @@ class CameraSeriesTest {
                 val bytes = ByteArray(4096)
                 String(bytes, 0, stream.read(bytes), Charsets.ISO_8859_1)
             }
-            assertTrue(header.contains("GPano:CroppedAreaImageWidthPixels=\"${info.outWidth}\""))
+            assertFalse(header.contains("GPano:")) // a partial sweep stays editable in Immich (#345)
         } finally {
             resolver.delete(uri, null, null)
         }
