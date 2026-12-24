@@ -116,10 +116,13 @@ internal fun modePitch(centers: List<Float>, position: Float, forward: Boolean):
     return centers[from + 1] - centers[from]
 }
 
-/** The label [x] pixels right of the bar's middle. The gap belongs to the labels, half to each side. */
-internal fun modeLabelAt(centers: List<Float>, widths: List<Int>, gap: Float, position: Float, x: Float): Int? {
+/**
+ * The label [x] pixels right of the bar's middle. The gap belongs to the labels, half to each side. Beyond the ends the
+ * outermost label counts: a quick finger still aims at the place that label has just left.
+ */
+internal fun modeLabelAt(centers: List<Float>, widths: List<Int>, gap: Float, position: Float, x: Float): Int {
     val at = modeValueAt(centers, position) + x
-    return centers.indices.firstOrNull { abs(at - centers[it]) <= (widths[it] + gap) / 2f }
+    return centers.indices.firstOrNull { at <= centers[it] + (widths[it] + gap) / 2f } ?: centers.lastIndex
 }
 
 /**
@@ -180,9 +183,9 @@ fun ModeBar(
                     val down = awaitFirstDown()
                     val index = modeLabelAt(centers, widths, gap, state.position, down.position.x - size.width / 2f)
                     val up = waitForUpOrCancellation()
-                    if (up != null && index != null) {
+                    if (up != null) {
                         up.consume()
-                        state.tap(index, down.position.x, down.uptimeMillis, gap / 2)
+                        state.choose(index)
                     }
                 }
             }
