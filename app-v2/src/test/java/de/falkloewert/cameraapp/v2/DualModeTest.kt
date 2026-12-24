@@ -51,7 +51,7 @@ class DualModeTest {
 
     @Test
     fun dualIsASwitchInTheRailNotAModeOfTheBar() {
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), state.worldModes)
+        assertEquals(listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO), state.worldModes)
         assertEquals(false, state.rail.dual)
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), state.worldModes)

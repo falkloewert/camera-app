@@ -48,6 +48,8 @@ class AgentCoverageTest {
         Control.PANO_LENS to "noch nicht, eigene Kamera-Sitzung ohne freien Zoom",
         Control.PANO_CANCEL to "noch nicht, die Serie startet nur am Gerät",
         Control.SPHERE_VIEWER to "noch nicht, öffnet den System-Bildwähler",
+        Control.PANO_PILL to "öffnet nur das Blatt mit PANO_KIND",
+        Control.PANO_KIND to "noch nicht, der Befehl modus kennt die geführten Serien nicht",
         Control.PRO to "öffnet nur das Blatt, die Werte haben Befehle",
         Control.PRO_RULER to "steuert den gewählten Wert über helligkeit oder warm",
         Control.PRO_FOCUS to "noch nicht implementiert, nur Vorschau",

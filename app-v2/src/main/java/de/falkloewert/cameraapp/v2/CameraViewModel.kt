@@ -441,6 +441,12 @@ class CameraViewModel(
         )
     }
 
+    /** Panorama or 360° in the sheet of „Pano & 360°“ (#335); kept until the process ends. */
+    fun chooseGuided(kind: ScreenMode) {
+        local.update { it.copy(guidedKind = kind) }
+        selectMode(kind)
+    }
+
     /** Dual switch in the rail: photo and video stay what they are, slow motion and time lapse go to video. */
     fun toggleDual() = setDual(!engine.state.value.dual)
 

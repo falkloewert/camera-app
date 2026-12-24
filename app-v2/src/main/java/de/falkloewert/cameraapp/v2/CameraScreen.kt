@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -95,6 +96,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -124,6 +126,8 @@ fun CameraScreen(
     modeBar: ModeBarState,
     onMicHintClick: () -> Unit,
     updateAvailable: Boolean = false,
+    /** The last picture of the guided series the camera comes from. */
+    guidedPicture: Deferred<Bitmap?>? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -139,7 +143,8 @@ fun CameraScreen(
     val scope = rememberCoroutineScope()
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
-    val frozen = remember(previewView) { FrozenFrame(previewView) }
+    val frozen = remember(previewView) { FrozenFrame(previewView, guidedPicture) }
+    LaunchedEffect(frozen) { frozen.adoptGuided() }
     var lastShownAspect by remember { mutableFloatStateOf(state.viewfinderAspect) }
     val shownViewfinderAspect = state.displayAspect(lastShownAspect, frozen.protectSurface, frozen.image != null)
     // Commit only an applied layout. The overlay and the resize must appear in the same frame.
