@@ -21,6 +21,7 @@ import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
+import de.falkloewert.cameraapp.core.camera.zoomRangeOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -138,6 +139,13 @@ object CameraXCapabilityScanner {
             val supportsNight = runCatching {
                 extensions?.isExtensionAvailable(info.cameraSelector, ExtensionMode.NIGHT) == true
             }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
+            val nightZoomRange = if (supportsNight && extensions != null) {
+                runCatching {
+                    zoomRangeOf(provider.getCameraInfo(extensions.getExtensionEnabledCameraSelector(info.cameraSelector, ExtensionMode.NIGHT)))
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+            } else {
+                null
+            }
             // Query high-speed qualities off Main; only the per-quality CameraX session probe
             // serializes with bindToLifecycle on Main.
             val highSpeed = runCatching { highSpeedProfiles(info) }
@@ -145,6 +153,7 @@ object CameraXCapabilityScanner {
                 .getOrDefault(emptyList())
             cam.copy(
                 supportsNight = supportsNight,
+                nightZoomRange = nightZoomRange,
                 highSpeed = highSpeed,
             )
         }

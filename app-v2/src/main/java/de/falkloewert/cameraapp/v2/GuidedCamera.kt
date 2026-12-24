@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import androidx.activity.compose.BackHandler
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -26,10 +27,17 @@ import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.panorama.PanoramaScreen
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
 /** CameraScreen detaches its preview on disposal before the series opens a dedicated 4:3 session. */
 @Composable
-internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: ScreenMode, modeBar: ModeBarState) {
+internal fun GuidedCamera(
+    vm: CameraViewModel,
+    state: CameraScreenState,
+    mode: ScreenMode,
+    modeBar: ModeBarState,
+    onLeave: (PreviewView) -> Unit,
+) {
     val caps by vm.capabilities.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val angle = rememberAnimatedGlyphRotation(state.glyphRotation)
@@ -54,6 +62,12 @@ internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: S
         if (kind == ScreenMode.SPHERE && facing != LensFacing.BACK) flipLens()
         vm.chooseGuided(kind)
     }
+    // Runs before the frame that takes the series away, so its preview still has a picture to hand over.
+    var preview by remember { mutableStateOf<PreviewView?>(null) }
+    LaunchedEffect(Unit) {
+        vm.guided.first { it == null }
+        preview?.let(onLeave)
+    }
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         PanoramaScreen(
             sphere = sphere,
@@ -61,6 +75,7 @@ internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: S
             initialFacing = initialFacing,
             media = cameraMedia,
             onClose = vm::closeGuided,
+            onPreview = { preview = it },
             shutterBottom = footer.shutterBottom,
             switchButton = { flip ->
                 SideEffect { flipLens = flip }
