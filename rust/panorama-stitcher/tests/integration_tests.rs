@@ -1236,7 +1236,7 @@ fn wobble(i: usize) -> (f64, f64) {
 }
 
 #[test]
-fn shaky_partial_sweeps_have_no_black_border_and_the_heading_of_their_middle() {
+fn shaky_partial_sweeps_have_no_black_border_and_no_360_tag() {
     for (pitch, direction) in [(0.0, 1.0), (0.0, -1.0), (28.0, 1.0)] {
         let poses: Vec<_> = (0..4)
             .map(|i| {
@@ -1251,17 +1251,9 @@ fn shaky_partial_sweeps_have_no_black_border_and_the_heading_of_their_middle() {
             stats.output_width,
             stats.output_height
         );
-        let gpano = stats.gpano_metadata.expect("GPano");
-        let expected = 100.0 + direction * 43.5;
         assert!(
-            (f64::from(gpano.pose_heading_degrees) - expected).abs() < 6.0,
-            "heading {} instead of {expected}",
-            gpano.pose_heading_degrees
-        );
-        assert_eq!(gpano.cropped_area_image_width_pixels, stats.output_width);
-        assert!(
-            gpano.cropped_area_top_pixels + gpano.cropped_area_image_height_pixels
-                <= gpano.full_pano_height_pixels
+            stats.gpano_metadata.is_none(),
+            "partial sweep stays editable"
         );
     }
 }
@@ -1285,9 +1277,8 @@ fn full_ring_keeps_360_degrees_and_a_missing_frame_leaves_a_clean_partial_sweep(
 
     // 12 degrees stay open here, still inside the planner's "full ring" tolerance.
     let partial = stitch_sweep(PanoramaMode::Horizontal, &ring[..11]);
-    let gpano = partial.gpano_metadata.expect("GPano");
-    assert!(gpano.cropped_area_image_width_pixels < gpano.full_pano_width_pixels);
-    assert!(partial.output_width > gpano.full_pano_width_pixels * 8 / 10);
+    assert!(partial.gpano_metadata.is_none());
+    assert!(partial.output_width > full.full_pano_width_pixels * 8 / 10);
     assert!(partial.output_height > 100);
 }
 
