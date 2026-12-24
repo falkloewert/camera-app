@@ -27,8 +27,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -154,7 +156,9 @@ internal fun NightSettingPill(
                     modifier = Modifier
                         .size(CameraUiMetrics.ZoomCellSize)
                         .testTag("${Control.NIGHT_SETTING.name}_${choice.name}")
-                        .semantics {
+                        // Like the zoom stops; not selectable(), the pill's own gesture takes the taps.
+                        .semantics(mergeDescendants = true) {
+                            role = Role.RadioButton
                             selected = active
                             contentDescription = label
                             onClick {

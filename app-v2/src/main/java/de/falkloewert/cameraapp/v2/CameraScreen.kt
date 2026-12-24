@@ -450,6 +450,7 @@ fun CameraScreen(
                     key(tap) {
                         FocusControls(
                             band = sliderBand(state.bubbleCorner, state.warmth != null),
+                            badge = state.adjustmentBadge,
                             center = tap.offset,
                             exposure = state.exposure.takeIf { tap.showSliders },
                             warmth = state.warmth.takeIf { tap.showSliders },

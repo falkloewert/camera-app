@@ -41,7 +41,19 @@
     <string name="mode_astro">Astro</string>
     <string name="astro_waiting_hint">Put the phone down or prop it up</string>
     <string name="astro_waiting_description">Movement detected. Put the phone down or prop it up until the countdown starts.</string>
-    <string name="astro_countdown_description">Astro starts in %1$d seconds</string>
+    <plurals name="astro_countdown_description">
+        <item quantity="one">Astro starts in %1$d second</item>
+        <item quantity="other">Astro starts in %1$d seconds</item>
+    </plurals>
+    <string name="astro_remaining">%1$s left</string>
+    <plurals name="astro_remaining_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="astro_remaining_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
     <string name="astro_shake_hint">Shake detected – hold still</string>
     <string name="astro_cancel">Cancel astro</string>
     <string name="astro_stop_save">Stop astro and save</string>
@@ -157,8 +169,8 @@
     <string name="timer_seconds">%1$d s</string>
     <string name="timer_off">Timer off</string>
     <plurals name="countdown_description">
-        <item quantity="one">Photo in %1$d second, tap the shutter to cancel</item>
-        <item quantity="other">Photo in %1$d seconds, tap the shutter to cancel</item>
+        <item quantity="one">%1$d second left, tap the shutter to cancel</item>
+        <item quantity="other">%1$d seconds left, tap the shutter to cancel</item>
     </plurals>
 
     <string name="notice_in_use_title">Camera in use</string>

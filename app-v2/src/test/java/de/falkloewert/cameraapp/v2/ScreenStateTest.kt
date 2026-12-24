@@ -658,6 +658,8 @@ class ScreenStateTest {
         assertEquals("0:01", formatAstroRemaining(9_001, 10_000))
         assertEquals("0:00", formatAstroRemaining(10_000, 10_000))
         assertEquals("0:00", formatAstroRemaining(60_000, 10_000))
+        assertEquals(239, astroRemainingSeconds(1_001, 240_000))
+        assertEquals(0, astroRemainingSeconds(60_000, 10_000))
         assertEquals("00:00", formatElapsed(0))
     }
 

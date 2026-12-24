@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -455,37 +457,43 @@ private fun TimerCapsule(
         tween(CAPSULE_MS),
         label = "capsule",
     )
-    // Plain 40 dp circles, not IconButton: its 48 dp touch frame would push the choices apart and off centre.
+    // Plain 40 dp circles, not IconButton: its 48 dp touch frame would push the choices apart and off centre. Compose
+    // widens the touch target itself, up to the middle of the gap to the neighbour.
     @Composable
-    fun Choice(on: Boolean, tag: String, onClick: () -> Unit, content: @Composable () -> Unit) = Box(
+    fun Choice(on: Boolean, tag: String, action: Modifier, content: @Composable () -> Unit) = Box(
         Modifier.size(RAIL_BUTTON_SIZE).clip(CircleShape).background(if (on) scheme.onSurface else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick).testTag(tag),
+            .then(action).testTag(tag),
         contentAlignment = Alignment.Center,
     ) { CompositionLocalProvider(LocalContentColor provides if (on) scheme.surface else scheme.onSurface, content = content) }
+    // One of the group: TalkBack says which one is selected, like the zoom stops.
+    fun pick(choice: Int) = Modifier.selectable(selected = choice == seconds, role = Role.RadioButton) { onPick(choice) }
     // The padding gives the 48 dp place of every rail button, so the capsule's right end sits on the rail's axis.
     Box(
         Modifier.padding(CAPSULE_GAP).size(width, RAIL_BUTTON_SIZE).clip(CircleShape).background(overlayContainer()),
         contentAlignment = Alignment.CenterEnd,
     ) {
         // Laid out at full width from the right and clipped by the growing capsule; closed, the choices are left out.
-        Row(Modifier.wrapContentWidth(Alignment.End, unbounded = true), horizontalArrangement = Arrangement.spacedBy(CAPSULE_GAP)) {
+        Row(
+            Modifier.wrapContentWidth(Alignment.End, unbounded = true).then(if (picking) Modifier.selectableGroup() else Modifier),
+            horizontalArrangement = Arrangement.spacedBy(CAPSULE_GAP),
+        ) {
             if (picking || width > RAIL_BUTTON_SIZE) {
                 choices.forEach { choice ->
                     val choiceLabel = stringResource(R.string.timer_seconds, choice)
                     val on = picking && choice == seconds
-                    Choice(on, "${control.name}_$choice", { onPick(choice) }) {
+                    Choice(on, "${control.name}_$choice", pick(choice)) {
                         TimerClock(choice, choiceLabel, digits = if (on) scheme.onSurface else scheme.surface, glyphAngle)
                     }
                 }
             }
             if (picking) {
-                Choice(seconds == 0, "${control.name}_0", { onPick(0) }) {
+                Choice(seconds == 0, "${control.name}_0", pick(0)) {
                     TimerIcon(R.drawable.ic_timer_off_filled, stringResource(R.string.timer_off), glyphAngle)
                 }
             } else {
                 val state = if (seconds > 0) stringResource(R.string.timer_seconds, seconds) else stringResource(R.string.timer_off)
                 Box(Modifier.semantics { stateDescription = state }) {
-                    Choice(seconds > 0, control.name, onOpen) {
+                    Choice(seconds > 0, control.name, Modifier.clickable(role = Role.Button, onClick = onOpen)) {
                         if (seconds > 0) TimerClock(seconds, label, digits = scheme.onSurface, glyphAngle) else TimerIcon(R.drawable.ic_timer, label, glyphAngle)
                     }
                 }

@@ -98,6 +98,21 @@ class ProAdjustmentsTest {
         assertFalse(panel.confirming)
     }
 
+    @Test fun valuesReadTheSameEverywhereWithOneDecimalOrPercentAndARealMinus() {
+        assertEquals("0", exposureText(null, Locale.GERMANY))
+        assertEquals("+0,3 EV", exposureText(1f / 3, Locale.GERMANY))
+        assertEquals("\u22120,7 EV", exposureText(-2f / 3, Locale.GERMANY))
+        assertEquals("\u22121.0 EV", exposureText(-1f, Locale.US))
+        // The Pixel steps by 1/6 EV: every step within an EV keeps its own text. Both directions round alike.
+        assertEquals(6, (1..6).map { exposureText(it / 6f, Locale.GERMANY) }.toSet().size)
+        assertEquals("+0,3 EV", exposureText(0.25f, Locale.GERMANY))
+        assertEquals("\u22120,3 EV", exposureText(-0.25f, Locale.GERMANY))
+        assertEquals("0", warmthText(0f))
+        assertEquals("+50 %", warmthText(0.5f))
+        assertEquals("\u22125 %", warmthText(-1f / WARMTH_STEPS))
+        assertEquals(WARMTH_STEPS, (1..WARMTH_STEPS).map { warmthText(it.toFloat() / WARMTH_STEPS) }.toSet().size)
+    }
+
     @Test fun previewOnlyDisplaysRealSegmentsAndMarksAutomaticExposure() {
         assertEquals("", PreviewReading().infoLine())
         assertEquals("", PreviewReading(aperture = Float.NaN, exposureNs = 0, iso = -1).infoLine())

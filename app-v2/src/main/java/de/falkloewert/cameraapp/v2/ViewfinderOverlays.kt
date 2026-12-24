@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -234,7 +235,8 @@ internal fun rememberShutterFeedback(cue: ShutterCue?, onHandled: (Long) -> Unit
  * Focus ring centered on [center] (pixels in the viewfinder) and vertical sliders stacked on the left edge of the
  * viewfinder (Pixel Camera style, #112): brightness on top, warm/cold below (orange-to-blue track), with a reset arrow
  * above whenever either value is off neutral. Keeping both on the left leaves the right edge completely free for the
- * expandable rail; [band] moves a lone brightness slider in Dual mode away from a left-corner bubble.
+ * expandable rail; [band] moves a lone brightness slider in Dual mode away from a left-corner bubble. [badge] holds the
+ * camera's values, TalkBack reads them on the sliders.
  * The ring pulses in and fades out; the sliders hold longer, any move starts their hold again, then [onGone].
  * Compose it once per tap, e.g. inside `key(tap)`.
  */
@@ -249,6 +251,7 @@ internal fun FocusControls(
     onGone: () -> Unit,
     modifier: Modifier = Modifier,
     band: SliderBand = SliderBand.CENTER,
+    badge: AdjustmentBadge? = null,
 ) {
     val pulse = remember { Animatable(FOCUS_RING_PULSE_FROM) }
     val alpha = remember { Animatable(1f) }
@@ -341,6 +344,7 @@ internal fun FocusControls(
                     },
                     icon = R.drawable.ic_brightness,
                     label = R.string.focus_brightness,
+                    valueText = exposureText(badge?.exposureEv),
                     tag = Control.BRIGHTNESS,
                     interactionSource = exposureDrag,
                     warmthGradient = false,
@@ -360,6 +364,7 @@ internal fun FocusControls(
                     },
                     icon = R.drawable.ic_warmth,
                     label = R.string.focus_warmth,
+                    valueText = warmthText(badge?.warmth),
                     tag = Control.WARMTH,
                     interactionSource = warmthDrag,
                     warmthGradient = true,
@@ -405,6 +410,7 @@ private fun FocusSlider(
     onMove: (Float) -> Unit,
     @DrawableRes icon: Int,
     @StringRes label: Int,
+    valueText: String,
     tag: Control,
     interactionSource: MutableInteractionSource,
     warmthGradient: Boolean,
@@ -451,6 +457,7 @@ private fun FocusSlider(
             )
             .semantics {
                 contentDescription = description
+                stateDescription = valueText
                 progressBarRangeInfo = ProgressBarRangeInfo(position.value, range)
                 setProgress {
                     moveTo(it)
