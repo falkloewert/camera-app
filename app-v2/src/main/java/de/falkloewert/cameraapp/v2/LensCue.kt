@@ -34,9 +34,6 @@ import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Darkens the frozen frame of a lens switch, so the white cue also reads over a white scene (Falk 2026-12-23). */
-internal val LENS_CUE_DIM = Color.Black.copy(alpha = 0.24f)
-
 /**
  * The lens a switch is heading for, while its picture is not there yet; null otherwise. Every change of [lens] counts,
  * whoever asked for it (button, double tap, agent), the first value does not. [waiting] is snapshot state: the camera

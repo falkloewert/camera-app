@@ -67,6 +67,9 @@ internal class ViewfinderTransition {
         }
     }
 
+    /** [viewStreams] as an answer about the new session. [strict] doubts it until the old session's end was seen. */
+    fun newSessionStreams(viewStreams: Boolean, strict: Boolean): Boolean = viewStreams && (!strict || phase != Phase.WAITING)
+
     /** Fade finished, timeout hit or bind failed: forget the frame; late captures of this cycle are dropped. */
     fun clear() {
         phase = Phase.IDLE

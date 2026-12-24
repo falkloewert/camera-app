@@ -25,6 +25,20 @@ class ViewfinderTransitionTest {
     }
 
     @Test
+    fun leavingDualDoesNotTakeTheOldStreamForTheNewSession() {
+        val transition = ViewfinderTransition()
+        assertTrue("nothing rebinds", transition.newSessionStreams(viewStreams = true, strict = true))
+        transition.begin(oldStreaming = true)
+        assertFalse("still the dual stream", transition.newSessionStreams(viewStreams = true, strict = true))
+        transition.streamState(false)
+        assertFalse(transition.newSessionStreams(viewStreams = false, strict = true))
+        transition.streamState(true)
+        assertTrue(transition.newSessionStreams(viewStreams = true, strict = true))
+        transition.clear()
+        assertTrue(transition.newSessionStreams(viewStreams = true, strict = true))
+    }
+
+    @Test
     fun repeatedSwitchesCaptureAgainAndShowTheFrameEveryTime() {
         val transition = ViewfinderTransition()
         repeat(5) { switch ->
