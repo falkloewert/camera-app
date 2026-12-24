@@ -44,81 +44,80 @@ internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: S
     val sphere = mode == ScreenMode.SPHERE
     val items = cameraModeItems(state.worldModes)
     // The series owns its lens (button and double tap); the arrows follow what it reports.
-    var start by remember { mutableStateOf(SeriesStart(if (sphere) LensFacing.BACK else state.lens)) }
-    var facing by remember { mutableStateOf(start.facing) }
+    val initialFacing = remember { if (sphere) LensFacing.BACK else state.lens }
+    var facing by remember { mutableStateOf(initialFacing) }
+    var flipLens by remember { mutableStateOf({}) }
     val switchTurn = rememberSwitchTurn(facing)
     val sheet = rememberProSheetMotion(footer.panelHeight)
     fun choose(kind: ScreenMode) {
-        // A sphere is taken with the back camera. Otherwise the session goes on, without a black picture in between.
-        if (kind == ScreenMode.SPHERE && facing != LensFacing.BACK) start = SeriesStart(LensFacing.BACK)
+        // A sphere is taken with the back camera. The series switches as with its own button, so the preview stays.
+        if (kind == ScreenMode.SPHERE && facing != LensFacing.BACK) flipLens()
         vm.chooseGuided(kind)
     }
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-        key(start) {
-            PanoramaScreen(
-                sphere = sphere,
-                capabilities = caps,
-                initialFacing = start.facing,
-                media = cameraMedia,
-                onClose = vm::closeGuided,
-                shutterBottom = footer.shutterBottom,
-                switchButton = { flip -> LensSwitchButton(enabled = true, angle, switchTurn, onClick = flip) },
-                thumbnail = {
-                    LastCaptureThumbnail(state.lastSaved, angle, { media ->
-                        if (media.sphere) vm.showSphere(media.uri)
-                        else if (!openInGallery(context, media)) vm.onViewerMissing()
-                    }, vm::onThumbnailMissing)
-                },
-                chrome = { busy, lens ->
-                    SideEffect { facing = lens.facing }
-                    val light = when {
-                        lens.facing == LensFacing.FRONT -> LightKind.RING
-                        lens.hasFlashUnit -> LightKind.FLASH
-                        else -> null
-                    }
-                    val locks = entry.locked.filterTo(mutableSetOf()) { it != Control.DUAL || caps.supportsDual }
-                    val visibility = if (busy) Presence.GONE else Presence.SHOWN
-                    Presence(visibility, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
-                        Rail(
-                            rail = RailState(locked = RailLock(mode, locks, light)), filmchen = null, glyphAngle = angle,
-                            onLight = {}, onNight = {}, onDual = {}, onOpenFilmchen = {}, onFilmchenBounds = {},
-                            onTimer = {}, timerPicking = false, onTimerPicking = {}, onGrid = {}, onPauseTimer = {}, onSwitchLens = {},
-                        )
-                    }
-                    // After the series' own handler, so Back closes the sheet first.
-                    BackHandler(enabled = sheet.visible && !busy) { sheet.moveTo(false) }
-                    LaunchedEffect(busy) { if (busy && sheet.visible) sheet.moveTo(false) }
-                    Presence(visibility, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footer.panelHeight).clipToBounds()) {
-                        Locked(sheet.visible) {
-                            Column(Modifier.fillMaxSize().graphicsLayer {
-                                alpha = (sheet.position.requireOffset() / sheet.heightPx).coerceIn(0f, 1f)
-                            }) {
-                                ModeBar(
-                                    items, mode.barMode.modeBarId(), { item -> state.modeOfBarItem(item.id)?.let(vm::selectBarMode) },
-                                    enabled = !busy && !sheet.visible, state = modeBar,
-                                )
-                                GuidedDock(mode, vm::selectWorld, angle) { sheet.moveTo(true) }
-                            }
-                        }
-                        if (sheet.visible) {
-                            Box(
-                                Modifier.fillMaxSize().offset { IntOffset(0, sheet.position.requireOffset().roundToInt()) }
-                                    .proSheetDrag(sheet, !busy),
-                            ) {
-                                Locked(!sheet.dragging && !sheet.position.targetValue) {
-                                    PanoSheet(state.worldModes.filter { it.guided }, mode, angle, ::choose) { sheet.moveTo(false) }
-                                }
-                            }
+        PanoramaScreen(
+            sphere = sphere,
+            capabilities = caps,
+            initialFacing = initialFacing,
+            media = cameraMedia,
+            onClose = vm::closeGuided,
+            shutterBottom = footer.shutterBottom,
+            switchButton = { flip ->
+                SideEffect { flipLens = flip }
+                LensSwitchButton(enabled = true, angle, switchTurn, onClick = flip)
+            },
+            thumbnail = {
+                LastCaptureThumbnail(state.lastSaved, angle, { media ->
+                    if (media.sphere) vm.showSphere(media.uri)
+                    else if (!openInGallery(context, media)) vm.onViewerMissing()
+                }, vm::onThumbnailMissing)
+            },
+            chrome = { busy, lens ->
+                SideEffect { facing = lens.facing }
+                val light = when {
+                    lens.facing == LensFacing.FRONT -> LightKind.RING
+                    lens.hasFlashUnit -> LightKind.FLASH
+                    else -> null
+                }
+                val locks = entry.locked.filterTo(mutableSetOf()) { it != Control.DUAL || caps.supportsDual }
+                val visibility = if (busy) Presence.GONE else Presence.SHOWN
+                Presence(visibility, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+                    Rail(
+                        rail = RailState(locked = RailLock(mode, locks, light)), filmchen = null, glyphAngle = angle,
+                        onLight = {}, onNight = {}, onDual = {}, onOpenFilmchen = {}, onFilmchenBounds = {},
+                        onTimer = {}, timerPicking = false, onTimerPicking = {}, onGrid = {}, onPauseTimer = {}, onSwitchLens = {},
+                    )
+                }
+                // After the series' own handler, so Back closes the sheet first.
+                BackHandler(enabled = sheet.visible && !busy) { sheet.moveTo(false) }
+                LaunchedEffect(busy) { if (busy && sheet.visible) sheet.moveTo(false) }
+                Presence(visibility, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footer.panelHeight).clipToBounds()) {
+                    Locked(sheet.visible) {
+                        Column(Modifier.fillMaxSize().graphicsLayer {
+                            alpha = (sheet.position.requireOffset() / sheet.heightPx).coerceIn(0f, 1f)
+                        }) {
+                            ModeBar(
+                                items, mode.barMode.modeBarId(), { item -> state.modeOfBarItem(item.id)?.let(vm::selectBarMode) },
+                                enabled = !busy && !sheet.visible, state = modeBar,
+                            )
+                            GuidedDock(mode, vm::selectWorld, angle) { sheet.moveTo(true) }
                         }
                     }
-                },
-            )
-        }
+                    if (sheet.visible) {
+                        Box(
+                            Modifier.fillMaxSize().offset { IntOffset(0, sheet.position.requireOffset().roundToInt()) }
+                                .proSheetDrag(sheet, !busy),
+                        ) {
+                            Locked(!sheet.dragging && !sheet.position.targetValue) {
+                                PanoSheet(state.worldModes.filter { it.guided }, mode, angle, ::choose) { sheet.moveTo(false) }
+                            }
+                        }
+                    }
+                }
+            },
+        )
     }
 }
-
-/** The lens a series begins with. A new one, also with the same lens, sets the camera up anew. */
-private class SeriesStart(val facing: LensFacing)
 
 /** Same places as the camera's dock; the settings have nothing for a series. */
 @Composable
