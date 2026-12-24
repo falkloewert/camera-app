@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
-import android.graphics.Matrix
 import android.graphics.YuvImage
 import android.net.Uri
 import android.provider.MediaStore
@@ -28,14 +27,8 @@ internal object AstroPhoto {
             "astro JPEG encoding failed"
         }
         val decoded = BitmapFactory.decodeByteArray(jpeg.toByteArray(), 0, jpeg.size()) ?: error("astro JPEG decode failed")
-        val upright = if (clockwiseDegrees % 360 == 0) {
-            decoded
-        } else {
-            val turn = Matrix().apply { postRotate(clockwiseDegrees.toFloat()) }
-            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, turn, true).also {
-                if (it !== decoded) decoded.recycle()
-            }
-        }
+        val upright = decoded.turnedClockwise(clockwiseDegrees)
+        if (upright !== decoded) decoded.recycle()
         val resolver = context.contentResolver
         val uri: Uri = resolver.writePending(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) { uri ->
             val out = resolver.openOutputStream(uri) ?: error("cannot open $uri")

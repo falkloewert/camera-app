@@ -68,10 +68,7 @@ object CameraXCapabilityScanner {
             val provider = ProcessCameraProvider.awaitInstance(appContext)
             val manager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val errors = mutableListOf<String>()
-            val preferredFacing = when (preferredLens) {
-                LensFacing.BACK -> CameraSelector.LENS_FACING_BACK
-                LensFacing.FRONT -> CameraSelector.LENS_FACING_FRONT
-            }
+            val preferredFacing = preferredLens.toCameraX()
             // Stable sort keeps CameraX's relative camera order per facing while scanning preferredLens first.
             val orderedInfos = provider.availableCameraInfos.sortedBy { it.lensFacing != preferredFacing }
 
@@ -286,6 +283,11 @@ internal fun concurrentFrontBack(provider: ProcessCameraProvider): Pair<CameraIn
         val front = infos.firstOrNull { it.lensFacing == CameraSelector.LENS_FACING_FRONT }
         if (back != null && front != null) back to front else null
     }
+
+internal fun LensFacing.toCameraX(): Int = when (this) {
+    LensFacing.BACK -> CameraSelector.LENS_FACING_BACK
+    LensFacing.FRONT -> CameraSelector.LENS_FACING_FRONT
+}
 
 internal fun Quality.toVideoQuality(): VideoQuality? = when (this) {
     Quality.SD -> VideoQuality.SD

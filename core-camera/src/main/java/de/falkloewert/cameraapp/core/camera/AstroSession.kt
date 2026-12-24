@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
-import android.graphics.Matrix
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -23,6 +22,7 @@ import android.util.Log
 import android.util.Size
 import android.view.Surface
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.media.turnedClockwise
 import java.nio.ByteBuffer
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -173,7 +173,6 @@ internal class AstroCameraSession(
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun createSession(camera: CameraDevice) {
         val reader = imageReader ?: return fail(CameraErrorCode.CAPTURE_FAILED, "no reader")
         val config = SessionConfiguration(
@@ -509,8 +508,7 @@ internal fun previewBitmap(frame: AstroYuv, maxEdge: Int, rotationDegrees: Int =
         }
     }
     val raw = Bitmap.createBitmap(pixels, pw, ph, Bitmap.Config.ARGB_8888)
-    if (rotationDegrees % 360 == 0) return raw
-    val turned = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(rotationDegrees.toFloat()) }, true)
+    val turned = raw.turnedClockwise(rotationDegrees)
     if (turned !== raw) raw.recycle()
     return turned
 }
