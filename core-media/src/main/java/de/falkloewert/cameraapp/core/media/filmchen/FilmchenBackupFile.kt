@@ -52,7 +52,7 @@ class MediaStoreFilmchenBackupFile(context: Context, documentsAlbum: String) : F
     /** Where the file picker opens: the backup's folder. */
     val pickerStart: Uri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE, "primary:" + dir.trimEnd('/'))
 
-    override suspend fun write(text: String) = writeMutex.withLock {
+    override suspend fun write(text: String): Unit = writeMutex.withLock {
         withContext(Dispatchers.IO) {
             val resolver = appContext.contentResolver
             val bytes = text.toByteArray()
@@ -63,19 +63,11 @@ class MediaStoreFilmchenBackupFile(context: Context, documentsAlbum: String) : F
                 writeToUri(resolver, uri, bytes)
             } catch (e: Exception) {
                 own = null
+                if (cached == null) throw e
                 // If the cached URI was deleted externally, recreate immediately instead of losing this backup.
-                if (cached != null) {
-                    val fresh = findOwn() ?: createOwn(resolver)
-                    own = fresh
-                    try {
-                        writeToUri(resolver, fresh, bytes)
-                        return@withContext
-                    } catch (retryError: Exception) {
-                        own = null
-                        throw retryError
-                    }
-                }
-                throw e
+                val fresh = findOwn() ?: createOwn(resolver)
+                writeToUri(resolver, fresh, bytes)
+                own = fresh
             }
         }
     }

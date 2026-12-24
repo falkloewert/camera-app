@@ -1,7 +1,6 @@
 package de.falkloewert.cameraapp.core.media.filmchen
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
  * "Filmchen-Sicherung": a copy of every manifest, the recording target and the settings, kept in the shared storage
@@ -17,7 +16,7 @@ data class FilmchenBackup(
     val target: FilmchenTarget = FilmchenTarget(),
     val settings: Map<String, String> = emptyMap(),
 ) {
-    fun encode(): String = json.encodeToString(serializer(), this)
+    fun encode(): String = filmchenJson.encodeToString(serializer(), this)
 
     /**
      * What a reinstalled app takes over, minus the Filmchen whose trash time is over: each Filmchen whose folder it has
@@ -64,14 +63,9 @@ data class FilmchenBackup(
 
         /** Null for anything that is not a backup (a wrong file picked, cut off while written). */
         fun decode(text: String): FilmchenBackup? = try {
-            json.decodeFromString(serializer(), text)
+            filmchenJson.decodeFromString(serializer(), text)
         } catch (_: Exception) {
             null
-        }
-
-        private val json = Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
         }
     }
 }

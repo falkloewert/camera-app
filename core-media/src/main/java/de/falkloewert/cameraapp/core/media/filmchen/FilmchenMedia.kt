@@ -115,8 +115,8 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     private val appContext = context.applicationContext
     private val videoDir = videoAlbum.trimEnd('/') + "/"
     private val photoDir = photoAlbum.trimEnd('/') + "/"
-    private val videoPrefix = prefixOf(videoAlbum)
-    private val photoPrefix = prefixOf(photoAlbum)
+    private val videoPrefix = videoDir + FilmchenNaming.ROOT + "/"
+    private val photoPrefix = photoDir + FilmchenNaming.ROOT + "/"
 
     /** Videos and photos of the same folder name belong to the same Filmchen. */
     override suspend fun scan(): List<ScannedClip> = withContext(Dispatchers.IO) {
@@ -215,20 +215,14 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             },
             batchConsent = { foreign ->
                 val valid = validForTrashRequest(resolver, foreign, trashed)
-                if (valid.isEmpty()) {
-                    emptyList()
-                } else if (consent { MediaStore.createTrashRequest(resolver, valid.map { it.toUri() }, trashed) }) {
-                    valid
-                } else {
-                    emptyList()
-                }
+                val allowed = valid.isNotEmpty() && consent { MediaStore.createTrashRequest(resolver, valid.map { it.toUri() }, trashed) }
+                if (allowed) valid else emptyList()
             },
         )
     }
 
     override suspend fun inspectMissing(uris: Collection<String>): Map<String, MissingClipCause> = withContext(Dispatchers.IO) {
         val unique = uris.distinct()
-        if (unique.isEmpty()) return@withContext emptyMap()
         val queried = runCatching { queryTrashStates(unique) }.getOrDefault(emptyMap())
         classifyMissing(unique, queried, canSeeEarlierInstalls())
     }
@@ -274,7 +268,6 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
      * individually so one dead URI never blocks restoring the others (#113).
      */
     private fun validForTrashRequest(resolver: ContentResolver, uris: List<String>, trashed: Boolean): List<String> {
-        if (uris.isEmpty()) return emptyList()
         if (runCatching { MediaStore.createTrashRequest(resolver, uris.map { it.toUri() }, trashed) }.isSuccess) {
             return uris
         }
@@ -361,8 +354,6 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             }
         }
     }
-
-    private fun prefixOf(album: String) = album.trimEnd('/') + "/" + FilmchenNaming.ROOT + "/"
 
     private fun probeDuration(uri: String): Long {
         val retriever = MediaMetadataRetriever()

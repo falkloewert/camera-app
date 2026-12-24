@@ -82,7 +82,7 @@ class FilmchenBackupKeeper(
                     if (offer) offerMark.createNewFile()
                     checkedMark.createNewFile()
                 }
-                _card.value = if (offer) BackupCard.OFFER else _card.value
+                if (offer) _card.value = BackupCard.OFFER
                 checked.value = true
                 // The start's reconcile left folders without a manifest alone while this was open.
                 if (!offer) controller.rescan()
