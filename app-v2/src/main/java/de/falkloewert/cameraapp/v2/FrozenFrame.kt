@@ -189,7 +189,7 @@ internal class FrozenFrame(private val view: PreviewView) {
 
     /**
      * Into and out of dual the view may still report the old session. Taken for the new one, the engine is BOUND too
-     * early and a quick switch back to dual finds cameras that just opened: no picture for seconds (Pixel 9 Pro, #334).
+     * early, before the new camera delivers (Pixel 9 Pro: in 25 of 43 switches out of dual, #334).
      */
     fun streaming(): Boolean = transition.newSessionStreams(view.streaming(), aroundDual)
 
