@@ -1251,7 +1251,10 @@ fn shaky_partial_sweeps_have_no_black_border_and_no_360_tag() {
             stats.output_width,
             stats.output_height
         );
-        assert!(stats.gpano_metadata.is_none(), "partial sweep stays editable");
+        assert!(
+            stats.gpano_metadata.is_none(),
+            "partial sweep stays editable"
+        );
     }
 }
 
