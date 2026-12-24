@@ -5,8 +5,7 @@ import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.graphics.Color
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -80,11 +79,7 @@ internal class BlackFrameProbe(private val view: PreviewView) {
 
     private fun checkTextureView(textureView: TextureView): BlackCheck {
         if (!textureView.isAvailable) return BlackCheck.UNAVAILABLE
-        val probe = textureBitmap ?: Bitmap.createBitmap(
-            BLACK_PROBE_EDGE,
-            BLACK_PROBE_EDGE,
-            Bitmap.Config.ARGB_8888,
-        ).also { textureBitmap = it }
+        val probe = textureBitmap ?: createBitmap(BLACK_PROBE_EDGE, BLACK_PROBE_EDGE).also { textureBitmap = it }
         // getBitmap may return the destination unchanged if the texture disappears mid-copy.
         probe.eraseColor(android.graphics.Color.BLACK)
         val copied = runCatching { textureView.getBitmap(probe) }.getOrNull() ?: return BlackCheck.UNAVAILABLE
@@ -106,13 +101,9 @@ internal class BlackFrameProbe(private val view: PreviewView) {
                 }
                 val reused = !copyInFlight
                 val bitmap = if (reused) {
-                    surfaceBitmap ?: Bitmap.createBitmap(
-                        BLACK_PROBE_EDGE,
-                        BLACK_PROBE_EDGE,
-                        Bitmap.Config.ARGB_8888,
-                    ).also { surfaceBitmap = it }
+                    surfaceBitmap ?: createBitmap(BLACK_PROBE_EDGE, BLACK_PROBE_EDGE).also { surfaceBitmap = it }
                 } else {
-                    Bitmap.createBitmap(BLACK_PROBE_EDGE, BLACK_PROBE_EDGE, Bitmap.Config.ARGB_8888)
+                    createBitmap(BLACK_PROBE_EDGE, BLACK_PROBE_EDGE)
                 }
                 if (reused) copyInFlight = true
                 val listener = PixelCopy.OnPixelCopyFinishedListener { result ->

@@ -129,9 +129,8 @@ fun ShutterButton(
         ShutterButtonState.PhotoCapturing,
         -> ShutterButtonDefaults.PhotoCoreDiameter
 
-        ShutterButtonState.PhotoStop -> ShutterButtonDefaults.RecordingStopSize
         ShutterButtonState.VideoIdle -> ShutterButtonDefaults.VideoCoreDiameter
-        ShutterButtonState.VideoRecording -> ShutterButtonDefaults.RecordingStopSize
+        ShutterButtonState.PhotoStop, ShutterButtonState.VideoRecording -> ShutterButtonDefaults.RecordingStopSize
     }
     val coreSize by animateDpAsState(
         targetValue = targetCoreSize,

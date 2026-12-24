@@ -115,14 +115,13 @@ private val cameraViewModelFactory = viewModelFactory {
         val filmchenStore = FilmchenStore(File(application.filesDir, "filmchen"))
         val backupFile = MediaStoreFilmchenBackupFile(application, MediaNaming.relativePath(Environment.DIRECTORY_DOCUMENTS, media))
         val backup = FilmchenBackupKeeper(backupFile, application.filesDir)
-        val lightSensor = application.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT)
+        val sensors = application.getSystemService(SensorManager::class.java)
         CameraViewModel(
             engine,
             onRelease = engine::release,
             settingsStore = store,
-            hasLightSensor = lightSensor != null,
-            hasRotationVector = application.getSystemService(SensorManager::class.java)
-                ?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null,
+            hasLightSensor = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT) != null,
+            hasRotationVector = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null,
             filmchenFactory = { scope ->
                 FilmchenController(engine, filmchenStore, filmchenMedia, scope, adoptNewFolders = backup::adoptNewFolders)
             },

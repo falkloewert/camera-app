@@ -8,14 +8,13 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
 import androidx.lifecycle.Observer
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
@@ -104,7 +103,7 @@ private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height
                     if (cont.isActive) cont.resume(null)
                     return@post
                 }
-                val dest = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val dest = createBitmap(width, height)
                 val listener = PixelCopy.OnPixelCopyFinishedListener { result ->
                     if (!cont.isActive) {
                         dest.recycle()

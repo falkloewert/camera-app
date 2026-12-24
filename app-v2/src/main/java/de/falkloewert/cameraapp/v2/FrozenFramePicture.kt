@@ -1,10 +1,9 @@
 package de.falkloewert.cameraapp.v2
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.scale
 import kotlin.math.roundToInt
 
 /** Longest edge of the pre-blurred frozen preview frame: tiny so downscale + box blur finish in ~1 ms off-thread. */
@@ -96,7 +95,7 @@ internal fun prepareFrozenFrame(picture: Bitmap): ImageBitmap {
     val scaled = if (width == picture.width && height == picture.height) {
         picture
     } else {
-        Bitmap.createScaledBitmap(picture, width, height, true)
+        picture.scale(width, height, true)
     }
     val pixels = IntArray(width * height)
     scaled.getPixels(pixels, 0, width, 0, 0, width, height)
