@@ -1,0 +1,325 @@
+package de.falkloewert.cameraapp.feature.filmchen.editor
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.ExperimentalApi
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.RawResourceDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.image.ImageOutput
+import androidx.media3.exoplayer.util.EventLogger
+import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.feature.filmchen.R
+import java.io.File
+import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
+
+/** What the preview player shows right now; the player writes it, the editor screen draws it. */
+internal class PreviewState {
+    var playing by mutableStateOf(false)
+    var compare by mutableStateOf<Compare?>(null)
+    var playlistNo by mutableIntStateOf(0)
+    var currentId by mutableStateOf<String?>(null)
+    // The photo on screen, shown by the editor itself so only the photo zooms, from the moment it appears.
+    var still by mutableStateOf<Still?>(null)
+    // Its piece: stays the photo until a video frame replaces it, while the player already counts the next piece.
+    var stillId by mutableStateOf<String?>(null)
+    var frameNanos by mutableLongStateOf(0L)
+    // Photos near the playhead, decoded ahead: the player decodes a photo only once its piece has started, the last
+    // video frame stood about a second and the photo lost that time.
+    val stills = mutableStateMapOf<String, Bitmap>()
+    // The player's own picture, for a photo not decoded ahead yet; it may come a little before its piece starts.
+    var delivered by mutableStateOf<Pair<Bitmap, Long>?>(null)
+}
+
+/** The preview player: every timed piece (playable or missing placeholder) as a 1:1 playlist. */
+@androidx.annotation.OptIn(UnstableApi::class, ExperimentalApi::class) // seek parameters, dynamic scheduling
+internal fun previewPlayer(context: Context): ExoPlayer =
+    ExoPlayer.Builder(context, PreviewRenderersFactory(context))
+        // Dynamic scheduling (default in media3 1.11) sleeps 1 s during a photo or placeholder before a video
+        // because ImageRenderer finishes early while the next video's renderers wait in STATE_ENABLED,
+        // freezing player.currentPosition in 1 s jumps (androidx/media #3286).
+        .experimentalSetDynamicSchedulingEnabled(false)
+        .build()
+        .apply {
+            setSeekParameters(SeekParameters.EXACT)
+            // Debug builds log play, seek and dropped frames for the app log file (#140, #139).
+            if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) addAnalyticsListener(EventLogger())
+        }
+
+/** Shows the film time [t] of [committed] in the paused player. */
+internal fun ExoPlayer.seekFilm(committed: TimelineLayout, t: Long) {
+    val (span, offset) = committed.timedAt(t) ?: return
+    val index = committed.timed.indexOf(span)
+    // Right after an edit the playlist may not be set yet; it starts at the time then anyway.
+    if (index < mediaItemCount) seekTo(index, (offset * span.playbackRate).roundToLong())
+}
+
+/**
+ * Keeps [player] in step with the edited film: playlist, sound, speed, the photo on screen and the playhead while
+ * playing. Releases the player when the editor leaves. Returns the output the player puts photos out through.
+ */
+@androidx.annotation.OptIn(UnstableApi::class, ExperimentalApi::class) // image output, RawResourceDataSource
+@Composable
+internal fun PreviewState.syncPlayer(
+    player: ExoPlayer,
+    timeline: EditorTimelineState,
+    f: Filmchen,
+    committed: TimelineLayout,
+    missing: Set<String>,
+    infos: Map<String, ClipInfo?>,
+    failed: MutableList<String>,
+    stabilized: StabilizedPreviews,
+): ImageOutput {
+    val missingPlaceholderUri = remember { RawResourceDataSource.buildRawResourceUri(R.raw.missing_placeholder) }
+    val mutedIds = f.clips.filter { it.muted }.map { it.id }.toSet()
+    val currentMuted by rememberUpdatedState(mutedIds)
+    // Tempo: the player runs at the piece's playback rate; missing placeholders already carry filmMs as their item duration (rate = 1).
+    val rates = committed.timed.associate { it.piece.id to it.playbackRate }
+    val currentRates by rememberUpdatedState(rates)
+    val currentCommitted by rememberUpdatedState(committed)
+    val stillOutput = remember {
+        val main = Handler(Looper.getMainLooper())
+        object : ImageOutput {
+            override fun onImageAvailable(presentationTimeUs: Long, bitmap: Bitmap) {
+                main.post {
+                    // Never leak the 1x1 black placeholder bitmap into an adjacent real photo's still/delivered cache.
+                    if (currentCommitted.timed.firstOrNull { it.piece.id == currentId }?.missing == true) return@post
+                    delivered = bitmap to System.nanoTime()
+                    val s = still
+                    if (s == null) still = Still(bitmap, presentationTimeUs / 1000, System.nanoTime())
+                    else if (s.bitmap == null) still = s.copy(bitmap = bitmap)
+                }
+            }
+
+            override fun onDisabled() {}
+        }
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+                // The zoom runs on its own clock while playing: start it where the player is now.
+                if (isPlaying) still = still?.copy(offsetMs = player.currentPosition, shownAtNanos = System.nanoTime())
+            }
+
+            override fun onRenderedFirstFrame() {
+                still = null // a video frame is on screen
+                compare?.leftAt?.let { if (playlistNo > it) compare = null } // the player shows the chosen level itself
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentId = mediaItem?.mediaId
+                val span = currentCommitted.timed.firstOrNull { it.piece.id == mediaItem?.mediaId }
+                if (span?.missing == true) {
+                    still = null
+                    stillId = null
+                    player.volume = 0f
+                    player.setPlaybackRate(1.0)
+                    return
+                }
+                val photo = span?.piece?.takeIf { it.photo }
+                if (photo != null) {
+                    stillId = photo.id
+                    val recent = delivered?.takeIf { System.nanoTime() - it.second < DELIVERED_FRESH_NANOS }?.first
+                    still = Still(stills[photo.uri] ?: recent, player.currentPosition, System.nanoTime())
+                }
+                // ponytail: the volume switches on the app thread, a muted piece may let the first ~0.1 s through
+                // in the preview; the export (#90) mutes exactly. Per-piece audio processing if it bothers.
+                player.volume = if (mediaItem?.mediaId in currentMuted) 0f else 1f
+                player.setPlaybackRate(currentRates[mediaItem?.mediaId] ?: 1.0)
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) timeline.timeMs = currentCommitted.totalMs
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                // A clip vanished or lost its grant while the editor was open: it becomes "Clip fehlt".
+                val span = currentCommitted.timed.getOrNull(player.currentMediaItemIndex)
+                val copy = player.currentMediaItem?.localConfiguration?.uri?.takeIf { it.scheme == "file" }?.path
+                if (copy != null) {
+                    stabilized.lost(File(copy)) // the clip itself is there, the playlist takes it again
+                    return
+                }
+                if (span != null && !span.missing && span.piece.uri !in failed) failed += span.piece.uri
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { player.pause() }
+    /** The copy the player itself plays; while off and on are compared it stays as it was. */
+    fun playerCopy(p: FilmchenClip): StabilizedPreviews.Copy? {
+        val on = compare?.takeIf { it.pieceId == p.id && it.leftAt == null }?.on ?: p.stabilize
+        return if (on && !p.photo) stabilized.of(p) else null
+    }
+    val photoMimes = committed.timed.filter { !it.missing && it.piece.photo }.map { it.piece.uri to infos[it.piece.uri]?.mimeType }
+    val photosProbed = committed.timed.none { !it.missing && it.piece.photo && it.piece.uri !in infos }
+    val playlist = committed.timed.map { PlaylistEntry(it.piece.id, it.piece.uri, it.piece.startMs, it.piece.endMs, it.missing, it.piece.filmMs, playerCopy(it.piece)) }
+    LaunchedEffect(playlist, photoMimes, photosProbed) {
+        // Wait for photo MIME probes before feeding content:// images to ExoPlayer, else mimeType=null fails playback.
+        if (!photosProbed) return@LaunchedEffect
+        // ponytail: the whole playlist is set again after every edit (a short re-buffer); diff by id if it flickers.
+        // A short wait first, so holding ‹ › at a photo sets it once at the end instead of 20 times a second.
+        delay(PLAYLIST_SETTLE_MS)
+        val items = committed.timed.map { span ->
+            val p = span.piece
+            if (span.missing) {
+                MediaItem.Builder()
+                    .setUri(missingPlaceholderUri)
+                    .setMediaId(p.id)
+                    .setImageDurationMs(p.filmMs)
+                    .setMimeType("image/png")
+                    .build()
+            } else {
+                if (p.photo) {
+                    MediaItem.Builder().setUri(p.uri).setMediaId(p.id).setImageDurationMs(p.lengthMs).setMimeType(infos[p.uri]?.mimeType).build()
+                } else {
+                    videoItem(p, playerCopy(p))
+                }
+            }
+        }
+        if (items.isEmpty()) still = null // no video frame will come to clear the last photo
+        val at = committed.timedAt(timeline.timeMs)
+        player.setMediaItems(items, at?.let { committed.timed.indexOf(it.first) } ?: 0, at?.let { (it.second * it.first.playbackRate).roundToLong() } ?: 0)
+        player.prepare()
+        playlistNo++
+    }
+    LaunchedEffect(mutedIds, currentId, missing) {
+        val isMissing = committed.timed.firstOrNull { it.piece.id == currentId }?.missing == true
+        player.volume = if (isMissing || currentId in mutedIds) 0f else 1f
+    }
+    LaunchedEffect(rates, currentId) { player.setPlaybackRate(rates[currentId] ?: 1.0) }
+    // ExoPlayer's audio sink caps the speed at 8x (DefaultAudioSink.MAX_PLAYBACK_SPEED). Faster pieces tenfold and
+    // more (10x/20x are muted anyway) run video-only in the preview, else the audio clock held picture and line at 8x.
+    var audioDisabled by remember { mutableStateOf(false) }
+    LaunchedEffect(rates, currentId) {
+        val off = (rates[currentId] ?: 1.0) > MAX_PLAYBACK_WITH_AUDIO
+        if (off != audioDisabled) {
+            audioDisabled = off
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, off)
+                .build()
+        }
+    }
+    LaunchedEffect(playing) {
+        while (playing) {
+            withFrameNanos { frameNanos = it }
+            val span = currentCommitted.timed.getOrNull(player.currentMediaItemIndex) ?: continue
+            timeline.timeMs = span.startMs + (player.currentPosition / span.playbackRate).roundToLong().coerceIn(0, span.piece.filmMs)
+        }
+    }
+    return stillOutput
+}
+
+/** Decodes the photos near the playhead ahead and returns the zoom of the photo on screen. */
+@Composable
+internal fun PreviewState.stillScale(
+    committed: TimelineLayout,
+    timeMs: Long,
+    shownSpan: Pair<TimelineLayout.Span, Long>?,
+    stillSpan: TimelineLayout.Span?,
+    media: EditorMedia,
+): Float {
+    val density = LocalDensity.current
+    val stillPx = with(density) { 480.dp.roundToPx() }
+    val nearPhotos = committed.timed.drop(shownSpan?.let { committed.timed.indexOf(it.first) } ?: 0)
+        .take(PRELOAD_PIECES).filter { !it.missing && it.piece.photo }.map { it.piece.uri }
+    LaunchedEffect(nearPhotos) {
+        stills.keys.retainAll(nearPhotos.toSet())
+        for (uri in nearPhotos) if (uri !in stills) media.still(uri, stillPx)?.let { stills[uri] = it }
+    }
+    // "Leichter Zoom" of the photo on screen, as far as its time has run (the export zooms the same way). While playing
+    // it counts from when the photo appeared, not from the player position: that one lags at a change of piece (the
+    // next picture got the old zoom for a frame) and steps back a little now and then (the zoom jittered).
+    return still?.let { s ->
+        val span = stillSpan ?: return@let 1f
+        val offset = when {
+            playing -> s.offsetMs + ((frameNanos - s.shownAtNanos) / 1_000_000).coerceAtLeast(0)
+            shownSpan != null && shownSpan.first == span -> shownSpan.second
+            // The line already in the next or previous piece, its first frame not yet drawn.
+            timeMs >= span.startMs -> span.piece.lengthMs
+            else -> 0L
+        }
+        if (span.piece.zoom && span.piece.lengthMs > 0) FilmchenEdit.zoomAt(offset.toFloat() / span.piece.lengthMs) else 1f
+    } ?: 1f
+}
+
+/**
+ * Tempo in the preview: the piece's playback rate, pitch kept, as the export does it, so picture and sound of an
+ * unmuted piece are the same in both.
+ * ponytail: the rate switches when the player reaches the next piece, the first frames of a piece may still run at the
+ * old rate; per-piece speed in the player (or a preview built by the Transformer) if that is visible.
+ */
+private fun ExoPlayer.setPlaybackRate(rate: Double) {
+    playbackParameters = PlaybackParameters(rate.toFloat())
+}
+
+/** Key for rebuilding the preview playlist whenever a piece, its range, missing state, film length or stabilized copy changes. */
+private data class PlaylistEntry(
+    val id: String,
+    val uri: String,
+    val startMs: Long,
+    val endMs: Long?,
+    val missing: Boolean,
+    val filmMs: Long,
+    val copy: StabilizedPreviews.Copy?,
+)
+
+/** A photo the player put on screen: [offsetMs] into its piece at [shownAtNanos] (System.nanoTime). */
+internal data class Still(val bitmap: Bitmap?, val offsetMs: Long, val shownAtNanos: Long)
+
+/** The range of [p], from its stabilized [copy] or the original (null). */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun videoItem(p: FilmchenClip, copy: StabilizedPreviews.Copy?): MediaItem =
+    MediaItem.Builder().setUri(copy?.file?.toUri() ?: p.uri.toUri()).setMediaId(p.id)
+        .setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(p.startMs - (copy?.startMs ?: 0L))
+                .setEndPositionMs(
+                    when {
+                        copy == null -> p.endMs ?: C.TIME_END_OF_SOURCE
+                        copy.endMs > p.outMs -> p.outMs - copy.startMs
+                        else -> C.TIME_END_OF_SOURCE
+                    },
+                )
+                .build(),
+        )
+        .build()
+
+internal const val PLAYLIST_SETTLE_MS = 250L
+private const val PRELOAD_PIECES = 4 // the piece at the line and the next three
+private const val DELIVERED_FRESH_NANOS = 200_000_000L
+private const val MAX_PLAYBACK_WITH_AUDIO = 8.0
