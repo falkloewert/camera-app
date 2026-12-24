@@ -125,8 +125,8 @@ suspend fun probeClip(context: Context, uri: String): ClipInfo? = withContext(Di
 }
 
 /**
- * The editor's reads of the clip files: facts, timeline frames (cached) and exact frames for trimming. One
- * retriever per clip for the [OPEN_RETRIEVERS] most recently read clips, all calls one at a time (retrievers are
+ * The editor's reads of the clip files: facts, timeline frames (cached) and exact frames for trimming. For frames one
+ * retriever per clip for the [OPEN_RETRIEVERS] most recently read clips, one read at a time (retrievers are
  * not thread-safe and decoding is heavy). Photos are read by the content resolver instead, their frame is the
  * system thumbnail. [close] when the editor goes.
  */
@@ -142,9 +142,13 @@ class EditorMedia(context: Context) {
     @Volatile
     private var closed = false
 
-    /** Null = the clip is gone or unreadable ("Clip fehlt"). */
-    suspend fun info(uri: String): ClipInfo? =
-        if (photo(uri)) withContext(Dispatchers.IO) { photoInfo(appContext, uri) } else read(uri) { it.clipInfo() }
+    /** Null = the clip is gone or unreadable ("Clip fehlt"). Does not queue behind the timeline's frames (#336). */
+    suspend fun info(uri: String): ClipInfo? = probeClip(appContext, uri)
+
+    /** What kind of photo each of [uris] is, for the player; one that is gone is left out. */
+    suspend fun photoTypes(uris: Collection<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        uris.mapNotNull { uri -> mimeTypeOf(appContext, uri)?.let { uri to it } }.toMap()
+    }
 
     /** A small frame near [timeMs] (nearest key frame) for the timeline; a photo's thumbnail. */
     suspend fun thumb(uri: String, timeMs: Long, sizePx: Int): Bitmap? {

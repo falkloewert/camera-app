@@ -44,6 +44,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -62,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
@@ -87,6 +90,9 @@ internal interface TimelineGestures {
     fun tap(contentX: Float)
     fun panStart()
     fun pan(dx: Float)
+
+    /** [pan] without the finger: past the cuts without snapping to them; false once an end of the timeline is reached. */
+    fun glide(dx: Float): Boolean
     fun zoom(factor: Float)
     fun panEnd()
     fun longPress(contentX: Float, screenX: Float)
@@ -114,6 +120,7 @@ internal fun EditorTimeline(
     reorder: Reorder?,
     media: EditorMedia,
     gestures: TimelineGestures,
+    fling: Fling,
     onAdd: () -> Unit,
     readOnly: Boolean,
     modifier: Modifier = Modifier,
@@ -144,7 +151,7 @@ internal fun EditorTimeline(
                     while (true) fingers.down = awaitPointerEvent(PointerEventPass.Initial).changes.count { it.pressed }
                 }
             }
-            .pointerInput(Unit) { timelineGestures({ handler }, { currentViewX - size.width / 2f }) },
+            .pointerInput(fling) { timelineGestures({ handler }, { currentViewX - size.width / 2f }, fling) },
     ) {
         val viewWidth = constraints.maxWidth.toFloat()
         val left = viewX - viewWidth / 2f
@@ -186,20 +193,24 @@ internal fun EditorTimeline(
     }
 }
 
-/** One gesture at a time: tap, pan (one finger) and pinch (two), or long press + drag to sort. */
+/** One gesture at a time: tap, pan (one finger, a fast one glides on) and pinch (two), or long press + drag to sort. */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timelineGestures(
     handler: () -> TimelineGestures,
     left: () -> Float,
+    fling: Fling,
 ) = awaitEachGesture {
     val down = awaitFirstDown() // a trim handle consumes its own downs
     val slop = viewConfiguration.touchSlop
-    val kind = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+    val velocity = VelocityTracker().apply { addPointerInputChange(down) }
+    // A finger that stopped a glide has the timeline at once, as in any list.
+    val kind = if (fling.caught) Kind.PAN else withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
         while (true) {
             val event = awaitPointerEvent()
             if (event.changes.any { it.isConsumed }) return@withTimeoutOrNull Kind.NONE
             if (event.changes.count { it.pressed } > 1) return@withTimeoutOrNull Kind.PAN
             val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull Kind.NONE
             if (!change.pressed) return@withTimeoutOrNull Kind.TAP
+            velocity.addPointerInputChange(change)
             if ((change.position - down.position).getDistance() > slop) return@withTimeoutOrNull Kind.PAN
         }
         @Suppress("UNREACHABLE_CODE")
@@ -209,17 +220,24 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timeline
         Kind.TAP -> handler().tap(left() + down.position.x)
         Kind.PAN -> {
             handler().panStart()
+            var glides = true
             while (true) {
                 val event = awaitPointerEvent()
+                if (event.changes.size > 1) glides = false // the last finger of a zoom does not throw the timeline
+                event.changes.firstOrNull { it.id == down.id }?.let(velocity::addPointerInputChange)
                 if (event.changes.none { it.pressed }) break
-                if (event.changes.singleOrNull()?.isConsumed == true) break // a handle took the finger; two always zoom on
+                if (event.changes.singleOrNull()?.isConsumed == true) { // a handle took the finger; two always zoom on
+                    glides = false
+                    break
+                }
                 // Pan first, in the scale the view has; then zoom about the playhead.
                 handler().pan(event.calculatePan().x)
                 val zoom = event.calculateZoom()
                 if (zoom != 1f) handler().zoom(zoom)
                 event.changes.forEach { it.consume() }
             }
-            handler().panEnd()
+            val max = viewConfiguration.maximumFlingVelocity
+            if (glides) fling.release(velocity.calculateVelocity(Velocity(max, max)).x) else handler().panEnd()
         }
         Kind.LONG -> {
             handler().longPress(left() + down.position.x, down.position.x)

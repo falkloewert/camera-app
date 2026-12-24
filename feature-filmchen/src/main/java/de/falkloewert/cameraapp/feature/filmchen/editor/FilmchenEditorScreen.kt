@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -71,6 +75,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * The mini editor of one Filmchen (#89): preview of the whole film at the playhead, the timeline below, tools at
@@ -155,7 +161,8 @@ fun FilmchenEditorScreen(
 
     val uris = editor.filmchen.allUris
     LaunchedEffect(uris) {
-        uris.filterNot { it in infos }.forEach { infos[it] = media.info(it) }
+        val slots = Semaphore(PROBES_AT_ONCE)
+        uris.filterNot { it in infos }.forEach { uri -> launch { slots.withPermit { infos[uri] = media.info(uri) } } }
     }
     // Unknown length (a clip saved before the scan saw it): fill it in once, without an undo step.
     LaunchedEffect(infos.toMap()) {
@@ -226,7 +233,7 @@ fun FilmchenEditorScreen(
 
     val player = remember { previewPlayer(context) }
     val preview = remember { PreviewState() }
-    val stillOutput = preview.syncPlayer(player, timeline, f, committed, missing, infos, failed, stabilized)
+    val stillOutput = preview.syncPlayer(player, timeline, f, committed, missing, media, failed, stabilized)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         val nowRead = context.canReadAllMedia()
         if (nowRead && !canReadMedia) onMediaAccessGranted()
@@ -268,6 +275,10 @@ fun FilmchenEditorScreen(
         seekPlayer = { player.seekFilm(committed, it) }, setTime = ::setTime,
     )
     ReorderAutoScroll(timeline.reorder)
+    val currentGestures by rememberUpdatedState(gestures)
+    val fling = remember(density) {
+        Fling(scope, splineBasedDecay(density), with(density) { FLING_FROM.toPx() }, glide = { currentGestures.glide(it) }, end = { currentGestures.panEnd() })
+    }
 
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var tempoOpen by remember { mutableStateOf(false) }
@@ -310,6 +321,12 @@ fun FilmchenEditorScreen(
     }
 
     Scaffold(
+        // Before any button or handle sees the touch: they work on a timeline that stands.
+        modifier = Modifier.pointerInput(fling) {
+            awaitPointerEventScope {
+                while (true) if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.changedToDownIgnoreConsumed() }) fling.touch()
+            }
+        },
         topBar = {
             EditorTopBar(
                 name = name,
@@ -369,18 +386,18 @@ fun FilmchenEditorScreen(
                         if (!readOnly) AddButton(onClick = { sheet = Sheet.ADD })
                     }
                 } else {
-                    EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, onAdd = { sheet = Sheet.ADD }, readOnly = readOnly)
+                    EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, fling, onAdd = { sheet = Sheet.ADD }, readOnly = readOnly)
                 }
                 if (timeline.reorder == null) {
                     TimeRow(
                         timeMs = timeline.timeMs,
                         totalMs = committed.totalMs,
-                        playing = preview.playing,
+                        playing = preview.playWanted,
                         canPlay = committed.totalMs > 0L,
                         canUndo = !readOnly && editor.canUndo,
                         canRedo = !readOnly && editor.canRedo,
                         onPlay = {
-                            if (preview.playing) {
+                            if (preview.playWanted) {
                                 player.pause()
                             } else {
                                 if (timeline.timeMs >= committed.totalMs - 50) setTime(0)
@@ -557,4 +574,6 @@ fun FilmchenEditorScreen(
 private enum class Sheet { FORMAT, ADD, REMOVED }
 
 private const val PEEK_STEP_MS = 40L
+private const val PROBES_AT_ONCE = 4
+private val FLING_FROM = 1000.dp // per second; placing the line by hand stays well below
 private const val STABILIZE_NOTE_MS = 5_000L
