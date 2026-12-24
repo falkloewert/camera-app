@@ -20,7 +20,7 @@
 - **Branding (Issue #16, entschieden 2026-11-21):**
   - **App-Name:** Bleibt während der privaten Bauphase vorläufig **„Falks Kamera“**; für ein späteres Public Release wird ein neutraler, eigenständiger Markenname gewählt.
   - **Icon-Stil (geändert 2026-11-30):** Neutrale Blende weiß auf Schwarz, App-Farben M3 Schwarz-Weiß als schlichte Basis für ein späteres Branding (Details in [`docs/DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md) §2.2 und §4).
-  - **Package-IDs:** Produktiv `de.falkloewert.cameraapp.v2` · Hardware-Spike parallel `de.falkloewert.cameraapp.spike`. Stand 2026-12-24 (#262): die Alt-App `:app` ist entfernt, `de.falkloewert.cameraapp.v2` bleibt die produktive ID (App-Name heute „Falks Kamera v2“), eine spätere Umbenennung von `:app-v2` in `:app` entfällt.
+  - **Package-IDs:** Produktiv `de.falkloewert.cameraapp.v2` · Hardware-Spike parallel `de.falkloewert.cameraapp.spike`. Stand 2026-12-24 (#262): die Alt-App `:app` ist entfernt, `de.falkloewert.cameraapp.v2` bleibt die produktive ID (App-Name heute „Falks Kamera v2“), `:app-v2` und die Package-ID bleiben unverändert.
 - **Arbeitsmodell:** Autonome Mini-Software-Factory (GitHub Issue → Branch/Worktree → `./scripts/pc-check.sh <branch>` → PR → CI/Emulator-Beweis → kurze Pixel-Abnahme bei Hardware-Änderungen). Maßgeblich: [`AGENTS.md`](../AGENTS.md).
 
 ---
