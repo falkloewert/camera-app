@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -112,7 +113,7 @@ internal fun TempoScale(
     val stepPx = with(density) { TICK_SPACING.toPx() }
     val startPosition = remember { tempoPosition(rate).toFloat() }
     var index by remember { mutableFloatStateOf(startPosition) }
-    // Until the user touches the scale the exact clip rate is shown (old 1/3x shows 0.33x, not a neighbour).
+    // Until the user touches the scale the exact clip rate is shown (old 1/3x shows 0,33×, not a neighbour).
     var shownRate by remember { mutableStateOf(rate) }
     var lastTick by remember { mutableIntStateOf(tempoNearest(startPosition.toDouble())) }
     var settle by remember { mutableStateOf<Job?>(null) }
@@ -200,7 +201,7 @@ internal fun TempoScale(
         Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
                 Text(
-                    FilmchenEdit.rateText(shownRate),
+                    FilmchenLabels.tempo(shownRate),
                     fontSize = 18.sp,
                     lineHeight = 22.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -281,7 +282,7 @@ internal fun TempoScale(
                                 .width(TICK_SPACING)
                                 .fillMaxHeight()
                                 .selectable(selected = isCurrent, role = Role.RadioButton, onClick = { settleTo(i) })
-                                .semantics { contentDescription = FilmchenEdit.rateText(value) },
+                                .semantics { contentDescription = FilmchenLabels.tempo(value) },
                             contentAlignment = Alignment.BottomCenter,
                         ) {
                             Column(
@@ -299,7 +300,7 @@ internal fun TempoScale(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    FilmchenEdit.rateText(value).removeSuffix("x"),
+                                    FilmchenLabels.tempoNumber(value),
                                     fontSize = 11.sp,
                                     lineHeight = 13.sp,
                                     color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
