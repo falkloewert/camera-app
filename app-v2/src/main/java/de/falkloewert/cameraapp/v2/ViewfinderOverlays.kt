@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import java.util.concurrent.atomic.AtomicBoolean
@@ -382,7 +383,7 @@ internal fun FocusControls(
 @Composable
 private fun SliderResetSlot(visible: Boolean, onReset: () -> Unit) {
     Box(Modifier.size(CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
-        if (visible) {
+        FadeAway(true.takeIf { visible }) {
             IconButton(onClick = onReset, modifier = Modifier.size(CameraSpacing.MinTouchTarget)) {
                 Icon(
                     painter = painterResource(R.drawable.ic_reset),

@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
@@ -56,17 +57,24 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
+import de.falkloewert.cameraapp.core.ui.theme.RobotoFlexFontFamily
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -246,36 +254,54 @@ private fun CountdownNumber(value: Int, alpha: Float, scale: Float, glyphAngle: 
 }
 
 private val ASTRO_COUNTDOWN_TEXT = TextStyle(
+    fontFamily = RobotoFlexFontFamily,
     fontSize = 224.sp,
     lineHeight = 228.sp,
     fontWeight = FontWeight.Medium,
     fontFeatureSettings = "tnum",
 )
 
+/** Roboto Flex in Light: the app's family starts at Normal and would draw the big timer heavier. */
+@OptIn(ExperimentalTextApi::class)
+private val ASTRO_TIMER_FONT = FontFamily(
+    Font(
+        CoreUiR.font.roboto_flex,
+        FontWeight.Light,
+        variationSettings = FontVariation.Settings(FontVariation.weight(FontWeight.Light.weight)),
+    ),
+)
+
 private val ASTRO_TIMER_TEXT = TextStyle(
-    fontSize = 176.sp,
-    lineHeight = 180.sp,
+    fontFamily = ASTRO_TIMER_FONT,
     fontWeight = FontWeight.Light,
     fontFeatureSettings = "tnum",
 )
 
+private val ASTRO_TIMER_SIZE = 176.dp
+
+/** `3:59` is 1.97 times as wide as its font size in Roboto Flex Light (tabular digits), plus a hair of margin. */
+private const val ASTRO_TIMER_WIDTH_EM = 2f
+
+/** Size of the big timer: in dp, so a large system font cannot push it past a viewfinder [width] wide. */
+internal fun astroTimerSize(width: Dp): Dp = minOf(ASTRO_TIMER_SIZE, width / ASTRO_TIMER_WIDTH_EM)
+
 /**
  * Large remaining timer of the astro exposure (#224): counts down from the planned total to `0:00`, without a
- * container, in the size of the reference screenshot. Hidden until the first frame gave the plan. TalkBack reads the
+ * container, in the size of the reference screenshot. TalkBack reads the
  * time left in words when asked; no live region, it would talk every second for up to four minutes.
  */
 @Composable
 internal fun AstroTimerOverlay(elapsedMs: Long, totalMs: Long, modifier: Modifier = Modifier) {
-    if (totalMs <= 0L) return
     val remaining = formatAstroRemaining(elapsedMs, totalMs)
     val description = astroRemainingDescription(astroRemainingSeconds(elapsedMs, totalMs))
-    Box(
+    BoxWithConstraints(
         modifier = modifier.semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
+        val size = with(LocalDensity.current) { astroTimerSize(maxWidth).toSp() }
         Text(
             text = remaining,
-            style = ASTRO_TIMER_TEXT,
+            style = ASTRO_TIMER_TEXT.copy(fontSize = size, lineHeight = size),
             color = Color.White.copy(alpha = 0.82f),
             modifier = Modifier.clearAndSetSemantics {},
             maxLines = 1,

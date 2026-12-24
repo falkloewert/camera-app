@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -44,6 +45,27 @@ internal val SIDE_CONTROL_SIZE = 56.dp
 private val VIDEO_PHOTO_DISC = 40.dp
 private val VIDEO_PHOTO_GLYPH = 22.dp
 
+/** One look for the round buttons beside the shutter: see-through like the zoom pill (Falk 2026-12-23), on and off. */
+@Composable
+private fun sideButtonColors() = IconButtonDefaults.filledTonalIconButtonColors(
+    containerColor = overlayContainer(),
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    disabledContainerColor = overlayContainer(),
+)
+
+/** The lens switch right of the shutter, the same in every mode, also in a guided series. */
+@Composable
+internal fun LensSwitchButton(enabled: Boolean, glyphAngle: State<Float>, turn: State<Float>, onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
+        colors = sideButtonColors(),
+    ) {
+        SwitchArrows(36.dp, glyphAngle, turn)
+    }
+}
+
 /**
  * A photo while recording (#195), in the lens switch's place right of the shutter: a white disc with the camera, so
  * it reads as a small shutter from afar.
@@ -54,14 +76,15 @@ internal fun VideoPhotoButton(enabled: Boolean, glyphAngle: State<Float>, onClic
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.VIDEO_PHOTO.name),
+        colors = sideButtonColors(),
     ) {
         // White like a rail button that is on; grey like a disabled button while the photo waits (lens switch, stop).
-        val disc = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = LOCKED_ALPHA) }
+        val disc = MaterialTheme.colorScheme.primary.let { if (enabled) it else it.copy(alpha = LOCKED_ALPHA) }
         Box(Modifier.size(VIDEO_PHOTO_DISC).background(disc, CircleShape), contentAlignment = Alignment.Center) {
             Icon(
                 painter = painterResource(R.drawable.ic_mode_photo),
                 contentDescription = stringResource(R.string.video_photo),
-                tint = MaterialTheme.colorScheme.surface,
+                tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(VIDEO_PHOTO_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
             )
         }
@@ -75,6 +98,7 @@ internal fun PauseButton(paused: Boolean, counting: Boolean, enabled: Boolean, g
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.PAUSE.name),
+        colors = sideButtonColors(),
     ) {
         Icon(
             painter = painterResource(if (paused) R.drawable.ic_resume else R.drawable.ic_pause),

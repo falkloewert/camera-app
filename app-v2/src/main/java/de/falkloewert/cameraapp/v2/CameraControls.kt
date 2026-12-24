@@ -12,9 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -262,6 +260,8 @@ internal fun Controls(
                         NightCaptureRing(state.captureProgress, state.nightTimes, saved = !state.holdStill) { nightRingFilling = false }
                     }
                 }
+                // The rings below come and go at once on purpose: they lie on the shutter, and FadeAway would swallow
+                // its taps while a ring fades out (stop right after the countdown, a new try after a cancel).
                 state.astroCapture?.let { capture ->
                     AstroCaptureRing(if (capture.saving) 1f else capture.progress)
                 }
@@ -274,19 +274,7 @@ internal fun Controls(
             // motion and time lapse have neither, the place stays empty. Like pause and thumbnail they cross-fade.
             Box(contentAlignment = Alignment.Center) {
                 Presence(state.fixed(!state.dimmed && !state.isRecording && !state.astroRunning)) {
-                    FilledTonalIconButton(
-                        onClick = viewModel::switchLens,
-                        enabled = state.canSwitchLens,
-                        modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
-                        // See-through like the zoom pill (Falk 2026-12-23).
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = overlayContainer(),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            disabledContainerColor = overlayContainer(),
-                        ),
-                    ) {
-                        SwitchArrows(36.dp, glyphAngle, switchTurn)
-                    }
+                    LensSwitchButton(state.canSwitchLens, glyphAngle, switchTurn, viewModel::switchLens)
                 }
                 Presence(if (state.videoPhoto != null) Presence.SHOWN else Presence.GONE) {
                     VideoPhotoButton(enabled = state.videoPhoto == true, glyphAngle = glyphAngle, onClick = viewModel::onVideoPhoto)

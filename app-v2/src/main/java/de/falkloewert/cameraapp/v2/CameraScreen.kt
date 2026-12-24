@@ -493,7 +493,7 @@ fun CameraScreen(
                 FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) { HoldStillTarget(state.nightTimes, glyphAngle) }
                 HoldStillDoneHaptic(state.holdStill, state.triggerSeq)
                 // Astro (#224): progressive preview of the latest stacked frame, waiting hint, countdown and big timer.
-                state.astroCapture?.preview?.let { frame ->
+                FadeAway(state.astroCapture?.preview, Modifier.fillMaxSize()) { frame ->
                     val image = remember(frame) { frame.asImageBitmap() }
                     Image(
                         bitmap = image,
@@ -504,8 +504,9 @@ fun CameraScreen(
                 }
                 FadeAway(state.astroWaiting.takeIf { it }, Modifier.align(Alignment.Center)) { AstroWaitingHint() }
                 FadeAway(state.astroCountdown, Modifier.align(Alignment.Center)) { AstroCountdownOverlay(it, glyphAngle) }
-                state.astroCapture?.let { capture ->
-                    AstroTimerOverlay(capture.elapsedMs, capture.totalMs, Modifier.align(Alignment.Center))
+                // Not before the first frame gave the plan.
+                FadeAway(state.astroCapture?.takeIf { it.totalMs > 0L }, Modifier.align(Alignment.Center)) { capture ->
+                    AstroTimerOverlay(capture.elapsedMs, capture.totalMs)
                 }
             }
         }
@@ -624,12 +625,8 @@ fun CameraScreen(
             }
         }
 
-        state.notice?.let { notice ->
-            NoticeCard(
-                notice = notice,
-                onRetry = { bind() },
-                modifier = Modifier.align(Alignment.Center),
-            )
+        FadeAway(state.notice, Modifier.align(Alignment.Center)) { notice ->
+            NoticeCard(notice = notice, onRetry = { bind() })
         }
 
         Controls(
@@ -664,12 +661,13 @@ fun CameraScreen(
         )
 
         // Over the controls: a bubble in a bottom corner shows its handle where the zoom chips are.
-        state.bubbleCorner?.takeIf { bubbleSelection.selected && !bubbleMoving }?.let { corner ->
+        state.bubbleCorner?.let { corner ->
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
                 val aspect = viewfinderAspectForWindow(shownViewfinderAspect, maxWidth > maxHeight)
                 val width = viewfinderWidth(maxWidth, (maxHeight - footer.dockHeight).coerceAtLeast(0.dp), aspect)
                 Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
                     BubbleControls(
+                        visible = bubbleSelection.selected && !bubbleMoving,
                         corner = corner,
                         size = state.bubbleSize,
                         style = state.bubbleStyle,
