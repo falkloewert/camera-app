@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import androidx.compose.ui.geometry.Offset
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
@@ -76,6 +77,27 @@ class PieceTrimTest {
             val endsFrom = handleTouchX(100f, width, left = false, bar = 18f, touch = 48f)
             assertFalse("width $width", startsUntil > endsFrom)
         }
+    }
+
+    @Test fun aLoneFingerTakesTheHandleOnlyByADragAlongTheTimeline() {
+        val along = HandleClaim(slop = 8f)
+        assertEquals(HandleClaim.Verdict.WAIT, along.move(Offset(-5f, 1f), fingers = 1))
+        assertEquals(HandleClaim.Verdict.TAKE, along.move(Offset(-5f, -1f), fingers = 1))
+        assertEquals(-2f, along.pastSlop, 0.001f)
+        val across = HandleClaim(slop = 8f)
+        assertEquals(HandleClaim.Verdict.LEAVE, across.move(Offset(5f, 9f), fingers = 1))
+    }
+
+    @Test fun aSecondFingerAnywhereOnTheTimelineKeepsTheHandleOut() {
+        assertEquals(HandleClaim.Verdict.LEAVE, HandleClaim(slop = 8f).move(Offset(40f, 0f), fingers = 2))
+        val later = HandleClaim(slop = 8f)
+        assertEquals(HandleClaim.Verdict.WAIT, later.move(Offset(6f, 0f), fingers = 1))
+        assertEquals(HandleClaim.Verdict.LEAVE, later.move(Offset(6f, 0f), fingers = 2))
+    }
+
+    @Test fun aFingerThatTremblesOnTheSpotNeverTakesTheHandle() {
+        val claim = HandleClaim(slop = 8f)
+        repeat(50) { assertEquals(HandleClaim.Verdict.WAIT, claim.move(Offset(if (it % 2 == 0) 3f else -3f, 0f), fingers = 1)) }
     }
 
     @Test fun barsThatAreTheSameChangeInPlace() {
