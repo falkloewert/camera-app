@@ -48,6 +48,7 @@ import de.falkloewert.cameraapp.core.ui.components.FADE_MS
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
+import de.falkloewert.cameraapp.core.ui.components.ModeBarState
 import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
@@ -66,13 +67,14 @@ internal fun cameraModeItems(modes: List<ScreenMode>): List<CameraModeItem> {
     val timeLapse = stringResource(R.string.mode_time_lapse)
     val night = stringResource(R.string.night_mode)
     val astro = stringResource(R.string.mode_astro)
-    return remember(modes, photo, night, astro, video, slowMotion, timeLapse) {
+    val pano = stringResource(R.string.mode_pano)
+    return remember(modes, photo, night, astro, pano, video, slowMotion, timeLapse) {
         modeBarItems(modes) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
                 ScreenMode.NIGHT -> night
                 ScreenMode.ASTRO -> astro
-                ScreenMode.PANORAMA, ScreenMode.SPHERE -> ControlMap.entry(it).label
+                ScreenMode.PANORAMA, ScreenMode.SPHERE -> pano
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse
@@ -99,6 +101,7 @@ internal fun Controls(
     onThumbnailBounds: (Rect) -> Unit,
     filmchenOn: Boolean,
     tipPicker: AstroTipPicker,
+    modeBar: ModeBarState,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -290,11 +293,12 @@ internal fun Controls(
                     Presence(state.fixed(state.modeBarVisible, exists = modeItems.isNotEmpty()), Modifier.height(CameraUiMetrics.ModeBarHeight)) {
                         ModeBar(
                             modes = modeItems,
-                            selectedModeId = state.screenMode.modeBarId(),
+                            selectedModeId = state.barMode.modeBarId(),
                             onModeSelected = { item ->
-                                state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
+                                state.modeOfBarItem(item.id)?.let(viewModel::selectBarMode)
                             },
                             enabled = state.modeBarVisible && panel == null,
+                            state = modeBar,
                         )
                     }
                     Dock(state, glyphAngle, onOpenSettings, sheet, viewModel, onOpenPanel)

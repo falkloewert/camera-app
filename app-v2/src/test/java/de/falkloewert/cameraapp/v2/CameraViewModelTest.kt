@@ -137,14 +137,25 @@ class CameraViewModelTest {
         vm = CameraViewModel(camera, hasRotationVector = true)
         vm.selectBarMode(ScreenMode.PANORAMA)
         assertNull(vm.guided.value)
+        // The mode bar already marks it (#328), nothing else does.
+        assertEquals(ScreenMode.PANORAMA, state.barMode)
+        assertEquals(ScreenMode.PHOTO, state.screenMode)
         // Any accepted action lets the fake finish the bind.
         camera.dispatch(CameraAction.SetTargetRotation(1))
         assertEquals(ScreenMode.PANORAMA, vm.guided.value)
+        assertEquals(ScreenMode.PHOTO, state.barMode)
 
         vm = CameraViewModel(binding(), hasRotationVector = true)
         vm.selectBarMode(ScreenMode.PANORAMA)
         vm.selectBarMode(ScreenMode.VIDEO)
         assertNull(vm.guided.value)
+        assertEquals(ScreenMode.VIDEO, state.barMode)
+
+        // Dual has no series: the wish must not leave the bar without a marked mode.
+        vm = CameraViewModel(binding(), hasRotationVector = true)
+        vm.selectBarMode(ScreenMode.PANORAMA)
+        vm.setDual(true)
+        assertTrue(state.barMode in state.worldModes || state.barMode.dual)
     }
 
     @Test
@@ -163,6 +174,10 @@ class CameraViewModelTest {
         assertEquals(ScreenMode.PANORAMA, vm.guided.value)
         vm.selectBarMode(ScreenMode.SPHERE)
         assertEquals(ScreenMode.SPHERE, vm.guided.value)
+        // Only the choice in the sheet is remembered, the entry of the bar opens it again (#335).
+        vm.chooseGuided(ScreenMode.SPHERE)
+        assertEquals(ScreenMode.SPHERE, vm.guided.value)
+        assertEquals(ScreenMode.SPHERE, state.modeOfBarItem(ScreenMode.PANORAMA.modeBarId()))
         val later = System.currentTimeMillis() + 60_000
         vm.panoramaSaved("content://test/1", true, later)
         assertEquals(true, state.lastSaved?.sphere)
@@ -1322,7 +1337,7 @@ class CameraViewModelTest {
     fun worldSwitchReturnsToTheLastVideoMode() {
         startSession()
         assertEquals(CaptureWorld.PHOTO, state.world)
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), state.worldModes)
+        assertEquals(listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO), state.worldModes)
 
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)

@@ -367,12 +367,17 @@ class CameraViewModel(
     val capabilities get() = engine.capabilities
 
     fun closeGuided() {
-        guidedWish?.cancel()
+        dropGuidedWish()
         _guided.value = null
     }
 
     /** A guided mode tapped while the camera still binds: opens once it is bound, the last mode tapped wins. */
     private var guidedWish: Job? = null
+
+    private fun dropGuidedWish() {
+        guidedWish?.cancel()
+        local.update { it.copy(guidedWish = null) }
+    }
 
     /** [taken] in epoch milliseconds. Stitching takes a while, a photo taken since then stays in front. */
     fun panoramaSaved(uri: String, sphere: Boolean, taken: Long) = local.update {
@@ -394,11 +399,13 @@ class CameraViewModel(
      * it (CameraStateReducer: SelectMode).
      */
     fun selectMode(mode: ScreenMode) {
-        guidedWish?.cancel()
+        dropGuidedWish()
         if (mode.guided) {
             if (_guided.value == null && engine.state.value.binding == BindingStatus.BINDING) {
+                local.update { it.copy(guidedWish = mode) }
                 guidedWish = viewModelScope.launch {
                     if (engine.state.first { it.binding != BindingStatus.BINDING }.binding == BindingStatus.BOUND) openGuided(mode)
+                    local.update { it.copy(guidedWish = null) }
                 }
             } else {
                 openGuided(mode)
@@ -432,6 +439,12 @@ class CameraViewModel(
                 it.capture == mode.capture && it.dual == dual && it.night == mode.night && it.astro == mode.astro
             } ?: mode,
         )
+    }
+
+    /** Panorama or 360° in the sheet of „Pano & 360°“ (#335); kept until the process ends. */
+    fun chooseGuided(kind: ScreenMode) {
+        local.update { it.copy(guidedKind = kind) }
+        selectMode(kind)
     }
 
     /** Dual switch in the rail: photo and video stay what they are, slow motion and time lapse go to video. */

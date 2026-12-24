@@ -170,6 +170,10 @@ data class CameraScreenState(
     val world: CaptureWorld = CaptureWorld.PHOTO,
     /** The available modes of [world], for the mode bar; one mode alone needs no bar. */
     val worldModes: List<ScreenMode> = listOf(ScreenMode.PHOTO),
+    /** The entry the mode bar marks ([ScreenMode.barMode]): of [screenMode], or the guided series already tapped that waits for the camera (#328). */
+    val barMode: ScreenMode = screenMode,
+    /** The guided series „Pano & 360°“ opens, as last chosen in its sheet. */
+    val guidedKind: ScreenMode = ScreenMode.PANORAMA,
     /** Corner of the dual camera's selfie bubble; null outside the dual camera. */
     val bubbleCorner: BubbleCorner? = null,
     /** Size of the dual camera's selfie bubble. */
@@ -313,6 +317,10 @@ internal data class LocalState(
     val recordingPausedAt: Long? = null,
     /** Video mode (without the dual camera) to return to when the switch goes back to video. */
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
+    /** Guided series tapped while the camera binds, until it opens or something else is chosen; only for the mode bar. */
+    val guidedWish: ScreenMode? = null,
+    /** Panorama or 360°, chosen in the sheet (#335); back to Panorama with a new process, like the mode itself. */
+    val guidedKind: ScreenMode = ScreenMode.PANORAMA,
     /** Self-timer setting, one of [TIMER_SECONDS]. */
     val timerSeconds: Int = 0,
     /** Pause timer (#197): delays the next resume, one of [TIMER_SECONDS]; never stored, off again once it records or stops. */
@@ -401,6 +409,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         modes = modes,
         world = world,
         worldModes = worldModes,
+        guidedKind = local.guidedKind,
+        barMode = (local.guidedWish?.takeIf { it in worldModes } ?: screenMode).barMode,
         bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
         bubbleSize = engine.bubbleSize,
         bubbleStyle = engine.bubbleStyle,
@@ -701,9 +711,15 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
 }
 
+/** The mode behind entry [id] of the mode bar: „Pano & 360°“ opens the chosen kind, or the one this camera can do. */
+internal fun CameraScreenState.modeOfBarItem(id: String): ScreenMode? {
+    val behind = worldModes.filter { it.barMode.modeBarId() == id }
+    return behind.find { it == guidedKind } ?: behind.firstOrNull()
+}
+
 /** Mode bar entries for [modes]; [label] supplies the localized text. */
 fun modeBarItems(modes: List<ScreenMode>, label: (ScreenMode) -> String): List<CameraModeItem> =
-    modes.map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
+    modes.map { it.barMode }.distinct().map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
 
 /** Recording time and the clip it gives so far, e.g. `02:30 → 00:30` at 5x. */
 fun formatTimeLapse(elapsedMs: Long, factor: Int): String =

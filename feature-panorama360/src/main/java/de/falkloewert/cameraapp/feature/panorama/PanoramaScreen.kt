@@ -79,6 +79,8 @@ fun PanoramaScreen(
     initialFacing: LensFacing,
     media: MediaConfig,
     onClose: () -> Unit,
+    /** The live preview, for a picture of it when the series is left. */
+    onPreview: (PreviewView) -> Unit,
     shutterBottom: Dp,
     switchButton: @Composable (() -> Unit) -> Unit,
     thumbnail: @Composable () -> Unit,
@@ -161,6 +163,7 @@ fun PanoramaScreen(
             message = R.string.camera_failed
         }
     }
+    LaunchedEffect(preview) { onPreview(preview) }
     DisposableEffect(busy) {
         preview.keepScreenOn = busy
         onDispose { preview.keepScreenOn = false }

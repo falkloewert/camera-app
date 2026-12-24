@@ -11,7 +11,7 @@ enum class CaptureWorld { PHOTO, VIDEO }
  * mode bar shows only the capture modes; dual is a switch in the rail (#125), so DUAL_PHOTO and DUAL_VIDEO are the
  * combinations, kept here because they offer other controls. [night] is the engine's night mode (#142), a photo that
  * always runs night; [astro] is the long-exposure astro mode (#224) on top of it, with its own controls. Unlike dual
- * both have their own place in the mode bar.
+ * both have their own place in the mode bar. PANORAMA and SPHERE share one place there, see [barMode].
  */
 enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val night: Boolean = false, val astro: Boolean = false) {
     PHOTO(CaptureMode.PHOTO),
@@ -27,6 +27,9 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     ;
 
     val guided get() = this == PANORAMA || this == SPHERE
+
+    /** The entry of the mode bar this mode belongs to: one „Pano & 360°“ for both guided series (#335). */
+    val barMode get() = if (this == SPHERE) PANORAMA else this
 
     companion object {
         fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false, astro: Boolean = false): ScreenMode =
@@ -63,6 +66,9 @@ enum class Control(val label: String, val place: Place) {
     PANO_LENS("Feste Linsenstufen", Place.ABOVE_SHUTTER),
     PANO_CANCEL("Serie abbrechen", Place.SHUTTER_ROW),
     SPHERE_VIEWER("Kugel öffnen", Place.SHUTTER_ROW),
+    /** What „Pano & 360°“ takes now, like [NIGHT_PILL]; a tap opens the sheet with [PANO_KIND] (#335). */
+    PANO_PILL("Pano-Pille", Place.DOCK_RIGHT),
+    PANO_KIND("Panorama oder 360°", Place.PRO_PANEL),
     /** The „?“ opening Info & Hilfe (#138): general things, not camera settings; in every mode, gone while busy like the rail. */
     HELP("Info & Hilfe", Place.STATUS_BAND),
     SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
@@ -152,6 +158,34 @@ data class ModeEntry(
 object ControlMap {
 
     val entries: List<ModeEntry> = listOf(
+        // Order of the mode bar (#335): what catches more light on the left, Foto and Video selected at the start.
+        // Astro (#224): a night photo with long multi-frame exposure, its own countdown instead of the self-timer, no
+        // light, no dual, no manual white balance; the night choice pill (Aus/Auto/Max/Astro) shows Astro active.
+        ModeEntry(
+            ScreenMode.ASTRO, "Astro", CaptureWorld.PHOTO,
+            setOf(
+                Control.HELP, Control.LEVEL, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
+                Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.GRID, Control.PHOTO_ASPECT,
+            ),
+            locked = setOf(Control.LIGHT, Control.DUAL),
+            upcoming = setOf(Control.PRO_FOCUS, Control.PRO_ISO, Control.PRO_SHUTTER),
+            unavailable = setOf(Control.PRO_WARMTH),
+        ),
+        // Night always (#142): no flash (light) and no auto night, the session runs night anyway; no dual (a snapshot
+        // of the preview) and no warmth (the night extension takes no manual white balance). Light and dual stay grey:
+        // a product choice (#160), the reducer could switch to dual like slow motion does, but night would silently end.
+        ModeEntry(
+            ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
+            setOf(
+                Control.HELP, Control.LEVEL, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
+                Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
+            ),
+            locked = setOf(Control.LIGHT, Control.DUAL),
+            upcoming = setOf(Control.PRO_FOCUS, Control.PRO_ISO, Control.PRO_SHUTTER),
+            unavailable = setOf(Control.PRO_WARMTH),
+        ),
         ModeEntry(
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
@@ -175,42 +209,16 @@ object ControlMap {
             ),
             locked = setOf(Control.NIGHT),
         ),
-        // Night always (#142): no flash (light) and no auto night, the session runs night anyway; no dual (a snapshot
-        // of the preview) and no warmth (the night extension takes no manual white balance). Light and dual stay grey:
-        // a product choice (#160), the reducer could switch to dual like slow motion does, but night would silently end.
-        ModeEntry(
-            ScreenMode.NIGHT, "Nacht", CaptureWorld.PHOTO,
-            setOf(
-                Control.HELP, Control.LEVEL, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
-                Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
-                Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
-            ),
-            locked = setOf(Control.LIGHT, Control.DUAL),
-            upcoming = setOf(Control.PRO_FOCUS, Control.PRO_ISO, Control.PRO_SHUTTER),
-            unavailable = setOf(Control.PRO_WARMTH),
-        ),
-        // Astro (#224): a night photo with long multi-frame exposure, its own countdown instead of the self-timer, no
-        // light, no dual, no manual white balance; the night choice pill (Aus/Auto/Max/Astro) shows Astro active.
-        ModeEntry(
-            ScreenMode.ASTRO, "Astro", CaptureWorld.PHOTO,
-            setOf(
-                Control.HELP, Control.LEVEL, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
-                Control.PRO_NIGHT, Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER,
-                Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN, Control.GRID, Control.PHOTO_ASPECT,
-            ),
-            locked = setOf(Control.LIGHT, Control.DUAL),
-            upcoming = setOf(Control.PRO_FOCUS, Control.PRO_ISO, Control.PRO_SHUTTER),
-            unavailable = setOf(Control.PRO_WARMTH),
-        ),
+        // Two kinds of one mode „Pano & 360°“ in the bar (#335), chosen in the sheet; two entries because the controls differ.
         // Independent, fixed 4:3 capture sessions. Never route a series past an active Filmchen.
         ModeEntry(
             ScreenMode.PANORAMA, "Panorama", CaptureWorld.PHOTO,
-            setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.LENS_SWITCH),
+            setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.PANO_PILL, Control.PANO_KIND, Control.LENS_SWITCH),
             locked = setOf(Control.LIGHT, Control.DUAL),
         ),
         ModeEntry(
             ScreenMode.SPHERE, "360°", CaptureWorld.PHOTO,
-            setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.SPHERE_VIEWER),
+            setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.PANO_PILL, Control.PANO_KIND, Control.SPHERE_VIEWER),
             locked = setOf(Control.LIGHT, Control.DUAL),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).

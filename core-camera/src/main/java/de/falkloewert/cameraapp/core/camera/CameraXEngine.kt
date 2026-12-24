@@ -115,7 +115,7 @@ class CameraXEngine(
     )
     private val dual: DualCameras = DualCameras(_state, useCases, ::onCameraState)
     private val controls: CameraControls =
-        CameraControls(this.context, _state, _capabilities, useCases, sessionReadings)
+        CameraControls(this.context, _state, _capabilities, useCases, sessionReadings, scope)
     private val photo: PhotoCapture = PhotoCapture(
         context = this.context,
         mainExecutor = mainExecutor,
@@ -599,7 +599,7 @@ class CameraXEngine(
         emit(
             CameraEvent.Bound(
                 zoomRange = CameraStateReducer.zoomLimits(
-                    zoomRangeOf(frame.info),
+                    caps.forFacing(current.lens)?.nightZoomRange?.takeIf { useCases.boundNight } ?: zoomRangeOf(frame.info),
                     current.mode,
                     if (current.dual) _state.value.lens else current.lens,
                 ),

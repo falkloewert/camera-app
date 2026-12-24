@@ -80,57 +80,11 @@ class FrozenFrameProcessingTest {
     }
 
     @Test
-    fun frozenCaptureSizeDetectsTinyFastPathBitmaps() {
-        val (w, h) = scaledDimensions(1080, 1440, 128)
-        assertTrue(isFrozenCaptureSized(w, h))
-        assertTrue(isFrozenCaptureSized(128, 72))
-        assertTrue(isFrozenCaptureSized(128, 128))
-        assertFalse(isFrozenCaptureSized(129, 128))
-        assertFalse(isFrozenCaptureSized(1080, 1440))
-        assertFalse(isFrozenCaptureSized(0, 128))
-        assertFalse(isFrozenCaptureSized(128, 0))
-    }
-
-    @Test
-    fun boxBlurKeepsUniformColorUnchanged() {
-        val color = argb(255, 180, 95, 42)
-        val pixels = IntArray(16 * 12) { color }
-
-        boxBlurArgb(pixels, width = 16, height = 12, radius = 2, passes = 2)
-
-        assertTrue(pixels.all { it == color })
-    }
-
-    @Test
-    fun boxBlurSpreadsImpulseSymmetrically() {
-        val size = 9
-        val pixels = IntArray(size * size) { argb(255, 0, 0, 0) }
-        pixels[4 * size + 4] = argb(255, 255, 255, 255)
-
-        boxBlurArgb(pixels, width = size, height = size, radius = 2, passes = 2)
-
-        val centerR = (pixels[4 * size + 4] ushr 16) and 0xFF
-        val neighborR = (pixels[4 * size + 5] ushr 16) and 0xFF
-        val oppositeNeighborR = (pixels[4 * size + 3] ushr 16) and 0xFF
-        val verticalNeighborR = (pixels[5 * size + 4] ushr 16) and 0xFF
-        val cornerR = (pixels[0] ushr 16) and 0xFF
-
-        assertTrue("center peak softens", centerR in 1..254)
-        assertTrue("energy spreads to immediate neighbors", neighborR in 1 until centerR)
-        assertEquals(neighborR, oppositeNeighborR)
-        assertEquals(neighborR, verticalNeighborR)
-        assertEquals("far corner stays dark", 0, cornerR)
-    }
-
-    @Test
-    fun boxBlurHandlesTinyAndInvalidBoundsSafely() {
-        val single = intArrayOf(argb(255, 12, 34, 56))
-        boxBlurArgb(single, width = 1, height = 1, radius = 5, passes = 2)
-        assertEquals(argb(255, 12, 34, 56), single[0])
-
-        val unchanged = intArrayOf(argb(255, 10, 20, 30))
-        boxBlurArgb(unchanged, width = 1, height = 1, radius = 0, passes = 2)
-        assertEquals(argb(255, 10, 20, 30), unchanged[0])
+    fun frozenFrameKeepsThePreviewSharp() {
+        // Pixel 9 Pro viewfinders (photo, video) are copied pixel by pixel, only larger screens are capped.
+        assertEquals(960 to 1280, scaledDimensions(960, 1280, FROZEN_CAPTURE_MAX_EDGE))
+        assertEquals(960 to 1707, scaledDimensions(960, 1707, FROZEN_CAPTURE_MAX_EDGE))
+        assertEquals(1080 to 1920, scaledDimensions(1440, 2560, FROZEN_CAPTURE_MAX_EDGE))
     }
 
     @Test

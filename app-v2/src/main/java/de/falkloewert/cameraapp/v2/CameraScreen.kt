@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -8,6 +9,8 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -54,11 +57,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -86,6 +88,7 @@ import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.FADE_MS
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.Locked
+import de.falkloewert.cameraapp.core.ui.components.ModeBarState
 import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
 import de.falkloewert.cameraapp.core.ui.components.TopSlideBar
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
@@ -93,6 +96,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -119,8 +123,11 @@ internal fun overlayContainer(): Color = CameraChromeColors.overlayContainer
 fun CameraScreen(
     viewModel: CameraViewModel,
     state: CameraScreenState,
+    modeBar: ModeBarState,
     onMicHintClick: () -> Unit,
     updateAvailable: Boolean = false,
+    /** The last picture of the guided series the camera comes from. */
+    guidedPicture: Deferred<Bitmap?>? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -136,13 +143,15 @@ fun CameraScreen(
     val scope = rememberCoroutineScope()
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
-    val frozen = remember(previewView, scope) { FrozenFrame(previewView, scope) }
+    val frozen = remember(previewView) { FrozenFrame(previewView, guidedPicture) }
+    LaunchedEffect(frozen) { frozen.adoptGuided() }
     var lastShownAspect by remember { mutableFloatStateOf(state.viewfinderAspect) }
     val shownViewfinderAspect = state.displayAspect(lastShownAspect, frozen.protectSurface, frozen.image != null)
     // Commit only an applied layout. The overlay and the resize must appear in the same frame.
     if (shownViewfinderAspect != lastShownAspect) SideEffect { lastShownAspect = shownViewfinderAspect }
     val blackProbe = remember(previewView) { BlackFrameProbe(previewView) }
     val frozenAlpha = remember { Animatable(1f) }
+    val frozenDim = remember { Animatable(0f) }
     val bind = {
         viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, frozen::streaming, frozen::preparePreview) {
             frozen.freeze()
@@ -208,7 +217,7 @@ fun CameraScreen(
         repeat(if (useFastProbe) 1 else 2) { withFrameNanos { } }
         // What the user waits for (#302): the engine's "State BINDING" line is the tap, this one the new picture.
         Log.d("CameraScreen", "Switch picture ${SystemClock.elapsedRealtime() - frozenAt} ms after the frozen frame (stream=$streamMs)")
-        frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
+        frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS, easing = LinearEasing))
         frozen.clear(cycle)
         // Reset while image is null so a subsequent switch never renders 1 frame at alpha = 0f.
         frozenAlpha.snapTo(1f)
@@ -235,9 +244,14 @@ fun CameraScreen(
     val lensCue = rememberLensCue(state.lens) {
         currentState.notice == null && (currentState.isBinding || frozen.streamed != frozen.rebinds)
     }
-    // The dark tone belongs to the frozen frame and fades with it. Not while recording.
-    var frozenDim by remember { mutableStateOf(false) }
-    if (lensCue != null) frozenDim = !state.isRecording else if (frozen.image == null) frozenDim = false
+    // The dark tone belongs to the frozen frame: it starts with every new one, stays over a rebind that keeps it and
+    // fades out with it. Also makes the white lens cue read over a white scene. Not while recording (Falk 2026-12-23).
+    LaunchedEffect(frozen.image) {
+        frozenDim.snapTo(0f)
+        if (frozen.image != null && !currentState.isRecording) {
+            frozenDim.animateTo(FROZEN_FRAME_DIM, tween(FROZEN_FRAME_DIM_MS, easing = LinearOutSlowInEasing))
+        }
+    }
     val tipPicker = remember { AstroTipPicker() }
     LaunchedEffect(state.astroCapture == null) { if (state.astroCapture == null) tipPicker.reset() }
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
@@ -342,9 +356,12 @@ fun CameraScreen(
                         contentDescription = null,
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = frozenAlpha.value },
+                            .graphicsLayer { alpha = frozenAlpha.value }
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(Color.Black, alpha = frozenDim.value)
+                            },
                         contentScale = ContentScale.Crop,
-                        colorFilter = if (frozenDim) ColorFilter.tint(LENS_CUE_DIM, BlendMode.SrcAtop) else null,
                     )
                 }
                 if (state.showGrid) ThirdsGrid()
@@ -650,6 +667,7 @@ fun CameraScreen(
             onThumbnailBounds = { thumbnailBounds = it },
             filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             tipPicker = tipPicker,
+            modeBar = modeBar,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha.value },
         )
         CaptureFlight(

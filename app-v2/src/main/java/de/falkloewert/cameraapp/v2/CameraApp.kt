@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -30,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -47,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
+import de.falkloewert.cameraapp.core.ui.components.rememberModeBarState
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupCard
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
@@ -55,6 +58,10 @@ import de.falkloewert.cameraapp.feature.filmchen.export.ExportSheet
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.SphereViewer
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen,
@@ -68,6 +75,11 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val guided by viewModel.guided.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
+    // Shared by the camera and the guided series, so a tap survives the change between them (#328).
+    val modeBar = rememberModeBarState()
+    val scope = rememberCoroutineScope()
+    // The last picture of a guided series on its way to the camera screen that follows it (#335).
+    val guidedPicture = remember { AtomicReference<Deferred<Bitmap?>?>() }
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     LaunchedEffect(panorama.finished) {
         panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.sphere, it.taken) }
@@ -259,12 +271,16 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
         } else if (guided != null) {
-            GuidedCamera(viewModel, state, checkNotNull(guided))
+            GuidedCamera(viewModel, state, checkNotNull(guided), modeBar) { preview ->
+                guidedPicture.set(scope.async(start = CoroutineStart.UNDISPATCHED) { preview.guidedPicture() })
+            }
         } else {
             CameraScreen(
                 viewModel = viewModel,
                 state = state,
+                modeBar = modeBar,
                 updateAvailable = updateStatus is UpdateStatus.Available,
+                guidedPicture = remember { guidedPicture.getAndSet(null) },
                 onMicHintClick = {
                     if (state.micAccess == CameraAccess.SETTINGS) {
                         askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
