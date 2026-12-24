@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -66,7 +68,6 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -121,6 +122,7 @@ internal fun EditorTimeline(
     val currentViewX by rememberUpdatedState(viewX)
     val handler by rememberUpdatedState(gestures)
     val currentWidth by rememberUpdatedState(layout.widthPx)
+    val fingers = remember { Fingers() }
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -134,6 +136,12 @@ internal fun EditorTimeline(
                     handler.pan(-dx)
                     handler.panEnd()
                     true
+                }
+            }
+            // Before the handles see an event: each of them only knows the fingers on itself.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) fingers.down = awaitPointerEvent(PointerEventPass.Initial).changes.count { it.pressed }
                 }
             }
             .pointerInput(Unit) { timelineGestures({ handler }, { currentViewX - size.width / 2f }) },
@@ -150,7 +158,7 @@ internal fun EditorTimeline(
             if (span.right < left - margin || span.x > left + viewWidth + margin) return@forEachIndexed
             // Keyed: while a handle moves the view, pieces come and go and the held handle must stay the same.
             key(span.piece.id) {
-                PieceView(span, index + 1, layout.spans.size, left, viewWidth, margin, span.piece.id == selectedId, readOnly, layout.pxPerMs, media, handler)
+                PieceView(span, index + 1, layout.spans.size, left, viewWidth, margin, span.piece.id == selectedId, readOnly, layout.pxPerMs, media, handler, fingers)
             }
         }
         if (!readOnly) {
@@ -203,7 +211,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timeline
             handler().panStart()
             while (true) {
                 val event = awaitPointerEvent()
-                if (event.changes.none { it.pressed } || event.changes.any { it.isConsumed }) break // released, or a handle took it
+                if (event.changes.none { it.pressed }) break
+                if (event.changes.singleOrNull()?.isConsumed == true) break // a handle took the finger; two always zoom on
                 // Pan first, in the scale the view has; then zoom about the playhead.
                 handler().pan(event.calculatePan().x)
                 val zoom = event.calculateZoom()
@@ -268,6 +277,7 @@ private fun PieceView(
     pxPerMs: Float,
     media: EditorMedia,
     gestures: TimelineGestures,
+    fingers: Fingers,
 ) {
     val density = LocalDensity.current
     // Only the visible part of the piece; its rounded ends only where the piece really ends.
@@ -337,8 +347,8 @@ private fun PieceView(
     }
     if (selected && !span.missing && !readOnly) {
         // A photo has no start to trim: both its handles set the time it stands.
-        if (startsHere) Handle(x0, width, top, left = true, gestures)
-        if (endsHere) Handle(x0, width, top, left = false, gestures)
+        if (startsHere) Handle(x0, width, top, left = true, gestures, fingers)
+        if (endsHere) Handle(x0, width, top, left = false, gestures, fingers)
     }
 }
 
@@ -366,8 +376,9 @@ private fun pieceSemantics(
         stringResource(kind),
         if (piece.muted) stringResource(R.string.filmchen_editor_sound_off) else null,
     ).joinToString()
-    val length = FilmchenLabels.seconds(piece.filmMs)
-    val state = if (selected) stringResource(R.string.filmchen_editor_piece_selected, length) else length
+    // Unknown for a clip that went missing before it was ever measured: no "0,0 s", as on the piece itself.
+    val length = if (piece.filmMs > 0L) FilmchenLabels.seconds(piece.filmMs) else null
+    val state = if (selected && length != null) stringResource(R.string.filmchen_editor_piece_selected, length) else length
     val tapLabel = stringResource(if (selected) R.string.filmchen_editor_piece_deselect else R.string.filmchen_editor_piece_select)
     val actions = if (readOnly || span.missing) {
         emptyList()
@@ -380,7 +391,7 @@ private fun pieceSemantics(
     }
     return {
         contentDescription = description
-        stateDescription = state
+        if (state != null) stateDescription = state
         this.selected = selected
         onClick(tapLabel) {
             gestures.tap(span.x + span.width / 2)
@@ -412,7 +423,7 @@ private fun Frame(piece: FilmchenClip, timeMs: Long, sizePx: Int, media: EditorM
 }
 
 @Composable
-private fun Handle(pieceX: Float, pieceWidth: Float, top: Int, left: Boolean, gestures: TimelineGestures) {
+private fun Handle(pieceX: Float, pieceWidth: Float, top: Int, left: Boolean, gestures: TimelineGestures, fingers: Fingers) {
     val density = LocalDensity.current
     val handler by rememberUpdatedState(gestures)
     val barWidth = with(density) { HANDLE_WIDTH.toPx() }
@@ -427,8 +438,9 @@ private fun Handle(pieceX: Float, pieceWidth: Float, top: Int, left: Boolean, ge
             .pointerInput(left) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    if (fingers.down > 1) return@awaitEachGesture // the second finger of a zoom
                     val onBar = down.position.x >= barX && down.position.x < barX + barWidth
-                    val way = if (onBar) 0f else awaitSidewaysDrag(down) ?: return@awaitEachGesture
+                    val way = if (onBar) 0f else awaitSidewaysDrag(down, fingers) ?: return@awaitEachGesture
                     down.consume()
                     handler.handleStart(left)
                     try {
@@ -457,21 +469,23 @@ private fun Handle(pieceX: Float, pieceWidth: Float, top: Int, left: Boolean, ge
 }
 
 /**
- * Beside its bar a handle shares the finger with the timeline: only a drag along the timeline takes it. Null leaves a
- * tap, a pinch, a long press or a drag up or down to the timeline. Returns the way past the touch slop.
+ * Beside its bar a handle shares the finger with the timeline, see [HandleClaim]. Null leaves the gesture to the
+ * timeline, else the way past the touch slop.
  */
-private suspend fun AwaitPointerEventScope.awaitSidewaysDrag(down: PointerInputChange): Float? {
-    val slop = viewConfiguration.touchSlop
+private suspend fun AwaitPointerEventScope.awaitSidewaysDrag(down: PointerInputChange, fingers: Fingers): Float? {
+    val claim = HandleClaim(viewConfiguration.touchSlop)
     while (true) {
-        val event = awaitPointerEvent()
-        val change = event.changes.firstOrNull { it.id == down.id } ?: return null
-        if (!change.pressed || change.isConsumed || event.changes.count { it.pressed } > 1) return null
-        val way = change.position - down.position
-        val distance = way.getDistance()
-        if (distance <= slop) continue
-        if (abs(way.x) <= abs(way.y)) return null
-        change.consume()
-        return way.x * (1 - slop / distance)
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return null
+        if (!change.pressed || change.isConsumed) return null
+        // The finger's own steps, not its place on the handle: that moves along while the film plays.
+        when (claim.move(change.positionChange(), fingers.down)) {
+            HandleClaim.Verdict.WAIT -> Unit
+            HandleClaim.Verdict.LEAVE -> return null
+            HandleClaim.Verdict.TAKE -> {
+                change.consume()
+                return claim.pastSlop
+            }
+        }
     }
 }
 

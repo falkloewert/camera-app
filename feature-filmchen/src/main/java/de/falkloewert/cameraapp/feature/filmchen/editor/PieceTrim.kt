@@ -1,9 +1,11 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.geometry.Offset
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.feature.filmchen.R
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /** How far one TalkBack step moves a piece's end, in film time. */
@@ -52,4 +54,33 @@ internal enum class TrimStep(val left: Boolean, private val sign: Int, @param:St
 internal fun handleTouchX(pieceX: Float, pieceWidth: Float, left: Boolean, bar: Float, touch: Float): Float {
     val inside = minOf((touch + bar) / 2, pieceWidth / 2)
     return if (left) pieceX + inside - touch else pieceX + pieceWidth - inside
+}
+
+/** How many fingers are on the whole timeline, handles included. */
+internal class Fingers {
+    var down = 0
+}
+
+/**
+ * Whether a finger set down beside a handle's bar takes the handle: only alone and only by a drag along the timeline.
+ * A tap, a zoom, a long press or a drag up or down stays with the timeline.
+ */
+internal class HandleClaim(private val slop: Float) {
+    enum class Verdict { WAIT, LEAVE, TAKE }
+
+    private var way = Offset.Zero
+
+    /** The way along the timeline beyond the slop, once taken: the handle starts without a jump. */
+    val pastSlop: Float get() = way.x * (1 - slop / way.getDistance())
+
+    /** The finger moved by [step] while [fingers] are down. */
+    fun move(step: Offset, fingers: Int): Verdict {
+        if (fingers > 1) return Verdict.LEAVE
+        way += step
+        return when {
+            way.getDistance() <= slop -> Verdict.WAIT
+            abs(way.x) > abs(way.y) -> Verdict.TAKE
+            else -> Verdict.LEAVE
+        }
+    }
 }
