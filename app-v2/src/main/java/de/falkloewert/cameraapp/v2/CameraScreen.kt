@@ -193,6 +193,9 @@ private const val FROZEN_FRAME_FADE_MS = 150
 
 /** After a new session streams, the frozen frame waits at most this long for a non-black preview picture. */
 private const val BLACK_FRAME_MAX_MS = 600L
+
+/** A delivered picture that stays black this long is a dark scene, not a late one (#302). */
+private const val DARK_SCENE_MS = 200L
 private const val BLACK_FRAME_POLL_MS = 40L
 private const val BLACK_FRAME_FALLBACK_POLL_MS = 60L
 
@@ -416,24 +419,25 @@ internal fun isFrameBlack(width: Int, height: Int, pixelAt: (x: Int, y: Int) -> 
     }
 }
 
-internal enum class BlackCheck { BLACK, NOT_BLACK, UNAVAILABLE }
+/** [NO_PICTURE]: nothing delivered yet, or black where a dark scene and a missing picture look the same (TextureView). */
+internal enum class BlackCheck { BLACK, NO_PICTURE, NOT_BLACK, UNAVAILABLE }
 
 /**
  * Classifies a SurfaceView [PixelCopy] black-frame probe result. Newly bound surfaces often report
  * [PixelCopy.ERROR_SOURCE_NO_DATA] or [PixelCopy.ERROR_SOURCE_INVALID] right after `STREAMING` before the
- * first frame is queued; treating those as [BlackCheck.BLACK] keeps polling off-thread instead of falling
+ * first frame is queued; treating those as [BlackCheck.NO_PICTURE] keeps polling off-thread instead of falling
  * back permanently to full-res main-thread [PreviewView.getBitmap].
  */
 internal fun classifySurfaceBlackCheck(result: Int, black: Boolean): BlackCheck = when (result) {
     PixelCopy.SUCCESS -> if (black) BlackCheck.BLACK else BlackCheck.NOT_BLACK
-    PixelCopy.ERROR_SOURCE_NO_DATA, PixelCopy.ERROR_SOURCE_INVALID -> BlackCheck.BLACK
+    PixelCopy.ERROR_SOURCE_NO_DATA, PixelCopy.ERROR_SOURCE_INVALID -> BlackCheck.NO_PICTURE
     else -> BlackCheck.UNAVAILABLE
 }
 
 /**
  * Fast 16x16 (1 KB) black-frame probe for [PreviewView]: uses [TextureView.getBitmap] when backed by a
  * TextureView, or async [PixelCopy.request] on [previewCopyHandler] when backed by a SurfaceView. Transient
- * not-yet-queued SurfaceView errors map to [BlackCheck.BLACK] via [classifySurfaceBlackCheck]; other
+ * not-yet-queued SurfaceView errors map to [BlackCheck.NO_PICTURE] via [classifySurfaceBlackCheck]; other
  * failures return [BlackCheck.UNAVAILABLE] so callers fall back cleanly to [showsBlackFallback].
  */
 private class BlackFrameProbe(private val view: PreviewView) {
@@ -462,7 +466,7 @@ private class BlackFrameProbe(private val view: PreviewView) {
         probe.eraseColor(android.graphics.Color.BLACK)
         val copied = runCatching { textureView.getBitmap(probe) }.getOrNull() ?: return BlackCheck.UNAVAILABLE
         return if (isFrameBlack(copied.width, copied.height) { x, y -> copied[x, y] }) {
-            BlackCheck.BLACK
+            BlackCheck.NO_PICTURE
         } else {
             BlackCheck.NOT_BLACK
         }
@@ -545,11 +549,14 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
 
     private val transition = ViewfinderTransition()
 
+    /** The engine closes the old session while its last picture is still being copied (#302). */
+    private var copying = false
+
     val observer = Observer<PreviewView.StreamState> {
         val wasStreaming = transition.streaming
         val live = it == PreviewView.StreamState.STREAMING
         transition.streamState(live)
-        protectSurface = live && transition.phase != ViewfinderTransition.Phase.WAITING
+        protectSurface = copying || live && transition.phase != ViewfinderTransition.Phase.WAITING
         if (!wasStreaming && transition.streaming) streamed = transition.cycle
     }
 
@@ -570,13 +577,14 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
             protectSurface = false
             rebinds = cycle
             // The engine runs on Main.immediate without a Compose frame clock. Give the overlay one
-            // frame, yielding past the frame callback so unbind does not run before traversal.
+            // frame, yielding past the frame callback so the next bind does not take the surface before traversal.
             awaitFrame()
             yield()
             return
         }
         val picture: Bitmap?
         val blurred: ImageBitmap?
+        copying = true
         try {
             picture = captureFrozenBitmap(view)
             blurred = if (picture != null && isFrozenCaptureSized(picture.width, picture.height)) {
@@ -592,6 +600,8 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
                 rebinds = cycle
             }
             throw e
+        } finally {
+            copying = false
         }
         if (transition.cycle != cycle) {
             picture?.recycle()
@@ -618,7 +628,7 @@ private class FrozenFrame(private val view: PreviewView, private val scope: Coro
         protectSurface = false
         rebinds = cycle
         // The engine runs on Main.immediate without a Compose frame clock. Give the overlay one
-        // frame, yielding past the frame callback so unbind does not run before traversal.
+        // frame, yielding past the frame callback so the next bind does not take the surface before traversal.
         awaitFrame()
         yield()
     }
@@ -712,11 +722,17 @@ fun CameraScreen(
         // still black for a moment (dual bubble up to 300 ms on the Pixel 9 Pro after a swap): wait bounded for a
         // picture before fading, so the frozen frame never hands over to a black frame.
         var useFastProbe = true
+        var blackSince = 0L
         withTimeoutOrNull(BLACK_FRAME_MAX_MS) {
             while (true) {
                 val black = if (useFastProbe) {
                     when (blackProbe.checkFast()) {
-                        BlackCheck.BLACK -> true
+                        BlackCheck.BLACK -> {
+                            val now = SystemClock.elapsedRealtime()
+                            if (blackSince == 0L) blackSince = now
+                            now - blackSince < DARK_SCENE_MS
+                        }
+                        BlackCheck.NO_PICTURE -> true
                         BlackCheck.NOT_BLACK -> false
                         BlackCheck.UNAVAILABLE -> {
                             useFastProbe = false

@@ -137,10 +137,10 @@ class FrozenFrameProcessingTest {
     fun classifySurfaceBlackCheckKeepsPollingOnTransientSurfaceErrors() {
         assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.SUCCESS, black = true))
         assertEquals(BlackCheck.NOT_BLACK, classifySurfaceBlackCheck(PixelCopy.SUCCESS, black = false))
-        assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_NO_DATA, black = false))
-        assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_NO_DATA, black = true))
-        assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_INVALID, black = false))
-        assertEquals(BlackCheck.BLACK, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_INVALID, black = true))
+        assertEquals(BlackCheck.NO_PICTURE, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_NO_DATA, black = false))
+        assertEquals(BlackCheck.NO_PICTURE, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_NO_DATA, black = true))
+        assertEquals(BlackCheck.NO_PICTURE, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_INVALID, black = false))
+        assertEquals(BlackCheck.NO_PICTURE, classifySurfaceBlackCheck(PixelCopy.ERROR_SOURCE_INVALID, black = true))
         assertEquals(BlackCheck.UNAVAILABLE, classifySurfaceBlackCheck(PixelCopy.ERROR_UNKNOWN, black = false))
     }
 }
