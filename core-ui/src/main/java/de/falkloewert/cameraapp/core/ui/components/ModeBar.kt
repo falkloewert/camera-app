@@ -141,6 +141,7 @@ fun ModeBar(
     val measurer = rememberTextMeasurer()
     val colors = MaterialTheme.colorScheme
     val gap = with(LocalDensity.current) { LabelGap.toPx() }
+    val fling = with(LocalDensity.current) { FLING.toPx() }
     val widths = remember(modes, labelStyle, measurer) {
         modes.map { measurer.measure(it.label, labelStyle, maxLines = 1).size.width }
     }
@@ -169,7 +170,7 @@ fun ModeBar(
                 enabled = canChoose,
                 onDragStarted = { state.dragStarted() },
                 onDragStopped = { velocity ->
-                    state.dragStopped(if (abs(velocity) < FLING.toPx()) 0 else if (velocity < 0f) 1 else -1)
+                    state.dragStopped(if (abs(velocity) < fling) 0 else if (velocity < 0f) 1 else -1)
                 },
             )
             // The bar takes the taps, not the labels: a label gliding away under the finger would lose its tap.
@@ -181,7 +182,7 @@ fun ModeBar(
                     val up = waitForUpOrCancellation()
                     if (up != null && index != null) {
                         up.consume()
-                        state.tap(index, down.position.x, down.uptimeMillis, LabelGap.toPx() / 2)
+                        state.tap(index, down.position.x, down.uptimeMillis, gap / 2)
                     }
                 }
             }
