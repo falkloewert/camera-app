@@ -10,7 +10,7 @@
 
 | Phase | Module im Repo | Rolle |
 |---|---|---|
-| **Heute** | `:app-v2` (Kotlin/Compose, Issue #39) · `:spike` (Kotlin/Compose/CameraX, PR #21) · `:core-camera` (CameraX 1.7.0, speichert Fotos/Videos/Zeitraffer selbst per MediaStore) · `:core-ui` · `:core-media` (nur Filmchen-Datenmodell, Manifest, Papierkorb, Sicherung `FilmchenBackupFile`) · `:feature-filmchen` (Filmchen-Liste, Editor, Export) | `:app-v2` (`de.falkloewert.cameraapp.v2`, „Falks Kamera“, Material 3) ist die eigene Kamera-App auf `:core-camera`/`:core-ui`; `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
+| **Heute** | `:app-v2` (Kotlin/Compose, Issue #39) · `:spike` (Kotlin/Compose/CameraX, PR #21) · `:core-camera` (CameraX 1.7.0, speichert Fotos/Videos/Zeitraffer selbst per MediaStore) · `:core-ui` · `:core-media` (nur Filmchen-Datenmodell, Manifest, Papierkorb, Sicherung `FilmchenBackupFile`) · `:feature-filmchen` (Filmchen-Liste, Editor, Export) | `:app-v2` (`de.falkloewert.cameraapp.v2`, „Falks Kamera v2“, Material 3) ist die eigene Kamera-App auf `:core-camera`/`:core-ui` (Stand 2026-12-24, #262: `:app` ist entfernt, `:app-v2` und die Package-ID bleiben unverändert); `:spike` misst reale Pixel-9-Pro-Fähigkeiten (`de.falkloewert.cameraapp.spike`). |
 | **Panorama (#244)** | `:feature-panorama360` · `rust/panorama-stitcher/` (Issue #23) | Eigenständiger, offline getesteter Rust-Stitching-Kern für Vollauflösungs-Panorama & 360°-Photo-Sphere. |
 | **v2-Neubau (Ziel)** | `:app-v2`, `:feature-*`, `:core-*` + `rust/panorama-stitcher/` | **100 % eigener Code**, `minSdk = 31`, Public-Ready. Die Alt-App `:app` (Java, Open-Camera-Fork, GPLv3) ist seit #262 entfernt; ihr Stand liegt im Git-Tag `v1-opencamera-archive` und in der Git-Historie. |
 

@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-24 (Doku-Wahrheitscheck, Refs #262)** Design-System, Test-Skill, SPEC, ARCHITECTURE und Prüfgrenzen an den Code angeglichen (Nacht-Anzeige, Astro wählbar, Standbild 150 ms, Filmchen-Knopf in der Leiste, `pc-check.sh` statt `check.sh` für docker01); Datei- und Zeilenbezüge im Design-Audit auf die aufgeteilten Dateien gezogen. Kein App-Verhalten geändert.
 - **2026-12-24 (Alt-App entfernt, #262 Teil 1)** `:app` (Open-Camera-Fork), `fastlane/`, `opencamera_source.txt`, `makesrcarchive.bat`, `gpl-3.0.txt`, das alte IDE-Prüfprofil und alte Ignore-Regeln sind weg; CI lädt nur noch die v2- und Spike-APK hoch. `:spike` bleibt. Die Alt-App liegt im Tag `v1-opencamera-archive` und in der Git-Historie. Kein App-Verhalten geändert.
 - **2026-12-23 (Kamerawechsel ohne feste Pausen, #302)** Die alte Kamera schließt schon, während das Standbild entsteht (nicht beim Filmen). Nach Dual wartet die App auf das echte Ende der Kamera-Sitzung (am Pixel rund 80 ms) statt fest 300 ms; die 300 ms bleiben als Obergrenze und nach Nacht. In dunkler Szene blendet eine einzelne Kamera nach 0,2 s statt 0,6 s ein.
 - **2026-12-23 (Dual tauscht sofort, #302)** Großes Bild und Blase tauschen ohne Neuaufbau der Kameras, auch ohne Aufnahme (vorher am Pixel im Mittel 1,3 s, bis 2 s). Zoom, Fokus und Helligkeit wirken danach auf die große Kamera, der Ausschnitt-Zoom 1–3× entfällt, nach dem Filmen gibt es keinen Neuaufbau mehr. Die Taschenlampe leuchtet in Dual auch, wenn die Rückkamera in der Blase sitzt. Das Protokoll nennt, wann das neue Bild zu sehen ist.
