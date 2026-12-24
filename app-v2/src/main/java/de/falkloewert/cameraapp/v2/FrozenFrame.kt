@@ -19,24 +19,28 @@ import androidx.core.graphics.get
 import androidx.lifecycle.Observer
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 
 /** A rebind without frames by then failed (notice card) or hangs: the frozen frame goes. */
 internal const val FROZEN_FRAME_MAX_MS = 8_000L
 
-/** The pre-blurred frozen frame fades into the new session's first frames (#142, like Google Camera). */
-internal const val FROZEN_FRAME_FADE_MS = 150
+/** The frozen frame fades evenly into the new session's first frames; measured in Google Camera (#334). */
+internal const val FROZEN_FRAME_FADE_MS = 250
+
+/** Black over the sharp frozen frame, eased in over [FROZEN_FRAME_DIM_MS]; measured in Google Camera (#334). */
+internal const val FROZEN_FRAME_DIM = 0.38f
+internal const val FROZEN_FRAME_DIM_MS = 250
+
+/** Longest edge of the frozen frame: the previews deliver no more, and it bounds copy time and memory (~8 MB). */
+internal const val FROZEN_CAPTURE_MAX_EDGE = 1920
 
 /**
- * Bounded timeout for the tiny PixelCopy before falling back to safeBitmap. The old session streams meanwhile, so
+ * Bounded timeout for the PixelCopy before falling back to safeBitmap. The old session streams meanwhile, so
  * patience costs no black frame; 220 ms were too few for a slow device (#260).
  */
 private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 1_500L
@@ -44,6 +48,15 @@ private const val FROZEN_PIXEL_COPY_TIMEOUT_MS = 1_500L
 /** One thread for PixelCopy frozen-frame copies and black-frame probes so callbacks never stall the UI thread. */
 internal val previewCopyHandler: Handler by lazy {
     Handler(HandlerThread("PreviewCopy").apply { start() }.looper)
+}
+
+/** Target dimensions preserving aspect ratio with the longest edge capped at [maxEdge]. */
+internal fun scaledDimensions(width: Int, height: Int, maxEdge: Int): Pair<Int, Int> {
+    if (width <= 0 || height <= 0 || maxEdge <= 0) return maxOf(1, width) to maxOf(1, height)
+    val edge = maxOf(width, height)
+    if (edge <= maxEdge) return width to height
+    val scale = maxEdge.toFloat() / edge
+    return maxOf(1, (width * scale).roundToInt()) to maxOf(1, (height * scale).roundToInt())
 }
 
 /** What the preview shows now, for the dual camera's photo. */
@@ -66,8 +79,8 @@ internal inline fun <reified T : View> PreviewView.findChild(): T? {
 }
 
 /**
- * Captures a tiny ([FROZEN_CAPTURE_MAX_EDGE] px max edge) preview copy without hitting CameraX's
- * full-resolution 100 ms [PreviewView.getBitmap] semaphore on the main thread. Prefers TextureView or
+ * Captures a sharp preview copy in view size (at most [FROZEN_CAPTURE_MAX_EDGE] px) without hitting CameraX's
+ * 100 ms [PreviewView.getBitmap] semaphore on the main thread. Prefers TextureView or
  * SurfaceView PixelCopy, and only hits [PreviewView.safeBitmap] (#238) if that fails. A copy of the window is no
  * substitute: it has a hole where the SurfaceView is, so the switch would show black (#260).
  */
@@ -131,10 +144,10 @@ private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height
 /**
  * The preview's last frame over a rebind until the new session streams, see `CameraAction.BindPreview`. One
  * transition path for every mode, lens, dual and night switch; the decisions live in [ViewfinderTransition]
- * (JVM-tested). [freeze] captures a tiny preview copy off the main thread, blurs it when already tiny, and
- * publishes the overlay before unbind; the full-res fallback (#238) still blurs asynchronously.
+ * (JVM-tested). [freeze] captures a sharp preview copy (off the main thread for a SurfaceView) and publishes the
+ * overlay before the next bind takes the surface.
  */
-internal class FrozenFrame(private val view: PreviewView, private val scope: CoroutineScope) {
+internal class FrozenFrame(private val view: PreviewView) {
     var image by mutableStateOf<ImageBitmap?>(null)
         private set
 
@@ -186,17 +199,9 @@ internal class FrozenFrame(private val view: PreviewView, private val scope: Cor
             return
         }
         val picture: Bitmap?
-        val blurred: ImageBitmap?
         copying = true
         try {
             picture = captureFrozenBitmap(view)
-            blurred = if (picture != null && isFrozenCaptureSized(picture.width, picture.height)) {
-                withContext(Dispatchers.Default) {
-                    runCatching { prepareFrozenFrame(picture) }.getOrNull()
-                }
-            } else {
-                null
-            }
         } catch (e: CancellationException) {
             if (transition.cycle == cycle) {
                 protectSurface = view.streaming() && transition.phase != ViewfinderTransition.Phase.WAITING
@@ -216,18 +221,8 @@ internal class FrozenFrame(private val view: PreviewView, private val scope: Cor
             rebinds = cycle
             return
         }
-        if (blurred != null) {
-            picture.recycle()
-            image = blurred
-        } else {
-            image = picture.asImageBitmap()
-            scope.launch(Dispatchers.Default) {
-                val frame = runCatching { prepareFrozenFrame(picture) }.getOrNull() ?: return@launch
-                withContext(Dispatchers.Main.immediate) {
-                    if (transition.cycle == cycle && transition.hasFrame) image = frame
-                }
-            }
-        }
+        // Not recycled later: Compose may still be drawing it.
+        image = picture.asImageBitmap().apply { prepareToDraw() }
         protectSurface = false
         rebinds = cycle
         // The engine runs on Main.immediate without a Compose frame clock. Give the overlay one
