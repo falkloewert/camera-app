@@ -99,6 +99,7 @@
         <item quantity="one">Gone for good in %1$d day, on %2$s</item>
         <item quantity="other">Gone for good in %1$d days, on %2$s</item>
     </plurals>
+    <string name="filmchen_unavailable">unavailable</string>
     <string name="filmchen_editor_select_first">Tap a piece first</string>
     <string name="filmchen_editor_split_too_close">Too close to a cut</string>
     <string name="filmchen_editor_photo_no_split">A photo cannot be split</string>

@@ -27,8 +27,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.exoplayer.ExoPlayer
@@ -189,14 +191,18 @@ internal fun StabilizeRing(progress: () -> Float, modifier: Modifier) {
     }
 }
 
-/** A disabled tool still answers a tap (with "tap a piece first"), so it is only dimmed. */
+/** A disabled tool still answers a tap (with "tap a piece first"), so it is only dimmed and TalkBack reads "unavailable". */
 @Composable
 private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClick: () -> Unit, ring: (() -> Float)? = null) {
+    val unavailable = stringResource(R.string.filmchen_unavailable)
     Column(
         Modifier
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .semantics { if (on) this.selected = true }
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                if (on) this.selected = true
+                if (!enabled) stateDescription = unavailable
+            }
             .alpha(if (enabled) 1f else CameraUiMetrics.DisabledAlpha)
             .widthIn(min = 48.dp)
             .heightIn(min = 48.dp)

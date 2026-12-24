@@ -32,6 +32,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -161,7 +162,7 @@ private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onSte
             .semantics {
                 contentDescription = description
                 role = Role.Button
-                if (enabled) onClick { step(); true }
+                if (enabled) onClick { step(); true } else disabled()
             }
             .pointerInput(Unit) {
                 // ponytail: every step is its own undo step and save; one step per press if undoing a long hold annoys.

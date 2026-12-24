@@ -99,6 +99,7 @@
         <item quantity="one">Endgültig gelöscht in %1$d Tag, am %2$s</item>
         <item quantity="other">Endgültig gelöscht in %1$d Tagen, am %2$s</item>
     </plurals>
+    <string name="filmchen_unavailable">nicht verfügbar</string>
     <string name="filmchen_editor_select_first">Erst ein Stück antippen</string>
     <string name="filmchen_editor_split_too_close">Zu nah an einem Schnitt</string>
     <string name="filmchen_editor_photo_no_split">Ein Foto lässt sich nicht teilen</string>

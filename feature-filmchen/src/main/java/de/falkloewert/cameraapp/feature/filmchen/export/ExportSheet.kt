@@ -8,8 +8,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -234,7 +236,7 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
             Note(stringResource(R.string.filmchen_export_replaces_cuts, day), warning = false)
         } else {
             Row(
-                Modifier.fillMaxWidth().clickable { replaceOld = !replaceOld }.padding(horizontal = 16.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().toggleable(replaceOld, role = Role.Checkbox) { replaceOld = it }.padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked = replaceOld, onCheckedChange = null, modifier = Modifier.padding(8.dp))
@@ -244,7 +246,7 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     }
     if (canDeleteClips) {
         Row(
-            Modifier.fillMaxWidth().clickable { deleteClips = !deleteClips }.padding(horizontal = 16.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().toggleable(deleteClips, role = Role.Checkbox) { deleteClips = it }.padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(checked = deleteClips, onCheckedChange = null, modifier = Modifier.padding(8.dp))
@@ -374,7 +376,7 @@ internal fun Option(title: String, supporting: String?, selected: Boolean, onCli
         leadingContent = { RadioButton(selected = selected, onClick = null) },
         // On the sheet's own colour, not the list's.
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick),
     )
 }
 
