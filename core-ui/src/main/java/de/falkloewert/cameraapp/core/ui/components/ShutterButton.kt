@@ -71,7 +71,7 @@ object ShutterButtonDefaults {
     const val TAP_SPRING_DAMPING_RATIO: Float = 0.58f
     const val MORPH_DURATION_MS: Int = 200
     /** Material 3 disabled opacity. */
-    const val DISABLED_ALPHA: Float = 0.38f
+    const val DISABLED_ALPHA: Float = CameraUiMetrics.DisabledAlpha
     const val CAPTURING_ALPHA: Float = 0.78f
 }
 

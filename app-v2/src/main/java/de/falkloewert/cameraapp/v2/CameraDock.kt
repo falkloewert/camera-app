@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
+import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 
 @Composable

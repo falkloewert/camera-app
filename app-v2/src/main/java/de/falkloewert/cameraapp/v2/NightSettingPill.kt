@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.PillSelectionSpring
 import de.falkloewert.cameraapp.core.ui.components.pillSelectionCircle
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
