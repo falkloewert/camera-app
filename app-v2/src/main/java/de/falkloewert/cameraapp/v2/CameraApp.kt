@@ -2,8 +2,6 @@ package de.falkloewert.cameraapp.v2
 
 import android.Manifest
 import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -46,7 +44,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
 import de.falkloewert.cameraapp.core.ui.components.rememberModeBarState
@@ -56,6 +53,8 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
 import de.falkloewert.cameraapp.feature.filmchen.editor.FilmchenEditorScreen
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportSheet
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
+import de.falkloewert.cameraapp.feature.gallery.ClipFilmchen
+import de.falkloewert.cameraapp.feature.gallery.GalleryScreen
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.SphereViewer
 import kotlinx.coroutines.CoroutineStart
@@ -65,7 +64,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen,
- * the viewfinder and the pages instead of it (Filmchen, Info & Hilfe). Camera is required, the microphone only adds sound to videos.
+ * the viewfinder and the pages instead of it (gallery, Filmchen, Info & Hilfe). Camera is required, the microphone only adds sound to videos.
  */
 @Composable
 fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: HelpServices) {
@@ -74,6 +73,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val filmchenList by viewModel.filmchenList.collectAsStateWithLifecycle()
     val guided by viewModel.guided.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
+    val gallery by viewModel.gallery.collectAsStateWithLifecycle()
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
     // Shared by the camera and the guided series, so a tap survives the change between them (#328).
     val modeBar = rememberModeBarState()
@@ -82,7 +82,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val guidedPicture = remember { AtomicReference<Deferred<Bitmap?>?>() }
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     LaunchedEffect(panorama.finished) {
-        panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.sphere, it.taken) }
+        panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.taken) }
     }
     val sphere by viewModel.sphere.collectAsStateWithLifecycle()
     sphere?.let { uri ->
@@ -267,6 +267,25 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     if (backup != null && pickerStart != null) FilmchenBackupCard(backup, pickerStart)
                 },
             )
+        } else if (gallery != null) {
+            GalleryScreen(
+                start = gallery?.start,
+                captures = viewModel.galleryCaptures,
+                filmchenOf = { uri ->
+                    // Read from the state, so a renamed or just loaded Filmchen shows.
+                    remember(filmchen, uri) { controller?.filmchenOf(uri) }?.let { ClipFilmchen(it.folder, FilmchenLabels.name(it, rememberDateText())) }
+                },
+                onClose = viewModel::closeGallery,
+                onFilmchen = { folder ->
+                    viewModel.closeGallery()
+                    viewModel.openFilmchenList(folder)
+                },
+                onEditFilmchen = { folder ->
+                    viewModel.closeGallery()
+                    viewModel.openFilmchenEditor(folder)
+                },
+                onSphere = viewModel::showSphere,
+            )
         } else if (helpOpen) {
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
@@ -320,20 +339,6 @@ private fun Activity.permissionCheck(permission: String) = PermissionCheck(
 
 private fun Activity.openAppSettings() =
     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-
-/** Opens the capture in the user's gallery app; false when no app handles it. */
-internal fun openInGallery(context: Context, media: SavedMedia): Boolean {
-    val mimeType = if (media.mode == CaptureMode.PHOTO) "image/jpeg" else "video/mp4"
-    val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(media.uri.toUri(), mimeType)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    return try {
-        context.startActivity(intent)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    }
-}
 
 /** Cached light sensors for an activity so lens flips never re-query `SensorManager.getSensorList`. */
 private class LightSensors(

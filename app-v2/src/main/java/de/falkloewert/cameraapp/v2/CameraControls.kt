@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -104,7 +103,6 @@ internal fun Controls(
     modeBar: ModeBarState,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val scrim = CameraChromeColors.shutterRowScrim
     val modeItems = cameraModeItems(state.worldModes)
 
@@ -166,14 +164,11 @@ internal fun Controls(
             // Like the lens switch: what a recording cannot use leaves, the space stays.
             // Pause and thumbnail share the place and cross-fade; the one on its way out is locked.
             Box(contentAlignment = Alignment.Center) {
-                Presence(state.fixed(!state.isRecording && !state.dimmed && !state.astroRunning)) {
+                Presence(state.fixed(!state.thumbnailLeaves)) {
                     LastCaptureThumbnail(
                         media = state.lastSaved,
                         glyphAngle = glyphAngle,
-                        onClick = { media ->
-                            if (media.sphere) viewModel.showSphere(media.uri)
-                            else if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
-                        },
+                        onClick = viewModel::openGallery,
                         onMissing = viewModel::onThumbnailMissing,
                         modifier = Modifier.onGloballyPositioned { onThumbnailBounds(it.boundsInRoot()) },
                     )

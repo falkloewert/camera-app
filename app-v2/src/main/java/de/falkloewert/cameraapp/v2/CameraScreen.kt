@@ -756,7 +756,6 @@ private fun MessageKind.textRes(): Int = when (this) {
     MessageKind.DUAL_TIMEOUT -> R.string.message_dual_timeout
     MessageKind.NOT_READY -> R.string.message_not_ready
     MessageKind.UNSUPPORTED -> R.string.message_unsupported
-    MessageKind.NO_VIEWER -> R.string.message_no_viewer
     MessageKind.GENERIC -> R.string.message_generic
     MessageKind.ASTRO_SHAKE -> R.string.astro_saved_shake
 }

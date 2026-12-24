@@ -51,6 +51,7 @@ enum class AgentPage(val id: String) {
     CAMERA("kamera"),
     GUIDED("serie"),
     HELP("hilfe"),
+    GALLERY("galerie"),
     FILMCHEN_LIST("filmchen-liste"),
     FILMCHEN_EDITOR("filmchen-editor"),
     PERMISSION("berechtigung"),
@@ -190,8 +191,15 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 else -> done { viewModel.openHelp() }
             }
             AgentPage.CAMERA.id -> if (page() == AgentPage.GUIDED) unavailable("Eine geführte Serie am Gerät beenden.") else done {
+                viewModel.closeGallery()
                 viewModel.closeHelp()
                 viewModel.closeFilmchenList()
+            }
+            // The thumbnail.
+            AgentPage.GALLERY.id -> when {
+                page() != AgentPage.CAMERA -> unavailable("Die Galerie öffnet sich von der Kamera-Seite.")
+                viewModel.currentScreenState().thumbnailLeaves -> unavailable("Das Vorschaubild ist während Aufnahme, Countdown und Nachtfoto weg.")
+                else -> done { viewModel.openGallery() }
             }
             // „Alle Filmchen“ in the Filmchen sheet.
             AgentPage.FILMCHEN_LIST.id -> when {
@@ -201,7 +209,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
                     unavailable("Der Filmchen-Knopf ist gerade nicht da.")
                 else -> done { viewModel.openFilmchenList() }
             }
-            else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id, AgentPage.FILMCHEN_LIST.id))
+            else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id, AgentPage.GALLERY.id, AgentPage.FILMCHEN_LIST.id))
         }
         "warte" -> unavailable("warte läuft nicht in einer Serie.")
         else -> AgentAnswer.error("unbekannt", "befehl" to cmd, "befehle" to COMMANDS)
@@ -307,6 +315,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             viewModel.currentScreenState().access != CameraAccess.GRANTED -> AgentPage.PERMISSION
             list?.editing != null -> AgentPage.FILMCHEN_EDITOR
             list != null -> AgentPage.FILMCHEN_LIST
+            viewModel.gallery.value != null -> AgentPage.GALLERY
             viewModel.helpOpen.value -> AgentPage.HELP
             viewModel.guided.value != null -> AgentPage.GUIDED
             else -> AgentPage.CAMERA

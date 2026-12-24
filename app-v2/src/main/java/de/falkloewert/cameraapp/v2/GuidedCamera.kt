@@ -9,7 +9,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -39,7 +38,6 @@ internal fun GuidedCamera(
     onLeave: (PreviewView) -> Unit,
 ) {
     val caps by vm.capabilities.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val angle = rememberAnimatedGlyphRotation(state.glyphRotation)
     val footer = with(LocalDensity.current) {
         CameraFooter(WindowInsets.navigationBars.getBottom(this).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
@@ -82,10 +80,7 @@ internal fun GuidedCamera(
                 LensSwitchButton(enabled = true, angle, switchTurn, onClick = flip)
             },
             thumbnail = {
-                LastCaptureThumbnail(state.lastSaved, angle, { media ->
-                    if (media.sphere) vm.showSphere(media.uri)
-                    else if (!openInGallery(context, media)) vm.onViewerMissing()
-                }, vm::onThumbnailMissing)
+                LastCaptureThumbnail(state.lastSaved, angle, vm::openGallery, vm::onThumbnailMissing)
             },
             chrome = { busy, lens ->
                 SideEffect { facing = lens.facing }
