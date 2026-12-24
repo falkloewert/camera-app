@@ -1,5 +1,7 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +39,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.ui.components.FADE_MS
+import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
@@ -162,7 +166,11 @@ private fun Toolbar(
     onStabilize: () -> Unit,
     onRemoved: () -> Unit,
 ) {
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+    FlowRow(
+        // "Entfernt (n)" may open a second row: the row glides open, the preview above with it.
+        Modifier.fillMaxWidth().animateContentSize(tween(FADE_MS, easing = SLIDE_EASING)).padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceAround,
+    ) {
         Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = !photo, on = false, onSplit)
         Tool(R.drawable.ic_speed, stringResource(R.string.filmchen_editor_tempo, FilmchenLabels.tempo(rate)), selected && !photo, on = abs(rate - 1.0) > FilmchenEdit.RATE_TOLERANCE, onTempo)
         Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected, on = false, onRemove)
