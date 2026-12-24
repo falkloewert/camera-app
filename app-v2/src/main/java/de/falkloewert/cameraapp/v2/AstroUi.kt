@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -158,7 +157,7 @@ internal fun AstroWaitingHint(modifier: Modifier = Modifier) {
     val description = stringResource(R.string.astro_waiting_description)
     val colors = CameraChromeColors
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.large,
         color = colors.overlayContainer,
         modifier = modifier.semantics {
             liveRegion = LiveRegionMode.Polite
@@ -233,7 +232,7 @@ private fun CountdownNumber(value: Int, alpha: Float, scale: Float, glyphAngle: 
     Text(
         text = "$value",
         style = ASTRO_COUNTDOWN_TEXT,
-        color = Color.White,
+        color = CameraChromeColors.primaryGlyph,
         modifier = Modifier
             .clearAndSetSemantics {}
             .graphicsLayer {
