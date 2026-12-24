@@ -7,7 +7,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.splineBasedDecay
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -277,7 +277,9 @@ fun FilmchenEditorScreen(
     ReorderAutoScroll(timeline.reorder)
     val currentGestures by rememberUpdatedState(gestures)
     val fling = remember(density) {
-        Fling(scope, splineBasedDecay(density), with(density) { FLING_FROM.toPx() }, glide = { currentGestures.glide(it) }, end = { currentGestures.panEnd() })
+        // Stops sooner than a list: a list's glide crossed a whole minute of film in one swipe.
+        val decay = exponentialDecay<Float>(FLING_FRICTION, absVelocityThreshold = with(density) { FLING_UNTIL.toPx() })
+        Fling(scope, decay, with(density) { FLING_FROM.toPx() }, glide = { currentGestures.glide(it) }, end = { currentGestures.panEnd() })
     }
 
     var sheet by remember { mutableStateOf<Sheet?>(null) }
@@ -576,4 +578,6 @@ private enum class Sheet { FORMAT, ADD, REMOVED }
 private const val PEEK_STEP_MS = 40L
 private const val PROBES_AT_ONCE = 4
 private val FLING_FROM = 1000.dp // per second; placing the line by hand stays well below
+private val FLING_UNTIL = 20.dp // per second
+private const val FLING_FRICTION = 1.5f
 private const val STABILIZE_NOTE_MS = 5_000L
