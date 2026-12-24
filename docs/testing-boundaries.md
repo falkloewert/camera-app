@@ -4,7 +4,7 @@ Damit Änderungen zuverlässig und kontingentschonend geprüft werden, trennt di
 
 ## 1. Schnelle Deterministik (Docker & GitHub Actions CI, ~1 Min., 0 KI-Tokens)
 
-Ausführung: `./scripts/check.sh` (lokal im Docker-Container) sowie `.github/workflows/ci.yml` bei jedem Pull Request.
+Ausführung: `./scripts/pc-check.sh <branch>` auf dem Zorin-PC (führt dort `scripts/check.sh` aus; nie auf docker01) sowie `.github/workflows/ci.yml` bei jedem Pull Request (reine Doku-PRs überspringen den Build).
 
 - **Compile & Packaging:** `./gradlew assembleDebug` (erzeugt direkt die installierbare Debug-APK)
 - **JVM-Unit-Tests:** `./gradlew testDebugUnitTest`
@@ -15,7 +15,7 @@ Ausführung: `./scripts/check.sh` (lokal im Docker-Container) sowie `.github/wor
 
 Ausführung: `.github/workflows/ui-evidence.yml` + `scripts/emulator-smoke.sh` (mit emulierter Front-/Rückkamera).
 
-- Installiert `:app-v2` als Debug-Build (`de.falkloewert.cameraapp.v2.debug`) mit automatisch erteilten Laufzeitrechten, läuft bei PRs auf `app-v2/**`, `core-camera/**`, `core-ui/**`.
+- Installiert `:app-v2` als Debug-Build (`de.falkloewert.cameraapp.v2.debug`) mit automatisch erteilten Laufzeitrechten, läuft bei PRs mit Änderungen unter `app-v2/**`, `core-*/**`, `feature-*/**`, `rust/panorama-stitcher/**`, am Smoke-Skript oder am Workflow.
 - Prüft absturzfreien Ablauf (`pidof` nach jedem Schritt + `logcat` ohne `FATAL EXCEPTION` der App).
 - Bedient die Kern-Knöpfe über content-desc: Foto (Datei muss entstehen), Video Start/Stopp (Datei muss entstehen), Kamerawechsel, Moduswechsel (Zeitraffer).
 - Speichert **PNG-Screenshots**, ein **MP4-Screenrecord-Video**, UI-Hierarchie-Dumps und Logcat als Artifact `ui-evidence-bundle`.

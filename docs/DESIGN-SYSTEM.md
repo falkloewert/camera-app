@@ -25,8 +25,9 @@
 | Token / Rolle | Hex / Alpha | Verwendung |
 |---|---|---|
 | `cameraChromeBackground` | `#000000` | Kopfband, Fußfläche, Fensterhintergrund (rein schwarz, kein Verlauf) |
-| `overlayContainer` | `#B81F1F1F` (`rgba(31,31,31,0.72)`) | alle Flächen über dem Sucher (Leiste, Zoom-Pille, Nacht-Pille, Timer-, Stärke- und Blasen-Knöpfe, Galerie und Kamera-Wechsel), eine Farbe seit #110; Zoom-Rad, Pro-Regler-Pille, Tempo-/Stärke-Leiste *(optionaler Blur API 31+ nur als spätere Ergänzung)* |
+| `overlayContainer` | `#B81F1F1F` (`rgba(31,31,31,0.72)`) | alle Flächen über dem Sucher (Leiste, Zoom-Pille, Nacht-Stufen-Pille `NIGHT_SETTING`, Timer-, Stärke- und Blasen-Knöpfe, Galerie und Kamera-Wechsel; die Nacht-Pille im Dock nutzt dagegen `surfaceContainerHighest`, siehe `dockControlFill`), eine Farbe seit #110; Zoom-Rad, Pro-Regler-Pille, Tempo-/Stärke-Leiste *(optionaler Blur API 31+ nur als spätere Ergänzung)* |
 | `shutterRowScrim` | `#99000000` (`rgba(0,0,0,0.60)`) | Auslöser-Außenring, unteres Ende des Verlaufs hinter der Auslöser-Zeile *(PM-6: Kontrast auf reinem Schwarz im Blick behalten)* |
+| `shutterContrastStroke` | `#33FFFFFF` (`rgba(255,255,255,0.20)`) | 1-dp-Kontur des Auslöser-Außenrings (§6.4) |
 | `cameraAccent` | `#FFFFFF` | Aktive Auswahl-Flächen auf Kamera-Chrome & Sheet-Knöpfen (aktive Zoom-Stufe, aktive Modus-Pille, gewählter Sheet-Button) |
 | `cameraOnAccent` | `#000000` | Text & Icons auf `cameraAccent` |
 | `primaryGlyph` | `#FFFFFF` | Foto-Auslöser-Kern, Primär-Icons, Titel, Kopf-Chip-Füllung, Wertzeilen |
@@ -124,7 +125,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 │                                     │
 │       [ ,5  (1×)  2  5 ]            │  Zoom-Pille: Mitte 344 dp von unten
 │   [Gal]     (  ●  )     [Flip]      │  Auslöser-Zeile: Mitte 241 dp von unten
-│       Panorama · [Foto] · Porträt   │  Modus-Karussell: Mitte 149 dp von unten
+│          [Foto] · Nacht · Astro     │  Modus-Karussell: Mitte 149 dp von unten
 │   (⚙)      [(📷) 🎥]      (🎚)      │  Dock: Mitte 85 dp von unten
 └─────────────────────────────────────┘  y = Display-Unterkante
 ```
@@ -187,7 +188,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 - **Unterstes Dock:** Mitte **85 dp** von unten:
   - **Links:** Zahnrad im grauen Kreis (48 dp, `surfaceContainerHighest`, 16 dp zum Rand) öffnet das Einstellungs-Blatt.
   - **Mitte:** Foto/Video-Umschalter — Pille **96 × 40 dp** (zwei 48-dp-Touchziele) `#353535` (`surfaceContainerHighest`), weißer Feder-Knopf ⌀ **48 dp** (überragt Pille um 4 dp), Glyphen ~20 dp (`#1B1B1B` aktiv / `#FFFFFF` inaktiv).
-  - **Rechts:** **Nacht-Pille** (`NightPill`, #142, wie Google Kamera), rechtsbündig anstelle des grauen Regler-Kreises (48 dp, 16 dp zum Rand, Umschalter immer mittig): Gleiche Form und Farben wie der Regler-Knopf (§6.5): 48 dp hoch, `surfaceContainerHighest`, weißes Symbol (`primary`), mobil 24 dp; mit Sekunden wird die Pille breiter („3 s“, `zoomStop`, Innenabstand 8 dp). Foto: nur, solange Auto-Nacht läuft (dunkel, Mond mit „A“), Tipp öffnet das Regler-Blatt auf dem Nacht-Reiter (§6.7), kein direkter Moduswechsel. Modus Nacht: immer da, Mond ohne „A“, Tipp öffnet das Regler-Blatt auf dem Nacht-Reiter (§6.7). Sekunden = Schätzung der Nacht-Extension (Aufnahme + Verarbeitung ohne Speichern, jede Sekunde neu gelesen, nur im Vordergrund), ohne Schätzung nur der Mond. Während des Nachtfotos weg. Im normalen Foto-Modus bei Helligkeit (auch mit Auto-Nacht an) oder ausgeschalteter Auto-Nacht öffnet das Regler-Symbol hier das Blatt (§6.7). Beim Kamera-Neuaufbau bleibt das alte Symbol gesperrt stehen, danach blenden Mond und Regler in 250 ms ineinander über. Bei Countdown bleibt der Platz frei. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
+  - **Rechts:** **Nacht-Pille** (`NightPill`, #142, wie Google Kamera), rechtsbündig anstelle des grauen Regler-Kreises (48 dp, 16 dp zum Rand, Umschalter immer mittig): Gleiche Form und Farben wie der Regler-Knopf (§6.5): 48 dp hoch, `surfaceContainerHighest`, weißes Symbol (`primary`), mobil 24 dp; mit Sekunden wird die Pille breiter („3 s“, `zoomStop`, Innenabstand 8 dp). Foto: nur, solange Auto-Nacht läuft (dunkel, Mond mit „A“), Tipp öffnet das Regler-Blatt auf der Nacht-Kachel (§6.7), kein direkter Moduswechsel. Modus Nacht: immer da, Mond ohne „A“, Tipp öffnet das Regler-Blatt auf der Nacht-Kachel (§6.7). Sekunden = Schätzung der Nacht-Extension (Aufnahme + Verarbeitung ohne Speichern, jede Sekunde neu gelesen, nur im Vordergrund), ohne Schätzung nur der Mond. Während des Nachtfotos weg. Im normalen Foto-Modus bei Helligkeit (auch mit Auto-Nacht an) oder ausgeschalteter Auto-Nacht öffnet das Regler-Symbol hier das Blatt (§6.7). Beim Kamera-Neuaufbau bleibt das alte Symbol gesperrt stehen, danach blenden Mond und Regler in 250 ms ineinander über. Bei Countdown bleibt der Platz frei. Die Stärke von Zeitlupe/Zeitraffer sitzt in der Kopfzeile (§6.5a).
 
 ### 6.5b Leiste oben rechts (`Rail`, seit #125)
 Schalter, die für Foto **und** Video gelten, wie bei Snapchat (Falk 2026-12-11). Senkrecht oben rechts im Sucher (8 dp Rand unter der Statusleiste), Knöpfe ⌀ **48 dp**, 4 dp Abstand, Fläche `surfaceContainer` 72 %; an = weiß gefüllt mit dunkler Glyphe. Zugeklappt nur Symbole, der Pfeil unten klappt auf, dann steht links neben jedem Knopf sein Name als Pille.
