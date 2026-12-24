@@ -1,4 +1,4 @@
-package de.falkloewert.cameraapp.v2
+package de.falkloewert.cameraapp.core.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
@@ -31,6 +31,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlin.math.roundToInt
 
 /*
@@ -41,13 +42,13 @@ import kotlin.math.roundToInt
  */
 
 /** How long controls take to fade in, out or to dimmed. */
-internal const val FADE_MS = 250
+const val FADE_MS = 250
 
 /** A switch turning on or off under the finger: at once, only the edge taken off (Falk 2026-12-23). */
-internal const val TAP_MS = 80
+const val TAP_MS = 80
 
 /** How a control's space opens and closes: fast off, soft landing, like the demo in #160 (Falk 2026-12-16). */
-internal val SLIDE_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+val SLIDE_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** Alpha of a dimmed control: still to be made out, clearly not tappable. */
 internal const val DIMMED_ALPHA = 0.3f
@@ -56,9 +57,9 @@ internal const val DIMMED_ALPHA = 0.3f
  * Alpha of a locked rail button (#160): ruled out by the mode, yet tappable and read by TalkBack, a tap says why.
  * Material's „disabled“, a little stronger than [DIMMED_ALPHA], which takes no tap.
  */
-internal const val LOCKED_ALPHA = 0.38f
+const val LOCKED_ALPHA = CameraUiMetrics.DisabledAlpha
 
-internal enum class Presence { SHOWN, DIMMED, GONE }
+enum class Presence { SHOWN, DIMMED, GONE }
 
 /**
  * A control with a fixed place (bottom bar): its space always stays, so nothing jumps. [Presence.DIMMED] and
@@ -66,7 +67,7 @@ internal enum class Presence { SHOWN, DIMMED, GONE }
  * it no longer covers what lies below (the dual bubble).
  */
 @Composable
-internal fun Presence(presence: Presence, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Presence(presence: Presence, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val target = when (presence) {
         Presence.SHOWN -> 1f
         Presence.DIMMED -> DIMMED_ALPHA
@@ -92,7 +93,7 @@ internal fun Presence(presence: Presence, modifier: Modifier = Modifier, content
  * button still fading must not start anything in a countdown).
  */
 @Composable
-internal fun Locked(locked: Boolean, content: @Composable () -> Unit) {
+fun Locked(locked: Boolean, content: @Composable () -> Unit) {
     Box(if (locked) Modifier.clearAndSetSemantics {} else Modifier) {
         content()
         // On top, so taps end here and never reach the control below.
@@ -114,7 +115,7 @@ internal fun Locked(locked: Boolean, content: @Composable () -> Unit) {
  * shrinking at the same time leaves the place wider for a moment, centred the button would slip left (the rail's timer).
  */
 @Composable
-internal fun <T : Any> FadeAway(
+fun <T : Any> FadeAway(
     value: T?,
     modifier: Modifier = Modifier,
     slide: Orientation? = null,
@@ -146,7 +147,7 @@ internal fun <T : Any> FadeAway(
 }
 
 /** Alpha without an offscreen layer, so content reaching past its bounds (labels, badges, reasons) is never cut off. */
-internal fun Modifier.fadeAlpha(alpha: () -> Float) = graphicsLayer {
+fun Modifier.fadeAlpha(alpha: () -> Float) = graphicsLayer {
     this.alpha = alpha()
     compositingStrategy = CompositingStrategy.ModulateAlpha
 }
@@ -156,7 +157,7 @@ internal fun Modifier.fadeAlpha(alpha: () -> Float) = graphicsLayer {
  * Its slot grows with the bar, so anything offset by the same [progress] stays in step.
  */
 @Composable
-internal fun TopSlideBar(progress: State<Float>, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun TopSlideBar(progress: State<Float>, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
         modifier
             .clipToBounds()

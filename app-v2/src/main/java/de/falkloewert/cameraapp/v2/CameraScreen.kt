@@ -83,6 +83,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.ui.components.FADE_MS
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
+import de.falkloewert.cameraapp.core.ui.components.Locked
+import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
+import de.falkloewert.cameraapp.core.ui.components.TopSlideBar
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing

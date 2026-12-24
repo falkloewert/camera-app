@@ -75,6 +75,13 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import de.falkloewert.cameraapp.core.ui.components.FADE_MS
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
+import de.falkloewert.cameraapp.core.ui.components.LOCKED_ALPHA
+import de.falkloewert.cameraapp.core.ui.components.Locked
+import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
+import de.falkloewert.cameraapp.core.ui.components.TAP_MS
+import de.falkloewert.cameraapp.core.ui.components.fadeAlpha
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenButton
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenState

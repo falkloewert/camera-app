@@ -234,7 +234,7 @@ private fun DrawScope.line(from: Offset, to: Offset, color: Color) {
 
 /** Quick enough to feel attached, slow enough to hide the steps of the sensor. No overshoot. */
 @Composable
-private fun glide(target: Float) = animateFloatAsState(target, spring(dampingRatio = 1f, stiffness = 600f), label = "glide")
+fun glide(target: Float) = animateFloatAsState(target, spring(dampingRatio = 1f, stiffness = 600f), label = "glide")
 
 @Composable
 private fun signal(reached: Boolean, label: String) =
