@@ -354,8 +354,8 @@ private fun RailToggle(
     val scheme = MaterialTheme.colorScheme
     val alpha = animateFloatAsState(if (slot.locked) LOCKED_ALPHA else 1f, tween(FADE_MS), label = "locked")
     val unavailable = stringResource(R.string.rail_locked_state)
-    val container by animateColorAsState(if (slot.on) scheme.onSurface else overlayContainer(), tween(TAP_MS), label = "container")
-    val content by animateColorAsState(if (slot.on) scheme.surface else scheme.onSurface, tween(TAP_MS), label = "content")
+    val container by animateColorAsState(if (slot.on) scheme.primary else overlayContainer(), tween(TAP_MS), label = "container")
+    val content by animateColorAsState(if (slot.on) scheme.onPrimary else scheme.onSurface, tween(TAP_MS), label = "content")
     RailRow(label, open, hint) {
         IconToggleButton(
             checked = slot.on,
@@ -462,10 +462,10 @@ private fun TimerCapsule(
     // widens the touch target itself, up to the middle of the gap to the neighbour.
     @Composable
     fun Choice(on: Boolean, tag: String, action: Modifier, content: @Composable () -> Unit) = Box(
-        Modifier.size(RAIL_BUTTON_SIZE).clip(CircleShape).background(if (on) scheme.onSurface else Color.Transparent)
+        Modifier.size(RAIL_BUTTON_SIZE).clip(CircleShape).background(if (on) scheme.primary else Color.Transparent)
             .then(action).testTag(tag),
         contentAlignment = Alignment.Center,
-    ) { CompositionLocalProvider(LocalContentColor provides if (on) scheme.surface else scheme.onSurface, content = content) }
+    ) { CompositionLocalProvider(LocalContentColor provides if (on) scheme.onPrimary else scheme.onSurface, content = content) }
     // One of the group: TalkBack says which one is selected, like the zoom stops.
     fun pick(choice: Int) = Modifier.selectable(selected = choice == seconds, role = Role.RadioButton) { onPick(choice) }
     // The padding gives the 48 dp place of every rail button, so the capsule's right end sits on the rail's axis.
@@ -483,7 +483,7 @@ private fun TimerCapsule(
                     val choiceLabel = stringResource(R.string.timer_seconds, choice)
                     val on = picking && choice == seconds
                     Choice(on, "${control.name}_$choice", pick(choice)) {
-                        TimerClock(choice, choiceLabel, digits = if (on) scheme.onSurface else scheme.surface, glyphAngle)
+                        TimerClock(choice, choiceLabel, digits = if (on) scheme.primary else scheme.surface, glyphAngle)
                     }
                 }
             }
@@ -495,7 +495,7 @@ private fun TimerCapsule(
                 val state = if (seconds > 0) stringResource(R.string.timer_seconds, seconds) else stringResource(R.string.timer_off)
                 Box(Modifier.semantics { stateDescription = state }) {
                     Choice(seconds > 0, control.name, Modifier.clickable(role = Role.Button, onClick = onOpen)) {
-                        if (seconds > 0) TimerClock(seconds, label, digits = scheme.onSurface, glyphAngle) else TimerIcon(R.drawable.ic_timer, label, glyphAngle)
+                        if (seconds > 0) TimerClock(seconds, label, digits = scheme.primary, glyphAngle) else TimerIcon(R.drawable.ic_timer, label, glyphAngle)
                     }
                 }
             }

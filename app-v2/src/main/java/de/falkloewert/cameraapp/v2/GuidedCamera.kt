@@ -1,18 +1,12 @@
 package de.falkloewert.cameraapp.v2
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
@@ -41,19 +35,18 @@ internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: S
     val items = cameraModeItems(state.worldModes)
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         key(mode) {
+            // The series owns its lens (button and double tap); the arrows follow what it reports.
+            val initialFacing = if (sphere) LensFacing.BACK else state.lens
+            var facing by remember { mutableStateOf(initialFacing) }
+            val switchTurn = rememberSwitchTurn(facing)
             PanoramaScreen(
                 sphere = sphere,
                 capabilities = caps,
-                initialFacing = if (sphere) LensFacing.BACK else state.lens,
+                initialFacing = initialFacing,
                 media = cameraMedia,
                 onClose = vm::closeGuided,
                 shutterBottom = footer.shutterBottom,
-                switchButton = { flip ->
-                    FilledTonalIconButton(onClick = flip, modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name)) {
-                        Icon(painterResource(R.drawable.ic_flip_camera), stringResource(R.string.switch_camera),
-                            Modifier.graphicsLayer { rotationZ = angle.value })
-                    }
-                },
+                switchButton = { flip -> LensSwitchButton(enabled = true, angle, switchTurn, onClick = flip) },
                 thumbnail = {
                     LastCaptureThumbnail(state.lastSaved, angle, { media ->
                         if (media.sphere) vm.showSphere(media.uri)
@@ -61,6 +54,7 @@ internal fun GuidedCamera(vm: CameraViewModel, state: CameraScreenState, mode: S
                     }, vm::onThumbnailMissing)
                 },
                 chrome = { busy, lens ->
+                    SideEffect { facing = lens.facing }
                     val light = when {
                         lens.facing == LensFacing.FRONT -> LightKind.RING
                         lens.hasFlashUnit -> LightKind.FLASH
