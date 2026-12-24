@@ -104,7 +104,8 @@ internal fun EditorTimelineState.gestures(
             val raw = ((panRaw ?: dragX ?: shown.xOf(timeMs)) - dx).coerceIn(0f, shown.widthPx)
             panRaw = raw
             var x = raw
-            val snapPx = with(density) { 8.dp.toPx() }
+            // Just enough to hit a cut; 8 dp held the finger back at every piece (#346).
+            val snapPx = with(density) { 4.dp.toPx() }
             val edge = shown.edges.firstOrNull { abs(it - x) < snapPx }
             if (edge != null) {
                 if (snapEdge != edge) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
