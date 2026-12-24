@@ -47,7 +47,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -55,11 +54,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -340,12 +337,15 @@ private fun PieceView(
     }
     if (selected && !span.missing && !readOnly) {
         // A photo has no start to trim: both its handles set the time it stands.
-        if (startsHere) Handle(span.piece, number, x0, width, top, left = true, gestures)
-        if (endsHere) Handle(span.piece, number, x0, width, top, left = false, gestures)
+        if (startsHere) Handle(x0, width, top, left = true, gestures)
+        if (endsHere) Handle(x0, width, top, left = false, gestures)
     }
 }
 
-/** A piece for TalkBack: which one it is, chosen or not, how long, and its ends to trim without dragging. */
+/**
+ * A piece for TalkBack: which one it is, chosen or not, how long, and its ends to trim without dragging. The handles
+ * are no elements of their own: they would cover the chosen piece, a short one entirely, and hide it.
+ */
 @Composable
 private fun pieceSemantics(
     span: TimelineLayout.Span,
@@ -412,7 +412,7 @@ private fun Frame(piece: FilmchenClip, timeMs: Long, sizePx: Int, media: EditorM
 }
 
 @Composable
-private fun Handle(piece: FilmchenClip, number: Int, pieceX: Float, pieceWidth: Float, top: Int, left: Boolean, gestures: TimelineGestures) {
+private fun Handle(pieceX: Float, pieceWidth: Float, top: Int, left: Boolean, gestures: TimelineGestures) {
     val density = LocalDensity.current
     val handler by rememberUpdatedState(gestures)
     val barWidth = with(density) { HANDLE_WIDTH.toPx() }
@@ -424,7 +424,6 @@ private fun Handle(piece: FilmchenClip, number: Int, pieceX: Float, pieceWidth: 
         Modifier
             .offset { IntOffset(touchX, top - 4) }
             .size(HANDLE_TOUCH, PIECE_HEIGHT + 8.dp)
-            .semantics(properties = handleSemantics(piece, number, left, gestures))
             .pointerInput(left) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -473,23 +472,6 @@ private suspend fun AwaitPointerEventScope.awaitSidewaysDrag(down: PointerInputC
         if (abs(way.x) <= abs(way.y)) return null
         change.consume()
         return way.x * (1 - slop / distance)
-    }
-}
-
-/** A handle for TalkBack: a slider over the clip, one [TRIM_STEP_MS] of film per swipe. */
-@Composable
-private fun handleSemantics(piece: FilmchenClip, number: Int, left: Boolean, gestures: TimelineGestures): SemanticsPropertyReceiver.() -> Unit {
-    val range = piece.trimRange(left) ?: return {}
-    val description = stringResource(if (left) R.string.filmchen_editor_handle_start else R.string.filmchen_editor_handle_end, number)
-    val length = FilmchenLabels.seconds(piece.filmMs)
-    val now = if (left) piece.startMs else piece.outMs
-    // Steps between the ends, not counting them; 0 would mean Compose's own twentieths.
-    val steps = ((range.last - range.first) / piece.trimStepMs - 1).toInt().coerceAtLeast(1)
-    return {
-        contentDescription = description
-        stateDescription = length
-        progressBarRangeInfo = ProgressBarRangeInfo(now.toFloat(), range.first.toFloat()..range.last.toFloat(), steps)
-        setProgress { gestures.trimTo(piece.id, left, it.toLong()) }
     }
 }
 

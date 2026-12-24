@@ -105,8 +105,6 @@
     <string name="filmchen_editor_piece_selected">ausgewählt, %1$s</string>
     <string name="filmchen_editor_piece_select">Auswählen</string>
     <string name="filmchen_editor_piece_deselect">Auswahl aufheben</string>
-    <string name="filmchen_editor_handle_start">Anfang von Stück %1$d</string>
-    <string name="filmchen_editor_handle_end">Ende von Stück %1$d</string>
     <string name="filmchen_editor_start_shorter">Anfang um 0,5 s kürzen</string>
     <string name="filmchen_editor_start_longer">Anfang um 0,5 s verlängern</string>
     <string name="filmchen_editor_end_shorter">Ende um 0,5 s kürzen</string>
