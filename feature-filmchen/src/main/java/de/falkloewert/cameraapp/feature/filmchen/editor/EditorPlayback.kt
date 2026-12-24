@@ -165,10 +165,12 @@ internal fun PreviewState.syncPlayer(
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) media.playerStarted()
                 if (state == Player.STATE_ENDED) timeline.timeMs = currentCommitted.totalMs
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                media.playerStarted()
                 // A clip vanished or lost its grant while the editor was open: it becomes "Clip fehlt".
                 val span = currentCommitted.timed.getOrNull(player.currentMediaItemIndex)
                 val copy = player.currentMediaItem?.localConfiguration?.uri?.takeIf { it.scheme == "file" }?.path
