@@ -75,6 +75,7 @@ object ModeBarDefaults {
     const val MODE_PHOTO = "photo"
     const val MODE_NIGHT = "night"
     const val MODE_ASTRO = "astro"
+    const val MODE_LONG_EXPOSURE = "long_exposure"
     const val MODE_VIDEO = "video"
     const val MODE_SLOW_MOTION = "slow_motion"
     const val MODE_TIME_LAPSE = "time_lapse"
@@ -83,6 +84,7 @@ object ModeBarDefaults {
         CameraModeItem(id = MODE_PHOTO, label = "Foto"),
         CameraModeItem(id = MODE_NIGHT, label = "Nacht"),
         CameraModeItem(id = MODE_ASTRO, label = "Astro"),
+        CameraModeItem(id = MODE_LONG_EXPOSURE, label = "Langzeitbelichtung"),
     )
 
     val DefaultVideoModes: List<CameraModeItem> = listOf(

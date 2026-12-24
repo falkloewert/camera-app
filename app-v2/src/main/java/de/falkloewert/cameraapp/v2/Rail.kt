@@ -333,6 +333,7 @@ private data class RailSlot(val on: Boolean, val locked: Boolean = false)
 private fun lockReason(mode: ScreenMode): Int = when {
     mode.guided -> R.string.rail_locked_guided
     mode.dual -> R.string.rail_locked_dual
+    mode == ScreenMode.LONG_EXPOSURE -> R.string.rail_locked_long_exposure
     else -> R.string.rail_locked_night_mode
 }
 

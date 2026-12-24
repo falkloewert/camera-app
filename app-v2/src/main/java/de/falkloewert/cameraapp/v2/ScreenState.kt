@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.v2
 
 import android.view.Surface
 import androidx.compose.runtime.Immutable
+import de.falkloewert.cameraapp.core.camera.stackScreenSaver
 import de.falkloewert.cameraapp.core.camera.AstroCapture
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.BubbleBorderColor
@@ -20,6 +21,7 @@ import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
+import de.falkloewert.cameraapp.core.camera.TrailKind
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -62,7 +64,7 @@ enum class ViewfinderNotice { CAMERA_IN_USE, CAMERA_DISABLED, DO_NOT_DISTURB, CA
 
 /** Short feedback for failures and rejected actions, shown as a snackbar. Successes show nothing. */
 enum class MessageKind {
-    PHOTO_FAILED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, DUAL_TIMEOUT, UNSUPPORTED, NO_VIEWER, GENERIC, ASTRO_SHAKE
+    PHOTO_FAILED, STACK_INTERRUPTED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, DUAL_TIMEOUT, UNSUPPORTED, NO_VIEWER, GENERIC, ASTRO_SHAKE
 }
 
 /** [id] is unique per message, so the same kind twice in a row still shows twice. */
@@ -98,6 +100,10 @@ data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 /** One time-lapse speed button: the clip plays [factor] times faster than real time. */
 @Immutable
 data class TimeLapseChip(val factor: Int, val active: Boolean)
+
+/** One variant button of the long exposure (#135). */
+@Immutable
+data class TrailChip(val kind: TrailKind, val active: Boolean)
 
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
 @Immutable
@@ -222,6 +228,7 @@ data class CameraScreenState(
      * [NightSetting.MAX] in night mode, null where the night tile does not show (auto night off in photo).
      */
     val nightChoice: NightSetting? = null,
+    val stackScreenSaver: Boolean = false,
     val rail: RailState = RailState(),
     /** The screen shines as ring light around the viewfinder, at full brightness (#123). */
     val ringLight: Boolean = false,
@@ -233,6 +240,8 @@ data class CameraScreenState(
     val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
     /** Speed choice in time lapse before recording, see [timeLapseChips]. */
     val timeLapseFactors: List<TimeLapseChip> = emptyList(),
+    /** Light or star trails before a long exposure, see [trailChips]. */
+    val trailKinds: List<TrailChip> = emptyList(),
     /** Speed-up of a time lapse, for the expected clip length next to the recording time; null in other modes. */
     val timeLapseFactor: Int? = null,
     /** Width to height of the viewfinder, see [viewfinderAspect]. */
@@ -295,6 +304,7 @@ data class CameraScreenState(
     /** Short hint above the shutter during the astro exposure (#224); null while none applies. */
     val astroNotice: AstroNotice? = null,
 ) {
+    val longExposure: Boolean get() = screenMode == ScreenMode.LONG_EXPOSURE
     /** Waiting, counting down or exposing: all controls except the shutter are gone (#224). */
     val astroRunning: Boolean get() = astroWaiting || astroCountdown != null || astroCapture != null
 }
@@ -365,6 +375,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         add(ScreenMode.PHOTO)
         if (caps.forFacing(engine.lens)?.supportsNight == true && engine.lens !in engine.nightRefused) add(ScreenMode.NIGHT)
         if (caps.forFacing(engine.lens)?.supportsAstro == true) add(ScreenMode.ASTRO)
+        if (CameraStateReducer.supportsLongExposure(engine, caps)) add(ScreenMode.LONG_EXPOSURE)
         if (local.hasRotationVector && !engine.dual && engine.captureFolder == null) {
             if (caps.forFacing(engine.lens)?.shortTangent != null) add(ScreenMode.PANORAMA)
             if (caps.forFacing(LensFacing.BACK)?.shortTangent != null) add(ScreenMode.SPHERE)
@@ -373,7 +384,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         if (slowMotion) add(ScreenMode.SLOW_MOTION)
         if (timeLapse) add(ScreenMode.TIME_LAPSE)
     }
-    val screenMode = ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode)
+    val screenMode = ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode, engine.longExposure)
     val world = ControlMap.world(screenMode)
     fun allows(control: Control) = ControlMap.allows(screenMode, control)
     val settings = settingsSheet(engine, caps)
@@ -414,6 +425,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         lens = engine.lens,
         nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode, nightChoice, openPanel = proSheetAllowed) else null,
         nightChoice = nightChoice,
+        stackScreenSaver = engine.stackScreenSaver,
         shutter = when {
             // Night shots are cancellable: same white core with an X, not a locked capturing core.
             engine.nightCaptureRunning -> ShutterButtonState.PhotoIdle
@@ -457,11 +469,12 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             emptyList()
         },
         timeLapseFactors = if (allows(Control.TIME_LAPSE_FACTOR) && local.countdown == null) timeLapseChips(engine) else emptyList(),
+        trailKinds = if (allows(Control.TRAIL_KIND) && local.countdown == null) trailChips(engine) else emptyList(),
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
-        canFocus = engine.binding == BindingStatus.BOUND && !engine.astroMode,
-        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) }?.let { exposureSlider(engine.effectiveExposure, it) },
+        canFocus = engine.binding == BindingStatus.BOUND && !engine.astroMode && !engine.longExposure,
+        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) || allows(Control.PRO_BRIGHTNESS) }?.let { exposureSlider(engine.effectiveExposure, it) },
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
         adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) },
         cue = local.cue,
@@ -525,7 +538,7 @@ private val LIVE_WHILE_RECORDING = setOf(Control.BUBBLE_LOOKS, Control.BUBBLE_BO
 internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities): SettingsSheetState? {
     val camera = caps.forFacing(engine.lens)
     fun allows(control: Control) =
-        ControlMap.allows(ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode), control) &&
+        ControlMap.allows(ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode, engine.longExposure), control) &&
             (!engine.isRecording || control in LIVE_WHILE_RECORDING)
     val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }
     val sheet = SettingsSheetState(
@@ -615,6 +628,12 @@ internal fun timeLapseChips(engine: CameraUiState): List<TimeLapseChip> {
     return TimeLapse.FACTORS.map { TimeLapseChip(it, active = it == engine.timeLapseFactor) }
 }
 
+/** Buttons only before a long exposure; the variant is fixed for the whole stack. */
+internal fun trailChips(engine: CameraUiState): List<TrailChip> {
+    if (!engine.longExposure || engine.astroCapture != null) return emptyList()
+    return TrailKind.entries.map { TrailChip(it, active = it == engine.trailKind) }
+}
+
 /**
  * The slider spans at most [EXPOSURE_SLIDER_EV] either way, like Google Camera: the Pixel 9 Pro offers
  * ±4 EV, and -4 EV turns a lit room black.
@@ -673,7 +692,11 @@ internal fun noticeFor(engine: CameraUiState): ViewfinderNotice? = when (engine.
 
 /** Snackbar for a finished capture or recording; null for successes and for bind failures (see [noticeFor]). */
 internal fun messageFor(result: CameraResult): MessageKind? = when (result) {
-    is CameraResult.Saved -> if (result.endReason != null) MessageKind.RECORDING_INTERRUPTED else null
+    is CameraResult.Saved -> when {
+        result.endReason == null -> null
+        result.mode == CaptureMode.PHOTO -> MessageKind.STACK_INTERRUPTED
+        else -> MessageKind.RECORDING_INTERRUPTED
+    }
     is CameraResult.Failed -> when (result.error.code) {
         CameraErrorCode.CAPTURE_FAILED -> MessageKind.PHOTO_FAILED
         CameraErrorCode.RECORDING_FAILED -> MessageKind.RECORDING_FAILED
@@ -694,6 +717,7 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> ModeBarDefaults.MODE_PHOTO
     ScreenMode.NIGHT -> ModeBarDefaults.MODE_NIGHT
     ScreenMode.ASTRO -> ModeBarDefaults.MODE_ASTRO
+    ScreenMode.LONG_EXPOSURE -> ModeBarDefaults.MODE_LONG_EXPOSURE
     ScreenMode.PANORAMA -> "panorama"
     ScreenMode.SPHERE -> "sphere"
     ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> ModeBarDefaults.MODE_VIDEO

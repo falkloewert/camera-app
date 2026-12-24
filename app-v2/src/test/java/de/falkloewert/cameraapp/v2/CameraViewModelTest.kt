@@ -15,6 +15,7 @@ import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraEvent
+import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
@@ -1322,7 +1323,7 @@ class CameraViewModelTest {
     fun worldSwitchReturnsToTheLastVideoMode() {
         startSession()
         assertEquals(CaptureWorld.PHOTO, state.world)
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), state.worldModes)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO, ScreenMode.LONG_EXPOSURE), state.worldModes)
 
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)
@@ -1345,6 +1346,77 @@ class CameraViewModelTest {
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)
         assertNull(state.message)
+    }
+
+    @Test
+    fun longExposureUsesTheRegularTimerThenSavesOnTheNextPress() {
+        startSession()
+        vm.selectMode(ScreenMode.NIGHT)
+        vm.selectBarMode(ScreenMode.LONG_EXPOSURE)
+        assertEquals(ScreenMode.LONG_EXPOSURE, state.screenMode)
+        assertNull(state.nightChoice)
+        assertNull(state.nightPill)
+        assertTrue(state.canOpenPro)
+        assertTrue(state.zoomChips.isNotEmpty())
+        assertFalse(state.canFocus)
+        assertFalse(engine.state.value.boundNight)
+        vm.setTimer(3)
+        vm.onShutter()
+        assertEquals(3, state.countdown)
+        waitFor(3)
+        assertNotNull(state.astroCapture)
+        assertFalse(state.astroWaiting)
+        assertFalse(state.worldSwitchVisible)
+        vm.onShutter()
+        assertNull(state.astroCapture)
+        assertNull(state.lastSaved)
+        vm.onShutter()
+        waitFor(3)
+        engine.simulateAstroProgress(29_999, 0, 20)
+        assertFalse(state.stackScreenSaver)
+        engine.simulateAstroProgress(30_000, 0, 21)
+        assertTrue(state.stackScreenSaver)
+        vm.wakeLongExposure()
+        assertFalse(state.stackScreenSaver)
+        engine.simulateAstroProgress(28_800_000L, 0, 20_000)
+        assertTrue(state.stackScreenSaver)
+        assertEquals("8:00:00", formatStackTime(state.astroCapture!!.elapsedMs))
+        assertEquals("103:04:05", formatStackTime(371_045_000L))
+        vm.wakeLongExposure()
+        assertEquals(ShutterButtonState.PhotoStop, state.shutter)
+        vm.onShutter()
+        assertNull(state.countdown)
+        assertNull(state.astroCapture)
+        assertNotNull(state.lastSaved)
+        assertTrue(state.longExposure)
+        vm.selectBarMode(ScreenMode.PHOTO)
+        assertEquals(ScreenMode.PHOTO, state.screenMode)
+        vm.selectBarMode(ScreenMode.LONG_EXPOSURE)
+        vm.selectBarMode(ScreenMode.NIGHT)
+        assertTrue(engine.state.value.boundNight)
+        assertFalse(state.longExposure)
+    }
+
+    @Test
+    fun interruptedStackReportsTheSavedPhoto() {
+        val lost = CameraError(CameraErrorCode.CAMERA_ERROR)
+        val saved = CameraResult.Saved("content://fake/photo/1", CaptureMode.PHOTO, endReason = lost)
+        assertEquals(MessageKind.STACK_INTERRUPTED, messageFor(saved))
+        assertEquals(MessageKind.RECORDING_INTERRUPTED, messageFor(saved.copy(mode = CaptureMode.VIDEO)))
+    }
+
+    @Test
+    fun leavingAnUnlimitedStackKeepsCompletedFrames() {
+        startSession()
+        vm.selectBarMode(ScreenMode.LONG_EXPOSURE)
+        vm.onShutter()
+        engine.simulateAstroProgress(1_000, 0, 1)
+        vm.cancelAstroFlow()
+        assertNull(state.astroCapture)
+        assertNotNull(state.lastSaved)
+        vm.selectMode(ScreenMode.ASTRO)
+        assertFalse(state.longExposure)
+        assertEquals(ScreenMode.ASTRO, state.screenMode)
     }
 
     // Astro mode (#224)

@@ -18,6 +18,7 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     DUAL_PHOTO(CaptureMode.PHOTO, dual = true),
     NIGHT(CaptureMode.PHOTO, night = true),
     ASTRO(CaptureMode.PHOTO, astro = true),
+    LONG_EXPOSURE(CaptureMode.PHOTO),
     PANORAMA(CaptureMode.PHOTO),
     SPHERE(CaptureMode.PHOTO),
     VIDEO(CaptureMode.VIDEO),
@@ -29,12 +30,14 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     val guided get() = this == PANORAMA || this == SPHERE
 
     companion object {
-        fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false, astro: Boolean = false): ScreenMode =
-            entries.first {
-                !it.guided && it.capture == capture && it.dual == dual &&
+        fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false, astro: Boolean = false, longExposure: Boolean = false): ScreenMode {
+            if (capture == CaptureMode.PHOTO && !dual && longExposure) return LONG_EXPOSURE
+            return entries.first {
+                !it.guided && it != LONG_EXPOSURE && it.capture == capture && it.dual == dual &&
                     it.night == (night && !dual && !astro && capture == CaptureMode.PHOTO) &&
                     it.astro == (astro && !dual && !night && capture == CaptureMode.PHOTO)
             }
+        }
     }
 }
 
@@ -67,6 +70,9 @@ enum class Control(val label: String, val place: Place) {
     HELP("Info & Hilfe", Place.STATUS_BAND),
     SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
     TIME_LAPSE_FACTOR("Zeitraffer-Stärke", Place.TOP_BAR),
+
+    /** Light or star trails (#135): chips in the header before a long exposure starts. */
+    TRAIL_KIND("Spuren-Art", Place.TOP_BAR),
     MIC_HINT("Hinweis „Kein Ton“", Place.TOP_BAR),
     BRIGHTNESS("Helligkeit", Place.FOCUS_RING),
     WARMTH("Warm/Kalt", Place.FOCUS_RING),
@@ -201,6 +207,16 @@ object ControlMap {
             locked = setOf(Control.LIGHT, Control.DUAL),
             upcoming = setOf(Control.PRO_FOCUS, Control.PRO_ISO, Control.PRO_SHUTTER),
             unavailable = setOf(Control.PRO_WARMTH),
+        ),
+        // Light trails use manual exposure independently of the Night extension (#135).
+        ModeEntry(
+            ScreenMode.LONG_EXPOSURE, "Langzeitbelichtung", CaptureWorld.PHOTO,
+            setOf(
+                Control.HELP, Control.LEVEL, Control.TRAIL_KIND, Control.ADJUSTMENTS, Control.ZOOM, Control.PRO, Control.PRO_BRIGHTNESS,
+                Control.PRO_RESET, Control.PRO_RULER, Control.LENS_SWITCH, Control.SETTINGS, Control.FILMCHEN,
+                Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,
+            ),
+            locked = setOf(Control.LIGHT, Control.NIGHT, Control.DUAL),
         ),
         // Independent, fixed 4:3 capture sessions. Never route a series past an active Filmchen.
         ModeEntry(

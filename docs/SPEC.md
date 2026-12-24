@@ -115,6 +115,10 @@
 - **Feature 9 – Serienbilder als Stapel:** Serienbilder sollen in Android-Galerie & Immich als zusammengehöriger Stapel erscheinen (z. B. über Google-Burst-Dateinamen/XMP-Konvention — vor Umsetzung kurz gegen Immich/Galerie verifizieren).
 - **Feature 10 (PM-19) – Fokus-Tippen mit Helligkeit & Warm/Kalt:** Nach Tippen auf eine Sucher-Stelle erscheinen links übereinander am Sucher-Rand (damit rechts die aufklappbare Leiste frei bleibt; im Dual-Modus weicht Helligkeit einer Blase links in die freie Hälfte aus) zwei vertikale Regler für **Helligkeit (Belichtungskompensation)** und **Warm/Kalt (Weißabgleich)** samt Reset-Pfeil (`↺`). Geltungsdauer (Falks Wunsch 2026-12-11, #112, löst die Entscheidung vom 2026-11-30 ab): die Werte bleiben über Tippen, Modus-, Kamerawechsel und App-Neustart, global für alle Kameras und Modi; ein Abzeichen oben links zeigt, solange etwas verstellt wirkt, Tippen darauf setzt beide auf neutral; nahe 0 rastet der Regler mit Haptik auf 0 ein; Helligkeit wird in EV gespeichert, höchstens ±2 EV. Foto und Video gleich. Zeitlupe, Dual und Nacht-Foto nur Helligkeit (die Session nimmt keinen manuellen Weißabgleich; im Dual-Modus wirkt Helligkeit auf das große Bild). Jeder Regler nur, wenn die Kamera ihn meldet. Das Pro-Panel gibt es in v2 noch nicht.
 
+### Langzeitbelichtung (#135)
+
+„Langzeitbelichtung“ steht in der Foto-Leiste auf Kameras mit manueller Belichtung und geeignetem YUV-Format. Ein Tipp startet die Aufnahme, der nächste speichert ein JPEG im Album oder Filmchen. Die Dauer ist frei. Oben stehen zwei Varianten: „Lichtspuren“ (Vorgabe) für bewegte Lampen und Autos, „Sternspuren“ für den Nachthimmel am Stativ mit längeren Einzelbildern und Fokus auf Unendlich. Astro bleibt für Sternpunkte. Zielkreis, Laufzeit, Zwischenbild und Akku- und Wärmewarnung begleiten die Aufnahme. Der erste Tipp nach dem Abdunkeln weckt nur. Ein zusätzliches Zeitraffer-Video bleibt offen.
+
 ### 4.7 Abgeblasene & gemerkte Punkte (für v2 im Hinterkopf)
 
 | Punkt | Thema | Stand / Behandlung in v2 |

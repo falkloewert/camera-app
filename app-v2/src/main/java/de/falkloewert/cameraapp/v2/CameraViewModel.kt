@@ -19,6 +19,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
+import de.falkloewert.cameraapp.core.camera.TrailKind
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import android.net.Uri
@@ -406,6 +407,7 @@ class CameraViewModel(
             return
         }
         closeGuided()
+        if (mode == ScreenMode.LONG_EXPOSURE) return engine.dispatch(CameraAction.SetLongExposure)
         if (mode.astro) return engine.dispatch(CameraAction.SetAstroMode(true))
         if (mode.night) return engine.dispatch(CameraAction.SetNightMode(true))
         engine.dispatch(CameraAction.SetDual(mode.dual))
@@ -426,12 +428,13 @@ class CameraViewModel(
      */
     fun selectBarMode(mode: ScreenMode) {
         if (mode.guided) return selectMode(mode)
-        val dual = engine.state.value.dual
-        selectMode(
-            ScreenMode.entries.firstOrNull {
-                it.capture == mode.capture && it.dual == dual && it.night == mode.night && it.astro == mode.astro
-            } ?: mode,
-        )
+        val target = when {
+            !engine.state.value.dual -> mode
+            mode == ScreenMode.PHOTO -> ScreenMode.DUAL_PHOTO
+            mode == ScreenMode.VIDEO -> ScreenMode.DUAL_VIDEO
+            else -> mode
+        }
+        selectMode(target)
     }
 
     /** Dual switch in the rail: photo and video stay what they are, slow motion and time lapse go to video. */
@@ -492,17 +495,18 @@ class CameraViewModel(
             return
         }
         if (countdownJob != null) return cancelCountdown()
+        if (state.astroCapture != null) return engine.dispatch(CameraAction.StopAstro)
+        val action = when {
+            state.longExposure -> CameraAction.StartAstro
+            state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
+            state.isRecording -> CameraAction.StopRecording
+            else -> CameraAction.StartRecording
+        }
         val seconds = local.value.timerSeconds
         if (seconds > 0 && !state.isRecording && uiState.value.shutterEnabled) {
-            return startCountdown(seconds, state.mode, state.lens, if (state.mode == CaptureMode.PHOTO) CameraAction.CapturePhoto else CameraAction.StartRecording)
+            return startCountdown(seconds, state.mode, state.lens, action)
         }
-        dispatchShutter(
-            when {
-                state.mode == CaptureMode.PHOTO -> CameraAction.CapturePhoto
-                state.isRecording -> CameraAction.StopRecording
-                else -> CameraAction.StartRecording
-            },
-        )
+        dispatchShutter(action)
     }
 
     private fun dispatchShutter(action: CameraAction) {
@@ -630,7 +634,9 @@ class CameraViewModel(
         astroMotion.reset()
         astroShakeSent = false
         val capture = engine.state.value.astroCapture
-        if (capture != null && !capture.saving) engine.dispatch(CameraAction.CancelAstro)
+        if (capture != null && !capture.saving) {
+            engine.dispatch(if (engine.state.value.longExposure) CameraAction.StopAstro else CameraAction.CancelAstro)
+        }
         local.update { it.copy(astroStage = AstroStage.IDLE, astroCountdown = null) }
     }
 
@@ -659,11 +665,13 @@ class CameraViewModel(
 
     fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))
 
+    fun wakeLongExposure() = engine.dispatch(CameraAction.WakeLongExposure)
+
     fun setLight(light: LightMode) = engine.dispatch(CameraAction.SetLight(light))
 
     /**
      * Night choice of the night tile (#218): Off turns auto night off, Auto turns it on (both leave night mode back to
-     * photo), Max selects night mode; Astro is a grey placeholder and changes nothing.
+     * photo), Max selects night mode, Astro selects the timed stack.
      */
     fun selectNightSetting(setting: NightSetting) {
         val state = engine.state.value
@@ -733,6 +741,8 @@ class CameraViewModel(
     fun setSlowMotionRate(fps: Int) = engine.dispatch(CameraAction.SetSlowMotionRate(fps))
 
     fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
+
+    fun setTrailKind(kind: TrailKind) = engine.dispatch(CameraAction.SetTrailKind(kind))
 
     /** Zoom when the running pinch started, null without one. */
     private var pinchStart: Float? = null

@@ -82,6 +82,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.falkloewert.cameraapp.core.camera.TrailKind
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.FADE_MS
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
@@ -257,6 +258,9 @@ fun CameraScreen(
         onMotion = viewModel::onAstroMotion,
     )
     AstroCountdownTone(state.astroCountdown)
+    BackHandler(enabled = state.longExposure && state.astroCapture != null) {
+        if (state.stackScreenSaver) viewModel.wakeLongExposure() else viewModel.onShutter()
+    }
     var settingsOpen by remember { mutableStateOf(false) }
     var filmchenSheetOpen by remember { mutableStateOf(false) }
     val filmchen = viewModel.filmchen?.state?.collectAsStateWithLifecycle()?.value
@@ -439,7 +443,9 @@ fun CameraScreen(
                     )
                 }
                 // Top left, below a bubble that sits there (it would cover the badge).
-                val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
+                // The trail chips fill the header's width, so the badge moves one row down in that mode.
+                val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value) +
+                    if (state.longExposure) CameraSpacing.MinTouchTarget.value else 0f
                 FadeAway(
                     state.adjustmentBadge.takeIf { panel == null },
                     Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop.dp).graphicsLayer { alpha = controlsAlpha.value },
@@ -503,7 +509,9 @@ fun CameraScreen(
                 }
                 FadeAway(state.astroWaiting.takeIf { it }, Modifier.align(Alignment.Center)) { AstroWaitingHint() }
                 FadeAway(state.astroCountdown, Modifier.align(Alignment.Center)) { AstroCountdownOverlay(it, glyphAngle) }
-                state.astroCapture?.let { capture ->
+                FadeAway(true.takeIf { state.longExposure && state.astroCapture != null && !state.stackScreenSaver },
+                    Modifier.align(Alignment.Center)) { HoldStillTarget(null, glyphAngle) }
+                state.astroCapture?.takeIf { !state.longExposure }?.let { capture ->
                     AstroTimerOverlay(capture.elapsedMs, capture.totalMs, Modifier.align(Alignment.Center))
                 }
             }
@@ -553,6 +561,14 @@ fun CameraScreen(
                                         SpeedChip(chip.factor.toString(), chip.active, stringResource(R.string.time_lapse_factor, chip.factor)) {
                                             viewModel.setTimeLapseFactor(chip.factor)
                                         }
+                                    }
+                                }
+                            }
+                            TopSlot.TRAILS -> Tagged(Control.TRAIL_KIND) {
+                                SpeedRow {
+                                    shown.trailKinds.forEach { chip ->
+                                        val label = stringResource(if (chip.kind == TrailKind.LIGHT) R.string.long_light_trails else R.string.long_star_trails)
+                                        HeaderChip(label, chip.active, label) { viewModel.setTrailKind(chip.kind) }
                                     }
                                 }
                             }
@@ -684,6 +700,10 @@ fun CameraScreen(
             }
         }
 
+        state.astroCapture?.takeIf { state.longExposure }?.let { capture ->
+            LongExposureOverlay(capture.elapsedMs, state.stackScreenSaver, viewModel::wakeLongExposure)
+        }
+
         val settings = state.settings
         // Nothing left to set (e.g. a lens without choices): the sheet closes and stays closed.
         LaunchedEffect(settings == null) { if (settings == null) settingsOpen = false }
@@ -735,6 +755,7 @@ internal fun Tagged(control: Control, modifier: Modifier = Modifier, content: @C
 private fun MessageKind.textRes(): Int = when (this) {
     MessageKind.PHOTO_FAILED -> R.string.message_photo_failed
     MessageKind.RECORDING_FAILED -> R.string.message_recording_failed
+    MessageKind.STACK_INTERRUPTED -> R.string.long_interrupted
     MessageKind.RECORDING_INTERRUPTED -> R.string.message_recording_interrupted
     MessageKind.DUAL_TIMEOUT -> R.string.message_dual_timeout
     MessageKind.NOT_READY -> R.string.message_not_ready

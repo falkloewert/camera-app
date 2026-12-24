@@ -160,7 +160,7 @@ class SettingsSheetTest {
     fun theModeBarOffersNightNextToPhotoWhereTheLensDoesNight() {
         val vm = session()
         vm.selectWorld(CaptureWorld.PHOTO)
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), vm.uiState.value.worldModes)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO, ScreenMode.LONG_EXPOSURE), vm.uiState.value.worldModes)
         vm.selectBarMode(ScreenMode.NIGHT)
         assertTrue(engine.state.value.nightMode)
         assertEquals(ScreenMode.NIGHT, vm.uiState.value.screenMode)

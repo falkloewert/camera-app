@@ -60,6 +60,12 @@ sealed interface CameraAction {
      */
     data class SetAstroMode(val enabled: Boolean) : CameraAction
 
+    /** Select the independent light-trail mode. Selecting Photo again ends it. */
+    data object SetLongExposure : CameraAction
+    data object WakeLongExposure : CameraAction
+
+    /** Light or star trails; applies to the next long exposure, no rebind. */
+    data class SetTrailKind(val kind: TrailKind) : CameraAction
 
     /** Moves the dual bubble, also while recording; no rebind. */
     data class SetBubbleCorner(val corner: BubbleCorner) : CameraAction

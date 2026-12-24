@@ -149,6 +149,8 @@ class CameraXEngine(
         unbind = ::unbind,
         requestBind = { bindRequests.trySend(Unit) },
         contentValues = ::contentValues,
+        mediaConfig = mediaConfig,
+        dispatch = ::dispatch,
         emit = ::emit,
     )
 
@@ -323,7 +325,7 @@ class CameraXEngine(
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
-            is CameraAction.SetAstroMode, is CameraAction.RestoreSettings,
+            is CameraAction.SetAstroMode, CameraAction.SetLongExposure, is CameraAction.RestoreSettings,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
@@ -339,6 +341,8 @@ class CameraXEngine(
                 photo.cancelNightCapture()
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             }
+            // The trail kind is read when the stack starts.
+            CameraAction.WakeLongExposure, is CameraAction.SetTrailKind -> Unit
             CameraAction.StartAstro -> astro.startAstroCapture()
             CameraAction.StopAstro -> astro.stopAstroCapture()
             CameraAction.CancelAstro -> astro.cancelAstroCapture()
@@ -397,6 +401,7 @@ class CameraXEngine(
     }
 
     private suspend fun bindInternal() {
+        if (_state.value.astroCapture != null) return
         val bindStarted = SystemClock.elapsedRealtime()
         var waitMs = 0L
         var freezeMs = 0L
@@ -603,7 +608,7 @@ class CameraXEngine(
                 ),
                 exposureRange = exposureRangeOf(frame.info),
                 warmthAvailable = watchWhiteBalance &&
-                    CameraStateReducer.warmthSupported(current.mode, useCases.boundNight || plan.astro, caps.forFacing(current.lens)),
+                    CameraStateReducer.warmthSupported(current.mode, useCases.boundNight || plan.astro || current.longExposure, caps.forFacing(current.lens)),
                 photoAspect = (useCases.imageCapture?.resolutionInfo?.resolution ?: useCases.videoCapture?.resolutionInfo?.resolution)
                     ?.takeIf { current.mode == CaptureMode.PHOTO }
                     ?.let(::aspectOf),
@@ -660,7 +665,7 @@ class CameraXEngine(
     }
 
     private fun emit(event: CameraEvent) {
-        if (event !is CameraEvent.CaptureProgress && event !is CameraEvent.NightEstimate) Log.i(TAG, "Event $event")
+        if (event !is CameraEvent.CaptureProgress && event !is CameraEvent.NightEstimate && event !is CameraEvent.AstroProgress) Log.i(TAG, "Event $event")
         val next = CameraStateReducer.reduce(_state.value, event)
         publishSessionState(
             when (event) {
