@@ -11,6 +11,7 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.ColorSpaceTransform
 import android.hardware.camera2.params.RggbChannelVector
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Environment
 import android.os.Handler
@@ -22,6 +23,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.util.Range
 import android.util.Size
+import android.view.Display
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
@@ -30,17 +32,18 @@ import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.CompositionSettings
 import androidx.camera.core.ConcurrentCamera
+import androidx.camera.core.DisplayOrientedMeteringPointFactory
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageCaptureLatencyEstimate
-import androidx.camera.core.MeteringPoint
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -221,7 +224,7 @@ class CameraXEngine(
     private var lastBoundAt = 0L
 
     /** The bound dual camera and the width to height of its upright frame, see [bindDual]. */
-    private class DualBinding(val cameras: ConcurrentCamera, val viewfinderAspect: Float)
+    private class DualBinding(val pair: ConcurrentCamera, val viewfinderAspect: Float, val cameras: List<LiveCamera>)
 
     private var dualBinding: DualBinding? = null
     private var dualStartTimedOut = false
@@ -254,25 +257,51 @@ class CameraXEngine(
     @Volatile
     private var frameSelector = FrameSelector(TimeLapse.frameIntervalNanos(TimeLapse.DEFAULT_FACTOR))
 
-    private var cameraStateSource: LiveData<CameraState>? = null
-    private val cameraStateObserver = Observer<CameraState> { cameraState ->
+    /**
+     * A bound camera with the exposure index, zoom and torch it has, so [syncAdjustments] only sends changes. Zoom starts
+     * unknown: a camera may keep the ratio of an earlier session.
+     */
+    private inner class LiveCamera(camera: Camera) {
+        val control: CameraControl = camera.cameraControl
+        val info: CameraInfo = camera.cameraInfo
+        var exposure = 0
+        var zoom = Float.NaN
+        var torch = false
+        private val source = info.cameraState
+        private val observer = Observer<CameraState> { onCameraState(this, it) }
+
+        fun isOpen() = source.value?.type == CameraState.Type.OPEN
+        fun watch() = source.observeForever(observer)
+        fun unwatch() = source.removeObserver(observer)
+    }
+
+    /** The bound camera; in dual the back one, then the front one, whichever fills the frame. */
+    private var live = emptyList<LiveCamera>()
+
+    /** The camera in the frame, which zoom, focus and exposure are for. */
+    private fun frameCamera(): LiveCamera? =
+        if (live.size == 2 && _state.value.lens == LensFacing.FRONT) live[1] else live.firstOrNull()
+
+    private fun onCameraState(changed: LiveCamera, cameraState: CameraState) {
         cameraState.error?.let { Log.w(TAG, "Camera ${cameraState.type} error ${it.code}", it.cause) }
         // A closed camera (background, taken by another app) drops the exposure compensation, zoom and torch, while the
         // wish stays (#112): the reopened one gets all of them again.
         when (cameraState.type) {
             CameraState.Type.CLOSING, CameraState.Type.CLOSED -> {
-                appliedExposure = 0
-                appliedZoom = 1f
-                appliedTorch = false
+                changed.exposure = 0
+                changed.zoom = Float.NaN
+                changed.torch = false
             }
             CameraState.Type.OPEN -> syncAdjustments()
             else -> Unit
         }
         CameraHealth.evaluate(cameraState.type == CameraState.Type.OPEN, cameraState.error?.code)?.let {
+            // Dual has recovered only once both cameras run again.
+            if (it is CameraEvent.CameraRecovered && live.any { camera -> !camera.isOpen() }) return
             // A persistent recording would run on without frames; the closed camera dropped the torch.
             if (it is CameraEvent.CameraUnavailable) {
                 interruptRecording()
-                appliedTorch = false
+                changed.torch = false
             }
             // The vendor may reject a stream after bindToLifecycle returns. Attribute the error to the
             // bound lens even if the user already selected another one during the freeze.
@@ -285,11 +314,8 @@ class CameraXEngine(
         }
     }
 
-    /** Exposure index, zoom, warmth and torch the bound camera has, so [syncAdjustments] only sends changes. */
-    private var appliedExposure = 0
-    private var appliedZoom = 1f
+    /** Warmth the bound camera has, see [syncAdjustments]; dual offers none. */
     private var appliedWarmth = 0f
-    private var appliedTorch = false
 
     /** Gains and color transform of the auto white balance, the base of a warmth shift. */
     private class AutoWhiteBalance(val gains: RggbChannelVector, val transform: ColorSpaceTransform)
@@ -502,15 +528,15 @@ class CameraXEngine(
                 recording?.stop()
                 unbind()
             }
-            // A live swap (dual recording) changes only the composition, the main camera goes back to 1x.
-            is CameraAction.SelectLens ->
+            // Bound dual cameras swap frame and bubble in the composition alone (#302).
+            is CameraAction.SelectLens -> {
+                if (_state.value.dual) dualBinding?.let { applyComposition(it, restingBubble(it)) }
                 if (_state.value.binding == BindingStatus.BINDING) {
                     bindRequests.trySend(Unit)
                 } else {
-                    dualBinding?.let { applyComposition(it, restingBubble(it)) }
-                    camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
-                    appliedZoom = _state.value.zoomRatio
+                    frameCamera()?.let { emit(CameraEvent.DualSwapped(zoomRangeOf(it.info), exposureRangeOf(it.info))) }
                 }
+            }
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
             is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
@@ -519,15 +545,6 @@ class CameraXEngine(
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
             // The factor is read when the recording starts.
             is CameraAction.SetTimeLapseFactor -> Unit
-            is CameraAction.SetZoom -> {
-                val dual = dualBinding
-                if (dual != null && _state.value.liveSwapped) {
-                    applyComposition(dual, restingBubble(dual))
-                } else {
-                    camera?.cameraControl?.setZoomRatio(_state.value.zoomRatio)
-                    appliedZoom = _state.value.zoomRatio
-                }
-            }
             is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleSize, is CameraAction.SetBubbleStyle,
             is CameraAction.SetBubbleLooks, is CameraAction.SetBubbleBorderColor,
             ->
@@ -548,9 +565,9 @@ class CameraXEngine(
                 if (action.shaking) astroSession?.let { lastAstroShakeElapsedMs = it.elapsedMs() }
             is CameraAction.FocusAt -> {
                 releaseWhiteBalance()
-                focusAt(action.point)
+                focusAt(action)
             }
-            is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch, CameraAction.ResetAdjustments -> Unit
+            is CameraAction.SetZoom, is CameraAction.SetExposure, is CameraAction.SetWarmth, is CameraAction.SetTorch, CameraAction.ResetAdjustments -> Unit
             // Read when the next recording starts.
             is CameraAction.SetCaptureFolder -> Unit
             CameraAction.StartRecording -> startRecording()
@@ -644,7 +661,7 @@ class CameraXEngine(
         if (camera != null) {
             val now = SystemClock.elapsedRealtime()
             val sinceBind = now - lastBoundAt
-            val error = camera?.cameraInfo?.cameraState?.value?.error != null
+            val error = live.any { it.info.cameraState.value?.error != null }
             if (dualBinding != null && !dualStartTimedOut && !error) {
                 delay(dualWarmupRemaining(sinceBind))
             }
@@ -762,6 +779,7 @@ class CameraXEngine(
                         watchWhiteBalance,
                     )
             }
+            live = dualBinding?.cameras ?: listOfNotNull(camera).map { LiveCamera(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -811,33 +829,25 @@ class CameraXEngine(
             }
             Log.d(TAG, "Dual first frame after ${SystemClock.elapsedRealtime() - start} ms (dual=${current.dual})")
         }
-        val zoom = bound.cameraInfo.zoomState.value
-        // The session decides (extensions and high speed may offer less), so ask the bound camera.
-        val exposure = bound.cameraInfo.exposureState.takeIf { it.isExposureCompensationSupported }?.let {
-            val range = it.exposureCompensationRange
-            val step = it.exposureCompensationStep.toFloat()
-            if (range.lower < 0 && range.upper > 0 && step.isFinite() && step > 0f) {
-                ExposureRange(range.lower, range.upper, step)
-            } else {
-                null
-            }
-        }
         // Neutral until the Bound event below hands the wish (#112) to syncAdjustments; a camera that kept values drops them.
-        if (bound.cameraInfo.exposureState.exposureCompensationIndex != 0) bound.cameraControl.setExposureCompensationIndex(0)
-        appliedExposure = 0
-        appliedZoom = 1f
+        for (it in live) {
+            if (it.info.exposureState.exposureCompensationIndex != 0) it.control.setExposureCompensationIndex(0)
+            it.exposure = 0
+            it.torch = false
+        }
         appliedWarmth = 0f
-        appliedTorch = false
+        // Dual may have been swapped while it opened, so ask the camera that is in the frame now.
+        val frame = frameCamera() ?: return
         // Failure flags may have changed during bind. Record the actual session before publishing BOUND.
         boundPlan = planFor(current, caps, target)
         emit(
             CameraEvent.Bound(
                 zoomRange = CameraStateReducer.zoomLimits(
-                    zoom?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED,
+                    zoomRangeOf(frame.info),
                     current.mode,
-                    current.lens,
+                    if (current.dual) _state.value.lens else current.lens,
                 ),
-                exposureRange = exposure,
+                exposureRange = exposureRangeOf(frame.info),
                 warmthAvailable = watchWhiteBalance &&
                     CameraStateReducer.warmthSupported(current.mode, boundNight || plan.astro, caps.forFacing(current.lens)),
                 photoAspect = (imageCapture?.resolutionInfo?.resolution ?: videoCapture?.resolutionInfo?.resolution)
@@ -848,8 +858,6 @@ class CameraXEngine(
                 videoPhoto = current.mode == CaptureMode.VIDEO && !current.dual && imageCapture != null,
             ),
         )
-        bound.cameraControl.setZoomRatio(_state.value.zoomRatio)
-        appliedZoom = _state.value.zoomRatio
         if (boundNight) imageCapture?.let(::watchNightEstimate)
         lastBoundAt = SystemClock.elapsedRealtime()
         Log.d(
@@ -858,7 +866,22 @@ class CameraXEngine(
                 "(wait=$waitMs freeze=$freezeMs heavy=$heavyMs unbind=$unbindMs use=$useCasesMs)",
         )
         // A bind can succeed and still end with a dead preview (camera in use, disabled, ...).
-        cameraStateSource = bound.cameraInfo.cameraState.also { it.observeForever(cameraStateObserver) }
+        live.forEach { it.watch() }
+    }
+
+    private fun zoomRangeOf(info: CameraInfo): ZoomRange =
+        info.zoomState.value?.let { ZoomRange(it.minZoomRatio, it.maxZoomRatio) } ?: ZoomRange.FIXED
+
+    /** The session decides (extensions and high speed may offer less), so ask the bound camera. */
+    private fun exposureRangeOf(info: CameraInfo): ExposureRange? {
+        val exposure = info.exposureState.takeIf { it.isExposureCompensationSupported } ?: return null
+        val range = exposure.exposureCompensationRange
+        val step = exposure.exposureCompensationStep.toFloat()
+        return if (range.lower < 0 && range.upper > 0 && step.isFinite() && step > 0f) {
+            ExposureRange(range.lower, range.upper, step)
+        } else {
+            null
+        }
     }
 
     /**
@@ -1064,16 +1087,13 @@ class CameraXEngine(
 
     /**
      * Dual camera: [CameraUiState.lens] fills the frame, the other camera of the device's concurrent back + front
-     * pair sits in the bubble. Both share one preview and one video capture in the frame of the photo aspect (or
+     * pair sits in the bubble. The back camera is always CameraX' primary one, so a swap is a new composition of the
+     * running pair and never a rebind (#302). Both share one preview and one video capture in the frame of the photo aspect (or
      * 16:9 for video), the only combination CameraX composites (no image capture, hence the snapshot photo).
-     * ponytail: the bubble camera keeps CameraX' default zoom 1x (no control for it in a composition), so a back
-     * camera in the bubble shows its main lens, not the ultra wide; revisit if CameraX exposes the second control.
-     * ponytail: camera errors are watched on the composited camera only, which may report the main camera alone;
-     * a bubble camera taken by another app might just freeze. Check on a device if that ever shows up.
+     * The bubble camera stays at 1x and neutral exposure, see [syncAdjustments].
      */
     private fun bindDual(cameraProvider: ProcessCameraProvider, target: Attachment, current: CameraUiState): Camera {
         val (back, front) = concurrentFrontBack(cameraProvider) ?: error("no concurrent back and front camera")
-        val (main, bubble) = if (current.lens == LensFacing.BACK) back to front else front to back
         val aspect = if (current.mode == CaptureMode.PHOTO) current.settings.photoAspect else PhotoAspect.RATIO_16_9
         val (ratio, strategy) = when (aspect) {
             PhotoAspect.RATIO_4_3 -> AspectRatio.RATIO_4_3 to AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
@@ -1095,22 +1115,30 @@ class CameraXEngine(
             .build()
         val viewfinderAspect = aspect.short.toFloat() / aspect.long
         val bubbleFrame = DualLayout.bubble(current.bubbleCorner, current.bubbleSize, viewfinderAspect)
-        val (mainSettings, bubbleSettings) =
-            composition(bubbleFrame, current.bubbleStyle, current.settings.bubbleBorderColor, swapped = false, swappedZoom = 1f)
-        DualEdgeAntialiasing.install()
+        val (backSettings, frontSettings) =
+            composition(bubbleFrame, current.bubbleStyle, current.settings.bubbleBorderColor, current.lens)
+        // CameraX hands out only the primary camera's control; the compositor sees the other camera while it binds.
+        var frontCamera: Camera? = null
+        DualEdgeAntialiasing.install { frontCamera = it }
         val cameras = cameraProvider.bindToLifecycle(
             listOf(
-                ConcurrentCamera.SingleCameraConfig(main.cameraSelector, group, mainSettings, target.lifecycleOwner),
-                ConcurrentCamera.SingleCameraConfig(bubble.cameraSelector, group, bubbleSettings, target.lifecycleOwner),
+                ConcurrentCamera.SingleCameraConfig(back.cameraSelector, group, backSettings, target.lifecycleOwner),
+                ConcurrentCamera.SingleCameraConfig(front.cameraSelector, group, frontSettings, target.lifecycleOwner),
             ),
         )
         // A recorder that fell back to the other ratio frames the photo (and the viewfinder, see Bound) differently.
         val boundAspect = capture.resolutionInfo?.resolution?.let(::aspectOf)?.takeIf { current.mode == CaptureMode.PHOTO }
-        val binding = DualBinding(cameras, boundAspect?.let { it.short.toFloat() / it.long } ?: viewfinderAspect)
+        val primary = cameras.cameras.first()
+        val secondary = checkNotNull(frontCamera) { "no control for the front camera" }
+        val binding = DualBinding(
+            cameras,
+            boundAspect?.let { it.short.toFloat() / it.long } ?: viewfinderAspect,
+            listOf(LiveCamera(primary), LiveCamera(secondary)),
+        )
         dualBinding = binding
         // Also catches a bubble moved, resized or restyled while this bound from the older snapshot.
         applyComposition(binding, restingBubble(binding))
-        return cameras.cameras.first()
+        return primary
     }
 
     /** Frame of a capture [size] in sensor orientation, either way round; between 4:3 (1.33) and 16:9 (1.78). */
@@ -1120,20 +1148,17 @@ class CameraXEngine(
     }
 
     /**
-     * Settings for the main and the bubble camera of the binding: the frame camera full below, the other on top in
-     * [bubble] in [style]; [swapped] (a live swap) puts the main camera into the bubble and enlarges the frame by
-     * [swappedZoom] (cropped by the frame edges, see [DualLayout.SWAPPED_ZOOM]).
+     * Settings for the back and the front camera of the binding: the camera of [frameLens] full below, the other on
+     * top in [bubble] in [style].
      */
     private fun composition(
         bubble: BubbleRect,
         style: BubbleStyle,
         borderColor: BubbleBorderColor,
-        swapped: Boolean,
-        swappedZoom: Float,
+        frameLens: LensFacing,
     ): Pair<CompositionSettings, CompositionSettings> {
         val placement = DualLayout.placement(bubble)
-        val frameScale = if (swapped) swappedZoom else 1f
-        val frame = CompositionSettings.Builder().setScale(frameScale, frameScale).setZOrder(0).build()
+        val frame = CompositionSettings.Builder().setZOrder(0).build()
         val inBubble = CompositionSettings.Builder()
             .setOffset(placement.offsetX, placement.offsetY)
             .setScale(placement.scaleX, placement.scaleY)
@@ -1142,7 +1167,7 @@ class CameraXEngine(
             .setBorderColor(borderColor.argb)
             .setZOrder(1)
             .build()
-        return if (swapped) inBubble to frame else frame to inBubble
+        return if (frameLens == LensFacing.FRONT) inBubble to frame else frame to inBubble
     }
 
     /** The bubble in the state's corner and size. */
@@ -1152,8 +1177,8 @@ class CameraXEngine(
     /** Moves the bubble of the bound dual camera to [bubble], without rebind (also while recording). */
     private fun applyComposition(binding: DualBinding, bubble: BubbleRect) {
         val state = _state.value
-        val (mainSettings, bubbleSettings) = composition(bubble, state.bubbleStyle, state.settings.bubbleBorderColor, state.liveSwapped, state.zoomRatio)
-        binding.cameras.setCompositionSettings(listOf(mainSettings, bubbleSettings))
+        val (backSettings, frontSettings) = composition(bubble, state.bubbleStyle, state.settings.bubbleBorderColor, state.lens)
+        binding.pair.setCompositionSettings(listOf(backSettings, frontSettings))
     }
 
     /**
@@ -1304,16 +1329,14 @@ class CameraXEngine(
         activeNightShot?.let { it.canceled = true }
         activeNightShot = null
         camera?.takeIf { appliedWarmth != 0f }?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
-        appliedExposure = 0
         appliedWarmth = 0f
-        appliedTorch = false
         session++
         autoWhiteBalance = null
         _activePhysicalCamera.value = null
         _focus.value = null
         readings.value = null
-        cameraStateSource?.removeObserver(cameraStateObserver)
-        cameraStateSource = null
+        live.forEach { it.unwatch() }
+        live = emptyList()
         provider?.unbindAll()
         nightEstimateJob?.cancel()
         nightEstimateJob = null
@@ -1638,15 +1661,22 @@ class CameraXEngine(
         autoWhiteBalance = null
     }
 
-    private fun focusAt(point: MeteringPoint) {
-        val bound = camera ?: return
+    private fun focusAt(tap: CameraAction.FocusAt) {
+        val bound = frameCamera() ?: return
+        // PreviewView computes its point for the primary camera, in dual the back one.
+        val point = if (live.size == 2 && bound === live[1]) {
+            val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+            DisplayOrientedMeteringPointFactory(display, bound.info, 1f, 1f).createPoint(tap.x, tap.y)
+        } else {
+            tap.point
+        }
         val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
             .setAutoCancelDuration(FOCUS_AUTO_CANCEL_SECONDS, TimeUnit.SECONDS)
             .build()
         // Without any region the camera supports (fixed focus, some high-speed sessions) the call would fail.
-        if (!bound.cameraInfo.isFocusMeteringSupported(action)) return
+        if (!bound.info.isFocusMeteringSupported(action)) return
         // The result future is not observed: a newer tap cancels the older one, which is meant.
-        bound.cameraControl.startFocusAndMetering(action)
+        bound.control.startFocusAndMetering(action)
     }
 
     /**
@@ -1668,17 +1698,23 @@ class CameraXEngine(
             if (capture.flashMode != flash) capture.flashMode = flash
         }
         val torch = CameraStateReducer.torchActive(state, caps)
-        if (torch != appliedTorch) {
-            bound.cameraControl.enableTorch(torch)
-            appliedTorch = torch
+        // The first camera has the flash unit: the only one, or the back one of the dual pair.
+        live.firstOrNull()?.takeIf { it.torch != torch }?.let {
+            it.control.enableTorch(torch)
+            it.torch = torch
         }
-        if (!state.liveSwapped && state.zoomRatio != appliedZoom) {
-            bound.cameraControl.setZoomRatio(state.zoomRatio)
-            appliedZoom = state.zoomRatio
-        }
-        if (state.effectiveExposure != appliedExposure) {
-            bound.cameraControl.setExposureCompensationIndex(state.effectiveExposure)
-            appliedExposure = state.effectiveExposure
+        val frame = frameCamera()
+        for (it in live) {
+            val zoom = if (it === frame) state.zoomRatio else 1f
+            if (zoom != it.zoom) {
+                it.control.setZoomRatio(zoom)
+                it.zoom = zoom
+            }
+            val exposure = if (it === frame) state.effectiveExposure else 0
+            if (exposure != it.exposure) {
+                it.control.setExposureCompensationIndex(exposure)
+                it.exposure = exposure
+            }
         }
         if (state.effectiveWarmth != appliedWarmth) {
             if (applyWarmth(bound, state.effectiveWarmth)) appliedWarmth = state.effectiveWarmth

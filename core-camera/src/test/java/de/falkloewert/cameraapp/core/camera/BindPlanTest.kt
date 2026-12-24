@@ -240,4 +240,13 @@ class BindPlanTest {
         assertTrue(freshBind(FRESH_BIND_MS - 1))
         assertFalse(freshBind(FRESH_BIND_MS))
     }
+
+    /** The pair and its streams are the same whichever camera fills the frame, so a swap is a duplicate request. */
+    @Test
+    fun aDualSwapIsTheSamePlan() {
+        for (mode in listOf(CaptureMode.PHOTO, CaptureMode.VIDEO)) {
+            val back = CameraUiState(mode = mode, dual = true)
+            assertEquals(plan(back), plan(back.copy(lens = LensFacing.FRONT)))
+        }
+    }
 }

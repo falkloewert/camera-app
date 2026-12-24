@@ -3,6 +3,8 @@ package de.falkloewert.cameraapp.v2
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
+import android.util.Log
 import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
@@ -696,6 +698,7 @@ fun CameraScreen(
         // A rebind during a rebind or fade shows the held frame whole again; alpha must never stay at 0 from a
         // past fade while the new frame is still being copied (Falk 2026-12-19, #238).
         frozenAlpha.snapTo(1f)
+        val frozenAt = SystemClock.elapsedRealtime()
         val streamed = withTimeoutOrNull(FROZEN_FRAME_MAX_MS) {
             snapshotFlow { frozen.streamed == cycle || notice != null }.first { it }
             frozen.streamed == cycle
@@ -704,6 +707,7 @@ fun CameraScreen(
             frozen.clear(cycle)
             return@LaunchedEffect
         }
+        val streamMs = SystemClock.elapsedRealtime() - frozenAt
         // Every session (also dual, night, slow motion and time lapse) may report STREAMING while its surface is
         // still black for a moment (dual bubble up to 300 ms on the Pixel 9 Pro after a swap): wait bounded for a
         // picture before fading, so the frozen frame never hands over to a black frame.
@@ -730,6 +734,8 @@ fun CameraScreen(
         withTimeoutOrNull(BLACK_FRAME_MAX_MS) { snapshotFlow { binding && notice == null }.first { !it } }
         // Allow one extra frame for the less precise fallback before starting the fade.
         repeat(if (useFastProbe) 1 else 2) { withFrameNanos { } }
+        // What the user waits for (#302): the engine's "State BINDING" line is the tap, this one the new picture.
+        Log.d("CameraScreen", "Switch picture ${SystemClock.elapsedRealtime() - frozenAt} ms after the frozen frame (stream=$streamMs)")
         frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
         frozen.clear(cycle)
         // Reset while image is null so a subsequent switch never renders 1 frame at alpha = 0f.
@@ -765,7 +771,7 @@ fun CameraScreen(
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
     var focusTap by remember { mutableStateOf<FocusTap?>(null) }
     // A rebind (mode or lens change) cancels the focus, so the ring goes too; brightness and warmth stay (#112).
-    LaunchedEffect(state.mode) { focusTap = null }
+    LaunchedEffect(state.mode, state.lens) { focusTap = null }
     LaunchedEffect(state.canFocus) { if (!state.canFocus) focusTap = null }
     // A gallery can delete the last capture while the camera screen stays composed.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ThumbnailCache.clear() }
@@ -901,7 +907,11 @@ fun CameraScreen(
                                         bubbleSelection.select(false)
                                     } else if (currentState.canFocus) {
                                         focusTap = FocusTap(offset, showSliders = !proOpen)
-                                        viewModel.focusAt(previewView.meteringPointFactory.createPoint(offset.x, offset.y))
+                                        viewModel.focusAt(
+                                            previewView.meteringPointFactory.createPoint(offset.x, offset.y),
+                                            offset.x / size.width,
+                                            offset.y / size.height,
+                                        )
                                     }
                                 },
                                 onDoubleTap = {

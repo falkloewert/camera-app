@@ -14,7 +14,6 @@ import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
-import de.falkloewert.cameraapp.core.camera.DualLayout
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.MAX_EXPOSURE_EV
 import de.falkloewert.cameraapp.core.camera.NightTimes
@@ -436,7 +435,6 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         isStopping = engine.isStopping,
         showPause = allows(Control.PAUSE) && engine.isRecording,
         isPaused = engine.isPaused,
-        // After a live swap the frame zooms by a crop only, see DualLayout.SWAPPED_ZOOM.
         // Hidden while a night photo is running: zooming during multi-frame capture disturbs the shot.
         zoomChips = if (allows(Control.ZOOM) && !engine.nightCaptureRunning && !astroFlow) {
             ZoomStops.chips(zoomRange, engine.zoomRatio)
@@ -462,11 +460,10 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
-        // After a live swap focus and brightness would reach the bubble camera.
-        canFocus = engine.binding == BindingStatus.BOUND && !engine.liveSwapped && !engine.astroMode,
-        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) && !engine.liveSwapped }?.let { exposureSlider(engine.effectiveExposure, it) },
+        canFocus = engine.binding == BindingStatus.BOUND && !engine.astroMode,
+        exposure = engine.exposureRange?.takeIf { allows(Control.BRIGHTNESS) }?.let { exposureSlider(engine.effectiveExposure, it) },
         warmth = engine.warmth.takeIf { engine.warmthAvailable && allows(Control.WARMTH) },
-        adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) && !engine.liveSwapped },
+        adjustmentBadge = adjustmentBadge(engine).takeIf { allows(Control.ADJUSTMENTS) },
         cue = local.cue,
         triggerSeq = engine.triggerSeq,
         notice = noticeFor(engine),
@@ -553,7 +550,7 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
     val camera = caps.forFacing(engine.lens)
     val busy = busy(engine, local)
     fun allows(control: Control) = ControlMap.allows(mode, control) && !busy
-    val flashUnit = camera?.hasFlashUnit == true && !engine.liveSwapped
+    val flashUnit = camera?.hasFlashUnit == true
     val front = camera?.facing == LensFacing.FRONT
     // The torch and the ring shine on while recording: it gets dark in the middle of a clip.
     val lensLight = when {
@@ -648,7 +645,6 @@ internal fun viewfinderAspectForWindow(portraitAspect: Float, landscapeWindow: B
  * past the end. During a rebind only the scan knows the coming camera.
  */
 internal fun effectiveZoomRange(engine: CameraUiState, caps: CameraCapabilities): ZoomRange {
-    if (engine.liveSwapped) return DualLayout.SWAPPED_ZOOM
     val session = engine.zoomRange
     val scan = caps.forFacing(engine.lens)?.zoomRange ?: session
     val min = maxOf(scan.min, session.min)

@@ -2,7 +2,10 @@ package androidx.camera.core.processing.concurrent
 
 import android.annotation.SuppressLint
 import android.util.Log
+import androidx.camera.core.Camera
+import androidx.camera.core.CompositionSettings
 import androidx.camera.core.DynamicRange
+import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.processing.ShaderProvider
 import androidx.camera.core.processing.util.GLUtils.InputFormat
 
@@ -64,18 +67,35 @@ internal object DualEdgeAntialiasing {
 
     private val shaders = mapOf(InputFormat.DEFAULT to shader, InputFormat.YUV to shader)
 
-    fun install() {
+    /**
+     * [onSecondary] gets the second camera of the pair while it binds: `ConcurrentCamera` offers only the first one's
+     * control in a composition, this is the way to zoom and focus the other (#302).
+     */
+    fun install(onSecondary: (Camera) -> Unit) {
         DualSurfaceProcessor.Factory.setSupplier { range, primary, secondary ->
             if (range == DynamicRange.SDR) {
                 try {
-                    DualSurfaceProcessor(range, shaders, primary, secondary)
+                    Processor(range, shaders, primary, secondary, onSecondary)
                 } catch (failure: IllegalStateException) {
                     Log.w("DualEdgeAntialiasing", "Using the default dual-camera shader", failure)
-                    DualSurfaceProcessor(range, primary, secondary)
+                    Processor(range, emptyMap(), primary, secondary, onSecondary)
                 }
             } else {
-                DualSurfaceProcessor(range, primary, secondary)
+                Processor(range, emptyMap(), primary, secondary, onSecondary)
             }
+        }
+    }
+
+    private class Processor(
+        range: DynamicRange,
+        shaders: Map<InputFormat, ShaderProvider>,
+        primary: CompositionSettings,
+        secondary: CompositionSettings,
+        private val onSecondary: (Camera) -> Unit,
+    ) : DualSurfaceProcessor(range, shaders, primary, secondary) {
+        override fun onInputSurface(surfaceRequest: SurfaceRequest) {
+            if (!surfaceRequest.isPrimary) onSecondary(surfaceRequest.camera)
+            super.onInputSurface(surfaceRequest)
         }
     }
 }

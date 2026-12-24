@@ -1,7 +1,7 @@
 package de.falkloewert.cameraapp.core.camera
 
-import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import org.junit.Assert.assertEquals
@@ -109,38 +109,43 @@ class DualCameraTest {
         )
     }
 
+    /** Recording or not, the running pair only changes its composition; the ranges of the frame camera follow (#302). */
     @Test
-    fun aSwapWhileRecordingSwapsLiveWithCropZoomAndRebindsWhenTheClipEnds() {
-        val recording = bound(CaptureMode.VIDEO, dual = true, recording = true).copy(zoomRatio = 3f)
-        val swapped = reduce(recording, CameraAction.SelectLens(LensFacing.FRONT))
-        assertTrue(swapped.accepted)
-        assertEquals(LensFacing.FRONT, swapped.state.lens)
-        assertTrue(swapped.state.liveSwapped)
-        assertEquals(BindingStatus.BOUND, swapped.state.binding)
-        assertEquals(1f, swapped.state.zoomRatio, 0f)
-        // The frame camera zooms by a crop only, never wider than its full picture.
-        assertEquals(2f, reduce(swapped.state, CameraAction.SetZoom(2f)).state.zoomRatio, 0f)
-        assertEquals(DualLayout.SWAPPED_ZOOM.max, reduce(swapped.state, CameraAction.SetZoom(10f)).state.zoomRatio, 0f)
-        assertFalse(reduce(swapped.state, CameraAction.SetZoom(0.5f)).accepted)
-        // Swapping back is live too.
-        assertFalse(reduce(swapped.state, CameraAction.SelectLens(LensFacing.BACK)).state.liveSwapped)
-        val ended = CameraStateReducer.reduce(swapped.state, CameraEvent.Finished(CameraResult.Saved("v", CaptureMode.VIDEO)))
-        assertFalse(ended.liveSwapped)
-        assertEquals(BindingStatus.BINDING, ended.binding)
-        // Stopping: the clip is being closed, no swap any more.
-        assertFalse(reduce(recording.copy(isStopping = true), CameraAction.SelectLens(LensFacing.FRONT)).accepted)
+    fun aSwapOfTheBoundPairNeverRebinds() {
+        for (mode in listOf(CaptureMode.PHOTO, CaptureMode.VIDEO)) {
+            for (recording in listOf(false, true)) {
+                val before = bound(mode, dual = true, recording = recording).copy(zoomRatio = 3f, exposureEv = 1f)
+                val swapped = reduce(before, CameraAction.SelectLens(LensFacing.FRONT))
+                assertTrue(swapped.accepted)
+                assertEquals(LensFacing.FRONT, swapped.state.lens)
+                assertEquals(BindingStatus.BOUND, swapped.state.binding)
+                assertEquals(1f, swapped.state.zoomRatio, 0f)
+                val exposure = ExposureRange(-4, 4, 0.5f)
+                val offered = CameraStateReducer.reduce(swapped.state, CameraEvent.DualSwapped(ZoomRange(0.9f, 8f), exposure))
+                assertEquals(ZoomRange(0.9f, 8f), offered.zoomRange)
+                assertEquals(exposure, offered.exposureRange)
+                assertEquals(1f, offered.exposureEv, 0f)
+                assertTrue(reduce(offered, CameraAction.SetExposure(3)).accepted)
+                assertTrue(reduce(offered, CameraAction.FocusAt(meteringPoint())).accepted)
+                assertEquals(8f, reduce(offered, CameraAction.SetZoom(20f)).state.zoomRatio, 0f)
+            }
+        }
     }
 
     @Test
-    fun afterALiveSwapFocusAndBrightnessLeaveTheBubbleCameraAlone() {
-        val swapped = bound(CaptureMode.VIDEO, dual = true, recording = true)
-            // Swapped from the back lens: the state names the front lens, the back camera stays bound.
-            .copy(lens = LensFacing.FRONT, liveSwapped = true, exposureRange = FakeCameraEngine.EXPOSURE_RANGE, torch = true)
-        assertFalse(reduce(swapped, CameraAction.SetExposure(3)).accepted)
-        assertFalse(reduce(swapped, CameraAction.FocusAt(SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(0.5f, 0.5f))).accepted)
-        // The torch stays on the bound back camera, now in the bubble.
-        assertTrue(CameraStateReducer.torchActive(swapped, caps))
-        assertFalse(CameraStateReducer.torchActive(swapped.copy(lens = LensFacing.BACK), caps))
+    fun theEndOfASwappedClipKeepsTheBinding() {
+        val swapped = bound(CaptureMode.VIDEO, dual = true, recording = true).copy(lens = LensFacing.FRONT)
+        val ended = CameraStateReducer.reduce(swapped, CameraEvent.Finished(CameraResult.Saved("v", CaptureMode.VIDEO)))
+        assertEquals(BindingStatus.BOUND, ended.binding)
+        // Stopping: the clip is being closed, no swap any more.
+        assertFalse(reduce(swapped.copy(isStopping = true), CameraAction.SelectLens(LensFacing.BACK)).accepted)
+    }
+
+    /** A dead pair is no pair to swap: the tap rebinds, as the way out. */
+    @Test
+    fun aSwapOfAnUnavailablePairRebinds() {
+        val dead = bound(dual = true).copy(binding = BindingStatus.UNAVAILABLE)
+        assertEquals(BindingStatus.BINDING, reduce(dead, CameraAction.SelectLens(LensFacing.FRONT)).state.binding)
     }
 
     /** The buttons answer at once, the engine lets the running bind finish and follows the last wish (#185, #283). */

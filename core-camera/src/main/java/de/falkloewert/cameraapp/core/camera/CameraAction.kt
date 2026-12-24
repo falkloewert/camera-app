@@ -39,7 +39,7 @@ sealed interface CameraAction {
 
     /**
      * Also while a video (not slow-motion or time-lapse) recording runs: the clip continues with the other lens.
-     * In a dual recording it swaps frame and bubble without rebind, see [CameraUiState.liveSwapped].
+     * The bound dual camera swaps frame and bubble without rebind, recording or not.
      */
     data class SelectLens(val facing: LensFacing) : CameraAction
     data class SelectMode(val mode: CaptureMode) : CameraAction
@@ -150,9 +150,10 @@ sealed interface CameraAction {
     /**
      * Focus and meter (AF + AE) on [point], e.g. from `PreviewView.meteringPointFactory`, which already
      * accounts for crop, rotation and front mirroring. Ignored while no camera is bound. Leaves exposure and
-     * warmth as they are (#112): they last until [ResetAdjustments].
+     * warmth as they are (#112): they last until [ResetAdjustments]. [x] and [y] are the same spot in viewfinder
+     * fractions: the factory knows only the back camera of the dual pair, the engine converts them for the front one.
      */
-    data class FocusAt(val point: MeteringPoint) : CameraAction
+    data class FocusAt(val point: MeteringPoint, val x: Float = 0.5f, val y: Float = 0.5f) : CameraAction
 
     /** Exposure compensation index, clamped to [CameraUiState.exposureRange]. */
     data class SetExposure(val index: Int) : CameraAction

@@ -147,12 +147,6 @@ data class CameraUiState(
      * app's switches sit top right (#125).
      */
     val bubbleCorner: BubbleCorner = BubbleCorner.TOP_LEFT,
-    /**
-     * A dual recording swapped frame and bubble without rebind: [lens] fills the frame, but the bound main camera
-     * (the other one) sits in the bubble, so the frame zooms by a crop only (see [DualLayout.SWAPPED_ZOOM]) until
-     * the recording ends and the binding follows.
-     */
-    val liveSwapped: Boolean = false,
     val zoomRatio: Float = 1f,
     /** Limits of the bound camera, fixed 1x until the first successful bind. */
     val zoomRange: ZoomRange = ZoomRange.FIXED,
