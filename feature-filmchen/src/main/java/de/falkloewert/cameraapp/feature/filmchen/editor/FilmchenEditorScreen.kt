@@ -445,7 +445,7 @@ fun FilmchenEditorScreen(
                     restorable = f.clips.map { it.uri }.distinct().filter { it in missing && causeOf(it) == MissingClipCause.IN_TRASH },
                 )
                 tempoOpen && selected != null && !selected.photo -> EditorBar.Tempo(selected)
-                else -> EditorBar.Tools
+                else -> EditorBar.Tools(selected)
             }
             EditorBarSlot(bar) { shownBar ->
                 when (shownBar) {
@@ -496,10 +496,10 @@ fun FilmchenEditorScreen(
                         },
                         onBack = { tempoOpen = false },
                     )
-                    EditorBar.Tools -> PieceToolbar(
+                    is EditorBar.Tools -> PieceToolbar(
                         editor = editor,
                         f = f,
-                        selected = selected,
+                        selected = shownBar.piece,
                         committed = committed,
                         timeline = timeline,
                         player = player,
