@@ -8,7 +8,7 @@ Closes #
 - [ ] `./scripts/check.sh` lokal grün (`assembleDebug` + `testDebugUnitTest` + `lintDebug`)
 - [ ] Unit-Tests für neue/geänderte Logik ergänzt (falls anwendbar)
 - [ ] `.agents/skills/test-camera-app.md` / `scripts/emulator-smoke.sh` aktualisiert (falls neue UI/Modi)
-- [ ] GitHub Actions CI grün (`camera-app-debug-apk` gebaut)
+- [ ] GitHub Actions CI grün (`camera-app-v2-debug-apk` gebaut)
 - [ ] UI-Evidence-Artifact geprüft (falls App-Code geändert: `ui-evidence-bundle`)
 
 ## Nicht bewiesen (am Pixel 9 Pro prüfen)

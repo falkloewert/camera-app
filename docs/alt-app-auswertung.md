@@ -2,6 +2,7 @@
 
 > **Stand:** 2026-12-22 · **Quelle:** `:app` (Open-Camera-Fork, `de.falkloewert.cameraapp`, letzter Stand `da34ac158`), `docs/archive/changelog-opencamera-2026.md`, `docs/DESIGN-SYSTEM.md` · **v2-Stand:** `master` (`a745c1d59`).
 > **Zweck:** Vor der Entfernung der Alt-App entscheiden, was nach `:app-v2` übernommen wird.
+> **Erledigt (2026-12-24):** Alt-App entfernt in #262. „Alt-App“ in diesem Dokument beschreibt den Stand davor. Letzter Quellstand `da34ac158` liegt in der Git-Historie; der Tag `v1-opencamera-archive` friert den Stand davor ein (ohne die Namens-Bereinigung aus `da34ac158`).
 > **Grenze:** Kein GPL-Code und keine Alt-Assets nach v2 kopieren (Public-Ready). Übernommen werden Verhalten, Maße, Kurven und Ideen; neu geschrieben in Kotlin/Compose mit den Tokens und Regeln des Repos.
 > **Arbeitsweise:** Jedes Feature wird mit Falk einzeln besprochen. Status je Punkt: **besprechen** · **übernehmen** · **überarbeiten** · **streichen** · **später**. Nach der Entscheidung entsteht je übernommenem Feature ein eigenes Issue (und pro PR ein eigener Thread/Worktree); die Entscheidung wird hier nachgetragen.
 
@@ -9,7 +10,7 @@
 
 - Neue Bedienelemente stehen zuerst in `ControlMap` (`:app-v2`) und der Tabelle in `docs/DESIGN-SYSTEM.md` §6.5a; `ControlMapTest` und `AgentCoverageTest` halten das gleich.
 - Kommen/Gehen über `Presence`/`FadeAway` (§7), Design-Tokens und Komponenten aus `:core-ui`, nichts aus `:app` übernehmen.
-- Die Alt-App bleibt bis zum Schluss im Baum als Vergleichsquelle; vorher wird ihr Stand als Git-Tag `v1-opencamera-archive` eingefroren (vgl. `docs/SPEC.md` §3). Entfernt wird `:app` erst im letzten PR, wenn alle Punkte entschieden und die Übernahmen umgesetzt oder bewusst gestrichen sind.
+- Die Alt-App blieb bis zum Aufräumen (#262) im Baum als Vergleichsquelle. Noch offene Übernahme-Issues vergleichen über die Historie (`git show da34ac158:app/…`), ohne Code oder Assets zurückzuholen.
 
 ## 1.1 Beschlüsse (Stand 2026-12-22)
 
@@ -100,4 +101,4 @@ Keine offenen Produktfragen mehr aus der Alt-App-Auswertung – alle Punkte aus 
 1. **Einfrieren:** Altstand als Tag `v1-opencamera-archive` markieren. **Erledigt:** Tag existiert; das Entfernen von `:app` läuft im Aufräum-Issue #262 (nach Release `v0.4.0`).
 2. **Besprechen:** Die Punkte aus §2 der Reihe nach mit Falk durchgehen; Entscheidung jeweils hier eintragen. **Abgeschlossen (2026-12-22):** alle Punkte entschieden – Moduswahl, Zoom-Pille + Rad (#269), Auslöser-Symbole (#270), Kopfband-Grundsatz und Chip-Anordnung, Einstellungs-Blatt-Optik (#271), Blatt-Inhalte (#225–#228), GPS-Tagging (#273), Serienbild/Belichtungsreihe, Fotostempel, Gesichtserkennung, Auto-Ausrichten, Ton aus, OpenCamera-Einstellungen, HDR/DRO, RAW/JPEG, Video-Seitenverhältnis, Pro-Regler (#275–#277); unterer Bereich in #215/#217/#219.
 3. **Issues & PRs:** Je übernommenem Feature ein eigenes Issue mit Entscheidung und betroffenen Dateien; Umsetzung in eigenem Branch/Worktree und PR, `ControlMap`/Doku-Tabelle zuerst, Tests und `./scripts/pc-check.sh` auf dem Zorin-PC. Erstellte Issues: #215, #217, #219, #225–#228, #269–#271, #273, #275–#277.
-4. **Alt-App entfernen (letzter PR):** über #262: `:app` und `include ':app'` aus `settings.gradle`; alte GPL-/OpenCamera-Dateien und -Assets, `fastlane/`, `opencamera_source.txt`, `makesrcarchive.bat`, Gradle-/CI-/Skript-Verweise und Doku-Verweise (AGENTS.md, CLAUDE.md, SPEC, ARCHITECTURE, DESIGN-SYSTEM, testing-boundaries) bereinigen; `v2`/Release-Package und `check.sh` prüfen. Der Tag `v1-opencamera-archive` bleibt als Referenz.
+4. **Alt-App entfernen (letzter PR):** über #262: `:app` und `include ':app'` aus `settings.gradle`; alte GPL-/OpenCamera-Dateien und -Assets, `fastlane/`, `opencamera_source.txt`, `makesrcarchive.bat`, Gradle-/CI-/Skript-Verweise und Doku-Verweise (AGENTS.md, CLAUDE.md, SPEC, ARCHITECTURE, DESIGN-SYSTEM, testing-boundaries) bereinigen; `v2`/Release-Package und `check.sh` prüfen. Der Tag `v1-opencamera-archive` bleibt als Referenz. **Erledigt (2026-12-24, #262 Teil 1);** `:spike` bleibt im Repo.

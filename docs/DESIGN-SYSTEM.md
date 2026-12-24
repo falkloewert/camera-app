@@ -93,7 +93,7 @@ Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**,
   - Vordergrund `ic_camera_brand_foreground` (`:core-ui`): 6 weiße Lamellen als gefüllte Flächen um eine Sechseck-Öffnung, Fugen ausgespart (Scheibe r = 27, Öffnung r = 10,5, Fuge 2,4 im 108er-Raster, ganz in der 66-dp-Sicherheitszone).
   - Monochrom-Ebene `ic_launcher_monochrome` (Android 13+ „Designte Symbole“): dieselben Lamellen-Flächen, das System färbt ein.
   - Keine PNG-Fallbacks und kein eigenes `roundIcon` nötig: ab `minSdk 31` erzeugt Android alle Masken aus dem Adaptive Icon.
-- **App-Name:** Vorläufig **„Falks Kamera v2“**, solange die Alt-App `:app` („Falks Kamera“) parallel installiert ist; vor einem Public Release Wechsel auf einen neutralen Markennamen. Keine `Open Camera`-Strings oder `net.sourceforge.opencamera`-Verweise.
+- **App-Name:** Vorläufig **„Falks Kamera v2“** (Unterscheidung zur früheren Alt-App „Falks Kamera“, die noch auf dem Gerät liegen kann); vor einem Public Release Wechsel auf einen neutralen Markennamen. Keine `Open Camera`-Strings oder `net.sourceforge.opencamera`-Verweise.
 - **Spätere Marke:** Farbe kommt über §2.2 (ein Konstantenblock), Icon über die drei Drawables oben. Keine weitere Stelle im Code kennt Markenwerte.
 
 ---
