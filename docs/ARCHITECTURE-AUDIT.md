@@ -1,6 +1,7 @@
 # Architektur-Audit & Masterplan (`camera-app`)
 
 > **Stand:** 2026-11-21 · **Zielgerät:** Google Pixel 9 Pro (Android 17 / API 37) · **Bezug:** Issue #18
+> **Stand-Hinweis (2026-12-24):** Historisches Audit. Die Alt-App wurde mit #262 entfernt (Tag `v1-opencamera-archive`).
 > **Zweck:** Ehrlicher Kassensturz der aktuellen Open-Camera-Codebasis (Commit `81685646`) und belastbare Entscheidungsgrundlage für den weiteren Ausbau mit der neuen Software-Factory.
 
 ---

@@ -1,6 +1,6 @@
 # camera-app
 
-Android-Kamera-App im klaren Material-3-Look (dunkel, neutral Schwarz-Weiß) — aktuell im Übergang vom Open-Camera-Fork (`:app`, Java) zum eigenen modularen **Kotlin / Jetpack-Compose / CameraX 1.6 / Media3 + Rust-Stitching-Neubau** (Beschluss 2026-11-21, Option C → B).
+Android-Kamera-App im klaren Material-3-Look (dunkel, neutral Schwarz-Weiß): eigener modularer **Kotlin / Jetpack-Compose / CameraX 1.7 / Media3 + Rust-Stitching-Neubau** (`:app-v2`, Beschluss 2026-11-21, Option C → B). Der frühere Open-Camera-Fork (`:app`, Java) ist seit #262 entfernt; sein Stand liegt im Git-Tag `v1-opencamera-archive` und in der Git-Historie.
 
 - **Primäres Testgerät:** Google Pixel 9 Pro (Android 17 / API 37)
 - **Zielrichtung ab Neubau:** **Public-Ready** (`minSdk = 31`, dynamische Capability-Discovery, 100 % eigener Code & Assets)
@@ -35,10 +35,10 @@ Führt lokal oder automatisch in der Docker-Sandbox (JDK 17 + Android SDK 36) `a
 
 ## Lizenz
 
-Der eigene Code (alle Module außer `:app`, also `:app-v2`, `:core-*`, `:feature-*`, `:spike`, `rust/`) steht unter der **[PolyForm Noncommercial License 1.0.0](LICENSE.md)**: frei für private, nicht-kommerzielle Projekte, Forschung, Lehre und gemeinnützige Zwecke. **Kommerzielle Nutzung nur mit eigener Lizenz von Falk Loewert, auf Anfrage** (Issue oder GitHub-Profil).
+Der eigene Code (alle Module, also `:app-v2`, `:core-*`, `:feature-*`, `:spike`, `rust/`) steht unter der **[PolyForm Noncommercial License 1.0.0](LICENSE.md)**: frei für private, nicht-kommerzielle Projekte, Forschung, Lehre und gemeinnützige Zwecke. **Kommerzielle Nutzung nur mit eigener Lizenz von Falk Loewert, auf Anfrage** (Issue oder GitHub-Profil).
 
 Required Notice: Copyright Falk Loewert (https://github.com/falkloewert/camera-app)
 
 Beiträge: Mit einem Pull Request erklärst du dich einverstanden, dass dein Beitrag unter dieser Lizenz steht und Falk Loewert ihn zusätzlich unter anderen Bedingungen lizenzieren darf (auch kommerziell oder später als Open Source).
 
-Das Legacy-Modul `:app` basiert auf [Open Camera](https://opencamera.org.uk/) und bleibt unter der **GNU General Public License v3** (siehe [`gpl-3.0.txt`](gpl-3.0.txt)). Fremde Bibliotheken und Assets behalten ihre Lizenzen (u. a. AndroidX und Material Symbols Apache-2.0, Roboto Flex OFL).
+Fremde Bibliotheken und Assets behalten ihre Lizenzen (u. a. AndroidX und Material Symbols Apache-2.0, Roboto Flex OFL). Der frühere Fork `:app` basiert auf [Open Camera](https://opencamera.org.uk/) und bleibt im Tag `v1-opencamera-archive` und in der Git-Historie unter der GNU General Public License v3 (Lizenztext dort als `gpl-3.0.txt`).
