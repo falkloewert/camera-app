@@ -1,7 +1,6 @@
 package de.falkloewert.cameraapp.core.ui.components
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Geometry of the strip; what taps and swipes do is in [ModeBarStateTest]. */
@@ -42,7 +41,8 @@ class ModeBarTest {
         // Halfway to the next mode every label has moved by half a step.
         assertEquals(2, hit(1.5f, (centers[2] - centers[1]) / 2))
         assertEquals(0, hit(1f, centers[0] - centers[1]))
-        assertNull(hit(0f, -200f))
-        assertNull(hit(3f, 200f))
+        // Beyond the ends: where the outermost label stood before the strip moved on.
+        assertEquals(0, hit(1f, 2 * (centers[0] - centers[1])))
+        assertEquals(centers.lastIndex, hit(3f, 200f))
     }
 }

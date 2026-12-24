@@ -48,8 +48,10 @@ class ModeBarStateTest {
             }
         }
 
-        /** A tap at the place of [id]; labels are 100 px apart in this test. */
-        fun tap(id: String, x: Float = (ids.indexOf(id) - state.position) * 100f) = state.tap(ids.indexOf(id), x, test.currentTime + 10_000, 21f)
+        fun tap(id: String) = state.choose(ids.indexOf(id))
+
+        /** A finger [x] px beside the middle; all labels are 58 px wide and 100 px apart in this test. */
+        fun press(x: Float) = state.choose(modeLabelAt(ids.indices.map { it * 100f }, ids.map { 58 }, 42f, state.position, x))
 
         fun rests(id: String) {
             test.advanceTimeBy(2_000)
@@ -70,18 +72,42 @@ class ModeBarStateTest {
         bar.rests("nacht")
     }
 
-    /** Falk's double tap on Nacht: it went back to Foto, and must not run on to Astro, which glides under the finger. */
+    /** Falk's double tap on Nacht went back to Foto. While Nacht is still under the finger, the second tap is for it too. */
     @Test
-    fun aDoubleTapStaysOnTheTappedMode() {
-        for (gap in listOf(40L, 120L, 200L, 300L)) bar { bar ->
+    fun aQuickDoubleTapStaysOnTheTappedMode() = bar(delayMs = 200) { bar ->
+        bar.press(100f)
+        advanceTimeBy(50)
+        bar.press(100f)
+        bar.rests("nacht")
+        assertEquals(listOf("nacht"), requests)
+    }
+
+    /** Falk 2026-12-24: tapping on and on at one place goes on mode by mode, no tap is swallowed. */
+    @Test
+    fun tappingOnAtOnePlaceGoesOnModeByMode() {
+        for (gap in listOf(130L, 200L, 300L)) bar(delayMs = 200) { bar ->
             requests.clear()
-            bar.tap("nacht", x = 100f)
+            repeat(3) {
+                bar.press(100f)
+                advanceTimeBy(gap)
+            }
+            bar.rests("pano")
+            assertEquals(listOf("nacht", "astro", "pano"), requests)
+        }
+    }
+
+    /** The finger aims at the place where the last label stood before the strip moved on. */
+    @Test
+    fun aTapAtTheOldPlaceOfTheOutermostModeCounts() {
+        for (gap in listOf(50L, 130L, 250L, 400L)) bar { bar ->
+            bar.modes = ids.dropLast(1)
+            bar.update()
+            requests.clear()
+            bar.press(100f)
             advanceTimeBy(gap)
-            bar.tap("astro", x = 104f)
-            advanceTimeBy(gap)
-            bar.tap("astro", x = 98f)
-            bar.rests("nacht")
-            assertEquals(listOf("nacht"), requests)
+            bar.press(200f)
+            bar.rests("astro")
+            assertEquals(listOf("nacht", "astro"), requests)
         }
     }
 
@@ -89,11 +115,11 @@ class ModeBarStateTest {
     fun aFastSequenceEndsAtTheLastModeWithoutGoingBackInBetween() {
         for (delay in listOf(0L, 16L, 90L, 280L)) for (gap in listOf(30L, 110L, 250L, 340L)) bar(delay) { bar ->
             requests.clear()
-            bar.tap("nacht", x = 100f)
+            bar.tap("nacht")
             advanceTimeBy(gap)
-            bar.tap("astro", x = 180f)
+            bar.tap("astro")
             advanceTimeBy(gap)
-            bar.tap("foto", x = -150f)
+            bar.tap("foto")
             var last = bar.state.position
             // The late answers for Nacht and Astro must not pull the pill off its way to Foto.
             repeat(60) {
@@ -114,14 +140,6 @@ class ModeBarStateTest {
         bar.tap("foto")
         assertEquals(listOf("nacht", "foto"), requests)
         bar.rests("foto")
-    }
-
-    @Test
-    fun aSecondTapElsewhereOrLaterCounts() = bar { bar ->
-        bar.tap("nacht", x = 100f)
-        advanceTimeBy(DOUBLE_TAP_MS + 1)
-        bar.tap("astro", x = 100f)
-        bar.rests("astro")
     }
 
     @Test

@@ -15,7 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -23,14 +22,11 @@ import kotlin.math.roundToInt
 /** Glide of the strip under the pill (`docs/DESIGN-SYSTEM.md` §7). */
 internal val ModeSnap = tween<Float>(300, easing = CubicBezierEasing(0.2f, 0f, 0.2f, 1f))
 
-/** Presses this close together in time and place are one double tap, even if the strip has moved on underneath. */
-internal const val DOUBLE_TAP_MS = 400L
-
 /**
  * Where the strip of [ModeBar] stands and which mode was chosen last (#328). The user's choice leads: the strip glides
  * at once and the camera follows. Only when the glide is over and the app still shows another mode was the choice
- * refused, then the strip goes there. Keep one state above all screens with a mode bar, so a glide and the second half
- * of a double tap survive the change from the camera to a guided series and back.
+ * refused, then the strip goes there. Keep one state above all screens with a mode bar, so a glide
+ * survives the change from the camera to a guided series and back.
  */
 @Stable
 class ModeBarState internal constructor(private val scope: CoroutineScope) {
@@ -48,9 +44,6 @@ class ModeBarState internal constructor(private val scope: CoroutineScope) {
     private var choosing = false
     private var dragging = false
     private var motion: Job? = null
-
-    private class Press(val x: Float, val time: Long)
-    private var lastTap: Press? = null
 
     /** What the app shows, after every composition of the bar on screen. */
     internal fun update(ids: List<String>, activeId: String, enabled: Boolean, select: (String) -> Unit) {
@@ -71,15 +64,7 @@ class ModeBarState internal constructor(private val scope: CoroutineScope) {
         }
     }
 
-    /** A finger tapped label [index] with its press at [x]; [slop] is how far a double tap may be off. */
-    internal fun tap(index: Int, x: Float, time: Long, slop: Float) {
-        val last = lastTap
-        lastTap = Press(x, time)
-        if (last != null && time - last.time <= DOUBLE_TAP_MS && abs(x - last.x) <= slop) return
-        choose(index)
-    }
-
-    /** Also for TalkBack, which has no finger position. */
+    /** Every tap counts, however soon after the last one (Falk 2026-12-24). */
     internal fun choose(index: Int) {
         if (!enabled || index !in ids.indices || index == target) return
         target = index
