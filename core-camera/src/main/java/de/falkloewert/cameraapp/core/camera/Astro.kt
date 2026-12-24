@@ -40,6 +40,7 @@ data class AstroCapture(
     val saving: Boolean = false,
     val shaking: Boolean = false,
     val preview: Bitmap? = null,
+    val lastWakeMs: Long = 0L,
 ) {
     /** Share of the planned exposure done, 0..1; 0 while the plan is not known yet (no endless spinner). */
     val progress: Float get() = if (totalMs > 0) (elapsedMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f

@@ -10,6 +10,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.TrailKind
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
@@ -99,8 +100,36 @@ class ScreenStateTest {
         val back = buildScreenState(bound(), caps, granted)
         val front = buildScreenState(bound().copy(lens = LensFacing.FRONT), caps, granted)
 
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO, ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), back.modes)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO, ScreenMode.LONG_EXPOSURE, ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), back.modes)
         assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.VIDEO, ScreenMode.TIME_LAPSE), front.modes)
+    }
+
+    @Test
+    fun trailsAreAvailableWithoutNightOrAstroAndNeverShowTheMoon() {
+        val manualOnly = caps.copy(cameras = caps.cameras.map { it.copy(supportsNight = false, supportsAstro = false) })
+        val state = buildScreenState(bound().copy(longExposure = true), manualOnly, granted)
+        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.LONG_EXPOSURE), state.worldModes)
+        assertEquals(ScreenMode.LONG_EXPOSURE, state.screenMode)
+        assertEquals(ModeBarDefaults.MODE_LONG_EXPOSURE, state.screenMode.modeBarId())
+        assertNull(state.nightPill)
+        assertTrue(state.canOpenPro)
+        assertNull(state.rail.light)
+        assertNull(state.rail.dual)
+        val nightOnly = caps.copy(cameras = caps.cameras.map { it.copy(supportsLongExposure = false) })
+        assertFalse(ScreenMode.LONG_EXPOSURE in buildScreenState(bound(), nightOnly, granted).worldModes)
+    }
+
+    @Test
+    fun trailChipsOnlyBeforeCountdownAndCapture() {
+        val trails = bound().copy(longExposure = true)
+        assertEquals(
+            listOf(TrailChip(TrailKind.LIGHT, true), TrailChip(TrailKind.STARS, false)),
+            buildScreenState(trails, caps, granted).trailKinds,
+        )
+        assertTrue(buildScreenState(trails.copy(trailKind = TrailKind.STARS), caps, granted).trailKinds.last().active)
+        assertTrue(buildScreenState(trails, caps, granted.copy(countdown = 3)).trailKinds.isEmpty())
+        assertTrue(buildScreenState(trails.copy(astroCapture = AstroCapture()), caps, granted).trailKinds.isEmpty())
+        assertTrue(buildScreenState(bound(), caps, granted).trailKinds.isEmpty())
     }
 
     @Test

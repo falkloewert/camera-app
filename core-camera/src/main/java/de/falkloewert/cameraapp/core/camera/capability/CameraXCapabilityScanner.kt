@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.core.camera.capability
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
@@ -21,6 +22,7 @@ import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
+import de.falkloewert.cameraapp.core.camera.isStackSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -200,6 +202,13 @@ object CameraXCapabilityScanner {
                 .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),
             supportsRaw = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW),
             supportsNight = false,
+            supportsLongExposure = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) &&
+                chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE) != null &&
+                chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) != null &&
+                chars.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION) != null &&
+                chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)?.contains(CameraMetadata.CONTROL_AF_MODE_OFF) == true &&
+                chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(ImageFormat.YUV_420_888)
+                    ?.any { isStackSize(it.width, it.height) } == true,
             supportsAstro = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) &&
                 (chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.upper ?: 0L) >= ASTRO_MIN_MAX_EXPOSURE_NS,
             supportsManualWhiteBalance =

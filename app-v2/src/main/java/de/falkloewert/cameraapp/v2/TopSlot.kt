@@ -45,7 +45,11 @@ internal fun SpeedRow(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun SpeedChip(speed: String, active: Boolean, description: String, onClick: () -> Unit) {
+internal fun SpeedChip(speed: String, active: Boolean, description: String, onClick: () -> Unit) =
+    HeaderChip("$speed${ZoomFormatter.MULTIPLICATION_SIGN}", active, description, onClick)
+
+@Composable
+internal fun HeaderChip(label: String, active: Boolean, description: String, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val colors = FilterChipDefaults.filterChipColors(
         containerColor = overlayContainer(),
@@ -56,20 +60,21 @@ internal fun SpeedChip(speed: String, active: Boolean, description: String, onCl
     FilterChip(
         selected = active,
         onClick = onClick,
-        label = { Text("$speed${ZoomFormatter.MULTIPLICATION_SIGN}", style = MaterialTheme.typography.labelLarge) },
+        label = { Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1) },
         colors = colors,
         modifier = Modifier.semantics { contentDescription = description },
     )
 }
 
 /** What the slot over the viewfinder shows; one at a time, the first that applies. */
-internal enum class TopSlot { RECORDING, MIC_HINT, SLOW_MOTION, TIME_LAPSE, HOLD_STILL, NONE }
+internal enum class TopSlot { RECORDING, MIC_HINT, SLOW_MOTION, TIME_LAPSE, TRAILS, HOLD_STILL, NONE }
 
 internal fun topSlot(state: CameraScreenState) = when {
     state.isRecording -> TopSlot.RECORDING
     state.showMicHint -> TopSlot.MIC_HINT
     state.slowMotionRates.isNotEmpty() -> TopSlot.SLOW_MOTION
     state.timeLapseFactors.isNotEmpty() -> TopSlot.TIME_LAPSE
+    state.trailKinds.isNotEmpty() -> TopSlot.TRAILS
     state.holdStill -> TopSlot.HOLD_STILL
     else -> TopSlot.NONE
 }

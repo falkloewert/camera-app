@@ -132,6 +132,10 @@ data class CameraUiState(
      * in a dark scene; no flash. Ends with any other mode, with dual or on a lens without night. Not kept across starts.
      */
     val nightMode: Boolean = false,
+    /** Independent light-trail mode, reset on restart. A running stack shares astroCapture with Astro. */
+    val longExposure: Boolean = false,
+    /** Variant of the next long exposure, reset on restart. */
+    val trailKind: TrailKind = TrailKind.LIGHT,
     /**
      * Astro mode of the night choice (#224): long multi-frame photo with manual exposure and fixed infinity focus;
      * needs a lens with [CameraCapability.supportsAstro]. Exclusive with [nightMode] and [dual], not kept across starts.

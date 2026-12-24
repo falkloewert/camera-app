@@ -16,7 +16,7 @@ from pathlib import Path
 
 PKG = "de.falkloewert.cameraapp.v2.debug"
 # TIMER (while off) and GRID sit behind the rail's arrow (#125, #136), the walk leaves it closed. *_LOCKED: grey rail buttons (#160).
-CONTROLS = {"SLOW_MOTION_RATE", "TIME_LAPSE_FACTOR", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH",
+CONTROLS = {"SLOW_MOTION_RATE", "TIME_LAPSE_FACTOR", "TRAIL_KIND", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH",
             "SETTINGS", "LIGHT", "NIGHT", "DUAL", "FILMCHEN", "TIMER", "GRID", "PHOTO_ASPECT", "VIDEO_QUALITY",
             "LIGHT_LOCKED", "NIGHT_LOCKED", "DUAL_LOCKED"}
 # Rows of the settings sheet, only on screen while it is open.

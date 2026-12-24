@@ -60,6 +60,22 @@ class AgentControlTest {
     private fun run(cmd: String, value: String? = null) = agent.handle(cmd, value)
 
     @Test
+    fun longExposureHasItsOwnModeAndLocksWhileRunning() {
+        assertTrue(run("modus", "langzeit").ok)
+        assertTrue(agent.status().contains("\"modus\":\"langzeit\""))
+        assertFalse(run("licht", "an").ok)
+        assertTrue(agent.status().contains("\"spuren\":\"licht\""))
+        assertEquals("unbekannt", run("spuren", "mond").fehler)
+        assertTrue(run("spuren", "sterne").ok)
+        assertTrue(agent.status().contains("\"spuren\":\"sterne\""))
+        assertTrue(run("ausloesen").ok)
+        assertEquals("nicht-verfuegbar", run("spuren", "licht").fehler)
+        assertFalse(run("modus", "nacht").ok)
+        assertTrue(run("ausloesen").ok)
+        assertTrue(run("modus", "foto").ok)
+    }
+
+    @Test
     fun modeNightFromVideoTapsTheSwitchThenTheModeBarLikeAPerson() {
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, engine.state.value.mode)

@@ -3,9 +3,12 @@ package de.falkloewert.cameraapp.core.camera
 import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
+import android.provider.MediaStore
 import androidx.camera.core.CameraInfo
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.media.AstroPhoto
+import de.falkloewert.cameraapp.core.camera.media.MediaConfig
+import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,12 +34,14 @@ internal class AstroControl(
     private val unbind: () -> Unit,
     private val requestBind: () -> Unit,
     private val contentValues: (CaptureMode, String, String?) -> ContentValues,
+    private val mediaConfig: MediaConfig,
+    private val dispatch: (CameraAction) -> Unit,
     private val emit: (CameraEvent) -> Unit,
 ) {
     /** Running astro capture (#224) and the short settle job before it opens its own Camera2 session. */
     private var astroSession: AstroCameraSession? = null
     private var astroStartJob: Job? = null
-    private var lastAstroShakeElapsedMs: Long? = null
+    @Volatile private var lastAstroShakeElapsedMs: Long? = null
 
     /** A shake during the capture, remembered for the warning of the result. */
     fun shake() {
@@ -85,8 +90,18 @@ internal class AstroControl(
                 aspect = aspect,
                 subfolder = folder,
                 mainExecutor = mainExecutor,
-                save = { frame, degrees ->
-                    AstroPhoto.save(context, frame, degrees, contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder))
+                longExposure = current.longExposure,
+                trailKind = current.trailKind,
+                previewEnabled = { !state.value.stackScreenSaver },
+                zoom = current.zoomRatio,
+                compensation = current.effectiveExposure,
+                save = { frame, degrees, metadata ->
+                    val values = contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder)
+                    if (metadata != null) {
+                        values.put(MediaStore.MediaColumns.DISPLAY_NAME, MediaNaming.fileName(mediaConfig, CaptureMode.PHOTO, metadata.started))
+                        values.put(MediaStore.MediaColumns.DATE_TAKEN, metadata.started.toEpochMilli())
+                    }
+                    AstroPhoto.save(context, frame, degrees, values, metadata)
                 },
                 shakeWarning = { manual, elapsed -> astroShakeWarning(lastAstroShakeElapsedMs, elapsed, manual) },
                 onProgress = { elapsedMs, totalMs, frames, preview, saving ->
@@ -131,8 +146,16 @@ internal class AstroControl(
         if (attached() && state.value.binding == BindingStatus.BOUND) requestBind()
     }
 
-    /** The app left the foreground with an astro capture pending: drop it and clear the pending photo. */
+    /**
+     * The app left the foreground with a stack pending: a long exposure saves its finished frames (#135), astro
+     * drops them and clears the pending photo.
+     */
     fun interruptAstro() {
+        val current = state.value
+        if (current.longExposure && current.astroCapture != null) {
+            if (!current.astroCapture.saving) dispatch(CameraAction.StopAstro)
+            return
+        }
         if (astroSession == null && astroStartJob?.isActive != true && state.value.astroCapture == null) return
         release()
         if (state.value.astroCapture != null) {

@@ -68,12 +68,14 @@ internal fun cameraModeItems(modes: List<ScreenMode>): List<CameraModeItem> {
     val timeLapse = stringResource(R.string.mode_time_lapse)
     val night = stringResource(R.string.night_mode)
     val astro = stringResource(R.string.mode_astro)
-    return remember(modes, photo, night, astro, video, slowMotion, timeLapse) {
+    val longExposure = stringResource(R.string.long_exposure)
+    return remember(modes, photo, night, astro, longExposure, video, slowMotion, timeLapse) {
         modeBarItems(modes) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
                 ScreenMode.NIGHT -> night
                 ScreenMode.ASTRO -> astro
+                ScreenMode.LONG_EXPOSURE -> longExposure
                 ScreenMode.PANORAMA, ScreenMode.SPHERE -> ControlMap.entry(it).label
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
@@ -195,6 +197,9 @@ internal fun Controls(
                 val astroIdle = state.screenMode == ScreenMode.ASTRO && astroCapture == null && !astroAbortX
                 val modeGlyph = state.shutterModeGlyph()
                 val astroDescription = when {
+                    state.longExposure && astroAbortX -> R.string.long_cancel
+                    state.longExposure && astroStop -> R.string.long_stop
+                    state.longExposure && state.countdown == null -> R.string.long_start
                     astroAbortX -> R.string.astro_cancel
                     astroStop -> R.string.astro_stop_save
                     astroIdle -> R.string.astro_start
@@ -223,6 +228,9 @@ internal fun Controls(
                         }
                         astroIdle -> {
                             { Icon(painterResource(R.drawable.ic_astro), contentDescription = null, tint = CameraChromeColors.cameraOnAccent, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                        }
+                        state.longExposure && astroCapture == null -> {
+                            { Icon(painterResource(R.drawable.ic_light_trails), contentDescription = null, tint = CameraChromeColors.cameraOnAccent, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         state.nightShutter -> {
                             { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = CameraChromeColors.cameraOnAccent, modifier = Modifier.size(SHUTTER_GLYPH)) }
@@ -262,7 +270,7 @@ internal fun Controls(
                         NightCaptureRing(state.captureProgress, state.nightTimes, saved = !state.holdStill) { nightRingFilling = false }
                     }
                 }
-                state.astroCapture?.let { capture ->
+                state.astroCapture?.takeIf { !state.longExposure }?.let { capture ->
                     AstroCaptureRing(if (capture.saving) 1f else capture.progress)
                 }
                 if (state.isStopping) StoppingRing()

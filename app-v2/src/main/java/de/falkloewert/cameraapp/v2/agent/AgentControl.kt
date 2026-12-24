@@ -4,6 +4,7 @@ import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.TrailKind
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraAccess
@@ -71,7 +72,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
         } else {
             onCamera { state ->
                 when {
-                    state.rail.locked?.controls?.contains(Control.DUAL) == true -> unavailable("Dual ist im Modus Nacht gesperrt.")
+                    state.rail.locked?.controls?.contains(Control.DUAL) == true -> unavailable("Dual ist in diesem Modus gesperrt.")
                     state.rail.dual == null -> unavailable("Der Dual-Schalter ist gerade nicht da.")
                     // „wechseln“ is the tap on the switch (#188), it flips whatever the camera has right now.
                     else -> done { ON_OFF[value]?.let(viewModel::setDual) ?: viewModel.toggleDual() }
@@ -117,6 +118,14 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 fps != null -> done { viewModel.setSlowMotionRate(fps) }
                 wanted in factors -> done { viewModel.setTimeLapseFactor(wanted) }
                 else -> unknownValue(cmd, value, (rates.keys + factors).map(Int::toString))
+            }
+        }
+        "spuren" -> onCamera { state ->
+            val kind = TRAILS[value]
+            when {
+                state.trailKinds.isEmpty() -> unavailable("Die Spuren-Art gibt es nur in der Langzeitbelichtung vor der Aufnahme, ohne Countdown.")
+                kind == null -> unknownValue(cmd, value, TRAILS.keys)
+                else -> done { viewModel.setTrailKind(kind) }
             }
         }
         // The focus ring's sliders (they show after a tap on the viewfinder; the agent needs no tap first).
@@ -337,6 +346,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "zoom" to (camera.zoomRatio * 100).roundToInt() / 100f,
             "zoomstufen" to state.zoomChips.map { it.ratio },
             "staerke" to strength(state),
+            "spuren" to state.trailKinds.firstOrNull { it.active }?.let { chip -> TRAILS.entries.first { it.value == chip.kind }.key },
             "helligkeit" to state.exposure?.takeIf { state.canFocus }?.let { mapOf("wert" to it.index, "min" to it.min, "max" to it.max) },
             "warm" to state.warmth?.takeIf { state.canFocus },
             "einstellungen" to state.settings?.takeIf { state.canOpenSettings }?.let { sheet ->
@@ -348,6 +358,9 @@ class AgentControl(private val viewModel: CameraViewModel) {
             // #191 on the Pixel: whether the next photo is a night photo, and how long the camera thinks it takes.
             "nachtaktiv" to state.nightShutter,
             "nachtsekunden" to state.nightPill?.seconds,
+            "bilder" to state.astroCapture?.framesDone,
+            "laufzeitMs" to state.astroCapture?.elapsedMs,
+            "schoner" to state.stackScreenSaver,
             // What the last capture or recording gave, so the agent needs no gallery to see it; `nr` counts up.
             "letztes" to camera.lastResult?.let { result(it) + ("nr" to camera.resultSeq) },
             "countdown" to state.countdown,
@@ -426,7 +439,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     companion object {
         val COMMANDS = listOf(
-            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
+            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "spuren", "helligkeit", "warm",
             "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
         )
 
@@ -451,10 +464,12 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "foto" to ScreenMode.PHOTO,
             "nacht" to ScreenMode.NIGHT,
             "astro" to ScreenMode.ASTRO,
+            "langzeit" to ScreenMode.LONG_EXPOSURE,
             "video" to ScreenMode.VIDEO,
             "zeitlupe" to ScreenMode.SLOW_MOTION,
             "zeitraffer" to ScreenMode.TIME_LAPSE,
         )
+        private val TRAILS = linkedMapOf("licht" to TrailKind.LIGHT, "sterne" to TrailKind.STARS)
         private val LENSES = linkedMapOf("hinten" to LensFacing.BACK, "vorne" to LensFacing.FRONT)
         private val ON_OFF = linkedMapOf("an" to true, "aus" to false)
     }
