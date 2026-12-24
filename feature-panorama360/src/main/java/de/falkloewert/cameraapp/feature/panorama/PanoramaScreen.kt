@@ -15,7 +15,6 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,12 +50,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.PanoramaCamera
 import de.falkloewert.cameraapp.core.camera.capability.*
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
+import de.falkloewert.cameraapp.core.ui.components.FADE_MS
 import de.falkloewert.cameraapp.core.ui.components.Level
 import de.falkloewert.cameraapp.core.ui.components.LevelSense
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import de.falkloewert.cameraapp.core.ui.components.ZoomPill
+import de.falkloewert.cameraapp.core.ui.components.glide
 import de.falkloewert.cameraapp.core.ui.components.levelled
 import de.falkloewert.cameraapp.core.ui.components.overhead
 import de.falkloewert.cameraapp.core.ui.components.rememberLevelMorph
@@ -261,10 +262,10 @@ fun PanoramaScreen(
 
     val flip by rememberUpdatedState { if (canSwitch) switchLens() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }.padding(bottom = shutterBottom + 100.dp).statusBarsPadding(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }.padding(bottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize).statusBarsPadding(), contentAlignment = Alignment.Center) {
             AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
             // Before the start the level, during a series the way to the next target.
-            AnimatedVisibility(active == null && level != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
+            AnimatedVisibility(active == null && level != null, enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS))) {
                 level?.let {
                     // During a series a vibration means that a photo was taken, nothing else.
                     Level(it, morph, Modifier.fillMaxSize().testTag("LEVEL")) {
@@ -272,7 +273,7 @@ fun PanoramaScreen(
                     }
                 }
             }
-            AnimatedVisibility(active != null && pose != null, enter = fadeIn(tween(250)), exit = fadeOut(tween(250))) {
+            AnimatedVisibility(active != null && pose != null, enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS))) {
                 Guide(
                     aims = aims.associate { (goal, way) -> goal.before to way }, roll = roll, tilt = tilt, steep = over,
                     levelled = onLevel, tilted = onTilt, capturing = active?.capturing == true,
@@ -307,7 +308,7 @@ fun PanoramaScreen(
         AnimatedVisibility(
             visible = !busy && wide < 0.95f && validOptics(checkNotNull(lens.shortTangent), wide),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize + CameraUiMetrics.ZoomPillGap),
-            enter = fadeIn(tween(250)), exit = fadeOut(tween(250)),
+            enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS)),
         ) {
             ZoomPill(
                 listOf(wide, 1f).map { ZoomChip(it, active = it == zoom) },
@@ -356,13 +357,7 @@ private val RING = 28.dp
 private val DOT = 8.dp
 private val REACH = 150.dp
 
-/** Quick enough to feel attached, slow enough to hide the steps of the sensor. No overshoot. */
-private val GLIDE = spring<Float>(dampingRatio = 1f, stiffness = 600f)
-
 private fun lerp(from: Float, to: Float, part: Float) = from + (to - from) * part
-
-@Composable
-private fun glide(target: Float) = animateFloatAsState(target, GLIDE, label = "glide")
 
 @Composable
 private fun fade(shown: Boolean, full: Float = 1f) = animateFloatAsState(if (shown) full else 0f, tween(220), label = "fade")
