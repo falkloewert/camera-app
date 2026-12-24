@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.view.HapticFeedbackConstants
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -81,7 +82,6 @@ import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import kotlinx.coroutines.delay
-import java.util.Locale
 import kotlin.math.roundToInt
 
 internal class ProPanelState(initial: Control = Control.PRO_BRIGHTNESS) {
@@ -140,6 +140,11 @@ internal fun ProInfo(
         }
     }
 }
+
+/** Why a tile is ruled out: astro names itself, everything else (night mode, auto night running in photo) is night. */
+@StringRes
+internal fun unavailableReason(mode: ScreenMode): Int =
+    if (mode.astro) R.string.pro_astro_unavailable else R.string.pro_night_unavailable
 
 private fun Control.tileLabel() = when (this) {
     Control.PRO_BRIGHTNESS -> R.string.focus_brightness
@@ -236,7 +241,7 @@ internal fun ProPanel(
                     val enabled = tile == Control.PRO_NIGHT || (!unavailable && state.ruler(tile) != null)
                     val hint = stringResource(
                         when {
-                            unavailable -> R.string.pro_night_unavailable
+                            unavailable -> unavailableReason(state.screenMode)
                             tile in entry.upcoming -> R.string.pro_soon
                             else -> R.string.pro_unsupported
                         },
@@ -296,12 +301,10 @@ private fun ConfirmReset(panel: ProPanelState, onReset: () -> Unit) {
 internal fun ProRuler(value: RulerValue, badge: AdjustmentBadge?, onStep: (Int) -> Unit) {
     val view = LocalView.current
     val label = stringResource(value.control.tileLabel())
-    val shown = if (value.step == 0) {
-        "0"
-    } else if (value.control == Control.PRO_BRIGHTNESS) {
-        String.format(Locale.getDefault(), "%+.2f EV", badge?.exposureEv ?: 0f)
+    val shown = if (value.control == Control.PRO_BRIGHTNESS) {
+        exposureText(badge?.exposureEv)
     } else {
-        String.format(Locale.getDefault(), "%+d %%", (value.step * 100f / WARMTH_STEPS).roundToInt())
+        warmthText(value.step.toFloat() / WARMTH_STEPS)
     }
     val colors = MaterialTheme.colorScheme
     val latest by rememberUpdatedState(value)
