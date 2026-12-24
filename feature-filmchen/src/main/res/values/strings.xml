@@ -105,8 +105,6 @@
     <string name="filmchen_editor_piece_selected">selected, %1$s</string>
     <string name="filmchen_editor_piece_select">Select</string>
     <string name="filmchen_editor_piece_deselect">Deselect</string>
-    <string name="filmchen_editor_handle_start">Start of piece %1$d</string>
-    <string name="filmchen_editor_handle_end">End of piece %1$d</string>
     <string name="filmchen_editor_start_shorter">Trim 0.5 s off the start</string>
     <string name="filmchen_editor_start_longer">Extend the start by 0.5 s</string>
     <string name="filmchen_editor_end_shorter">Trim 0.5 s off the end</string>
