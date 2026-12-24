@@ -33,7 +33,7 @@ data class Capture(
     val panorama get() = photo && "PANO_" in name
 
     /** Taken with this camera, not an exported film. */
-    val fromCamera get() = sphere || panorama || takenMsOfName(name) != null
+    val fromCamera get() = takenMsOfName(name) != null
 }
 
 /** Reads what the camera saved. The media store is the only truth, there is no index of our own. */

@@ -34,6 +34,8 @@ class CapturesTest {
     @Test
     fun theNameSaysWhenItWasTaken() {
         assertEquals(takenMsOfName("FK_VID_20261224_101500.mp4"), row(album)!!.takenMs)
+        assertEquals(takenMsOfName("FK_IMG_20261224_101500.jpg"), row(album, name = "FK_SPHERE_20261224_101500.jpg")!!.takenMs)
+        assertEquals(takenMsOfName("FK_IMG_20261224_101500.jpg"), row(album, name = "FK_PANO_20261224_101500.jpg")!!.takenMs)
         assertEquals(5_000, row(album, name = "Winterurlaub.mp4")!!.takenMs)
         assertEquals(9_000, row(album, name = "Winterurlaub.mp4", taken = null)!!.takenMs)
         assertEquals(9_000, row(album, name = "Winterurlaub.mp4", taken = 0)!!.takenMs)

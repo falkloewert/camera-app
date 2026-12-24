@@ -56,6 +56,19 @@ class ZoomTest {
         assertEquals(3_000, part.height, 2)
     }
 
+    /** The event that lifts the last finger has no centre; the photo used to vanish after it. */
+    @Test
+    fun liftingTheFingerKeepsThePhotoWhereItIs() {
+        val state = ZoomState().apply { show(photo) }
+        state.transform(Offset(500f, 1000f), 3f, Offset(40f, 0f))
+        val before = state.zoom
+
+        state.transform(Offset.Unspecified, 1f, Offset.Zero)
+
+        assertEquals(before, state.zoom)
+        assertEquals(Offset(40f, 0f), state.zoom.offset)
+    }
+
     private fun assertEquals(expected: Int, actual: Int, tolerance: Int) =
         assertTrue("$expected but was $actual", kotlin.math.abs(expected - actual) <= tolerance)
 }
