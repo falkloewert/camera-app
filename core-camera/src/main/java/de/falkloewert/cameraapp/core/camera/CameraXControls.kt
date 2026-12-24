@@ -15,6 +15,8 @@ import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.TimeUnit
 
@@ -44,7 +46,10 @@ internal class CameraControls(
     private val capabilities: StateFlow<CameraCapabilities>,
     private val useCases: BoundUseCases,
     private val readings: SessionReadings,
+    scope: CoroutineScope,
 ) {
+    private val nightZoom = LatestCall(scope, Dispatchers.Default)
+
     /** The bound camera; in dual the back one, then the front one, whichever fills the frame. */
     var live = emptyList<LiveCamera>()
 
@@ -54,6 +59,7 @@ internal class CameraControls(
 
     /** Lets go of the bound cameras before they are unbound. */
     fun release() {
+        nightZoom.drop()
         live.forEach { it.unwatch() }
         live = emptyList()
     }
@@ -116,7 +122,14 @@ internal class CameraControls(
         for (it in live) {
             val zoom = if (it === frame) state.zoomRatio else 1f
             if (zoom != it.zoom) {
-                it.control.setZoomRatio(zoom)
+                // Every zoom of a night session asks the vendor for its limits first, about 100 ms on the Pixel 9 Pro, so
+                // not on the main thread. One that still runs at the unbind ends before the next session opens, which
+                // waits longer for the night session to close.
+                if (useCases.boundNight) {
+                    nightZoom.submit { runCatching { it.control.setZoomRatio(zoom) } }
+                } else {
+                    it.control.setZoomRatio(zoom)
+                }
                 it.zoom = zoom
             }
             val exposure = if (it === frame) state.effectiveExposure else 0
