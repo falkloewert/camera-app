@@ -21,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
@@ -85,7 +86,7 @@ fun SphereViewer(uri: Uri, onClose: () -> Unit) {
         }
         TextButton(
             onClick = onClose,
-            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).background(Color.Black.copy(.7f), CircleShape),
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).background(CameraChromeColors.overlayContainer, CircleShape),
         ) { Text(stringResource(R.string.close), color = Color.White) }
     }
 }
