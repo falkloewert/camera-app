@@ -150,6 +150,21 @@ class ScreenStateTest {
     }
 
     @Test
+    fun speedPillStaysTappableWhileTheCameraRebinds() {
+        val timeLapse = bound(CaptureMode.TIME_LAPSE)
+            .copy(binding = BindingStatus.BINDING, timeLapseFactor = 30, timeLapseAuto = false)
+        assertEquals(
+            SpeedPillState(ScreenMode.TIME_LAPSE, 30, auto = false, open = true),
+            buildScreenState(timeLapse, caps, granted).speedPill,
+        )
+        val slowMotion = bound(CaptureMode.SLOW_MOTION).copy(binding = BindingStatus.BINDING)
+        assertEquals(
+            SpeedPillState(ScreenMode.SLOW_MOTION, 8, open = true),
+            buildScreenState(slowMotion, caps, granted).speedPill,
+        )
+    }
+
+    @Test
     fun timeLapseLengthConvertsLiveAndLocksWhileRecording() {
         val film = bound(CaptureMode.TIME_LAPSE).copy(
             timeLapseFactor = 10, timeLapseAuto = false,
