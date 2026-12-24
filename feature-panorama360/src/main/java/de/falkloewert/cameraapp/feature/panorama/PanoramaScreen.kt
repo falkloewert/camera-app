@@ -12,12 +12,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -39,6 +36,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,9 +54,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.PanoramaCamera
 import de.falkloewert.cameraapp.core.camera.capability.*
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
-import de.falkloewert.cameraapp.core.ui.components.FADE_MS
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.Level
 import de.falkloewert.cameraapp.core.ui.components.LevelSense
+import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
@@ -66,6 +71,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlin.math.*
 import kotlinx.coroutines.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PanoramaScreen(
     sphere: Boolean,
@@ -160,7 +166,8 @@ fun PanoramaScreen(
         onDispose { preview.keepScreenOn = false }
     }
     BackHandler { if (busy) task?.cancel() else onClose() }
-    val canSwitch = !busy && !sphere && capabilities.forFacing(other)?.shortTangent != null
+    val switchable = !sphere && capabilities.forFacing(other)?.shortTangent != null
+    val canSwitch = switchable && !busy
     fun switchLens() {
         facing = other
         message = null
@@ -199,28 +206,30 @@ fun PanoramaScreen(
         onLevel = error != null && levelled(roll, onLevel)
         onTilt = error != null && levelled(tilt, onTilt)
     }
-    val hint = when {
-        message != null -> stringResource(checkNotNull(message))
-        active != null -> progress(active) + "  " +
-            stringResource(when {
-                active.capturing -> R.string.hold
-                error == null -> R.string.waiting
-                hypot(error.right, error.up) < 12 && abs(error.roll) > 5 -> R.string.straight
-                error.centered -> R.string.hold
-                active.count == 1 && errors.size > 1 -> if (horizontal) R.string.choose_side else R.string.choose_height
-                else -> R.string.aim
-            })
-        camera == null || pose == null -> stringResource(R.string.waiting)
-        steep && !vertical -> stringResource(when {
+    val note = message
+    val instruction = stringResource(when {
+        note != null -> note
+        active != null -> when {
+            active.capturing -> R.string.hold
+            error == null -> R.string.waiting
+            hypot(error.right, error.up) < 12 && abs(error.roll) > 5 -> R.string.straight
+            error.centered -> R.string.hold
+            active.count == 1 && errors.size > 1 -> if (horizontal) R.string.choose_side else R.string.choose_height
+            else -> R.string.aim
+        }
+        camera == null || pose == null -> R.string.waiting
+        steep && !vertical -> when {
             pose.pitch < 0 -> R.string.higher
             sphere -> R.string.lower
             else -> R.string.lower_flat
-        })
-        !ready -> stringResource(R.string.straight)
-        sphere -> stringResource(R.string.sphere)
-        horizontal -> stringResource(R.string.horizontal)
-        else -> stringResource(R.string.vertical)
-    }
+        }
+        !ready -> R.string.straight
+        sphere -> R.string.sphere
+        horizontal -> R.string.horizontal
+        else -> R.string.vertical
+    })
+    val covered = active?.let { progress(it) }
+    val hint = if (note == null && covered != null) "$covered  $instruction" else instruction
     LaunchedEffect(message) {
         if (message == R.string.pano_queued || message == R.string.series_failed || message == R.string.discarded) {
             delay(3500)
@@ -265,15 +274,13 @@ fun PanoramaScreen(
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }.padding(bottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize).statusBarsPadding(), contentAlignment = Alignment.Center) {
             AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
             // Before the start the level, during a series the way to the next target.
-            AnimatedVisibility(active == null && level != null, enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS))) {
-                level?.let {
-                    // During a series a vibration means that a photo was taken, nothing else.
-                    Level(it, morph, Modifier.fillMaxSize().testTag("LEVEL")) {
-                        if (series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                    }
+            FadeAway(level.takeIf { active == null }) {
+                // During a series a vibration means that a photo was taken, nothing else.
+                Level(it, morph, Modifier.fillMaxSize().testTag("LEVEL")) {
+                    if (series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 }
             }
-            AnimatedVisibility(active != null && pose != null, enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS))) {
+            FadeAway(true.takeIf { active != null && pose != null }) {
                 Guide(
                     aims = aims.associate { (goal, way) -> goal.before to way }, roll = roll, tilt = tilt, steep = over,
                     levelled = onLevel, tilted = onTilt, capturing = active?.capturing == true,
@@ -283,45 +290,58 @@ fun PanoramaScreen(
             Column(
                 Modifier.align(Alignment.TopCenter)
                     .padding(horizontal = 64.dp, vertical = 18.dp)
-                    .background(Color.Black.copy(alpha = 0.72f), MaterialTheme.shapes.large)
+                    .background(CameraChromeColors.overlayContainer, MaterialTheme.shapes.large)
                     .padding(horizontal = 14.dp, vertical = 10.dp).testTag("GUIDE"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(hint, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                // TalkBack announces a new instruction, not every degree: the progress is read at the bar below.
+                Text(
+                    hint, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.clearAndSetSemantics {
+                        text = AnnotatedString(instruction)
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
                 if (message == R.string.camera_failed) {
                     TextButton(onClick = { message = null; retry++ }) { Text(stringResource(R.string.retry)) }
                 }
                 if (active != null) {
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { active.fraction })
+                    LinearProgressIndicator(
+                        progress = { active.fraction },
+                        modifier = Modifier.semantics { covered?.let { stateDescription = it } },
+                    )
                 } else if (work.stuck > 0) {
                     Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.pano_stuck), color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
-                    Row {
+                    Text(
+                        stringResource(R.string.pano_stuck), color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    // One below the other where the two do not fit, instead of a squeezed label.
+                    FlowRow(horizontalArrangement = Arrangement.Center) {
                         TextButton(onClick = { PanoramaQueue.discardStuck(context) }) { Text(stringResource(R.string.pano_discard)) }
                         TextButton(onClick = { PanoramaQueue.retryStuck(context) }) { Text(stringResource(R.string.pano_again)) }
                     }
                 }
             }
         }
-        val wide = lens.zoomRange.min
-        AnimatedVisibility(
-            visible = !busy && wide < 0.95f && validOptics(checkNotNull(lens.shortTangent), wide),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize + CameraUiMetrics.ZoomPillGap),
-            enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS)),
-        ) {
+        val wide = lens.zoomRange.min.takeIf { it < 0.95f && validOptics(checkNotNull(lens.shortTangent), it) }
+        FadeAway(
+            wide.takeIf { !busy },
+            Modifier.align(Alignment.BottomCenter).padding(bottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize + CameraUiMetrics.ZoomPillGap),
+        ) { widest ->
             ZoomPill(
-                listOf(wide, 1f).map { ZoomChip(it, active = it == zoom) },
+                listOf(widest, 1f).map { ZoomChip(it, active = it == zoom) },
                 onZoom = { if (!busy) { zoom = it; message = null } },
                 Modifier.testTag("PANO_LENS"),
             )
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = shutterBottom, start = 28.dp, end = 28.dp)) {
-            Box(Modifier.align(Alignment.CenterStart)) {
-                if (busy) {
+            // Both share one place and cross-fade; the one on its way out takes no tap.
+            Box(Modifier.align(Alignment.CenterStart), contentAlignment = Alignment.CenterStart) {
+                Presence(if (busy) Presence.GONE else Presence.SHOWN) { thumbnail() }
+                Presence(if (busy) Presence.SHOWN else Presence.GONE) {
                     TextButton(onClick = { task?.cancel() }, modifier = Modifier.testTag("PANO_CANCEL")) { Text(stringResource(R.string.cancel)) }
-                } else {
-                    thumbnail()
                 }
             }
             ShutterButton(
@@ -330,10 +350,10 @@ fun PanoramaScreen(
                 contentDescription = stringResource(if (busy) R.string.finish else R.string.start),
                 onClick = ::shutter, modifier = Modifier.align(Alignment.Center),
             )
-            Box(Modifier.align(Alignment.CenterEnd)) {
-                if (canSwitch) {
+            Presence(if (busy) Presence.GONE else Presence.SHOWN, Modifier.align(Alignment.CenterEnd)) {
+                if (switchable) {
                     switchButton(::switchLens)
-                } else if (sphere && !busy) {
+                } else if (sphere) {
                     TextButton(onClick = { open.launch("image/*") }, modifier = Modifier.testTag("SPHERE_VIEWER")) {
                         Text(stringResource(R.string.open))
                     }
@@ -487,7 +507,7 @@ private fun Guide(
         }
         Row(
             // Further out than any dot or the line can get.
-            Modifier.offset(y = REACH + 24.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)
+            Modifier.offset(y = REACH + 24.dp).background(CameraChromeColors.overlayContainer, CircleShape)
                 .padding(horizontal = 12.dp, vertical = 5.dp).testTag("PANO_LEVEL"),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {

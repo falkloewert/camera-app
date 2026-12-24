@@ -18,9 +18,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
@@ -60,7 +64,10 @@ fun SphereViewer(uri: Uri, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         val image = bitmap
         when {
-            failed -> Text(stringResource(R.string.viewer_failed), Modifier.padding(32.dp), color = Color.White)
+            failed -> Text(
+                stringResource(R.string.viewer_failed),
+                Modifier.padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = Color.White,
+            )
             image == null -> CircularProgressIndicator()
             else -> {
                 val renderer = remember(image) { SphereRenderer(image) { failed = true } }
@@ -75,17 +82,23 @@ fun SphereViewer(uri: Uri, onClose: () -> Unit) {
                     surface.onResume()
                     onStopOrDispose { surface.onPause() }
                 }
-                AndroidView(factory = { surface }, modifier = Modifier.fillMaxSize().pointerInput(surface) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        renderer.angle = renderer.angle.move(pan.x, pan.y, zoom, size.width)
-                        surface.requestRender()
-                    }
-                })
+                val description = stringResource(R.string.viewer_image)
+                AndroidView(
+                    factory = { surface },
+                    modifier = Modifier.fillMaxSize().pointerInput(surface) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            renderer.angle = renderer.angle.move(pan.x, pan.y, zoom, size.width)
+                            surface.requestRender()
+                        }
+                    },
+                    // On the embedded view itself, that is what TalkBack visits.
+                    update = { it.contentDescription = description },
+                )
             }
         }
         TextButton(
             onClick = onClose,
-            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).background(Color.Black.copy(.7f), CircleShape),
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).background(CameraChromeColors.overlayContainer, CircleShape),
         ) { Text(stringResource(R.string.close), color = Color.White) }
     }
 }
