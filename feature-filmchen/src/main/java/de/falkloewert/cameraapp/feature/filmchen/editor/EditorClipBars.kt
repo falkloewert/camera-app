@@ -1,6 +1,14 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,8 +31,45 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
+import de.falkloewert.cameraapp.core.ui.components.FADE_MS
+import de.falkloewert.cameraapp.core.ui.components.Locked
+import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
 import de.falkloewert.cameraapp.feature.filmchen.R
+
+/** What the slot under the timeline shows. It carries what a bar needs, so one fading out keeps its text. */
+internal sealed interface EditorBar {
+    data class Trashed(val canRestore: Boolean) : EditorBar
+    data class Missing(val piece: FilmchenClip, val cause: MissingClipCause, val restorable: List<String>) : EditorBar
+    data class Tempo(val piece: FilmchenClip) : EditorBar
+    data object Tools : EditorBar
+
+    /** The same key is the same bar with new contents: it changes in place, without a fade. */
+    val key: Any get() = if (this is Tempo) piece.id else this::class
+}
+
+/**
+ * The bars blend into each other (docs/DESIGN-SYSTEM.md §7 „Kommen und Gehen“) in a slot of one height, that of the
+ * tempo scale, so the preview above stays as it is; a taller bar (big font, two rows) glides open.
+ */
+@Composable
+internal fun EditorBarSlot(bar: EditorBar, content: @Composable (EditorBar) -> Unit) {
+    AnimatedContent(
+        targetState = bar,
+        transitionSpec = {
+            fadeIn(tween(FADE_MS)) togetherWith fadeOut(tween(FADE_MS)) using
+                SizeTransform(clip = false) { _, _ -> tween(FADE_MS, easing = SLIDE_EASING) }
+        },
+        contentAlignment = Alignment.TopCenter,
+        label = "bar",
+        contentKey = { it.key },
+    ) { shown ->
+        Locked(transition.targetState == EnterExitState.PostExit) {
+            Box(Modifier.fillMaxWidth().heightIn(min = BAR_HEIGHT), contentAlignment = Alignment.Center) { content(shown) }
+        }
+    }
+}
 
 /**
  * Bottom bar for a #118 "Clips gelöscht" Filmchen opened read-only (#113): only the atomic "Clips wiederherstellen"

@@ -100,6 +100,17 @@
         <item quantity="other">Gone for good in %1$d days, on %2$s</item>
     </plurals>
     <string name="filmchen_unavailable">unavailable</string>
+    <string name="filmchen_editor_piece_photo">Photo</string>
+    <string name="filmchen_editor_piece_video">Video</string>
+    <string name="filmchen_editor_piece_selected">selected, %1$s</string>
+    <string name="filmchen_editor_piece_select">Select</string>
+    <string name="filmchen_editor_piece_deselect">Deselect</string>
+    <string name="filmchen_editor_handle_start">Start of piece %1$d</string>
+    <string name="filmchen_editor_handle_end">End of piece %1$d</string>
+    <string name="filmchen_editor_start_shorter">Trim 0.5 s off the start</string>
+    <string name="filmchen_editor_start_longer">Extend the start by 0.5 s</string>
+    <string name="filmchen_editor_end_shorter">Trim 0.5 s off the end</string>
+    <string name="filmchen_editor_end_longer">Extend the end by 0.5 s</string>
     <string name="filmchen_editor_select_first">Tap a piece first</string>
     <string name="filmchen_editor_split_too_close">Too close to a cut</string>
     <string name="filmchen_editor_photo_no_split">A photo cannot be split</string>
