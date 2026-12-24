@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -106,7 +107,6 @@ private val FOCUS_SLIDER_TRACK = 3.dp
 private val FOCUS_SLIDER_NEUTRAL_MARK = 10.dp
 private const val FOCUS_SLIDER_INACTIVE_ALPHA = 0.40f
 private val FOCUS_SLIDER_INACTIVE_COLOR = Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA)
-private val FOCUS_SLIDER_THUMB_ICON_TINT = Color(0xFF1F1F1F)
 private val WARMTH_WARM_COLOR = Color(0xFFF2994A)
 private val WARMTH_NEUTRAL_COLOR = Color(0xFFE0E0E0)
 private val WARMTH_COOL_COLOR = Color(0xFF4A90E2)
@@ -382,7 +382,7 @@ private fun SliderResetSlot(visible: Boolean, onReset: () -> Unit) {
                 Icon(
                     painter = painterResource(R.drawable.ic_reset),
                     contentDescription = stringResource(R.string.adjustment_reset),
-                    tint = Color.White,
+                    tint = CameraChromeColors.primaryGlyph,
                     modifier = Modifier
                         .background(FOCUS_SLIDER_HALO, CircleShape)
                         .padding(FOCUS_SLIDER_ICON_PAD)
@@ -491,12 +491,12 @@ private fun FocusSlider(
                         drawContext.canvas.restore()
                         if (gradient != null) {
                             drawLine(gradient, top, bottom, stroke, StrokeCap.Round)
-                            drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
+                            drawLine(CameraChromeColors.primaryGlyph, markStart, markEnd, stroke, StrokeCap.Round)
                         } else {
                             val thumb = yOf(position.value, size.height)
                             drawLine(FOCUS_SLIDER_INACTIVE_COLOR, top, bottom, stroke, StrokeCap.Round)
-                            drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
-                            drawLine(Color.White, Offset(x, neutral), Offset(x, thumb), stroke, StrokeCap.Round)
+                            drawLine(CameraChromeColors.primaryGlyph, markStart, markEnd, stroke, StrokeCap.Round)
+                            drawLine(CameraChromeColors.primaryGlyph, Offset(x, neutral), Offset(x, thumb), stroke, StrokeCap.Round)
                         }
                     }
                 },
@@ -507,13 +507,13 @@ private fun FocusSlider(
                 .size(FOCUS_SLIDER_THUMB_SIZE)
                 .border(FOCUS_SLIDER_HALO_WIDTH, FOCUS_SLIDER_HALO, CircleShape)
                 .padding(FOCUS_SLIDER_HALO_WIDTH)
-                .background(Color.White, CircleShape),
+                .background(CameraChromeColors.primaryGlyph, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
-                tint = FOCUS_SLIDER_THUMB_ICON_TINT,
+                tint = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.size(FOCUS_SLIDER_ICON),
             )
         }

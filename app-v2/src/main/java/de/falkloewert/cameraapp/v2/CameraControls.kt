@@ -218,25 +218,25 @@ internal fun Controls(
                     centerOverlay = when {
                         state.countdown != null || astroAbortX || state.holdStill -> {
                             // White on the red video shutter (#180) and on the red stop of a paused recording (#197).
-                            val tint = if (state.shutter == ShutterButtonState.PhotoIdle) Color.Black else Color.White
+                            val tint = if (state.shutter == ShutterButtonState.PhotoIdle) CameraChromeColors.cameraOnAccent else CameraChromeColors.primaryGlyph
                             { Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         astroIdle -> {
-                            { Icon(painterResource(R.drawable.ic_astro), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                            { Icon(painterResource(R.drawable.ic_astro), contentDescription = null, tint = CameraChromeColors.cameraOnAccent, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         state.nightShutter -> {
-                            { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                            { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = CameraChromeColors.cameraOnAccent, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         modeGlyph != null -> {
                             {
                                 Icon(
-                                    painterResource(modeGlyph), contentDescription = null, tint = Color.White,
+                                    painterResource(modeGlyph), contentDescription = null, tint = CameraChromeColors.primaryGlyph,
                                     modifier = Modifier.size(ShutterButtonDefaults.ModeGlyphSize),
                                 )
                             }
                         }
                         filmchenOn && state.shutter != ShutterButtonState.VideoRecording && state.shutter != ShutterButtonState.PhotoStop -> {
-                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
+                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) CameraChromeColors.primaryGlyph else CameraChromeColors.cameraOnAccent
                             { Icon(painterResource(R.drawable.ic_filmchen), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         else -> null
