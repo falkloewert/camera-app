@@ -53,7 +53,7 @@ Dateinamen sind im Repo eindeutig. „app/filmchen/panorama `de:`“ = `values-d
 ### Sprache
 | | Beleg | Befund | Vorschlag |
 |---|---|---|---|
-| P1 S | `Rail.kt:326-330`, `ProPanel.kt:235`; `ControlMap.kt:201,203` | In **Astro** lautet der Grund „geht nicht im Modus Nacht“ bzw. „Im Nachtmodus nicht verfügbar“ | Modusnamen einsetzen: „… geht nicht im Modus Astro.“ |
+| P1 S | `Rail.kt:326-330`, `ProPanel.kt:235`; `ControlMap.kt:201,203` | In **Astro** lautet der Grund „geht nicht im Modus Nacht“ bzw. „Im Nachtmodus nicht verfügbar“ | Modusnamen einsetzen: „… geht nicht im Modus Astro.“; bei Auto-Nacht in Foto bleibt der Nacht-Grund (Weißabgleich ist dort ebenfalls gesperrt, `ProPanel.kt:208,231`) |
 | P1 S | filmchen `de:107` | Tippfehler „kein tempo“ | „Fotos haben kein Tempo, stell ihre Standzeit ein“ |
 | P1 U | app `de:159-162`, `CameraScreen.kt:1731`, `CameraViewModel.kt:527` | TalkBack sagt „Foto in 3 Sekunden“ auch vor Video und beim Weiterfilmen | „Noch 3 Sekunden, Auslöser tippen bricht ab“ |
 | P2 U | app `de:44` | „Astro startet in 1 Sekunden“ | `plurals` |
@@ -100,7 +100,7 @@ Veraltete Kommentare: `FilmchenButton.kt:100` (Knopf sitzt heute in der Leiste),
 
 ## 3. Fix-Pakete
 
-Umfang = grob geänderte Zeilen. Jede Spur gehört **einem** Worker, die Pakete einer Spur laufen nacheinander. So fasst nie mehr als ein Worker dieselbe Datei an.
+Umfang = grob geänderte Zeilen. Jede Spur gehört **einem** Worker, die Pakete einer Spur laufen nacheinander. Die Datei-Ownership steht je Paket in der Tabelle; `test-camera-app.md` wird von mehreren Spuren gebraucht (S1, S2, S5) und die jeweiligen Änderungen werden vor dem Commit abgestimmt. `DESIGN-SYSTEM.md` gehört nur der Doku-Spur.
 
 ### Unsichtbar (kein Pixel ändert sich)
 | Paket | Spur | Inhalt | Dateien | Umfang |
@@ -112,12 +112,12 @@ Umfang = grob geänderte Zeilen. Jede Spur gehört **einem** Worker, die Pakete 
 | **U5** | Panorama | Zeiten und `glide` aus U1, `100.dp`, Hinweis ansagen, Kugel benennen | `PanoramaScreen.kt`, `SphereViewer.kt`, panorama `strings.xml` | ~30 |
 | **U6** | Doku | Abweichungen aus Abschnitt 2 | `DESIGN-SYSTEM.md` | ~15 |
 
-U3 sowie die TalkBack-Teile von U4 und U5 ändern nichts am Bild, wohl aber die Ansagen. Vor dem Mergen einmal mit TalkBack anhören, sie sind also nicht ganz risikofrei.
+U3 sowie die TalkBack-Teile von U4 und U5 ändern nichts am Bild, wohl aber die Ansagen. Sie sind App-Verhalten (TalkBack), werden vor dem Mergen mit TalkBack angehört und bleiben zur Abnahme offen, statt still gemergt zu werden.
 
 ### Sichtbar (nur Review-PR für Falk, nicht mergen)
 | Paket | Spur | Inhalt | Dateien | Umfang |
 |---|---|---|---|---|
-| **S1** | Filmchen | Tempo „0,5×“, Tippfehler, Wortwahl, Striche | `FilmchenEdit.kt`, `FilmchenLabels.kt`, `TempoScale.kt`, `FilmchenEditorScreen.kt`, filmchen `strings.xml`, `FilmchenEditTest.kt:221-228`, `TempoScaleTest.kt:16`, `test-camera-app.md:166` | ~60 |
+| **S1** | Filmchen | Tempo „0,5×“, Tippfehler, Wortwahl, Striche | `FilmchenEdit.kt`, `FilmchenLabels.kt`, `TempoScale.kt`, `FilmchenEditorScreen.kt`, filmchen `strings.xml`, `FilmchenEditTest.kt:221-228`, `TempoScaleTest.kt:16`, `test-camera-app.md` (Abschnitt „Filmchen-Tempo“) | ~60 |
 | **S2** | Kamera | Grund in Astro, Hilfe, Sprüche, einheitliche Reglerwerte | `Rail.kt`, `ProPanel.kt`, `CameraScreen.kt`, app `strings.xml` | ~60 |
 | **S3** | Kamera | „An“-Weiß, Kamerawechsel im Panorama, Pause/Foto, Astro-Schrift, Einblenden | `Rail.kt`, `CameraScreen.kt`, `GuidedCamera.kt`, `AstroUi.kt`, `ViewfinderOverlays.kt` | ~90 |
 | **S4** | Filmchen | Zeitleiste für TalkBack, Griffe, kleine Schrift, Leisten ohne Sprung | `EditorTimeline.kt`, `FilmchenEditorScreen.kt` | ~200 |
