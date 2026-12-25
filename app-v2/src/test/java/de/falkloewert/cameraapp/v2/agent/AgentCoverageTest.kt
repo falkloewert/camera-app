@@ -38,6 +38,7 @@ class AgentCoverageTest {
         Control.ADJUSTMENTS to "zuruecksetzen",
         Control.FILMCHEN to "filmchen",
         Control.PHOTO_ASPECT to "seitenverhaeltnis",
+        Control.PHOTO_RESOLUTION to "fotoaufloesung",
         Control.VIDEO_QUALITY to "aufloesung",
     )
 

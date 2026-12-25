@@ -1,5 +1,8 @@
 package de.falkloewert.cameraapp.core.camera.capability
 
+import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import kotlin.math.abs
+
 /** Front and back only; external cameras need CameraX' experimental lens-facing API and are not in the MVP. */
 enum class LensFacing { BACK, FRONT }
 
@@ -51,6 +54,28 @@ data class PhysicalLens(
 /** One high-speed (slow motion) quality with the frame-rate ranges CameraX offers for it. */
 data class HighSpeedProfile(val quality: VideoQuality, val fpsRanges: List<FpsRange>)
 
+/** A JPEG size in sensor orientation. */
+data class PhotoSize(val width: Int, val height: Int) {
+    val area: Long get() = width.toLong() * height
+}
+
+/** The photo sizes on offer for one aspect ratio (#225): [saving] is null where nothing clearly smaller is worth it. */
+data class PhotoSizes(val full: PhotoSize, val saving: PhotoSize? = null)
+
+/**
+ * [sizes] grouped by the photo ratios. The saving size is the largest with at most three quarters of the full area and
+ * still [SAVING_MIN_AREA]; other ratios (the front sensor's native 1.4) are left out, as the ratio strategy does.
+ */
+fun photoSizes(sizes: List<PhotoSize>): Map<PhotoAspect, PhotoSizes> = PhotoAspect.entries.mapNotNull { aspect ->
+    val target = aspect.long.toFloat() / aspect.short
+    val fitting = sizes.filter { abs(maxOf(it.width, it.height).toFloat() / minOf(it.width, it.height) - target) < 0.02f }
+    val full = fitting.maxByOrNull { it.area } ?: return@mapNotNull null
+    val saving = fitting.filter { it.area * 4 <= full.area * 3 && it.area >= SAVING_MIN_AREA }.maxByOrNull { it.area }
+    aspect to PhotoSizes(full, saving)
+}.toMap()
+
+private const val SAVING_MIN_AREA = 6_000_000L
+
 data class CameraCapability(
     val cameraId: String,
     val facing: LensFacing,
@@ -59,6 +84,8 @@ data class CameraCapability(
     val highSpeed: List<HighSpeedProfile> = emptyList(),
     val supportsUltraHdr: Boolean = false,
     val supportsRaw: Boolean = false,
+    /** Photo sizes per aspect ratio; empty where the camera did not tell. */
+    val photoSizes: Map<PhotoAspect, PhotoSizes> = emptyMap(),
     /** The vendor's night photo processing, offered as CameraX extension NIGHT. */
     val supportsNight: Boolean = false,
     /** Zoom of the night session. Reading it takes the vendor about 100 ms on the Pixel 9 Pro, so once here and not per bind (#328). */
