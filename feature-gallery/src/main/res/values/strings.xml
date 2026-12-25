@@ -25,4 +25,10 @@
     <string name="gallery_controls">Show or hide controls</string>
     <string name="gallery_no_app">No app found for this</string>
     <string name="gallery_unreadable">This file can\'t be shown</string>
+    <string name="gallery_delete">Delete</string>
+    <string name="gallery_trashed">Moved to trash</string>
+    <string name="gallery_trashed_filmchen">Moved to trash, now missing in a Filmchen</string>
+    <string name="gallery_undo">Undo</string>
+    <string name="gallery_trash_failed">Couldn\'t delete</string>
+    <string name="gallery_undo_failed">Couldn\'t bring it back</string>
 </resources>

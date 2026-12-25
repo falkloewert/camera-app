@@ -51,6 +51,17 @@ class FilmchenMediaRowsTest {
         assertFalse(isExternalMediaStoreUri("content://media/external/video/media"))
     }
 
+    @Test
+    fun aClipPickedFromTheGalleryIsTheSameMediumAsItsRow() {
+        val row = "content://media/external/images/media/12"
+        assertTrue(isSameMedium(row, row))
+        assertTrue(isSameMedium("content://media/picker/0/com.android.providers.media.photopicker/media/12", row))
+        assertTrue(isSameMedium("content://media/picker_get_content/0/com.android.providers.media.photopicker/media/12", row))
+        assertFalse(isSameMedium("content://media/picker/0/com.android.providers.media.photopicker/media/112", row))
+        assertFalse("from the cloud, an id of its own", isSameMedium("content://media/picker/0/com.example.cloud/media/12", row))
+        assertFalse(isSameMedium("content://media/external/images/media/13", row))
+    }
+
     @Test fun classifyMissingDistinguishesAllFiveCauses() {
         val trashed = "content://media/external/video/media/1"
         val unreadable = "content://media/external/video/media/2"

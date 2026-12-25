@@ -5,9 +5,12 @@ import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
 import de.falkloewert.cameraapp.core.media.filmchen.folderOfPath
 import de.falkloewert.cameraapp.core.media.filmchen.takenMsOfName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -43,10 +46,16 @@ interface CaptureSource {
 
     /** The newest capture of the camera, also a Filmchen clip; null if there is none (or none visible to the app). */
     suspend fun latest(): Capture?
+
+    /** Moves [uri] to the system's trash (kept there for 30 days) or back; false if that failed. */
+    suspend fun setTrashed(uri: String, trashed: Boolean): Boolean
 }
 
-/** [videoAlbum] e.g. "Movies/Falks Kamera", [photoAlbum] e.g. "Pictures/Falks Kamera" (already sanitized). */
-class MediaStoreCaptures(context: Context, videoAlbum: String, photoAlbum: String) : CaptureSource {
+/**
+ * [videoAlbum] e.g. "Movies/Falks Kamera", [photoAlbum] e.g. "Pictures/Falks Kamera" (already sanitized). [media] knows
+ * the way to the system's trash.
+ */
+class MediaStoreCaptures(context: Context, videoAlbum: String, photoAlbum: String, private val media: FilmchenMedia) : CaptureSource {
     private val resolver = context.applicationContext.contentResolver
     private val videoDir = videoAlbum.trimEnd('/') + "/"
     private val photoDir = photoAlbum.trimEnd('/') + "/"
@@ -68,6 +77,15 @@ class MediaStoreCaptures(context: Context, videoAlbum: String, photoAlbum: Strin
     }.flowOn(Dispatchers.IO)
 
     override suspend fun latest(): Capture? = withContext(Dispatchers.IO) { query().firstOrNull { it.fromCamera } }
+
+    override suspend fun setTrashed(uri: String, trashed: Boolean): Boolean = try {
+        uri in media.setTrashed(listOf(uri), trashed)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("Gallery", "Trash failed: ${e.javaClass.simpleName}")
+        false
+    }
 
     private fun query(): List<Capture> = (rows(VIDEOS, videoDir, photo = false) + rows(PHOTOS, photoDir, photo = true)).newestFirst()
 

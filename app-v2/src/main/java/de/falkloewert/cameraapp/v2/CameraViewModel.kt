@@ -30,6 +30,7 @@ import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -834,6 +835,15 @@ class CameraViewModel(
     }
 
     fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show) }
+
+    /** Moves a capture of the gallery to the system's trash or back, also if the gallery closes meanwhile. True if it worked. */
+    suspend fun setTrashed(uri: String, trashed: Boolean): Boolean = viewModelScope.async {
+        if (captures?.setTrashed(uri, trashed) != true) return@async false
+        // The newest may be another one now. The gallery only opens with every photo saved, so nothing newer gets lost.
+        local.update { it.copy(lastSaved = null) }
+        findLastSaved()
+        true
+    }.await()
 
     fun closeGallery() {
         _gallery.value = null

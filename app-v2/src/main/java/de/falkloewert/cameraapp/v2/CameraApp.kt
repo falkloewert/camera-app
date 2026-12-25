@@ -293,6 +293,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     },
                     onClose = viewModel::closeGallery,
                     onSphere = viewModel::showSphere,
+                    onTrash = viewModel::setTrashed,
+                    inFilmchen = { controller?.shows(it) == true },
                 )
             }
         } else if (helpOpen) {
