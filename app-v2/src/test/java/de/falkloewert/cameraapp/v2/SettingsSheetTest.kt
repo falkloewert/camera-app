@@ -344,7 +344,7 @@ class SettingsSheetTest {
         vm.setVideoQuality(VideoQuality.FHD)
         vm.setTorch(true)
         vm.setGrid(true)
-        assertEquals(StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, LightMode.FLASH, VideoQuality.FHD), 10, grid = true), store.load())
+        assertEquals(StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, light = LightMode.FLASH, videoQuality = VideoQuality.FHD), 10, grid = true), store.load())
     }
 
     @Test
