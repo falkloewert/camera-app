@@ -7,7 +7,7 @@ description: Bauen, Unit-Tests, Lint und Headless-Emulator-UI-Beweise für camer
 
 > **Selbstpflege-Pflicht:** Wenn du neue Screens, Buttons, Modi oder wichtige Prüf-Logik einbaust, aktualisiere diese Datei (und bei neuen Kern-UI-Flows `scripts/emulator-smoke.sh`) im selben PR.
 
-> **App-Texte sind seit #214 nur Englisch.** Deutsche Texte in „…“ unten sind Arbeitsbegriffe: den englischen Text in `*/src/main/res/values/strings.xml` nachsehen oder über die Testkennung gehen. Zahlen zeigt die App mit Punkt (`0.5`).
+> **App-Texte sind seit #214 nur Englisch.** Deutsche Texte in „…“ unten sind Arbeitsbegriffe: den englischen Text in `*/src/main/res/values/strings.xml` nachsehen oder über die Testkennung gehen. Zahlen zeigt die App mit Punkt (`0.5`). „Filmchen“ heißt in der App „Project“ (#230), Testkennungen und Ordner bleiben.
 
 ## 1. Schneller Pflicht-Check (Build + Unit-Tests + Lint)
 

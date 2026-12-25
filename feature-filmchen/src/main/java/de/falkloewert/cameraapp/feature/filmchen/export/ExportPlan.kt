@@ -127,10 +127,10 @@ data class ExportPlan(
             )
         }
 
-        /** The Filmchen's own name for files, else "Filmchen <folder>"; never a hidden file or a path. */
+        /** The Filmchen's own name for files, else "Project <folder>"; never a hidden file or a path. */
         fun baseName(f: Filmchen): String {
             val own = f.customName?.let(MediaNaming::sanitize)?.trimStart('.', ' ')
-            return if (own.isNullOrEmpty()) "Filmchen ${f.folder}" else own
+            return if (own.isNullOrEmpty()) "Project ${f.folder}" else own
         }
 
         /**

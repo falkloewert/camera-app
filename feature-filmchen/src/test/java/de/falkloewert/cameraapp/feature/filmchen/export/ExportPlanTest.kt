@@ -84,7 +84,7 @@ class ExportPlanTest {
         // Automatic: the first piece that is there decides, here a landscape clip.
         assertEquals(FilmFormat.LANDSCAPE, plan.format)
         assertEquals(1920 to 1080, plan.width to plan.height)
-        assertEquals(listOf("Filmchen 2026-12-07.mp4"), plan.names)
+        assertEquals(listOf("Project 2026-12-07.mp4"), plan.names)
         assertNull(plan.subfolder)
         assertEquals(f.exportKey(), plan.content)
     }
@@ -147,10 +147,10 @@ class ExportPlanTest {
     }
 
     @Test fun namesAreNeverPathsOrHidden() {
-        assertEquals("Filmchen 2026-12-07", ExportPlan.baseName(film(name = "..")))
+        assertEquals("Project 2026-12-07", ExportPlan.baseName(film(name = "..")))
         assertEquals("Urlaub", ExportPlan.baseName(film(name = ".Urlaub")))
         assertEquals("a_b_c", ExportPlan.baseName(film(name = "a/b:c")))
-        assertEquals("Filmchen 2026-12-07", ExportPlan.baseName(film(name = "  ")))
+        assertEquals("Project 2026-12-07", ExportPlan.baseName(film(name = "  ")))
     }
 
     @Test fun aNewExportReplacesOnlyTheLastOneOfItsKind() {
