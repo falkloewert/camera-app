@@ -47,8 +47,8 @@ interface CaptureSource {
     /** The newest capture of the camera, also a Filmchen clip; null if there is none (or none visible to the app). */
     suspend fun latest(): Capture?
 
-    /** Moves [uri] to the system's trash (kept there for 30 days) or back; false if that failed. */
-    suspend fun setTrashed(uri: String, trashed: Boolean): Boolean
+    /** Moves [uris] to the system's trash (kept there for 30 days) or back; returns the ones that moved. */
+    suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String>
 }
 
 /**
@@ -78,13 +78,15 @@ class MediaStoreCaptures(context: Context, videoAlbum: String, photoAlbum: Strin
 
     override suspend fun latest(): Capture? = withContext(Dispatchers.IO) { query().firstOrNull { it.fromCamera } }
 
-    override suspend fun setTrashed(uri: String, trashed: Boolean): Boolean = try {
-        uri in media.setTrashed(listOf(uri), trashed)
+    override suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String> = try {
+        media.setTrashed(uris, trashed)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.w("Gallery", "Trash failed: ${e.javaClass.simpleName}")
-        false
+        // Midway through, so look which ones it got.
+        val outside = media.existing(uris).toSet()
+        uris.filter { (it in outside) != trashed }
     }
 
     private fun query(): List<Capture> = (rows(VIDEOS, videoDir, photo = false) + rows(PHOTOS, photoDir, photo = true)).newestFirst()

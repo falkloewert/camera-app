@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.gallery
 
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.media.gallery.Capture
@@ -35,8 +36,9 @@ import kotlinx.coroutines.launch
  * The app's own gallery (#117): the viewer at [start] (the camera's last capture), swiping through the captures, and
  * the overview with a tab for all of them and one for the Filmchen ([filmchenTab], [filmchen]), which comes first without
  * a [start]. Clips of a Filmchen are not here but in its editor. [onSphere] shows a 360°
- * picture or panorama to look around in. [onTrash] moves a capture to the system's trash or back and says if it worked;
- * [inFilmchen]: a film shows it and gets a gap. Everything is saveable: back from the editor it is where it was.
+ * picture or panorama to look around in. [onTrash] moves captures to the system's trash or back and returns the ones that
+ * moved; [inFilmchen]: a film shows it and gets a gap. Everything but the selection is saveable: back from the editor it
+ * is where it was.
  */
 @Composable
 fun GalleryScreen(
@@ -47,11 +49,13 @@ fun GalleryScreen(
     filmchen: @Composable () -> Unit,
     onClose: () -> Unit,
     onSphere: (uri: String) -> Unit,
-    onTrash: suspend (uri: String, trashed: Boolean) -> Boolean,
+    onTrash: suspend (uris: List<String>, trashed: Boolean) -> List<String>,
     inFilmchen: (uri: String) -> Boolean,
 ) {
     val all by captures.collectAsStateWithLifecycle(null)
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val resolver = context.contentResolver
     val tiles = remember { Tiles(resolver) }
     val grid = rememberLazyGridState()
     var viewing by rememberSaveable { mutableStateOf(start != null) }
@@ -65,53 +69,102 @@ fun GalleryScreen(
     // Gone from sight at once, the media store follows.
     var trashed by remember { mutableStateOf(emptySet<String>()) }
     var trashing by remember { mutableStateOf(false) }
-    // Brought back while the viewer is open.
+    // Brought back: the viewer turns to it, the overview scrolls there.
     var goTo by remember { mutableStateOf<String?>(null) }
-    val trashedText = stringResource(R.string.gallery_trashed)
-    val trashedInFilmchen = stringResource(R.string.gallery_trashed_filmchen)
-    val undo = stringResource(R.string.gallery_undo)
-    val trashFailed = stringResource(R.string.gallery_trash_failed)
-    val undoFailed = stringResource(R.string.gallery_undo_failed)
-    fun bringBack(uri: String) {
-        trashed = trashed - uri
-        if (viewing) goTo = uri
+    var chosen by remember { mutableStateOf(emptySet<String>()) }
+    val album = remember(all, trashed) { all?.filter { it.filmchen == null && it.uri !in trashed } }
+    // One deleted elsewhere is no longer selected. None selected: no selection.
+    val selected = remember(album, chosen) { if (chosen.isEmpty()) emptyList() else album.orEmpty().filter { it.uri in chosen } }
+    val selecting = selected.isNotEmpty() && !viewing && !filmchenTab
+    fun say(text: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
     }
 
-    fun trash(uri: String) {
+    fun bringBack(uris: List<String>) {
+        trashed = trashed - uris.toSet()
+        // One of many is no reason to leave what the viewer shows.
+        if (!viewing || uris.size == 1) goTo = uris.firstOrNull()
+    }
+
+    fun trash(uris: List<String>) {
         if (trashing) return
         trashing = true
-        trashed = trashed + uri
+        trashed = trashed + uris
+        chosen = emptySet()
         goTo = null
         scope.launch {
-            val done = onTrash(uri, true)
+            val moved = onTrash(uris, true)
             // The next capture is under the button now, a second tap of a double tap must not take it as well.
             launch {
                 delay(DOUBLE_TAP_MS)
                 trashing = false
             }
             snackbar.currentSnackbarData?.dismiss()
-            if (!done) {
-                bringBack(uri)
-                snackbar.showSnackbar(trashFailed)
+            if (moved.size < uris.size) bringBack(uris - moved.toSet())
+            if (moved.isEmpty()) {
+                snackbar.showSnackbar(resources.getString(R.string.gallery_trash_failed))
                 return@launch
             }
-            val answer = snackbar.showSnackbar(if (inFilmchen(uri)) trashedInFilmchen else trashedText, undo, duration = SnackbarDuration.Long)
+            val text = resources.trashedText(moved.size, uris.size, missing = moved.count(inFilmchen))
+            val answer = snackbar.showSnackbar(text, resources.getString(R.string.gallery_undo), duration = SnackbarDuration.Long)
             if (answer != SnackbarResult.ActionPerformed) return@launch
-            if (onTrash(uri, false)) bringBack(uri) else snackbar.showSnackbar(undoFailed)
+            val back = onTrash(moved, false)
+            bringBack(back)
+            if (back.size < moved.size) snackbar.showSnackbar(resources.getString(R.string.gallery_undo_failed))
         }
     }
 
-    BackHandler { if (viewing && fromOverview) viewing = false else onClose() }
+    BackHandler {
+        when {
+            selecting -> chosen = emptySet()
+            viewing && fromOverview -> viewing = false
+            else -> onClose()
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         if (!viewing) {
-            val album = remember(all, trashed) { all?.filter { it.filmchen == null && it.uri !in trashed } }
             Overview(
                 filmchenTab = filmchenTab,
                 onFilmchenTab = onFilmchenTab,
                 onBack = onClose,
                 filmchen = filmchen,
+                selection = selected.takeIf { selecting },
+                selectionTop = { shown ->
+                    SelectionTop(
+                        count = shown.size,
+                        all = shown.size == album?.size,
+                        onEnd = { chosen = emptySet() },
+                        onAll = { chosen = album.orEmpty().mapTo(HashSet()) { it.uri } },
+                    )
+                },
+                selectionActions = { shown ->
+                    SelectionActions(
+                        busy = trashing,
+                        onShare = {
+                            if (shown.size > SHARE_LIMIT) {
+                                say(resources.getString(R.string.gallery_share_limit, SHARE_LIMIT))
+                            } else if (!share(context, shown)) {
+                                say(resources.getString(R.string.gallery_no_app))
+                            }
+                        },
+                        onTrash = { trash(shown.map { it.uri }) },
+                    )
+                },
             ) {
-                Captures(album, tiles, grid, comingFrom = seen, onShown = { seen = null }) {
+                Captures(
+                    captures = album,
+                    tiles = tiles,
+                    grid = grid,
+                    comingFrom = seen,
+                    onShown = { seen = null },
+                    goTo = goTo,
+                    onThere = { goTo = null },
+                    selected = remember(selected) { selected.mapTo(HashSet()) { it.uri } },
+                    onSelect = { chosen = it },
+                ) {
                     seen = it.uri
                     goTo = null
                     fromOverview = true
@@ -141,16 +194,27 @@ fun GalleryScreen(
                             onBack = { if (fromOverview) viewing = false else onClose() },
                             onOverview = { viewing = false },
                             onSphere = onSphere,
-                            onTrash = { trash(it.uri) },
+                            onTrash = { trash(listOf(it.uri)) },
                         )
                     }
                 }
             }
         }
-        // Over the viewer's buttons and a video's slider.
-        val above = if (viewing) 136.dp else 0.dp
+        val above = when {
+            // Over the viewer's buttons and a video's slider.
+            viewing -> 136.dp
+            selecting -> SELECTION_ACTIONS
+            else -> 0.dp
+        }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(viewerInsets).padding(bottom = above))
     }
+}
+
+/** [moved] of [of] captures went to the trash, [missing] of them are now a gap in a film. */
+private fun Resources.trashedText(moved: Int, of: Int, missing: Int): String {
+    if (of == 1) return getString(if (missing > 0) R.string.gallery_trashed_filmchen else R.string.gallery_trashed)
+    val text = if (moved < of) getString(R.string.gallery_trashed_some, moved, of) else getQuantityString(R.plurals.gallery_trashed_many, moved, moved)
+    return if (missing > 0) "$text, ${getQuantityString(R.plurals.gallery_missing, missing, missing)}" else text
 }
 
 private const val DOUBLE_TAP_MS = 500L

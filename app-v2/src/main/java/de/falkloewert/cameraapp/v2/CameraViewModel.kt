@@ -836,13 +836,14 @@ class CameraViewModel(
 
     fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show) }
 
-    /** Moves a capture of the gallery to the system's trash or back, also if the gallery closes meanwhile. True if it worked. */
-    suspend fun setTrashed(uri: String, trashed: Boolean): Boolean = viewModelScope.async {
-        if (captures?.setTrashed(uri, trashed) != true) return@async false
+    /** Moves captures of the gallery to the system's trash or back, also if the gallery closes meanwhile. Returns the ones that moved. */
+    suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String> = viewModelScope.async {
+        val moved = captures?.setTrashed(uris, trashed).orEmpty()
+        if (moved.isEmpty()) return@async moved
         // The newest may be another one now. The gallery only opens with every photo saved, so nothing newer gets lost.
         local.update { it.copy(lastSaved = null) }
         findLastSaved()
-        true
+        moved
     }.await()
 
     fun closeGallery() {

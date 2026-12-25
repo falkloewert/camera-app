@@ -214,9 +214,11 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
                 }
             },
             batchConsent = { foreign ->
-                val valid = validForTrashRequest(resolver, foreign, trashed)
-                val allowed = valid.isNotEmpty() && consent { MediaStore.createTrashRequest(resolver, valid.map { it.toUri() }, trashed) }
-                if (allowed) valid else emptyList()
+                foreign.chunked(MAX_REQUEST).flatMap { part ->
+                    val valid = validForTrashRequest(resolver, part, trashed)
+                    val allowed = valid.isNotEmpty() && consent { MediaStore.createTrashRequest(resolver, valid.map { it.toUri() }, trashed) }
+                    if (allowed) valid else emptyList()
+                }
             },
         )
     }
@@ -368,6 +370,9 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     }
     private companion object {
         const val BATCH_QUERY_SIZE = 500
+
+        /** The system takes no more in one question. */
+        const val MAX_REQUEST = 2000
     }
 }
 

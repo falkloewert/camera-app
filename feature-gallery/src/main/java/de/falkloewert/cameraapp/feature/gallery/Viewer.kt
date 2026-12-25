@@ -55,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,6 +76,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -217,7 +219,7 @@ internal fun Viewer(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                    Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, capture)) }
+                    Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, listOf(capture))) }
                     Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
                     // A clip in a Filmchen's folder is the Filmchen's to delete.
                     if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
@@ -266,11 +268,12 @@ private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: () -> 
 }
 
 @Composable
-private fun Action(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Column(
         Modifier
             .clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else CameraUiMetrics.DisabledAlpha)
             .widthIn(min = 80.dp, max = 128.dp)
             .heightIn(min = 56.dp)
             .padding(horizontal = 4.dp, vertical = 8.dp),
