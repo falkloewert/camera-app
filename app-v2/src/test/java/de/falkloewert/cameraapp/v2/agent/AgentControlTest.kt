@@ -18,8 +18,11 @@ import de.falkloewert.cameraapp.v2.CameraViewModel
 import de.falkloewert.cameraapp.v2.CaptureWorld
 import de.falkloewert.cameraapp.v2.PermissionCheck
 import de.falkloewert.cameraapp.v2.ScreenMode
+import de.falkloewert.cameraapp.core.media.gallery.Capture
+import de.falkloewert.cameraapp.core.media.gallery.CaptureSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -181,6 +184,33 @@ class AgentControlTest {
 
         assertTrue(run("seite", "kamera").ok)
         assertFalse(vm.helpOpen.value)
+    }
+
+    @Test
+    fun theGalleryOpensLikeTheThumbnailAndClosesWithTheCameraPage() {
+        vm = CameraViewModel(
+            engine,
+            captures = object : CaptureSource {
+                override val all = emptyFlow<List<Capture>>()
+                override suspend fun latest() = Capture("content://stored/1", photo = true, takenMs = 1, durationMs = 0, name = "FK_1")
+            },
+        )
+        agent = AgentControl(vm)
+        val allowed = PermissionCheck(granted = true, showRationale = false)
+        vm.onPermissionsChecked(allowed, allowed, afterRequest = false)
+
+        assertTrue(run("seite", "galerie").ok)
+        assertEquals("content://stored/1", vm.gallery.value?.start)
+        assertTrue(run("status").json.contains("\"seite\":\"galerie\""))
+        assertFalse(run("ausloesen").ok)
+
+        assertTrue(run("seite", "kamera").ok)
+        assertEquals(null, vm.gallery.value)
+
+        vm.openGallery(filmchenTab = true)
+        assertTrue(run("status").json.contains("\"seite\":\"filmchen-liste\""))
+        vm.showFilmchenTab(false)
+        assertTrue(run("status").json.contains("\"seite\":\"galerie\""))
     }
 
     @Test

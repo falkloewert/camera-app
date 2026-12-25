@@ -1258,6 +1258,56 @@ fn shaky_partial_sweeps_have_no_black_border_and_no_360_tag() {
     }
 }
 
+/// The app's viewer reads the angles there, Immich must not (#345).
+#[test]
+fn a_partial_sweep_says_its_angles_in_a_comment_only() {
+    for (mode, word) in [
+        (PanoramaMode::Horizontal, "horizontal"),
+        (PanoramaMode::Vertical, "vertical"),
+    ] {
+        let vertical = mode == PanoramaMode::Vertical;
+        let (w, h, hfov) = if vertical {
+            (240, 180, 62.0)
+        } else {
+            (180, 240, 48.0)
+        };
+        let mut session = StitchSession::new(StitchConfig {
+            mode,
+            ..StitchConfig::default()
+        });
+        for i in 0..4 {
+            let turn = 25.0 * f64::from(i);
+            let pose = if vertical {
+                CameraPose::new(0.0, turn - 40.0, 0.0)
+            } else {
+                CameraPose::new(turn, 0.0, 0.0)
+            };
+            let rgb = render_synthetic_frame(w, h, hfov, pose, 1.0);
+            session.add_frame_rgb(w, h, rgb, pose, hfov).unwrap();
+        }
+        let (jpeg, stats) = session.stitch_to_jpeg_bytes(None).unwrap();
+        assert!(extract_xmp_from_jpeg(&jpeg).unwrap().is_none());
+        let head = String::from_utf8_lossy(&jpeg[..1024]).into_owned();
+        assert!(head.contains(&format!("Panorama=\"{word}\"")), "{head}");
+        let full: f64 = head
+            .split("FullPanoWidthPixels=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .parse()
+            .unwrap();
+        let along = if vertical {
+            stats.output_height
+        } else {
+            stats.output_width
+        };
+        let degrees = 360.0 * f64::from(along) / full;
+        // 75 degrees between the outer photos plus one photo, less the crop.
+        assert!((100.0..125.0).contains(&degrees), "{word}: {degrees}");
+        assert!(image::load_from_memory(&jpeg).is_ok());
+    }
+}
+
 #[test]
 fn full_ring_keeps_360_degrees_and_a_missing_frame_leaves_a_clean_partial_sweep() {
     let ring: Vec<_> = (0..12)

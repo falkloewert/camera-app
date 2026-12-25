@@ -102,7 +102,7 @@ Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**,
 
 ## 5. Pixel-Drehmodell (verbindlich)
 
-- **Fenster fest auf Hochformat (`portrait`) gesperrt**, inklusive `windowLayoutInDisplayCutoutMode = shortEdges` (bis in die Display-Aussparung).
+- **Fenster fest auf Hochformat (`portrait`) gesperrt**, inklusive `windowLayoutInDisplayCutoutMode = shortEdges` (bis in die Display-Aussparung). Einzige Ausnahme: der Betrachter der Galerie dreht mit dem Handy (§6.9), sofern die Drehung im System an ist.
 - **Ortsfestes Layout:** Position und Größe von Sucher, Kopfband, Zoom-Pille, Auslöser, Karussell und Dock ändern sich beim Drehen **nie**.
 - **Isolierte Glyphen-Drehung:** Ein Orientierungssensor (60°-Hysterese, 0° / 90° / 180° / 270°) dreht ausschließlich die Glyphen (Icons, Zoom-Ziffern, Galerie-Thumbnail, Auslöser-Symbol, Umschalter-Icons, Zoom-Badge, Kopf-Chips) um die eigene Achse — **300 ms**, Easing `cubic-bezier(0.2, 0, 0, 1)`.
 - **Modus-Beschriftungen:** Bleiben in der Leiste gedreht (quer lesbar, wie gedruckt).
@@ -134,7 +134,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 ### 6.0 Statusleiste (seit #63)
 - **Kamera-Seite immersiv:** die Android-Statusleiste ist ausgeblendet, ein Wisch vom oberen Rand holt sie vorübergehend zurück (transient, sie legt sich über das Bild und schiebt nichts). Die Navigationsleiste bleibt unberührt. Die Einstellungs- und Filmchen-Blätter halten sie ebenfalls aus (`HideStatusBarInDialog`).
 - **Kein Layout-Sprung:** der Platz oben bleibt immer reserviert, in der Höhe der Statusleiste bzw. des Kamera-Lochs (`cameraTopInsets`, liest die Insets unabhängig von der Sichtbarkeit). Das Schwarzband über dem Sucher ist damit frei für spätere Info-Chips (§6.1); Sucher, Kopfzeile und Bedienelemente sitzen genauso wie mit sichtbarer Leiste.
-- **Andere Bildschirme behalten die Leiste:** Berechtigungs-Seite, Filmchen-Liste und -Editor, auch Export-Blatt darüber. Sie kommt beim Verlassen der Kamera-Seite zurück.
+- **Andere Bildschirme behalten die Leiste:** Berechtigungs-Seite, Übersicht der Galerie, Filmchen-Editor, auch Export-Blatt darüber. Sie kommt beim Verlassen der Kamera-Seite zurück.
 - **Bekannte Grenze:** Android zeigt die Leiste kurz selbst, wenn die Kamera startet (Datenschutz-Punkt für Kamera in Benutzung) und beim App-Start, bis die Kamera-Seite steht.
 
 ### 6.1 Kopfband (Top Bar)
@@ -178,7 +178,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
   - Foto: Kern ⌀ **64 dp** `#FFFFFF`.
   - Video / Zeitlupe / Zeitraffer: Kern ⌀ **62 dp** `#E53935` (in Zeitlupe/Zeitraffer mit weißem 30-dp-Modus-Symbol darin, #270: Ring mit Wiedergabe-Dreieck bzw. doppeltes Dreieck, eigene Vektoren `ic_shutter_slow_motion`/`ic_shutter_time_lapse` in `:core-ui`, dreht mit). Während Aufnahme Morph auf **32 × 32 dp** (Radius 8 dp).
   - Zeichen im Kern (28 dp, dreht mit): Mond, solange das Foto als Nachtfoto läuft (#142); **während des Nachtfotos** (Ruhig halten) ein X: ein Tipp bricht ohne Speichern ab und der Sucher kommt direkt zurück (kurze Sperre gegen Doppeltipp). Sonst das Filmchen-Logo, solange Filmchen an ist (#152, Falk 2026-12-13), schwarz auf Weiß bzw. weiß auf Rot. Mond, Sterne und Modus-Symbol (#270) haben Vorrang; beim Filmen bleibt das Stopp-Quadrat frei.
-- **Galerie (links) & Kamera-Wechsel (rechts):** Je **56 × 56 dp** (Galerie Squircle mit Eckradius **12 dp**, Kamera-Wechsel Kreis), Hintergrund `overlayContainer`, Zentren **±124 dp** vom Auslöser-Zentrum. Galerie mit 1-dp-Rahmen & `centerCrop`; während Videoaufnahme durch Pause-/Schnappschuss-Knöpfe ersetzt (gleiche Fläche). Der Kamera-Wechsel ist in allen Modi derselbe Baustein (`LensSwitchButton`), auch im Panorama.
+- **Galerie (links) & Kamera-Wechsel (rechts):** Je **56 × 56 dp** (Galerie Squircle mit Eckradius **12 dp**, Kamera-Wechsel Kreis), Hintergrund `overlayContainer`, Zentren **±124 dp** vom Auslöser-Zentrum. Galerie mit 1-dp-Rahmen & `centerCrop`; während Videoaufnahme durch Pause-/Schnappschuss-Knöpfe ersetzt (gleiche Fläche). Ein Tipp öffnet den Betrachter (§6.9), ohne Aufnahme die Übersicht. Der Kamera-Wechsel ist in allen Modi derselbe Baustein (`LensSwitchButton`), auch im Panorama.
 - **Foto beim Filmen (#195, wie Google Kamera):** Läuft eine Aufnahme in Video oder Dual-Video (auch pausiert), steht rechts statt des Kamerawechsels der Foto-Knopf: 56-dp-Knopf, darin weiße Scheibe ⌀ **40 dp** (`primary`) mit dunklem Kamera-Symbol 22 dp, grau (38 %) solange das Foto wartet (Linsenwechsel bindet, Aufnahme endet). Kein Ton, keine Haptik (beides käme in den Ton des Clips), nur das Abdunkeln des Suchers; kein Flug zum Vorschaubild (dort sitzt Pause). Der Kamerawechsel steht dann oben in der Leiste (§6.5b). Zeitlupe und Zeitraffer: Platz bleibt leer.
 
 ### 6.5 Modus-Karussell & Unterstes Dock
@@ -292,6 +292,13 @@ Ein Knopf wie „Ganz zeigen“: an = hinterlegtes Symbol. Ist das Bild einmal b
 - **Ende:** Automatisch bei erreichter Plandauer oder per Stopp-Viereck wird der Mittelwert als aufrechtes JPEG in `Pictures/<Album>` (bzw. ins aktive Filmchen) gespeichert und erscheint im Vorschaubild. Hat der Sensor während der Belichtung einen echten Wackler außerhalb des Aufhebe-Puffers gesehen, folgt einmalig der Hinweis „Gespeichert · Wackler erkannt“ (`MessageKind.ASTRO_SHAKE`). Danach kommt der Live-Sucher zurück.
 
 ---
+
+### 6.9 Galerie (#117)
+
+- **Betrachter:** Aufnahme randlos auf Schwarz. Oben Zurück, Tag und Uhrzeit, ⋮ („In anderer App öffnen“); unten Übersicht · Teilen · Bearbeiten (öffnet eine andere App). Ein Filmchen-Clip öffnet stattdessen den Editor mit der Linie an diesem Clip. Beide Leisten auf einem Verlauf nach Schwarz (75 %), Symbole weiß, Tippflächen mindestens 48 dp.
+- **Gesten:** seitlich wischen = nächste Aufnahme, nach unten ab 110 dp oder Zurück = verlassen, Tipp = Bedienung und Systemleisten aus und ein, Doppeltipp und zwei Finger = Zoom (nur Fotos, scharf nachgeladen). Beim Abspielen geht die Bedienung nach 3 s, mit TalkBack bleibt sie.
+- **Video:** startet erst auf Tipp (Knopf 64 dp in der Mitte), Schieber mit Zeiten über den Aktionen. **360°-Bild und Panorama:** flach, in der Mitte nur das Symbol (Knopf wie bei Videos, er liegt auf dem Bild und wandert beim Wischen mit), gesprochen „360° ansehen“ bzw. „Interaktiv ansehen“. Ein schneller Wisch dreht mit Schwung weiter, eine Berührung hält an. Dort startet ein Panorama bildschirmfüllend, Herauszoomen zeigt es ganz mit schwarzem Rand.
+- **Übersicht:** nur Hochformat, zwei Reiter. „Übersicht“ öffnet immer „Fotos & Videos“; „Filmchen“ ist die Filmchen-Liste. Zurück aus dem Editor (Pfeil und Geste) führt immer in die Galerie: in den Reiter, aus dem er geöffnet wurde, von der Kamera aus zu „Fotos & Videos“. „Fotos & Videos“: Kacheln quadratisch nach Tagen („Heute“, „Gestern“, Datum). Videos tragen die Länge, Panorama und 360° ihr Symbol. Zurück aus dem Betrachter landet auf der zuletzt gesehenen Kachel.
 
 ## 7. Gesten, Animationen & Haptik
 

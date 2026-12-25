@@ -72,6 +72,9 @@ class TimelineLayout(
         return span to (timeMs - span.startMs).coerceIn(0, span.piece.filmMs)
     }
 
+    /** Where the last piece of the clip [uri] begins, 0 if the film has none. */
+    fun startOf(uri: String): Long = spans.lastOrNull { it.piece.uri == uri }?.startMs ?: 0
+
     /** The piece [id] if it has a time of its own: selected it plays in a loop with the line inside it (#342). */
     fun timed(id: String?): Span? = if (id == null) null else timed.firstOrNull { it.piece.id == id }
 

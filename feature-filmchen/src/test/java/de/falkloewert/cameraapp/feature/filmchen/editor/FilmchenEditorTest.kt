@@ -144,6 +144,14 @@ class FilmchenEditorTest {
         assertEquals(2_000L, layout.timeAt(45f))
     }
 
+    @Test fun theEditorBeginsAtTheClipJustTaken() {
+        val again = film.copy(clips = film.clips + film.clips[1].copy(id = "p4"))
+        val layout = TimelineLayout(again.clips, emptySet(), pxPerMs = 0.01f, missingWidthPx = 50f)
+        assertEquals(5_000L, layout.startOf("up3"))
+        assertEquals(7_000L, layout.startOf("up2")) // the last piece of it
+        assertEquals(0L, layout.startOf("elsewhere"))
+    }
+
     @Test fun timelineCountsTrimmedLengths() {
         val trimmed = FilmchenEdit.trim(film, "p2", 500, 1_500)
         val layout = TimelineLayout(trimmed.clips, emptySet(), pxPerMs = 0.01f, missingWidthPx = 50f)
