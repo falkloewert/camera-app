@@ -15,10 +15,7 @@ import java.time.temporal.ChronoUnit
 
 internal fun Capture.day(zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(takenMs).atZone(zone).toLocalDate()
 
-/** The day the system empties it out of the trash. */
-internal fun Capture.lastDay(zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(expiresMs ?: 0).atZone(zone).toLocalDate()
-
-/** "Noch 29 Tage" until [lastDay]. */
+/** "Noch 29 Tage" until [lastDay], when the system empties it. */
 @Composable
 internal fun daysLeftText(lastDay: LocalDate, today: LocalDate = LocalDate.now()): String {
     val left = ChronoUnit.DAYS.between(today, lastDay).toInt()

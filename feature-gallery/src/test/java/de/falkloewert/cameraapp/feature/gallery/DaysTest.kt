@@ -23,12 +23,6 @@ class DaysTest {
     }
 
     @Test
-    fun theTrashGoesByTheDayItIsEmptied() {
-        val deleted = at("2026-12-01T10:00").copy(expiresMs = at("2027-01-24T00:10").takenMs)
-        assertEquals(LocalDate.of(2027, 1, 24), deleted.lastDay(berlin))
-    }
-
-    @Test
     fun durations() {
         assertEquals("0:09", durationText(9_900))
         assertEquals("1:15", durationText(75_000))

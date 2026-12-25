@@ -14,6 +14,9 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
 import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
 import de.falkloewert.cameraapp.core.media.filmchen.folderOfPath
 import de.falkloewert.cameraapp.core.media.filmchen.takenMsOfName
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -58,7 +61,7 @@ interface CaptureSource {
     /** Moves [uris] to the system's trash (kept there for 30 days) or back; returns the ones that moved. */
     suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String>
 
-    /** What of the album lies in the system's trash, last deleted first; a Filmchen's clips are its own matter. */
+    /** What of the album lies in the system's trash, see [lastDeletedFirst]; a Filmchen's clips are its own matter. */
     val trash: Flow<List<Capture>>
 
     /**
@@ -80,7 +83,7 @@ class MediaStoreCaptures(context: Context, videoAlbum: String, photoAlbum: Strin
 
     override val all = watched { query() }
 
-    override val trash = watched { trashed().map { it.capture } }
+    override val trash = watched { trashed().map { it.capture }.lastDeletedFirst() }
 
     private fun watched(read: () -> List<Capture>): Flow<List<Capture>> = callbackFlow {
         val observer = object : ContentObserver(null) {
@@ -139,7 +142,6 @@ class MediaStoreCaptures(context: Context, videoAlbum: String, photoAlbum: Strin
     private fun trashed(): List<Row> =
         (rows(VIDEOS, videoDir, photo = false, trashed = true) + rows(PHOTOS, photoDir, photo = true, trashed = true))
             .filter { it.capture.filmchen == null }
-            .sortedByDescending { it.capture.expiresMs ?: 0 }
 
     /** [own]: saved by this install, so it needs nobody's yes to delete it. */
     private class Row(val capture: Capture, val own: Boolean)
@@ -218,3 +220,10 @@ internal fun captureOfRow(
 /** Names have whole seconds: within one the later media row counts as newer. */
 internal fun List<Capture>.newestFirst(): List<Capture> =
     sortedWith(compareByDescending<Capture> { it.takenMs }.thenByDescending { it.uri.substringAfterLast('/').toLongOrNull() ?: 0 })
+
+/** By the day they go for good, the last one first; within a day like the album, as many deleted at once have no order of their own. */
+internal fun List<Capture>.lastDeletedFirst(zone: ZoneId = ZoneId.systemDefault()): List<Capture> =
+    newestFirst().sortedByDescending { it.lastDay(zone) }
+
+/** The day the system empties it out of the trash. */
+fun Capture.lastDay(zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(expiresMs ?: 0).atZone(zone).toLocalDate()

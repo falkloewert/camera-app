@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.media.gallery.Capture
+import de.falkloewert.cameraapp.core.media.gallery.lastDay
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -140,6 +141,8 @@ fun GalleryScreen(
         scope.launch {
             val gone = if (forGood) onDelete(uris) else onTrash(uris, false)
             leaving = leaving - (uris - gone.toSet()).toSet()
+            // The overview shows it on the way back.
+            if (!forGood) goTo = gone.firstOrNull()
             launch {
                 delay(DOUBLE_TAP_MS)
                 trashing = false
@@ -170,7 +173,7 @@ fun GalleryScreen(
     Box(Modifier.fillMaxSize()) {
         val open = { capture: Capture ->
             seen = capture.uri
-            goTo = null
+            if (!inTrash) goTo = null
             fromOverview = true
             viewing = true
         }
