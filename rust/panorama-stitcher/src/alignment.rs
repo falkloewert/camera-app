@@ -2,7 +2,7 @@
 //!
 //! Classic panorama registration, seeded by the motion sensor:
 //! 1. coarse correlation finds the offset of each overlapping pair,
-//! 2. corner patches are matched around it, RANSAC keeps those that agree on one rotation,
+//! 2. corner patches are matched around it (coarse-to-fine), RANSAC keeps those that agree on one rotation,
 //! 3. one bundle adjustment solves all rotations and the shared focal length together. A closed
 //!    ring distributes its drift that way (PM-16).
 //!
@@ -20,14 +20,14 @@ pub struct AlignmentConfig {
     pub enable_alignment: bool,
     pub enable_gain_compensation: bool,
     pub enable_360_loop_closure: bool,
-    /// Search radius (degrees) for photos taken right after each other.
+    /// Search radius (degrees) for overlapping pairs (covers indoor arm-length parallax too).
     pub search_range_deg: f64,
-    /// Search radius (degrees) for all other pairs, sensor drift adds up between them.
+    /// Search radius (degrees) for loop-closing / non-adjacent pairs.
     pub loop_search_range_deg: f64,
     /// Search radius (degrees) along a vertical sweep. The arm lifts the phone while it tilts, indoors
     /// that moves the picture as if it had turned ten degrees further.
     pub tilt_search_range_deg: f64,
-    /// Correlation needed to trust the coarse offset.
+    /// Correlation needed to trust the coarse offset as a search hint.
     pub min_zncc: f64,
 }
 
@@ -37,8 +37,8 @@ impl Default for AlignmentConfig {
             enable_alignment: true,
             enable_gain_compensation: true,
             enable_360_loop_closure: true,
-            search_range_deg: 6.0,
-            loop_search_range_deg: 14.0,
+            search_range_deg: 16.0,
+            loop_search_range_deg: 16.0,
             tilt_search_range_deg: 18.0,
             min_zncc: 0.45,
         }
@@ -67,6 +67,8 @@ struct Pair {
     i: usize,
     j: usize,
     matches: Vec<Match>,
+    /// Per-match standard deviation (radians). Real RANSAC corners are tight; coarse fallback is soft.
+    sigma: f64,
     closes_loop: bool,
 }
 
@@ -79,6 +81,7 @@ pub(crate) fn align_and_compensate(
 ) -> Result<AlignmentResult, StitchError> {
     let n = descriptors.len();
     let small: Vec<ProxyFrame> = proxies.iter().map(|p| downsample_luma(p, 256)).collect();
+    let mid: Vec<ProxyFrame> = proxies.iter().map(|p| downsample_luma(p, 400)).collect();
     let mut result = AlignmentResult {
         poses: descriptors.iter().map(|d| d.pose).collect(),
         hfovs_deg: descriptors.iter().map(|d| d.hfov_deg).collect(),
@@ -91,16 +94,18 @@ pub(crate) fn align_and_compensate(
     if n >= 2 && config.enable_alignment {
         let candidates = overlapping_pairs(descriptors, mode, config);
         let corners = map_parallel(proxies.len(), |i| Ok(detect_corners(&proxies[i])))?;
-        let find = |k: usize, search: Search| {
+        let find = |k: usize, search: Search, allow_unreliable_fallback: bool| {
             cancel.check()?;
             let (i, j, _) = candidates[k];
             Ok(match_pair(
                 [&descriptors[i], &descriptors[j]],
                 [&small[i], &small[j]],
+                [&mid[i], &mid[j]],
                 [&proxies[i], &proxies[j]],
                 &corners[i],
                 search,
                 config.min_zncc,
+                allow_unreliable_fallback,
             ))
         };
         let vertical = mode == PanoramaMode::Vertical;
@@ -108,16 +113,16 @@ pub(crate) fn align_and_compensate(
             let (i, j, _) = candidates[k];
             let search = if vertical {
                 Search {
-                    side: config.search_range_deg,
+                    side: config.search_range_deg.min(8.0),
                     // Always further in the direction of the sweep. Backwards only the sensor's error counts.
-                    up: (-config.search_range_deg * 0.5, config.tilt_search_range_deg),
+                    up: (-4.0, config.tilt_search_range_deg),
                 }
             } else if j == i + 1 {
                 Search::around(config.search_range_deg)
             } else {
                 Search::around(config.loop_search_range_deg)
             };
-            find(k, search)
+            find(k, search, false)
         })?;
         if vertical {
             // A ceiling or floor alone may fit in many places. The same arm moved the phone all along,
@@ -136,12 +141,12 @@ pub(crate) fn align_and_compensate(
                     if found[k].as_ref().is_some_and(|f| f.tilt.is_some()) {
                         return Ok(None);
                     }
-                    let (middle, radius) = (extra * step(k), config.search_range_deg);
+                    let (middle, radius) = (extra * step(k), 6.0);
                     let search = Search {
                         side: radius,
                         up: (middle - radius, middle + radius),
                     };
-                    find(k, search).map(Some)
+                    find(k, search, true).map(Some)
                 })?;
                 for (old, new) in found.iter_mut().zip(again) {
                     if let Some(new) = new {
@@ -150,16 +155,56 @@ pub(crate) fn align_and_compensate(
                 }
             }
         }
-        let pairs: Vec<Pair> = found
+        let all_pairs: Vec<Pair> = found
             .into_iter()
             .zip(&candidates)
             .filter_map(|(found, &(i, j, closes_loop))| {
+                let f = found?;
                 Some(Pair {
                     i,
                     j,
-                    matches: found?.matches,
+                    matches: f.matches,
+                    sigma: if f.tilt.is_some() {
+                        OBSERVATION
+                    } else {
+                        COARSE_OBSERVATION
+                    },
                     closes_loop,
                 })
+            })
+            .collect();
+        // Track which frames are already linked by real RANSAC corner matches (union-find).
+        let mut parent: Vec<usize> = (0..n).collect();
+        let find_root = |parent: &mut [usize], mut x: usize| {
+            while parent[x] != x {
+                parent[x] = parent[parent[x]];
+                x = parent[x];
+            }
+            x
+        };
+        let mut ransac_deg = vec![0usize; n];
+        for p in &all_pairs {
+            if p.sigma == OBSERVATION {
+                ransac_deg[p.i] += 1;
+                ransac_deg[p.j] += 1;
+                let ri = find_root(&mut parent, p.i);
+                let rj = find_root(&mut parent, p.j);
+                if ri != rj {
+                    parent[ri] = rj;
+                }
+            }
+        }
+        // Keep all RANSAC pairs; keep coarse fallback pairs only where at least one endpoint is
+        // weakly constrained or they bridge disconnected components (e.g. blank ceiling/sky).
+        let mut pairs: Vec<Pair> = all_pairs
+            .into_iter()
+            .filter(|p| {
+                if p.sigma == OBSERVATION {
+                    return true;
+                }
+                let ri = find_root(&mut parent, p.i);
+                let rj = find_root(&mut parent, p.j);
+                ri != rj || ransac_deg[p.i] < 2 || ransac_deg[p.j] < 2
             })
             .collect();
 
@@ -171,7 +216,40 @@ pub(crate) fn align_and_compensate(
                 .map(|d| d.pose.camera_to_world())
                 .collect();
             let priors = Priors::new(descriptors, mode);
-            let (rotations, zoom) = bundle_adjust(&initial, &pairs, &priors, cancel)?;
+            let (mut rotations, mut zoom) =
+                bundle_adjust(&initial, descriptors, &pairs, &priors, cancel)?;
+            // Drop coarse-fallback pairs that contradict the global RANSAC geometry
+            // (e.g. repeating carpet/wall textures near poles) and re-solve cleanly.
+            let has_ransac = pairs.iter().any(|p| p.sigma == OBSERVATION);
+            let has_fallback = pairs.iter().any(|p| p.sigma > OBSERVATION);
+            if has_ransac && has_fallback {
+                let before = pairs.len();
+                let log_z = zoom.ln();
+                pairs.retain(|p| {
+                    if p.sigma <= OBSERVATION {
+                        return true;
+                    }
+                    let mut errs: Vec<f64> = p
+                        .matches
+                        .iter()
+                        .filter_map(|m| {
+                            reprojection(&rotations[p.i], &rotations[p.j], log_z, m)
+                                .map(|r| r[0].hypot(r[1]).atan().to_degrees())
+                        })
+                        .collect();
+                    if errs.is_empty() {
+                        return false;
+                    }
+                    errs.sort_by(|a, b| a.total_cmp(b));
+                    errs[errs.len() / 2] <= 3.5
+                });
+                if pairs.len() < before {
+                    (rotations, zoom) =
+                        bundle_adjust(&initial, descriptors, &pairs, &priors, cancel)?;
+                    result.pairs_matched = pairs.len();
+                    result.loop_closure_applied = pairs.iter().any(|p| p.closes_loop);
+                }
+            }
             for (i, rot) in rotations.iter().enumerate() {
                 result.poses[i] = CameraPose::from_matrix(*rot);
                 let half = (descriptors[i].hfov_deg.to_radians() * 0.5).tan() / zoom;
@@ -195,43 +273,70 @@ pub(crate) fn align_and_compensate(
     Ok(result)
 }
 
+/// Fraction of an 8x8 grid on `a` that projects into `b` (optionally inflated by `scale` for loop drift).
+fn rect_overlap(a: &CameraModel, b: &CameraModel, scale: f64) -> f64 {
+    const G: u32 = 8;
+    let lim_x = f64::from(b.width) * 0.5 * scale;
+    let lim_y = f64::from(b.height) * 0.5 * scale;
+    let mut hits = 0u32;
+    for gy in 0..G {
+        let py = (f64::from(gy) + 0.5) / f64::from(G) * f64::from(a.height);
+        for gx in 0..G {
+            let px = (f64::from(gx) + 0.5) / f64::from(G) * f64::from(a.width);
+            let ray = a.pixel_to_world(px, py);
+            let p = b.rot_c2w.mul_transpose_vec(ray);
+            if p.z > 1e-4 {
+                let f = b.focal_px / p.z;
+                if (p.x * f).abs() <= lim_x && (p.y * f).abs() <= lim_y {
+                    hits += 1;
+                }
+            }
+        }
+    }
+    f64::from(hits) / f64::from(G * G)
+}
+
 fn overlapping_pairs(
     descriptors: &[FrameDescriptor],
     mode: PanoramaMode,
     config: &AlignmentConfig,
 ) -> Vec<(usize, usize, bool)> {
+    if mode == PanoramaMode::Vertical {
+        // Neighbors only. The next but one may not overlap at all although the sensor says so.
+        let order = by_elevation(descriptors);
+        return order.windows(2).map(|w| (w[0], w[1], false)).collect();
+    }
     // Continuous yaw along the capture. Two photos that overlap but lie a turn apart close the ring.
     let mut turned = vec![0.0f64; descriptors.len()];
     for i in 1..descriptors.len() {
         let step = descriptors[i].pose.yaw_deg - descriptors[i - 1].pose.yaw_deg;
         turned[i] = turned[i - 1] + wrap_pi(step.to_radians()).to_degrees();
     }
-    let reach: Vec<f64> = descriptors
+    let cams: Vec<CameraModel> = descriptors
         .iter()
-        .map(|d| {
-            let cam = CameraModel::new(d.width, d.height, d.hfov_deg, d.pose);
-            // Mean of short and long side: corners alone give no useful overlap.
-            (cam.hfov_rad + cam.vfov_rad) * 0.25
-        })
+        .map(|d| CameraModel::new(d.width, d.height, d.hfov_deg, d.pose))
         .collect();
-    let slack = config.loop_search_range_deg.to_radians() * 0.5;
     let mut pairs = Vec::new();
-    if mode == PanoramaMode::Vertical {
-        // Neighbors only. The next but one may not overlap at all although the sensor says so.
-        let order = by_elevation(descriptors);
-        return order.windows(2).map(|w| (w[0], w[1], false)).collect();
-    }
     for i in 0..descriptors.len() {
+        let fwd_i = descriptors[i].pose.forward();
         for j in i + 1..descriptors.len() {
-            let cos = descriptors[i]
-                .pose
-                .forward()
-                .dot(descriptors[j].pose.forward());
-            if cos.clamp(-1.0, 1.0).acos() > (reach[i] + reach[j]) * 0.95 + slack {
+            let ang = fwd_i
+                .dot(descriptors[j].pose.forward())
+                .clamp(-1.0, 1.0)
+                .acos();
+            if ang > cams[i].half_diag_rad() + cams[j].half_diag_rad() + 0.15 {
                 continue;
             }
-            let closes = mode != PanoramaMode::Vertical && (turned[i] - turned[j]).abs() > 180.0;
+            let closes = (turned[i] - turned[j]).abs() > 180.0;
             if closes && !config.enable_360_loop_closure {
+                continue;
+            }
+            // Loop-closing pairs may have accumulated a few degrees of gyro drift.
+            let scale = if closes { 1.15 } else { 1.0 };
+            let min_ov = if closes { 0.15 } else { 0.18 };
+            let ov = rect_overlap(&cams[i], &cams[j], scale)
+                .max(rect_overlap(&cams[j], &cams[i], scale));
+            if ov < min_ov {
                 continue;
             }
             pairs.push((i, j, closes));
@@ -260,6 +365,13 @@ impl Search {
     }
 }
 
+struct CoarseResult {
+    rot: Mat3,
+    zncc: f64,
+    /// True only for a sharp, unique interior peak (safe for weak fallback when corners fail).
+    reliable: bool,
+}
+
 struct Found {
     matches: Vec<Match>,
     /// Degrees `b` looks higher than the sensor says, if details in both photos agree on it.
@@ -273,11 +385,13 @@ fn coarse_offset(
     b: (&ProxyFrame, &CameraModel),
     search: Search,
     min_zncc: f64,
-) -> Option<Mat3> {
-    const GRID: u32 = 20;
+) -> Option<CoarseResult> {
+    const GRID: u32 = 22;
+    const COARSE_STEP: f64 = 1.5;
+    const MID_STEP: f64 = 0.5;
     const FINE: f64 = 0.25;
     let reach = search.widest().to_radians();
-    let margin = 1.3f64.max(1.0 + reach * b.1.focal_px / b.1.cy); // rays just outside of b may enter it under a candidate offset
+    let margin = 1.3f64.max(1.0 + reach * b.1.focal_px / b.1.cy);
     let mut rays: Vec<(Vec3, f64)> = Vec::new();
     for gy in 1..GRID {
         for gx in 1..GRID {
@@ -293,7 +407,7 @@ fn coarse_offset(
             }
         }
     }
-    if rays.len() < 24 {
+    if rays.len() < 36 {
         return None;
     }
 
@@ -316,30 +430,51 @@ fn coarse_offset(
             }
         }
         let (var_a, var_b) = (saa - sa * sa / n, sbb - sb * sb / n);
-        if n < 20.0 || var_a < 12.0 * n || var_b < 12.0 * n {
+        if n < 32.0 || var_a < 9.0 * n || var_b < 9.0 * n {
             return -1.0;
         }
         (sab - sa * sb / n) / (var_a * var_b).sqrt()
     };
 
+    // Pass 1: coarse sweep across the full search range; keep samples to detect flat 1D ridges.
     let mut best = (-1.0, 0.0, (search.up.0 + search.up.1) * 0.5);
-    let near = Search::around(1.0);
-    for (range, step) in [(search, 1.0), (near, FINE)] {
-        let (_, right, up) = best;
-        let steps = |radius: f64| (radius / step).round() as i32;
-        // The first pass covers the range itself, the second one the surroundings of its best place.
-        let up = if step == FINE { up } else { 0.0 };
-        for iy in steps(range.up.0)..=steps(range.up.1) {
-            for ix in -steps(range.side)..=steps(range.side) {
-                let candidate = (right + f64::from(ix) * step, up + f64::from(iy) * step);
-                let s = score(candidate.0, candidate.1);
+    let nx = (search.side / COARSE_STEP).ceil() as i32;
+    let ny0 = (search.up.0 / COARSE_STEP).floor() as i32;
+    let ny1 = (search.up.1 / COARSE_STEP).ceil() as i32;
+    let mut grid_scores: Vec<(f64, f64, f64)> = Vec::new();
+    for iy in ny0..=ny1 {
+        let u = (f64::from(iy) * COARSE_STEP).clamp(search.up.0, search.up.1);
+        for ix in -nx..=nx {
+            let r = (f64::from(ix) * COARSE_STEP).clamp(-search.side, search.side);
+            let s = score(r, u);
+            if s > -0.5 {
+                grid_scores.push((r, u, s));
+            }
+            if s > best.0 {
+                best = (s, r, u);
+            }
+        }
+    }
+    if best.0 < min_zncc * 0.85 {
+        return None;
+    }
+
+    // Pass 2 & 3: refine around best at 0.5° then 0.25°.
+    for (radius, step) in [(1.5, MID_STEP), (0.75, FINE)] {
+        let (_, cr, cu) = best;
+        let k = (radius / step).round() as i32;
+        for iy in -k..=k {
+            let u = (cu + f64::from(iy) * step).clamp(search.up.0, search.up.1);
+            for ix in -k..=k {
+                let r = (cr + f64::from(ix) * step).clamp(-search.side, search.side);
+                let s = score(r, u);
                 if s > best.0 {
-                    best = (s, candidate.0, candidate.1);
+                    best = (s, r, u);
                 }
             }
         }
     }
-    // The correlation peak is smooth, a parabola finds its top between the steps.
+    // Parabolic sub-step refinement.
     let top = |low: f64, high: f64| {
         let bend = low - 2.0 * best.0 + high;
         if low > -1.0 && high > -1.0 && bend < -1e-9 {
@@ -351,8 +486,21 @@ fn coarse_offset(
     let (_, right, up) = best;
     best.1 += top(score(right - FINE, up), score(right + FINE, up));
     best.2 += top(score(right, up - FINE), score(right, up + FINE));
-    (best.0 >= min_zncc)
-        .then(|| Mat3::rot_yaw(best.1.to_radians()).mul_mat(Mat3::rot_pitch(best.2.to_radians())))
+    if best.0 < min_zncc {
+        return None;
+    }
+    let on_border = best.1.abs() >= search.side - 0.6
+        || best.2 <= search.up.0 + 0.6
+        || best.2 >= search.up.1 - 0.6;
+    let flat_ridge = grid_scores
+        .iter()
+        .any(|&(r, u, s)| s > best.0 - 0.025 && (r - best.1).hypot(u - best.2) >= 5.5);
+    let reliable = best.0 >= 0.65 && !on_border && !flat_ridge;
+    Some(CoarseResult {
+        rot: Mat3::rot_yaw(best.1.to_radians()).mul_mat(Mat3::rot_pitch(best.2.to_radians())),
+        zncc: best.0,
+        reliable,
+    })
 }
 
 /// Shi-Tomasi corners, the best one per grid cell so they spread over the whole photo.
@@ -388,28 +536,34 @@ fn detect_corners(p: &ProxyFrame) -> Vec<(f64, f64)> {
             }
         }
     }
+    // Low threshold so dimly exposed indoor areas (when AE locked on a window) still contribute corners.
     best.iter()
-        .filter(|c| c.0 > 12.0)
+        .filter(|c| c.0 > 4.0)
         .map(|c| (c.1 as f64, c.2 as f64))
         .collect()
 }
 
-/// Half patch size and search radius around the coarse prediction, in proxy pixels.
+/// Half patch size on full proxy, and two-stage search radii (half-res coarse -> full-res fine).
 const PATCH: i32 = 6;
-const REACH: i32 = 14;
+const PATCH_MID: i32 = 5;
+const REACH_MID: i32 = 18; // ~36 px on 800px proxy (~3.2 deg)
+const REACH_FINE: i32 = 4;
 
+#[allow(clippy::too_many_arguments)]
 fn match_pair(
     desc: [&FrameDescriptor; 2],
     small: [&ProxyFrame; 2],
+    mid: [&ProxyFrame; 2],
     proxy: [&ProxyFrame; 2],
     corners: &[(f64, f64)],
     search: Search,
     min_zncc: f64,
+    allow_unreliable_fallback: bool,
 ) -> Option<Found> {
     let cam = |p: &ProxyFrame, d: &FrameDescriptor| {
         CameraModel::new(p.width, p.height, d.hfov_deg, d.pose)
     };
-    let offset = coarse_offset(
+    let coarse = coarse_offset(
         (small[0], &cam(small[0], desc[0])),
         (small[1], &cam(small[1], desc[1])),
         search,
@@ -418,11 +572,19 @@ fn match_pair(
     let cam_a = cam(proxy[0], desc[0]);
     let mut cam_b = cam(proxy[1], desc[1]);
     let sensor = cam_b.rot_c2w.transpose().mul_mat(cam_a.rot_c2w);
-    cam_b.rot_c2w = cam_b.rot_c2w.mul_mat(offset.unwrap_or(Mat3::identity()));
+    if let Some(ref c) = coarse {
+        cam_b.rot_c2w = cam_b.rot_c2w.mul_mat(c.rot);
+    }
+    let cam_a_mid = cam_a.scaled(mid[0].width, mid[0].height);
+    let cam_b_mid = cam_b.scaled(mid[1].width, mid[1].height);
 
     let mut matches: Vec<Match> = corners
         .iter()
-        .filter_map(|&c| match_corner(proxy[0], &cam_a, proxy[1], &cam_b, c))
+        .filter_map(|&c| {
+            match_corner(
+                mid[0], &cam_a_mid, mid[1], &cam_b_mid, proxy[0], &cam_a, proxy[1], &cam_b, c,
+            )
+        })
         .collect();
     if let Some(rotation) = ransac_rotation(&mut matches) {
         // Repeating patterns may agree on a wrong turn. The sensor knows better than that.
@@ -436,18 +598,24 @@ fn match_pair(
             });
         }
     }
-    offset
-        .and_then(|_| matches_of_offset(&cam_a, &cam_b))
-        .map(|matches| Found {
-            matches,
-            tilt: None,
-        })
+    // Only fall back to coarse offset when the coarse peak was genuinely sharp & unique
+    // (or on the guided vertical pass for low-texture frames).
+    let usable = coarse
+        .as_ref()
+        .is_some_and(|c| c.reliable || (allow_unreliable_fallback && c.zncc >= min_zncc));
+    if !usable {
+        return None;
+    }
+    matches_of_offset(&cam_a, &cam_b).map(|matches| Found {
+        matches,
+        tilt: None,
+    })
 }
 
-/// Soft scenes such as sky have too few corners. The coarse offset of the whole overlap still
-/// holds, a handful of points carries it into the bundle adjustment.
+/// Soft scenes such as sky have too few corners. A reliable coarse offset still carries gently
+/// into the bundle adjustment with a sparse 4x4 grid.
 fn matches_of_offset(cam_a: &CameraModel, cam_b: &CameraModel) -> Option<Vec<Match>> {
-    const GRID: u32 = 8;
+    const GRID: u32 = 4;
     let mut matches = Vec::new();
     for k in 0..GRID * GRID {
         let x = (f64::from(k % GRID) + 0.5) / f64::from(GRID) * 2.0 * cam_a.cx;
@@ -466,38 +634,43 @@ fn on_image_plane(cam: &CameraModel, x: f64, y: f64) -> [f64; 2] {
     [(x - cam.cx) / cam.focal_px, (cam.cy - y) / cam.focal_px]
 }
 
-fn match_corner(
+/// Searches a patch around `(qx, qy)` in `b` using local affine basis `(u, v)`.
+#[allow(clippy::too_many_arguments)]
+fn search_patch(
     a: &ProxyFrame,
-    cam_a: &CameraModel,
     b: &ProxyFrame,
-    cam_b: &CameraModel,
     (px, py): (f64, f64),
-) -> Option<Match> {
-    let project = |x: f64, y: f64| cam_b.world_to_pixel(cam_a.pixel_to_world(x, y));
-    let (qx, qy, _) = project(px, py)?;
-    let (rx, ry, _) = project(px + 4.0, py)?;
-    let (dx, dy, _) = project(px, py + 4.0)?;
-    // Local shape of a's pixel grid in b, so rotated and stretched patches still correlate.
-    let (ux, uy) = ((rx - qx) / 4.0, (ry - qy) / 4.0);
-    let (vx, vy) = ((dx - qx) / 4.0, (dy - qy) / 4.0);
-
-    let side = (2 * PATCH + 1) as usize;
-    let mut patch = [0.0f32; ((2 * PATCH + 1) * (2 * PATCH + 1)) as usize];
-    let mut mean = 0.0;
+    (qx, qy): (f64, f64),
+    (ux, uy): (f64, f64),
+    (vx, vy): (f64, f64),
+    patch_r: i32,
+    reach: i32,
+    min_score: f32,
+    check_rival: bool,
+) -> Option<(f64, f64, f32)> {
+    let side = (2 * patch_r + 1) as usize;
+    let mut patch = vec![0.0f32; side * side];
+    let mut mean = 0.0f32;
     for (k, value) in patch.iter_mut().enumerate() {
-        let x = px as i32 - PATCH + (k % side) as i32;
-        let y = py as i32 - PATCH + (k / side) as i32;
-        *value = a.luma[(y as u32 * a.width + x as u32) as usize];
+        let x = px + ((k % side) as i32 - patch_r) as f64;
+        let y = py + ((k / side) as i32 - patch_r) as f64;
+        if x < 0.0 || y < 0.0 || x > f64::from(a.width - 1) || y > f64::from(a.height - 1) {
+            return None;
+        }
+        *value = sample_luma_bilinear(&a.luma, a.width, a.height, x, y);
         mean += *value;
     }
     mean /= patch.len() as f32;
-    let mut energy = 0.0;
+    let mut energy = 0.0f32;
     for value in &mut patch {
         *value -= mean;
         energy += *value * *value;
     }
+    if energy < 2.0 * patch.len() as f32 {
+        return None;
+    }
 
-    let span = REACH + PATCH;
+    let span = reach + patch_r;
     let window = (2 * span + 1) as usize;
     let mut area = vec![0.0f32; window * window];
     for (k, value) in area.iter_mut().enumerate() {
@@ -506,13 +679,13 @@ fn match_corner(
         let x = qx + s * ux + t * vx;
         let y = qy + s * uy + t * vy;
         if x < 0.0 || y < 0.0 || x > f64::from(b.width - 1) || y > f64::from(b.height - 1) {
-            *value = f32::NAN; // poisons every candidate that needs it
+            *value = f32::NAN;
         } else {
             *value = sample_luma_bilinear(&b.luma, b.width, b.height, x, y);
         }
     }
 
-    let shifts = (2 * REACH + 1) as usize;
+    let shifts = (2 * reach + 1) as usize;
     let mut scores = vec![-1.0f32; shifts * shifts];
     let count = patch.len() as f32;
     for sy in 0..shifts {
@@ -530,7 +703,7 @@ fn match_corner(
                 }
             }
             let var = square - sum * sum / count;
-            if var > 4.0 * count {
+            if var > 2.0 * count {
                 scores[sy * shifts + sx] = cross / (var * energy).sqrt();
             }
         }
@@ -540,21 +713,22 @@ fn match_corner(
         .enumerate()
         .max_by(|l, r| l.1.total_cmp(r.1))?;
     let (sx, sy) = (k % shifts, k / shifts);
-    if best < 0.8 || sx == 0 || sy == 0 || sx + 1 == shifts || sy + 1 == shifts {
+    if best < min_score || sx == 0 || sy == 0 || sx + 1 == shifts || sy + 1 == shifts {
         return None;
     }
-    // A second, separate peak almost as good: repeating texture, no telling which one is right.
-    let rival = scores.iter().enumerate().any(|(o, &s)| {
-        let (ox, oy) = (o % shifts, o / shifts);
-        s > best - 0.04
-            && (ox.abs_diff(sx) > 3 || oy.abs_diff(sy) > 3)
-            && (ox == 0 || scores[o - 1] <= s)
-            && (oy == 0 || scores[o - shifts] <= s)
-            && (ox + 1 == shifts || scores[o + 1] <= s)
-            && (oy + 1 == shifts || scores[o + shifts] <= s)
-    });
-    if rival {
-        return None;
+    if check_rival {
+        let rival = scores.iter().enumerate().any(|(o, &s)| {
+            let (ox, oy) = (o % shifts, o / shifts);
+            s > best - 0.025
+                && (ox.abs_diff(sx) > 4 || oy.abs_diff(sy) > 4)
+                && (ox == 0 || scores[o - 1] <= s)
+                && (oy == 0 || scores[o - shifts] <= s)
+                && (ox + 1 == shifts || scores[o + 1] <= s)
+                && (oy + 1 == shifts || scores[o + shifts] <= s)
+        });
+        if rival {
+            return None;
+        }
     }
     let peak = |l: f32, r: f32| {
         let bend = l - 2.0 * best + r;
@@ -564,12 +738,66 @@ fn match_corner(
             0.0
         }
     };
-    let s = (sx as i32 - REACH) as f64 + peak(scores[k - 1], scores[k + 1]);
-    let t = (sy as i32 - REACH) as f64 + peak(scores[k - shifts], scores[k + shifts]);
-    let (x, y) = (qx + s * ux + t * vx, qy + s * uy + t * vy);
+    let s = (sx as i32 - reach) as f64 + peak(scores[k - 1], scores[k + 1]);
+    let t = (sy as i32 - reach) as f64 + peak(scores[k - shifts], scores[k + shifts]);
+    Some((qx + s * ux + t * vx, qy + s * uy + t * vy, best))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn match_corner(
+    a_mid: &ProxyFrame,
+    cam_a_mid: &CameraModel,
+    b_mid: &ProxyFrame,
+    cam_b_mid: &CameraModel,
+    a: &ProxyFrame,
+    cam_a: &CameraModel,
+    b: &ProxyFrame,
+    cam_b: &CameraModel,
+    (px, py): (f64, f64),
+) -> Option<Match> {
+    let project = |x: f64, y: f64| cam_b.world_to_pixel(cam_a.pixel_to_world(x, y));
+    let (qx, qy, _) = project(px, py)?;
+    let (rx, ry, _) = project(px + 4.0, py)?;
+    let (dx, dy, _) = project(px, py + 4.0)?;
+    let (ux, uy) = ((rx - qx) / 4.0, (ry - qy) / 4.0);
+    let (vx, vy) = ((dx - qx) / 4.0, (dy - qy) / 4.0);
+
+    // Stage 1: wide search on half-resolution proxy (~3.2 deg radius).
+    let sx_a = f64::from(a_mid.width) / f64::from(a.width);
+    let sy_a = f64::from(a_mid.height) / f64::from(a.height);
+    let sx_b = f64::from(b_mid.width) / f64::from(b.width);
+    let sy_b = f64::from(b_mid.height) / f64::from(b.height);
+    let (mx, my) = (px * sx_a, py * sy_a);
+    let (mqx, mqy) = cam_b_mid.project(cam_a_mid.pixel_to_world(mx, my))?;
+    let (cx_mid, cy_mid, _) = search_patch(
+        a_mid,
+        b_mid,
+        (mx, my),
+        (mqx, mqy),
+        (ux * sx_b / sx_a, uy * sy_b / sx_a),
+        (vx * sx_b / sy_a, vy * sy_b / sy_a),
+        PATCH_MID,
+        REACH_MID,
+        0.72,
+        true,
+    )?;
+
+    // Stage 2: subpixel refinement on the full 800px proxy.
+    let (fx, fy, _) = search_patch(
+        a,
+        b,
+        (px, py),
+        (cx_mid / sx_b, cy_mid / sy_b),
+        (ux, uy),
+        (vx, vy),
+        PATCH,
+        REACH_FINE,
+        0.75,
+        false,
+    )?;
     Some(Match {
         a: on_image_plane(cam_a, px, py),
-        b: on_image_plane(cam_b, x, y),
+        b: on_image_plane(cam_b, fx, fy),
     })
 }
 
@@ -579,7 +807,7 @@ fn ray(p: [f64; 2]) -> Vec3 {
 
 /// Rotation `b <- a` most matches agree on. Drops all others.
 fn ransac_rotation(matches: &mut Vec<Match>) -> Option<Mat3> {
-    const TOLERANCE: f64 = 0.009; // half a degree, near objects never fit exactly
+    const TOLERANCE: f64 = 0.012; // ~0.7 deg, handles indoor depth spread without admitting false peaks
     if matches.len() < 8 {
         return None;
     }
@@ -607,7 +835,7 @@ fn ransac_rotation(matches: &mut Vec<Match>) -> Option<Mat3> {
             best = (count, rotation);
         }
     }
-    if best.0 < 8 || best.0 * 4 < rays.len() {
+    if best.0 < 8 || (best.0 < 14 && best.0 * 5 < rays.len()) {
         return None;
     }
     let mut keep = rays.iter().map(|pair| fits(&best.1, pair));
@@ -673,6 +901,7 @@ fn cost_of(m: &[[f64; 3]; 3], v: Vec3) -> f64 {
 /// Levenberg-Marquardt over all rotations and one zoom factor. Returns `(rotations, zoom)`.
 fn bundle_adjust(
     initial: &[Mat3],
+    descriptors: &[FrameDescriptor],
     pairs: &[Pair],
     priors: &Priors,
     cancel: CancelGuard<'_>,
@@ -682,18 +911,33 @@ fn bundle_adjust(
     let mut rot = initial.to_vec();
     let mut zoom = 0.0f64; // logarithm
     let mut damping = 1e-3;
-    let mut cost = total_cost(initial, &rot, zoom, pairs, priors);
+    // Only couple consecutive frames with step prior when they are actually neighbors in angle.
+    let step_links: Vec<bool> = (0..n)
+        .map(|i| {
+            i > 0
+                && descriptors[i]
+                    .pose
+                    .forward()
+                    .dot(descriptors[i - 1].pose.forward())
+                    .clamp(-1.0, 1.0)
+                    .acos()
+                    .to_degrees()
+                    < 65.0
+        })
+        .collect();
+    let mut cost = total_cost(initial, &step_links, &rot, zoom, pairs, priors);
 
     for _ in 0..40 {
         cancel.check()?;
         let mut h = vec![0.0f64; size * size];
         let mut g = vec![0.0f64; size];
         for pair in pairs {
+            let inv_var = 1.0 / pair.sigma / pair.sigma;
             for m in &pair.matches {
                 let Some(r0) = reprojection(&rot[pair.i], &rot[pair.j], zoom, m) else {
                     continue;
                 };
-                let weight = huber_weight(r0) / OBSERVATION / OBSERVATION;
+                let weight = huber_weight(r0) * inv_var;
                 // Seven columns: rotation of i, rotation of j, zoom.
                 let mut jac = [[0.0f64; 7]; 2];
                 for (axis, column) in (0..7).enumerate() {
@@ -736,7 +980,7 @@ fn bundle_adjust(
                     h[(3 * i + r) * size + 3 * i + c] += level[r][c];
                 }
             }
-            if i > 0 {
+            if step_links[i] {
                 let e = step_error(initial, &rot, i);
                 for (r, value) in times(&priors.step, e).into_iter().enumerate() {
                     let (a, b) = (3 * (i - 1), 3 * i);
@@ -772,8 +1016,8 @@ fn bundle_adjust(
                     Mat3::exp(Vec3::new(-delta[k], -delta[k + 1], -delta[k + 2])).mul_mat(*r)
                 })
                 .collect();
-            let trial_zoom = zoom - delta[size - 1];
-            let trial_cost = total_cost(initial, &trial, trial_zoom, pairs, priors);
+            let trial_zoom = (zoom - delta[size - 1]).clamp(-0.35, 0.35);
+            let trial_cost = total_cost(initial, &step_links, &trial, trial_zoom, pairs, priors);
             if trial_cost < cost {
                 improved = cost - trial_cost > cost * 1e-6;
                 (rot, zoom, cost) = (trial, trial_zoom, trial_cost);
@@ -791,6 +1035,7 @@ fn bundle_adjust(
 
 // Standard deviations in radians, zoom as a fraction.
 const OBSERVATION: f64 = 0.0015;
+const COARSE_OBSERVATION: f64 = 0.015;
 const GRAVITY: f64 = 0.012;
 const HEADING: f64 = 0.35;
 const FIXED: f64 = 0.0001;
@@ -831,9 +1076,17 @@ fn step_error(initial: &[Mat3], rot: &[Mat3], i: usize) -> Vec3 {
     rotation_vector(now.mul_mat(before.transpose()))
 }
 
-fn total_cost(initial: &[Mat3], rot: &[Mat3], zoom: f64, pairs: &[Pair], priors: &Priors) -> f64 {
+fn total_cost(
+    initial: &[Mat3],
+    step_links: &[bool],
+    rot: &[Mat3],
+    zoom: f64,
+    pairs: &[Pair],
+    priors: &Priors,
+) -> f64 {
     let mut cost = (zoom / ZOOM).powi(2);
     for pair in pairs {
+        let inv_var = 1.0 / pair.sigma / pair.sigma;
         for m in &pair.matches {
             // A match that leaves the image plane is as bad as it gets.
             let len =
@@ -843,13 +1096,13 @@ fn total_cost(initial: &[Mat3], rot: &[Mat3], zoom: f64, pairs: &[Pair], priors:
             } else {
                 HUBER * (2.0 * len - HUBER)
             };
-            cost += robust / OBSERVATION / OBSERVATION;
+            cost += robust * inv_var;
         }
     }
     for i in 0..rot.len() {
         let e = rotation_vector(rot[i].mul_mat(initial[i].transpose()));
         cost += cost_of(&priors.level(i == 0), e);
-        if i > 0 {
+        if step_links[i] {
             cost += cost_of(&priors.step, step_error(initial, rot, i));
         }
     }

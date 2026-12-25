@@ -27,7 +27,7 @@ Runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `carg
 | `src/math.rs` | 3D camera rotations (`yaw/pitch/roll`), pinhole model, equirectangular & transverse vertical projections |
 | `src/frame.rs` | Lazy EXIF-aware disk header probing, orientation-normalized decoding, parallel proxy builder, bounded `CutoutCache` |
 | `src/alignment.rs` | Coarse correlation, corner matching with RANSAC, bundle adjustment (rotations + focal length), 360° loop closure & gain compensation |
-| `src/seam.rs` | Minimum-cut seams, blend weights and brightness correction on a small canvas |
+| `src/seam.rs` | Edge-avoiding minimum-cut seams, smooth local seam warp, blend weights and brightness correction on a small canvas |
 | `src/parallel.rs` | Work sharing between the CPU cores |
 | `src/blend.rs` | Full-res canvas planner, row-parallel streaming strip renderer |
 | `src/gpano.rs` | Immich / Google Photo Sphere GPano XMP XML builder, JPEG APP1 injector & extractor |

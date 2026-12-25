@@ -509,6 +509,13 @@ impl OutputProjection {
     /// to a unit world ray.
     #[inline]
     pub fn output_to_world(&self, x: i32, y: i32) -> Vec3 {
+        self.output_to_world_f(f64::from(x), f64::from(y))
+    }
+
+    /// Maps fractional output canvas coordinates `(x, y)` (pixel center at `x + 0.5, y + 0.5`)
+    /// to a unit world ray.
+    #[inline]
+    pub fn output_to_world_f(&self, x: f64, y: f64) -> Vec3 {
         match *self {
             Self::Equirectangular {
                 yaw_min,
@@ -516,9 +523,9 @@ impl OutputProjection {
                 px_per_rad,
                 ..
             } => {
-                let yaw = yaw_min + (f64::from(x) + 0.5) / px_per_rad;
-                let pitch = (pitch_max - (f64::from(y) + 0.5) / px_per_rad)
-                    .clamp(-FRAC_PI_2 + 1e-6, FRAC_PI_2 - 1e-6);
+                let yaw = yaw_min + (x + 0.5) / px_per_rad;
+                let pitch =
+                    (pitch_max - (y + 0.5) / px_per_rad).clamp(-FRAC_PI_2 + 1e-6, FRAC_PI_2 - 1e-6);
                 yaw_pitch_to_dir(yaw, pitch)
             }
             Self::TransverseVertical {
@@ -528,9 +535,9 @@ impl OutputProjection {
                 px_per_rad,
                 ..
             } => {
-                let alpha = (alpha_min + (f64::from(x) + 0.5) / px_per_rad)
-                    .clamp(-FRAC_PI_2 + 1e-6, FRAC_PI_2 - 1e-6);
-                let beta = beta_max - (f64::from(y) + 0.5) / px_per_rad;
+                let alpha =
+                    (alpha_min + (x + 0.5) / px_per_rad).clamp(-FRAC_PI_2 + 1e-6, FRAC_PI_2 - 1e-6);
+                let beta = beta_max - (y + 0.5) / px_per_rad;
                 let (sa, ca) = alpha.sin_cos();
                 let (sb, cb) = beta.sin_cos();
                 // Transverse sphere ray in central-meridian frame, rotated to world yaw.
