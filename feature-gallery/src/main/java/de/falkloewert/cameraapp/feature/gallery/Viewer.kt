@@ -82,7 +82,8 @@ import kotlinx.coroutines.launch
 
 /**
  * [captures] one at a time over the whole screen, first [first]. Swiping sideways goes on, swiping down or back leaves,
- * a tap takes the controls away and back. [goTo]: a capture to turn to once it is among them, then [onThere]. Turns with the phone, unlike the rest of the app.
+ * a tap takes the controls away and back. [goTo]: a capture to turn to once it is among them, then [onThere].
+ * [trash]: they lie in the trash, that is all to do with them. Turns with the phone, unlike the rest of the app.
  */
 @Composable
 internal fun Viewer(
@@ -97,6 +98,7 @@ internal fun Viewer(
     onOverview: () -> Unit,
     onSphere: (uri: String) -> Unit,
     onTrash: (Capture) -> Unit,
+    trash: TrashActions?,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -192,6 +194,7 @@ internal fun Viewer(
                             touches++
                             if (mine) video.toggle()
                         }
+                        trash != null -> Unit
                         shown.sphere -> MiddleButton(R.drawable.ic_gallery_sphere, R.string.gallery_view_sphere) { onSphere(shown.uri) }
                         shown.panorama -> MiddleButton(R.drawable.ic_gallery_panorama, R.string.gallery_view_panorama) { onSphere(shown.uri) }
                     }
@@ -201,7 +204,7 @@ internal fun Viewer(
 
         val presence = if (controls) Presence.SHOWN else Presence.GONE
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
-            TopControls(capture, onBack) { hand(openWith(context, capture)) }
+            TopControls(capture, onBack, onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null })
         }
         Presence(presence, Modifier.align(Alignment.BottomCenter)) {
             Column(
@@ -218,6 +221,10 @@ internal fun Viewer(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    if (trash != null) {
+                        trash.Buttons { listOf(capture) }
+                        return@Row
+                    }
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
                     Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, listOf(capture))) }
                     Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
@@ -230,7 +237,7 @@ internal fun Viewer(
 }
 
 @Composable
-private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: () -> Unit) {
+private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -253,7 +260,7 @@ private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: () -> 
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Box {
+        if (onOpenWith != null) Box {
             IconButton(onClick = { menu = true }) {
                 Icon(painterResource(R.drawable.ic_gallery_more), stringResource(R.string.gallery_more), tint = CameraChromeColors.primaryGlyph)
             }

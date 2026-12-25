@@ -169,20 +169,17 @@ internal fun SelectionTop(count: Int, all: Boolean, onEnd: () -> Unit, onAll: ()
     )
 }
 
-/** What to do with the selected captures. */
+/** What to do with the selected captures, at the lower end. */
 @Composable
-internal fun SelectionActions(busy: Boolean, onShare: () -> Unit, onTrash: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SelectionActions(actions: @Composable () -> Unit) {
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share), onClick = onShare)
-        Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete), enabled = !busy, onClick = onTrash)
-    }
+    ) { actions() }
 }
 
 /** Selected or not, on a tile or a day's heading. */

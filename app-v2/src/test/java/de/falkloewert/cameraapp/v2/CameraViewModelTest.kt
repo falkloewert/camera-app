@@ -871,14 +871,16 @@ class CameraViewModelTest {
         override val all get() = flowOf(stored)
         override suspend fun latest(): Capture? {
             answers.first { it }
-            return stored.firstOrNull { it.uri !in trash }
+            return stored.firstOrNull { it.uri !in inTrash }
         }
 
-        val trash = mutableSetOf<String>()
+        private val inTrash = mutableSetOf<String>()
+        override val trash get() = flowOf(stored.filter { it.uri in inTrash })
+        override suspend fun delete(uris: List<String>) = uris
         var refuses = emptySet<String>()
         override suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String> {
             val moved = uris - refuses
-            if (trashed) trash += moved else trash -= moved.toSet()
+            if (trashed) inTrash += moved else inTrash -= moved.toSet()
             return moved
         }
     }

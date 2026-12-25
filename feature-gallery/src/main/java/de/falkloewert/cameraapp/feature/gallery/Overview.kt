@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.gallery
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -27,6 +28,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +73,7 @@ import de.falkloewert.cameraapp.core.ui.components.LOCKED_ALPHA
 import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.TAP_MS
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import java.time.LocalDate
 
 /**
  * The gallery's page with its two tabs: the [captures] and the [filmchen], which bring their own list. While there is a
@@ -81,6 +85,7 @@ internal fun Overview(
     filmchenTab: Boolean,
     onFilmchenTab: (Boolean) -> Unit,
     onBack: () -> Unit,
+    onTrash: () -> Unit,
     filmchen: @Composable () -> Unit,
     selection: List<Capture>?,
     selectionTop: @Composable (List<Capture>) -> Unit,
@@ -102,6 +107,8 @@ internal fun Overview(
                                     Icon(painterResource(R.drawable.ic_gallery_back), contentDescription = stringResource(R.string.gallery_back))
                                 }
                             },
+                            // The Filmchen have their own trash in their list.
+                            actions = { if (!filmchenTab) TrashMenu(onTrash) },
                         )
                     }
                     FadeAway(selection) { selectionTop(it) }
@@ -132,14 +139,33 @@ internal fun Overview(
     }
 }
 
+@Composable
+private fun TrashMenu(onTrash: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menu = true }) {
+            Icon(painterResource(R.drawable.ic_gallery_more), contentDescription = stringResource(R.string.gallery_more))
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.gallery_trash)) }, onClick = {
+                menu = false
+                onTrash()
+            })
+        }
+    }
+}
+
 /**
- * All captures in the album by day, newest first. [comingFrom] was open in the viewer: the grid shows it, then [onShown].
+ * The [captures], one group per [dayOf] them with its [heading], in their order. [comingFrom] was open in the viewer: the grid shows it, then [onShown].
  * [goTo] is one just brought back: shown once it is there, then [onThere]. Holding one selects ([selected], [onSelect]),
  * drawing the finger on takes all up to it along; while any is selected a tap adds or takes away.
  */
 @Composable
 internal fun Captures(
     captures: List<Capture>?,
+    dayOf: (Capture) -> LocalDate,
+    heading: @Composable (LocalDate) -> String,
+    @StringRes empty: Int,
     tiles: Tiles,
     grid: LazyGridState,
     comingFrom: String?,
@@ -153,11 +179,11 @@ internal fun Captures(
     if (captures == null) return
     if (captures.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.gallery_empty), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(empty), style = MaterialTheme.typography.bodyLarge)
         }
         return
     }
-    val days = remember(captures) { captures.byDay() }
+    val days = remember(captures) { captures.groupBy(dayOf) }
     val order = remember(days) { GridOrder(days) }
     suspend fun show(uri: String): Boolean {
         val index = order.rowOf(uri)
@@ -208,7 +234,7 @@ internal fun Captures(
         days.forEach { (day, list) ->
             item(key = day.toString(), span = { GridItemSpan(maxLineSpan) }, contentType = "day") {
                 val uris = remember(list) { list.map { it.uri } }
-                Heading(dayText(day), selecting, selected = selecting && selected.containsAll(uris), marks, marked) { toggle(uris) }
+                Heading(heading(day), selecting, selected = selecting && selected.containsAll(uris), marks, marked) { toggle(uris) }
             }
             items(list, key = { it.uri }, contentType = { "tile" }) {
                 Tile(it, tiles, selecting, selected = it.uri in selected, marks, marked, onSelect = { toggle(listOf(it.uri)) }) { onOpen(it) }

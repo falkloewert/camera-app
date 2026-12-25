@@ -49,4 +49,29 @@
         <item quantity="one">%d is now missing in a Filmchen</item>
         <item quantity="other">%d are now missing in a Filmchen</item>
     </plurals>
+    <string name="gallery_trash">Trash</string>
+    <string name="gallery_trash_note">Your phone deletes them after 30 days. Deleted Filmchen are in the “Filmchen” tab.</string>
+    <string name="gallery_trash_empty">The trash is empty.</string>
+    <string name="gallery_restore">Restore</string>
+    <string name="gallery_delete_forever">Delete forever</string>
+    <string name="gallery_delete_text">This can\'t be undone.</string>
+    <string name="gallery_delete_missing_one">It will be missing in a Filmchen for good.</string>
+    <string name="gallery_cancel">Cancel</string>
+    <string name="gallery_days_none">Last day</string>
+    <plurals name="gallery_days_left">
+        <item quantity="one">%d day left</item>
+        <item quantity="other">%d days left</item>
+    </plurals>
+    <plurals name="gallery_restored">
+        <item quantity="one">Restored</item>
+        <item quantity="other">%d restored</item>
+    </plurals>
+    <plurals name="gallery_delete_title">
+        <item quantity="one">Delete forever?</item>
+        <item quantity="other">Delete %d forever?</item>
+    </plurals>
+    <plurals name="gallery_delete_missing">
+        <item quantity="one">%d of them will be missing in a Filmchen for good.</item>
+        <item quantity="other">%d of them will be missing in a Filmchen for good.</item>
+    </plurals>
 </resources>

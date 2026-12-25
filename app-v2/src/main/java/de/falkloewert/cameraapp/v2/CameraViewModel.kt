@@ -804,6 +804,7 @@ class CameraViewModel(
     /** The gallery shows instead of the camera (#117). */
     val gallery: StateFlow<GalleryRequest?> = _gallery
     val galleryCaptures: Flow<List<Capture>> = captures?.all ?: emptyFlow()
+    val galleryTrash: Flow<List<Capture>> = captures?.trash ?: emptyFlow()
 
     /** A tap on the thumbnail while a photo is being saved: opens once it is, see [openGallery]. */
     private var galleryWish: Job? = null
@@ -845,6 +846,9 @@ class CameraViewModel(
         findLastSaved()
         moved
     }.await()
+
+    /** Deletes captures in the system's trash for good, also if the gallery closes meanwhile. Returns the ones that are gone. */
+    suspend fun deleteForGood(uris: List<String>): List<String> = viewModelScope.async { captures?.delete(uris).orEmpty() }.await()
 
     fun closeGallery() {
         _gallery.value = null
