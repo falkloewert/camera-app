@@ -261,6 +261,21 @@ assert_alive "video_stopped"
 assert_new_media "$MOVIE_DIR" "$videos_before" "video"
 capture_shot "04-video-stopped"
 
+# Step 3b: the thumbnail opens the gallery at the video, its overview shows it too, back returns to the camera (#117).
+# Not after a mode switch: its black background would count as a black frame there
+tap_ui "Open last capture|Letzte Aufnahme öffnen"
+find_ui "Overview|Übersicht" >/dev/null
+assert_alive "gallery_viewer"
+capture_shot "04b-gallery-viewer"
+tap_ui "Overview|Übersicht"
+find_ui "Gallery|Galerie" >/dev/null
+sleep 2
+assert_alive "gallery_overview"
+capture_shot "04c-gallery-overview"
+adb shell input keyevent KEYCODE_BACK
+find_ui "Start video recording|Videoaufnahme starten" 60 >/dev/null
+assert_alive "gallery_closed"
+
 # Step 4: switch camera (front)
 tap_ui "Switch camera|Kamera wechseln"
 sleep 5

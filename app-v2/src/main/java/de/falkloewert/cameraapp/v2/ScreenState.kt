@@ -63,7 +63,7 @@ enum class ViewfinderNotice { CAMERA_IN_USE, CAMERA_DISABLED, DO_NOT_DISTURB, CA
 
 /** Short feedback for failures and rejected actions, shown as a snackbar. Successes show nothing. */
 enum class MessageKind {
-    PHOTO_FAILED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, DUAL_TIMEOUT, UNSUPPORTED, NO_VIEWER, GENERIC, ASTRO_SHAKE
+    PHOTO_FAILED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, DUAL_TIMEOUT, UNSUPPORTED, GENERIC, ASTRO_SHAKE
 }
 
 /** [id] is unique per message, so the same kind twice in a row still shows twice. */
@@ -72,10 +72,11 @@ data class UiMessage(val id: Long, val kind: MessageKind)
 
 /**
  * Last saved capture, for the thumbnail and the gallery link. [uri] is the MediaStore content URI, [subfolder] set =
- * it went into a Filmchen (see CameraResult.Saved.subfolder).
+ * it went into a Filmchen (see CameraResult.Saved.subfolder). [found]: not just taken but looked up in the media store
+ * (app start, the last one was deleted), so it does not fly in.
  */
 @Immutable
-data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null, val sphere: Boolean = false)
+data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null, val found: Boolean = false)
 
 /** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
 @Immutable
@@ -312,6 +313,9 @@ data class CameraScreenState(
 ) {
     /** Waiting, counting down or exposing: all controls except the shutter are gone (#224). */
     val astroRunning: Boolean get() = astroWaiting || astroCountdown != null || astroCapture != null
+
+    /** The last capture's thumbnail is away or takes no tap. */
+    val thumbnailLeaves: Boolean get() = isRecording || dimmed || astroRunning
 }
 
 /** State that lives next to the engine state: permissions, sensor angle, feedback bookkeeping. */

@@ -35,7 +35,7 @@
     <string name="world_photo">Foto</string>
     <string name="world_video">Video</string>
     <string name="open_last_capture">Letzte Aufnahme öffnen</string>
-    <string name="no_capture_yet">Noch keine Aufnahme</string>
+    <string name="open_gallery">Galerie öffnen</string>
     <string name="slow_motion_rate">%1$d-fach langsamer</string>
     <string name="time_lapse_factor">%1$d-fach schneller</string>
     <string name="mode_astro">Astro</string>
@@ -203,7 +203,6 @@
     <string name="message_dual_timeout">Dual konnte nicht starten. Die Einzelkamera ist wieder ausgewählt.</string>
     <string name="message_not_ready">Gerade nicht möglich</string>
     <string name="message_unsupported">Von dieser Kamera nicht unterstützt</string>
-    <string name="message_no_viewer">Keine Galerie-App gefunden</string>
     <string name="message_generic">Etwas ist schiefgelaufen</string>
     <string name="rail_flash">Blitz</string>
     <string name="rail_torch">Taschenlampe</string>
@@ -238,7 +237,7 @@
     <string name="help_section_help">Hilfe</string>
     <string name="help_modes">Modi erklärt</string>
     <string name="help_modes_summary">Astro, Nacht, Foto, Pano &amp; 360°, Video, Zeitlupe, Zeitraffer, Dual, Filmchen</string>
-    <string name="help_modes_text">Foto: normale Fotos. Ist „Nacht automatisch“ in der Leiste an, wird im Dunkeln von selbst ein Nachtfoto (Mond im Auslöser).\n\nNacht: jedes Foto als Nachtfoto. Es belichtet länger, also ruhig halten, bis es gespeichert ist; der Punkt im Kreis zeigt, ob du wackelst. X bricht ab, ohne zu speichern.\n\nAstro: Langzeitbelichtung für Sterne und Dunkelheit. Starten, Handy ablegen oder hinstellen; nach kurzer Ruhe und 3-Sekunden-Countdown stapelt die Kamera bis zu 4 Minuten lang Bilder. X bricht ab, das Stopp-Viereck speichert, was schon da ist.\n\nPano &amp; 360°: ein Modus für beides. Was du aufnimmst, steht unten rechts; ein Tipp darauf wechselt zwischen Panorama und 360°.\n\nPanorama: breites oder hohes Bild aus mehreren Fotos. Hochkant halten und zur Seite schwenken oder quer halten und nach oben oder unten; führe dabei die Punkte in den Kreis. Das Stopp-Viereck speichert auch einen Teil. Ohne Dual und Filmchen.\n\n360°: ein Rundum-Bild, in dem du dich später umsehen kannst. Rückkamera am Horizont ausrichten, auslösen und alle Punkte in den Kreis führen; erst danach entsteht das Bild. Tipp auf das Vorschaubild zeigt es an, mit „360° öffnen“ wählst du ein anderes aus. Ohne Dual und Filmchen.\n\nVideo: normale Videos mit Ton.\n\nZeitlupe: das Video läuft langsamer, die Stärke wählst du oben. Ohne Ton, nur mit der Hauptkamera, bis 2× Zoom.\n\nZeitraffer: das Video läuft schneller, die Stärke wählst du oben. Ohne Ton.\n\nDual (Schalter in der Leiste): vordere und hintere Kamera zugleich, die Selfie-Blase lässt sich verschieben und in der Größe ändern.\n\nFilmchen (Schalter in der Leiste): kein Modus, sondern ein Ziel. Fotos und Videos sammeln sich über Tage in einem Filmchen, daraus wird später ein Film.</string>
+    <string name="help_modes_text">Foto: normale Fotos. Ist „Nacht automatisch“ in der Leiste an, wird im Dunkeln von selbst ein Nachtfoto (Mond im Auslöser).\n\nNacht: jedes Foto als Nachtfoto. Es belichtet länger, also ruhig halten, bis es gespeichert ist; der Punkt im Kreis zeigt, ob du wackelst. X bricht ab, ohne zu speichern.\n\nAstro: Langzeitbelichtung für Sterne und Dunkelheit. Starten, Handy ablegen oder hinstellen; nach kurzer Ruhe und 3-Sekunden-Countdown stapelt die Kamera bis zu 4 Minuten lang Bilder. X bricht ab, das Stopp-Viereck speichert, was schon da ist.\n\nPano &amp; 360°: ein Modus für beides. Was du aufnimmst, steht unten rechts; ein Tipp darauf wechselt zwischen Panorama und 360°.\n\nPanorama: breites oder hohes Bild aus mehreren Fotos. Hochkant halten und zur Seite schwenken oder quer halten und nach oben oder unten; führe dabei die Punkte in den Kreis. Das Stopp-Viereck speichert auch einen Teil. Ohne Dual und Filmchen.\n\n360°: ein Rundum-Bild, in dem du dich später umsehen kannst. Rückkamera am Horizont ausrichten, auslösen und alle Punkte in den Kreis führen; erst danach entsteht das Bild. Tipp auf das Vorschaubild und dann auf „360° ansehen“ zeigt es an, mit „360° öffnen“ wählst du ein anderes aus. Ohne Dual und Filmchen.\n\nVideo: normale Videos mit Ton.\n\nZeitlupe: das Video läuft langsamer, die Stärke wählst du oben. Ohne Ton, nur mit der Hauptkamera, bis 2× Zoom.\n\nZeitraffer: das Video läuft schneller, die Stärke wählst du oben. Ohne Ton.\n\nDual (Schalter in der Leiste): vordere und hintere Kamera zugleich, die Selfie-Blase lässt sich verschieben und in der Größe ändern.\n\nFilmchen (Schalter in der Leiste): kein Modus, sondern ein Ziel. Fotos und Videos sammeln sich über Tage in einem Filmchen, daraus wird später ein Film.</string>
     <string name="help_report">Fehler melden</string>
     <string name="help_report_summary">Mit Zeitpunkt, damit es im Protokoll zu finden ist</string>
     <string name="help_report_hint">Was ist passiert?</string>

@@ -539,6 +539,24 @@ impl OutputProjection {
         }
     }
 
+    /// The angles of the picture for the app's viewer, in the words of GPano but not as GPano: Immich
+    /// refuses to edit what carries that (#345). Goes into a JPEG comment.
+    pub fn view_comment(&self) -> String {
+        match *self {
+            Self::Equirectangular {
+                full_pano_width,
+                cropped_top,
+                ..
+            } => format!(
+                "Panorama=\"horizontal\" FullPanoWidthPixels=\"{full_pano_width}\" CroppedAreaTopPixels=\"{cropped_top}\""
+            ),
+            Self::TransverseVertical { px_per_rad, .. } => {
+                let full = (TAU * px_per_rad).round() as u32;
+                format!("Panorama=\"vertical\" FullPanoWidthPixels=\"{full}\"")
+            }
+        }
+    }
+
     /// Computes a conservative output-space bounding box for a camera frame.
     pub fn frame_footprint(&self, cam: &CameraModel) -> CanvasFootprint {
         let margin = 4_i32;
