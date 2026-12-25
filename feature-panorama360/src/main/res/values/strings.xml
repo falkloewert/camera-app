@@ -3,7 +3,6 @@
     <string name="finish">Save panorama</string>
     <string name="cancel">Cancel</string>
     <string name="close">Close</string>
-    <string name="open">Open 360°</string>
     <string name="retry">Try again</string>
     <string name="sensor_failed">Motion sensor unavailable</string>
     <string name="camera_failed">Cannot open the camera</string>

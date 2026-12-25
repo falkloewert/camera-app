@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-25 (360°: ein Weg zum Ansehen, #330)** Der Knopf „360° öffnen“ ist weg. Er öffnete nur die Bildauswahl von Android, die nicht nach 360° filtern kann. 360°-Bilder öffnen über das Vorschaubild oder die Galerie. Der Emulator-Rundgang prüft, dass eine Kugel dort nicht schwarz bleibt.
 - **2026-12-25 (Panorama und 360°: weniger harte Kanten innen, #332)** Der Rust-Kern sucht bei waagerechten Schwenks und 360°-Kugeln jetzt weit genug für den Versatz bei Armlänge im Zimmer (±16° statt ±6°), findet auch in dunklen Bereichen neben hellen Fenstern genug Eckpunkte und verwirft unsichere Ersatz-Treffer an kahlen Decken oder Teppichen, damit sie das gesamte Bild nicht mehr verziehen. Der Schnitt meidet Kanten (Farbe und Kontrast) und zieht kleine Parallaxen-Stufen an der Naht lokal glatt zusammen.
 - **2026-12-25 (Dev-App mit eigenem Ordner, #117)** Die Dev-App speichert in „Falks Kamera Dev“, die normale App weiter in „Falks Kamera“. Keine zeigt oder löscht mehr Aufnahmen der anderen. Bisherige Dev-Aufnahmen bleiben, wo sie sind; Filmchen mit Clips von dort lassen sich weiter abspielen, löschen und zurückholen.
 - **2026-12-25 (Filmchen mit einem Tipp, #356)** Ein Tipp auf den Filmchen-Knopf schaltet gleich ein und nimmt das letzte Filmchen, ein neues nur, wenn das letzte fertig oder gelöscht ist. Dabei öffnet sich eine Kapsel wie beim Timer: „⋮“ (Karte), neu, an, aus, daneben Name und Clip-Zahl. Ein zweiter Tipp auf dieselbe Stelle schaltet wieder aus. Nach 4 s geht sie von allein zu. Auch der Schalter in der Karte nimmt jetzt das letzte.

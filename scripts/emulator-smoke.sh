@@ -100,7 +100,7 @@ tap_ui() {
 }
 
 # Like find_ui/tap_ui, matching any enabled node whose text or content-desc contains one of the '|'-separated
-# substrings (needed for system pickers and dynamic gallery tiles).
+# substrings (needed for dynamic gallery tiles).
 find_ui_contains() {
   local needles="$1" wait_s="${2:-20}" xml_file="${OUT_DIR}/ui-hierarchy-step.xml" coords
   local deadline=$((SECONDS + wait_s))
@@ -381,7 +381,7 @@ else
   exit 1
 fi
 
-# Step 7: open a 2:1 sphere test picture in SphereViewer on both paths (gallery + "Open 360°") and verify it is not black (#330)
+# Step 7: open a 2:1 sphere test picture in SphereViewer from the gallery and verify it is not black (#330)
 SPHERE_NAME="FK_SPHERE_20991231_235959.jpg"
 SPHERE_LOCAL="${OUT_DIR}/${SPHERE_NAME}"
 SPHERE_REMOTE="/storage/emulated/0/Pictures/Falks Kamera Dev/${SPHERE_NAME}"
@@ -395,7 +395,7 @@ adb push "$SPHERE_LOCAL" "$SPHERE_REMOTE" >/dev/null
 adb shell "content call --uri content://media --method scan_file --arg '${SPHERE_REMOTE}'"
 sleep 2
 
-# Path A: Gallery -> overview -> 360° picture -> "View 360°"
+# Gallery -> overview -> 360° picture -> "View 360°"
 tap_ui "Open last capture|Letzte Aufnahme öffnen"
 tap_ui "Overview|Übersicht"
 find_ui "Gallery|Galerie" >/dev/null
@@ -404,31 +404,12 @@ tap_ui "View 360°|360° ansehen"
 find_ui "Panorama, swipe to look around|Rundum-Bild, wischen dreht den Blick" 30 >/dev/null
 sleep 2
 assert_alive "sphere_gallery"
-capture_shot "07a-sphere-gallery"
-check_not_black "${OUT_DIR}/screenshots/07a-sphere-gallery.png" "sphere-gallery"
+capture_shot "07-sphere-gallery"
+check_not_black "${OUT_DIR}/screenshots/07-sphere-gallery.png" "sphere-gallery"
 tap_ui "Close|Schließen"
 find_ui "View 360°|360° ansehen" >/dev/null
 tap_ui "Back|Zurück"
 find_ui "Gallery|Galerie" >/dev/null
-adb shell input keyevent KEYCODE_BACK
-find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
-
-# Path B: Pano & 360° -> 360° -> "Open 360°" -> system picker -> SphereViewer
-tap_ui "Pano & 360°"
-tap_ui "Pano & 360°: Panorama|Panorama"
-tap_ui "360°"
-sleep 1
-adb shell input keyevent KEYCODE_BACK
-tap_ui "Open 360°|360° öffnen"
-# Android 14+ opens Photo Picker (newest photo first = our just-pushed sphere), older builds DocumentsUI (filename).
-tap_ui_contains "FK_SPHERE|Photo taken on|Foto aufgenommen|Foto vom" 30
-find_ui "Panorama, swipe to look around|Rundum-Bild, wischen dreht den Blick" 30 >/dev/null
-sleep 2
-assert_alive "sphere_open"
-capture_shot "07b-sphere-open"
-check_not_black "${OUT_DIR}/screenshots/07b-sphere-open.png" "sphere-open"
-tap_ui "Close|Schließen"
-find_ui "Open 360°|360° öffnen" >/dev/null
 adb shell input keyevent KEYCODE_BACK
 find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
 adb shell "rm -f '${SPHERE_REMOTE}'" >/dev/null 2>&1 || true

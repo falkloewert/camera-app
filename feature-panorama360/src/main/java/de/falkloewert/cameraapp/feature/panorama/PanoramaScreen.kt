@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.hardware.*
-import android.net.Uri
 import android.os.Build
 import android.util.Log
 import android.view.HapticFeedbackConstants
@@ -80,7 +79,6 @@ fun PanoramaScreen(
     media: MediaConfig,
     onClose: () -> Unit,
     /** A picture was chosen to look around in. */
-    onView: (Uri) -> Unit,
     /** The live preview, for a picture of it when the series is left. */
     onPreview: (PreviewView) -> Unit,
     shutterBottom: Dp,
@@ -97,7 +95,6 @@ fun PanoramaScreen(
     val other = if (facing == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK
     val front = facing == LensFacing.FRONT
     var zoom by remember(facing) { mutableFloatStateOf(1f) }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(onView) }
     var camera by remember { mutableStateOf<PanoramaCamera?>(null) }
     var attitude by remember { mutableStateOf<Attitude?>(null) }
     var compass by remember { mutableStateOf<Attitude?>(null) }
@@ -349,13 +346,7 @@ fun PanoramaScreen(
                 onClick = ::shutter, modifier = Modifier.align(Alignment.Center),
             )
             Presence(if (busy) Presence.GONE else Presence.SHOWN, Modifier.align(Alignment.CenterEnd)) {
-                if (switchable) {
-                    switchButton(::switchLens)
-                } else if (sphere) {
-                    TextButton(onClick = { open.launch("image/*") }, modifier = Modifier.testTag("SPHERE_VIEWER")) {
-                        Text(stringResource(R.string.open))
-                    }
-                }
+                if (switchable) switchButton(::switchLens)
             }
         }
         chrome(busy, lens)
