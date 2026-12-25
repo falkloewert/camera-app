@@ -6,6 +6,7 @@ import android.view.WindowInsetsController
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -180,7 +181,8 @@ internal fun Viewer(
                     touches++
                     video.toggle()
                 }
-                capture.sphere -> SphereButton { onSphere(capture.uri) }
+                capture.sphere -> LookAroundButton(R.drawable.ic_gallery_sphere, R.string.gallery_view_sphere) { onSphere(capture.uri) }
+                capture.panorama -> LookAroundButton(R.drawable.ic_gallery_panorama, R.string.gallery_view_panorama) { onSphere(capture.uri) }
             }
         }
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
@@ -301,7 +303,7 @@ private fun PlayButton(playing: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SphereButton(onClick: () -> Unit) {
+private fun LookAroundButton(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) {
     Row(
         Modifier
             .clip(CircleShape)
@@ -312,8 +314,8 @@ private fun SphereButton(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_gallery_sphere), contentDescription = null, tint = CameraChromeColors.primaryGlyph)
-        Text(stringResource(R.string.gallery_view_sphere), style = MaterialTheme.typography.labelLarge, color = CameraChromeColors.primaryGlyph)
+        Icon(painterResource(icon), contentDescription = null, tint = CameraChromeColors.primaryGlyph)
+        Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = CameraChromeColors.primaryGlyph)
     }
 }
 

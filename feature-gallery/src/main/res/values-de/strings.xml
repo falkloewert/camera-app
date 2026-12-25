@@ -19,6 +19,7 @@
     <string name="gallery_open_filmchen">Im Filmchen öffnen</string>
     <string name="gallery_open_with">In anderer App öffnen</string>
     <string name="gallery_view_sphere">360° ansehen</string>
+    <string name="gallery_view_panorama">Interaktiv ansehen</string>
     <string name="gallery_play">Abspielen</string>
     <string name="gallery_pause">Pause</string>
     <string name="gallery_position">Position</string>

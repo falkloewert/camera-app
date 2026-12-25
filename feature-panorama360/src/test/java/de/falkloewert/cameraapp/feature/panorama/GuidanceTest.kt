@@ -261,10 +261,58 @@ class GuidanceTest {
     }
 
     @Test fun viewerWrapsAndStopsAtThePoles() {
-        val view = ViewAngle(175f).move(-100f, 5000f, 10f, 500)
+        val sphere = Coverage.of(4000, 2000, "")
+        assertEquals(Coverage(false, 360f, 180f, 0f), sphere)
+        val view = sphere.move(ViewAngle(175f, 0f, 85f), -.2f, 10f, 10f, 2f)
         assertEquals(-168f, view.yaw, .01f)
         assertEquals(89.9f, view.pitch, .01f)
-        assertEquals(35f, view.fov, .01f)
-        assertEquals(110f, view.move(0f, 0f, .1f, 200).fov, .01f)
+        assertEquals(85f / 3, view.fov, .01f)
+        assertEquals(110f, sphere.move(view, 0f, 0f, .1f, 2f).fov, .01f)
+    }
+
+    @Test fun viewerKnowsThePartAPanoramaShows() {
+        // 120° wide, 60° high, the horizon 10° below its middle.
+        val tag = "Panorama=\"horizontal\" FullPanoWidthPixels=\"3600\" CroppedAreaTopPixels=\"500\""
+        assertEquals(Coverage(false, 120f, 60f, 10f), Coverage.of(1200, 600, tag))
+        assertEquals(Coverage(false, 120f, 60f, 10f), Coverage.of(1200, 600, "GPano:FullPanoWidthPixels=\"3600\"\n GPano:CroppedAreaTopPixels=\"500\""))
+        // A short vertical sweep may be wider than high, only the tag tells.
+        assertEquals(Coverage(true, 60f, 70f), Coverage.of(700, 600, "Panorama=\"vertical\" FullPanoWidthPixels=\"3600\""))
+        // One from before the tag.
+        assertEquals(Coverage(true, 130f, 65f), Coverage.of(1000, 2000, "JFIF"))
+    }
+
+    @Test fun viewerStaysInsideAPanorama() {
+        val high = 2.2f
+        for (shown in listOf(Coverage(false, 120f, 60f, 10f), Coverage(true, 120f, 60f))) {
+            val start = shown.start(high)
+            for ((dx, dy) in listOf(9f to 9f, -9f to 9f, 9f to -9f, -9f to -9f)) for (zoom in listOf(1f, 1.5f, 3f)) {
+                val view = shown.move(start, dx, dy, zoom, high)
+                // No corner of the screen leaves the picture.
+                for (x in listOf(-1, 0, 1)) for (y in listOf(-1, 0, 1)) {
+                    val wide = tan(view.fov.toDouble() / 2 * PI / 180)
+                    val a = if (shown.vertical) y * wide * high else x * wide
+                    val b = if (shown.vertical) x * wide else y * wide * high
+                    val p = view.pitch * PI / 180
+                    val length = sqrt(a * a + b * b + 1)
+                    val along = view.yaw + atan2(a, cos(p) - b * sin(p)) * 180 / PI
+                    val across = asin((b * cos(p) + sin(p)) / length) * 180 / PI
+                    assertTrue("$shown $view along $along", abs(along) <= shown.along / 2 + .01)
+                    assertTrue("$shown $view across $across", abs(across - shown.middle) <= shown.across / 2 + .01)
+                }
+            }
+            // Zoomed out it shows all of one direction, in the middle, and goes back to where it began.
+            val far = shown.move(start, 9f, 9f, .01f, high)
+            assertEquals(shown.middle, far.pitch, .01f)
+            assertTrue(far.fov > start.fov)
+        }
+        // A closed ring has no end.
+        val ring = Coverage(false, 360f, 60f)
+        assertTrue(ring.move(ring.start(high).copy(yaw = 179f), -.2f, 0f, 1f, high).yaw < -170)
+    }
+
+    @Test fun viewerDecodesWithinItsMemory() {
+        assertEquals(1, sampleSize(4000, 2000))
+        assertEquals(4, sampleSize(18592, 9296))
+        assertEquals(2, sampleSize(20000, 900))
     }
 }

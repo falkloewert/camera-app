@@ -27,7 +27,7 @@ data class ClipFilmchen(val folder: String, val name: String)
  * the overview with a tab for all of them and one for the Filmchen ([filmchenTab], [filmchen]), which comes first without
  * a [start]. A Filmchen clip stays among the clips of its Filmchen; [filmchenOf] knows it, null for a clip no Filmchen
  * uses any more. [filmchen] marks the Filmchen of the clip shown last ([ClipFilmchen.folder]). [onSphere] shows a 360°
- * picture to look around in. Everything is saveable: back from the editor it is where it was.
+ * picture or panorama to look around in. Everything is saveable: back from the editor it is where it was.
  */
 @Composable
 fun GalleryScreen(

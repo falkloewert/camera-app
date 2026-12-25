@@ -79,6 +79,8 @@ fun PanoramaScreen(
     initialFacing: LensFacing,
     media: MediaConfig,
     onClose: () -> Unit,
+    /** A picture was chosen to look around in. */
+    onView: (Uri) -> Unit,
     /** The live preview, for a picture of it when the series is left. */
     onPreview: (PreviewView) -> Unit,
     shutterBottom: Dp,
@@ -95,8 +97,7 @@ fun PanoramaScreen(
     val other = if (facing == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK
     val front = facing == LensFacing.FRONT
     var zoom by remember(facing) { mutableFloatStateOf(1f) }
-    var viewing by remember { mutableStateOf<Uri?>(null) }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let { uri -> viewing = uri } }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { it?.let(onView) }
     var camera by remember { mutableStateOf<PanoramaCamera?>(null) }
     var attitude by remember { mutableStateOf<Attitude?>(null) }
     var compass by remember { mutableStateOf<Attitude?>(null) }
@@ -111,12 +112,6 @@ fun PanoramaScreen(
     // Asked when the first panorama goes to the background. It runs with or without.
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val busy = active != null
-    val uri = viewing
-    if (uri != null) {
-        BackHandler { viewing = null }
-        SphereViewer(uri) { viewing = null }
-        return
-    }
 
     LifecycleStartEffect(Unit) {
         started = true

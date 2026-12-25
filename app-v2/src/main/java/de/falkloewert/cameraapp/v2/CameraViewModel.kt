@@ -388,7 +388,7 @@ class CameraViewModel(
         if (taken < it.lastSavedAt) it else it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO), lastSavedAt = taken)
     }
 
-    /** Sphere on display, opened from the gallery or the notification. */
+    /** Sphere or panorama to look around in, opened from the gallery, the 360° mode or the notification. */
     private val _sphere = MutableStateFlow<String?>(null)
     val sphere: StateFlow<String?> = _sphere
 
