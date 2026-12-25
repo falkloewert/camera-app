@@ -48,24 +48,24 @@ object FilmchenLabels {
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
-    /** `m:ss,cc` (hundredths), for the editor's playhead. */
+    /** `m:ss.cc` (hundredths), for the editor's playhead. */
     fun precise(ms: Long): String {
         val t = ms.coerceAtLeast(0)
-        return "%s,%02d".format(duration(t), t % 1000 / 10)
+        return "%s.%02d".format(duration(t), t % 1000 / 10)
     }
 
-    /** `3,0 s`, tenths, for a photo's hold time. */
-    fun seconds(ms: Long): String = "%d,%d s".format(ms / 1000, ms % 1000 / 100)
+    /** `3.0 s`, tenths, for a photo's hold time. */
+    fun seconds(ms: Long): String = "%d.%d s".format(ms / 1000, ms % 1000 / 100)
 
-    /** Tempo with its sign: `0,5×`, `1×`, old 1/3 as `0,33×` (decimal separator of [locale]). */
-    fun tempo(rate: Double, locale: Locale = Locale.getDefault()): String =
+    /** Tempo with its sign: `0.5×`, `1×`, old 1/3 as `0.33×` (decimal separator of [locale]). */
+    fun tempo(rate: Double, locale: Locale = Locale.ENGLISH): String =
         tempoNumber(rate, locale) + ZoomFormatter.MULTIPLICATION_SIGN
 
     /**
      * Tempo without the sign, for the ticks of the scale (`docs/DESIGN-SYSTEM.md` §3): below 1 up to two decimals
-     * (`0,75`, which the zoom format would round to `0,8`), below 10 at most one, from 10 on whole numbers.
+     * (`0.75`, which the zoom format would round to `0.8`), below 10 at most one, from 10 on whole numbers.
      */
-    fun tempoNumber(rate: Double, locale: Locale = Locale.getDefault()): String {
+    fun tempoNumber(rate: Double, locale: Locale = Locale.ENGLISH): String {
         val exact = BigDecimal.valueOf(rate)
         val decimals = when {
             rate < 1.0 -> 2
@@ -76,8 +76,8 @@ object FilmchenLabels {
             .replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
     }
 
-    /** "1,2 GB" from 1 GB on (decimal units as the system's storage page), "340 MB" below, "0 GB" for nothing. */
-    fun size(bytes: Long, locale: Locale = Locale.getDefault()): String = when {
+    /** "1.2 GB" from 1 GB on (decimal units as the system's storage page), "340 MB" below, "0 GB" for nothing. */
+    fun size(bytes: Long, locale: Locale = Locale.ENGLISH): String = when {
         bytes <= 0 -> "0 GB"
         bytes >= GB -> String.format(locale, "%.1f GB", bytes / GB.toDouble())
         else -> String.format(locale, "%d MB", (bytes / MB).coerceAtLeast(1))

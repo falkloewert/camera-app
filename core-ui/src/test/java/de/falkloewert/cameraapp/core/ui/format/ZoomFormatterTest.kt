@@ -9,6 +9,24 @@ import org.junit.Test
 class ZoomFormatterTest {
 
     @Test
+    fun theAppShowsADecimalPointOnEveryPhone() {
+        val phone = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.GERMANY)
+            assertEquals("0.5×", ZoomFormatter.format(0.5f, isActive = true))
+        } finally {
+            Locale.setDefault(phone)
+        }
+    }
+
+    @Test
+    fun datesAreEnglishInTheRegionOfThePhone() {
+        assertEquals(Locale("en", "DE"), dateLocale(Locale.GERMANY))
+        assertEquals(Locale.US, dateLocale(Locale.US))
+        assertEquals(Locale.ENGLISH, dateLocale(Locale.GERMAN))
+    }
+
+    @Test
     fun subOneZoomKeepsLeadingZeroInGermanAndUsLocales() {
         assertEquals("0,5", ZoomFormatter.format(0.5f, isActive = false, locale = Locale.GERMANY))
         assertEquals("0,5×", ZoomFormatter.format(0.5f, isActive = true, locale = Locale.GERMANY))

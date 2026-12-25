@@ -18,6 +18,8 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
   - **Saubere Release-Basis:** Keine privaten Daten/Pfade im Code, R8/ProGuard-tauglich, neutrale Architektur für spätere Veröffentlichung.
 - **Kleine, prüfbare PRs:** Pro Aufgabe genau ein fokussierter Branch/Worktree und ein PR (mit `Closes #<Issue>`).
 
+- **Sprache (seit 2026-12-25, #214):** Die App ist nur Englisch: Texte in `values/strings.xml`, kein `values-de`, keine deutschen Texte im sichtbaren Teil. **PR-Titel auf Englisch**, aus ihnen entstehen die Update-Texte der Releases. Issues, PR-Beschreibungen und Doku bleiben Deutsch, Code und Kommentare Englisch.
+
 ## 2. Git & Pull Requests
 
 - **Kein direkter Push auf `master` bei autonomen Läufen:** Immer eigenen Branch anlegen (`feat/...`, `fix/...`, `factory/...`, `chore/...`), testen und als Pull Request gegen `master` einreichen.

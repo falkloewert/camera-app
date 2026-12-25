@@ -18,7 +18,7 @@
     <string name="mode_photo">Photo</string>
     <string name="mode_video">Video</string>
     <string name="mode_slow_motion">Slow motion</string>
-    <string name="mode_time_lapse">Time lapse</string>
+    <string name="mode_time_lapse">Time-lapse</string>
     <string name="mode_dual">Dual</string>
     <string name="dual_bubble">Selfie bubble, drag to another corner, pinch to resize, tap for size and look</string>
     <string name="dual_bubble_larger">Larger bubble</string>
@@ -40,7 +40,7 @@
     <string name="open_gallery">Open gallery</string>
     <string name="slow_motion_rate">%1$dx slower</string>
     <string name="time_lapse_factor">%1$dx faster</string>
-    <!-- TalkBack: mode and active strength, e.g. "Time lapse: 5x faster" -->
+    <!-- TalkBack: mode and active strength, e.g. "Time-lapse: 5x faster" -->
     <string name="speed_pill">%1$s: %2$s</string>
     <string name="mode_astro">Astro</string>
     <string name="mode_pano">Pano &amp; 360°</string>
@@ -85,7 +85,7 @@
     </string-array>
     <string-array name="astro_tips_atmosphere">
         <item>Take a moment to look up\nwhile you wait.</item>
-        <item>The light hitting the sensor right now\nhas been travelling for millennia.</item>
+        <item>The light hitting the sensor right now\nhas been traveling for millennia.</item>
         <item>Take a breath.\nThe sky is not going anywhere.</item>
         <item>**Night mode** for your head.</item>
         <item>Some stars in this picture\nmay no longer exist.</item>
@@ -109,7 +109,7 @@
         <item>Speed of light: 300,000 km/s.\nThis photo still takes a while.</item>
         <item>The Earth is turning away beneath\nyour tripod at about 1,000 km/h.</item>
         <item>Andromeda is 2.5 million light-years\naway. Your photo takes less.</item>
-        <item>**Pro tip:** A red torch\npreserves your night vision.</item>
+        <item>**Pro tip:** A red flashlight\npreserves your night vision.</item>
         <item>No flash needed.\nIt wouldn\'t reach Orion anyway.</item>
         <item>Stars don\'t really twinkle –\nthat\'s just our restless atmosphere.</item>
     </string-array>
@@ -164,7 +164,7 @@
     <string name="tab_general">General</string>
     <string name="tab_pro">Pro</string>
     <string name="megapixels">%1$d MP</string>
-    <string name="resolution_night">Chosen at night</string>
+    <string name="resolution_night">The camera chooses at night</string>
     <string name="count_of">%1$d of %2$d</string>
     <string name="setting_photo_aspect">Aspect ratio</string>
     <string name="setting_video_quality">Resolution</string>
@@ -209,7 +209,7 @@
     <string name="message_unsupported">Not supported by this camera</string>
     <string name="message_generic">Something went wrong</string>
     <string name="rail_flash">Flash</string>
-    <string name="rail_torch">Torch</string>
+    <string name="rail_torch">Flashlight</string>
     <string name="rail_filmchen">Filmchen</string>
     <string name="rail_grid">Grid</string>
     <string name="rail_more">More switches</string>
@@ -240,8 +240,8 @@
     <string name="help_developer_hide_summary">Also turns the agent control off</string>
     <string name="help_section_help">Help</string>
     <string name="help_modes">Modes explained</string>
-    <string name="help_modes_summary">Astro, Night, Photo, Pano &amp; 360°, Video, Slow motion, Time lapse, Dual, Filmchen</string>
-    <string name="help_modes_text">Photo: normal photos. With „Auto night“ on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake. Tap the X to cancel it without saving.\n\nAstro: long exposure for stars and darkness. Start it, put the phone down or prop it up; after a short wait and a 3-second countdown it stacks pictures for up to 4 minutes. Tap the X to cancel, the stop square to keep what is there.\n\nPano &amp; 360°: one mode for both. The bottom right shows what you take; tap it to change between Panorama and 360°.\n\nPanorama: a wide or tall picture made of several photos. Hold the phone upright and sweep sideways, or hold it sideways and sweep up or down; guide the dots into the circle as you go. The stop square also saves a part. Not with Dual or Filmchen.\n\n360°: a picture all around you to look around in later. Line up the back camera with the horizon, tap the shutter and guide every dot into the circle; only then the picture is made. Tap the thumbnail and then „View 360°“ to view it. Older ones are in the gallery, marked with the 360° symbol. Not with Dual or Filmchen.\n\nVideo: normal videos with sound.\n\nSlow motion: the video plays slower, pick the strength at the bottom right. No sound, main camera only, up to 2× zoom.\n\nTime lapse: the video plays faster, pick the strength at the bottom right. No sound.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nFilmchen (switch in the rail): not a mode but a target. Photos and videos collect over days in a Filmchen that later becomes a film.</string>
+    <string name="help_modes_summary">Astro, Night, Photo, Pano &amp; 360°, Video, Slow motion, Time-lapse, Dual, Filmchen</string>
+    <string name="help_modes_text">Photo: normal photos. With “Auto night” on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake. Tap the X to cancel it without saving.\n\nAstro: long exposure for stars and darkness. Start it, put the phone down or prop it up; after a short wait and a 3-second countdown it stacks pictures for up to 4 minutes. Tap the X to cancel, the stop square to keep what is there.\n\nPano &amp; 360°: one mode for both. The bottom right shows what you take; tap it to change between Panorama and 360°.\n\nPanorama: a wide or tall picture made of several photos. Hold the phone upright and sweep sideways, or hold it sideways and sweep up or down; guide the dots into the circle as you go. The stop square also saves a part. Not with Dual or Filmchen.\n\n360°: a picture all around you to look around in later. Line up the back camera with the horizon, tap the shutter and guide every dot into the circle; only then the picture is made. Tap the thumbnail and then “View 360°” to view it. Older ones are in the gallery, marked with the 360° symbol. Not with Dual or Filmchen.\n\nVideo: normal videos with sound.\n\nSlow motion: the video plays slower, pick the strength at the bottom right. No sound, main camera only, up to 2× zoom.\n\nTime-lapse: the video plays faster, pick the strength at the bottom right. No sound.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nFilmchen (switch in the rail): not a mode but a target. Photos and videos collect over days in a Filmchen that later becomes a film.</string>
     <string name="help_report">Report a problem</string>
     <string name="help_report_summary">With the time, so it can be found in the log</string>
     <string name="help_report_hint">What happened?</string>
@@ -272,7 +272,7 @@
     <string name="help_news_summary">Changes per version on GitHub</string>
     <string name="help_privacy">Privacy &amp; permissions</string>
     <string name="help_privacy_summary">What the app may do and what it sends</string>
-    <string name="help_privacy_text">Photos, videos, Filmchen, problem reports and the log stay on the phone. No ads, no analytics, no account, no cloud backup.\n\nCamera: for the viewfinder and captures.\n\nMicrophone: only for the sound of videos. Without it the app still works, videos are silent.\n\nRead photos and videos: only after a reinstall, to find the clips of the Filmchen again.\n\nInternet: only for „Update“, the app asks GitHub for the newest version and downloads it. GitHub sees your IP address, nothing else.\n\nInstall apps: only to hand an update to Android; Android asks first.\n\nShare: problem reports and the log only go where you send them in the share menu.</string>
+    <string name="help_privacy_text">Photos, videos, Filmchen, problem reports and the log stay on the phone. No ads, no analytics, no account, no cloud backup.\n\nCamera: for the viewfinder and captures.\n\nMicrophone: only for the sound of videos. Without it the app still works, videos are silent.\n\nRead photos and videos: only after a reinstall, to find the clips of the Filmchen again.\n\nInternet: only for “Update”, the app asks GitHub for the newest version and downloads it. GitHub sees your IP address, nothing else.\n\nInstall apps: only to hand an update to Android; Android asks first.\n\nShare: problem reports and the log only go where you send them in the share menu.</string>
     <string name="help_licenses">Licenses</string>
     <string name="help_licenses_summary">Open source libraries used</string>
     <string name="help_licenses_text">Falks Kamera itself is under the PolyForm Noncommercial License 1.0.0: free for private, noncommercial use, commercial use only with a license from Falk Loewert.\n\nFalks Kamera uses these libraries, all under the Apache License 2.0 (apache.org/licenses/LICENSE-2.0):\n\nAndroid Jetpack (AndroidX): Activity, Core, Lifecycle, Compose, Material 3, CameraX, Media3. © The Android Open Source Project\n\nKotlin, kotlinx.coroutines, kotlinx.serialization. © JetBrains s.r.o.\n\nThe font Roboto Flex is under the SIL Open Font License 1.1.</string>

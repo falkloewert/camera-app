@@ -30,16 +30,16 @@ internal fun CameraScreenState.ruler(control: Control): RulerValue? {
 }
 
 /**
- * Brightness off neutral as text, e.g. „+0,3 EV“; „0“ at neutral. With [warmthText] the only place that writes these
+ * Brightness off neutral as text, e.g. "+0.3 EV"; "0" at neutral. With [warmthText] the only place that writes these
  * values: chip, ruler and TalkBack always name the same number.
  */
-internal fun exposureText(ev: Float?, locale: Locale = Locale.getDefault()): String {
+internal fun exposureText(ev: Float?, locale: Locale = Locale.ENGLISH): String {
     val value = ev ?: 0f
     val tenths = (abs(value) * 10).roundToInt()
     return if (tenths == 0) "0" else signOf(value) + String.format(locale, "%.1f EV", tenths / 10f)
 }
 
-/** Warm/cold from -1 to 1 as text, e.g. „−50 %“. Percent, because one step is 5 %: one decimal would show two steps alike. */
+/** Warm/cold from -1 to 1 as text, e.g. "−50 %". Percent, because one step is 5 %: one decimal would show two steps alike. */
 internal fun warmthText(warmth: Float?): String {
     val value = warmth ?: 0f
     val percent = (abs(value) * 100).roundToInt()
@@ -50,7 +50,7 @@ internal fun warmthText(warmth: Float?): String {
 private fun signOf(value: Float) = if (value < 0) "\u2212" else "+"
 
 /** Real optical focal length, not an assumed lens name or full-frame equivalent. */
-internal fun PreviewReading.infoLine(locale: Locale = Locale.getDefault()): String {
+internal fun PreviewReading.infoLine(locale: Locale = Locale.ENGLISH): String {
     val number = DecimalFormat("0.##", DecimalFormatSymbols.getInstance(locale))
     val auto = if (autoExposure) " A" else ""
     return buildList {

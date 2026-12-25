@@ -4,7 +4,7 @@ set -euo pipefail
 # Headless UI smoke test & visual evidence capture for :app-v2 (de.falkloewert.cameraapp.v2).
 # Requires a booted Android emulator or connected ADB device and a built app-v2 Debug APK.
 # Several devices attached: pick one with ANDROID_SERIAL=<serial> (adb reads it).
-# Buttons are found by content-desc or text (Compose), English or German UI.
+# Buttons are found by content-desc or text (Compose); the app is English only (#214).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APK_PATH="${1:-${ROOT_DIR}/app-v2/build/outputs/apk/debug/app-v2-debug.apk}"
@@ -283,7 +283,7 @@ for perm in CAMERA RECORD_AUDIO; do adb shell pm grant "$APP_PKG" "android.permi
 adb shell am start -W -n "$MAIN_ACTIVITY"
 
 # Step 1: viewfinder is up once the photo shutter is on screen
-find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
+find_ui "Take photo" 60 >/dev/null
 dump_ui "${OUT_DIR}/ui-hierarchy-initial.xml" || true
 assert_alive "launch"
 sleep 5 # let the emulated camera deliver frames
@@ -295,7 +295,7 @@ tap_ui "Open adjustments|Regler öffnen"
 find_ui "Brightness|Helligkeit" >/dev/null
 capture_shot "01b-photo-adjustments"
 photos_before="$(media_count "$PHOTO_DIR")"
-tap_ui "Take photo|Foto aufnehmen"
+tap_ui "Take photo"
 sleep 3
 assert_alive "photo"
 assert_new_media "$PHOTO_DIR" "$photos_before" "photo"
@@ -306,7 +306,7 @@ find_ui "Open adjustments|Regler öffnen" >/dev/null
 
 # Step 2b: the settings sheet with both tabs (#271, #225)
 tap_ui "Settings|Einstellungen"
-find_ui "Photo settings|Fotoeinstellungen" >/dev/null
+find_ui "Photo settings" >/dev/null
 sleep 2
 capture_shot "02b-settings-general"
 tap_ui "Pro"
@@ -314,19 +314,19 @@ sleep 2
 capture_shot "02c-settings-pro"
 assert_alive "settings_sheet"
 adb shell input keyevent KEYCODE_BACK
-find_ui "Take photo|Foto aufnehmen" >/dev/null
+find_ui "Take photo" >/dev/null
 
 # Step 3: video start / stop (the world switch is also a mode-switch transition check)
 switch_without_black "photo-video" "Video" # photo world: only the world switch carries this label
 sleep 4
 videos_before="$(media_count "$MOVIE_DIR")"
-tap_ui "Start video recording|Videoaufnahme starten"
+tap_ui "Start video recording"
 sleep 5
 assert_alive "video_recording"
 capture_shot "03-video-recording"
-tap_ui "Stop video recording|Videoaufnahme stoppen"
+tap_ui "Stop video recording"
 # The shutter offers "start" again once the clip is finalized (slow on emulators)
-find_ui "Start video recording|Videoaufnahme starten" 60 >/dev/null
+find_ui "Start video recording" 60 >/dev/null
 assert_alive "video_stopped"
 assert_new_media "$MOVIE_DIR" "$videos_before" "video"
 capture_shot "04-video-stopped"
@@ -343,7 +343,7 @@ sleep 2
 assert_alive "gallery_overview"
 capture_shot "04c-gallery-overview"
 adb shell input keyevent KEYCODE_BACK
-find_ui "Start video recording|Videoaufnahme starten" 60 >/dev/null
+find_ui "Start video recording" 60 >/dev/null
 assert_alive "gallery_closed"
 
 # Step 4: switch camera (front)
@@ -353,24 +353,24 @@ assert_alive "switch_camera"
 capture_shot "05-camera-switched"
 
 # Step 5: switch mode (time lapse works on front and back camera)
-switch_without_black "video-timelapse" "Time lapse|Zeitraffer"
+switch_without_black "video-timelapse" "Time-lapse"
 sleep 4
 assert_alive "time_lapse_mode"
 capture_shot "06-time-lapse-mode"
 
 # Step 5b: the strength pill opens the sheet, a choice keeps it open and shows on the pill afterwards (#265)
-tap_ui "Time lapse: 5x faster|Zeitraffer: 5-fach schneller"
+tap_ui "Time-lapse: 5x faster"
 find_ui "Speed|Geschwindigkeit" >/dev/null
 tap_ui "30x faster|30-fach schneller"
 sleep 1
 find_ui "Speed|Geschwindigkeit" >/dev/null
 capture_shot "06b-time-lapse-speed"
 adb shell input keyevent KEYCODE_BACK
-find_ui "Time lapse: 30x faster|Zeitraffer: 30-fach schneller" >/dev/null
+find_ui "Time-lapse: 30x faster" >/dev/null
 assert_alive "time_lapse_speed"
 
 # Step 6: back to the photo world (crosses the world switch and the mode change)
-switch_without_black "timelapse-photo" "Photo|Foto"
+switch_without_black "timelapse-photo" "Photo"
 sleep 3
 assert_alive "photo_mode_again"
 
@@ -422,7 +422,7 @@ find_ui "View 360°|360° ansehen" >/dev/null
 tap_ui "Back|Zurück"
 find_ui "Gallery|Galerie" >/dev/null
 adb shell input keyevent KEYCODE_BACK
-find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
+find_ui "Take photo" 60 >/dev/null
 adb shell "rm -f '${SPHERE_REMOTE}'" >/dev/null 2>&1 || true
 adb shell "content call --uri content://media --method scan_file --arg '${SPHERE_REMOTE}'" >/dev/null 2>&1 || true
 
