@@ -6,6 +6,7 @@ import android.net.Uri
 import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
+import android.util.Log
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.core.VectorConverter
@@ -145,6 +146,7 @@ fun SphereViewer(uri: Uri, onClose: () -> Unit) {
             }
         } catch (e: Exception) {
             ensureActive()
+            Log.w(TAG, "Cannot decode sphere image $uri", e)
             failed = true
         }
     }
@@ -257,6 +259,7 @@ private suspend fun PointerInputScope.detectLookAround(decay: DecayAnimationSpec
     }
 }
 
+private const val TAG = "SphereViewer"
 private const val HEAD_BYTES = 128 * 1024
 private const val MAX_PIXELS = 20_000_000L
 private const val MAX_SIDE = 16_384
@@ -337,7 +340,8 @@ private class SphereRenderer(private val image: Bitmap, private val coverage: Co
             val fit = min(1f, side.toFloat() / max(image.width, image.height))
             GLUtils.texImage2D(GL_TEXTURE_2D, 0, if (fit < 1f) image.scale((image.width * fit).toInt(), (image.height * fit).toInt()) else image, 0)
             check(glGetError() == GL_NO_ERROR)
-        } catch (_: RuntimeException) {
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Sphere renderer setup failed", e)
             program = 0
             failed()
         }

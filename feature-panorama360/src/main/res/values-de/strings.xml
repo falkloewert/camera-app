@@ -3,7 +3,6 @@
     <string name="finish">Panorama speichern</string>
     <string name="cancel">Abbrechen</string>
     <string name="close">Schließen</string>
-    <string name="open">360° öffnen</string>
     <string name="retry">Erneut versuchen</string>
     <string name="sensor_failed">Bewegungssensor nicht verfügbar</string>
     <string name="camera_failed">Kamera konnte nicht starten</string>

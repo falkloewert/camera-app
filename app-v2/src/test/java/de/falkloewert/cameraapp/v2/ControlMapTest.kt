@@ -61,7 +61,6 @@ class ControlMapTest {
         // One entry of the bar (#335): both kinds show which one runs and offer the other.
         assertEquals(guided, modesWith(Control.PANO_PILL))
         assertEquals(guided, modesWith(Control.PANO_KIND))
-        assertEquals(listOf(ScreenMode.SPHERE), modesWith(Control.SPHERE_VIEWER))
         assertEquals(standard, modesWith(Control.ZOOM))
         assertEquals(all - ScreenMode.SPHERE, modesWith(Control.LENS_SWITCH))
         for (mode in guided) assertEquals(setOf(Control.LIGHT, Control.DUAL), ControlMap.entry(mode).locked)
