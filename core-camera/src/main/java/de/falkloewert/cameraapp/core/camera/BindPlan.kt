@@ -74,7 +74,11 @@ internal fun bindPlan(
         ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode &&
             camera?.supportsUltraHdr == true && lens !in ultraHdrFailed,
         photoAspect = state.settings.photoAspect.takeIf { state.mode == CaptureMode.PHOTO },
-        photoSize = CameraStateReducer.requestedPhotoSize(state, caps).takeUnless { night },
+        // A refused night session is a normal one before the state has heard of it: it gets the wish too.
+        photoSize = CameraStateReducer.requestedPhotoSize(
+            if (lens in nightFailed) state.copy(nightRefused = state.nightRefused + lens) else state,
+            caps,
+        ),
         videoQuality = if (videoOrLapse && !state.dual) CameraStateReducer.videoQuality(state, camera) else null,
         slowMotionFps = state.slowMotionFps.takeIf { state.mode == CaptureMode.SLOW_MOTION },
         slowMotionProfiles = if (state.mode == CaptureMode.SLOW_MOTION) camera?.highSpeed.orEmpty() else emptyList(),
