@@ -18,8 +18,14 @@ class DaysTest {
         val captures = listOf("2026-12-25T00:10", "2026-12-24T23:50", "2026-12-24T08:00").map(::at)
         assertEquals(
             mapOf(LocalDate.of(2026, 12, 25) to captures.take(1), LocalDate.of(2026, 12, 24) to captures.drop(1)),
-            captures.byDay(berlin),
+            captures.groupBy { it.day(berlin) },
         )
+    }
+
+    @Test
+    fun theTrashGoesByTheDayItIsEmptied() {
+        val deleted = at("2026-12-01T10:00").copy(expiresMs = at("2027-01-24T00:10").takenMs)
+        assertEquals(LocalDate.of(2027, 1, 24), deleted.lastDay(berlin))
     }
 
     @Test

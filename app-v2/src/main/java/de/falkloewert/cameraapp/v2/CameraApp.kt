@@ -265,6 +265,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                 GalleryScreen(
                     start = gallery?.start,
                     captures = viewModel.galleryCaptures,
+                    trash = viewModel.galleryTrash,
                     filmchenTab = gallery?.filmchenTab == true,
                     onFilmchenTab = viewModel::showFilmchenTab,
                     filmchen = {
@@ -294,6 +295,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     onClose = viewModel::closeGallery,
                     onSphere = viewModel::showSphere,
                     onTrash = viewModel::setTrashed,
+                    onDelete = viewModel::deleteForGood,
                     inFilmchen = { controller?.shows(it) == true },
                 )
             }

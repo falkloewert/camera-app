@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.feature.gallery
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import java.time.Instant
@@ -10,11 +11,19 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 
 internal fun Capture.day(zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(takenMs).atZone(zone).toLocalDate()
 
-/** The captures in their order, one group per day. */
-internal fun List<Capture>.byDay(zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, List<Capture>> = groupBy { it.day(zone) }
+/** The day the system empties it out of the trash. */
+internal fun Capture.lastDay(zone: ZoneId = ZoneId.systemDefault()): LocalDate = Instant.ofEpochMilli(expiresMs ?: 0).atZone(zone).toLocalDate()
+
+/** "Noch 29 Tage" until [lastDay]. */
+@Composable
+internal fun daysLeftText(lastDay: LocalDate, today: LocalDate = LocalDate.now()): String {
+    val left = ChronoUnit.DAYS.between(today, lastDay).toInt()
+    return if (left > 0) pluralStringResource(R.plurals.gallery_days_left, left, left) else stringResource(R.string.gallery_days_none)
+}
 
 /** "Heute", "Gestern", "21. Dezember", with the year once it is another one. */
 @Composable
