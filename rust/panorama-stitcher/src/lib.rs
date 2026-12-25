@@ -415,6 +415,7 @@ impl StitchSession {
             prepared.projection.height(),
             self.config.jpeg_quality,
             prepared.gpano.as_ref(),
+            &prepared.projection.view_comment(),
         )?;
 
         let render_report = self.render(&prepared, progress, cancel, |strip_rgb, strip_rows| {

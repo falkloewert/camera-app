@@ -22,6 +22,7 @@ import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenBackupFile
 import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenMedia
+import de.falkloewert.cameraapp.core.media.gallery.MediaStoreCaptures
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
@@ -128,6 +129,11 @@ private val cameraViewModelFactory = viewModelFactory {
             backup = backup,
             backupPickerStart = backupFile.pickerStart,
             exporter = FilmchenExporter.get(application, filmchenMedia, MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media)),
+            captures = MediaStoreCaptures(
+                application,
+                MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media),
+                MediaNaming.relativePath(Environment.DIRECTORY_PICTURES, media),
+            ),
             initialSettings = stored,
         )
     }

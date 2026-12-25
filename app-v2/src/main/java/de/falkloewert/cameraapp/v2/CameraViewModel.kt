@@ -21,6 +21,8 @@ import de.falkloewert.cameraapp.core.camera.PhotoAspect
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
+import de.falkloewert.cameraapp.core.media.gallery.Capture
+import de.falkloewert.cameraapp.core.media.gallery.CaptureSource
 import android.net.Uri
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
@@ -30,12 +32,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -71,7 +75,7 @@ internal const val PHOTO_WAIT_MS = 3_000L
  * ViewModel's scope; without it the camera has no Filmchen. [exporter] outlives the ViewModel; its finished exports
  * go into the manifests here, also one that finished while no ViewModel was alive. [backup] keeps the
  * Filmchen-Sicherung with the Filmchen and the settings and brings them back after a reinstall; its file picker opens
- * in [backupPickerStart].
+ * in [backupPickerStart]. [captures] is what the gallery shows; without it the gallery is empty.
  */
 class CameraViewModel(
     private val engine: CameraEngine,
@@ -85,6 +89,7 @@ class CameraViewModel(
     val backup: FilmchenBackupKeeper? = null,
     val backupPickerStart: Uri? = null,
     hasRotationVector: Boolean = false,
+    private val captures: CaptureSource? = null,
     initialSettings: StoredSettings = settingsStore.load(),
 ) : ViewModel() {
 
@@ -117,10 +122,10 @@ class CameraViewModel(
         }
     }
 
-    private val _filmchenList = MutableStateFlow<FilmchenListRequest?>(null)
+    private val _filmchenEditor = MutableStateFlow<EditorRequest?>(null)
 
-    /** The Filmchen list shows instead of the camera. */
-    val filmchenList: StateFlow<FilmchenListRequest?> = _filmchenList
+    /** The editor of a Filmchen lies over the camera or the gallery; closing it leads back there. */
+    val filmchenEditor: StateFlow<EditorRequest?> = _filmchenEditor
 
     private val _helpOpen = MutableStateFlow(false)
 
@@ -209,6 +214,7 @@ class CameraViewModel(
             }
             backup.start(viewModelScope, filmchen, settings) { applySettings(decode(it::get)) }
         }
+        findLastSaved()
     }
 
     /** The settings of a Filmchen-Sicherung taken over after a reinstall; saved like any change. */
@@ -333,9 +339,6 @@ class CameraViewModel(
     /** The UI played the cue [id]; a newer cue stays. */
     fun onCueHandled(id: Long) = local.update { if (it.cue?.id == id) it.copy(cue = null) else it }
 
-    /** The gallery intent found no app. */
-    fun onViewerMissing() = local.update { it.withMessage(MessageKind.NO_VIEWER) }
-
     /**
      * [afterRequest] is true once the system dialog ran; only then does a missing grant with
      * no rationale mean "blocked for good" instead of "not asked yet".
@@ -384,12 +387,11 @@ class CameraViewModel(
     }
 
     /** [taken] in epoch milliseconds. Stitching takes a while, a photo taken since then stays in front. */
-    fun panoramaSaved(uri: String, sphere: Boolean, taken: Long) = local.update {
-        if (taken < it.lastSavedAt) it
-        else it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO, sphere = sphere), lastSavedAt = taken)
+    fun panoramaSaved(uri: String, taken: Long) = local.update {
+        if (taken < it.lastSavedAt) it else it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO), lastSavedAt = taken)
     }
 
-    /** Sphere on display, opened from the thumbnail or the notification. */
+    /** Sphere or panorama to look around in, opened from the gallery, the 360° mode or the notification. */
     private val _sphere = MutableStateFlow<String?>(null)
     val sphere: StateFlow<String?> = _sphere
 
@@ -781,31 +783,79 @@ class CameraViewModel(
 
     /**
      * The thumbnail of [uri] could not be loaded because the medium is gone (deleted in the gallery): drop it,
-     * so no dead link stays clickable. A newer capture is kept.
+     * so no dead link stays clickable, and the next one takes its place. A newer capture is kept.
      */
-    fun onThumbnailMissing(uri: String) =
+    fun onThumbnailMissing(uri: String) {
         local.update { if (it.lastSaved?.uri == uri) it.copy(lastSaved = null) else it }
-
-    fun openFilmchenList(highlight: String? = null) = afterPhotos { _filmchenList.value = FilmchenListRequest(highlight) }
-
-    fun closeFilmchenList() {
-        _filmchenList.value = null
+        findLastSaved()
     }
 
-    /** The editor of [folder] over the list; back returns to the list. */
-    fun openFilmchenEditor(folder: String) = afterPhotos {
-        _filmchenList.value = (_filmchenList.value ?: FilmchenListRequest(null)).copy(editing = folder)
+    /** An empty thumbnail shows the newest capture in the media store; one taken meanwhile stays. */
+    private fun findLastSaved() {
+        if (captures == null || local.value.lastSaved != null) return
+        viewModelScope.launch {
+            val newest = captures.latest() ?: return@launch
+            // Every video counts as VIDEO here, the thumbnail and the gallery make no difference.
+            val media = SavedMedia(newest.uri, if (newest.photo) CaptureMode.PHOTO else CaptureMode.VIDEO, found = true)
+            local.update { if (it.lastSaved == null) it.copy(lastSaved = media, lastSavedAt = newest.takenMs) else it }
+        }
     }
 
+    private val _gallery = MutableStateFlow<GalleryRequest?>(null)
+
+    /** The gallery shows instead of the camera (#117). */
+    val gallery: StateFlow<GalleryRequest?> = _gallery
+    val galleryCaptures: Flow<List<Capture>> = captures?.all ?: emptyFlow()
+
+    /** A tap on the thumbnail while a photo is being saved: opens once it is, see [openGallery]. */
+    private var galleryWish: Job? = null
+
+    /**
+     * The thumbnail's tap: the gallery at the last capture, or its overview while there is none. A clip of a Filmchen
+     * opens in the editor there. Leaving the camera would fail a photo still being saved, so that one comes first and is
+     * the capture then shown. [filmchenTab]: at the overview's tab with the Filmchen instead.
+     */
+    fun openGallery(filmchenTab: Boolean = false) {
+        if (galleryWish?.isActive == true) return
+        galleryWish = viewModelScope.launch {
+            withTimeoutOrNull(GALLERY_WAIT_MS) { engine.state.first { it.photosInProgress == 0 } } ?: return@launch
+            val last = local.value.lastSaved?.takeUnless { filmchenTab }
+            val folder = last?.let { filmchenOf(it) }
+            // Something else started while it waited.
+            if (currentScreenState().thumbnailLeaves) return@launch
+            if (last != null && folder != null) openFilmchenEditor(folder, last.uri) else _gallery.value = GalleryRequest(last?.uri, filmchenTab)
+        }
+    }
+
+    /** The folder of the Filmchen [media] is in. A clip just taken may still be joining it. */
+    private suspend fun filmchenOf(media: SavedMedia): String? {
+        val controller = filmchen ?: return null
+        return withTimeoutOrNull(GALLERY_WAIT_MS) {
+            controller.state.first { controller.filmchenOf(media.uri) != null || (it.loaded && media.subfolder == null) }
+            controller.filmchenOf(media.uri)?.folder
+        }
+    }
+
+    fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show) }
+
+    fun closeGallery() {
+        _gallery.value = null
+        findLastSaved()
+    }
+
+    /** Back to the camera from the gallery and the editor, e.g. to continue filming. */
+    fun backToCamera() {
+        _filmchenEditor.value = null
+        closeGallery()
+    }
+
+    /** [at]: the clip to begin at. */
+    fun openFilmchenEditor(folder: String, at: String? = null) = afterPhotos { _filmchenEditor.value = EditorRequest(folder, at) }
+
+    /** Back leads to the gallery: as it was left, or to all captures if the editor was opened from the camera. */
     fun closeFilmchenEditor() {
-        _filmchenList.value = _filmchenList.value?.copy(editing = null)
-    }
-
-    /** Thumbnail tap: a Filmchen clip opens its Filmchen in the list; false for any other capture. */
-    fun openFilmchenOf(uri: String): Boolean {
-        val folder = filmchen?.filmchenOf(uri)?.folder ?: return false
-        openFilmchenList(folder)
-        return true
+        if (_gallery.value == null) _gallery.value = GalleryRequest(null)
+        _filmchenEditor.value = null
     }
 
     /** The „?“ in the band over the viewfinder; only where it shows ([CameraScreenState.showHelp]). */
@@ -870,8 +920,11 @@ class CameraViewModel(
     }
 }
 
-/**
- * The Filmchen list is open, [highlight] marks the Filmchen the camera's thumbnail pointed at; [editing] = the
- * editor of that Filmchen is open over it.
- */
-data class FilmchenListRequest(val highlight: String?, val editing: String? = null)
+/** The editor of the Filmchen [folder] is open, first at the clip [at]. */
+data class EditorRequest(val folder: String, val at: String? = null)
+
+/** The gallery is open, first at the capture [start]; null = at the overview. [filmchenTab]: its tab with the Filmchen. */
+data class GalleryRequest(val start: String?, val filmchenTab: Boolean = false)
+
+/** A photo is usually saved within a second; past this the tap has long been forgotten. */
+private const val GALLERY_WAIT_MS = 5_000L

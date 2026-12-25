@@ -160,11 +160,11 @@ fun FilmchenRecordingMark(name: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The Filmchen card (#127): a switch on/off with what the next clips go to beside it, the way to the list, and while
+ * The Filmchen card (#127): a switch on/off with what the next clips go to beside it, and below
  * "Aufnahmen speichern in" with a new Filmchen first and the open ones, dimmed while off (a tap switches on with
  * that one). Switching on picks a new one, which only starts with the next clip, so off and on again leaves no empty
  * Filmchen. Each open one has the pencil (rename) and the arrow straight into its editor ([onOpenEditor]), also
- * while off.
+ * while off. All of them, also finished ones and the trash, are in the gallery (#117).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -173,7 +173,6 @@ fun FilmchenSheet(
     onChoose: (String) -> Unit,
     onNew: () -> Unit,
     onOff: () -> Unit,
-    onShowAll: () -> Unit,
     onRename: (String, String) -> Unit,
     onOpenEditor: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -260,14 +259,6 @@ fun FilmchenSheet(
                             }
                         }
                     },
-                )
-            }
-            // Until the gallery leads there (#117): the only way to finished ones, the trash and an old backup.
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.filmchen_all)) },
-                    colors = colors,
-                    modifier = Modifier.clickableRow { choose(onShowAll) },
                 )
             }
         }

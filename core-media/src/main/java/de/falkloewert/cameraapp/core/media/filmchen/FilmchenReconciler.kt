@@ -155,7 +155,7 @@ object FilmchenReconciler {
     }
 }
 
-private val OWN_NAME = Regex("""(?:^|_)(?:IMG|VID|SLO|TLP)_(\d{8}_\d{6})(?!\d)""")
+private val OWN_NAME = Regex("""(?:^|_)(?:IMG|VID|SLO|TLP|PANO|SPHERE)_(\d{8}_\d{6})(?!\d)""")
 private val NAME_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
 
 /**

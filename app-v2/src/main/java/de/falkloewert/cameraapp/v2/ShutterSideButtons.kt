@@ -115,12 +115,12 @@ internal fun PauseButton(paused: Boolean, counting: Boolean, enabled: Boolean, g
     }
 }
 
-/** Thumbnail of the last capture; tap opens it in the gallery. Counter-rotates with the glyphs. */
+/** Thumbnail of the last capture; tap opens the gallery there, without one its overview. Counter-rotates with the glyphs. */
 @Composable
 internal fun LastCaptureThumbnail(
     media: SavedMedia?,
     glyphAngle: State<Float>,
-    onClick: (SavedMedia) -> Unit,
+    onClick: () -> Unit,
     onMissing: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -135,7 +135,7 @@ internal fun LastCaptureThumbnail(
             loaded.getOrNull()
         }
     }
-    val description = stringResource(if (media != null) R.string.open_last_capture else R.string.no_capture_yet)
+    val description = stringResource(if (media != null) R.string.open_last_capture else R.string.open_gallery)
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     Box(
         modifier = modifier
@@ -145,7 +145,7 @@ internal fun LastCaptureThumbnail(
             .background(overlayContainer())
             .border(1.dp, scheme.outline, shape)
             .semantics { contentDescription = description }
-            .clickable(enabled = media != null, role = Role.Button) { media?.let(onClick) },
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         val thumbnail = bitmap

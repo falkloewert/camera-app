@@ -1,0 +1,146 @@
+package de.falkloewert.cameraapp.feature.gallery
+
+import android.content.Context
+import android.view.LayoutInflater
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import de.falkloewert.cameraapp.core.media.gallery.Capture
+import kotlinx.coroutines.delay
+
+/** The one player of the viewer; it holds the video of the page in view, see [show]. */
+@Stable
+internal class VideoState(context: Context) : Player.Listener {
+    private val player = ExoPlayer.Builder(context)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        .setHandleAudioBecomingNoisy(true)
+        .build()
+        .also { it.addListener(this) }
+
+    /** The video in the player; its page shows the picture once [ready]. */
+    var uri by mutableStateOf<String?>(null)
+        private set
+    var ready by mutableStateOf(false)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    var positionMs by mutableLongStateOf(0)
+        private set
+
+    /** Loads the video, paused at its start; null empties the player. */
+    fun show(uri: String?) {
+        if (uri == this.uri) return
+        this.uri = uri
+        ready = false
+        failed = false
+        positionMs = 0
+        player.pause()
+        if (uri == null) return player.clearMediaItems()
+        player.setMediaItem(MediaItem.fromUri(uri.toUri()))
+        player.prepare()
+    }
+
+    fun toggle() {
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else player.play()
+    }
+
+    fun pause() = player.pause()
+
+    fun seek(ms: Long) {
+        positionMs = ms
+        player.seekTo(ms)
+    }
+
+    suspend fun followPosition() {
+        while (true) {
+            positionMs = player.currentPosition
+            delay(POSITION_MS)
+        }
+    }
+
+    fun attach(view: PlayerView) {
+        view.player = player
+    }
+
+    fun release() = player.release()
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        playing = isPlaying
+        // Also the end, which the loop above no longer sees.
+        if (!isPlaying) positionMs = player.currentPosition
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        // Else it stays "playing" at the end and a seek back would start it.
+        if (playbackState == Player.STATE_ENDED) player.pause()
+    }
+
+    override fun onRenderedFirstFrame() {
+        ready = true
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        failed = true
+    }
+
+    private companion object {
+        const val POSITION_MS = 50L
+    }
+}
+
+/** One video: the player's picture once this page is in view, a still before that. */
+@Composable
+internal fun VideoPage(capture: Capture, tiles: Tiles, video: VideoState, onTap: () -> Unit) {
+    val tap by rememberUpdatedState(onTap)
+    val mine = video.uri == capture.uri
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { tap() } }) {
+        if (mine && video.failed) {
+            Unreadable()
+            return@Box
+        }
+        if (mine) {
+            LaunchedEffect(video.playing) { if (video.playing) video.followPosition() }
+            AndroidView(
+                factory = { LayoutInflater.from(it).inflate(R.layout.gallery_player_view, null) as PlayerView },
+                update = {
+                    video.attach(it)
+                    it.keepScreenOn = video.playing
+                },
+                onRelease = { it.player = null },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (!mine || !video.ready) {
+            val still by produceState(tiles.cached(capture.uri), capture.uri) { if (value == null) value = tiles.load(capture.uri.toUri()) }
+            still?.let {
+                Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+}

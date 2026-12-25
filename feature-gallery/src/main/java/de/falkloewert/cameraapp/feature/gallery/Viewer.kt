@@ -1,0 +1,351 @@
+package de.falkloewert.cameraapp.feature.gallery
+
+import android.content.pm.ActivityInfo
+import android.view.WindowInsets as SystemInsets
+import android.view.WindowInsetsController
+import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.LocalActivity
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import de.falkloewert.cameraapp.core.media.gallery.Capture
+import de.falkloewert.cameraapp.core.ui.components.Presence
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * [captures] one at a time over the whole screen, first [first]. Swiping sideways goes on, swiping down or back leaves,
+ * a tap takes the controls away and back. Turns with the phone, unlike the rest of the app.
+ */
+@Composable
+internal fun Viewer(
+    first: Capture,
+    captures: List<Capture>,
+    tiles: Tiles,
+    onSeen: (Capture) -> Unit,
+    onBack: () -> Unit,
+    onOverview: () -> Unit,
+    onSphere: (uri: String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pager = rememberPagerState(initialPage = captures.indexOf(first).coerceAtLeast(0)) { captures.size }
+    val capture = captures[pager.currentPage.coerceIn(captures.indices)]
+    val settled = captures.getOrNull(pager.settledPage)
+    val video = remember { VideoState(context) }
+    DisposableEffect(video) { onDispose(video::release) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { video.pause() }
+
+    var controls by remember { mutableStateOf(true) }
+    var zoomed by remember { mutableStateOf(false) }
+    var hdr by remember { mutableStateOf(false) }
+    // Every touch of the controls keeps them a while longer over a playing video.
+    var touches by remember { mutableIntStateOf(0) }
+    LaunchedEffect(settled?.uri) {
+        zoomed = false
+        hdr = false
+        settled?.let(onSeen)
+        video.show(settled?.takeIf { !it.photo }?.uri)
+    }
+    LaunchedEffect(video.playing, controls, touches) {
+        // With TalkBack they stay, nothing could bring them back unseen.
+        if (!video.playing || !controls || context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) return@LaunchedEffect
+        delay(CONTROLS_MS)
+        controls = false
+    }
+    TurnsWithThePhone()
+    SystemBars(visible = controls)
+    HdrWindow(hdr)
+
+    val snackbar = remember { SnackbarHostState() }
+    val noApp = stringResource(R.string.gallery_no_app)
+    fun hand(opened: Boolean) {
+        if (!opened) scope.launch { snackbar.showSnackbar(noApp) }
+    }
+
+    var down by remember { mutableFloatStateOf(0f) }
+    val leaveAt = with(LocalDensity.current) { LEAVE_DISTANCE.toPx() }
+    Box(Modifier.fillMaxSize()) {
+        HorizontalPager(
+            state = pager,
+            key = { captures[it].uri },
+            userScrollEnabled = !zoomed,
+            pageSpacing = 16.dp,
+            beyondViewportPageCount = 1,
+            modifier = Modifier
+                .fillMaxSize()
+                .draggable(
+                    rememberDraggableState { down = (down + it).coerceAtLeast(0f) },
+                    Orientation.Vertical,
+                    enabled = !zoomed,
+                    onDragStopped = { if (down > leaveAt) onBack() else animate(down, 0f) { value, _ -> down = value } },
+                )
+                .graphicsLayer {
+                    translationY = down
+                    alpha = 1f - (down / size.height).coerceIn(0f, 1f)
+                },
+        ) { page ->
+            val shown = captures[page]
+            val description = shown.description()
+            val toggleLabel = stringResource(R.string.gallery_controls)
+            Box(
+                Modifier.fillMaxSize().semantics {
+                    contentDescription = description
+                    onClick(toggleLabel) {
+                        controls = !controls
+                        true
+                    }
+                },
+            ) {
+                if (shown.photo) {
+                    PhotoPage(shown, tiles, settled = shown.uri == settled?.uri, { controls = !controls }, { zoomed = it }, { hdr = it })
+                } else {
+                    VideoPage(shown, tiles, video) { controls = !controls }
+                }
+                // On its picture, so it goes along with it.
+                val mine = video.uri == shown.uri
+                Presence(if (controls && !zoomed) Presence.SHOWN else Presence.GONE, Modifier.align(Alignment.Center)) {
+                    when {
+                        !shown.photo && !(mine && video.failed) -> MiddleButton(
+                            if (mine && video.playing) R.drawable.ic_gallery_pause else R.drawable.ic_gallery_play,
+                            if (mine && video.playing) R.string.gallery_pause else R.string.gallery_play,
+                        ) {
+                            touches++
+                            if (mine) video.toggle()
+                        }
+                        shown.sphere -> MiddleButton(R.drawable.ic_gallery_sphere, R.string.gallery_view_sphere) { onSphere(shown.uri) }
+                        shown.panorama -> MiddleButton(R.drawable.ic_gallery_panorama, R.string.gallery_view_panorama) { onSphere(shown.uri) }
+                    }
+                }
+            }
+        }
+
+        val presence = if (controls) Presence.SHOWN else Presence.GONE
+        Presence(presence, Modifier.align(Alignment.TopCenter)) {
+            TopControls(capture, onBack) { hand(openWith(context, capture)) }
+        }
+        Presence(presence, Modifier.align(Alignment.BottomCenter)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, SCRIM)))
+                    .windowInsetsPadding(viewerInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .padding(top = 24.dp, bottom = 8.dp),
+            ) {
+                if (!capture.photo) {
+                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs) {
+                        touches++
+                        video.seek(it)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
+                    Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, capture)) }
+                    Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
+                }
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(viewerInsets).padding(bottom = 128.dp))
+    }
+}
+
+@Composable
+private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(0f to SCRIM, 0.6f to SCRIM.copy(alpha = 0.5f), 1f to Color.Transparent))
+            .windowInsetsPadding(viewerInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(painterResource(R.drawable.ic_gallery_back), stringResource(R.string.gallery_back), tint = CameraChromeColors.primaryGlyph)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+            Text(dayText(capture.day()), style = MaterialTheme.typography.titleMedium, color = CameraChromeColors.primaryGlyph)
+            Text(
+                timeText(capture),
+                style = MaterialTheme.typography.bodyMedium,
+                color = CameraChromeColors.primaryGlyph,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(painterResource(R.drawable.ic_gallery_more), stringResource(R.string.gallery_more), tint = CameraChromeColors.primaryGlyph)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.gallery_open_with)) }, onClick = {
+                    menu = false
+                    onOpenWith()
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Action(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .widthIn(min = 80.dp, max = 128.dp)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = CameraChromeColors.primaryGlyph)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun SeekRow(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit) {
+    val label = stringResource(R.string.gallery_position)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(durationText(positionMs), style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+        Slider(
+            value = positionMs.coerceIn(0, durationMs).toFloat(),
+            onValueChange = { onSeek(it.toLong()) },
+            valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = label },
+        )
+        Text(durationText(durationMs), style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+    }
+}
+
+/** The one thing to do with a capture, in its middle. */
+@Composable
+private fun MiddleButton(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) {
+    Box(
+        Modifier.size(64.dp).clip(CircleShape).background(CameraChromeColors.overlayContainer).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), stringResource(label), tint = CameraChromeColors.primaryGlyph, modifier = Modifier.size(32.dp))
+    }
+}
+
+/** In place of a photo or video that cannot be read. */
+@Composable
+internal fun Unreadable() {
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Text(
+            stringResource(R.string.gallery_unreadable),
+            style = MaterialTheme.typography.bodyLarge,
+            color = CameraChromeColors.primaryGlyph,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The app is fixed to portrait; a landscape video would be a narrow strip there. Follows the system's rotation lock. */
+@Composable
+private fun TurnsWithThePhone() {
+    val activity = LocalActivity.current ?: return
+    DisposableEffect(activity) {
+        val before = activity.requestedOrientation
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        onDispose { activity.requestedOrientation = before }
+    }
+}
+
+/** The system's bars come and go with the controls; back when the viewer leaves. */
+@Composable
+private fun SystemBars(visible: Boolean) {
+    val bars = LocalActivity.current?.window?.insetsController ?: return
+    LaunchedEffect(bars, visible) {
+        bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (visible) bars.show(SystemInsets.Type.systemBars()) else bars.hide(SystemInsets.Type.systemBars())
+    }
+    DisposableEffect(bars) { onDispose { bars.show(SystemInsets.Type.systemBars()) } }
+}
+
+/** Ultra HDR photos only shine in a window that asks for it. */
+@Composable
+private fun HdrWindow(hdr: Boolean) {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window, hdr) {
+        if (hdr) window.colorMode = ActivityInfo.COLOR_MODE_HDR
+        onDispose { if (hdr) window.colorMode = ActivityInfo.COLOR_MODE_DEFAULT }
+    }
+}
+
+/** Whether the bars show or not, so the controls never jump. */
+private val viewerInsets: WindowInsets
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable get() = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.navigationBarsIgnoringVisibility).union(WindowInsets.displayCutout)
+
+private val SCRIM = Color.Black.copy(alpha = 0.75f)
+private val LEAVE_DISTANCE = 110.dp
+private const val CONTROLS_MS = 3_000L

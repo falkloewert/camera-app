@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gallery_title">Gallery</string>
+    <string name="gallery_tab_captures">Photos &amp; videos</string>
+    <string name="gallery_tab_filmchen">Filmchen</string>
+    <string name="gallery_back">Back</string>
+    <string name="gallery_empty">No photos or videos yet.</string>
+    <string name="gallery_today">Today</string>
+    <string name="gallery_yesterday">Yesterday</string>
+    <string name="gallery_photo">Photo, %1$s</string>
+    <string name="gallery_video">Video, %1$s</string>
+    <string name="gallery_panorama">Panorama, %1$s</string>
+    <string name="gallery_sphere">360° picture, %1$s</string>
+    <string name="gallery_open">Open</string>
+    <string name="gallery_more">More options</string>
+    <string name="gallery_overview">Overview</string>
+    <string name="gallery_share">Share</string>
+    <string name="gallery_edit">Edit</string>
+    <string name="gallery_open_with">Open in another app</string>
+    <string name="gallery_view_sphere">View 360°</string>
+    <string name="gallery_view_panorama">Look around</string>
+    <string name="gallery_play">Play</string>
+    <string name="gallery_pause">Pause</string>
+    <string name="gallery_position">Position</string>
+    <string name="gallery_controls">Show or hide controls</string>
+    <string name="gallery_no_app">No app found for this</string>
+    <string name="gallery_unreadable">This file can\'t be shown</string>
+</resources>

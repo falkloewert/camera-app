@@ -261,13 +261,14 @@ pub struct StreamingJpegEncoder<W: Write> {
 
 impl<W: Write> StreamingJpegEncoder<W> {
     /// Creates a new streaming JPEG encoder and immediately writes SOI, JFIF APP0, optional
-    /// GPano XMP APP1, DQT, SOF0, DHT, and SOS headers.
+    /// GPano XMP APP1, a comment, DQT, SOF0, DHT, and SOS headers.
     pub fn new(
         writer: W,
         width: u32,
         height: u32,
         quality: u8,
         gpano: Option<&GpanoMetadata>,
+        comment: &str,
     ) -> Result<Self, StitchError> {
         if width == 0 || height == 0 {
             return Err(StitchError::InvalidConfig(
@@ -310,6 +311,10 @@ impl<W: Write> StreamingJpegEncoder<W> {
             let app1 = meta.to_jpeg_app1_segment()?;
             bw.write_raw(&app1)?;
         }
+        // COM
+        bw.write_raw(&[0xFF, 0xFE])?;
+        bw.write_raw(&((comment.len() + 2) as u16).to_be_bytes())?;
+        bw.write_raw(comment.as_bytes())?;
 
         // DQT (0 = luma, 1 = chroma)
         write_dqt(&mut bw, 0, &q_luma_zz)?;
@@ -622,7 +627,7 @@ mod tests {
         }
 
         let meta = GpanoMetadata::full_equirectangular(width, height, 42.0, Some(6));
-        let mut enc = StreamingJpegEncoder::new(Vec::new(), width, height, 95, Some(&meta))
+        let mut enc = StreamingJpegEncoder::new(Vec::new(), width, height, 95, Some(&meta), "note")
             .expect("create encoder");
         // Stream in uneven chunks (11 rows at a time).
         let mut y = 0u32;
