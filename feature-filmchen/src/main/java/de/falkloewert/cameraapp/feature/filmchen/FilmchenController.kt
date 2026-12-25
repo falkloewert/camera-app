@@ -15,6 +15,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
 import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
 import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
 import de.falkloewert.cameraapp.core.media.filmchen.clipsUsedBesides
+import de.falkloewert.cameraapp.core.media.filmchen.isSameMedium
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -607,6 +608,9 @@ class FilmchenController(
     /** The Filmchen a saved clip belongs to (the oldest, not its duplicate), e.g. for the thumbnail of the last capture. */
     fun filmchenOf(uri: String): Filmchen? =
         _state.value.all.filter { f -> f.deletedAt == null && uri in f.allUris }.minByOrNull { it.createdAt }
+
+    /** Whether a film shows [uri] of the gallery, so it gets a gap without it. */
+    fun shows(uri: String): Boolean = _state.value.all.any { f -> f.deletedAt == null && f.clips.any { isSameMedium(it.uri, uri) } }
 
     /** The saved clip joins its Filmchen, a new one gets its manifest now; the folder on disk fills the rest. */
     private suspend fun Snapshot.addClip(folder: String, uri: String, photo: Boolean): Snapshot {

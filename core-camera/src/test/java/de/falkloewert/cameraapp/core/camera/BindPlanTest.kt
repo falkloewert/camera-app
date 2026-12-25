@@ -4,6 +4,7 @@ import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.FpsRange
 import de.falkloewert.cameraapp.core.camera.capability.HighSpeedProfile
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.PhotoSize
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +44,33 @@ class BindPlanTest {
         assertFalse(p.videoPhoto)
         assertTrue(p.watchWhiteBalance)
         assertEquals(null, p.scanError)
+    }
+
+    @Test
+    fun theSmallPhotoSizeOnlyShapesTheNormalPhotoSession() {
+        val small = state.copy(settings = state.settings.copy(photoResolution = PhotoResolution.SAVING))
+        assertEquals(PhotoSize(3264, 2448), plan(small).photoSize)
+        assertEquals(null, plan().photoSize)
+        // Night (chosen or auto in the dark), astro, dual and video take their own sizes.
+        assertEquals(null, plan(small.copy(nightMode = true)).photoSize)
+        assertEquals(null, plan(small.copy(sceneDark = true)).photoSize)
+        assertEquals(null, plan(small.copy(astroMode = true)).photoSize)
+        assertEquals(null, plan(small.copy(dual = true)).photoSize)
+        assertEquals(null, plan(small.copy(mode = CaptureMode.VIDEO)).photoSize)
+        // A lens whose night bind failed takes the normal session, and that one gets the wish again.
+        assertEquals(PhotoSize(3264, 2448), plan(small.copy(sceneDark = true), nightFailed = setOf(LensFacing.BACK)).photoSize)
+    }
+
+    @Test
+    fun choosingTheSizeRebindsOnlyWhereItActs() {
+        fun choose(s: CameraUiState) = CameraStateReducer.reduce(s, CameraAction.SetPhotoResolution(PhotoResolution.SAVING), caps).state
+        assertEquals(BindingStatus.BINDING, choose(state).binding)
+        // Auto night in the dark: the wish is kept, the running night session is not rebuilt.
+        val dark = choose(state.copy(sceneDark = true))
+        assertEquals(BindingStatus.BOUND, dark.binding)
+        assertEquals(PhotoResolution.SAVING, dark.settings.photoResolution)
+        val busy = choose(state.copy(photosInProgress = 1))
+        assertEquals(PhotoResolution.FULL, busy.settings.photoResolution)
     }
 
     @Test

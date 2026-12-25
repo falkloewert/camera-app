@@ -1,6 +1,8 @@
 package de.falkloewert.cameraapp.core.camera
 
 import androidx.camera.video.VideoRecordEvent.Finalize
+import de.falkloewert.cameraapp.core.camera.capability.PhotoSize
+import de.falkloewert.cameraapp.core.camera.capability.PhotoSizes
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
@@ -176,6 +178,10 @@ class FakeCameraEngine(
                     zoomRange = ZoomRange(0.5f, 30f),
                     supportsNight = true,
                     supportsAstro = true,
+                    photoSizes = mapOf(
+                        PhotoAspect.RATIO_4_3 to PhotoSizes(PhotoSize(4080, 3072), saving = PhotoSize(3264, 2448)),
+                        PhotoAspect.RATIO_16_9 to PhotoSizes(PhotoSize(4032, 2268)),
+                    ),
                     supportsManualWhiteBalance = true,
                     supportsTimeLapse = true,
                     hasFlashUnit = true,

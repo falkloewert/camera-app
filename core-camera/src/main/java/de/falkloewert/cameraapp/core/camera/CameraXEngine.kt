@@ -338,7 +338,7 @@ class CameraXEngine(
                 }
             }
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
-            is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
+            is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect, is CameraAction.SetPhotoResolution,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
             is CameraAction.SetAstroMode, is CameraAction.RestoreSettings,
             ->

@@ -133,6 +133,7 @@ private val cameraViewModelFactory = viewModelFactory {
                 application,
                 MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media),
                 MediaNaming.relativePath(Environment.DIRECTORY_PICTURES, media),
+                filmchenMedia,
             ),
             initialSettings = stored,
         )

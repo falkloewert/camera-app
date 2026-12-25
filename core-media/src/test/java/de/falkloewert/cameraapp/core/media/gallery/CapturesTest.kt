@@ -1,6 +1,9 @@
 package de.falkloewert.cameraapp.core.media.gallery
 
 import de.falkloewert.cameraapp.core.media.filmchen.takenMsOfName
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -62,5 +65,19 @@ class CapturesTest {
         assertTrue(photo("FK_PANO_20261224_101500.jpg").panorama)
         assertTrue(photo("FK_PANO_20261224_101500.jpg").fromCamera)
         assertFalse(photo("FK_IMG_20261224_101500.jpg").run { sphere || panorama })
+    }
+
+    @Test
+    fun theTrashGoesByTheDayItIsEmptied() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        fun deleted(id: Int, until: String) = row(album, id = id, name = "$id.mp4", taken = id * 1000L)!!
+            .copy(expiresMs = LocalDateTime.parse(until).atZone(berlin).toInstant().toEpochMilli())
+        val old = deleted(9, "2027-01-23T23:50")
+        // Deleted together, the seconds between them mean nothing.
+        val first = deleted(1, "2027-01-24T00:10:01")
+        val second = deleted(2, "2027-01-24T00:10:00")
+
+        assertEquals(listOf(second, first, old), listOf(old, first, second).lastDeletedFirst(berlin))
+        assertEquals(LocalDate.of(2027, 1, 24), first.lastDay(berlin))
     }
 }

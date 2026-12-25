@@ -18,6 +18,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -30,6 +31,7 @@ import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -221,6 +223,7 @@ class CameraViewModel(
     private fun applySettings(settings: StoredSettings) {
         val camera = settings.camera
         engine.dispatch(CameraAction.SetPhotoAspect(camera.photoAspect))
+        engine.dispatch(CameraAction.SetPhotoResolution(camera.photoResolution))
         engine.dispatch(CameraAction.RestoreSettings(camera.light, camera.videoQuality))
         engine.dispatch(CameraAction.SetBubbleSize(camera.bubbleSize))
         // The looks first: a style that is not among them would be stepped past.
@@ -677,6 +680,7 @@ class CameraViewModel(
     fun setGrid(on: Boolean) = local.update { it.copy(grid = on) }
 
     fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))
+    fun setPhotoResolution(resolution: PhotoResolution) = engine.dispatch(CameraAction.SetPhotoResolution(resolution))
 
     fun setLight(light: LightMode) = engine.dispatch(CameraAction.SetLight(light))
 
@@ -806,6 +810,7 @@ class CameraViewModel(
     /** The gallery shows instead of the camera (#117). */
     val gallery: StateFlow<GalleryRequest?> = _gallery
     val galleryCaptures: Flow<List<Capture>> = captures?.all ?: emptyFlow()
+    val galleryTrash: Flow<List<Capture>> = captures?.trash ?: emptyFlow()
 
     /** A tap on the thumbnail while a photo is being saved: opens once it is, see [openGallery]. */
     private var galleryWish: Job? = null
@@ -837,6 +842,19 @@ class CameraViewModel(
     }
 
     fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show) }
+
+    /** Moves captures of the gallery to the system's trash or back, also if the gallery closes meanwhile. Returns the ones that moved. */
+    suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String> = viewModelScope.async {
+        val moved = captures?.setTrashed(uris, trashed).orEmpty()
+        if (moved.isEmpty()) return@async moved
+        // The newest may be another one now. The gallery only opens with every photo saved, so nothing newer gets lost.
+        local.update { it.copy(lastSaved = null) }
+        findLastSaved()
+        moved
+    }.await()
+
+    /** Deletes captures in the system's trash for good, also if the gallery closes meanwhile. Returns the ones that are gone. */
+    suspend fun deleteForGood(uris: List<String>): List<String> = viewModelScope.async { captures?.delete(uris).orEmpty() }.await()
 
     fun closeGallery() {
         _gallery.value = null
