@@ -247,6 +247,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Timer `TIMER` | Leiste, aufgeklappt | – | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – |
+| Foto-Auflösung `PHOTO_RESOLUTION` | Einstellungs-Blatt | – | – | ✓ | – | – | – | – | – | – | – |
 | Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | – | – | ✓ | – | – | ✓ |
 | Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | – | – | ✓ | – | – | – | ✓ | – | – |
 | Blasen-Look `BUBBLE_LOOK` | an der Blase | – | – | – | ✓ | – | – | – | ✓ | – | – |

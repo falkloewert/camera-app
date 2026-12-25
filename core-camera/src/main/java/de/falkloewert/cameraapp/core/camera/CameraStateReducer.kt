@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.camera
 
+import de.falkloewert.cameraapp.core.camera.capability.PhotoSize
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
@@ -122,6 +123,16 @@ object CameraStateReducer {
         (state.nightMode || state.settings.light == LightMode.AUTO_NIGHT && state.sceneDark) &&
             state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode &&
             caps.forFacing(state.lens)?.supportsNight == true && state.lens !in state.nightRefused
+
+    /**
+     * The photo size a normal photo session of [state] asks for; null leaves the choice to CameraX, which takes the
+     * largest (also in night, astro, dual and every other mode, which ignore the wish).
+     */
+    fun requestedPhotoSize(state: CameraUiState, caps: CameraCapabilities): PhotoSize? {
+        if (state.settings.photoResolution != PhotoResolution.SAVING) return null
+        if (state.mode != CaptureMode.PHOTO || state.dual || state.astroMode || nightActive(state, caps)) return null
+        return caps.forFacing(state.lens)?.photoSizes?.get(state.settings.photoAspect)?.saving
+    }
 
     /** The astro mode of [state] runs a photo capture on a lens that supports it (#224). */
     fun astroActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
@@ -439,6 +450,17 @@ object CameraStateReducer {
                 // The frame of the old session no longer counts; the viewfinder shows the wish until the next bind.
                 else -> state.copy(settings = state.settings.copy(photoAspect = action.aspect), boundPhotoAspect = null).let {
                     accept(if (state.mode == CaptureMode.PHOTO) rebinding(it) else it)
+                }
+            }
+
+            is CameraAction.SetPhotoResolution -> {
+                val next = state.copy(settings = state.settings.copy(photoResolution = action.resolution))
+                when {
+                    action.resolution == state.settings.photoResolution -> ignore(state)
+                    // Night, astro, dual and a lens without a smaller size: the wish alone, no new session.
+                    requestedPhotoSize(state, caps) == requestedPhotoSize(next, caps) -> accept(next)
+                    state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                    else -> accept(rebinding(next))
                 }
             }
 

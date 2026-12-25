@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.camera
 
+import de.falkloewert.cameraapp.core.camera.capability.PhotoSize
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.HighSpeedProfile
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -30,6 +31,8 @@ internal data class BindPlan(
     val ultraHdr: Boolean,
     /** Frame of the photo capture; null outside photo mode. */
     val photoAspect: PhotoAspect?,
+    /** Smaller size asked of the normal photo session (#225); null takes the largest. */
+    val photoSize: PhotoSize?,
     /** Quality of normal video or time lapse; null outside those modes and in dual, which has its own. */
     val videoQuality: VideoQuality?,
     /** Target high-speed frame rate; null outside slow motion. */
@@ -71,6 +74,7 @@ internal fun bindPlan(
         ultraHdr = state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode &&
             camera?.supportsUltraHdr == true && lens !in ultraHdrFailed,
         photoAspect = state.settings.photoAspect.takeIf { state.mode == CaptureMode.PHOTO },
+        photoSize = CameraStateReducer.requestedPhotoSize(state, caps).takeUnless { night },
         videoQuality = if (videoOrLapse && !state.dual) CameraStateReducer.videoQuality(state, camera) else null,
         slowMotionFps = state.slowMotionFps.takeIf { state.mode == CaptureMode.SLOW_MOTION },
         slowMotionProfiles = if (state.mode == CaptureMode.SLOW_MOTION) camera?.highSpeed.orEmpty() else emptyList(),

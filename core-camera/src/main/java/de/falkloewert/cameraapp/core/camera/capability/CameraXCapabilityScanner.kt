@@ -2,9 +2,11 @@ package de.falkloewert.cameraapp.core.camera.capability
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.os.Build
 import android.util.Log
 import androidx.camera.camera2.interop.cameraId
 import androidx.camera.core.CameraInfo
@@ -22,11 +24,11 @@ import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
 import de.falkloewert.cameraapp.core.camera.zoomRangeOf
+import kotlin.math.hypot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.hypot
 
 /** Result of [CameraXCapabilityScanner.scanFast]: fast startup capabilities plus the acquired provider. */
 internal data class FastScanResult(
@@ -186,6 +188,8 @@ object CameraXCapabilityScanner {
         val videoQualities = Recorder.getVideoCapabilities(info).getSupportedQualities(DynamicRange.SDR)
             .mapNotNull { it.toVideoQuality() }
             .sorted()
+        val ultraHdr = ImageCapture.getImageCaptureCapabilities(info)
+            .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR)
         val raw = physicalLenses(manager, chars)
         // Only use the logical camera as 1x reference when it reports a single focal length: Camera2 does not
         // guarantee that multi-element arrays put the main lens first (some OEMs sort ascending [UW, Main, Tele]).
@@ -205,9 +209,9 @@ object CameraXCapabilityScanner {
                 (short / (2.0 * main.focalLengthMm)).takeIf { it in 0.18..1.9 }
             } else null,
             highSpeed = emptyList(),
-            supportsUltraHdr = ImageCapture.getImageCaptureCapabilities(info)
-                .supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR),
+            supportsUltraHdr = ultraHdr,
             supportsRaw = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW),
+            photoSizes = photoSizes(jpegSizes(chars, ultraHdr)),
             supportsNight = false,
             supportsAstro = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) &&
                 (chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.upper ?: 0L) >= ASTRO_MIN_MAX_EXPOSURE_NS,
@@ -221,6 +225,16 @@ object CameraXCapabilityScanner {
             supportsVideoSnapshot = videoQualities.isNotEmpty() &&
                 chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL) in VIDEO_SNAPSHOT_LEVELS,
         )
+    }
+
+    /** JPEG sizes a photo session takes; with Ultra HDR only those it also has as JPEG_R, so the file matches the row. */
+    private fun jpegSizes(chars: CameraCharacteristics, ultraHdr: Boolean): List<PhotoSize> {
+        val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return emptyList()
+        fun sizes(format: Int) = map.getOutputSizes(format)?.map { PhotoSize(it.width, it.height) }.orEmpty()
+        val jpeg = sizes(ImageFormat.JPEG)
+        if (!ultraHdr || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return jpeg
+        val jpegR = sizes(ImageFormat.JPEG_R).toSet()
+        return jpeg.filter { it in jpegR }.ifEmpty { jpeg }
     }
 
     private fun physicalLenses(manager: CameraManager, chars: CameraCharacteristics): List<RawLens> =

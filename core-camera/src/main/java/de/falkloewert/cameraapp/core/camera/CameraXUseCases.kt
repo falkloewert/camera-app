@@ -19,6 +19,7 @@ import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.effects.OverlayEffect
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionSessionConfig
@@ -30,6 +31,7 @@ import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
+import de.falkloewert.cameraapp.core.camera.capability.PhotoSize
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.HighSpeedPlanner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
@@ -112,11 +114,21 @@ internal class BoundUseCases(
             PhotoAspect.RATIO_4_3 -> AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
             PhotoAspect.RATIO_16_9 -> AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
         }
-        fun newCapture(ultraHdr: Boolean, captureMode: Int) = ImageCapture.Builder()
+        fun newCapture(ultraHdr: Boolean, captureMode: Int, size: PhotoSize? = null) = ImageCapture.Builder()
             .setTargetRotation(current.targetRotation)
             .setCaptureMode(captureMode)
             .setJpegQuality(100)
-            .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(ratio)
+                    .apply {
+                        if (size != null) {
+                            val fallback = ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                            setResolutionStrategy(ResolutionStrategy(Size(size.width, size.height), fallback))
+                        }
+                    }
+                    .build(),
+            )
             .apply { if (ultraHdr) setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) }
             .build()
         if (night != null) {
@@ -142,7 +154,7 @@ internal class BoundUseCases(
             ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
         }
         fun bindWith(ultraHdr: Boolean): Camera {
-            val capture = newCapture(ultraHdr, captureMode)
+            val capture = newCapture(ultraHdr, captureMode, photo.photoSize)
             val preview = newPreview(target, ratio, photo.watchWhiteBalance, astro = photo.astro)
             return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
                 .also { imageCapture = capture }

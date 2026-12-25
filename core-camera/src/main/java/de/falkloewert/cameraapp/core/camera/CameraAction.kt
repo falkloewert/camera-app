@@ -108,6 +108,9 @@ sealed interface CameraAction {
     /** Photo frame; rebinds in photo mode, not while a photo is still processed. */
     data class SetPhotoAspect(val aspect: PhotoAspect) : CameraAction
 
+    /** Wanted photo size (#225). It only changes the normal photo session, night and astro keep their own. */
+    data class SetPhotoResolution(val resolution: PhotoResolution) : CameraAction
+
     /** Video quality, one of the lens's `videoQualities`; rebinds in video and time lapse, not while recording. */
     data class SetVideoQuality(val quality: VideoQuality) : CameraAction
 
