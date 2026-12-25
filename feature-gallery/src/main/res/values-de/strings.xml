@@ -25,4 +25,10 @@
     <string name="gallery_controls">Bedienung ein- oder ausblenden</string>
     <string name="gallery_no_app">Keine passende App gefunden</string>
     <string name="gallery_unreadable">Diese Datei lässt sich nicht anzeigen</string>
+    <string name="gallery_delete">Löschen</string>
+    <string name="gallery_trashed">In den Papierkorb gelegt</string>
+    <string name="gallery_trashed_filmchen">In den Papierkorb gelegt, fehlt jetzt in einem Filmchen</string>
+    <string name="gallery_undo">Rückgängig</string>
+    <string name="gallery_trash_failed">Löschen hat nicht geklappt</string>
+    <string name="gallery_undo_failed">Zurückholen hat nicht geklappt</string>
 </resources>

@@ -390,6 +390,18 @@ internal fun parseExternalMediaCollection(uri: String): Pair<String, Long>? {
 }
 
 /**
+ * Whether [clip] of a Filmchen shows the media store item [uri]: the same row, or picked from the gallery. The photo
+ * picker has URIs of its own that end with the row's id, for media on the phone behind the name of its provider.
+ */
+fun isSameMedium(clip: String, uri: String): Boolean {
+    if (clip == uri) return true
+    val id = parseExternalMediaCollection(uri)?.second ?: return false
+    return clip.startsWith("content://media/picker") && clip.endsWith("$LOCAL_PICKER_ITEM$id")
+}
+
+private const val LOCAL_PICKER_ITEM = "/com.android.providers.media.photopicker/media/"
+
+/**
  * Classifies missing clip URIs from the MediaStore `IS_TRASHED` lookup and read permission (#113):
  * never marks a hidden URI as permanently gone while [!canSeeEarlierInstalls].
  */

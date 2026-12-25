@@ -39,6 +39,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -870,7 +871,14 @@ class CameraViewModelTest {
         override val all get() = flowOf(stored)
         override suspend fun latest(): Capture? {
             answers.first { it }
-            return stored.firstOrNull()
+            return stored.firstOrNull { it.uri !in trash }
+        }
+
+        val trash = mutableSetOf<String>()
+        var refuses = false
+        override suspend fun setTrashed(uri: String, trashed: Boolean): Boolean {
+            if (!refuses) if (trashed) trash += uri else trash -= uri
+            return !refuses
         }
     }
 
@@ -912,6 +920,22 @@ class CameraViewModelTest {
         captures.stored = emptyList()
         vm.onThumbnailMissing("content://stored/1")
         assertNull(state.lastSaved)
+    }
+
+    @Test
+    fun theThumbnailFollowsTheTrashAndTheUndo() = runTest {
+        val captures = FakeCaptures(listOf(stored(2), stored(1)))
+        vm = CameraViewModel(engine, captures = captures)
+
+        assertTrue(vm.setTrashed("content://stored/2", trashed = true))
+        assertEquals("content://stored/1", state.lastSaved?.uri)
+
+        assertTrue(vm.setTrashed("content://stored/2", trashed = false))
+        assertEquals("content://stored/2", state.lastSaved?.uri)
+
+        captures.refuses = true
+        assertFalse(vm.setTrashed("content://stored/2", trashed = true))
+        assertEquals("content://stored/2", state.lastSaved?.uri)
     }
 
     @Test
