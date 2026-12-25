@@ -134,7 +134,7 @@ Alle vertikalen Anker sind ab der **unteren Bildschirmkante** im Hochformat-Koor
 ### 6.0 Statusleiste (seit #63)
 - **Kamera-Seite immersiv:** die Android-Statusleiste ist ausgeblendet, ein Wisch vom oberen Rand holt sie vorübergehend zurück (transient, sie legt sich über das Bild und schiebt nichts). Die Navigationsleiste bleibt unberührt. Die Einstellungs- und Filmchen-Blätter halten sie ebenfalls aus (`HideStatusBarInDialog`).
 - **Kein Layout-Sprung:** der Platz oben bleibt immer reserviert, in der Höhe der Statusleiste bzw. des Kamera-Lochs (`cameraTopInsets`, liest die Insets unabhängig von der Sichtbarkeit). Das Schwarzband über dem Sucher ist damit frei für spätere Info-Chips (§6.1); Sucher, Kopfzeile und Bedienelemente sitzen genauso wie mit sichtbarer Leiste.
-- **Andere Bildschirme behalten die Leiste:** Berechtigungs-Seite, Filmchen-Liste und -Editor, auch Export-Blatt darüber. Sie kommt beim Verlassen der Kamera-Seite zurück.
+- **Andere Bildschirme behalten die Leiste:** Berechtigungs-Seite, Übersicht der Galerie, Filmchen-Editor, auch Export-Blatt darüber. Sie kommt beim Verlassen der Kamera-Seite zurück.
 - **Bekannte Grenze:** Android zeigt die Leiste kurz selbst, wenn die Kamera startet (Datenschutz-Punkt für Kamera in Benutzung) und beim App-Start, bis die Kamera-Seite steht.
 
 ### 6.1 Kopfband (Top Bar)
@@ -295,10 +295,10 @@ Ein Knopf wie „Ganz zeigen“: an = hinterlegtes Symbol. Ist das Bild einmal b
 
 ### 6.9 Galerie (#117)
 
-- **Betrachter:** Aufnahme randlos auf Schwarz. Oben Zurück, Tag und Uhrzeit, ⋮ („In anderer App öffnen“); unten Übersicht · Teilen · Bearbeiten (öffnet eine andere App). Bei einem Filmchen-Clip steht der Name neben der Uhrzeit und „Im Filmchen öffnen“ statt Bearbeiten, Übersicht führt zur Filmchen-Liste. Beide Leisten auf einem Verlauf nach Schwarz (75 %), Symbole weiß, Tippflächen mindestens 48 dp.
+- **Betrachter:** Aufnahme randlos auf Schwarz. Oben Zurück, Tag und Uhrzeit, ⋮ („In anderer App öffnen“); unten Übersicht · Teilen · Bearbeiten (öffnet eine andere App). Bei einem Filmchen-Clip steht der Name neben der Uhrzeit und „Im Filmchen öffnen“ statt Bearbeiten. Beide Leisten auf einem Verlauf nach Schwarz (75 %), Symbole weiß, Tippflächen mindestens 48 dp.
 - **Gesten:** seitlich wischen = nächste Aufnahme, nach unten ab 110 dp oder Zurück = verlassen, Tipp = Bedienung und Systemleisten aus und ein, Doppeltipp und zwei Finger = Zoom (nur Fotos, scharf nachgeladen). Beim Abspielen geht die Bedienung nach 3 s, mit TalkBack bleibt sie.
 - **Video:** startet erst auf Tipp (Knopf 64 dp in der Mitte), Schieber mit Zeiten über den Aktionen. **360°-Bild:** flach, in der Mitte „360° ansehen“.
-- **Übersicht:** nur Hochformat, Kacheln quadratisch nach Tagen („Heute“, „Gestern“, Datum). Videos tragen die Länge, Panorama und 360° ihr Symbol. Zurück aus dem Betrachter landet auf der zuletzt gesehenen Kachel.
+- **Übersicht:** nur Hochformat, zwei Reiter. „Übersicht“ öffnet immer „Fotos & Videos“; „Filmchen“ ist die Filmchen-Liste, das Filmchen des zuletzt gesehenen Clips ist markiert. Zurück aus dem Editor führt dorthin, wo er geöffnet wurde (Reiter, Betrachter, Kamera). „Fotos & Videos“: Kacheln quadratisch nach Tagen („Heute“, „Gestern“, Datum). Videos tragen die Länge, Panorama und 360° ihr Symbol. Zurück aus dem Betrachter landet auf der zuletzt gesehenen Kachel.
 
 ## 7. Gesten, Animationen & Haptik
 

@@ -191,9 +191,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 else -> done { viewModel.openHelp() }
             }
             AgentPage.CAMERA.id -> if (page() == AgentPage.GUIDED) unavailable("Eine geführte Serie am Gerät beenden.") else done {
-                viewModel.closeGallery()
                 viewModel.closeHelp()
-                viewModel.closeFilmchenList()
+                viewModel.backToCamera()
             }
             // The thumbnail.
             AgentPage.GALLERY.id -> when {
@@ -201,13 +200,12 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 viewModel.currentScreenState().thumbnailLeaves -> unavailable("Das Vorschaubild ist während Aufnahme, Countdown und Nachtfoto weg.")
                 else -> done { viewModel.openGallery() }
             }
-            // „Alle Filmchen“ in the Filmchen sheet.
+            // The thumbnail, „Übersicht“ and there the tab „Filmchen“.
             AgentPage.FILMCHEN_LIST.id -> when {
                 page() != AgentPage.CAMERA -> unavailable("Die Filmchen-Liste öffnet sich von der Kamera-Seite.")
-                // The chip shows once the Filmchen are loaded.
-                viewModel.filmchen?.state?.value?.loaded != true || !viewModel.currentScreenState().showFilmchen ->
-                    unavailable("Der Filmchen-Knopf ist gerade nicht da.")
-                else -> done { viewModel.openFilmchenList() }
+                viewModel.filmchen == null -> unavailable("Filmchen gibt es hier nicht.")
+                viewModel.currentScreenState().thumbnailLeaves -> unavailable("Das Vorschaubild ist während Aufnahme, Countdown und Nachtfoto weg.")
+                else -> done { viewModel.openGallery(filmchen = true) }
             }
             else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id, AgentPage.GALLERY.id, AgentPage.FILMCHEN_LIST.id))
         }
@@ -309,13 +307,13 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     /** As [de.falkloewert.cameraapp.v2.CameraApp] chooses what to show. */
     fun page(): AgentPage {
-        // The list needs the Filmchen controller, else the camera stays.
-        val list = viewModel.filmchenList.value?.takeIf { viewModel.filmchen != null }
+        val gallery = viewModel.gallery.value
         return when {
             viewModel.currentScreenState().access != CameraAccess.GRANTED -> AgentPage.PERMISSION
-            list?.editing != null -> AgentPage.FILMCHEN_EDITOR
-            list != null -> AgentPage.FILMCHEN_LIST
-            viewModel.gallery.value != null -> AgentPage.GALLERY
+            // The editor needs the Filmchen controller, else the page under it stays.
+            viewModel.filmchenEditor.value != null && viewModel.filmchen != null -> AgentPage.FILMCHEN_EDITOR
+            gallery?.filmchenTab == true -> AgentPage.FILMCHEN_LIST
+            gallery != null -> AgentPage.GALLERY
             viewModel.helpOpen.value -> AgentPage.HELP
             viewModel.guided.value != null -> AgentPage.GUIDED
             else -> AgentPage.CAMERA

@@ -931,6 +931,27 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun theEditorLeadsBackToWhereItWasOpened() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(stored(1))))
+        startSession()
+
+        vm.openFilmchenEditor("2026-12-25")
+        vm.closeFilmchenEditor()
+        assertNull("from the card back to the camera", vm.gallery.value)
+
+        vm.openGallery()
+        vm.showFilmchenTab(true)
+        vm.openFilmchenEditor("2026-12-25")
+        vm.closeFilmchenEditor()
+        assertEquals(GalleryRequest("content://stored/1", filmchenTab = true), vm.gallery.value)
+
+        vm.openFilmchenEditor("2026-12-25")
+        vm.backToCamera()
+        assertNull(vm.filmchenEditor.value)
+        assertNull("continue filming", vm.gallery.value)
+    }
+
+    @Test
     fun theGalleryWaitsForThePhotoBeingSaved() {
         val camera = PendingPhotos()
         vm = CameraViewModel(camera, captures = FakeCaptures(listOf(stored(1))))

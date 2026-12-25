@@ -72,7 +72,7 @@ internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
  * ViewModel's scope; without it the camera has no Filmchen. [exporter] outlives the ViewModel; its finished exports
  * go into the manifests here, also one that finished while no ViewModel was alive. [backup] keeps the
  * Filmchen-Sicherung with the Filmchen and the settings and brings them back after a reinstall; its file picker opens
- * in [backupPickerStart]. [captures] is what the gallery shows; without it there is none.
+ * in [backupPickerStart]. [captures] is what the gallery shows; without it the gallery is empty.
  */
 class CameraViewModel(
     private val engine: CameraEngine,
@@ -119,10 +119,10 @@ class CameraViewModel(
         }
     }
 
-    private val _filmchenList = MutableStateFlow<FilmchenListRequest?>(null)
+    private val _filmchenEditor = MutableStateFlow<String?>(null)
 
-    /** The Filmchen list shows instead of the camera. */
-    val filmchenList: StateFlow<FilmchenListRequest?> = _filmchenList
+    /** The folder of the Filmchen whose editor lies over the camera or the gallery; closing it leads back there. */
+    val filmchenEditor: StateFlow<String?> = _filmchenEditor
 
     private val _helpOpen = MutableStateFlow(false)
 
@@ -810,37 +810,37 @@ class CameraViewModel(
     /**
      * The thumbnail's tap: the gallery at the last capture, or its overview while there is none. Leaving the camera
      * would fail a photo still being saved, so that one comes first and is the capture then shown.
+     * [filmchen]: at the overview's tab with the Filmchen instead.
      */
-    fun openGallery() {
-        if (captures == null || galleryWish?.isActive == true) return
+    fun openGallery(filmchen: Boolean = false) {
+        if (galleryWish?.isActive == true) return
         galleryWish = viewModelScope.launch {
             withTimeoutOrNull(GALLERY_WAIT_MS) { engine.state.first { it.photosInProgress == 0 } } ?: return@launch
             // Something else started while it waited.
             if (currentScreenState().thumbnailLeaves) return@launch
-            _gallery.value = GalleryRequest(local.value.lastSaved?.uri)
+            _gallery.value = if (filmchen) GalleryRequest(null, filmchenTab = true) else GalleryRequest(local.value.lastSaved?.uri)
         }
     }
+
+    fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show) }
 
     fun closeGallery() {
         _gallery.value = null
         findLastSaved()
     }
 
-    fun openFilmchenList(highlight: String? = null) {
-        _filmchenList.value = FilmchenListRequest(highlight)
+    /** Back to the camera from the gallery and the editor, e.g. to continue filming. */
+    fun backToCamera() {
+        closeFilmchenEditor()
+        closeGallery()
     }
 
-    fun closeFilmchenList() {
-        _filmchenList.value = null
-    }
-
-    /** The editor of [folder] over the list; back returns to the list. */
     fun openFilmchenEditor(folder: String) {
-        _filmchenList.value = (_filmchenList.value ?: FilmchenListRequest(null)).copy(editing = folder)
+        _filmchenEditor.value = folder
     }
 
     fun closeFilmchenEditor() {
-        _filmchenList.value = _filmchenList.value?.copy(editing = null)
+        _filmchenEditor.value = null
     }
 
     /** The „?“ in the band over the viewfinder; only where it shows ([CameraScreenState.showHelp]). */
@@ -890,14 +890,8 @@ class CameraViewModel(
     }
 }
 
-/**
- * The Filmchen list is open, [highlight] marks the Filmchen of the clip the gallery showed; [editing] = the
- * editor of that Filmchen is open over it.
- */
-data class FilmchenListRequest(val highlight: String?, val editing: String? = null)
-
-/** The gallery is open, first at the capture [start]; null = at the overview. */
-data class GalleryRequest(val start: String?)
+/** The gallery is open, first at the capture [start]; null = at the overview. [filmchenTab]: its tab with the Filmchen. */
+data class GalleryRequest(val start: String?, val filmchenTab: Boolean = false)
 
 /** A photo is usually saved within a second; past this the tap has long been forgotten. */
 private const val GALLERY_WAIT_MS = 5_000L

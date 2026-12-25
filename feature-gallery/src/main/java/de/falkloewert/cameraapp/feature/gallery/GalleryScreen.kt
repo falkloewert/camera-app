@@ -8,9 +8,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -22,22 +22,22 @@ import kotlinx.coroutines.flow.Flow
 /** The Filmchen a clip belongs to: its [folder] and the [name] the user knows. */
 data class ClipFilmchen(val folder: String, val name: String)
 
-/** One opening of the viewer at [uri]; not a value, so opening the same capture again starts anew. */
-private class Opened(val uri: String, val fromOverview: Boolean)
-
 /**
  * The app's own gallery (#117): the viewer at [start] (the camera's last capture), swiping through the captures, and
- * the overview of all of them, which comes first without a [start]. A Filmchen clip stays among the clips of its Filmchen
- * and leads to [onFilmchen] instead of the overview; [filmchenOf] knows it, null for a clip no Filmchen uses any more.
- * [onSphere] shows a 360° picture to look around in.
+ * the overview with a tab for all of them and one for the Filmchen ([filmchenTab], [filmchen]), which comes first without
+ * a [start]. A Filmchen clip stays among the clips of its Filmchen; [filmchenOf] knows it, null for a clip no Filmchen
+ * uses any more. [filmchen] marks the Filmchen of the clip shown last ([ClipFilmchen.folder]). [onSphere] shows a 360°
+ * picture to look around in. Everything is saveable: back from the editor it is where it was.
  */
 @Composable
 fun GalleryScreen(
     start: String?,
     captures: Flow<List<Capture>>,
     filmchenOf: @Composable (uri: String) -> ClipFilmchen?,
+    filmchenTab: Boolean,
+    onFilmchenTab: (Boolean) -> Unit,
+    filmchen: @Composable (highlight: String?) -> Unit,
     onClose: () -> Unit,
-    onFilmchen: (folder: String) -> Unit,
     onEditFilmchen: (folder: String) -> Unit,
     onSphere: (uri: String) -> Unit,
 ) {
@@ -45,33 +45,49 @@ fun GalleryScreen(
     val resolver = LocalContext.current.contentResolver
     val tiles = remember { Tiles(resolver) }
     val grid = rememberLazyGridState()
-    var opened by remember { mutableStateOf(start?.let { Opened(it, fromOverview = false) }) }
-    var lastSeen by remember { mutableStateOf<String?>(null) }
+    var viewing by rememberSaveable { mutableStateOf(start != null) }
+    var fromOverview by rememberSaveable { mutableStateOf(false) }
+    // In the viewer; the overview scrolls to it once and forgets it.
+    var seen by rememberSaveable { mutableStateOf(start) }
+    var highlight by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val viewing = opened
-    BackHandler { if (viewing?.fromOverview == true) opened = null else onClose() }
-    if (viewing == null) {
+    BackHandler { if (viewing && fromOverview) viewing = false else onClose() }
+    if (!viewing) {
         val album = remember(all) { all?.filter { it.filmchen == null } }
-        Overview(album, tiles, grid, lastSeen, onBack = onClose, onOpen = { opened = Opened(it.uri, fromOverview = true) })
+        Overview(
+            filmchenTab = filmchenTab,
+            onFilmchenTab = onFilmchenTab,
+            onBack = onClose,
+            filmchen = { filmchen(highlight) },
+        ) {
+            Captures(album, tiles, grid, comingFrom = seen, onShown = { seen = null }) {
+                seen = it.uri
+                fromOverview = true
+                viewing = true
+            }
+        }
         return
     }
     Box(Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground)) {
         val loaded = all
-        if (loaded != null) key(viewing) {
-            val first = remember { loaded.firstOrNull { it.uri == viewing.uri } }
+        if (loaded != null) {
+            val first = remember { loaded.firstOrNull { it.uri == seen } }
             val list = remember(loaded) { loaded.filter { first != null && it.filmchen == first.filmchen } }
             if (first == null || list.isEmpty()) {
                 // Deleted elsewhere, or not visible to the app.
-                LaunchedEffect(Unit) { opened = null }
+                LaunchedEffect(Unit) { viewing = false }
             } else {
                 Viewer(
                     first = first,
                     captures = list,
                     tiles = tiles,
                     filmchenOf = filmchenOf,
-                    onSeen = { lastSeen = it.uri },
-                    onBack = { if (viewing.fromOverview) opened = null else onClose() },
-                    onOverview = { folder -> if (folder != null) onFilmchen(folder) else opened = null },
+                    onSeen = { seen = it.uri },
+                    onBack = { if (fromOverview) viewing = false else onClose() },
+                    onOverview = { folder ->
+                        highlight = folder
+                        viewing = false
+                    },
                     onEditFilmchen = onEditFilmchen,
                     onSphere = onSphere,
                 )

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="gallery_title">Galerie</string>
+    <string name="gallery_tab_captures">Fotos &amp; Videos</string>
+    <string name="gallery_tab_filmchen">Filmchen</string>
     <string name="gallery_back">Zurück</string>
     <string name="gallery_empty">Noch keine Fotos und Videos.</string>
     <string name="gallery_today">Heute</string>

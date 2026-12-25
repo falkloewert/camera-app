@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -70,7 +71,7 @@ import java.util.concurrent.atomic.AtomicReference
 fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: HelpServices) {
     val activity = LocalActivity.current ?: return
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val filmchenList by viewModel.filmchenList.collectAsStateWithLifecycle()
+    val filmchenEditor by viewModel.filmchenEditor.collectAsStateWithLifecycle()
     val guided by viewModel.guided.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
     val gallery by viewModel.gallery.collectAsStateWithLifecycle()
@@ -207,11 +208,15 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         }
     }
 
+    // The gallery stays as it was while the editor of a Filmchen shows instead; closed it forgets.
+    val pages = rememberSaveableStateHolder()
+    LaunchedEffect(gallery == null) { if (gallery == null) pages.removeState(GALLERY_PAGE) }
+
     when (state.access) {
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
         // Instead of the camera, which unbinds meanwhile.
-        CameraAccess.GRANTED -> if (filmchenList?.editing != null && filmchen != null) {
-            val folder = filmchenList?.editing
+        CameraAccess.GRANTED -> if (filmchenEditor != null && filmchen != null) {
+            val folder = filmchenEditor
             val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null }
             BackHandler(onBack = viewModel::closeFilmchenEditor)
             when {
@@ -226,7 +231,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     onBack = viewModel::closeFilmchenEditor,
                     onContinueFilming = {
                         controller.choose(editing.folder)
-                        viewModel.closeFilmchenList()
+                        viewModel.backToCamera()
                     },
                     onExport = { viewModel.exporter?.choose(editing.folder) },
                     onRename = controller::rename,
@@ -241,51 +246,47 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     },
                 )
             }
-        } else if (filmchenList != null && filmchen != null) {
-            BackHandler(onBack = viewModel::closeFilmchenList)
-            FilmchenListScreen(
-                state = filmchen,
-                onBack = viewModel::closeFilmchenList,
-                onOpen = viewModel::openFilmchenEditor,
-                onExport = { folder -> viewModel.exporter?.choose(folder) },
-                onContinue = { folder ->
-                    controller.choose(folder)
-                    viewModel.closeFilmchenList()
-                },
-                onSaveToGallery = { folder, onDone -> controller.saveToGallery(folder, onDone = onDone) },
-                onDuplicate = controller::duplicate,
-                onRename = controller::rename,
-                onDelete = controller::delete,
-                onRestore = controller::restore,
-                onTrashClips = controller::trashClips,
-                onRestoreClips = controller::restoreClips,
-                sizes = controller::sizes,
-                highlight = filmchenList?.highlight,
-                top = {
-                    val backup = viewModel.backup
-                    val pickerStart = viewModel.backupPickerStart
-                    if (backup != null && pickerStart != null) FilmchenBackupCard(backup, pickerStart)
-                },
-            )
         } else if (gallery != null) {
-            GalleryScreen(
-                start = gallery?.start,
-                captures = viewModel.galleryCaptures,
-                filmchenOf = { uri ->
-                    // Read from the state, so a renamed or just loaded Filmchen shows.
-                    remember(filmchen, uri) { controller?.filmchenOf(uri) }?.let { ClipFilmchen(it.folder, FilmchenLabels.name(it, rememberDateText())) }
-                },
-                onClose = viewModel::closeGallery,
-                onFilmchen = { folder ->
-                    viewModel.closeGallery()
-                    viewModel.openFilmchenList(folder)
-                },
-                onEditFilmchen = { folder ->
-                    viewModel.closeGallery()
-                    viewModel.openFilmchenEditor(folder)
-                },
-                onSphere = viewModel::showSphere,
-            )
+            pages.SaveableStateProvider(GALLERY_PAGE) {
+                GalleryScreen(
+                    start = gallery?.start,
+                    captures = viewModel.galleryCaptures,
+                    filmchenOf = { uri ->
+                        // Read from the state, so a renamed or just loaded Filmchen shows.
+                        remember(filmchen, uri) { controller?.filmchenOf(uri) }?.let { ClipFilmchen(it.folder, FilmchenLabels.name(it, rememberDateText())) }
+                    },
+                    filmchenTab = gallery?.filmchenTab == true,
+                    onFilmchenTab = viewModel::showFilmchenTab,
+                    filmchen = { highlight ->
+                        if (filmchen != null) FilmchenListScreen(
+                            state = filmchen,
+                            onOpen = viewModel::openFilmchenEditor,
+                            onExport = { folder -> viewModel.exporter?.choose(folder) },
+                            onContinue = { folder ->
+                                controller.choose(folder)
+                                viewModel.backToCamera()
+                            },
+                            onSaveToGallery = { folder, onDone -> controller.saveToGallery(folder, onDone = onDone) },
+                            onDuplicate = controller::duplicate,
+                            onRename = controller::rename,
+                            onDelete = controller::delete,
+                            onRestore = controller::restore,
+                            onTrashClips = controller::trashClips,
+                            onRestoreClips = controller::restoreClips,
+                            sizes = controller::sizes,
+                            highlight = highlight,
+                            top = {
+                                val backup = viewModel.backup
+                                val pickerStart = viewModel.backupPickerStart
+                                if (backup != null && pickerStart != null) FilmchenBackupCard(backup, pickerStart)
+                            },
+                        )
+                    },
+                    onClose = viewModel::closeGallery,
+                    onEditFilmchen = viewModel::openFilmchenEditor,
+                    onSphere = viewModel::showSphere,
+                )
+            }
         } else if (helpOpen) {
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
@@ -331,6 +332,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         )
     }
 }
+
+private const val GALLERY_PAGE = "gallery"
 
 private fun Activity.permissionCheck(permission: String) = PermissionCheck(
     granted = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED,
