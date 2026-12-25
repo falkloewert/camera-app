@@ -27,7 +27,7 @@ internal class StitchRequest(val job: PanoramaJob, val output: File, availableBy
         val (w, h, count, xmp) = stats
         if (w <= 0 || h <= 0 || count != job.frames.size.toLong() || when (job.projection) {
                 Projection.SPHERE -> w != 2 * h || xmp != 1L
-                Projection.HORIZONTAL -> xmp != 1L
+                Projection.HORIZONTAL -> false // GPano only after a full turn (#345)
                 Projection.VERTICAL -> xmp != 0L // cropped to the filled area, a short sweep may end up wide
             }
         ) throw IOException("Unexpected panorama dimensions or metadata")
