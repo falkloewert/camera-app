@@ -11,7 +11,8 @@ internal fun ContentResolver.writePending(collection: Uri, values: ContentValues
     val uri = insert(collection, pending) ?: error("MediaStore insert failed")
     try {
         write(uri)
-        update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        // Else it would stay pending, invisible, and the system deletes it after a week.
+        check(update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1) { "MediaStore publish failed" }
         return uri
     } catch (t: Throwable) {
         runCatching { delete(uri, null, null) }

@@ -26,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -1029,6 +1030,37 @@ class FilmchenControllerTest {
         assertTrue(media.trashed.isEmpty())
         assertNull(m.controller.state.value.all.single().clipsTrashedAt)
         assertEquals("made-from-older-content", m.controller.state.value.all.single().film?.content)
+    }
+
+    @Test
+    fun anExportThatLeftTheGalleryBeforeItWasRecordedDeletesNothing() = runTest {
+        val m = mixed()
+        // E.g. the record could only be saved at the next start, and the film is deleted by then.
+        media.missing += "content://media/film1"
+
+        export(m, deleteClips = true)
+
+        assertTrue(media.trashed.isEmpty())
+        val filmchen = m.controller.state.value.all.single()
+        assertNull(filmchen.clipsTrashedAt)
+        assertEquals(setOf(filmchen.folder), m.controller.state.value.clipsNotTrashed)
+    }
+
+    @Test
+    fun aFullDiskAtStartKeepsTheCutsInsteadOfRebuildingThemFromTheFolders() = runTest {
+        val m = mixed()
+        val before = m.controller.state.value.all.single()
+        assertTrue(dir.root.setWritable(false))
+        try {
+            // Root may write anyway, then there is nothing to show.
+            assumeFalse(dir.root.canWrite())
+
+            val restarted = controller()
+
+            assertEquals(before.clips, restarted.state.value.all.single().clips)
+        } finally {
+            dir.root.setWritable(true)
+        }
     }
 
     @Test
