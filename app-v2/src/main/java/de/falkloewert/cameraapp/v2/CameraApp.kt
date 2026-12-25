@@ -15,6 +15,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.OrientationEventListener
 import android.view.Surface
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,8 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -87,7 +91,17 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     }
     val sphere by viewModel.sphere.collectAsStateWithLifecycle()
     sphere?.let { uri ->
-        Dialog(onDismissRequest = { viewModel.showSphere(null) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // A window of its own: within the camera's the picture stayed black (#330).
+        Dialog(
+            onDismissRequest = { viewModel.showSphere(null) },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            val window = (LocalView.current.parent as DialogWindowProvider).window
+            SideEffect {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            }
             SphereViewer(uri.toUri()) { viewModel.showSphere(null) }
         }
     }

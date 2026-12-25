@@ -173,7 +173,7 @@ fun SphereViewer(uri: Uri, onClose: () -> Unit) {
         }
         TextButton(
             onClick = onClose,
-            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp).background(CameraChromeColors.overlayContainer, CircleShape),
+            modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp).background(CameraChromeColors.overlayContainer, CircleShape),
         ) { Text(stringResource(R.string.close), color = Color.White) }
     }
 }
