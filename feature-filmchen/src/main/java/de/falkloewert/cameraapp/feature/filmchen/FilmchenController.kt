@@ -436,7 +436,7 @@ class FilmchenController(
     fun chooseNew() = mutate { copy(target = FilmchenTarget(enabled = true)) }
 
     /** On again (#356): with the last one, or a new one if that is finished or gone. Already on, the target stays. */
-    fun turnOn() = mutate { if (target.enabled) this else copy(target = FilmchenTarget(enabled = true, folder = last?.folder)) }
+    fun turnOn() = mutate { if (target.enabled) this else copy(target = FilmchenTarget(enabled = true, folder = _state.value.last?.folder)) }
 
     /** Captures are saved normally again; the target keeps its folder for [turnOn]. */
     fun turnOff() = mutate { copy(target = target.copy(enabled = false)) }
