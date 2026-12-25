@@ -77,7 +77,6 @@ internal fun SpeedPill(pill: SpeedPillState, onTap: () -> Unit, modifier: Modifi
 internal fun SpeedSettingPill(
     setting: SpeedSettingOptions,
     onSelect: (SpeedOption) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     ChoicePill(
         options = setting.options,
@@ -91,6 +90,5 @@ internal fun SpeedSettingPill(
         },
         tag = { "${Control.SPEED_SETTING.name}_${it.factor}" },
         onSelect = onSelect,
-        modifier = modifier,
     )
 }
