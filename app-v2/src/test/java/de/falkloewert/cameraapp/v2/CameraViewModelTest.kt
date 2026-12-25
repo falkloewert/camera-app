@@ -931,13 +931,15 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun theEditorLeadsBackToWhereItWasOpened() {
+    fun theEditorLeadsBackToTheGallery() {
         vm = CameraViewModel(engine, captures = FakeCaptures(listOf(stored(1))))
         startSession()
 
         vm.openFilmchenEditor("2026-12-25")
         vm.closeFilmchenEditor()
-        assertNull("from the card back to the camera", vm.gallery.value)
+        assertNull(vm.filmchenEditor.value)
+        assertEquals("from the camera to all captures", GalleryRequest(null), vm.gallery.value)
+        vm.closeGallery()
 
         vm.openGallery()
         vm.showFilmchenTab(true)
@@ -949,11 +951,6 @@ class CameraViewModelTest {
         vm.backToCamera()
         assertNull(vm.filmchenEditor.value)
         assertNull("continue filming", vm.gallery.value)
-
-        vm.openFilmchenEditor("2026-12-25")
-        vm.openOverview()
-        assertNull(vm.filmchenEditor.value)
-        assertEquals(GalleryRequest(null), vm.gallery.value)
     }
 
     @Test

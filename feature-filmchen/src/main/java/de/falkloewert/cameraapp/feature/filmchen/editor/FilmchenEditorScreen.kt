@@ -84,8 +84,7 @@ import kotlinx.coroutines.sync.withPermit
  * [filmchen] is the controller's latest state of it, read when a save conflicts. "Hinzufügen" takes clips from the
  * gallery or goes filming into this Filmchen ([onContinueFilming]); the menu saves the chosen piece's clip as a copy
  * into the gallery ([onSaveToGallery], see FilmchenController.saveToGallery). A tap on the name renames it with the
- * list's dialog ([onRename], #124). It opens with the line at the clip [startAt], if the film has it. [onOverview] leads
- * to the gallery, null where back does.
+ * list's dialog ([onRename], #124). It opens with the line at the clip [startAt], if the film has it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class) // the preview player and its image output
@@ -97,7 +96,6 @@ fun FilmchenEditorScreen(
     onSaveToGallery: (uri: String, onDone: (saved: Int, of: Int) -> Unit) -> Unit,
     onBack: () -> Unit,
     startAt: String? = null,
-    onOverview: (() -> Unit)? = null,
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
     onRename: (folder: String, name: String) -> Unit,
@@ -362,7 +360,6 @@ fun FilmchenEditorScreen(
                     player.pause()
                     onExport()
                 },
-                onOverview = onOverview,
                 onSaveToGallery = onSaveToGallery,
             )
         },

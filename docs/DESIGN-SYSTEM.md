@@ -295,10 +295,10 @@ Ein Knopf wie „Ganz zeigen“: an = hinterlegtes Symbol. Ist das Bild einmal b
 
 ### 6.9 Galerie (#117)
 
-- **Betrachter:** Aufnahme randlos auf Schwarz. Oben Zurück, Tag und Uhrzeit, ⋮ („In anderer App öffnen“); unten Übersicht · Teilen · Bearbeiten (öffnet eine andere App). Ein Filmchen-Clip öffnet stattdessen den Editor mit der Linie an diesem Clip; von dort ⋮ „Zur Galerie“. Beide Leisten auf einem Verlauf nach Schwarz (75 %), Symbole weiß, Tippflächen mindestens 48 dp.
+- **Betrachter:** Aufnahme randlos auf Schwarz. Oben Zurück, Tag und Uhrzeit, ⋮ („In anderer App öffnen“); unten Übersicht · Teilen · Bearbeiten (öffnet eine andere App). Ein Filmchen-Clip öffnet stattdessen den Editor mit der Linie an diesem Clip. Beide Leisten auf einem Verlauf nach Schwarz (75 %), Symbole weiß, Tippflächen mindestens 48 dp.
 - **Gesten:** seitlich wischen = nächste Aufnahme, nach unten ab 110 dp oder Zurück = verlassen, Tipp = Bedienung und Systemleisten aus und ein, Doppeltipp und zwei Finger = Zoom (nur Fotos, scharf nachgeladen). Beim Abspielen geht die Bedienung nach 3 s, mit TalkBack bleibt sie.
 - **Video:** startet erst auf Tipp (Knopf 64 dp in der Mitte), Schieber mit Zeiten über den Aktionen. **360°-Bild und Panorama:** flach, in der Mitte nur das Symbol (Knopf wie bei Videos, er liegt auf dem Bild und wandert beim Wischen mit), gesprochen „360° ansehen“ bzw. „Interaktiv ansehen“. Ein schneller Wisch dreht mit Schwung weiter, eine Berührung hält an. Dort startet ein Panorama bildschirmfüllend, Herauszoomen zeigt es ganz mit schwarzem Rand.
-- **Übersicht:** nur Hochformat, zwei Reiter. „Übersicht“ öffnet immer „Fotos & Videos“; „Filmchen“ ist die Filmchen-Liste. Zurück aus dem Editor führt dorthin, wo er geöffnet wurde (Reiter, Kamera). „Fotos & Videos“: Kacheln quadratisch nach Tagen („Heute“, „Gestern“, Datum). Videos tragen die Länge, Panorama und 360° ihr Symbol. Zurück aus dem Betrachter landet auf der zuletzt gesehenen Kachel.
+- **Übersicht:** nur Hochformat, zwei Reiter. „Übersicht“ öffnet immer „Fotos & Videos“; „Filmchen“ ist die Filmchen-Liste. Zurück aus dem Editor (Pfeil und Geste) führt immer in die Galerie: in den Reiter, aus dem er geöffnet wurde, von der Kamera aus zu „Fotos & Videos“. „Fotos & Videos“: Kacheln quadratisch nach Tagen („Heute“, „Gestern“, Datum). Videos tragen die Länge, Panorama und 360° ihr Symbol. Zurück aus dem Betrachter landet auf der zuletzt gesehenen Kachel.
 
 ## 7. Gesten, Animationen & Haptik
 

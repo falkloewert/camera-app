@@ -243,7 +243,6 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     onSaveToGallery = { uri, onDone -> controller.saveToGallery(editing.folder, uri, onDone) },
                     onBack = viewModel::closeFilmchenEditor,
                     startAt = filmchenEditor?.at,
-                    onOverview = if (gallery == null) viewModel::openOverview else null,
                     onContinueFilming = {
                         controller.choose(editing.folder)
                         viewModel.backToCamera()

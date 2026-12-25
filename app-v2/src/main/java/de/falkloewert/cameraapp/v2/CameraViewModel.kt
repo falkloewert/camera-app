@@ -833,12 +833,6 @@ class CameraViewModel(
         }
     }
 
-    /** From the editor over the camera to all captures. */
-    fun openOverview() {
-        _gallery.value = GalleryRequest(null)
-        closeFilmchenEditor()
-    }
-
     fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show) }
 
     fun closeGallery() {
@@ -848,7 +842,7 @@ class CameraViewModel(
 
     /** Back to the camera from the gallery and the editor, e.g. to continue filming. */
     fun backToCamera() {
-        closeFilmchenEditor()
+        _filmchenEditor.value = null
         closeGallery()
     }
 
@@ -857,7 +851,9 @@ class CameraViewModel(
         _filmchenEditor.value = EditorRequest(folder, at)
     }
 
+    /** Back leads to the gallery: as it was left, or to all captures if the editor was opened from the camera. */
     fun closeFilmchenEditor() {
+        if (_gallery.value == null) _gallery.value = GalleryRequest(null)
         _filmchenEditor.value = null
     }
 
