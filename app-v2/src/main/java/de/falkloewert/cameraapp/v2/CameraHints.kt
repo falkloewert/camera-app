@@ -56,8 +56,9 @@ internal fun Countdown(seconds: Int, glyphAngle: State<Float>, modifier: Modifie
 }
 
 /**
- * Brightness or warm/cold is off neutral (#112): the chip shows by how much, so nobody shoots underexposed without
- * knowing, and a tap sets both back to neutral.
+ * Brightness or warm/cold is off neutral (#112): the chip shows which one and its direction, so nobody shoots
+ * underexposed without knowing, and a tap sets both back to neutral. No amounts, it has to stay small with more settings
+ * to come (Falk 2026-12-25); TalkBack still reads them.
  */
 @Composable
 internal fun AdjustmentBadgeChip(badge: AdjustmentBadge, onReset: () -> Unit) {
@@ -72,8 +73,8 @@ internal fun AdjustmentBadgeChip(badge: AdjustmentBadge, onReset: () -> Unit) {
         onClick = onReset,
         label = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
-                exposure?.let { AdjustmentValue(R.drawable.ic_brightness, it) }
-                warmth?.let { AdjustmentValue(R.drawable.ic_warmth, it) }
+                badge.exposureEv?.let { AdjustmentValue(R.drawable.ic_brightness, adjustmentSign(it)) }
+                badge.warmth?.let { AdjustmentValue(R.drawable.ic_warmth, adjustmentSign(it)) }
             }
         },
         trailingIcon = {
@@ -88,6 +89,9 @@ internal fun AdjustmentBadgeChip(badge: AdjustmentBadge, onReset: () -> Unit) {
         modifier = Modifier.semantics { contentDescription = description },
     )
 }
+
+/** Direction of a value off neutral, with a real minus like [exposureText]. */
+internal fun adjustmentSign(value: Float): String = if (value < 0f) "\u2212" else "+"
 
 @Composable
 private fun AdjustmentValue(@DrawableRes icon: Int, text: String) {

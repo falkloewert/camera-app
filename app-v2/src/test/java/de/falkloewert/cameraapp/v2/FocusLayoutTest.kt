@@ -34,6 +34,13 @@ class FocusLayoutTest {
     }
 
     @Test
+    fun badgeGoesBelowTheRecordingClockAndNeverAboveABubble() {
+        assertEquals(64f, badgeTopOffsetDp(null, BubbleSize.LARGE, photo, 549f, topSlotTaken = true), 0f)
+        val bubble = badgeTopOffsetDp(BubbleCorner.TOP_LEFT, BubbleSize.MEDIUM, photo, 549f)
+        assertEquals(bubble, badgeTopOffsetDp(BubbleCorner.TOP_LEFT, BubbleSize.MEDIUM, photo, 549f, topSlotTaken = true), 0f)
+    }
+
+    @Test
     fun slidersStayCenteredOnLeftAndAvoidLeftDualBubblesWhenAlone() {
         for (corner in listOf(null, BubbleCorner.TOP_LEFT, BubbleCorner.TOP_RIGHT, BubbleCorner.BOTTOM_LEFT, BubbleCorner.BOTTOM_RIGHT)) {
             assertEquals("with warmth $corner", SliderBand.CENTER, sliderBand(corner, hasWarmth = true))

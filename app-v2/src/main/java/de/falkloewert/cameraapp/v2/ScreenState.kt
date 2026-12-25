@@ -101,6 +101,10 @@ data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 @Immutable
 data class TimeLapseChip(val factor: Int, val active: Boolean)
 
+/** Strength pill right of the Foto/Video switch in slow motion and time lapse (#265); [open] guards against dead states. */
+@Immutable
+data class SpeedPillState(val mode: ScreenMode, val factor: Int, val open: Boolean)
+
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
 @Immutable
 data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boolean = true)
@@ -233,6 +237,8 @@ data class CameraScreenState(
     val lens: LensFacing = LensFacing.BACK,
     /** The pill right of the Foto/Video switch, see [nightPill]; null where it does not show. */
     val nightPill: NightPillState? = null,
+    /** Strength pill right of the Foto/Video switch in slow motion and time lapse (#265); null where it does not show. */
+    val speedPill: SpeedPillState? = null,
     /**
      * Active night setting of the night tile (#218): [NightSetting.AUTO] in photo while auto night is on,
      * [NightSetting.MAX] in night mode, null where the night tile does not show (auto night off in photo).
@@ -410,12 +416,33 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             NightSetting.AUTO
         else -> null
     }
+    val slowMotionRates = if (allows(Control.SPEED_SETTING) && local.countdown == null) {
+        slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
+    } else {
+        emptyList()
+    }
+    val timeLapseFactors = if (allows(Control.SPEED_SETTING) && local.countdown == null) timeLapseChips(engine) else emptyList()
+    val speedChoicesAvailable = slowMotionRates.isNotEmpty() || timeLapseFactors.isNotEmpty()
     val astroCapture = engine.astroCapture
     val astroFlow = local.astroStage != AstroStage.IDLE || local.astroCountdown != null || astroCapture != null
     val panelAllowed = allows(Control.PRO) || ((screenMode == ScreenMode.NIGHT || screenMode == ScreenMode.ASTRO) && allows(Control.PRO_NIGHT))
+    val speedPanelAllowed = allows(Control.PRO_SPEED) && speedChoicesAvailable
     val canOpenPro = panelAllowed && !busy(engine, local) && engine.binding == BindingStatus.BOUND
-    val proSheetAllowed = panelAllowed && !busy(engine, local) &&
+    val proSheetAllowed = (panelAllowed || speedPanelAllowed) && !busy(engine, local) &&
         (engine.binding == BindingStatus.BOUND || engine.binding == BindingStatus.BINDING)
+    val speedPill = if (allows(Control.SPEED_PILL) && !busy(engine, local)) {
+        when (screenMode) {
+            ScreenMode.SLOW_MOTION -> slowMotionRates.firstOrNull { it.active }?.let {
+                SpeedPillState(screenMode, it.factor, open = proSheetAllowed)
+            }
+            ScreenMode.TIME_LAPSE -> timeLapseFactors.firstOrNull { it.active }?.let {
+                SpeedPillState(screenMode, it.factor, open = proSheetAllowed)
+            }
+            else -> null
+        }
+    } else {
+        null
+    }
     return CameraScreenState(
         access = local.access,
         micAccess = local.micAccess,
@@ -438,6 +465,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
         lens = engine.lens,
         nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode, nightChoice, openPanel = proSheetAllowed) else null,
+        speedPill = speedPill,
         nightChoice = nightChoice,
         shutter = when {
             // Night shots are cancellable: same white core with an X, not a locked capturing core.
@@ -474,14 +502,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         ringLight = CameraStateReducer.ringLightActive(engine),
         showGrid = allows(Control.GRID) && local.grid,
         showLevel = allows(Control.LEVEL) && !busy(engine, local),
-        // The strengths and the mic hint float over the viewfinder: gone in the countdown (§7), so no tap rebinds or
-        // opens a dialog while a video waits to start (#180).
-        slowMotionRates = if (allows(Control.SLOW_MOTION_RATE) && local.countdown == null) {
-            slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
-        } else {
-            emptyList()
-        },
-        timeLapseFactors = if (allows(Control.TIME_LAPSE_FACTOR) && local.countdown == null) timeLapseChips(engine) else emptyList(),
+        // Speed choices for the speed tile (#265) and the agent control: gone while recording or counting down.
+        slowMotionRates = slowMotionRates,
+        timeLapseFactors = timeLapseFactors,
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),

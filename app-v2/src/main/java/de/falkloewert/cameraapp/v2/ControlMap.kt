@@ -70,8 +70,8 @@ enum class Control(val label: String, val place: Place) {
     PANO_KIND("Panorama oder 360°", Place.PRO_PANEL),
     /** The „?“ opening Info & Hilfe (#138): general things, not camera settings; in every mode, gone while busy like the rail. */
     HELP("Info & Hilfe", Place.STATUS_BAND),
-    SLOW_MOTION_RATE("Zeitlupen-Stärke", Place.TOP_BAR),
-    TIME_LAPSE_FACTOR("Zeitraffer-Stärke", Place.TOP_BAR),
+    /** Mode glyph and current speed right of the Foto/Video switch (#265): a tap opens the sheet on [PRO_SPEED]. */
+    SPEED_PILL("Stärke-Pille", Place.DOCK_RIGHT),
     MIC_HINT("Hinweis „Kein Ton“", Place.TOP_BAR),
     BRIGHTNESS("Helligkeit", Place.FOCUS_RING),
     WARMTH("Warm/Kalt", Place.FOCUS_RING),
@@ -94,6 +94,10 @@ enum class Control(val label: String, val place: Place) {
     PRO_RULER("Maßband", Place.ABOVE_SHUTTER),
     /** The night tile of the Regler-Blatt (#218): only in night mode, the tile row has no other entry there. */
     PRO_NIGHT("Nacht", Place.PRO_PANEL),
+    /** The speed tile of the Regler-Blatt (#265): slow motion and time lapse open the sheet on it. */
+    PRO_SPEED("Geschwindigkeit", Place.PRO_PANEL),
+    /** Speed choices over the shutter while [PRO_SPEED] is open (#265), in the zoom pill's place. */
+    SPEED_SETTING("Geschwindigkeit-Stufen", Place.ABOVE_SHUTTER),
 
     /** Right of the shutter, never while recording: there [VIDEO_PHOTO] takes the place and [RECORDING_LENS_SWITCH] moves up (#195). */
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
@@ -242,21 +246,22 @@ object ControlMap {
                 Control.BUBBLE_LOOKS, Control.BUBBLE_BORDER,
             ),
         ),
-        // The high-speed session takes no manual white balance and records its own quality, so the sheet has nothing.
+        // The high-speed session takes no manual white balance and records its own quality, so settings has nothing.
         // Dual turns on with video (CameraStateReducer: SetDual).
         ModeEntry(
             ScreenMode.SLOW_MOTION, "Zeitlupe", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.LEVEL, Control.SLOW_MOTION_RATE, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.ZOOM, Control.LENS_SWITCH,
-                Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID,
+                Control.HELP, Control.LEVEL, Control.SPEED_PILL, Control.PRO_SPEED, Control.SPEED_SETTING, Control.BRIGHTNESS, Control.ADJUSTMENTS,
+                Control.ZOOM, Control.LENS_SWITCH, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID,
             ),
         ),
         // Time-lapse clips carry no sound, so no microphone hint.
         ModeEntry(
             ScreenMode.TIME_LAPSE, "Zeitraffer", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.LEVEL, Control.TIME_LAPSE_FACTOR, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH,
-                Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.VIDEO_QUALITY,
+                Control.HELP, Control.LEVEL, Control.SPEED_PILL, Control.PRO_SPEED, Control.SPEED_SETTING, Control.BRIGHTNESS, Control.ADJUSTMENTS,
+                Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER,
+                Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),
     )

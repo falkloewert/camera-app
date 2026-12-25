@@ -54,9 +54,11 @@ internal fun Dock(
             // Binding may take longer than the fade. Keep the last symbol until its replacement is ready.
             var lastPro by remember(state.screenMode) { mutableStateOf(false) }
             var lastMoon by remember(state.screenMode) { mutableStateOf<NightPillState?>(null) }
+            var lastSpeed by remember(state.screenMode) { mutableStateOf<SpeedPillState?>(null) }
             if (!state.photoDockBinding) {
-                lastPro = state.canOpenPro && state.nightPill == null
+                lastPro = state.canOpenPro && state.nightPill == null && state.speedPill == null
                 lastMoon = state.nightPill
+                lastSpeed = state.speedPill
             }
             // Taps count while the camera binds too: the sheet opens at once, its values follow.
             Box {
@@ -70,6 +72,11 @@ internal fun Dock(
                 FadeAway(lastMoon) { pill ->
                     Tagged(Control.NIGHT_PILL) {
                         NightPill(pill, onTap = { onOpenPanel(Control.PRO_NIGHT) })
+                    }
+                }
+                FadeAway(lastSpeed) { pill ->
+                    Tagged(Control.SPEED_PILL) {
+                        SpeedPill(pill, onTap = { onOpenPanel(Control.PRO_SPEED) })
                     }
                 }
             }

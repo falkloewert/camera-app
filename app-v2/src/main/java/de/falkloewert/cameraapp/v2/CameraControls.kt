@@ -107,12 +107,12 @@ internal fun Controls(
     val scrim = CameraChromeColors.shutterRowScrim
     val modeItems = cameraModeItems(state.worldModes)
 
-    val nightTab = panel != null && session?.selected == Control.PRO_NIGHT &&
+    val activeTile = session?.let { resolveActiveProTile(it.selected, state) }
+    val nightTab = panel != null && activeTile == Control.PRO_NIGHT &&
         ControlMap.allows(state.screenMode, Control.NIGHT_SETTING)
-    val ruler = session?.let {
-        if (it.selected == Control.PRO_NIGHT) null else state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler)
-    }
-    val activeTile = if (session?.selected == Control.PRO_NIGHT) Control.PRO_NIGHT else ruler?.control
+    val speedTab = panel != null && activeTile == Control.PRO_SPEED &&
+        ControlMap.allows(state.screenMode, Control.SPEED_SETTING)
+    val ruler = activeTile?.takeIf { it in proTiles }?.let(state::ruler)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -150,6 +150,17 @@ internal fun Controls(
                         setting = state.nightChoice ?: NightSetting.OFF,
                         onSelect = viewModel::selectNightSetting,
                     )
+                }
+            }
+            FadeAway(state.speedSettingOptions().takeIf { speedTab }) { options ->
+                Tagged(Control.SPEED_SETTING) {
+                    SpeedSettingPill(options) { picked ->
+                        if (picked.mode == ScreenMode.SLOW_MOTION) {
+                            picked.fps?.let(viewModel::setSlowMotionRate)
+                        } else {
+                            viewModel.setTimeLapseFactor(picked.factor)
+                        }
+                    }
                 }
             }
             FadeAway(
@@ -312,6 +323,21 @@ internal fun Controls(
                 }
             }
         }
+    }
+}
+
+/**
+ * Active tile for the current mode, keeping the sheet aligned even if the mode switches while it is open. Null while a
+ * rebind leaves the sliders without values: falling back to the night tile would flash its pill.
+ */
+internal fun resolveActiveProTile(selected: Control, state: CameraScreenState): Control? {
+    val mode = state.screenMode
+    return when {
+        selected == Control.PRO_NIGHT && ControlMap.allows(mode, Control.PRO_NIGHT) -> Control.PRO_NIGHT
+        selected == Control.PRO_SPEED && ControlMap.allows(mode, Control.PRO_SPEED) -> Control.PRO_SPEED
+        selected in proTiles && state.ruler(selected) != null -> selected
+        ControlMap.allows(mode, Control.PRO_SPEED) -> Control.PRO_SPEED
+        else -> proTiles.firstOrNull { state.ruler(it) != null }
     }
 }
 

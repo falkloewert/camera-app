@@ -113,6 +113,11 @@ class ProAdjustmentsTest {
         assertEquals(WARMTH_STEPS, (1..WARMTH_STEPS).map { warmthText(it.toFloat() / WARMTH_STEPS) }.toSet().size)
     }
 
+    @Test fun theBadgeShowsOnlyTheDirection() {
+        assertEquals("+", adjustmentSign(1f / 6))
+        assertEquals("\u2212", adjustmentSign(-2f))
+    }
+
     @Test fun previewOnlyDisplaysRealSegmentsAndMarksAutomaticExposure() {
         assertEquals("", PreviewReading().infoLine())
         assertEquals("", PreviewReading(aperture = Float.NaN, exposureNs = 0, iso = -1).infoLine())

@@ -78,8 +78,10 @@ class ControlMapTest {
         assertEquals(setOf(Control.PRO_WARMTH), ControlMap.entry(ScreenMode.NIGHT).unavailable)
         assertEquals(setOf(Control.PRO_WARMTH), ControlMap.entry(ScreenMode.ASTRO).unavailable)
         assertEquals(nightAlways, modesWith(Control.LIGHT))
-        assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
-        assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
+        // The strength pill, its tile and its choices belong together (#265); brightness has no tile there.
+        for (control in listOf(Control.SPEED_PILL, Control.PRO_SPEED, Control.SPEED_SETTING)) {
+            assertEquals("$control", listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), modesWith(control))
+        }
         // High-speed and time-lapse clips carry no sound.
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.MIC_HINT))
         // Every standard capture can go into a Filmchen, the engine's capture folder applies to photos and recordings alike.
