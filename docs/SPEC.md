@@ -42,7 +42,7 @@
 | 8 | **Doppeltippen auf Sucher wechselt Kamera (Selfie ↔ hinten)** | **Erledigt (2026-11-23, `:app-v2`)** | `:app-v2` | Issue #11, PR #43 |
 | 9 | **Serienbilder als Galerie-/Immich-Stapel** | **Offen** (Format-Recherche nötig) | `:feature-camera`, `:core-media` | §4.6 |
 | 10 | **Fokus-Tippen: Helligkeit + Warm/Kalt, Regler am Sucher-Rand** (PM-19, Lage seit #112) | **Erledigt (2026-11-30, `:app-v2`)** | `:app-v2`, `:core-camera` | Issue #55, PR #56 |
-| 11 | **Eigene Galerie** (nur Aufnahmen dieser Kamera: Betrachter, Übersicht, Teilen, Bearbeiten in anderer App) | **Gebaut:** Betrachter, Übersicht, Löschen mit Rückgängig (am Pixel abgenommen); Auswahl und Papierkorb (Abnahme offen). Danach: frühere Aufnahmen | `:feature-gallery`, `:core-media` | §4.6, Issue #117 |
+| 11 | **Eigene Galerie** (nur Aufnahmen dieser Kamera: Betrachter, Übersicht, Teilen, Bearbeiten in anderer App) | **Gebaut:** Betrachter, Übersicht, Löschen mit Rückgängig, Auswahl und Papierkorb (am Pixel abgenommen). Keine Karte „Frühere Aufnahmen“ (Falk 2026-12-25): nach einer Neuinstallation reicht der Fotozugriff in den Android-Einstellungen | `:feature-gallery`, `:core-media` | §4.6, Issue #117 |
 
 ---
 

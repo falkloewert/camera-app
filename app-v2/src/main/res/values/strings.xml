@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Falks Kamera v2</string>
+    <!-- Folder of all captures below Pictures, Movies and Documents. Never change or translate it: the app only shows what lies there. -->
+    <string name="album_name" translatable="false">Falks Kamera</string>
 
     <string name="permission_title">Camera access needed</string>
     <string name="permission_body">Falks Kamera needs the camera for photos and videos. The microphone is optional and only records the sound of videos.</string>

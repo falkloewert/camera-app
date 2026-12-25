@@ -29,6 +29,9 @@ class CapturesTest {
         assertNull(row("${album}Filmchen/"))
         assertNull(row("${album}Filmchen/2026-12-24/mehr/"))
         assertNull(row("${album}Eigenes/"))
+        // The debug build's album next to the release app's.
+        assertNull(row("Movies/Falks Kamera Dev/"))
+        assertNull(row("Movies/Falks Kamera Dev/Filmchen/2026-12-24/"))
         // "_" in an album name is a wildcard for LIKE, the row of another album must still not slip in.
         assertNull(row("Movies/FalksXKamera/"))
         assertNull(row(null))

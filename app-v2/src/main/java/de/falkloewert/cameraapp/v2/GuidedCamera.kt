@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -71,7 +72,7 @@ internal fun GuidedCamera(
             sphere = sphere,
             capabilities = caps,
             initialFacing = initialFacing,
-            media = cameraMedia,
+            media = LocalContext.current.cameraMedia,
             onClose = vm::closeGuided,
             onView = { vm.showSphere(it.toString()) },
             onPreview = { preview = it },

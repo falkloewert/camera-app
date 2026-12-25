@@ -2,4 +2,6 @@
 <resources>
     <!-- Debug build: own package (.debug), so the launcher must tell it apart from the release app. -->
     <string name="app_name">Falks Kamera Dev</string>
+    <!-- Own folder: tests never show or delete the release app's captures (#117). -->
+    <string name="album_name" translatable="false">Falks Kamera Dev</string>
 </resources>
