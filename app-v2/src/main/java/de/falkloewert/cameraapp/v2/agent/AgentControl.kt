@@ -434,7 +434,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
     companion object {
         val COMMANDS = listOf(
             "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
-            "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
+            "zuruecksetzen", "seitenverhaeltnis", "fotoaufloesung", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
         )
 
         // The receiver holds the broadcast open with goAsync meanwhile: `am broadcast` queues in the background (60 s

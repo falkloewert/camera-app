@@ -12,6 +12,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraViewModel
@@ -524,7 +525,9 @@ class AgentControlTest {
 
     @Test
     fun settingsRowsByTheNamesTheStatusShows() {
-        assertTrue(run("status").json, run("status").json.contains("\"einstellungen\":{\"seitenverhaeltnis\":{\"wert\":\"4:3\",\"werte\":[\"4:3\",\"16:9\"]}}"))
+        assertTrue(run("status").json, run("status").json.contains("\"einstellungen\":{\"seitenverhaeltnis\":{\"wert\":\"4:3\",\"werte\":[\"4:3\",\"16:9\"]},\"fotoaufloesung\":{\"wert\":\"12mp\",\"werte\":[\"12mp\",\"8mp\"]}}"))
+        assertTrue(run("fotoaufloesung", "8mp").ok)
+        assertEquals(PhotoResolution.SAVING, engine.state.value.settings.photoResolution)
         assertTrue(run("seitenverhaeltnis", "16:9").ok)
         assertEquals(PhotoAspect.RATIO_16_9, engine.state.value.settings.photoAspect)
         assertEquals("nicht-verfuegbar", run("aufloesung", "uhd").fehler)
