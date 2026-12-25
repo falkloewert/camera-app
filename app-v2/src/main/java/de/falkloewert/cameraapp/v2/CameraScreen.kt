@@ -705,7 +705,7 @@ fun CameraScreen(
         // Nothing left to set (e.g. a lens without choices): the sheet closes and stays closed.
         LaunchedEffect(settings == null) { if (settings == null) settingsOpen = false }
         if (settingsOpen && settings != null) {
-            SettingsSheet(settings, viewModel, onDismiss = { settingsOpen = false })
+            SettingsSheet(settings, viewModel, glyphAngle, onDismiss = { settingsOpen = false })
         }
         // A recording or a mode without Filmchen closes the sheet.
         LaunchedEffect(state.showFilmchen) { if (!state.showFilmchen) filmchenSheetOpen = false }

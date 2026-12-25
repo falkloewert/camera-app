@@ -18,6 +18,7 @@ import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.MAX_EXPOSURE_EV
 import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
@@ -108,6 +109,10 @@ data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boo
 @Immutable
 data class MultiSettingRow<T>(val options: List<T>, val selected: Set<T>)
 
+/** The photo size row (#225): the choices this lens has for the ratio and what each one is in megapixels. */
+@Immutable
+data class PhotoResolutionRow(val row: SettingRow<PhotoResolution>, val megapixels: Map<PhotoResolution, Int>)
+
 /** The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not offer it. */
 @Immutable
 data class SettingsSheetState(
@@ -116,7 +121,13 @@ data class SettingsSheetState(
     /** The dual bubble's looks the arrows step through, see [CameraUiState.settings]. */
     val bubbleLooks: MultiSettingRow<BubbleStyle>? = null,
     val bubbleBorder: SettingRow<BubbleBorderColor>? = null,
-)
+    val photoResolution: PhotoResolutionRow? = null,
+    /** Titles the sheet: the video modes' settings, not the photo ones. */
+    val video: Boolean = false,
+) {
+    val hasGeneral get() = photoAspect != null || videoQuality != null || bubbleLooks != null || bubbleBorder != null
+    val hasPro get() = photoResolution != null
+}
 
 /**
  * What the light button lights: the flash of a photo, the torch of the video modes, on the front lens and in the dual
@@ -542,6 +553,16 @@ internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities): Set
         ControlMap.allows(ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode), control) &&
             (!engine.isRecording || control in LIVE_WHILE_RECORDING)
     val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }
+    val sizes = camera?.photoSizes?.get(engine.settings.photoAspect)
+    val photoResolution = sizes?.let {
+        val byChoice = listOfNotNull(PhotoResolution.FULL to it.full, it.saving?.let { small -> PhotoResolution.SAVING to small }).toMap()
+        val selected = engine.settings.photoResolution.takeIf { wish -> wish in byChoice } ?: PhotoResolution.FULL
+        PhotoResolutionRow(
+            SettingRow(byChoice.keys.toList(), selected, enabled = !CameraStateReducer.nightActive(engine, caps)),
+            // Rounded down with a little slack, as cameras count: 3264 x 2448 is „8 MP“, 4080 x 3072 „12 MP“.
+            byChoice.mapValues { (_, size) -> (size.area / 1_000_000.0 + 0.1).toInt() },
+        )
+    }
     val sheet = SettingsSheetState(
         photoAspect = SettingRow(PhotoAspect.entries, engine.settings.photoAspect).takeIf { allows(Control.PHOTO_ASPECT) },
         videoQuality = CameraStateReducer.videoQuality(engine, camera)
@@ -551,8 +572,10 @@ internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities): Set
         // Without a look with a border the color would change nothing.
         bubbleBorder = SettingRow(BubbleBorderColor.entries, engine.settings.bubbleBorderColor)
             .takeIf { allows(Control.BUBBLE_BORDER) && engine.settings.bubbleLooks.any { it.border } },
+        photoResolution = photoResolution.takeIf { allows(Control.PHOTO_RESOLUTION) },
+        video = engine.mode != CaptureMode.PHOTO,
     )
-    return sheet.takeIf { it != SettingsSheetState() }
+    return sheet.takeIf { it.hasGeneral || it.hasPro }
 }
 
 /**

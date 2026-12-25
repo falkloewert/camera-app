@@ -14,6 +14,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -66,6 +67,23 @@ class SettingsSheetTest {
         assertNull(rows.videoQuality)
         // Auto night is the default wish: night on, flash off, one field for both.
         assertEquals(RailState(LightKind.FLASH, lightOn = false, night = true, dual = null, timer = 0, grid = false), rail(bound()))
+    }
+
+    @Test
+    fun theSizeRowOffersWhatTheLensHasForTheRatioAndKeepsTheWish() {
+        val rows = sheet(bound())!!.photoResolution!!
+        assertEquals(PhotoResolution.entries, rows.row.options)
+        assertEquals(mapOf(PhotoResolution.FULL to 12, PhotoResolution.SAVING to 8), rows.megapixels)
+        // 16:9 has nothing clearly smaller: one value, and the wish for the small size stays stored.
+        val wide = bound().copy(settings = CaptureSettings(photoAspect = PhotoAspect.RATIO_16_9, photoResolution = PhotoResolution.SAVING))
+        val row = sheet(wide)!!.photoResolution!!
+        assertEquals(listOf(PhotoResolution.FULL), row.row.options)
+        assertEquals(PhotoResolution.FULL, row.row.selected)
+        // Auto night in the dark takes the night session's own size: the row stays, grey.
+        assertFalse(sheet(bound().copy(sceneDark = true))!!.photoResolution!!.row.enabled)
+        // Not in the video modes, not in dual.
+        assertNull(sheet(bound(CaptureMode.VIDEO))!!.photoResolution)
+        assertNull(sheet(bound().copy(dual = true))!!.photoResolution)
     }
 
     @Test
@@ -326,7 +344,7 @@ class SettingsSheetTest {
         vm.setVideoQuality(VideoQuality.FHD)
         vm.setTorch(true)
         vm.setGrid(true)
-        assertEquals(StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, LightMode.FLASH, VideoQuality.FHD), 10, grid = true), store.load())
+        assertEquals(StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, light = LightMode.FLASH, videoQuality = VideoQuality.FHD), 10, grid = true), store.load())
     }
 
     @Test
@@ -338,7 +356,7 @@ class SettingsSheetTest {
 
     @Test
     fun storeEncodingRoundTripsAndToleratesUnknownValues() {
-        val settings = StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, LightMode.OFF, VideoQuality.UHD), 3, grid = true)
+        val settings = StoredSettings(CaptureSettings(PhotoAspect.RATIO_16_9, PhotoResolution.SAVING, LightMode.OFF, VideoQuality.UHD), 3, grid = true)
         val encoded = encode(settings)
         assertEquals(settings, decode { encoded[it] })
         assertEquals(StoredSettings(), decode { null })
