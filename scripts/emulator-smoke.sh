@@ -407,7 +407,8 @@ assert_alive "sphere_gallery"
 capture_shot "07a-sphere-gallery"
 check_not_black "${OUT_DIR}/screenshots/07a-sphere-gallery.png" "sphere-gallery"
 tap_ui "Close|Schließen"
-adb shell input keyevent KEYCODE_BACK
+find_ui "View 360°|360° ansehen" >/dev/null
+tap_ui "Back|Zurück"
 find_ui "Gallery|Galerie" >/dev/null
 adb shell input keyevent KEYCODE_BACK
 find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
@@ -416,15 +417,17 @@ find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
 tap_ui "Pano & 360°"
 tap_ui "Pano & 360°: Panorama|Panorama"
 tap_ui "360°"
+sleep 1
 adb shell input keyevent KEYCODE_BACK
 tap_ui "Open 360°|360° öffnen"
-tap_ui_contains "$SPHERE_NAME" 30
+tap_ui_contains "FK_SPHERE" 30
 find_ui "Panorama, swipe to look around|Rundum-Bild, wischen dreht den Blick" 30 >/dev/null
 sleep 2
 assert_alive "sphere_open"
 capture_shot "07b-sphere-open"
 check_not_black "${OUT_DIR}/screenshots/07b-sphere-open.png" "sphere-open"
 tap_ui "Close|Schließen"
+find_ui "Open 360°|360° öffnen" >/dev/null
 adb shell input keyevent KEYCODE_BACK
 find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
 adb shell "rm -f '${SPHERE_REMOTE}'" >/dev/null 2>&1 || true
