@@ -128,6 +128,10 @@ PY
     fi
     if ((SECONDS >= deadline)); then
       echo "[smoke] ERROR: substring '${needles}' not found on screen" >&2
+      if [[ -f "$xml_file" ]]; then
+        echo "[smoke] Visible nodes:" >&2
+        grep -oE '(text|content-desc)="[^"]+"' "$xml_file" | sort -u | head -n 40 >&2 || true
+      fi
       return 1
     fi
     sleep 2
@@ -380,13 +384,16 @@ fi
 # Step 7: open a 2:1 sphere test picture in SphereViewer on both paths (gallery + "Open 360°") and verify it is not black (#330)
 SPHERE_NAME="FK_SPHERE_20991231_235959.jpg"
 SPHERE_LOCAL="${OUT_DIR}/${SPHERE_NAME}"
-SPHERE_REMOTE="${PHOTO_DIR}/${SPHERE_NAME}"
+SPHERE_REMOTE="/storage/emulated/0/Pictures/Falks Kamera Dev/${SPHERE_NAME}"
 ffmpeg -y -hide_banner -loglevel error \
   -f lavfi -i testsrc2=size=2048x1024:duration=1:rate=1 \
   -frames:v 1 -q:v 2 "$SPHERE_LOCAL"
-adb shell "mkdir -p '${PHOTO_DIR}'"
+# Grant READ_MEDIA_IMAGES for this step so MediaStore shows the pushed test image in the app's gallery too.
+adb shell pm grant "$APP_PKG" android.permission.READ_MEDIA_IMAGES
+adb shell "mkdir -p '/storage/emulated/0/Pictures/Falks Kamera Dev'"
 adb push "$SPHERE_LOCAL" "$SPHERE_REMOTE" >/dev/null
-adb shell "content call --uri content://media --method scan_file --arg '${SPHERE_REMOTE}'" >/dev/null
+adb shell "content call --uri content://media --method scan_file --arg '${SPHERE_REMOTE}'"
+sleep 2
 
 # Path A: Gallery -> overview -> 360° picture -> "View 360°"
 tap_ui "Open last capture|Letzte Aufnahme öffnen"
