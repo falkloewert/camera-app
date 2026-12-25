@@ -21,6 +21,7 @@ import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.camera.media.TimeLapseClip
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -45,10 +46,9 @@ internal class ClipRecorder(
 ) {
     var recording: Recording? = null
 
-    /** The clip the last bind took over from another lens, what it had recorded by then, and what [recording] has now. */
-    private var carried: Recording? = null
-    private var carriedFromNanos = 0L
-    private var recordedNanos = 0L
+    /** Tracks CameraX's pause state and when a clip carried over a lens switch is ready for pause/resume/stop. */
+    private val gate = CarriedRecordingGate()
+    private var pauseSyncJob: Job? = null
 
     /** Read on [effectThread] for every camera frame, replaced (not changed) from the main thread. */
     @Volatile
@@ -59,6 +59,7 @@ internal class ClipRecorder(
     private var interrupted: Recording? = null
 
     fun interruptRecording() {
+        cancelPauseSync()
         val running = recording ?: return
         interrupted = running
         running.stop()
@@ -67,8 +68,43 @@ internal class ClipRecorder(
     /** Puts the clip a rebind carries over back in place; null when the rebind carries none. */
     fun carryOver(kept: Recording?) {
         recording = kept
-        carried = kept
-        carriedFromNanos = recordedNanos
+        gate.onCarryOver(kept)
+        if (kept == null) {
+            cancelPauseSync()
+        } else {
+            // CameraX keeps an already paused persistent clip paused in Recorder.onConfigured(); only a pause or
+            // resume requested while switching still needs to be applied once the new encoder runs (#333).
+            syncPause()
+        }
+    }
+
+    /**
+     * Aligns CameraX's [recording] with [CameraUiState.isPaused]. On a clip carried over a lens switch this waits until
+     * the new camera's encoder runs: CameraX 1.7.0 throws a NullPointerException in `Recorder.pauseInternal()` when
+     * `pause()` arrives while the video encoder is torn down for the new lens (#333).
+     */
+    fun syncPause() {
+        cancelPauseSync()
+        val clip = recording ?: return
+        if (gate.pendingPause(state.value.isPaused, state.value.isStopping) == null) return
+        if (readyFor(clip)) {
+            applyPause(clip)
+            return
+        }
+        pauseSyncJob = scope.launch {
+            val settled = withTimeoutOrNull(CARRIED_CLIP_TIMEOUT_MS) {
+                while (recording === clip &&
+                    gate.pendingPause(state.value.isPaused, state.value.isStopping) != null &&
+                    !readyFor(clip)
+                ) {
+                    delay(FIRST_FRAME_POLL_MS)
+                }
+                true
+            } != null
+            if (recording !== clip) return@launch
+            if (!settled) Log.w(TAG, "Carried clip did not go on, applying pause state anyway")
+            applyPause(clip)
+        }
     }
 
     /**
@@ -78,24 +114,34 @@ internal class ClipRecorder(
      * ponytail: leaving the app right after a switch still stops at once, there is no time to wait; guard it if that shows.
      */
     fun stopRecording() {
+        cancelPauseSync()
         val clip = recording ?: return
         scope.launch {
             withTimeoutOrNull(CARRIED_CLIP_TIMEOUT_MS) {
-                while (recording === clip && !maySafelyStop(clip)) delay(FIRST_FRAME_POLL_MS)
+                while (recording === clip && !readyFor(clip)) delay(FIRST_FRAME_POLL_MS)
             } ?: Log.w(TAG, "Carried clip did not go on, stopping anyway")
             if (recording === clip) clip.stop()
         }
     }
 
-    private fun maySafelyStop(clip: Recording): Boolean {
-        // A clip only ever sees a rebind that carries it over.
-        if (state.value.binding == BindingStatus.BINDING) return false
-        return carried !== clip || carriedClipRuns(
-            wroteNanos = recordedNanos - carriedFromNanos,
-            paused = state.value.isPaused,
-            streaming = streaming() != false,
-            sinceBindMs = SystemClock.elapsedRealtime() - lastBoundAt(),
-        )
+    private fun readyFor(clip: Recording): Boolean =
+        gate.readyFor(clip, state.value.binding, streaming(), SystemClock.elapsedRealtime() - lastBoundAt())
+
+    private fun applyPause(clip: Recording) {
+        val action = gate.pendingPause(state.value.isPaused, state.value.isStopping) ?: return
+        // An interrupted recording is stopped but kept until its finalize; CameraX throws on it then.
+        val applied = runCatching {
+            when (action) {
+                RecorderPauseAction.PAUSE -> clip.pause()
+                RecorderPauseAction.RESUME -> clip.resume()
+            }
+        }.isSuccess
+        if (applied) gate.onApplied(action)
+    }
+
+    private fun cancelPauseSync() {
+        pauseSyncJob?.cancel()
+        pauseSyncJob = null
     }
 
     // RECORD_AUDIO is checked right here; without it the clip is recorded silent instead of failing.
@@ -131,16 +177,21 @@ internal class ClipRecorder(
         if (timeLapseFile != null) {
             frameSelector = FrameSelector(TimeLapse.frameIntervalNanos(factor))
         }
-        recordedNanos = 0L
+        cancelPauseSync()
+        gate.onStarted()
         // Callbacks arrive asynchronously, so `started` is assigned before the first one runs.
         lateinit var started: Recording
         started = try {
             (if (withAudio) pending.withAudioEnabled(initialMuted = true) else pending).start(mainExecutor) { event ->
-                if (recording === started) recordedNanos = event.recordingStats.recordedDurationNanos
+                if (recording === started) gate.recordedNanos = event.recordingStats.recordedDurationNanos
                 if (event is VideoRecordEvent.Finalize) {
                     // A late finalize of an old recording must neither drop nor end a newer one in the state.
                     val newerRunning = recording != null && recording !== started
-                    if (recording === started) recording = null
+                    if (recording === started) {
+                        recording = null
+                        gate.onCleared()
+                        cancelPauseSync()
+                    }
                     val uri = event.outputResults.outputUri.takeIf { it != Uri.EMPTY }?.toString()
                     val error = if (interrupted === started && event.error == VideoRecordEvent.Finalize.ERROR_NONE) {
                         VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE
@@ -214,6 +265,64 @@ private const val CARRIED_PAUSED_SETTLE_MS = 500L
  */
 internal fun carriedClipRuns(wroteNanos: Long, paused: Boolean, streaming: Boolean, sinceBindMs: Long): Boolean =
     streaming && !freshBind(sinceBindMs) && if (paused) sinceBindMs >= CARRIED_PAUSED_SETTLE_MS else wroteNanos > 0
+
+internal enum class RecorderPauseAction { PAUSE, RESUME }
+
+/**
+ * Tracks whether CameraX's active recording is actually paused ([recorderPaused]) versus what [CameraUiState]
+ * asks for, and decides when a pause, resume or stop may touch a clip carried over a lens switch (#299, #333).
+ *
+ * CameraX 1.7.0 crashes on `stop()` in `Recorder.onConfigured()` and throws a `NullPointerException` on `pause()`
+ * in `Recorder.pauseInternal()` while the video encoder is being rebuilt for the new camera. An already paused
+ * persistent recording is kept paused by `Recorder.onConfigured()` itself and needs no extra `pause()` call.
+ */
+internal class CarriedRecordingGate {
+    private var carried: Any? = null
+    private var carriedFromNanos = 0L
+    var recordedNanos = 0L
+    var recorderPaused = false
+        private set
+
+    fun onStarted() {
+        carried = null
+        carriedFromNanos = 0L
+        recordedNanos = 0L
+        recorderPaused = false
+    }
+
+    fun onCarryOver(kept: Any?) {
+        carried = kept
+        carriedFromNanos = recordedNanos
+        if (kept == null) recorderPaused = false
+    }
+
+    fun onCleared() {
+        carried = null
+        recorderPaused = false
+    }
+
+    fun onApplied(action: RecorderPauseAction) {
+        recorderPaused = action == RecorderPauseAction.PAUSE
+    }
+
+    /** Whether [clip] may receive `pause()`, `resume()` or `stop()` without racing `Recorder.onConfigured()`. */
+    fun readyFor(clip: Any, binding: BindingStatus, streaming: Boolean?, sinceBindMs: Long): Boolean {
+        if (binding == BindingStatus.BINDING) return false
+        return carried !== clip || carriedClipRuns(
+            wroteNanos = recordedNanos - carriedFromNanos,
+            paused = recorderPaused,
+            streaming = streaming != false,
+            sinceBindMs = sinceBindMs,
+        )
+    }
+
+    /** Next pause/resume call CameraX needs so it matches [wantPaused], or null when already aligned or stopping. */
+    fun pendingPause(wantPaused: Boolean, stopping: Boolean): RecorderPauseAction? = when {
+        stopping || wantPaused == recorderPaused -> null
+        wantPaused -> RecorderPauseAction.PAUSE
+        else -> RecorderPauseAction.RESUME
+    }
+}
 
 internal const val TIME_LAPSE_FILE_PREFIX = "time-lapse-"
 

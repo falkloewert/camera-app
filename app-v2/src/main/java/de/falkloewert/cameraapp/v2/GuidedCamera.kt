@@ -74,7 +74,6 @@ internal fun GuidedCamera(
             initialFacing = initialFacing,
             media = LocalContext.current.cameraMedia,
             onClose = vm::closeGuided,
-            onView = { vm.showSphere(it.toString()) },
             onPreview = { preview = it },
             shutterBottom = footer.shutterBottom,
             switchButton = { flip ->

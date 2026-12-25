@@ -65,7 +65,6 @@ enum class Control(val label: String, val place: Place) {
     LEVEL("Wasserwaage", Place.VIEWFINDER),
     PANO_LENS("Feste Linsenstufen", Place.ABOVE_SHUTTER),
     PANO_CANCEL("Serie abbrechen", Place.SHUTTER_ROW),
-    SPHERE_VIEWER("Kugel öffnen", Place.SHUTTER_ROW),
     /** What „Pano & 360°“ takes now, like [NIGHT_PILL]; a tap opens the sheet with [PANO_KIND] (#335). */
     PANO_PILL("Pano-Pille", Place.DOCK_RIGHT),
     PANO_KIND("Panorama oder 360°", Place.PRO_PANEL),
@@ -224,7 +223,7 @@ object ControlMap {
         ),
         ModeEntry(
             ScreenMode.SPHERE, "360°", CaptureWorld.PHOTO,
-            setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.PANO_PILL, Control.PANO_KIND, Control.SPHERE_VIEWER),
+            setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.PANO_PILL, Control.PANO_KIND),
             locked = setOf(Control.LIGHT, Control.DUAL),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).
