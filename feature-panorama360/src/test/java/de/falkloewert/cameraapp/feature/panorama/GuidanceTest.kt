@@ -236,6 +236,9 @@ class GuidanceTest {
         assertThrows(IOException::class.java) { request.result(2, stats) }
         assertThrows(IOException::class.java) { request.result(0, stats.clone().apply { set(3, 0) }) }
         assertThrows(IOException::class.java) { request.result(0, stats.clone().apply { set(1, 2010) }) }
+        // A partial sweep carries no GPano (#345), a full turn does.
+        val sweep = request(job.copy(projection = Projection.HORIZONTAL))
+        for (xmp in 0L..1L) sweep.result(0, longArrayOf(9000, 2000, job.frames.size.toLong(), xmp, 200, 21, 0))
     }
 
     @Test fun jobsSurviveTheProcess() {
