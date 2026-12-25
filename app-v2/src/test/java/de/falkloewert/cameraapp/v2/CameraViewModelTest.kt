@@ -871,14 +871,17 @@ class CameraViewModelTest {
         override val all get() = flowOf(stored)
         override suspend fun latest(): Capture? {
             answers.first { it }
-            return stored.firstOrNull { it.uri !in trash }
+            return stored.firstOrNull { it.uri !in inTrash }
         }
 
-        val trash = mutableSetOf<String>()
-        var refuses = false
-        override suspend fun setTrashed(uri: String, trashed: Boolean): Boolean {
-            if (!refuses) if (trashed) trash += uri else trash -= uri
-            return !refuses
+        private val inTrash = mutableSetOf<String>()
+        override val trash get() = flowOf(stored.filter { it.uri in inTrash })
+        override suspend fun delete(uris: List<String>) = uris
+        var refuses = emptySet<String>()
+        override suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String> {
+            val moved = uris - refuses
+            if (trashed) inTrash += moved else inTrash -= moved.toSet()
+            return moved
         }
     }
 
@@ -924,17 +927,23 @@ class CameraViewModelTest {
 
     @Test
     fun theThumbnailFollowsTheTrashAndTheUndo() = runTest {
-        val captures = FakeCaptures(listOf(stored(2), stored(1)))
+        val captures = FakeCaptures(listOf(stored(3), stored(2), stored(1)))
         vm = CameraViewModel(engine, captures = captures)
+        val newest = listOf("content://stored/3", "content://stored/2")
 
-        assertTrue(vm.setTrashed("content://stored/2", trashed = true))
+        assertEquals(newest, vm.setTrashed(newest, trashed = true))
         assertEquals("content://stored/1", state.lastSaved?.uri)
 
-        assertTrue(vm.setTrashed("content://stored/2", trashed = false))
+        assertEquals(newest, vm.setTrashed(newest, trashed = false))
+        assertEquals("content://stored/3", state.lastSaved?.uri)
+
+        // Only some of them went.
+        captures.refuses = setOf("content://stored/2")
+        assertEquals(newest.take(1), vm.setTrashed(newest, trashed = true))
         assertEquals("content://stored/2", state.lastSaved?.uri)
 
-        captures.refuses = true
-        assertFalse(vm.setTrashed("content://stored/2", trashed = true))
+        captures.refuses += "content://stored/1"
+        assertEquals(emptyList<String>(), vm.setTrashed(listOf("content://stored/1"), trashed = true))
         assertEquals("content://stored/2", state.lastSaved?.uri)
     }
 

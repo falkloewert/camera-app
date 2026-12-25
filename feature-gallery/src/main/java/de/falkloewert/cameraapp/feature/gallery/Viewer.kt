@@ -55,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,12 +76,14 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * [captures] one at a time over the whole screen, first [first]. Swiping sideways goes on, swiping down or back leaves,
- * a tap takes the controls away and back. [goTo]: a capture to turn to once it is among them, then [onThere]. Turns with the phone, unlike the rest of the app.
+ * a tap takes the controls away and back. [goTo]: a capture to turn to once it is among them, then [onThere].
+ * [trash]: they lie in the trash, that is all to do with them. Turns with the phone, unlike the rest of the app.
  */
 @Composable
 internal fun Viewer(
@@ -95,6 +98,7 @@ internal fun Viewer(
     onOverview: () -> Unit,
     onSphere: (uri: String) -> Unit,
     onTrash: (Capture) -> Unit,
+    trash: TrashActions?,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -190,6 +194,7 @@ internal fun Viewer(
                             touches++
                             if (mine) video.toggle()
                         }
+                        trash != null -> Unit
                         shown.sphere -> MiddleButton(R.drawable.ic_gallery_sphere, R.string.gallery_view_sphere) { onSphere(shown.uri) }
                         shown.panorama -> MiddleButton(R.drawable.ic_gallery_panorama, R.string.gallery_view_panorama) { onSphere(shown.uri) }
                     }
@@ -199,7 +204,7 @@ internal fun Viewer(
 
         val presence = if (controls) Presence.SHOWN else Presence.GONE
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
-            TopControls(capture, onBack) { hand(openWith(context, capture)) }
+            TopControls(capture, onBack, onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null })
         }
         Presence(presence, Modifier.align(Alignment.BottomCenter)) {
             Column(
@@ -216,8 +221,12 @@ internal fun Viewer(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    if (trash != null) {
+                        trash.Buttons { listOf(capture) }
+                        return@Row
+                    }
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                    Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, capture)) }
+                    Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, listOf(capture))) }
                     Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
                     // A clip in a Filmchen's folder is the Filmchen's to delete.
                     if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
@@ -228,7 +237,7 @@ internal fun Viewer(
 }
 
 @Composable
-private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: () -> Unit) {
+private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -251,7 +260,7 @@ private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: () -> 
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Box {
+        if (onOpenWith != null) Box {
             IconButton(onClick = { menu = true }) {
                 Icon(painterResource(R.drawable.ic_gallery_more), stringResource(R.string.gallery_more), tint = CameraChromeColors.primaryGlyph)
             }
@@ -266,11 +275,12 @@ private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: () -> 
 }
 
 @Composable
-private fun Action(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Column(
         Modifier
             .clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else CameraUiMetrics.DisabledAlpha)
             .widthIn(min = 80.dp, max = 128.dp)
             .heightIn(min = 56.dp)
             .padding(horizontal = 4.dp, vertical = 8.dp),

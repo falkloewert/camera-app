@@ -202,7 +202,9 @@ class AgentControlTest {
             captures = object : CaptureSource {
                 override val all = emptyFlow<List<Capture>>()
                 override suspend fun latest() = Capture("content://stored/1", photo = true, takenMs = 1, durationMs = 0, name = "FK_1")
-                override suspend fun setTrashed(uri: String, trashed: Boolean) = false
+                override suspend fun setTrashed(uris: List<String>, trashed: Boolean) = emptyList<String>()
+                override val trash = emptyFlow<List<Capture>>()
+                override suspend fun delete(uris: List<String>) = emptyList<String>()
             },
         )
         agent = AgentControl(vm)

@@ -18,7 +18,7 @@ class DaysTest {
         val captures = listOf("2026-12-25T00:10", "2026-12-24T23:50", "2026-12-24T08:00").map(::at)
         assertEquals(
             mapOf(LocalDate.of(2026, 12, 25) to captures.take(1), LocalDate.of(2026, 12, 24) to captures.drop(1)),
-            captures.byDay(berlin),
+            captures.groupBy { it.day(berlin) },
         )
     }
 
