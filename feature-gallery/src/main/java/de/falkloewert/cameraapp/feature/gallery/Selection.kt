@@ -57,7 +57,10 @@ internal class GridOrder(days: Map<LocalDate, List<Capture>>) {
     private val byHeading = days.entries.associate { (day, captures) -> day.toString() to captures.map { it.uri } }
     private val keys = byHeading.flatMap { (heading, uris) -> listOf(heading) + uris }
 
-    fun indexOf(key: String) = keys.indexOf(key)
+    private fun indexOf(key: String) = keys.indexOf(key)
+
+    /** Where to scroll to see [uri]: the first of a day comes with its heading. Negative if it is not there. */
+    fun rowOf(uri: String): Int = indexOf(uri).let { if (it > 0 && keys[it - 1] in byHeading) it - 1 else it }
 
     /**
      * What a finger holding [from] and drawn to [to] selects: all captures between them, both included. A heading stands

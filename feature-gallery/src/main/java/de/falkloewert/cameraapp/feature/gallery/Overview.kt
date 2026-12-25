@@ -160,7 +160,7 @@ internal fun Captures(
     val days = remember(captures) { captures.byDay() }
     val order = remember(days) { GridOrder(days) }
     suspend fun show(uri: String): Boolean {
-        val index = order.indexOf(uri)
+        val index = order.rowOf(uri)
         if (index >= 0 && grid.layoutInfo.visibleItemsInfo.none { it.key == uri }) grid.scrollToItem(index)
         return index >= 0
     }

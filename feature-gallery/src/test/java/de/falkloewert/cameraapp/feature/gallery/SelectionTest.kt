@@ -39,9 +39,11 @@ class SelectionTest {
     }
 
     @Test
-    fun theGridCountsHeadings() {
-        assertEquals(1, order.indexOf("a"))
-        assertEquals(5, order.indexOf("d"))
+    fun scrollingToTheFirstOfADayShowsItsHeading() {
+        assertEquals(0, order.rowOf("a"))
+        assertEquals(2, order.rowOf("b"))
+        assertEquals(4, order.rowOf("d"))
+        assertEquals(-1, order.rowOf("gone"))
     }
 
     @Test
