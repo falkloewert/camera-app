@@ -11,6 +11,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -462,12 +463,19 @@ fun CameraScreen(
                         onMoving = { bubbleMoving = it },
                     )
                 }
-                // Top left, below a bubble that sits there (it would cover the badge).
-                val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
+                // Top left, below a bubble or whatever stands in the top slot (both would cover the badge, #265).
+                val badgeTop by animateDpAsState(
+                    badgeTopOffsetDp(
+                        state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value,
+                        topSlotTaken = topSlot(state) != TopSlot.NONE,
+                    ).dp,
+                    tween(FADE_MS, easing = SLIDE_EASING),
+                    label = "badgeTop",
+                )
                 val hideBadgeForSheet = panel != null && ControlMap.allows(state.screenMode, Control.PRO_RESET)
                 FadeAway(
                     state.adjustmentBadge.takeIf { !hideBadgeForSheet },
-                    Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop.dp).graphicsLayer { alpha = controlsAlpha.value },
+                    Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop).graphicsLayer { alpha = controlsAlpha.value },
                 ) { badge ->
                     Tagged(Control.ADJUSTMENTS) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
                 }
