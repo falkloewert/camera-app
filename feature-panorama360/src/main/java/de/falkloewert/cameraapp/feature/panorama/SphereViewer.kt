@@ -6,17 +6,29 @@ import android.net.Uri
 import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -158,10 +170,11 @@ fun SphereViewer(uri: Uri, onClose: () -> Unit) {
                     onStopOrDispose { surface.onPause() }
                 }
                 val description = stringResource(R.string.viewer_image)
+                val decay = rememberSplineBasedDecay<Offset>()
                 AndroidView(
                     factory = { surface },
                     modifier = Modifier.fillMaxSize().pointerInput(surface) {
-                        detectTransformGestures { _, pan, zoom, _ ->
+                        detectLookAround(decay) { pan, zoom ->
                             renderer.move(pan.x / size.width, pan.y / size.width, zoom)
                             surface.requestRender()
                         }
@@ -171,10 +184,42 @@ fun SphereViewer(uri: Uri, onClose: () -> Unit) {
                 )
             }
         }
-        TextButton(
+        IconButton(
             onClick = onClose,
             modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp).background(CameraChromeColors.overlayContainer, CircleShape),
-        ) { Text(stringResource(R.string.close), color = Color.White) }
+        ) { Icon(painterResource(R.drawable.ic_viewer_close), stringResource(R.string.close), tint = Color.White) }
+    }
+}
+
+/** Turns with the finger and glides on after a flick until it runs out or the next touch; two fingers zoom. */
+private suspend fun PointerInputScope.detectLookAround(decay: DecayAnimationSpec<Offset>, onMove: (pan: Offset, zoom: Float) -> Unit) = coroutineScope {
+    var glide: Job? = null
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        glide?.cancel()
+        val speed = VelocityTracker()
+        var way = Offset.Zero
+        var fingers = 1
+        do {
+            val event = awaitPointerEvent()
+            val pan = event.calculatePan()
+            onMove(pan, event.calculateZoom())
+            event.changes.forEach { it.consume() }
+            val down = event.changes.count { it.pressed }
+            fingers = max(fingers, down)
+            way += pan
+            speed.addPosition(event.changes[0].uptimeMillis, way)
+        } while (down > 0)
+        // Two fingers lifted one after the other are no flick.
+        if (fingers > 1) return@awaitEachGesture
+        val flick = speed.calculateVelocity()
+        glide = launch {
+            var last = Offset.Zero
+            AnimationState(Offset.VectorConverter, Offset.Zero, Offset(flick.x, flick.y)).animateDecay(decay) {
+                onMove(value - last, 1f)
+                last = value
+            }
+        }
     }
 }
 

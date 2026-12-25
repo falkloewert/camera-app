@@ -177,12 +177,15 @@ internal fun Viewer(
         val presence = if (controls) Presence.SHOWN else Presence.GONE
         Presence(presence, Modifier.align(Alignment.Center)) {
             when {
-                !capture.photo && !(video.uri == capture.uri && video.failed) -> PlayButton(video.playing) {
+                !capture.photo && !(video.uri == capture.uri && video.failed) -> MiddleButton(
+                    if (video.playing) R.drawable.ic_gallery_pause else R.drawable.ic_gallery_play,
+                    if (video.playing) R.string.gallery_pause else R.string.gallery_play,
+                ) {
                     touches++
                     video.toggle()
                 }
-                capture.sphere -> LookAroundButton(R.drawable.ic_gallery_sphere, R.string.gallery_view_sphere) { onSphere(capture.uri) }
-                capture.panorama -> LookAroundButton(R.drawable.ic_gallery_panorama, R.string.gallery_view_panorama) { onSphere(capture.uri) }
+                capture.sphere -> MiddleButton(R.drawable.ic_gallery_sphere, R.string.gallery_view_sphere) { onSphere(capture.uri) }
+                capture.panorama -> MiddleButton(R.drawable.ic_gallery_panorama, R.string.gallery_view_panorama) { onSphere(capture.uri) }
             }
         }
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
@@ -287,35 +290,14 @@ private fun SeekRow(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit) 
     }
 }
 
+/** The one thing to do with a capture, in its middle. */
 @Composable
-private fun PlayButton(playing: Boolean, onClick: () -> Unit) {
+private fun MiddleButton(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) {
     Box(
         Modifier.size(64.dp).clip(CircleShape).background(CameraChromeColors.overlayContainer).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painterResource(if (playing) R.drawable.ic_gallery_pause else R.drawable.ic_gallery_play),
-            contentDescription = stringResource(if (playing) R.string.gallery_pause else R.string.gallery_play),
-            tint = CameraChromeColors.primaryGlyph,
-            modifier = Modifier.size(32.dp),
-        )
-    }
-}
-
-@Composable
-private fun LookAroundButton(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(CameraChromeColors.overlayContainer)
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(start = 16.dp, end = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = CameraChromeColors.primaryGlyph)
-        Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = CameraChromeColors.primaryGlyph)
+        Icon(painterResource(icon), stringResource(label), tint = CameraChromeColors.primaryGlyph, modifier = Modifier.size(32.dp))
     }
 }
 
