@@ -5,9 +5,9 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- The two halves either side of the slash, so a gap stays round the line. -->
+    <!-- The two halves either side of the slash, centred on the clapperboard (12, 12) with a gap round the line. -->
     <group>
-        <clip-path android:pathData="M-4.25,-6.6L35.98,34.4L40,-20ZM-7.18,-3.51L32.82,37.74L-20,40Z" />
+        <clip-path android:pathData="M-4.65,-8.0L35.58,33.0L40,-20ZM-7.58,-4.91L32.42,36.34L-20,40Z" />
         <path
             android:fillColor="@android:color/white"
             android:pathData="M18,4l2,4h-3l-2,-4h-2l2,4h-3l-2,-4H8l2,4H7L5,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V4h-4z" />
@@ -16,5 +16,5 @@
         android:strokeColor="@android:color/white"
         android:strokeWidth="1.9"
         android:strokeLineCap="round"
-        android:pathData="M4.4,5.2L20.4,21.6" />
+        android:pathData="M4.0,3.8L20.0,20.2" />
 </vector>

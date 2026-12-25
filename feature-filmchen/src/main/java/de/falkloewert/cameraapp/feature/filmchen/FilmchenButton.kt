@@ -88,11 +88,11 @@ fun targetName(state: FilmchenState): String? {
         ?: stringResource(R.string.filmchen_new)
 }
 
-/** [targetName] with its clip count, e.g. "25. Dez. · 7 Clips", or "Neues Filmchen"; null while off. */
+/** [targetName] with its clip count, e.g. "25. Dez. · 7 Clips", or "Neues Filmchen"; null while off unless [turningOn]. */
 @Composable
-fun targetSummary(state: FilmchenState): String? {
-    if (!state.target.enabled) return null
-    val active = state.active ?: return stringResource(R.string.filmchen_new)
+fun targetSummary(state: FilmchenState, turningOn: Boolean = false): String? {
+    if (!state.target.enabled && !turningOn) return null
+    val active = state.active ?: state.last.takeIf { turningOn } ?: return stringResource(R.string.filmchen_new)
     val clips = pluralStringResource(R.plurals.filmchen_clips, active.clipCount, active.clipCount)
     return "${FilmchenLabels.name(active, rememberDateText())} · $clips"
 }

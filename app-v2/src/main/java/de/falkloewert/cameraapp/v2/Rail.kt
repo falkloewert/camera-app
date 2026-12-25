@@ -498,7 +498,17 @@ private fun FilmchenCapsule(
         }
     }
     val on = state.target.enabled
+    // turnOn() saves target.json on IO before publishing state: show the expected target right away so "off" does not flash white.
+    var turningOn by remember { mutableStateOf(false) }
+    LaunchedEffect(on, picking) { if (on || !picking) turningOn = false }
+    val turning = turningOn && picking && !on
+    val shownOn = on || turning
+    val shownActive = state.active ?: state.last.takeIf { turning }
     val current = state.active ?: state.last
+    // Keep the open place count while the capsule shrinks (e.g. picking "neu"), so the buttons do not jump mid-close.
+    var hadOnPlace by remember { mutableStateOf(current != null) }
+    if (picking) hadOnPlace = current != null
+    val showOnPlace = if (picking) current != null else hadOnPlace
     val pick = { choice: FilmchenPick ->
         onCapsule(null)
         onPick(choice)
@@ -517,7 +527,7 @@ private fun FilmchenCapsule(
     Row(verticalAlignment = Alignment.CenterVertically) {
         // Measured after the capsule, so a long name gives way, never a button.
         RailLabel(
-            if (picking) targetSummary(state) else stringResource(R.string.rail_filmchen).takeIf { fold == true },
+            if (picking) targetSummary(state, turningOn = turning) else stringResource(R.string.rail_filmchen).takeIf { fold == true },
             if (picking) CAPSULE_MS else foldDuration(fold),
             Modifier.weight(1f, fill = false),
             maxWidth = TARGET_MAX_WIDTH,
@@ -526,15 +536,15 @@ private fun FilmchenCapsule(
         Box(contentAlignment = Alignment.CenterEnd) {
             Capsule(
                 open = picking,
-                places = if (current != null) 4 else 3,
+                places = if (showOnPlace) 4 else 3,
                 others = {
                     Place(FilmchenPick.MORE, false, R.drawable.ic_more, stringResource(R.string.filmchen_pick_more))
-                    Place(FilmchenPick.NEW, on && state.active == null, R.drawable.ic_add, stringResource(R.string.filmchen_new))
-                    if (current != null) Place(FilmchenPick.ON, on && state.active != null, R.drawable.ic_filmchen, stringResource(R.string.filmchen_pick_on))
+                    Place(FilmchenPick.NEW, shownOn && shownActive == null, R.drawable.ic_add, stringResource(R.string.filmchen_new))
+                    if (showOnPlace) Place(FilmchenPick.ON, shownOn && shownActive != null, R.drawable.ic_filmchen, stringResource(R.string.filmchen_pick_on))
                 },
                 home = {
                     if (picking) {
-                        Place(FilmchenPick.OFF, !on, R.drawable.ic_filmchen_off, stringResource(R.string.filmchen_pick_off))
+                        Place(FilmchenPick.OFF, !shownOn, R.drawable.ic_filmchen_off, stringResource(R.string.filmchen_pick_off))
                     } else {
                         Box(Modifier.size(RAIL_BUTTON_SIZE))
                     }
@@ -547,7 +557,10 @@ private fun FilmchenCapsule(
                     FilmchenButton(
                         state,
                         onClick = {
-                            if (!on) onPick(FilmchenPick.ON)
+                            if (!on) {
+                                turningOn = true
+                                onPick(FilmchenPick.ON)
+                            }
                             onCapsule(Control.FILMCHEN)
                         },
                         modifier = Modifier.testTag(Control.FILMCHEN.name).graphicsLayer { rotationZ = glyphAngle.value },
