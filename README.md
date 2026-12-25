@@ -12,6 +12,7 @@ Android-Kamera-App im klaren Material-3-Look (dunkel, neutral Schwarz-Weiß): ei
 |---|---|
 | [`docs/SPEC.md`](docs/SPEC.md) | Aktuelle Produkt-Spec, offene Features & Roadmap |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Verbindliche Modul- & Schnittstellen-Landkarte (Kotlin + Rust-Kern) |
+| [`docs/UI-REGELN.md`](docs/UI-REGELN.md) | Bedien- und Design-Regeln auf einer Seite: wohin kommt Neues, welches Element, wie sieht es aus |
 | [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md) | Konsolidierte UI-Spezifikation (Farben, dp-Maße, Drehmodell, Roboto Flex, Branding) |
 | [`docs/ARCHITECTURE-AUDIT.md`](docs/ARCHITECTURE-AUDIT.md) | Bestands-Scan & Grundsatzentscheidung (2026-11-21) |
 | [`docs/testing-boundaries.md`](docs/testing-boundaries.md) | Prüf- & Beweis-Schichten (Docker/CI, Emulator, Pixel 9 Pro) |

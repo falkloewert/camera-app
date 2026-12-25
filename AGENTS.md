@@ -2,7 +2,7 @@
 
 Eigener **Kotlin/Jetpack-Compose/CameraX/Media3 + Rust-Stitching-Neubau** (`:app-v2`, Beschluss 2026-11-21: Option C → B, siehe `docs/ARCHITECTURE-AUDIT.md`). Der frühere Open-Camera-Fork (`:app`, GPLv3) ist seit #262 entfernt (Tag `v1-opencamera-archive`); daraus keinen Code und keine Assets zurückholen.
 Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristiges Ziel: **Public-Ready** (spätere Veröffentlichung für andere Android-Nutzer offenhalten).
-**Single Source of Truth (`docs/`):** Produkt-Spec `docs/SPEC.md` · Ziel-Architektur `docs/ARCHITECTURE.md` · UI & Maße `docs/DESIGN-SYSTEM.md` · Audit `docs/ARCHITECTURE-AUDIT.md` · Testgrenzen `docs/testing-boundaries.md` · Historie `docs/changelog.md` · Test-Skill `.agents/skills/test-camera-app.md`. *(Historisches liegt in `docs/archive/` und muss im Normalfall nicht gelesen werden.)*
+**Single Source of Truth (`docs/`):** Produkt-Spec `docs/SPEC.md` · Ziel-Architektur `docs/ARCHITECTURE.md` · **UI-Regeln `docs/UI-REGELN.md` (vor jeder Oberflächen-Änderung lesen: wohin mit Neuem, welches Bedienelement, Aussehen)** · Maße `docs/DESIGN-SYSTEM.md` · Audit `docs/ARCHITECTURE-AUDIT.md` · Testgrenzen `docs/testing-boundaries.md` · Historie `docs/changelog.md` · Test-Skill `.agents/skills/test-camera-app.md`. *(Historisches liegt in `docs/archive/` und muss im Normalfall nicht gelesen werden.)*
 
 ## 1. Arbeitsmodell: Mini-Software-Factory (seit 2026-11-21)
 
