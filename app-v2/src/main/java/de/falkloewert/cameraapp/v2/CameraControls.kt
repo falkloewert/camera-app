@@ -95,6 +95,7 @@ internal fun Controls(
     session: ProPanelState?,
     onOpenPanel: (Control) -> Unit,
     onPanelHint: (String) -> Unit,
+    onShutter: () -> Unit,
     footer: CameraFooter,
     pinching: Boolean,
     onThumbnailBounds: (Rect) -> Unit,
@@ -198,7 +199,7 @@ internal fun Controls(
                 }
                 ShutterButton(
                     state = state.shutter,
-                    onClick = viewModel::onShutter,
+                    onClick = onShutter,
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
                     contentDescription = when {

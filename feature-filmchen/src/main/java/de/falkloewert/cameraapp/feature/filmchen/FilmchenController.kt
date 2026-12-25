@@ -61,6 +61,9 @@ data class FilmchenState(
     /** The Filmchen the next clip goes to; null while off or for a new one. */
     val active: Filmchen? get() = if (target.enabled) all.firstOrNull { it.folder == target.folder && it.deletedAt == null } else null
 
+    /** The one "an" goes back to (#356): the target's, also while off. Null for a new one or once it is finished or deleted. */
+    val last: Filmchen? get() = open.firstOrNull { it.folder == target.folder && !it.clipsTrashed }
+
     /** Subfolder for the camera engine, null while off. */
     val captureFolder: String? get() = if (target.enabled) (target.folder ?: pendingFolder)?.let(FilmchenNaming::subfolder) else null
 }
@@ -432,7 +435,10 @@ class FilmchenController(
     /** Next clip starts a new Filmchen. */
     fun chooseNew() = mutate { copy(target = FilmchenTarget(enabled = true)) }
 
-    /** Captures are saved normally again; switching on in the card (#127) starts a new Filmchen. */
+    /** On again (#356): with the last one, or a new one if that is finished or gone. Already on, the target stays. */
+    fun turnOn() = mutate { if (target.enabled) this else copy(target = FilmchenTarget(enabled = true, folder = last?.folder)) }
+
+    /** Captures are saved normally again; the target keeps its folder for [turnOn]. */
     fun turnOff() = mutate { copy(target = target.copy(enabled = false)) }
 
     /**

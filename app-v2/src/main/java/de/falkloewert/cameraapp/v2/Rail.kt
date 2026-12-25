@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -74,7 +75,9 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import de.falkloewert.cameraapp.core.ui.components.FADE_MS
@@ -87,6 +90,7 @@ import de.falkloewert.cameraapp.core.ui.components.fadeAlpha
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenButton
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenState
+import de.falkloewert.cameraapp.feature.filmchen.targetSummary
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -100,8 +104,8 @@ private fun foldDuration(open: Boolean?) = when (open) {
 /**
  * The rail top right (#125, like Snapchat): light, night, dual and Filmchen as symbols, the timer too while set
  * (#136), otherwise it and the grid sit behind the arrow; opened, every button carries its name. While recording the
- * lens switch (#195) sits above the light, in a paused recording the pause timer (#197) under it. [timerPicking]: the capsule of the timer or the pause timer (never both
- * in sight) is open; the screen closes it on a viewfinder tap. [filmchen] null hides the Filmchen button (recording, not loaded).
+ * lens switch (#195) sits above the light, in a paused recording the pause timer (#197) under it. [capsule]: the button
+ * whose capsule is open (timer, pause timer, Filmchen), one at a time; the screen closes it on a viewfinder tap. [filmchen] null hides the Filmchen button (recording, not loaded).
  */
 @Composable
 internal fun Rail(
@@ -111,11 +115,11 @@ internal fun Rail(
     onLight: () -> Unit,
     onNight: () -> Unit,
     onDual: () -> Unit,
-    onOpenFilmchen: () -> Unit,
+    onFilmchen: (FilmchenPick) -> Unit,
     onFilmchenBounds: (Rect) -> Unit,
     onTimer: (Int) -> Unit,
-    timerPicking: Boolean,
-    onTimerPicking: (Boolean) -> Unit,
+    capsule: Control?,
+    onCapsule: (Control?) -> Unit,
     onGrid: (Boolean) -> Unit,
     onPauseTimer: (Int) -> Unit,
     onSwitchLens: () -> Unit,
@@ -125,8 +129,8 @@ internal fun Rail(
     var open by rememberSaveable { mutableStateOf(false) }
     val fold = open.takeIf { rail.hasMore }
     LaunchedEffect(rail.hasMore) { if (!rail.hasMore) open = false }
-    // The capsule (#136) closes whenever the timer or the pause timer (#197) comes or goes: recording, resuming, a countdown.
-    LaunchedEffect(rail.timer == null, rail.pauseTimer == null) { onTimerPicking(false) }
+    // The capsule (#136) closes whenever one of its buttons comes or goes: recording, resuming, a countdown, another mode.
+    LaunchedEffect(rail.timer == null, rail.pauseTimer == null, filmchen == null) { onCapsule(null) }
     // A locked button (#160) explains itself for a while; gone with the lock, e.g. when a countdown starts.
     var hint by remember { mutableStateOf<Control?>(null) }
     // Each tap counts, so a second tap shows the reason for the full time again.
@@ -188,44 +192,31 @@ internal fun Rail(
             toggle(Control.LIGHT, icon, stringResource(label), s, onLight)
         }
         RailPlace(rail.pauseTimer) { seconds ->
-            TimerCapsule(Control.PAUSE_TIMER, stringResource(R.string.rail_pause_timer), seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
-                onTimerPicking(false)
+            TimerCapsule(Control.PAUSE_TIMER, stringResource(R.string.rail_pause_timer), seconds, capsule == Control.PAUSE_TIMER, glyphAngle, onOpen = { onCapsule(Control.PAUSE_TIMER) }) {
+                onCapsule(null)
                 onPauseTimer(it)
             }
         }
         // Moon with an A: auto night; whether night runs right now shows the moon in the shutter (#142).
         RailPlace(slot(Control.NIGHT, rail.night)) { s -> toggle(Control.NIGHT, R.drawable.ic_night_auto, stringResource(R.string.night_auto), s, onNight) }
         RailPlace(slot(Control.DUAL, rail.dual)) { s -> toggle(Control.DUAL, R.drawable.ic_dual, stringResource(R.string.mode_dual), s, onDual) }
-        RailPlace(filmchen) {
-            RailRow(stringResource(R.string.rail_filmchen), fold) {
-                // The button sits bare when off; the circle behind gives it the rail's look, filled on top when on.
-                Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(RAIL_BUTTON_SIZE).background(overlayContainer(), CircleShape))
-                    FilmchenButton(
-                        it,
-                        onClick = onOpenFilmchen,
-                        // Bounds before the turn, so a turning glyph neither moves the target nor recomposes the screen.
-                        modifier = Modifier.testTag(Control.FILMCHEN.name).onGloballyPositioned { c -> onFilmchenBounds(c.boundsInRoot()) }
-                            .graphicsLayer { rotationZ = glyphAngle.value },
-                    )
-                }
-            }
-        }
+        RailPlace(filmchen) { FilmchenCapsule(it, capsule == Control.FILMCHEN, fold, glyphAngle, onCapsule, onFilmchen, onFilmchenBounds) }
         // Off, the timer waits behind the arrow; set, it stays in sight with its seconds (Falk 2026-12-16).
         RailFold(
-            timer = rail.timer?.takeIf { open || it > 0 || timerPicking },
+            timer = rail.timer?.takeIf { open || it > 0 || capsule == Control.TIMER },
             grid = rail.grid?.takeIf { open },
             fold = fold,
             timerContent = { seconds ->
+                val picking = capsule == Control.TIMER
                 val label = stringResource(R.string.setting_timer)
                 Box(contentAlignment = Alignment.CenterEnd) {
                     RailLabel(
-                        label.takeIf { fold == true && !timerPicking },
+                        label.takeIf { fold == true && !picking },
                         foldDuration(fold),
                         Modifier.padding(end = RAIL_BUTTON_SIZE + CAPSULE_GAP * 2),
                     )
-                    TimerCapsule(Control.TIMER, label, seconds, timerPicking, glyphAngle, onOpen = { onTimerPicking(true) }) {
-                        onTimerPicking(false)
+                    TimerCapsule(Control.TIMER, label, seconds, picking, glyphAngle, onOpen = { onCapsule(Control.TIMER) }) {
+                        onCapsule(null)
                         onTimer(it)
                     }
                 }
@@ -412,15 +403,19 @@ private fun RailRow(label: String, open: Boolean?, hint: String? = null, button:
     }
 }
 
+/** [live]: TalkBack reads the pill when it comes or changes. */
 @Composable
-private fun RailLabel(label: String?, durationMs: Int, modifier: Modifier = Modifier) {
+private fun RailLabel(label: String?, durationMs: Int, modifier: Modifier = Modifier, maxWidth: Dp = Dp.Unspecified, live: Boolean = false) {
     FadeAway(label, modifier, slide = Orientation.Horizontal, durationMs = durationMs) { name ->
-        Surface(shape = CircleShape, color = overlayContainer(), modifier = Modifier.padding(end = CameraSpacing.Sm)) {
+        Surface(shape = CircleShape, color = overlayContainer(), modifier = Modifier.padding(end = CameraSpacing.Sm).widthIn(max = maxWidth)) {
             Text(
                 name,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
+                    .semantics { if (live) liveRegion = LiveRegionMode.Polite },
             )
         }
     }
@@ -435,10 +430,139 @@ private fun railButtonColors() =
     IconButtonDefaults.iconButtonColors(containerColor = overlayContainer(), contentColor = MaterialTheme.colorScheme.onSurface)
 
 /**
+ * The shell of a rail button that grows left, at the same height, into [places] round places (#136): [others] to the
+ * left while [open] or still shrinking, [home] at the button's own place. Only the width moves, so nothing below shifts.
+ */
+@Composable
+private fun Capsule(open: Boolean, places: Int, others: @Composable () -> Unit, home: @Composable () -> Unit) {
+    val width by animateDpAsState(
+        if (open) RAIL_BUTTON_SIZE * places + CAPSULE_GAP * (places - 1) else RAIL_BUTTON_SIZE,
+        tween(CAPSULE_MS),
+        label = "capsule",
+    )
+    // The padding gives the 48 dp place of every rail button, so the capsule's right end sits on the rail's axis.
+    Box(
+        Modifier.padding(CAPSULE_GAP).size(width, RAIL_BUTTON_SIZE).clip(CircleShape).background(overlayContainer()),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        // Laid out at full width from the right and clipped by the growing capsule; closed, the choices are left out.
+        Row(
+            Modifier.wrapContentWidth(Alignment.End, unbounded = true).then(if (open) Modifier.selectableGroup() else Modifier),
+            horizontalArrangement = Arrangement.spacedBy(CAPSULE_GAP),
+        ) {
+            if (open || width > RAIL_BUTTON_SIZE) others()
+            home()
+        }
+    }
+}
+
+/**
+ * One round place of a [Capsule], filled white while [on]. A plain 40 dp circle, not IconButton: its 48 dp touch frame
+ * would push the places apart and off centre. Compose widens the touch target itself, up to the middle of the gap to
+ * the neighbour.
+ */
+@Composable
+private fun CapsulePlace(on: Boolean, tag: String, action: Modifier, content: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(RAIL_BUTTON_SIZE).clip(CircleShape).background(if (on) scheme.primary else Color.Transparent)
+            .then(action).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { CompositionLocalProvider(LocalContentColor provides if (on) scheme.onPrimary else scheme.onSurface, content = content) }
+}
+
+/** What a tap in the Filmchen capsule wants (#356): on with the last one, a new one, off, or the card with all of them. */
+internal enum class FilmchenPick { ON, NEW, OFF, MORE }
+
+/**
+ * Filmchen in the rail (#356): one tap switches it on with the last one and opens the capsule, so a second tap on the
+ * same spot switches it off again; while on, a tap only opens it. From the left: the card with all of them, a new one,
+ * on (only with one to go back to) and, at the button's own place, off. The pill beside it names the target. It closes
+ * by itself after [FILMCHEN_CAPSULE_MS], since the tap has already done what was wanted.
+ */
+@Composable
+private fun FilmchenCapsule(
+    state: FilmchenState,
+    picking: Boolean,
+    fold: Boolean?,
+    glyphAngle: State<Float>,
+    onCapsule: (Control?) -> Unit,
+    onPick: (FilmchenPick) -> Unit,
+    onBounds: (Rect) -> Unit,
+) {
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(picking) {
+        if (picking) {
+            delay(accessibility?.calculateRecommendedTimeoutMillis(FILMCHEN_CAPSULE_MS, containsIcons = true, containsText = true, containsControls = true) ?: FILMCHEN_CAPSULE_MS)
+            onCapsule(null)
+        }
+    }
+    val on = state.target.enabled
+    val current = state.active ?: state.last
+    val pick = { choice: FilmchenPick ->
+        onCapsule(null)
+        onPick(choice)
+    }
+    @Composable
+    fun Place(choice: FilmchenPick, selected: Boolean, @DrawableRes icon: Int, label: String) = CapsulePlace(
+        selected,
+        "${Control.FILMCHEN.name}_${choice.name}",
+        // The card is no state, so it is a button beside the group's choices.
+        if (choice == FilmchenPick.MORE) {
+            Modifier.clickable(role = Role.Button) { pick(choice) }
+        } else {
+            Modifier.selectable(selected = selected, role = Role.RadioButton) { pick(choice) }
+        },
+    ) { RailIcon(icon, label, glyphAngle) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // Measured after the capsule, so a long name gives way, never a button.
+        RailLabel(
+            if (picking) targetSummary(state) else stringResource(R.string.rail_filmchen).takeIf { fold == true },
+            if (picking) CAPSULE_MS else foldDuration(fold),
+            Modifier.weight(1f, fill = false),
+            maxWidth = TARGET_MAX_WIDTH,
+            live = picking,
+        )
+        Box(contentAlignment = Alignment.CenterEnd) {
+            Capsule(
+                open = picking,
+                places = if (current != null) 4 else 3,
+                others = {
+                    Place(FilmchenPick.MORE, false, R.drawable.ic_more, stringResource(R.string.filmchen_pick_more))
+                    Place(FilmchenPick.NEW, on && state.active == null, R.drawable.ic_add, stringResource(R.string.filmchen_new))
+                    if (current != null) Place(FilmchenPick.ON, on && state.active != null, R.drawable.ic_filmchen, stringResource(R.string.filmchen_pick_on))
+                },
+                home = {
+                    if (picking) {
+                        Place(FilmchenPick.OFF, !on, R.drawable.ic_filmchen_off, stringResource(R.string.filmchen_pick_off))
+                    } else {
+                        Box(Modifier.size(RAIL_BUTTON_SIZE))
+                    }
+                },
+            )
+            // Over the capsule, not in it: its round clip would cut off the badge. The place stays the flight's target
+            // (CaptureFlight) while the capsule is open; bounds before the turn, so a turning glyph does not move it.
+            Box(Modifier.size(RAIL_BUTTON_SIZE + CAPSULE_GAP * 2).onGloballyPositioned { c -> onBounds(c.boundsInRoot()) }) {
+                if (!picking) {
+                    FilmchenButton(
+                        state,
+                        onClick = {
+                            if (!on) onPick(FilmchenPick.ON)
+                            onCapsule(Control.FILMCHEN)
+                        },
+                        modifier = Modifier.testTag(Control.FILMCHEN.name).graphicsLayer { rotationZ = glyphAngle.value },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * The timer in the rail (#136, Google camera style). Closed it is one rail button: off the plain timer symbol, set
- * filled white with the seconds in the stopwatch. A tap grows it left, at the same height, into a capsule of
+ * filled white with the seconds in the stopwatch. A tap grows it into a [Capsule] of
  * stopwatches 3, 5 and 10 s and, at the button's own place, the struck-through stopwatch for off; the current value
- * is filled white, a tap picks and closes. Only the width moves, so nothing below the rail shifts. The pause timer
+ * is filled white, a tap picks and closes. The pause timer
  * (#197) is the same capsule; [control] gives the test tags, [label] the name.
  */
 @Composable
@@ -453,54 +577,35 @@ private fun TimerCapsule(
 ) {
     val scheme = MaterialTheme.colorScheme
     val choices = TIMER_SECONDS.drop(1)
-    val width by animateDpAsState(
-        if (picking) RAIL_BUTTON_SIZE * (choices.size + 1) + CAPSULE_GAP * choices.size else RAIL_BUTTON_SIZE,
-        tween(CAPSULE_MS),
-        label = "capsule",
-    )
-    // Plain 40 dp circles, not IconButton: its 48 dp touch frame would push the choices apart and off centre. Compose
-    // widens the touch target itself, up to the middle of the gap to the neighbour.
-    @Composable
-    fun Choice(on: Boolean, tag: String, action: Modifier, content: @Composable () -> Unit) = Box(
-        Modifier.size(RAIL_BUTTON_SIZE).clip(CircleShape).background(if (on) scheme.primary else Color.Transparent)
-            .then(action).testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) { CompositionLocalProvider(LocalContentColor provides if (on) scheme.onPrimary else scheme.onSurface, content = content) }
     // One of the group: TalkBack says which one is selected, like the zoom stops.
     fun pick(choice: Int) = Modifier.selectable(selected = choice == seconds, role = Role.RadioButton) { onPick(choice) }
-    // The padding gives the 48 dp place of every rail button, so the capsule's right end sits on the rail's axis.
-    Box(
-        Modifier.padding(CAPSULE_GAP).size(width, RAIL_BUTTON_SIZE).clip(CircleShape).background(overlayContainer()),
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        // Laid out at full width from the right and clipped by the growing capsule; closed, the choices are left out.
-        Row(
-            Modifier.wrapContentWidth(Alignment.End, unbounded = true).then(if (picking) Modifier.selectableGroup() else Modifier),
-            horizontalArrangement = Arrangement.spacedBy(CAPSULE_GAP),
-        ) {
-            if (picking || width > RAIL_BUTTON_SIZE) {
-                choices.forEach { choice ->
-                    val choiceLabel = stringResource(R.string.timer_seconds, choice)
-                    val on = picking && choice == seconds
-                    Choice(on, "${control.name}_$choice", pick(choice)) {
-                        TimerClock(choice, choiceLabel, digits = if (on) scheme.primary else scheme.surface, glyphAngle)
-                    }
+    Capsule(
+        open = picking,
+        places = choices.size + 1,
+        others = {
+            choices.forEach { choice ->
+                val choiceLabel = stringResource(R.string.timer_seconds, choice)
+                val on = picking && choice == seconds
+                CapsulePlace(on, "${control.name}_$choice", pick(choice)) {
+                    TimerClock(choice, choiceLabel, digits = if (on) scheme.primary else scheme.surface, glyphAngle)
                 }
             }
+        },
+        home = {
             if (picking) {
-                Choice(seconds == 0, "${control.name}_0", pick(0)) {
+                CapsulePlace(seconds == 0, "${control.name}_0", pick(0)) {
                     TimerIcon(R.drawable.ic_timer_off_filled, stringResource(R.string.timer_off), glyphAngle)
                 }
             } else {
                 val state = if (seconds > 0) stringResource(R.string.timer_seconds, seconds) else stringResource(R.string.timer_off)
                 Box(Modifier.semantics { stateDescription = state }) {
-                    Choice(seconds > 0, control.name, Modifier.clickable(role = Role.Button, onClick = onOpen)) {
+                    CapsulePlace(seconds > 0, control.name, Modifier.clickable(role = Role.Button, onClick = onOpen)) {
                         if (seconds > 0) TimerClock(seconds, label, digits = scheme.primary, glyphAngle) else TimerIcon(R.drawable.ic_timer, label, glyphAngle)
                     }
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 /** A timer symbol at the stopwatch's size, so off, set and the choices are all equally big. */
@@ -559,11 +664,17 @@ private val CLOCK_DIGITS_TWO = 12.2.dp
 /** Centre of the stopwatch body below the middle of the icon (ic_timer_set: 13.6 of 24). */
 private val CLOCK_BODY_DROP = 1.9.dp
 
-/** Gap between the choices of the timer capsule. */
+/** Gap between the places of a capsule. */
 private val CAPSULE_GAP = 4.dp
 
 /** The capsule grows and shrinks faster than the fades (§7), it is a direct answer to the tap (Falk: quick). */
 private const val CAPSULE_MS = 150
+
+/** How long the Filmchen capsule stays without a tap (#356). */
+private const val FILMCHEN_CAPSULE_MS = 4_000L
+
+/** The target's name beside the Filmchen capsule; with it the two still fit a 360 dp wide screen. */
+private val TARGET_MAX_WIDTH = 150.dp
 
 /** How long a locked button's reason stays (#160). */
 private const val LOCK_HINT_MS = 3_000L

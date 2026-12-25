@@ -182,6 +182,46 @@ class FilmchenControllerTest {
         assertFalse(filmchen.state.value.target.enabled)
     }
 
+    /** #356: on goes back to the last one; only once that is finished or gone it starts a new one. */
+    @Test
+    fun turningOnTakesTheLastOneAgainUnlessItIsFinishedOrDeleted() = runTest {
+        val filmchen = controller()
+        filmchen.turnOn()
+        runCurrent()
+        assertTrue(filmchen.state.value.target.enabled)
+        assertNull(filmchen.state.value.target.folder)
+        record()
+        val first = filmchen.state.value.all.single()
+
+        filmchen.turnOff()
+        runCurrent()
+        assertEquals(first.folder, filmchen.state.value.last?.folder)
+        filmchen.turnOn()
+        runCurrent()
+        assertEquals(first.folder, filmchen.state.value.active?.folder)
+
+        // Finished while chosen: already on, it stays; off and on again starts a new one.
+        filmchen.recordExport(first.folder, cuts = false, ExportRecord(now, first.exportKey(), emptyList()))
+        filmchen.turnOn()
+        runCurrent()
+        assertEquals(first.folder, filmchen.state.value.active?.folder)
+        filmchen.turnOff()
+        filmchen.turnOn()
+        runCurrent()
+        assertNull(filmchen.state.value.last)
+        assertNull(filmchen.state.value.target.folder)
+
+        record()
+        val second = filmchen.state.value.target.folder!!
+        assertFalse(second == first.folder)
+        filmchen.turnOff()
+        filmchen.delete(second)
+        filmchen.turnOn()
+        runCurrent()
+        assertTrue(filmchen.state.value.target.enabled)
+        assertNull(filmchen.state.value.target.folder)
+    }
+
     @Test
     fun theTargetSurvivesARestart() = runTest {
         controller().chooseNew()

@@ -277,8 +277,9 @@ fun CameraScreen(
     // Where a saved capture flies to (CaptureFlight), in root coordinates; null while not on screen.
     var thumbnailBounds by remember { mutableStateOf<Rect?>(null) }
     var filmchenBounds by remember { mutableStateOf<Rect?>(null) }
-    // The rail's timer capsule (#136): a tap in the viewfinder closes it instead of focusing.
-    var timerPicking by rememberSaveable { mutableStateOf(false) }
+    // The rail's open capsule (timer #136, pause timer, Filmchen #356), one at a time: a tap in the viewfinder closes it
+    // instead of focusing.
+    var capsule by rememberSaveable { mutableStateOf<Control?>(null) }
     val footer = with(density) {
         CameraFooter(WindowInsets.navigationBars.getBottom(density).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
     }
@@ -304,7 +305,7 @@ fun CameraScreen(
     }
     LaunchedEffect(panel) {
         if (panel != null) {
-            timerPicking = false
+            capsule = null
             focusTap = null
         }
     }
@@ -315,9 +316,9 @@ fun CameraScreen(
         label = "proInfo",
     )
     val infoBarHeight = with(density) { MaterialTheme.typography.labelSmall.lineHeight.toDp() } + CameraSpacing.Sm * 2
-    BackHandler(enabled = sheet.visible) {
-        if (timerPicking) timerPicking = false else sheet.moveTo(false)
-    }
+    BackHandler(enabled = sheet.visible) { sheet.moveTo(false) }
+    // After the panel's, so Back closes the capsule first.
+    BackHandler(enabled = capsule != null) { capsule = null }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     // A pinch on the viewfinder is running: the zoom pill shows its wheel (#269).
     var pinching by remember { mutableStateOf(false) }
@@ -383,15 +384,15 @@ fun CameraScreen(
                             // The tap comes after the double tap's window: what counts is whether the bubble was
                             // selected when the finger came down, so a timeout in between does not let it focus.
                             var dismisses = false
-                            var closesTimer = false
+                            var closesCapsule = false
                             detectTapGestures(
                                 onPress = {
                                     dismisses = bubbleSelection.selected
-                                    closesTimer = timerPicking
+                                    closesCapsule = capsule != null
                                 },
                                 onTap = { offset ->
-                                    if (closesTimer) {
-                                        timerPicking = false
+                                    if (closesCapsule) {
+                                        capsule = null
                                     } else if (dismisses) {
                                         bubbleSelection.select(false)
                                     } else if (currentState.canFocus) {
@@ -591,11 +592,18 @@ fun CameraScreen(
             onLight = viewModel::toggleLight,
             onNight = viewModel::toggleNight,
             onDual = viewModel::toggleDual,
-            onOpenFilmchen = { filmchenSheetOpen = true },
+            onFilmchen = { pick ->
+                when (pick) {
+                    FilmchenPick.ON -> viewModel.filmchen?.turnOn()
+                    FilmchenPick.NEW -> viewModel.filmchen?.chooseNew()
+                    FilmchenPick.OFF -> viewModel.filmchen?.turnOff()
+                    FilmchenPick.MORE -> filmchenSheetOpen = true
+                }
+            },
             onFilmchenBounds = { filmchenBounds = it },
             onTimer = viewModel::setTimer,
-            timerPicking = timerPicking,
-            onTimerPicking = { timerPicking = it },
+            capsule = capsule,
+            onCapsule = { capsule = it },
             onGrid = viewModel::setGrid,
             onPauseTimer = viewModel::setPauseTimer,
             onSwitchLens = viewModel::switchLens,
@@ -662,6 +670,10 @@ fun CameraScreen(
                     snackbarHostState.showSnackbar(message)
                 }
             },
+            onShutter = {
+                capsule = null
+                viewModel.onShutter()
+            },
             footer = footer,
             pinching = pinching,
             onThumbnailBounds = { thumbnailBounds = it },
@@ -715,6 +727,7 @@ fun CameraScreen(
                 state = filmchen,
                 onChoose = controller::choose,
                 onNew = controller::chooseNew,
+                onOn = controller::turnOn,
                 onOff = controller::turnOff,
                 onRename = controller::rename,
                 onOpenEditor = viewModel::openFilmchenEditor,

@@ -95,8 +95,8 @@ internal fun GuidedCamera(
                 Presence(visibility, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
                     Rail(
                         rail = RailState(locked = RailLock(mode, locks, light)), filmchen = null, glyphAngle = angle,
-                        onLight = {}, onNight = {}, onDual = {}, onOpenFilmchen = {}, onFilmchenBounds = {},
-                        onTimer = {}, timerPicking = false, onTimerPicking = {}, onGrid = {}, onPauseTimer = {}, onSwitchLens = {},
+                        onLight = {}, onNight = {}, onDual = {}, onFilmchen = {}, onFilmchenBounds = {},
+                        onTimer = {}, capsule = null, onCapsule = {}, onGrid = {}, onPauseTimer = {}, onSwitchLens = {},
                     )
                 }
                 // After the series' own handler, so Back closes the sheet first.

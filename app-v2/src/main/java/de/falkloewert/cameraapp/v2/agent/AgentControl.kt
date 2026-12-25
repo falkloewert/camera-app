@@ -144,7 +144,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
         // The settings sheet's rows; the sheet itself needs no opening, like the other open sheets (docs: Grenzen).
         "seitenverhaeltnis" -> setting(cmd, value, { it.settings?.photoAspect }, ::aspectName, viewModel::setPhotoAspect)
         "aufloesung" -> setting(cmd, value, { it.settings?.videoQuality }, ::qualityName, viewModel::setVideoQuality)
-        // The Filmchen chip's sheet: off, a new one, or an open one by folder. Rename, delete and the editor stay with people.
+        // The Filmchen capsule and sheet: off, on with the last one, a new one, or an open one by folder. Rename, delete and the editor stay with people.
         "filmchen" -> {
             val controller = viewModel.filmchen
             val films = controller?.state?.value
@@ -155,9 +155,10 @@ class AgentControl(private val viewModel: CameraViewModel) {
                     when {
                         !state.showFilmchen -> unavailable("Der Filmchen-Knopf ist während Aufnahme, Countdown und Nachtfoto weg.")
                         value == "aus" -> done { controller.turnOff() }
+                        value == "an" -> done { controller.turnOn() }
                         value == "neu" -> done { controller.chooseNew() }
                         value in choices -> done { controller.choose(value!!) }
-                        else -> unknownValue(cmd, value, listOf("aus", "neu") + choices)
+                        else -> unknownValue(cmd, value, listOf("aus", "an", "neu") + choices)
                     }
                 }
             }
