@@ -88,6 +88,15 @@ fun targetName(state: FilmchenState): String? {
         ?: stringResource(R.string.filmchen_new)
 }
 
+/** [targetName] with its clip count, e.g. "25. Dez. · 7 Clips", or "Neues Filmchen"; null while off unless [turningOn]. */
+@Composable
+fun targetSummary(state: FilmchenState, turningOn: Boolean = false): String? {
+    if (!state.target.enabled && !turningOn) return null
+    val active = state.active ?: state.last.takeIf { turningOn } ?: return stringResource(R.string.filmchen_new)
+    val clips = pluralStringResource(R.plurals.filmchen_clips, active.clipCount, active.clipCount)
+    return "${FilmchenLabels.name(active, rememberDateText())} · $clips"
+}
+
 /** Name of the Filmchen the running recording goes into, null if it goes to the normal album. */
 @Composable
 fun recordingName(state: FilmchenState): String? {
@@ -100,8 +109,8 @@ fun recordingName(state: FilmchenState): String? {
 
 /**
  * Round button in the rail top right (`Rail` in `:app-v2`): off it is a plain film mark, on it is filled in the accent
- * colour and carries the clip count of the Filmchen the next clip goes to. The name shows in the sheet and while recording
- * ([FilmchenRecordingMark]). A tap opens [FilmchenSheet].
+ * colour and carries the clip count of the Filmchen the next clip goes to. The name shows in the rail's capsule, the
+ * sheet and while recording ([FilmchenRecordingMark]). A tap opens the capsule and, while off, switches on (#356).
  */
 @Composable
 fun FilmchenButton(state: FilmchenState, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -162,8 +171,8 @@ fun FilmchenRecordingMark(name: String, modifier: Modifier = Modifier) {
 /**
  * The Filmchen card (#127): a switch on/off with what the next clips go to beside it, and below
  * "Aufnahmen speichern in" with a new Filmchen first and the open ones, dimmed while off (a tap switches on with
- * that one). Switching on picks a new one, which only starts with the next clip, so off and on again leaves no empty
- * Filmchen. Each open one has the pencil (rename) and the arrow straight into its editor ([onOpenEditor]), also
+ * that one). The switch goes back to the last one like the rail's button (#356). A new one only starts with the next
+ * clip, so off and on again leaves no empty Filmchen. Each open one has the pencil (rename) and the arrow straight into its editor ([onOpenEditor]), also
  * while off. All of them, also finished ones and the trash, are in the gallery (#117).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -172,6 +181,7 @@ fun FilmchenSheet(
     state: FilmchenState,
     onChoose: (String) -> Unit,
     onNew: () -> Unit,
+    onOn: () -> Unit,
     onOff: () -> Unit,
     onRename: (String, String) -> Unit,
     onOpenEditor: (String) -> Unit,
@@ -206,7 +216,7 @@ fun FilmchenSheet(
             }
             Switch(
                 checked = on,
-                onCheckedChange = { if (it) onNew() else onOff() },
+                onCheckedChange = { if (it) onOn() else onOff() },
                 modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = title },
             )
         }

@@ -65,7 +65,7 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `seitenverhaeltnis` | `4:3` `16:9` | Zeile im Einstellungs-Blatt (ohne es zu öffnen) | Zeile in `einstellungen` |
 | `fotoaufloesung` | z. B. `12mp` `8mp` | Zeile im Reiter Pro (#225) | Zeile in `einstellungen` (Foto) |
 | `aufloesung` | z. B. `fhd` `uhd` | Zeile im Einstellungs-Blatt | Zeile in `einstellungen` (Video, Zeitraffer, nicht während der Aufnahme) |
-| `filmchen` | `aus` `neu` oder ein offenes Filmchen (Ordner) | Filmchen-Blatt: Ziel der nächsten Aufnahme | Filmchen-Knopf da. Umbenennen, Löschen, Editor bleiben bei Menschen |
+| `filmchen` | `aus` `an` (das letzte, sonst neu) `neu` oder ein offenes Filmchen (Ordner) | Filmchen-Kapsel und -Blatt: Ziel der nächsten Aufnahme | Filmchen-Knopf da. Umbenennen, Löschen, Editor bleiben bei Menschen |
 | `kamera` | `hinten` `vorne` | Kamera-wechseln-Knopf, beim Filmen der oben in der Leiste (#195) | Knopf aktiv (gleiche Linse: nichts zu tun, ok) |
 | `foto` | – | Foto-Knopf beim Filmen rechts neben dem Auslöser (#195); die Aufnahme läuft weiter, auch pausiert | `foto` im Status `true` (Video oder Dual-Video läuft) |
 | `ausloesen` | – | Auslöser (Foto, Video Start/Stopp, Countdown oder laufendes Nachtfoto abbrechen) | Auslöser aktiv (`bereit`) |

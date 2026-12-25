@@ -7,9 +7,12 @@
     <string name="filmchen_off_supporting">Aus: Aufnahmen normal in die Galerie</string>
     <string name="filmchen_open_editor_named">%1$s im Editor öffnen</string>
     <string name="filmchen_sheet_title">Aufnahmen speichern in</string>
-    <string name="filmchen_chip_off_description">Filmchen aus. Antippen, um Clips in einem Filmchen zu sammeln.</string>
+    <string name="filmchen_chip_off_description">Filmchen aus. Antippen schaltet ein.</string>
     <string name="filmchen_chip_on_description">Clips kommen ins Filmchen „%1$s“. Antippen zum Ändern.</string>
     <string name="filmchen_chip_on_count_description">Clips kommen ins Filmchen „%1$s“, bisher %2$s. Antippen zum Ändern.</string>
+    <string name="filmchen_pick_more">Weitere Filmchen</string>
+    <string name="filmchen_pick_on">An, letztes Filmchen</string>
+    <string name="filmchen_pick_off">Filmchen aus</string>
     <string name="filmchen_recording_description">Aufnahme ins Filmchen „%1$s“</string>
     <string name="filmchen_section_open">Offen</string>
     <string name="filmchen_section_finished">Fertig</string>

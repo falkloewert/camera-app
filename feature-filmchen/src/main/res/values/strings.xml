@@ -7,9 +7,12 @@
     <string name="filmchen_off_supporting">Off: recordings go to the gallery as usual</string>
     <string name="filmchen_open_editor_named">Open %1$s in the editor</string>
     <string name="filmchen_sheet_title">Save recordings to</string>
-    <string name="filmchen_chip_off_description">Filmchen off. Tap to collect clips in a Filmchen.</string>
+    <string name="filmchen_chip_off_description">Filmchen off. Tap to switch on.</string>
     <string name="filmchen_chip_on_description">Clips go into Filmchen “%1$s”. Tap to change.</string>
     <string name="filmchen_chip_on_count_description">Clips go into Filmchen “%1$s”, %2$s so far. Tap to change.</string>
+    <string name="filmchen_pick_more">More Filmchen</string>
+    <string name="filmchen_pick_on">On, last Filmchen</string>
+    <string name="filmchen_pick_off">Filmchen off</string>
     <string name="filmchen_recording_description">Recording into Filmchen “%1$s”</string>
     <string name="filmchen_section_open">Open</string>
     <string name="filmchen_section_finished">Done</string>

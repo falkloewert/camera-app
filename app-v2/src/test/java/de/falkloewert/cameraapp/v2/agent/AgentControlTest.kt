@@ -19,8 +19,12 @@ import de.falkloewert.cameraapp.v2.CameraViewModel
 import de.falkloewert.cameraapp.v2.CaptureWorld
 import de.falkloewert.cameraapp.v2.PermissionCheck
 import de.falkloewert.cameraapp.v2.ScreenMode
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
+import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import de.falkloewert.cameraapp.core.media.gallery.CaptureSource
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.emptyFlow
@@ -33,10 +37,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgentControlTest {
+
+    @get:Rule
+    val dir = TemporaryFolder()
 
     private val engine = FakeCameraEngine(FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true))
     private lateinit var vm: CameraViewModel
@@ -623,6 +632,42 @@ class AgentControlTest {
     fun withoutFilmchenTheirCommandsSaySo() {
         assertEquals("nicht-verfuegbar", run("filmchen", "neu").fehler)
         assertEquals("nicht-verfuegbar", run("seite", "filmchen-liste").fehler)
+    }
+
+    @Test
+    fun filmchenOnTakesTheLastOneAndOffAndNewWork() {
+        val io = UnconfinedTestDispatcher()
+        val media = object : FilmchenMedia {
+            override suspend fun scan(): List<ScannedClip> = emptyList()
+            override suspend fun clipsInFilmchen(): Set<String> = emptySet()
+            override suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean) = emptyList<String>()
+            override suspend fun copyToAlbum(uri: String, photo: Boolean) = false
+        }
+        val withFilmchen = CameraViewModel(
+            engine,
+            filmchenFactory = { scope -> FilmchenController(engine, FilmchenStore(dir.newFolder("filmchen")), media, scope, io = io) },
+        )
+        val allowed = PermissionCheck(granted = true, showRationale = false)
+        withFilmchen.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        withFilmchen.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        val control = AgentControl(withFilmchen)
+
+        // First "an" starts a new Filmchen; a photo creates it.
+        assertTrue(control.handle("filmchen", "an").ok)
+        assertTrue(withFilmchen.filmchen!!.state.value.target.enabled)
+        assertTrue(control.handle("ausloesen", null).ok)
+        val folder = withFilmchen.filmchen!!.state.value.active!!.folder
+
+        // Off, then "an" picks that same Filmchen again; "neu" clears the folder; unknown lists "an".
+        assertTrue(control.handle("filmchen", "aus").ok)
+        assertFalse(withFilmchen.filmchen!!.state.value.target.enabled)
+        assertTrue(control.handle("filmchen", "an").ok)
+        assertEquals(folder, withFilmchen.filmchen!!.state.value.active?.folder)
+        assertTrue(control.handle("filmchen", "neu").ok)
+        assertNull(withFilmchen.filmchen!!.state.value.target.folder)
+        val bad = control.handle("filmchen", "vielleicht")
+        assertEquals("unbekannt", bad.fehler)
+        assertTrue(bad.json, bad.json.contains("\"werte\":[\"aus\",\"an\",\"neu\""))
     }
 
     @Test
