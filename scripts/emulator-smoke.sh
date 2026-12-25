@@ -234,6 +234,18 @@ capture_shot "02-photo-taken"
 adb shell input keyevent KEYCODE_BACK
 find_ui "Open adjustments|Regler öffnen" >/dev/null
 
+# Step 2b: the settings sheet with both tabs (#271, #225)
+tap_ui "Settings|Einstellungen"
+find_ui "Photo settings|Fotoeinstellungen" >/dev/null
+sleep 2
+capture_shot "02b-settings-general"
+tap_ui "Pro"
+sleep 2
+capture_shot "02c-settings-pro"
+assert_alive "settings_sheet"
+adb shell input keyevent KEYCODE_BACK
+find_ui "Take photo|Foto aufnehmen" >/dev/null
+
 # Step 3: video start / stop (the world switch is also a mode-switch transition check)
 switch_without_black "photo-video" "Video" # photo world: only the world switch carries this label
 sleep 4
