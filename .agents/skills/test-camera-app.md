@@ -88,6 +88,7 @@ Der Lauf prüft den Debug-Build **`de.falkloewert.cameraapp.v2.debug`** (`:app-v
    - `04-video-stopped.png` („Stop video recording“; neue Datei in `Movies/Falks Kamera Dev` ist Pflicht)
    - `05-camera-switched.png` („Switch camera“)
    - `06-time-lapse-mode.png` (Modus „Time lapse“)
+   - `07a-sphere-gallery.png` & `07b-sphere-open.png` (2:1-Kugel-Testbild über Galerie › „360° ansehen“ und über Pano & 360° › 360° › „360° öffnen“ geöffnet; Bildmitte per ffmpeg `YAVG >= 20` nicht schwarz, #330)
    - Foto→Video, Video→Zeitraffer und Zeitraffer→Foto werden nach der Aufnahme im `screenrecord`-Video geprüft (`switch_without_black` merkt die Tipp-Zeit, `check_black_frames` misst die Suchermitte per ffmpeg, `YAVG < 20` gilt als schwarzer Zwischenframe; Bericht `black-frames.txt` im Artefakt): ein solcher Frame bricht den Lauf ab (#238).
 4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps, alles im Artefakt `ui-evidence-bundle`
 

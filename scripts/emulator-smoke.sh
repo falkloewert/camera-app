@@ -99,6 +99,72 @@ tap_ui() {
   adb shell input tap $coords
 }
 
+# Like find_ui/tap_ui, matching any enabled node whose text or content-desc contains one of the '|'-separated
+# substrings (needed for system pickers and dynamic gallery tiles).
+find_ui_contains() {
+  local needles="$1" wait_s="${2:-20}" xml_file="${OUT_DIR}/ui-hierarchy-step.xml" coords
+  local deadline=$((SECONDS + wait_s))
+  while :; do
+    if dump_ui "$xml_file" && coords="$(python3 -I - "$xml_file" "$needles" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+needles = sys.argv[2].split("|")
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.attrib.get("enabled") == "false":
+        continue
+    desc = node.attrib.get("content-desc", "")
+    text = node.attrib.get("text", "")
+    if any(n in desc or n in text for n in needles):
+        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            if x2 > x1 and y2 > y1:
+                print(f"{(x1 + x2) // 2} {(y1 + y2) // 2}")
+                sys.exit(0)
+sys.exit(1)
+PY
+    )"; then
+      echo "$coords"
+      return 0
+    fi
+    if ((SECONDS >= deadline)); then
+      echo "[smoke] ERROR: substring '${needles}' not found on screen" >&2
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+tap_ui_contains() {
+  local coords
+  coords="$(find_ui_contains "$@")" || return 1
+  echo "[smoke] Tapping substring '$1' at (${coords})..."
+  # shellcheck disable=SC2086
+  adb shell input tap $coords
+}
+
+# Checks that a captured screenshot is not black in the middle (e.g. SphereViewer GL surface, #330).
+check_not_black() {
+  local image="$1" name="$2"
+  python3 -I - "$image" "$name" <<'PY'
+import re, subprocess, sys
+image, name = sys.argv[1:3]
+res = subprocess.run([
+    "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", image, "-vf",
+    "crop=iw*0.6:ih*0.6:iw*0.2:ih*0.2,signalstats,metadata=mode=print:file=-:key=lavfi.signalstats.YAVG",
+    "-f", "null", "-",
+], capture_output=True, text=True, timeout=60)
+m = re.search(r"YAVG=([0-9.]+)", res.stdout)
+if not m:
+    print(f"ERROR: could not measure brightness of {name}: {res.stderr.strip()[:200]}", file=sys.stderr)
+    sys.exit(1)
+y = float(m.group(1))
+print(f"[smoke] {name}: center YAVG={y:.1f}")
+if y < 20.0:
+    print(f"ERROR: {name} stayed black (YAVG={y:.1f} < 20.0)", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
 # Taps a mode/world switch and notes the wall-clock time; `check_black_frames` later analyses the recorded
 # video around each tap (#238: a mode switch must keep the frozen frame up until the new session shows a
 # picture). The video covers 30 fps between raw `screencap` calls, which take seconds on the emulator.
@@ -310,6 +376,51 @@ else
   echo "[smoke] ERROR: no screen recording to check mode switches for black frames (#238)" >&2
   exit 1
 fi
+
+# Step 7: open a 2:1 sphere test picture in SphereViewer on both paths (gallery + "Open 360°") and verify it is not black (#330)
+SPHERE_NAME="FK_SPHERE_20991231_235959.jpg"
+SPHERE_LOCAL="${OUT_DIR}/${SPHERE_NAME}"
+SPHERE_REMOTE="${PHOTO_DIR}/${SPHERE_NAME}"
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i testsrc2=size=2048x1024:duration=1:rate=1 \
+  -frames:v 1 -q:v 2 "$SPHERE_LOCAL"
+adb shell "mkdir -p '${PHOTO_DIR}'"
+adb push "$SPHERE_LOCAL" "$SPHERE_REMOTE" >/dev/null
+adb shell "content call --uri content://media --method scan_file --arg '${SPHERE_REMOTE}'" >/dev/null
+
+# Path A: Gallery -> overview -> 360° picture -> "View 360°"
+tap_ui "Open last capture|Letzte Aufnahme öffnen"
+tap_ui "Overview|Übersicht"
+find_ui "Gallery|Galerie" >/dev/null
+tap_ui_contains "360° picture|360°-Bild"
+tap_ui "View 360°|360° ansehen"
+find_ui "Panorama, swipe to look around|Rundum-Bild, wischen dreht den Blick" 30 >/dev/null
+sleep 2
+assert_alive "sphere_gallery"
+capture_shot "07a-sphere-gallery"
+check_not_black "${OUT_DIR}/screenshots/07a-sphere-gallery.png" "sphere-gallery"
+tap_ui "Close|Schließen"
+adb shell input keyevent KEYCODE_BACK
+find_ui "Gallery|Galerie" >/dev/null
+adb shell input keyevent KEYCODE_BACK
+find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
+
+# Path B: Pano & 360° -> 360° -> "Open 360°" -> system picker -> SphereViewer
+tap_ui "Pano & 360°"
+tap_ui "Pano & 360°: Panorama|Panorama"
+tap_ui "360°"
+adb shell input keyevent KEYCODE_BACK
+tap_ui "Open 360°|360° öffnen"
+tap_ui_contains "$SPHERE_NAME" 30
+find_ui "Panorama, swipe to look around|Rundum-Bild, wischen dreht den Blick" 30 >/dev/null
+sleep 2
+assert_alive "sphere_open"
+capture_shot "07b-sphere-open"
+check_not_black "${OUT_DIR}/screenshots/07b-sphere-open.png" "sphere-open"
+tap_ui "Close|Schließen"
+adb shell input keyevent KEYCODE_BACK
+find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
+adb shell "rm -f '${SPHERE_REMOTE}'" >/dev/null 2>&1 || true
 
 # Collect logcat and verify no fatal crash in our app (the line after FATAL EXCEPTION names the process)
 adb logcat -d > "${OUT_DIR}/logcat.txt"
