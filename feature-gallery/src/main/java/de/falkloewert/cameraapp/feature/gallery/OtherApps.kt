@@ -7,6 +7,9 @@ import android.content.Intent
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 
+/** An intent holds only so much, with a few thousand the system stops the app. */
+internal const val SHARE_LIMIT = 500
+
 private val Capture.mimeType get() = if (photo) "image/jpeg" else "video/mp4"
 
 /*
@@ -14,11 +17,18 @@ private val Capture.mimeType get() = if (photo) "image/jpeg" else "video/mp4"
  * All three return false when no app can do it.
  */
 
-internal fun share(context: Context, capture: Capture): Boolean {
-    val uri = capture.uri.toUri()
-    val send = Intent(Intent.ACTION_SEND).setType(capture.mimeType).putExtra(Intent.EXTRA_STREAM, uri)
+/** At most [SHARE_LIMIT] of them. */
+internal fun share(context: Context, captures: List<Capture>): Boolean {
+    val uris = captures.map { it.uri.toUri() }
+    val type = captures.map { it.mimeType }.distinct().singleOrNull() ?: "*/*"
+    val send = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.single())
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+    }
+    send.type = type
     // ClipData carries the read grant through the share sheet to the picked app.
-    send.clipData = ClipData.newRawUri(null, uri)
+    send.clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
     send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     return start(context, Intent.createChooser(send, null))
 }
