@@ -22,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -191,6 +192,11 @@ fun SphereViewer(uri: Uri, onClose: () -> Unit) {
     }
 }
 
+/** Like the system's lists, the glide stays one with animations turned off; else it would jump to its end. */
+private object FullMotion : MotionDurationScale {
+    override val scaleFactor = 1f
+}
+
 /** Turns with the finger and glides on after a flick until it runs out or the next touch; two fingers zoom. */
 private suspend fun PointerInputScope.detectLookAround(decay: DecayAnimationSpec<Offset>, onMove: (pan: Offset, zoom: Float) -> Unit) = coroutineScope {
     var glide: Job? = null
@@ -213,7 +219,7 @@ private suspend fun PointerInputScope.detectLookAround(decay: DecayAnimationSpec
         // Two fingers lifted one after the other are no flick.
         if (fingers > 1) return@awaitEachGesture
         val flick = speed.calculateVelocity()
-        glide = launch {
+        glide = launch(FullMotion) {
             var last = Offset.Zero
             AnimationState(Offset.VectorConverter, Offset.Zero, Offset(flick.x, flick.y)).animateDecay(decay) {
                 onMove(value - last, 1f)
