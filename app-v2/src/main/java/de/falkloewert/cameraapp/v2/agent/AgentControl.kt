@@ -4,6 +4,7 @@ import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraAccess
@@ -143,6 +144,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
         }
         // The settings sheet's rows; the sheet itself needs no opening, like the other open sheets (docs: Grenzen).
         "seitenverhaeltnis" -> setting(cmd, value, { it.settings?.photoAspect }, ::aspectName, viewModel::setPhotoAspect)
+        "fotoaufloesung" -> setting(cmd, value, { it.settings?.photoResolution?.row }, ::photoSizeName, viewModel::setPhotoResolution)
         "aufloesung" -> setting(cmd, value, { it.settings?.videoQuality }, ::qualityName, viewModel::setVideoQuality)
         // The Filmchen capsule and sheet: off, on with the last one, a new one, or an open one by folder. Rename, delete and the editor stay with people.
         "filmchen" -> {
@@ -306,6 +308,10 @@ class AgentControl(private val viewModel: CameraViewModel) {
             options.firstOrNull { name(it) == value }?.let { done { set(it) } } ?: unknownValue(cmd, value, options.map(name))
         }
 
+    /** „12mp“, „8mp“: the sizes differ per lens and ratio, so the name comes from the row on screen. */
+    private fun photoSizeName(resolution: PhotoResolution) =
+        "${viewModel.currentScreenState().settings?.photoResolution?.megapixels?.get(resolution)}mp"
+
     /** As [de.falkloewert.cameraapp.v2.CameraApp] chooses what to show. */
     fun page(): AgentPage {
         val gallery = viewModel.gallery.value
@@ -351,6 +357,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 listOfNotNull(
                     sheet.photoAspect?.let { "seitenverhaeltnis" to row(it, ::aspectName) },
                     sheet.videoQuality?.let { "aufloesung" to row(it, ::qualityName) },
+                    sheet.photoResolution?.let { photo -> "fotoaufloesung" to row(photo.row) { "${photo.megapixels.getValue(it)}mp" } },
                 ).toMap().ifEmpty { null }
             },
             // #191 on the Pixel: whether the next photo is a night photo, and how long the camera thinks it takes.
@@ -435,7 +442,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
     companion object {
         val COMMANDS = listOf(
             "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
-            "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
+            "zuruecksetzen", "seitenverhaeltnis", "fotoaufloesung", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
         )
 
         // The receiver holds the broadcast open with goAsync meanwhile: `am broadcast` queues in the background (60 s

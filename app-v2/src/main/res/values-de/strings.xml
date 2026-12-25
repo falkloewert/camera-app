@@ -155,6 +155,13 @@
     <string name="settings">Einstellungen</string>
     <string name="setting_timer">Timer</string>
     <string name="rail_pause_timer">Pause-Timer</string>
+    <string name="settings_photo">Fotoeinstellungen</string>
+    <string name="settings_video">Videoeinstellungen</string>
+    <string name="tab_general">Allgemein</string>
+    <string name="tab_pro">Pro</string>
+    <string name="megapixels">%1$d MP</string>
+    <string name="resolution_night">Bei Nacht wählt die Kamera</string>
+    <string name="count_of">%1$d von %2$d</string>
     <string name="setting_photo_aspect">Seitenverhältnis</string>
     <string name="setting_video_quality">Auflösung</string>
     <string name="setting_bubble_looks">Looks beim Durchschalten</string>

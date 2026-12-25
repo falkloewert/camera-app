@@ -247,6 +247,7 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Timer `TIMER` | Leiste, aufgeklappt | – | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – |
+| Foto-Auflösung `PHOTO_RESOLUTION` | Einstellungs-Blatt | – | – | ✓ | – | – | – | – | – | – | – |
 | Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | – | – | ✓ | – | – | ✓ |
 | Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | – | – | ✓ | – | – | – | ✓ | – | – |
 | Blasen-Look `BUBBLE_LOOK` | an der Blase | – | – | – | ✓ | – | – | – | ✓ | – | – |
@@ -261,18 +262,18 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 Ein Knopf wie „Ganz zeigen“: an = hinterlegtes Symbol. Ist das Bild einmal berechnet, wechseln Bild und Knopf im selben Moment, auch beim Abspielen und ohne Lücke im Ton (#291). Solange das Bild berechnet wird, läuft ein Ladering um das Symbol und einer mitten auf dem Video (Original bleibt sichtbar und spielbar). Beim Einschalten steht 5 s ein Schild unten auf dem Video: dauert etwas, Rand wird leicht beschnitten, und nur bei Clips über 1080p, dass der Film 1080p bekommt. Kein Schild, wenn das Bild schon fertig ist, keine Rückfrage, kein Hinweis im Export-Blatt (Falk 2026-12-23).
 
 ### 6.6 Einstellungs-Blatt (`SettingsSheet`)
-> **Stand Meilenstein 1 (2026-12-01):** Logik fertig, Oberfläche bewusst schlicht mit M3-Standardteilen (`ModalBottomSheet` ohne Abdunklung, `SegmentedButton`-Zeilen, kein Reiter, kein „…“), Öffnen nur per Knopf links neben dem Foto/Video-Umschalter. Inhalt seit #125: Foto Seitenverhältnis, Video Auflösung, Dual Looks und Randfarbe (siehe §6.5a); Licht, Nacht, Timer und Taschenlampe sitzen in der Leiste (§6.5b). Die Zeitlupe hat keine Zeile, dort fehlt der Knopf. Maße unten gelten, sobald die Designsprache steht.
-- **Öffnen:** Linker Dock-Button oder Swipe-Down auf dem Sucher (immer in Fenster-`+y`-Richtung). **Sucher dahinter bleibt hell (keine Abdunklung).**
-- **Maße:** Hochformat volle Breite × **538 dp** (obere Ecken Radius 24 dp); Querformat **470,7 dp** breit (36 dp sucherseitig + 394,7 dp Inhalt + 40 dp außen, alle y-Maße 20 dp höher). Füllung `#EB000000`.
-- **Kopf:** Ziehgriff `36 × 4 dp` (`#919191`, 16 dp oben), Titel (`24 sp`), rechts „…“-Button (`52 × 40 dp`, Radius 20, 1 dp Kontur `#919191`, öffnet volle Einstellungen).
-- **Reiter:** Höhe **44 dp**, Radius 22 dp, 16 dp Rand, 2 dp Lücke; Umschalten ohne Animation; beim Öffnen immer linker Reiter aktiv.
-- **Zeilen:** 56-dp-Raster, links Label (`14 sp`, `#E2E2E2`) + Wert (`18 sp`, `#FFFFFF`), rechts **40 × 40 dp** Options-Knöpfe im 48-dp-Raster (20 dp zum rechten Rand): aktiv = `#FFFFFF`-Kreis mit `#000000`-Glyph, inaktiv = `#1F1F1F`-Quadrat (Radius 12 dp) mit `#E2E2E2`-Glyph.
+Optik nach der Google-Kamera wie in der Alt-App (Falk 2026-12-25, #271; Vorlagen `design-reference/pixel-sheet-*.png`), eigener Code.
+- **Öffnen:** Zahnrad links im Dock. Kein Abdunkeln, der Sucher bleibt hell. Schließen per Tipp daneben, Zurück oder Ziehen.
+- **Fläche:** `ModalBottomSheet`, Füllung `#EB000000`, obere Ecken 24 dp, Ziehgriff `36 × 4 dp` (`#919191`). Höhe nach Inhalt.
+- **Kopf:** „Fotoeinstellungen“ bzw. „Videoeinstellungen“ (`headlineSmall`, 24 sp). Kein „…“-Knopf.
+- **Reiter „Allgemein | Pro“:** nur wenn beide Zeilen haben (heute Modus Foto). 44 dp hoch, 2 dp Lücke, aktiv weiße Pille (Radius 22 dp), sonst `#1F1F1F` (Radius 12 dp). Beim Öffnen immer „Allgemein“.
+- **Zeilen:** mindestens 56 dp, links Label (14 sp, `#E2E2E2`) und Wert (18 sp, weiß), rechts Knöpfe 40 dp in 48-dp-Tippfläche: aktiv weißer Kreis mit schwarzem Zeichen, sonst `#1F1F1F`-Quadrat (Radius 12 dp). Die Zeichen drehen mit dem Gerät wie im Dock.
 - **Inhalte:**
-  - *Foto → Allgemein:* **Verhältnis** (`16:9 · 4:3`, entfällt im Panorama). Licht, Nacht und Timer: Leiste (§6.5b).
-  - *Foto → Pro:* **Auflösung** (2 MP-Stufen im aktiven Verhältnis) · **RAW/JPEG** (nur wo RAW wirkt, nicht in Panorama/Porträt) · **Objektivauswahl** (`Automatisch · Manuell`, bei geführten Serien entfällt das Blatt).
-  - *Video → Allgemein:* **Auflösung** (`FHD · 4K · 8K` nach Capability) · **fps** (`24 · 30 · 60` nach Capability). Taschenlampe: Licht in der Leiste (§6.5b), im Dunkeln die einzige Hilfe, kein Nacht-Video (Changelog 2026-12-11, Issue #126).
-  - *Dual (Foto und Video, Issue #70):* **Looks beim Durchschalten** (fünf Chips Kapsel · Kapsel ohne Rand · Abgerundet · Abgerundet ohne Rand · Eckig, mindestens einer bleibt an, der letzte ist gesperrt; ist der gezeigte Look abgewählt, springt die Blase auf den nächsten angekreuzten, bei nur einem Look entfallen die Pfeile an der Blase) · **Randfarbe** (`Weiß · Blau · Grün · Violett`, wirkt auf alle Looks mit Rand, live auch beim Filmen). Beides, Größe und Look der Blase werden gespeichert.
-  - *Video → Mehr:* **Videostabilisierung** (`Aus · An` bzw. verfügbare Stufen).
+  - *Foto → Allgemein:* **Seitenverhältnis** (`4:3 · 16:9`).
+  - *Foto → Pro:* **Auflösung** (#225): größte Größe der Kamera und, wo es sie gibt, eine deutlich kleinere (höchstens drei Viertel der Fläche, mindestens 6 MP). Am Pixel 9 Pro hinten 4:3 `12 · 8 MP`, sonst ein Wert; 50 MP gibt die Kamera-Schnittstelle fremden Apps nicht. Wirkt nur auf das normale Foto; in der Auto-Nacht im Dunkeln grau mit „Bei Nacht wählt die Kamera“.
+  - *Video:* **Auflösung** (`FHD · 4K` nach Capability), ohne Reiter.
+  - *Dual (Foto und Video, #70):* **Looks beim Durchschalten** (fünf Knöpfe in Blasenform, mindestens einer bleibt an; bei nur einem entfallen die Pfeile an der Blase) und **Randfarbe** (`Weiß · Blau · Grün · Violett`, live auch beim Filmen).
+  - *Später in dieselbe Optik:* Bildrate (#226), Objektivwahl (#227), Stabilisierung (#228).
 
 ### 6.7 Regler-Blatt im Foto-Modus (#216)
 - **Öffnen** durch Tippen oder Hochziehen am Reglerknopf rechts im Dock. Die Nacht-Pille hat keine Ziehgeste. Die oberen Ecken sind mit 24 dp abgerundet. Eine 1 dp feine weiße Linie mit 15 % Deckkraft folgt nur der Oberkante und den beiden Rundungen. Das schwarze Blatt gleitet von unten über Dock und Moduswahl (125 + 48 dp) und beim Schließen wieder nach unten. Der Auslöser bleibt stehen. Bei großer Schrift und hoher Systemnavigation reservieren beide Zustände vorab denselben Mehrbedarf. Miniatur, Auslöser, Kameratausch und Pinch-Zoom bleiben bedienbar. Ein normales Foto lässt das Blatt offen. Ein Kamera-Neuaufbau (Helligkeitswechsel von Auto-Nacht, Linsenwechsel) hält es offen; Countdown, Aufnahme, Nachtfoto und Modi ohne Blatt (Video, Dual) schließen es.

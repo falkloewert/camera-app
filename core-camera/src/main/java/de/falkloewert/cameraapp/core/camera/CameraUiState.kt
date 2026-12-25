@@ -16,6 +16,9 @@ enum class CaptureMode { PHOTO, VIDEO, SLOW_MOTION, TIME_LAPSE }
 /** Frame of a photo by its [long] and [short] side; the portrait viewfinder shows it upright (3:4, 9:16). */
 enum class PhotoAspect(val long: Int, val short: Int) { RATIO_4_3(4, 3), RATIO_16_9(16, 9) }
 
+/** Size of a photo (#225): [FULL] is the largest the camera delivers, [SAVING] a clearly smaller one where it has one. */
+enum class PhotoResolution { FULL, SAVING }
+
 /**
  * More light for a photo, one choice (Falk's decision 2026-12-01, like Google Camera): [OFF] neither,
  * [AUTO_NIGHT] the night extension once the host reports a dark scene (see [CameraUiState.sceneDark]),
@@ -31,6 +34,8 @@ enum class LightMode { OFF, AUTO_NIGHT, FLASH }
  */
 data class CaptureSettings(
     val photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3,
+    /** Wanted photo size; a lens or ratio without a smaller one takes [PhotoResolution.FULL] and keeps the wish. */
+    val photoResolution: PhotoResolution = PhotoResolution.FULL,
     val light: LightMode = LightMode.AUTO_NIGHT,
     /** Wanted quality of normal video and time lapse; null records the highest the lens offers. */
     val videoQuality: VideoQuality? = null,

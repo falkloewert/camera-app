@@ -18,6 +18,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -219,6 +220,7 @@ class CameraViewModel(
     private fun applySettings(settings: StoredSettings) {
         val camera = settings.camera
         engine.dispatch(CameraAction.SetPhotoAspect(camera.photoAspect))
+        engine.dispatch(CameraAction.SetPhotoResolution(camera.photoResolution))
         engine.dispatch(CameraAction.RestoreSettings(camera.light, camera.videoQuality))
         engine.dispatch(CameraAction.SetBubbleSize(camera.bubbleSize))
         // The looks first: a style that is not among them would be stepped past.
@@ -675,6 +677,7 @@ class CameraViewModel(
     fun setGrid(on: Boolean) = local.update { it.copy(grid = on) }
 
     fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))
+    fun setPhotoResolution(resolution: PhotoResolution) = engine.dispatch(CameraAction.SetPhotoResolution(resolution))
 
     fun setLight(light: LightMode) = engine.dispatch(CameraAction.SetLight(light))
 
