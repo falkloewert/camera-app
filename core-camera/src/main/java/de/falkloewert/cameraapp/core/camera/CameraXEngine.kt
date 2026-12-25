@@ -370,9 +370,7 @@ class CameraXEngine(
             is CameraAction.SetCaptureFolder -> Unit
             CameraAction.StartRecording -> clips.startRecording()
             CameraAction.StopRecording -> clips.stopRecording()
-            // An interrupted recording is stopped but kept until its finalize; CameraX throws on it then.
-            CameraAction.PauseRecording -> runCatching { clips.recording?.pause() }
-            CameraAction.ResumeRecording -> runCatching { clips.recording?.resume() }
+            CameraAction.PauseRecording, CameraAction.ResumeRecording -> clips.syncPause()
         }
         // Also before a rebind: a manual white balance must not reach the next session.
         syncAdjustments()
@@ -525,8 +523,6 @@ class CameraXEngine(
         unbind()
         unbindMs = SystemClock.elapsedRealtime() - unbindStarted
         clips.carryOver(kept)
-        // A paused clip stays paused on the new lens, as the state says.
-        if (current.isPaused) runCatching { kept?.pause() }
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
         val watchWhiteBalance = plan.watchWhiteBalance
         val useCasesStarted = SystemClock.elapsedRealtime()
