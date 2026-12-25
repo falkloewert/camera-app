@@ -300,18 +300,21 @@ fun CameraScreen(
         if (!sheet.visible) panelInitial = Control.PRO_BRIGHTNESS
     }
     val openPanel: (Control) -> Unit = { tile ->
-        panelInitial = tile
-        sheet.moveTo(true)
+        if (currentState.proSheetAllowed) {
+            panelInitial = tile
+            sheet.moveTo(true)
+        }
     }
     LaunchedEffect(panel) {
         if (panel != null) {
             capsule = null
-            focusTap = null
+            if (ControlMap.allows(currentState.screenMode, Control.PRO_BRIGHTNESS)) focusTap = null
         }
     }
     var hasInfo by remember { mutableStateOf(false) }
+    val showProInfo = panel != null && ControlMap.allows(state.screenMode, Control.PRO_BRIGHTNESS)
     val infoProgress = animateFloatAsState(
-        targetValue = if (panel != null && hasInfo) 1f else 0f,
+        targetValue = if (showProInfo && hasInfo) 1f else 0f,
         animationSpec = tween(FADE_MS, easing = SLIDE_EASING),
         label = "proInfo",
     )
@@ -396,7 +399,10 @@ fun CameraScreen(
                                     } else if (dismisses) {
                                         bubbleSelection.select(false)
                                     } else if (currentState.canFocus) {
-                                        focusTap = FocusTap(offset, showSliders = !proOpen)
+                                        focusTap = FocusTap(
+                                            offset,
+                                            showSliders = !proOpen || !ControlMap.allows(currentState.screenMode, Control.PRO_BRIGHTNESS),
+                                        )
                                         viewModel.focusAt(
                                             previewView.meteringPointFactory.createPoint(offset.x, offset.y),
                                             offset.x / size.width,
@@ -458,8 +464,9 @@ fun CameraScreen(
                 }
                 // Top left, below a bubble that sits there (it would cover the badge).
                 val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
+                val hideBadgeForSheet = panel != null && ControlMap.allows(state.screenMode, Control.PRO_RESET)
                 FadeAway(
-                    state.adjustmentBadge.takeIf { panel == null },
+                    state.adjustmentBadge.takeIf { !hideBadgeForSheet },
                     Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop.dp).graphicsLayer { alpha = controlsAlpha.value },
                 ) { badge ->
                     Tagged(Control.ADJUSTMENTS) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
@@ -487,7 +494,7 @@ fun CameraScreen(
                 ) {
                     ProInfo(
                         viewModel = viewModel,
-                        open = panel != null,
+                        open = showProInfo,
                         nightSession = state.nightShutter || state.screenMode == ScreenMode.ASTRO,
                         progress = infoProgress,
                         barHeight = infoBarHeight,
@@ -498,7 +505,7 @@ fun CameraScreen(
                 FadeAway(state.countdown, Modifier.align(Alignment.Center)) { Countdown(it, glyphAngle) }
                 // Top middle, below whatever stands there. One lens only: the engine picks it at the start, nobody switched.
                 val cueTop = when {
-                    panel != null && hasInfo -> (railTop(band) - band).coerceAtLeast(CameraSpacing.Sm) + infoBarHeight
+                    showProInfo && hasInfo -> (railTop(band) - band).coerceAtLeast(CameraSpacing.Sm) + infoBarHeight
                     topSlot(state) != TopSlot.NONE -> CameraSpacing.Sm * 2 + CameraSpacing.MinTouchTarget
                     else -> CameraSpacing.Sm
                 }
@@ -558,24 +565,6 @@ fun CameraScreen(
                                     filmchenName = filmchen?.let { recordingName(it) },
                                 )
                             TopSlot.MIC_HINT -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
-                            TopSlot.SLOW_MOTION -> Tagged(Control.SLOW_MOTION_RATE) {
-                                SpeedRow {
-                                    shown.slowMotionRates.forEach { chip ->
-                                        SpeedChip("1/${chip.factor}", chip.active, stringResource(R.string.slow_motion_rate, chip.factor)) {
-                                            viewModel.setSlowMotionRate(chip.fps)
-                                        }
-                                    }
-                                }
-                            }
-                            TopSlot.TIME_LAPSE -> Tagged(Control.TIME_LAPSE_FACTOR) {
-                                SpeedRow {
-                                    shown.timeLapseFactors.forEach { chip ->
-                                        SpeedChip(chip.factor.toString(), chip.active, stringResource(R.string.time_lapse_factor, chip.factor)) {
-                                            viewModel.setTimeLapseFactor(chip.factor)
-                                        }
-                                    }
-                                }
-                            }
                             TopSlot.HOLD_STILL -> HoldStillHint()
                             TopSlot.NONE -> Unit
                         }

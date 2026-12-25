@@ -288,6 +288,17 @@ sleep 4
 assert_alive "time_lapse_mode"
 capture_shot "06-time-lapse-mode"
 
+# Step 5b: the strength pill opens the sheet, a choice keeps it open and shows on the pill afterwards (#265)
+tap_ui "Time lapse: 5x faster|Zeitraffer: 5-fach schneller"
+find_ui "Speed|Geschwindigkeit" >/dev/null
+tap_ui "30x faster|30-fach schneller"
+sleep 1
+find_ui "Speed|Geschwindigkeit" >/dev/null
+capture_shot "06b-time-lapse-speed"
+adb shell input keyevent KEYCODE_BACK
+find_ui "Time lapse: 30x faster|Zeitraffer: 30-fach schneller" >/dev/null
+assert_alive "time_lapse_speed"
+
 # Step 6: back to the photo world (crosses the world switch and the mode change)
 switch_without_black "timelapse-photo" "Photo|Foto"
 sleep 3

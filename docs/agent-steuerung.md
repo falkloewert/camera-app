@@ -58,7 +58,7 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `zoom` | eine der `zoomstufen` aus dem Status, z. B. `0.5` `2.0` | Zoom-Stufe über dem Auslöser | Stufen da (nicht während eines Nachtfotos) |
 | `pause` | `an` `aus` `wechseln` | Pause-Knopf; `aus` mit gesetztem Pause-Timer startet dessen Countdown (`countdown` im Status, `pausiert` bleibt bis zum Ende `true`); im Countdown gilt die Pause als aus: `aus` lässt ihn laufen, `an` und `wechseln` brechen ab wie ein Tipp | laufende Aufnahme in Video oder Dual-Video |
 | `pausetimer` | `0` `3` `5` `10` | Pause-Timer der Leiste (#197) | pausierte Aufnahme, kein Countdown |
-| `staerke` | einer der `staerke.werte`, z. B. `4` `8` (Zeitlupe) oder `5` `10` `30` `120` (Zeitraffer) | Stärke-Knöpfe über dem Sucher | Zeitlupe/Zeitraffer, vor der Aufnahme, kein Countdown |
+| `staerke` | einer der `staerke.werte`, z. B. `4` `8` (Zeitlupe) oder `5` `10` `30` `120` (Zeitraffer) | Stufen-Pille „Geschwindigkeit“ über dem Auslöser (ohne das Blatt zu öffnen) | Zeitlupe/Zeitraffer, vor der Aufnahme, kein Countdown |
 | `helligkeit` | Stufe `helligkeit.min` bis `helligkeit.max`, `0` = neutral | Helligkeits-Schieber am Fokus-Ring (ohne Tipp in den Sucher) | Feld `helligkeit` nicht `null` (nicht in der Nacht-Sitzung) |
 | `warm` | `-1` (kalt) bis `1` (warm) | Warm/Kalt-Schieber | Feld `warm` nicht `null` (nicht in Nacht, Dual, Zeitlupe) |
 | `zuruecksetzen` | – | Verstellt-Hinweis: Helligkeit und Warm auf neutral | immer (nichts verstellt: ok, ohne Wirkung) |

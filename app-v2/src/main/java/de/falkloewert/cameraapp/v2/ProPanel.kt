@@ -156,17 +156,19 @@ private fun Control.tileLabel() = when (this) {
     Control.PRO_ISO -> R.string.pro_iso
     Control.PRO_SHUTTER -> R.string.pro_time
     Control.PRO_NIGHT -> R.string.night_mode
+    Control.PRO_SPEED -> R.string.pro_speed
     else -> error("No tile for $this")
 }
 
 @DrawableRes
-private fun Control.tileIcon(): Int? = when (this) {
+private fun Control.tileIcon(mode: ScreenMode): Int? = when (this) {
     Control.PRO_BRIGHTNESS -> R.drawable.ic_brightness
     Control.PRO_WARMTH -> R.drawable.ic_warmth
     Control.PRO_FOCUS -> R.drawable.ic_focus
     Control.PRO_ISO -> null
     Control.PRO_SHUTTER -> R.drawable.ic_shutter_speed
     Control.PRO_NIGHT -> R.drawable.ic_night
+    Control.PRO_SPEED -> speedModeIcon(mode)
     else -> error("No tile for $this")
 }
 
@@ -274,10 +276,11 @@ internal fun ProPanel(
     val nightSession = state.screenMode == ScreenMode.NIGHT || state.screenMode == ScreenMode.ASTRO || state.nightShutter
     // The night tile appears while auto night is on, in night mode, and stays while it is the open tile (#218).
     val nightTile = state.nightChoice != null || panel.selected == Control.PRO_NIGHT
-    val tiles = (listOf(Control.PRO_NIGHT) + proTiles).filter {
+    val tiles = (listOf(Control.PRO_NIGHT, Control.PRO_SPEED) + proTiles).filter {
         (it in entry.controls || it in entry.upcoming || it in entry.unavailable) && (it != Control.PRO_NIGHT || nightTile)
     }
-    val inset by animateDpAsState(if (changed) 72.dp else CameraSpacing.Md, tween(FADE_MS), label = "resetInset")
+    val showReset = changed && Control.PRO_RESET in entry.controls
+    val inset by animateDpAsState(if (showReset) 72.dp else CameraSpacing.Md, tween(FADE_MS), label = "resetInset")
     ProSheet(onClose) {
         Box(Modifier.fillMaxWidth()) {
             Row(
@@ -286,7 +289,7 @@ internal fun ProPanel(
             ) {
                 tiles.forEach { tile ->
                     val unavailable = tile in entry.unavailable || (tile == Control.PRO_WARMTH && nightSession)
-                    val enabled = tile == Control.PRO_NIGHT || (!unavailable && state.ruler(tile) != null)
+                    val enabled = tile == Control.PRO_NIGHT || tile == Control.PRO_SPEED || (!unavailable && state.ruler(tile) != null)
                     val hint = stringResource(
                         when {
                             unavailable -> unavailableReason(state.screenMode)
@@ -296,7 +299,7 @@ internal fun ProPanel(
                     )
                     val current = active == tile
                     Tile(
-                        tile.tileIcon(), stringResource(tile.tileLabel()), current, angle,
+                        tile.tileIcon(state.screenMode), stringResource(tile.tileLabel()), current, angle,
                         Modifier
                             .alpha(if (enabled) 1f else LOCKED_ALPHA).testTag(tile.name)
                             .semantics { selected = current; if (!enabled) stateDescription = hint }
@@ -304,7 +307,7 @@ internal fun ProPanel(
                     )
                 }
             }
-            FadeAway(panel.takeIf { changed && Control.PRO_RESET in entry.controls }, Modifier.padding(CameraSpacing.Sm, CameraSpacing.Xs)) {
+            FadeAway(panel.takeIf { showReset }, Modifier.padding(CameraSpacing.Sm, CameraSpacing.Xs)) {
                 ConfirmReset(it, onReset)
             }
         }
