@@ -420,7 +420,8 @@ tap_ui "360°"
 sleep 1
 adb shell input keyevent KEYCODE_BACK
 tap_ui "Open 360°|360° öffnen"
-tap_ui_contains "FK_SPHERE" 30
+# Android 14+ opens Photo Picker (newest photo first = our just-pushed sphere), older builds DocumentsUI (filename).
+tap_ui_contains "FK_SPHERE|Photo taken on|Foto aufgenommen|Foto vom" 30
 find_ui "Panorama, swipe to look around|Rundum-Bild, wischen dreht den Blick" 30 >/dev/null
 sleep 2
 assert_alive "sphere_open"
@@ -431,6 +432,7 @@ find_ui "Open 360°|360° öffnen" >/dev/null
 adb shell input keyevent KEYCODE_BACK
 find_ui "Take photo|Foto aufnehmen" 60 >/dev/null
 adb shell "rm -f '${SPHERE_REMOTE}'" >/dev/null 2>&1 || true
+adb shell "content call --uri content://media --method scan_file --arg '${SPHERE_REMOTE}'" >/dev/null 2>&1 || true
 
 # Collect logcat and verify no fatal crash in our app (the line after FATAL EXCEPTION names the process)
 adb logcat -d > "${OUT_DIR}/logcat.txt"
