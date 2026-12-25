@@ -119,6 +119,9 @@ internal class AstroCameraSession(
 
     fun hasFrames(): Boolean = synchronized(lock) { (stacker?.count ?: 0) > 0 }
 
+    /** The exposure is over and its result on the way; [cancel] no longer stops it. */
+    val isSaving: Boolean get() = saving.get()
+
     fun start() {
         cameraHandler.post {
             if (cancelled.get() || released.get()) return@post

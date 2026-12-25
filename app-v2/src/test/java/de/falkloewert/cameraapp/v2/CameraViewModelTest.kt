@@ -87,6 +87,39 @@ class CameraViewModelTest {
         override val lifecycle: Lifecycle get() = throw UnsupportedOperationException("not used in JVM tests")
     }
 
+    @Test
+    fun leavingTheViewfinderWaitsForThePhotoOnItsWay() {
+        startSession()
+        engine.holdPhotos = true
+        engine.dispatch(CameraAction.CapturePhoto)
+
+        vm.openFilmchenEditor("2026-12-07")
+        vm.openHelp()
+
+        // Closing the camera now would drop the photo.
+        assertNull(vm.filmchenEditor.value)
+        assertFalse(vm.helpOpen.value)
+
+        engine.finishPhoto()
+
+        // The last tap wins.
+        assertTrue(vm.helpOpen.value)
+        assertNull(vm.filmchenEditor.value)
+    }
+
+    @Test
+    fun aPhotoThatNeverAnswersDoesNotLockTheViewfinder() {
+        startSession()
+        engine.holdPhotos = true
+        engine.dispatch(CameraAction.CapturePhoto)
+
+        vm.openFilmchenEditor("2026-12-07")
+        scheduler.advanceTimeBy(PHOTO_WAIT_MS + 1)
+        scheduler.runCurrent()
+
+        assertNotNull(vm.filmchenEditor.value)
+    }
+
     // Start and lifecycle
 
     @Test

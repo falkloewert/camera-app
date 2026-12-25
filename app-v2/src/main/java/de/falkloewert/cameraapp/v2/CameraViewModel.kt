@@ -65,6 +65,9 @@ internal const val NIGHT_CANCEL_LOCK_MS = 500L
 /** Debounce window for continuous exposure/warmth slider writes to [SettingsStore]. */
 internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
 
+/** How long leaving the viewfinder waits for photos on their way, see [CameraViewModel.afterPhotos]. */
+internal const val PHOTO_WAIT_MS = 3_000L
+
 /**
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
  * [onRelease] runs once in [onCleared] (the production factory passes `CameraXEngine::release`).
@@ -865,9 +868,7 @@ class CameraViewModel(
     }
 
     /** [at]: the clip to begin at. */
-    fun openFilmchenEditor(folder: String, at: String? = null) {
-        _filmchenEditor.value = EditorRequest(folder, at)
-    }
+    fun openFilmchenEditor(folder: String, at: String? = null) = afterPhotos { _filmchenEditor.value = EditorRequest(folder, at) }
 
     /** Back leads to the gallery: as it was left, or to all captures if the editor was opened from the camera. */
     fun closeFilmchenEditor() {
@@ -877,7 +878,22 @@ class CameraViewModel(
 
     /** The „?“ in the band over the viewfinder; only where it shows ([CameraScreenState.showHelp]). */
     fun openHelp() {
-        if (currentScreenState().showHelp) _helpOpen.value = true
+        if (currentScreenState().showHelp) afterPhotos { _helpOpen.value = true }
+    }
+
+    private var leaving: Job? = null
+
+    /**
+     * Runs [leave], which takes the viewfinder away: at once, or once the photos on their way are saved, because
+     * closing the camera drops them. The last tap wins; a result that never comes holds it only [PHOTO_WAIT_MS].
+     */
+    internal fun afterPhotos(leave: () -> Unit) {
+        leaving?.cancel()
+        if (engine.state.value.photosInProgress == 0) return leave()
+        leaving = viewModelScope.launch {
+            withTimeoutOrNull(PHOTO_WAIT_MS) { engine.state.first { it.photosInProgress == 0 } }
+            leave()
+        }
     }
 
     fun closeHelp() {

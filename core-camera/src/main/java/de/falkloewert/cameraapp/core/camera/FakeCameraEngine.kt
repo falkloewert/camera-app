@@ -41,6 +41,9 @@ class FakeCameraEngine(
     /** Makes the next bind, photo or recording stop fail with this error (consumed once). */
     var nextFailure: CameraError? = null
 
+    /** A photo stays on its way until [finishPhoto], like a real one for a moment. */
+    var holdPhotos = false
+
     override fun dispatch(action: CameraAction) {
         _actions += action
         val wasRecording = _state.value.isRecording
@@ -61,7 +64,7 @@ class FakeCameraEngine(
             is CameraAction.SelectLens -> if (_state.value.dual && _state.value.binding == BindingStatus.BOUND) {
                 _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.DualSwapped(scannedZoom(), EXPOSURE_RANGE))
             }
-            CameraAction.CapturePhoto -> finish(CaptureMode.PHOTO, "content://fake/photo/${++photoCount}")
+            CameraAction.CapturePhoto -> if (!holdPhotos) finishPhoto()
             CameraAction.StopRecording ->
                 finish(_state.value.mode, "content://fake/video/${++videoCount}")
             CameraAction.StopAstro ->
@@ -101,6 +104,8 @@ class FakeCameraEngine(
             _state.value = CameraStateReducer.reduce(_state.value, bound)
         }
     }
+
+    fun finishPhoto() = finish(CaptureMode.PHOTO, "content://fake/photo/${++photoCount}")
 
     /** [scripted] false keeps [nextFailure] for the action that follows (a rebind). */
     private fun finish(mode: CaptureMode, uri: String, scripted: Boolean = true) {
