@@ -21,7 +21,7 @@ class ZoomFormatterTest {
 
     @Test
     fun datesAreEnglishInTheRegionOfThePhone() {
-        assertEquals(Locale("en", "DE"), dateLocale(Locale.GERMANY))
+        assertEquals(Locale.forLanguageTag("en-DE"), dateLocale(Locale.GERMANY))
         assertEquals(Locale.US, dateLocale(Locale.US))
         assertEquals(Locale.ENGLISH, dateLocale(Locale.GERMAN))
     }
