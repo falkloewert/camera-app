@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-25 (Einstellungs-Blatt neu, Foto-Auflösung, #271, #225)** Das Zahnrad-Blatt sieht aus wie das der Alt-App: Titel, Reiter „Allgemein | Pro“, Zeilen mit Wert und runden Knöpfen. Neu unter „Pro“: Foto-Auflösung, am Pixel hinten in 4:3 12 oder 8 MP. 50 MP bietet das Pixel fremden Apps nicht an. In der Auto-Nacht im Dunkeln ist die Zeile grau.
 - **2026-12-25 (Teilpanoramen in Immich bearbeitbar, #345)** Nur die 360°-Kugel und volle Rundum-Schwenks tragen noch das 360°-Kennzeichen. Teilschwenks sind normale Fotos: Immich lehnt das Bearbeiten markierter Bilder ab. Dafür zeigt Immich sie flach statt in der 360°-Ansicht.
 - **2026-12-25 (Filmchen: schwächerer Magnet, Papierkorb zugeklappt, #346)** Beim Wischen durch den Film hält die Linie an den Schnitten nur noch halb so stark fest (4 statt 8 dp). In „Alle Filmchen“ ist der Papierkorb zugeklappt und zeigt nur die Anzahl; ein Tipp klappt ihn auf und rückt ihn ins Bild. Beim nächsten Öffnen der Liste ist er wieder zu.
 - **2026-12-24 (Filmchen-Editor: Schleife und mitlaufende Auswahl, #342)** Ist ein Stück ausgewählt, spielt Play nur dieses Stück in Schleife, ein kleines Schleifen-Symbol am Play-Knopf zeigt es. Ohne Auswahl läuft der ganze Film. Wischt man mit Auswahl in ein anderes Stück, springt die Auswahl mit; ein Tipp auf ein Stück holt es an die Linie. Nach Tempo, Kürzen und Rückgängig bleibt die Linie im ausgewählten Stück. Von allein wählt die App nie etwas aus. Ein sehr schneller Wisch zählt nicht mehr versehentlich als Tipp.
