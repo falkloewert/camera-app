@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.hardware.Sensor
@@ -91,10 +92,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal val cameraMedia = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
+/** Where this app saves: the debug build has an album of its own, so tests never touch the release app's captures. */
+internal val Context.cameraMedia get() = MediaConfig(albumName = getString(R.string.album_name), fileNamePrefix = "FK")
 
 /**
- * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera` (Filmchen clips in `Movies/Falks
+ * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera` ([cameraMedia]; Filmchen clips in `Movies/Falks
  * Kamera/Filmchen/<folder>`, their manifests in the app's files with a backup in `Documents/Falks Kamera`; exported films next to the videos, clips for
  * editing apps in `Movies/Falks Kamera/Schnitt-Apps/<name>`), released with the ViewModel; the
  * settings sheet's choices come back from the last start. Without a light sensor there is no auto night.
@@ -103,7 +105,7 @@ private val cameraViewModelFactory = viewModelFactory {
     initializer {
         val application = checkNotNull(this[APPLICATION_KEY]) as Application
         val store = PreferencesSettingsStore(application)
-        val media = cameraMedia
+        val media = application.cameraMedia
         val stored = store.load()
         val engine = CameraXEngine(
             application, media, initialSettings = stored.camera, initialExposureEv = stored.exposureEv, initialWarmth = stored.warmth,

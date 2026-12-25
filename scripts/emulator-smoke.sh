@@ -13,8 +13,8 @@ OUT_DIR="${2:-${ROOT_DIR}/build/ui-evidence}"
 APP_PKG="de.falkloewert.cameraapp.v2.debug"
 MAIN_ACTIVITY="${APP_PKG}/de.falkloewert.cameraapp.v2.MainActivity"
 VIDEO_REMOTE="/sdcard/camera-app-smoke.mp4"
-PHOTO_DIR="/sdcard/Pictures/Falks Kamera"
-MOVIE_DIR="/sdcard/Movies/Falks Kamera"
+PHOTO_DIR="/sdcard/Pictures/Falks Kamera Dev"
+MOVIE_DIR="/sdcard/Movies/Falks Kamera Dev"
 
 mkdir -p "${OUT_DIR}/screenshots"
 

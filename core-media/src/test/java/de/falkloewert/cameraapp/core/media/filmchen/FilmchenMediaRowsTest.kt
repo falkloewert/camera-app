@@ -37,6 +37,17 @@ class FilmchenMediaRowsTest {
         assertNull(folderOfPath(prefix, null))
     }
 
+    /** Else deleting a Filmchen leaves its clips behind once the album has another name, and restoring leaves them in the trash. */
+    @Test fun aFilmchenFolderCountsInAnyAlbum() {
+        assertTrue(inFilmchenFolder("Movies/Falks Kamera/Filmchen/2026-12-07/"))
+        assertTrue(inFilmchenFolder("Pictures/Falks Kamera Dev/Filmchen/2026-12-07 (2)"))
+        assertFalse(inFilmchenFolder("Movies/Falks Kamera/"))
+        assertFalse(inFilmchenFolder("Movies/Falks Kamera/Filmchen/"))
+        assertFalse(inFilmchenFolder("Movies/Falks Kamera/Filmchen/a/b/"))
+        assertFalse(inFilmchenFolder("Movies/Falks Kamera/Schnitt-Apps/Filmchen/"))
+        assertFalse(inFilmchenFolder(null))
+    }
+
     @Test fun externalMediaStoreAllowlistRejectsPickerAndDocumentUris() {
         assertTrue(isExternalMediaStoreUri("content://media/external/video/media/42"))
         assertTrue(isExternalMediaStoreUri("content://media/external_primary/images/media/7"))
