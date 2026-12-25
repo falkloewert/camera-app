@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /** Steps of the warm/cold slider per side, see [CameraViewModel.setWarmth]. */
@@ -57,6 +58,9 @@ internal const val NIGHT_CANCEL_LOCK_MS = 500L
 
 /** Debounce window for continuous exposure/warmth slider writes to [SettingsStore]. */
 internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
+
+/** How long leaving the viewfinder waits for photos on their way, see [CameraViewModel.afterPhotos]. */
+internal const val PHOTO_WAIT_MS = 3_000L
 
 /**
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
@@ -782,16 +786,14 @@ class CameraViewModel(
     fun onThumbnailMissing(uri: String) =
         local.update { if (it.lastSaved?.uri == uri) it.copy(lastSaved = null) else it }
 
-    fun openFilmchenList(highlight: String? = null) {
-        _filmchenList.value = FilmchenListRequest(highlight)
-    }
+    fun openFilmchenList(highlight: String? = null) = afterPhotos { _filmchenList.value = FilmchenListRequest(highlight) }
 
     fun closeFilmchenList() {
         _filmchenList.value = null
     }
 
     /** The editor of [folder] over the list; back returns to the list. */
-    fun openFilmchenEditor(folder: String) {
+    fun openFilmchenEditor(folder: String) = afterPhotos {
         _filmchenList.value = (_filmchenList.value ?: FilmchenListRequest(null)).copy(editing = folder)
     }
 
@@ -808,7 +810,22 @@ class CameraViewModel(
 
     /** The „?“ in the band over the viewfinder; only where it shows ([CameraScreenState.showHelp]). */
     fun openHelp() {
-        if (currentScreenState().showHelp) _helpOpen.value = true
+        if (currentScreenState().showHelp) afterPhotos { _helpOpen.value = true }
+    }
+
+    private var leaving: Job? = null
+
+    /**
+     * Runs [leave], which takes the viewfinder away: at once, or once the photos on their way are saved, because
+     * closing the camera drops them. The last tap wins; a result that never comes holds it only [PHOTO_WAIT_MS].
+     */
+    internal fun afterPhotos(leave: () -> Unit) {
+        leaving?.cancel()
+        if (engine.state.value.photosInProgress == 0) return leave()
+        leaving = viewModelScope.launch {
+            withTimeoutOrNull(PHOTO_WAIT_MS) { engine.state.first { it.photosInProgress == 0 } }
+            leave()
+        }
     }
 
     fun closeHelp() {

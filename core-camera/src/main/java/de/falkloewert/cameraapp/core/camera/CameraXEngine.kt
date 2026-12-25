@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Environment
 import android.os.SystemClock
 import android.os.Trace
 import android.provider.MediaStore
@@ -24,6 +25,7 @@ import de.falkloewert.cameraapp.core.camera.capability.concurrentFrontBack
 import de.falkloewert.cameraapp.core.camera.capability.toCameraX
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
+import de.falkloewert.cameraapp.core.camera.media.TimeLapseClip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -186,6 +188,18 @@ class CameraXEngine(
         }
     }
 
+    /** Time lapses an earlier run could not save ([TimeLapseClip.keep]): once more, into the gallery. */
+    private fun saveLeftTimeLapses() {
+        TimeLapseClip.unsaved(context.noBackupFilesDir).forEach { file ->
+            try {
+                TimeLapseClip.save(context, file, contentValues(CaptureMode.TIME_LAPSE, Environment.DIRECTORY_MOVIES, null))
+                file.delete()
+            } catch (t: Throwable) {
+                Log.w(TAG, "Time-lapse clip still cannot be saved", t)
+            }
+        }
+    }
+
     /** The attached preview's lifecycle owner changed, see [PreviewAttachment]. */
     private fun onLifecycle(source: PreviewAttachment, event: Lifecycle.Event) {
         if (attachment !== source) return
@@ -223,6 +237,7 @@ class CameraXEngine(
         if (staleClipsCleared.compareAndSet(false, true)) {
             fileScope.launch {
                 context.cacheDir.listFiles { f -> f.name.startsWith(TIME_LAPSE_FILE_PREFIX) }?.forEach { it.delete() }
+                saveLeftTimeLapses()
             }
         }
         scope.launch { scanCapabilities() }

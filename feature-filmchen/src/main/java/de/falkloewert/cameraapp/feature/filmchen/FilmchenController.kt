@@ -244,7 +244,9 @@ class FilmchenController(
             // Ask for system confirmation only when an activity is in the foreground (a background export must never
             // stall the queue waiting for a dialog nobody sees); clips of an earlier install stay for the Done sheet/menu.
             val canAsk = media.canAskConsent()
-            if (exported.exportKey() == record.content) recorded.withClipsTrashed(exported, ask = canAsk) else recorded
+            // A record saved late (next start) may stand for a film that is gone from the gallery by now.
+            val matches = exported.exportKey() == record.content && media.existing(record.uris).size == record.uris.size
+            if (matches) recorded.withClipsTrashed(exported, ask = canAsk) else recorded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -650,7 +652,15 @@ class FilmchenController(
                     withContext(io) {
                         val current = _state.value
                         Snapshot(current.all, current.target, current.scanned).change().also {
-                            if (it.target != current.target) store.saveTarget(it.target)
+                            if (it.target == current.target) return@also
+                            // The start's load only writes back what it read: a full disk must not throw the loaded
+                            // manifests away, or the folders alone would replace them and their cuts.
+                            if (_state.value.loaded) {
+                                store.saveTarget(it.target)
+                            } else {
+                                runCatching { store.saveTarget(it.target) }
+                                    .onFailure { e -> Log.w(TAG, "Filmchen target not saved: ${e.javaClass.simpleName}") }
+                            }
                         }
                     }
                 } catch (e: CancellationException) {

@@ -21,6 +21,20 @@ import java.nio.ByteBuffer
  */
 internal object TimeLapseClip {
 
+    private const val UNSAVED_PREFIX = "unsaved-"
+
+    /**
+     * Moves the recording out of the cache, where the next start deletes leftovers: until it is saved, it exists only
+     * here. Returns where it is now.
+     */
+    fun keep(recorded: File, dir: File): File {
+        val kept = File(dir, UNSAVED_PREFIX + recorded.name)
+        return if (recorded.renameTo(kept)) kept else recorded
+    }
+
+    /** Recordings an earlier run could not save, e.g. on a full disk. */
+    fun unsaved(dir: File): List<File> = dir.listFiles { f -> f.name.startsWith(UNSAVED_PREFIX) }.orEmpty().toList()
+
     /** Writes the clip of [source] to a new MediaStore video described by [values]; blocking, call off the main thread. */
     fun save(context: Context, source: File, values: ContentValues): Uri {
         val resolver = context.contentResolver

@@ -133,11 +133,15 @@ internal class AstroControl(
 
     /** The app left the foreground with an astro capture pending: drop it and clear the pending photo. */
     fun interruptAstro() {
+        // A picture already being written finishes on its own; [startAstroCapture]'s onFinished then reports it.
+        if (astroSession?.isSaving == true) return
         if (astroSession == null && astroStartJob?.isActive != true && state.value.astroCapture == null) return
         release()
         if (state.value.astroCapture != null) {
             emit(failure(CameraErrorCode.CAPTURE_FAILED, "astro interrupted"))
         }
+        // The preview was unbound for the astro session; without this the viewfinder stays black on return.
+        if (attached() && state.value.binding == BindingStatus.BOUND) requestBind()
     }
 }
 

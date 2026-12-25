@@ -172,7 +172,9 @@ internal fun Controls(
                         glyphAngle = glyphAngle,
                         onClick = { media ->
                             if (media.sphere) viewModel.showSphere(media.uri)
-                            else if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
+                            else if (!viewModel.openFilmchenOf(media.uri)) {
+                                viewModel.afterPhotos { if (!openInGallery(context, media)) viewModel.onViewerMissing() }
+                            }
                         },
                         onMissing = viewModel::onThumbnailMissing,
                         modifier = Modifier.onGloballyPositioned { onThumbnailBounds(it.boundsInRoot()) },
