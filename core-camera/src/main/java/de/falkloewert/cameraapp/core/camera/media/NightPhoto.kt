@@ -31,7 +31,8 @@ internal object NightPhoto {
                 runCatching { resolver.delete(uri, null, null) }
                 return null
             }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val publish = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            check(resolver.update(uri, publish, null, null) == 1) { "MediaStore publish failed" }
             return uri.toString()
         } catch (t: Throwable) {
             runCatching { resolver.delete(uri, null, null) }

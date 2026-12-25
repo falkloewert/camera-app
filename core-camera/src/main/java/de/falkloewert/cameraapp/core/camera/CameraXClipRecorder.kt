@@ -182,15 +182,15 @@ internal class ClipRecorder(
             return emit(CameraEvent.Finished(recorded))
         }
         fileScope.launch {
+            val kept = TimeLapseClip.keep(file, context.noBackupFilesDir)
             val result = try {
-                val uri = TimeLapseClip.save(context, file, values)
+                val uri = TimeLapseClip.save(context, kept, values)
+                kept.delete()
                 CameraResult.Saved(uri.toString(), CaptureMode.TIME_LAPSE, recorded.endReason, recorded.subfolder)
             } catch (t: Throwable) {
                 // Also errors (out of memory): the recording must end in the state either way.
                 Log.w(TAG, "Time-lapse clip could not be saved", t)
                 CameraResult.Failed(CameraError(CameraErrorCode.RECORDING_FAILED, "${t::class.simpleName}: ${t.message}"))
-            } finally {
-                file.delete()
             }
             withContext(Dispatchers.Main) { emit(CameraEvent.Finished(result)) }
         }
