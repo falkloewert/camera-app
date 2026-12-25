@@ -58,7 +58,6 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
 import de.falkloewert.cameraapp.feature.filmchen.editor.FilmchenEditorScreen
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportSheet
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
-import de.falkloewert.cameraapp.feature.gallery.ClipFilmchen
 import de.falkloewert.cameraapp.feature.gallery.GalleryScreen
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.SphereViewer
@@ -230,7 +229,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
         // Instead of the camera, which unbinds meanwhile.
         CameraAccess.GRANTED -> if (filmchenEditor != null && filmchen != null) {
-            val folder = filmchenEditor
+            val folder = filmchenEditor?.folder
             val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null }
             BackHandler(onBack = viewModel::closeFilmchenEditor)
             when {
@@ -243,6 +242,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     onSave = controller::replace,
                     onSaveToGallery = { uri, onDone -> controller.saveToGallery(editing.folder, uri, onDone) },
                     onBack = viewModel::closeFilmchenEditor,
+                    startAt = filmchenEditor?.at,
+                    onOverview = if (gallery == null) viewModel::openOverview else null,
                     onContinueFilming = {
                         controller.choose(editing.folder)
                         viewModel.backToCamera()
@@ -265,13 +266,9 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                 GalleryScreen(
                     start = gallery?.start,
                     captures = viewModel.galleryCaptures,
-                    filmchenOf = { uri ->
-                        // Read from the state, so a renamed or just loaded Filmchen shows.
-                        remember(filmchen, uri) { controller?.filmchenOf(uri) }?.let { ClipFilmchen(it.folder, FilmchenLabels.name(it, rememberDateText())) }
-                    },
                     filmchenTab = gallery?.filmchenTab == true,
                     onFilmchenTab = viewModel::showFilmchenTab,
-                    filmchen = { highlight ->
+                    filmchen = {
                         if (filmchen != null) FilmchenListScreen(
                             state = filmchen,
                             onOpen = viewModel::openFilmchenEditor,
@@ -288,7 +285,6 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                             onTrashClips = controller::trashClips,
                             onRestoreClips = controller::restoreClips,
                             sizes = controller::sizes,
-                            highlight = highlight,
                             top = {
                                 val backup = viewModel.backup
                                 val pickerStart = viewModel.backupPickerStart
@@ -297,7 +293,6 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                         )
                     },
                     onClose = viewModel::closeGallery,
-                    onEditFilmchen = viewModel::openFilmchenEditor,
                     onSphere = viewModel::showSphere,
                 )
             }

@@ -19,26 +19,20 @@ import de.falkloewert.cameraapp.core.media.gallery.Capture
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import kotlinx.coroutines.flow.Flow
 
-/** The Filmchen a clip belongs to: its [folder] and the [name] the user knows. */
-data class ClipFilmchen(val folder: String, val name: String)
-
 /**
  * The app's own gallery (#117): the viewer at [start] (the camera's last capture), swiping through the captures, and
  * the overview with a tab for all of them and one for the Filmchen ([filmchenTab], [filmchen]), which comes first without
- * a [start]. A Filmchen clip stays among the clips of its Filmchen; [filmchenOf] knows it, null for a clip no Filmchen
- * uses any more. [filmchen] marks the Filmchen of the clip shown last ([ClipFilmchen.folder]). [onSphere] shows a 360°
+ * a [start]. Clips of a Filmchen are not here but in its editor. [onSphere] shows a 360°
  * picture or panorama to look around in. Everything is saveable: back from the editor it is where it was.
  */
 @Composable
 fun GalleryScreen(
     start: String?,
     captures: Flow<List<Capture>>,
-    filmchenOf: @Composable (uri: String) -> ClipFilmchen?,
     filmchenTab: Boolean,
     onFilmchenTab: (Boolean) -> Unit,
-    filmchen: @Composable (highlight: String?) -> Unit,
+    filmchen: @Composable () -> Unit,
     onClose: () -> Unit,
-    onEditFilmchen: (folder: String) -> Unit,
     onSphere: (uri: String) -> Unit,
 ) {
     val all by captures.collectAsStateWithLifecycle(null)
@@ -49,7 +43,6 @@ fun GalleryScreen(
     var fromOverview by rememberSaveable { mutableStateOf(false) }
     // In the viewer; the overview scrolls to it once and forgets it.
     var seen by rememberSaveable { mutableStateOf(start) }
-    var highlight by rememberSaveable { mutableStateOf<String?>(null) }
 
     BackHandler { if (viewing && fromOverview) viewing = false else onClose() }
     if (!viewing) {
@@ -58,7 +51,7 @@ fun GalleryScreen(
             filmchenTab = filmchenTab,
             onFilmchenTab = onFilmchenTab,
             onBack = onClose,
-            filmchen = { filmchen(highlight) },
+            filmchen = filmchen,
         ) {
             Captures(album, tiles, grid, comingFrom = seen, onShown = { seen = null }) {
                 seen = it.uri
@@ -81,14 +74,9 @@ fun GalleryScreen(
                     first = first,
                     captures = list,
                     tiles = tiles,
-                    filmchenOf = filmchenOf,
                     onSeen = { seen = it.uri },
                     onBack = { if (fromOverview) viewing = false else onClose() },
-                    onOverview = { folder ->
-                        highlight = folder
-                        viewing = false
-                    },
-                    onEditFilmchen = onEditFilmchen,
+                    onOverview = { viewing = false },
                     onSphere = onSphere,
                 )
             }

@@ -949,6 +949,11 @@ class CameraViewModelTest {
         vm.backToCamera()
         assertNull(vm.filmchenEditor.value)
         assertNull("continue filming", vm.gallery.value)
+
+        vm.openFilmchenEditor("2026-12-25")
+        vm.openOverview()
+        assertNull(vm.filmchenEditor.value)
+        assertEquals(GalleryRequest(null), vm.gallery.value)
     }
 
     @Test

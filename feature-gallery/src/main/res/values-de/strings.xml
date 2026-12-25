@@ -16,7 +16,6 @@
     <string name="gallery_overview">Übersicht</string>
     <string name="gallery_share">Teilen</string>
     <string name="gallery_edit">Bearbeiten</string>
-    <string name="gallery_open_filmchen">Im Filmchen öffnen</string>
     <string name="gallery_open_with">In anderer App öffnen</string>
     <string name="gallery_view_sphere">360° ansehen</string>
     <string name="gallery_view_panorama">Interaktiv ansehen</string>
@@ -24,7 +23,6 @@
     <string name="gallery_pause">Pause</string>
     <string name="gallery_position">Position</string>
     <string name="gallery_controls">Bedienung ein- oder ausblenden</string>
-    <string name="gallery_in_filmchen">Filmchen „%1$s“</string>
     <string name="gallery_no_app">Keine passende App gefunden</string>
     <string name="gallery_unreadable">Diese Datei lässt sich nicht anzeigen</string>
 </resources>

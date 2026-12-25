@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.feature.panorama
 
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
+import androidx.compose.ui.geometry.Offset
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -308,6 +309,24 @@ class GuidanceTest {
         // A closed ring has no end.
         val ring = Coverage(false, 360f, 60f)
         assertTrue(ring.move(ring.start(high).copy(yaw = 179f), -.2f, 0f, 1f, high).yaw < -170)
+    }
+
+    @Test fun aFlickGoesOnWhereTheFingerWent() {
+        // One place every 8 ms. The curve fitted before made the shorter ones turn around.
+        for (flick in listOf(listOf(200f), listOf(120f, 260f), listOf(60f, 200f, 330f), listOf(90f, 190f, 250f, 280f), listOf(40f, 160f, 330f, 480f, 560f))) {
+            val speed = FingerSpeed(100)
+            flick.forEachIndexed { i, x -> speed.moved(108 + 8L * i, Offset(-x, 0f)) }
+            val end = 100 + 8L * flick.size
+            assertEquals(-flick.last() / (8 * flick.size) * 1000, speed.lifted(end + 8, 1e6f).x, 1f)
+            assertEquals(-5000f, speed.lifted(end + 8, 5000f).x, 1f)
+            assertEquals(Offset.Zero, speed.lifted(end + 60, 1e6f))
+        }
+        // Only the last moments count: to the right, then quickly back.
+        val back = FingerSpeed(0)
+        for (i in 1..20) back.moved(8L * i, Offset(20f * i, 0f))
+        for (i in 1..8) back.moved(160 + 8L * i, Offset(400f - 40f * i, 0f))
+        assertEquals(-5000f, back.lifted(226, 1e6f).x, 1f)
+        assertEquals(Offset.Zero, FingerSpeed(0).lifted(5, 1e6f))
     }
 
     @Test fun viewerDecodesWithinItsMemory() {

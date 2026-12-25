@@ -119,10 +119,10 @@ class CameraViewModel(
         }
     }
 
-    private val _filmchenEditor = MutableStateFlow<String?>(null)
+    private val _filmchenEditor = MutableStateFlow<EditorRequest?>(null)
 
-    /** The folder of the Filmchen whose editor lies over the camera or the gallery; closing it leads back there. */
-    val filmchenEditor: StateFlow<String?> = _filmchenEditor
+    /** The editor of a Filmchen lies over the camera or the gallery; closing it leads back there. */
+    val filmchenEditor: StateFlow<EditorRequest?> = _filmchenEditor
 
     private val _helpOpen = MutableStateFlow(false)
 
@@ -808,18 +808,35 @@ class CameraViewModel(
     private var galleryWish: Job? = null
 
     /**
-     * The thumbnail's tap: the gallery at the last capture, or its overview while there is none. Leaving the camera
-     * would fail a photo still being saved, so that one comes first and is the capture then shown.
-     * [filmchen]: at the overview's tab with the Filmchen instead.
+     * The thumbnail's tap: the gallery at the last capture, or its overview while there is none. A clip of a Filmchen
+     * opens in the editor there. Leaving the camera would fail a photo still being saved, so that one comes first and is
+     * the capture then shown. [filmchenTab]: at the overview's tab with the Filmchen instead.
      */
-    fun openGallery(filmchen: Boolean = false) {
+    fun openGallery(filmchenTab: Boolean = false) {
         if (galleryWish?.isActive == true) return
         galleryWish = viewModelScope.launch {
             withTimeoutOrNull(GALLERY_WAIT_MS) { engine.state.first { it.photosInProgress == 0 } } ?: return@launch
+            val last = local.value.lastSaved?.takeUnless { filmchenTab }
+            val folder = last?.let { filmchenOf(it) }
             // Something else started while it waited.
             if (currentScreenState().thumbnailLeaves) return@launch
-            _gallery.value = if (filmchen) GalleryRequest(null, filmchenTab = true) else GalleryRequest(local.value.lastSaved?.uri)
+            if (last != null && folder != null) openFilmchenEditor(folder, last.uri) else _gallery.value = GalleryRequest(last?.uri, filmchenTab)
         }
+    }
+
+    /** The folder of the Filmchen [media] is in. A clip just taken may still be joining it. */
+    private suspend fun filmchenOf(media: SavedMedia): String? {
+        val controller = filmchen ?: return null
+        return withTimeoutOrNull(GALLERY_WAIT_MS) {
+            controller.state.first { controller.filmchenOf(media.uri) != null || (it.loaded && media.subfolder == null) }
+            controller.filmchenOf(media.uri)?.folder
+        }
+    }
+
+    /** From the editor over the camera to all captures. */
+    fun openOverview() {
+        _gallery.value = GalleryRequest(null)
+        closeFilmchenEditor()
     }
 
     fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show) }
@@ -835,8 +852,9 @@ class CameraViewModel(
         closeGallery()
     }
 
-    fun openFilmchenEditor(folder: String) {
-        _filmchenEditor.value = folder
+    /** [at]: the clip to begin at. */
+    fun openFilmchenEditor(folder: String, at: String? = null) {
+        _filmchenEditor.value = EditorRequest(folder, at)
     }
 
     fun closeFilmchenEditor() {
@@ -889,6 +907,9 @@ class CameraViewModel(
         onRelease()
     }
 }
+
+/** The editor of the Filmchen [folder] is open, first at the clip [at]. */
+data class EditorRequest(val folder: String, val at: String? = null)
 
 /** The gallery is open, first at the capture [start]; null = at the overview. [filmchenTab]: its tab with the Filmchen. */
 data class GalleryRequest(val start: String?, val filmchenTab: Boolean = false)

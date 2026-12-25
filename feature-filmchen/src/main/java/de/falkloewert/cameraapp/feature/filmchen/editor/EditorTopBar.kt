@@ -48,6 +48,7 @@ internal fun EditorTopBar(
     onBack: () -> Unit,
     onFormat: () -> Unit,
     onExport: () -> Unit,
+    onOverview: (() -> Unit)?,
     onSaveToGallery: (uri: String, onDone: (saved: Int, of: Int) -> Unit) -> Unit,
 ) {
     fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) = snackbar.message(scope, text, duration)
@@ -92,6 +93,7 @@ internal fun EditorTopBar(
                         Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.filmchen_editor_more))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (onOverview != null) DropdownMenuItem(text = { Text(stringResource(R.string.filmchen_editor_overview)) }, onClick = onOverview)
                         val piece = editor.selected
                         val pieceMissing = piece != null && piece.uri in missing
                         DropdownMenuItem(

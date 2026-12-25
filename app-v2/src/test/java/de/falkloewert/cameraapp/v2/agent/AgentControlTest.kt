@@ -207,7 +207,7 @@ class AgentControlTest {
         assertTrue(run("seite", "kamera").ok)
         assertEquals(null, vm.gallery.value)
 
-        vm.openGallery(filmchen = true)
+        vm.openGallery(filmchenTab = true)
         assertTrue(run("status").json.contains("\"seite\":\"filmchen-liste\""))
         vm.showFilmchenTab(false)
         assertTrue(run("status").json.contains("\"seite\":\"galerie\""))

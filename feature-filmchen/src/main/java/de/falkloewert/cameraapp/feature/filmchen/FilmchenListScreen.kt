@@ -84,8 +84,7 @@ import java.time.ZoneId
  * finished one opens the editor; the menu exports it, continues filming into it (makes it the target, back to the
  * camera), saves its clips as copies into the gallery, duplicates (#293), renames, deletes (with confirmation) or restores. Each row
  * shows what its own clips occupy ([sizes], the total on top); a finished one can drop its clips and keep the film
- * (#118): it then stays in the list, locked, and can get them back for 30 days. [highlight] is the one of the clip the
- * gallery showed last. The trash is folded until tapped, also the next time the list opens (#346). [top] sits above the list, also above the empty note (the backup card after a reinstall).
+ * (#118): it then stays in the list, locked, and can get them back for 30 days. The trash is folded until tapped, also the next time the list opens (#346). [top] sits above the list, also above the empty note (the backup card after a reinstall).
  */
 @Composable
 fun FilmchenListScreen(
@@ -101,7 +100,6 @@ fun FilmchenListScreen(
     onTrashClips: (folder: String, onFailed: (filmMissing: Boolean) -> Unit) -> Unit,
     onRestoreClips: (folder: String, onFailed: () -> Unit) -> Unit,
     sizes: suspend () -> FilmchenSizes,
-    highlight: String? = null,
     now: () -> Long = System::currentTimeMillis,
     top: @Composable () -> Unit = {},
 ) {
@@ -207,7 +205,6 @@ fun FilmchenListScreen(
                             } else {
                                 null
                             },
-                            highlighted = filmchen.folder == highlight,
                             // In the trash only the menu restores, a stray tap must not; clipsTrashed opens read-only in the editor (#113).
                             onClick = if (inTrash) null else { { onOpen(filmchen.folder) } },
                             menu = if (inTrash) {
@@ -370,7 +367,6 @@ private fun FilmchenRow(
     name: String,
     detail: String,
     note: String?,
-    highlighted: Boolean,
     onClick: (() -> Unit)?,
     menu: List<Pair<String, () -> Unit>>,
 ) {
@@ -401,7 +397,6 @@ private fun FilmchenRow(
             }
         },
         // The item paints its own container, a background modifier would stay hidden behind it.
-        colors = if (highlighted) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
         modifier = if (onClick != null) Modifier.clickableRow(onClick) else Modifier,
     )
 }

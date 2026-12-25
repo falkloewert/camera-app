@@ -88,11 +88,9 @@ internal fun Viewer(
     first: Capture,
     captures: List<Capture>,
     tiles: Tiles,
-    filmchenOf: @Composable (uri: String) -> ClipFilmchen?,
     onSeen: (Capture) -> Unit,
     onBack: () -> Unit,
-    onOverview: (filmchen: String?) -> Unit,
-    onEditFilmchen: (folder: String) -> Unit,
+    onOverview: () -> Unit,
     onSphere: (uri: String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -100,7 +98,6 @@ internal fun Viewer(
     val pager = rememberPagerState(initialPage = captures.indexOf(first).coerceAtLeast(0)) { captures.size }
     val capture = captures[pager.currentPage.coerceIn(captures.indices)]
     val settled = captures.getOrNull(pager.settledPage)
-    val filmchen = if (capture.filmchen != null) filmchenOf(capture.uri) else null
     val video = remember { VideoState(context) }
     DisposableEffect(video) { onDispose(video::release) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { video.pause() }
@@ -171,25 +168,27 @@ internal fun Viewer(
                 } else {
                     VideoPage(shown, tiles, video) { controls = !controls }
                 }
+                // On its picture, so it goes along with it.
+                val mine = video.uri == shown.uri
+                Presence(if (controls && !zoomed) Presence.SHOWN else Presence.GONE, Modifier.align(Alignment.Center)) {
+                    when {
+                        !shown.photo && !(mine && video.failed) -> MiddleButton(
+                            if (mine && video.playing) R.drawable.ic_gallery_pause else R.drawable.ic_gallery_play,
+                            if (mine && video.playing) R.string.gallery_pause else R.string.gallery_play,
+                        ) {
+                            touches++
+                            if (mine) video.toggle()
+                        }
+                        shown.sphere -> MiddleButton(R.drawable.ic_gallery_sphere, R.string.gallery_view_sphere) { onSphere(shown.uri) }
+                        shown.panorama -> MiddleButton(R.drawable.ic_gallery_panorama, R.string.gallery_view_panorama) { onSphere(shown.uri) }
+                    }
+                }
             }
         }
 
         val presence = if (controls) Presence.SHOWN else Presence.GONE
-        Presence(presence, Modifier.align(Alignment.Center)) {
-            when {
-                !capture.photo && !(video.uri == capture.uri && video.failed) -> MiddleButton(
-                    if (video.playing) R.drawable.ic_gallery_pause else R.drawable.ic_gallery_play,
-                    if (video.playing) R.string.gallery_pause else R.string.gallery_play,
-                ) {
-                    touches++
-                    video.toggle()
-                }
-                capture.sphere -> MiddleButton(R.drawable.ic_gallery_sphere, R.string.gallery_view_sphere) { onSphere(capture.uri) }
-                capture.panorama -> MiddleButton(R.drawable.ic_gallery_panorama, R.string.gallery_view_panorama) { onSphere(capture.uri) }
-            }
-        }
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
-            TopControls(capture, filmchen?.name, onBack) { hand(openWith(context, capture)) }
+            TopControls(capture, onBack) { hand(openWith(context, capture)) }
         }
         Presence(presence, Modifier.align(Alignment.BottomCenter)) {
             Column(
@@ -206,13 +205,9 @@ internal fun Viewer(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview(filmchen?.folder) }
+                    Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
                     Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, capture)) }
-                    if (filmchen != null) {
-                        Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_open_filmchen)) { onEditFilmchen(filmchen.folder) }
-                    } else {
-                        Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
-                    }
+                    Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
                 }
             }
         }
@@ -221,7 +216,7 @@ internal fun Viewer(
 }
 
 @Composable
-private fun TopControls(capture: Capture, filmchen: String?, onBack: () -> Unit, onOpenWith: () -> Unit) {
+private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -237,7 +232,7 @@ private fun TopControls(capture: Capture, filmchen: String?, onBack: () -> Unit,
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Text(dayText(capture.day()), style = MaterialTheme.typography.titleMedium, color = CameraChromeColors.primaryGlyph)
             Text(
-                listOfNotNull(timeText(capture), filmchen?.let { stringResource(R.string.gallery_in_filmchen, it) }).joinToString(" · "),
+                timeText(capture),
                 style = MaterialTheme.typography.bodyMedium,
                 color = CameraChromeColors.primaryGlyph,
                 maxLines = 1,

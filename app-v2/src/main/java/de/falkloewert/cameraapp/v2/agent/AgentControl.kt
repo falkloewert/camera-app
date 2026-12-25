@@ -205,7 +205,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 page() != AgentPage.CAMERA -> unavailable("Die Filmchen-Liste öffnet sich von der Kamera-Seite.")
                 viewModel.filmchen == null -> unavailable("Filmchen gibt es hier nicht.")
                 viewModel.currentScreenState().thumbnailLeaves -> unavailable("Das Vorschaubild ist während Aufnahme, Countdown und Nachtfoto weg.")
-                else -> done { viewModel.openGallery(filmchen = true) }
+                else -> done { viewModel.openGallery(filmchenTab = true) }
             }
             else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id, AgentPage.GALLERY.id, AgentPage.FILMCHEN_LIST.id))
         }

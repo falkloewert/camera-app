@@ -27,7 +27,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -197,13 +196,41 @@ private object FullMotion : MotionDurationScale {
     override val scaleFactor = 1f
 }
 
+/**
+ * The way of a finger over its last moments, so a flick always goes on where the finger went. Compose's VelocityTracker
+ * fits a curve instead and turns short, hard flicks around.
+ */
+internal class FingerSpeed(downMs: Long) {
+    private val samples = ArrayDeque(listOf(downMs to Offset.Zero))
+
+    fun moved(ms: Long, way: Offset) {
+        samples += ms to way
+        while (samples.size > 2 && ms - samples[1].first >= WINDOW_MS) samples.removeFirst()
+    }
+
+    /** In pixels per second; none if the finger rested before it left. */
+    fun lifted(ms: Long, limit: Float): Offset {
+        val (start, from) = samples.first()
+        val (end, to) = samples.last()
+        if (end == start || ms - end > REST_MS) return Offset.Zero
+        val speed = (to - from) * (1000f / (end - start))
+        return speed * min(1f, limit / speed.getDistance().coerceAtLeast(1f))
+    }
+
+    private companion object {
+        const val WINDOW_MS = 50L
+        const val REST_MS = 40L
+    }
+}
+
 /** Turns with the finger and glides on after a flick until it runs out or the next touch; two fingers zoom. */
 private suspend fun PointerInputScope.detectLookAround(decay: DecayAnimationSpec<Offset>, onMove: (pan: Offset, zoom: Float) -> Unit) = coroutineScope {
     var glide: Job? = null
     awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
+        val first = awaitFirstDown(requireUnconsumed = false)
+        var lifted = first.uptimeMillis
         glide?.cancel()
-        val speed = VelocityTracker()
+        val speed = FingerSpeed(first.uptimeMillis)
         var way = Offset.Zero
         var fingers = 1
         do {
@@ -214,14 +241,15 @@ private suspend fun PointerInputScope.detectLookAround(decay: DecayAnimationSpec
             val down = event.changes.count { it.pressed }
             fingers = max(fingers, down)
             way += pan
-            speed.addPosition(event.changes[0].uptimeMillis, way)
+            lifted = event.changes[0].uptimeMillis
+            if (pan != Offset.Zero) speed.moved(lifted, way)
         } while (down > 0)
         // Two fingers lifted one after the other are no flick.
         if (fingers > 1) return@awaitEachGesture
-        val flick = speed.calculateVelocity()
+        val flick = speed.lifted(lifted, viewConfiguration.maximumFlingVelocity)
         glide = launch(FullMotion) {
             var last = Offset.Zero
-            AnimationState(Offset.VectorConverter, Offset.Zero, Offset(flick.x, flick.y)).animateDecay(decay) {
+            AnimationState(Offset.VectorConverter, Offset.Zero, flick).animateDecay(decay) {
                 onMove(value - last, 1f)
                 last = value
             }
