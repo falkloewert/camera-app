@@ -31,4 +31,22 @@
     <string name="gallery_undo">Undo</string>
     <string name="gallery_trash_failed">Couldn\'t delete</string>
     <string name="gallery_undo_failed">Couldn\'t bring it back</string>
+    <string name="gallery_select">Select</string>
+    <string name="gallery_select_day">Select the whole day</string>
+    <string name="gallery_select_all">Select all</string>
+    <string name="gallery_selection_end">End selection</string>
+    <string name="gallery_share_limit">Share at most %1$d at once</string>
+    <string name="gallery_trashed_some">%1$d of %2$d moved to trash</string>
+    <plurals name="gallery_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <plurals name="gallery_trashed_many">
+        <item quantity="one">%d moved to trash</item>
+        <item quantity="other">%d moved to trash</item>
+    </plurals>
+    <plurals name="gallery_missing">
+        <item quantity="one">%d is now missing in a Filmchen</item>
+        <item quantity="other">%d are now missing in a Filmchen</item>
+    </plurals>
 </resources>

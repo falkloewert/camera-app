@@ -31,4 +31,22 @@
     <string name="gallery_undo">Rückgängig</string>
     <string name="gallery_trash_failed">Löschen hat nicht geklappt</string>
     <string name="gallery_undo_failed">Zurückholen hat nicht geklappt</string>
+    <string name="gallery_select">Auswählen</string>
+    <string name="gallery_select_day">Ganzen Tag auswählen</string>
+    <string name="gallery_select_all">Alle auswählen</string>
+    <string name="gallery_selection_end">Auswahl beenden</string>
+    <string name="gallery_share_limit">Höchstens %1$d auf einmal teilen</string>
+    <string name="gallery_trashed_some">%1$d von %2$d in den Papierkorb gelegt</string>
+    <plurals name="gallery_selected">
+        <item quantity="one">%d ausgewählt</item>
+        <item quantity="other">%d ausgewählt</item>
+    </plurals>
+    <plurals name="gallery_trashed_many">
+        <item quantity="one">%d in den Papierkorb gelegt</item>
+        <item quantity="other">%d in den Papierkorb gelegt</item>
+    </plurals>
+    <plurals name="gallery_missing">
+        <item quantity="one">%d fehlt jetzt in einem Filmchen</item>
+        <item quantity="other">%d fehlen jetzt in einem Filmchen</item>
+    </plurals>
 </resources>
