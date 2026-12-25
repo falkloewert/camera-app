@@ -292,4 +292,72 @@ class BindPlanTest {
         assertFalse(runs(wrote = 0, paused = true, since = 499))
         assertFalse(runs(wrote = 0, paused = true, streaming = false))
     }
+
+    @Test
+    fun pauseDuringALensSwitchWaitsUntilTheNewEncoderWrites() {
+        val clip = Any()
+        val gate = CarriedRecordingGate()
+        gate.onStarted()
+        gate.recordedNanos = 2_000_000_000L
+
+        // Without a switch a pause runs immediately.
+        assertTrue(gate.readyFor(clip, BindingStatus.BOUND, streaming = true, sinceBindMs = 0))
+        assertEquals(RecorderPauseAction.PAUSE, gate.pendingPause(wantPaused = true, stopping = false))
+
+        // Lens switch starts while filming (not yet paused in CameraX).
+        gate.onCarryOver(clip)
+        assertFalse(gate.recorderPaused)
+        // Pause requested during BINDING or right after BOUND must wait until the new encoder delivers a frame.
+        assertFalse(gate.readyFor(clip, BindingStatus.BINDING, streaming = true, sinceBindMs = 1_000))
+        assertFalse(gate.readyFor(clip, BindingStatus.BOUND, streaming = true, sinceBindMs = 1_000))
+        assertFalse(gate.readyFor(clip, BindingStatus.BOUND, streaming = true, sinceBindMs = FRESH_BIND_MS - 1))
+        // First frame from the new camera arrives, preview streams and bind is settled: safe to pause now.
+        gate.recordedNanos = 2_033_000_000L
+        assertTrue(gate.readyFor(clip, BindingStatus.BOUND, streaming = true, sinceBindMs = FRESH_BIND_MS))
+        gate.onApplied(RecorderPauseAction.PAUSE)
+        assertTrue(gate.recorderPaused)
+        assertEquals(null, gate.pendingPause(wantPaused = true, stopping = false))
+    }
+
+    @Test
+    fun aPausedClipStaysPausedAcrossALensSwitchWithoutCallingPauseAgain() {
+        val clip = Any()
+        val gate = CarriedRecordingGate()
+        gate.onStarted()
+        gate.recordedNanos = 3_000_000_000L
+        gate.onApplied(RecorderPauseAction.PAUSE)
+
+        // Switching lenses keeps recorderPaused=true: no redundant pause() call while the encoder is null.
+        gate.onCarryOver(clip)
+        assertTrue(gate.recorderPaused)
+        assertEquals(null, gate.pendingPause(wantPaused = true, stopping = false))
+
+        // A resume or stop on the paused carried clip waits for the settle window, then applies cleanly.
+        assertEquals(RecorderPauseAction.RESUME, gate.pendingPause(wantPaused = false, stopping = false))
+        assertFalse(gate.readyFor(clip, BindingStatus.BOUND, streaming = true, sinceBindMs = 499))
+        assertTrue(gate.readyFor(clip, BindingStatus.BOUND, streaming = true, sinceBindMs = 500))
+        gate.onApplied(RecorderPauseAction.RESUME)
+        assertFalse(gate.recorderPaused)
+        assertEquals(null, gate.pendingPause(wantPaused = false, stopping = false))
+    }
+
+    @Test
+    fun resumeOrStopDuringASwitchCancelsAPendingPause() {
+        val clip = Any()
+        val gate = CarriedRecordingGate()
+        gate.onStarted()
+        gate.recordedNanos = 1_000_000_000L
+        gate.onCarryOver(clip)
+
+        // Pause tapped then resumed before the new encoder was ready: nothing left to send.
+        assertEquals(RecorderPauseAction.PAUSE, gate.pendingPause(wantPaused = true, stopping = false))
+        assertEquals(null, gate.pendingPause(wantPaused = false, stopping = false))
+
+        // Pause tapped then stopped before the new encoder was ready: no pause call, and stop still waits for frames
+        // because CameraX's recorder is still running (recorderPaused == false).
+        assertEquals(null, gate.pendingPause(wantPaused = true, stopping = true))
+        assertFalse(gate.readyFor(clip, BindingStatus.BOUND, streaming = true, sinceBindMs = 1_000))
+        gate.recordedNanos = 1_033_000_000L
+        assertTrue(gate.readyFor(clip, BindingStatus.BOUND, streaming = true, sinceBindMs = 1_000))
+    }
 }
