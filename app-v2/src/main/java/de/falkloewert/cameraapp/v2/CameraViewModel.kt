@@ -62,6 +62,9 @@ internal const val ASTRO_COUNTDOWN_SECONDS = 3
 /** A quick second tap after starting a night photo must not immediately discard it. */
 internal const val NIGHT_CANCEL_LOCK_MS = 500L
 
+/** The clip starts up to this much after the clock (camera and encoder); without it a 10 s video would come out as 9.9 s. */
+private const val LAPSE_START_MS = 500L
+
 /** Debounce window for continuous exposure/warmth slider writes to [SettingsStore]. */
 internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
 
@@ -774,7 +777,7 @@ class CameraViewModel(
      * frame, at 1800x once a minute.
      */
     private fun watchTimeLapseLimit(state: CameraUiState) {
-        val target = local.value.timeLapseLimit?.recordingMs(state.timeLapseFactor)
+        val target = local.value.timeLapseLimit?.recordingMs(state.timeLapseFactor)?.plus(LAPSE_START_MS)
         if (target == null || state.mode != CaptureMode.TIME_LAPSE || !state.isRecording || state.isPaused || state.isStopping) {
             lapseStopJob?.cancel()
             lapseStopJob = null

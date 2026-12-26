@@ -16,8 +16,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -27,9 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -130,11 +135,12 @@ private fun Cell(cell: WheelCell, selected: Boolean, glyphAngle: State<Float>?, 
 /**
  * [cells] that turn into a wheel of [steps] when dragged sideways (#217, #219): few big steps, the wheel jumps from one
  * to the next. [step] is the one that counts, [onStep] gets every new one while the finger moves. A cell need not have
- * a step of its own ([selected], [onCell] are up to the caller). [onTurning]: the wheel is open. Brings no surface, it
+ * a step of its own ([selected], [onCell] are up to the caller). [description] names it for TalkBack. [onTurning]: the wheel is open. Brings no surface, it
  * lives in a [MorphPill].
  */
 @Composable
 fun StepWheelPill(
+    description: String,
     steps: List<String>,
     step: Int,
     onStep: (Int) -> Unit,
@@ -144,17 +150,32 @@ fun StepWheelPill(
     onTurning: (Boolean) -> Unit,
     glyphAngle: State<Float>? = null,
 ) {
-    val current by rememberUpdatedState(step)
+    // The last one reported, not the last one composed: a finger may go there and back within one frame.
+    var reported by remember { mutableIntStateOf(step) }
+    LaunchedEffect(step) { reported = step }
+    fun turnTo(value: Float) {
+        val next = value.roundToInt().coerceIn(steps.indices)
+        if (next == reported) return
+        reported = next
+        onStep(next)
+    }
     val turning by rememberUpdatedState(onTurning)
     WheelPill(
         scale = remember(steps.size) { StepScale(steps.size) },
         value = step.toFloat(),
         range = 0f..steps.lastIndex.toFloat(),
-        onValue = { value -> value.roundToInt().let { if (it != current) onStep(it) } },
+        onValue = ::turnTo,
         pinching = false,
         haptics = true,
         pillWidth = CameraUiMetrics.zoomPillWidth(cells.size),
         label = { value, _ -> steps[value.roundToInt().coerceIn(steps.indices)] },
+        // Every step for TalkBack too, which cannot drag.
+        modifier = Modifier.semantics {
+            contentDescription = description
+            stateDescription = steps[step]
+            progressBarRangeInfo = ProgressBarRangeInfo(step.toFloat(), 0f..steps.lastIndex.toFloat(), steps.size - 2)
+            setProgress { turnTo(it); true }
+        },
         glyphAngle = glyphAngle,
     ) { adjusting, hidden ->
         DisposableEffect(adjusting) {

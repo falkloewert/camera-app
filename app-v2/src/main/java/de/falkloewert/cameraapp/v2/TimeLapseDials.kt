@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
@@ -49,21 +50,23 @@ private const val HOUR = 60 * MINUTE
 
 /**
  * The three tiles of the time-lapse sheet (#217, #219), one sum: recording = speed × video. [steps] are all the wheel
- * has, [stops] the ones in the pill. The speed counts in times, the others in milliseconds; null is „no limit“.
+ * has, [stops] the ones in the pill, up to the last one, so nothing hides behind a gesture. The speed counts in times, the others in milliseconds; null is „no limit“.
  */
-internal enum class LapseDial(val tile: Control, val setting: Control, val steps: List<Long?>, val stops: List<Long?>) {
-    SPEED(Control.PRO_SPEED, Control.SPEED_SETTING, TimeLapse.FACTORS.map(Int::toLong), listOf(5L, 10L, 30L, 120L)),
+internal enum class LapseDial(
+    val tile: Control, val setting: Control, @param:StringRes val label: Int, val steps: List<Long?>, val stops: List<Long?>,
+) {
+    SPEED(Control.PRO_SPEED, Control.SPEED_SETTING, R.string.pro_speed, TimeLapse.FACTORS.map(Int::toLong), listOf(5L, 10L, 30L, 120L, 1800L)),
 
     // Up to 8 h: leaving the app ends the recording, a night is what a phone on a charger holds out.
     RECORDING(
-        Control.PRO_RECORD_TIME, Control.LENGTH_SETTING,
+        Control.PRO_RECORD_TIME, Control.LENGTH_SETTING, R.string.pro_record_time,
         listOf(null, MINUTE, 5 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR, 2 * HOUR, 4 * HOUR, 8 * HOUR),
-        listOf(null, 5 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR),
+        listOf(null, 5 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR, 8 * HOUR),
     ),
     CLIP(
-        Control.PRO_CLIP_LENGTH, Control.LENGTH_SETTING,
+        Control.PRO_CLIP_LENGTH, Control.LENGTH_SETTING, R.string.pro_clip_length,
         listOf(null, 5 * SECOND, 10 * SECOND, 15 * SECOND, 20 * SECOND, 30 * SECOND, 45 * SECOND, MINUTE, 2 * MINUTE),
-        listOf(null, 10 * SECOND, 20 * SECOND, 30 * SECOND, MINUTE),
+        listOf(null, 10 * SECOND, 20 * SECOND, 30 * SECOND, MINUTE, 2 * MINUTE),
     ),
     ;
 
@@ -211,6 +214,7 @@ internal fun LapsePill(
     val before = cells.size - dial.stops.size
     val stop = setting.stop(dial)
     StepWheelPill(
+        description = stringResource(dial.label),
         steps = dial.steps.map(dial::short),
         step = setting.step(dial),
         onStep = { onSet(dial.steps[it]) },

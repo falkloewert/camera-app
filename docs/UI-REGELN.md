@@ -39,7 +39,7 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 | fließender Wert mit neutraler Mitte | **Maßband** über dem Auslöser: rastet bei 0 ein, −/+ für Einzelschritte, Zurücksetzen | Helligkeit, Weißabgleich |
 | Wert, den sonst die Automatik wählt | **Maßband**, Zurücksetzen = wieder Automatik | später Fokus, ISO, Verschlusszeit |
 | fließender Wert über einen großen Bereich | **Stufen plus Feinrad** (`WheelPill`) | Zoom |
-| **mehr als 5 feste Stufen**, im Regler-Blatt | **Stufen plus Stufen-Rad** (`StepWheelPill`): die häufigsten in der Pille, alle im Rad, das von Stufe zu Stufe springt | Zeitraffer: Tempo, Aufnahmedauer, Videolänge |
+| **mehr als 5 feste Stufen**, im Regler-Blatt | **Stufen plus Stufen-Rad** (`StepWheelPill`): die häufigsten und die letzte in der Pille (höchstens 6 Plätze), alle im Rad, das von Stufe zu Stufe springt | Zeitraffer: Tempo, Aufnahmedauer, Videolänge |
 | eine Einstellung, 2 bis 5 Werte | **Zeile** mit runden Knöpfen | Auflösung, Seitenverhältnis |
 | **viele Möglichkeiten** oder Auswahl plus Stärke (z. B. Filter, #229) | gibt es noch nicht: **Falk fragen** | – |
 

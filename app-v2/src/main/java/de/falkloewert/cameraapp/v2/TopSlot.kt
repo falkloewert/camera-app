@@ -73,8 +73,7 @@ internal fun HoldStillHint() {
 /**
  * Red dot and running time, ticking from the recording start the ViewModel noted and standing still from
  * [stoppedAt]; while [paused] the dot turns grey. Slow motion says so, a time lapse ([timeLapseFactor]) adds the
- * clip length so far and with a
- * [timeLapseLimit] when it ends, a clip into a Filmchen shows its [filmchenName].
+ * clip length so far and with a [timeLapseLimit] when it ends, a clip into a Filmchen shows its [filmchenName].
  */
 @Composable
 internal fun RecordingTimer(

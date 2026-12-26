@@ -764,13 +764,14 @@ class CameraViewModelTest {
         vm.setTimeLapseLimit(null)
         assertEquals(TimeLapseLimit.Clip(5_000), state.timeLapseLimit)
 
-        pass(100)
+        // Half a second more: the clip starts a little after the clock.
+        pass(600)
         assertFalse(state.isRecording)
         assertEquals(CameraAction.StopRecording, engine.actions.last())
         assertEquals(CaptureMode.TIME_LAPSE, state.lastSaved?.mode)
         // The next one ends the same way, a video does not.
         vm.onShutter()
-        pass(25_000)
+        pass(25_500)
         assertFalse(state.isRecording)
         vm.selectMode(ScreenMode.VIDEO)
         vm.onShutter()

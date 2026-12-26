@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import de.falkloewert.cameraapp.core.ui.components.MorphPill
 import de.falkloewert.cameraapp.core.ui.components.PillPlace
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
@@ -90,7 +91,7 @@ internal fun DockPill(face: DockFace, angle: State<Float>, modifier: Modifier = 
                 modifier = Modifier.size(DOCK_PILL_GLYPH).graphicsLayer { if (shown.text == null) rotationZ = angle.value },
             )
             shown.text?.let {
-                Text(it, style = CameraTextStyles.zoomStop, color = scheme.primary, maxLines = 1, softWrap = false)
+                Text(it, style = CameraTextStyles.zoomStop, color = scheme.primary, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }

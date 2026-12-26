@@ -38,14 +38,17 @@ class TimeLapseDialsTest {
 
     @Test fun aStepOutsideThePillStandsInTheNearestPlace() {
         val fast = LapseSetting(600, null)
-        assertEquals(listOf(5L, 10L, 30L, 600L), fast.shown(LapseDial.SPEED))
-        assertEquals(3, fast.stop(LapseDial.SPEED))
-        val long = LapseSetting(5, TimeLapseLimit.Recording(8 * 60 * minute))
-        assertEquals(listOf(null, 5 * minute, 10 * minute, 30 * minute, 480 * minute), long.shown(LapseDial.RECORDING))
+        assertEquals(listOf(5L, 10L, 30L, 120L, 600L), fast.shown(LapseDial.SPEED))
+        assertEquals(4, fast.stop(LapseDial.SPEED))
+        val long = LapseSetting(5, TimeLapseLimit.Recording(120 * minute))
+        assertEquals(listOf(null, 5 * minute, 10 * minute, 30 * minute, 120 * minute, 480 * minute), long.shown(LapseDial.RECORDING))
     }
 
     @Test fun everyStopIsAStepAndTheSpeedsAreTheCameras() {
-        for (dial in LapseDial.entries) assertTrue("$dial", dial.steps.containsAll(dial.stops))
+        for (dial in LapseDial.entries) {
+            assertTrue("$dial", dial.steps.containsAll(dial.stops))
+            assertEquals("$dial: the far end is in the pill", dial.steps.last(), dial.stops.last())
+        }
         assertEquals(TimeLapse.FACTORS.map(Int::toLong), LapseDial.SPEED.steps)
     }
 

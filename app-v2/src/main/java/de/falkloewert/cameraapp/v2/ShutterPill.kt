@@ -101,11 +101,11 @@ internal fun ShutterPillSlot(
         else viewModel.setWarmth(step.toFloat() / WARMTH_STEPS)
     }
     // The wheel's badge takes the small pill's place.
-    var turning by remember { mutableStateOf(false) }
+    var turning by remember { mutableStateOf<LapseDial?>(null) }
     FadeAway(last) { shown ->
         Locked(pill == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FadeAway(shown.info().takeUnless { turning }) { info ->
+                FadeAway(shown.info().takeUnless { turning != null }) { info ->
                     Box(Modifier.padding(bottom = CameraSpacing.Sm)) {
                         MorphPill(info, overlayContainer(), keyOf = { it::class }) {
                             when (it) {
@@ -146,7 +146,8 @@ internal fun ShutterPillSlot(
                                         LapseDial.CLIP -> viewModel.setTimeLapseLimit(value?.let(TimeLapseLimit::Clip))
                                     }
                                 },
-                                onTurning = { open -> turning = open },
+                                // A pill on its way out must not speak for the next one.
+                                onTurning = { open -> if (open) turning = it.dial else if (turning == it.dial) turning = null },
                                 onHint = onHint,
                             )
                         }
