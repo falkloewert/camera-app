@@ -30,7 +30,9 @@ use panorama_stitcher::ffi::{
 };
 use panorama_stitcher::frame::{probe_descriptors, FrameInput};
 use panorama_stitcher::gpano::{extract_xmp_from_jpeg, inject_xmp_into_jpeg, GpanoMetadata};
-use panorama_stitcher::math::{dir_to_yaw_pitch, CameraModel, CameraPose, OutputProjection, Vec3};
+use panorama_stitcher::math::{
+    dir_to_yaw_pitch, CameraModel, CameraPose, Mat3, OutputProjection, Vec3,
+};
 use panorama_stitcher::{BlendMode, PanoramaMode, StitchConfig, StitchError, StitchSession};
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -1256,6 +1258,54 @@ fn shaky_partial_sweeps_have_no_black_border_and_no_360_tag() {
             "partial sweep stays editable"
         );
     }
+}
+
+/// The three ways to swing the phone down a slope from #268, all with the same method.
+#[test]
+fn free_sweeps_fill_their_picture_whatever_way_the_phone_was_turned() {
+    let start = CameraPose::new(-40.0, -45.0, 0.0).camera_to_world();
+    let circle = |t: f64| CameraPose::new(-45.0 + 90.0 * t, -45.0, 0.0);
+    let rolled =
+        |t: f64| CameraPose::from_matrix(start.mul_mat(Mat3::rot_yaw((80.0 * t).to_radians())));
+    let shaky = |t: f64| {
+        CameraPose::new(
+            -45.0 + 90.0 * t,
+            -45.0 + 18.0 * t + 6.0 * (9.0 * t).sin(),
+            12.0 * (5.0 * t).sin(),
+        )
+    };
+    // Width times height in degrees, from the independent simulation in the issue with this field of view.
+    let ways: [(&dyn Fn(f64) -> CameraPose, f64); 3] = [
+        (&circle, 91.0 * 49.0),
+        (&rolled, 127.0 * 53.0),
+        (&shaky, 98.0 * 60.0),
+    ];
+    let px_per_deg = 90.0 / 24f64.to_radians().tan() * 1f64.to_radians();
+    for (i, (way, expected)) in ways.into_iter().enumerate() {
+        let poses: Vec<_> = (0..7).map(|k| way(f64::from(k) / 6.0)).collect();
+        // stitch_sweep fails on any black pixel
+        let stats = stitch_sweep(PanoramaMode::Free, &poses);
+        let area = f64::from(stats.output_width) * f64::from(stats.output_height);
+        let share = area / px_per_deg / px_per_deg / expected;
+        assert!(
+            (0.95..1.05).contains(&share),
+            "way {i}: {}x{} is {share:.2} of the simulated picture",
+            stats.output_width,
+            stats.output_height
+        );
+        assert!(stats.gpano_metadata.is_none());
+    }
+}
+
+#[test]
+fn a_free_sweep_along_the_horizon_is_the_ordinary_panorama() {
+    let poses: Vec<_> = (0..4)
+        .map(|i| CameraPose::new(29.0 * f64::from(i), 0.0, 0.0))
+        .collect();
+    let free = stitch_sweep(PanoramaMode::Free, &poses);
+    let level = stitch_sweep(PanoramaMode::Horizontal, &poses);
+    assert!(free.output_width.abs_diff(level.output_width) < 8);
+    assert!(free.output_height.abs_diff(level.output_height) < 8);
 }
 
 /// The app's viewer reads the angles there, Immich must not (#345).

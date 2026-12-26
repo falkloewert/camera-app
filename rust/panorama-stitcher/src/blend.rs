@@ -88,15 +88,86 @@ pub fn plan_output_projection(
         }
         PanoramaMode::Horizontal => {
             let canvas = plan_horizontal_projection(&cams, px_per_rad, config.max_output_width)?;
-            Ok(crop_to_covered(canvas, &cams))
+            Ok(crop_to_covered(canvas, &cams, KEEP))
+        }
+        PanoramaMode::Free => {
+            let canvas = plan_horizontal_projection(&cams, px_per_rad, config.max_output_width)?;
+            Ok(crop_to_covered(canvas, &cams, 0.0))
         }
         PanoramaMode::Vertical => {
             let canvas =
                 plan_vertical_projection(descriptors, &cams, px_per_rad, config.max_output_width)?;
-            Ok(crop_to_covered(canvas, &cams))
+            Ok(crop_to_covered(canvas, &cams, KEEP))
         }
     }
 }
+
+/// How a free sweep is looked at (view to world): straight at the middle of all photos, so nothing is
+/// stretched like at the poles, and turned such that the most of it fits into a rectangle. An upright
+/// picture is worth more, the more the harder it would be turned.
+pub(crate) fn middle_view(
+    descriptors: &[FrameDescriptor],
+    poses: &[CameraPose],
+) -> Result<Mat3, StitchError> {
+    /// Pixels per radian of the trial canvas, about one per degree.
+    const TRIAL: f64 = 60.0;
+    let cams: Vec<CameraModel> = descriptors
+        .iter()
+        .zip(poses)
+        .map(|(d, &pose)| CameraModel::new(d.width, d.height, d.hfov_deg, pose))
+        .collect();
+    let sum = |axis: Vec3| {
+        cams.iter().fold(Vec3::new(0.0, 0.0, 0.0), |a, cam| {
+            let b = cam.rot_c2w.mul_vec(axis);
+            Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z)
+        })
+    };
+    let forward = sum(Vec3::new(0.0, 0.0, 1.0));
+    if forward.norm() < 0.2 * cams.len() as f64 {
+        return Ok(Mat3::identity()); // all around, no middle
+    }
+    let forward = forward.normalized();
+    // Looking almost straight up or down gravity says nothing about upright, but how the phone was held does.
+    let up = if forward.x.hypot(forward.z) > 0.35 {
+        Vec3::new(0.0, 1.0, 0.0)
+    } else {
+        sum(Vec3::new(0.0, 1.0, 0.0))
+    };
+    let right = up.cross(forward).normalized();
+    let up = forward.cross(right);
+    let upright = Mat3 {
+        m: [
+            [right.x, up.x, forward.x],
+            [right.y, up.y, forward.y],
+            [right.z, up.z, forward.z],
+        ],
+    };
+
+    let mut best = (0.0, upright);
+    for step in 0..=24i32 {
+        // 0, 5, -5, 10, -10 … 60 degrees
+        let roll = f64::from((step + 1) / 2 * if step % 2 == 0 { -5 } else { 5 });
+        let view = upright.mul_mat(Mat3::rot_roll(roll.to_radians()));
+        let turned: Vec<CameraModel> = cams
+            .iter()
+            .map(|cam| CameraModel {
+                rot_c2w: view.transpose().mul_mat(cam.rot_c2w),
+                ..*cam
+            })
+            .collect();
+        let canvas = plan_horizontal_projection(&turned, TRIAL, None)?;
+        let canvas = crop_to_covered(canvas, &turned, 0.0);
+        let area = f64::from(canvas.width()) * f64::from(canvas.height());
+        let worth = area * (1.0 - roll.abs() / 180.0);
+        if worth > best.0 * 1.0001 {
+            best = (worth, view);
+        }
+    }
+    Ok(best.1)
+}
+
+/// Least part of the canvas a clean border may leave. Otherwise the ragged picture is the better one.
+const KEEP: f64 = 0.25;
 
 fn plan_horizontal_projection(
     cams: &[CameraModel],
@@ -294,7 +365,7 @@ fn plan_vertical_projection(
 ///
 /// A closed 360° ring keeps its full width and loses rows only. If a gap leaves hardly any complete
 /// row, the ring becomes an ordinary partial sweep that starts at the gap.
-fn crop_to_covered(canvas: OutputProjection, cams: &[CameraModel]) -> OutputProjection {
+fn crop_to_covered(canvas: OutputProjection, cams: &[CameraModel], keep: f64) -> OutputProjection {
     const CELLS: u32 = 1024;
     let (w, h) = (canvas.width(), canvas.height());
     let wrap = canvas.wraps_horizontally();
@@ -347,10 +418,9 @@ fn crop_to_covered(canvas: OutputProjection, cams: &[CameraModel]) -> OutputProj
     };
     let new_w = right.saturating_sub(left);
     let new_h = bottom.saturating_sub(top);
-    // Never trade most of the picture for a clean border.
     if new_w < 16
         || new_h < 16
-        || u64::from(new_w) * u64::from(new_h) * 4 < u64::from(w) * u64::from(h)
+        || f64::from(new_w) * f64::from(new_h) < keep * f64::from(w) * f64::from(h)
     {
         return canvas;
     }

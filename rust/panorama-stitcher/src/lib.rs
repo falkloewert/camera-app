@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use alignment::{align_and_compensate, AlignmentConfig};
-use blend::{plan_output_projection, render_strips, RenderReport};
+use blend::{middle_view, plan_output_projection, render_strips, RenderReport};
 use frame::{build_proxies, probe_descriptors_with_cancel};
 use math::{CameraModel, OutputProjection};
 use seam::{plan_seams, SeamPlan};
@@ -46,6 +46,8 @@ pub enum PanoramaMode {
     Vertical,
     /// Multi-row 360° × 180° Photo Sphere rendered to a 2:1 equirectangular canvas.
     PhotoSphere360,
+    /// One sweep in any direction and at any tilt (#268). The canvas follows the sweep, not the horizon.
+    Free,
 }
 
 /// Seam blending algorithm used during full-resolution strip rendering.
@@ -505,9 +507,16 @@ impl StitchSession {
         }
         cancel.check()?;
 
-        let projection = plan_output_projection(&descriptors, &aligned.poses, &self.config)?;
+        let mut poses = aligned.poses;
+        if self.config.mode == PanoramaMode::Free {
+            let back = middle_view(&descriptors, &poses)?.transpose();
+            for pose in &mut poses {
+                *pose = CameraPose::from_matrix(back.mul_mat(pose.camera_to_world()));
+            }
+        }
+        let projection = plan_output_projection(&descriptors, &poses, &self.config)?;
         // Only now, the canvas still needs the sensor's view of up and down.
-        for (d, &pose) in descriptors.iter_mut().zip(&aligned.poses) {
+        for (d, &pose) in descriptors.iter_mut().zip(&poses) {
             d.pose = pose;
         }
         let cams: Vec<CameraModel> = descriptors
@@ -617,6 +626,8 @@ fn build_gpano_for_projection(
             OutputProjection::Equirectangular { width, full_pano_width, .. }
                 if width == full_pano_width
         ),
+        // Its canvas is turned away from the horizon, GPano has no words for that.
+        PanoramaMode::Free => false,
         // Vertical panoramas use transverse spherical projection and must display as upright
         // portrait images without being stretched onto a horizontal equirectangular sphere (PM-18).
         PanoramaMode::Vertical => false,
