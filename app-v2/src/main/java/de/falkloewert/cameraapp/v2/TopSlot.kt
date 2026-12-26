@@ -73,7 +73,8 @@ internal fun HoldStillHint() {
 /**
  * Red dot and running time, ticking from the recording start the ViewModel noted and standing still from
  * [stoppedAt]; while [paused] the dot turns grey. Slow motion says so, a time lapse ([timeLapseFactor]) adds the
- * clip length so far, a clip into a Filmchen shows its [filmchenName].
+ * clip length so far and with a
+ * [timeLapseLimit] when it ends, a clip into a Filmchen shows its [filmchenName].
  */
 @Composable
 internal fun RecordingTimer(
@@ -82,6 +83,7 @@ internal fun RecordingTimer(
     paused: Boolean,
     mode: CaptureMode,
     timeLapseFactor: Int?,
+    timeLapseLimit: TimeLapseLimit?,
     filmchenName: String? = null,
 ) {
     val elapsed by produceState(initialValue = 0L, startedAt, stoppedAt) {
@@ -100,7 +102,7 @@ internal fun RecordingTimer(
             val dot = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else CameraChromeColors.videoAccent
             Box(Modifier.size(10.dp).background(dot, CircleShape))
             Text(
-                text = timeLapseFactor?.let { formatTimeLapse(elapsed, it) } ?: formatElapsed(elapsed),
+                text = timeLapseFactor?.let { formatTimeLapse(elapsed, it, timeLapseLimit) } ?: formatElapsed(elapsed),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
             )

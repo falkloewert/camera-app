@@ -236,9 +236,12 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Nacht `PRO_NIGHT` | Regler-Blatt | ✓ | ✓ | ✓ | – | – | – | – | – | – | – |
 | Geschwindigkeit `PRO_SPEED` | Regler-Blatt | – | – | – | – | – | – | – | – | ✓ | ✓ |
 | Geschwindigkeit-Stufen `SPEED_SETTING` | über dem Auslöser | – | – | – | – | – | – | – | – | ✓ | ✓ |
+| Aufnahmedauer `PRO_RECORD_TIME` | Regler-Blatt | – | – | – | – | – | – | – | – | – | ✓ |
+| Videolänge `PRO_CLIP_LENGTH` | Regler-Blatt | – | – | – | – | – | – | – | – | – | ✓ |
+| Längen-Stufen mit Rad `LENGTH_SETTING` | über dem Auslöser | – | – | – | – | – | – | – | – | – | ✓ |
 | Kamera wechseln `LENS_SWITCH` | Auslöser-Zeile | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ |
 | Foto beim Filmen `VIDEO_PHOTO` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
-| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | – | – |
+| Pause `PAUSE` | Auslöser-Zeile | – | – | – | – | – | – | ✓ | ✓ | – | ✓ |
 | Einstellungen `SETTINGS` | Dock links | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | – | ✓ |
 | Kamera wechseln beim Filmen `RECORDING_LENS_SWITCH` | Leiste oben rechts | – | – | – | – | – | – | ✓ | ✓ | – | – |
 | Licht `LIGHT` | Leiste oben rechts | grau | grau | ✓ | ✓ | grau | grau | ✓ | ✓ | ✓ | ✓ |

@@ -729,15 +729,67 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun slowMotionAndTimeLapseShowNoPause() {
+    fun slowMotionShowsNoPause() {
         startSession()
-        for (mode in listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE)) {
-            vm.selectMode(mode)
-            vm.onShutter()
-            assertTrue("$mode", state.isRecording)
-            assertFalse("$mode", state.showPause)
-            vm.onShutter()
-        }
+        vm.selectMode(ScreenMode.SLOW_MOTION)
+        vm.onShutter()
+        assertTrue(state.isRecording)
+        assertFalse(state.showPause)
+    }
+
+    /** Lets the virtual clock and the ViewModel's own go on together. */
+    private fun pass(ms: Long) {
+        now += ms
+        scheduler.advanceTimeBy(ms)
+        scheduler.runCurrent()
+    }
+
+    @Test
+    fun aTimeLapseStopsAtItsLimitAndAPauseDoesNotCount() {
+        startSession()
+        vm.selectMode(ScreenMode.TIME_LAPSE)
+        vm.setTimeLapseLimit(TimeLapseLimit.Clip(5_000)) // 25 s at 5x
+        assertEquals(25_000L, state.speedPill?.stopsAfterMs)
+        vm.onShutter()
+        assertTrue(state.showPause)
+        pass(10_000)
+        vm.onPauseResume()
+        assertTrue(state.isPaused)
+        pass(60_000)
+        assertTrue(state.isRecording)
+        vm.onPauseResume()
+        pass(14_900)
+        assertTrue(state.isRecording)
+        // Fixed while it records, like the speed.
+        vm.setTimeLapseLimit(null)
+        assertEquals(TimeLapseLimit.Clip(5_000), state.timeLapseLimit)
+
+        pass(100)
+        assertFalse(state.isRecording)
+        assertEquals(CameraAction.StopRecording, engine.actions.last())
+        assertEquals(CaptureMode.TIME_LAPSE, state.lastSaved?.mode)
+        // The next one ends the same way, a video does not.
+        vm.onShutter()
+        pass(25_000)
+        assertFalse(state.isRecording)
+        vm.selectMode(ScreenMode.VIDEO)
+        vm.onShutter()
+        pass(60_000)
+        assertTrue(state.isRecording)
+    }
+
+    @Test
+    fun withoutALimitAndAfterAnEarlyStopNothingStopsLater() {
+        startSession()
+        vm.selectMode(ScreenMode.TIME_LAPSE)
+        vm.setTimeLapseLimit(TimeLapseLimit.Recording(60_000))
+        vm.onShutter()
+        pass(30_000)
+        vm.onShutter()
+        vm.setTimeLapseLimit(null)
+        vm.onShutter()
+        pass(3_600_000)
+        assertTrue(state.isRecording)
     }
 
     @Test
