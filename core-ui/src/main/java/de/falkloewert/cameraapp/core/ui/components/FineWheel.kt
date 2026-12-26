@@ -60,7 +60,7 @@ private const val MINOR_STROKE_ALPHA = 0.7f
 @Composable
 fun FineWheel(
     position: Float,
-    strokes: IntRange,
+    strokes: Iterable<Int>,
     label: (Int) -> String?,
     modifier: Modifier = Modifier,
     spacing: Dp = CameraUiMetrics.WheelStrokeSpacing,
@@ -111,7 +111,7 @@ private val StepSpring = spring<Float>(stiffness = 3_000f)
 /**
  * A [pill] of buttons that grows into the [FineWheel] while a finger drags it sideways or while [pinching], with the
  * exact value in a badge above, and folds back when let go (`docs/DESIGN-SYSTEM.md` §6.3). The badge lies outside the
- * layout, so nothing moves. [pill] learns whether the wheel is wanted and whether it covers the pill completely. The surface is the [MorphPill] around it, neither this nor [pill] brings one. [haptics] off
+ * layout, so nothing moves; a long one should not turn with the phone ([badgeAngle]). [pill] learns whether the wheel is wanted and whether it covers the pill completely. The surface is the [MorphPill] around it, neither this nor [pill] brings one. [haptics] off
  * (recording): no tick per stroke.
  */
 @Composable
@@ -126,6 +126,7 @@ fun WheelPill(
     label: (value: Float, current: Boolean) -> String,
     modifier: Modifier = Modifier,
     glyphAngle: State<Float>? = null,
+    badgeAngle: State<Float>? = glyphAngle,
     pill: @Composable (adjusting: Boolean, hidden: Boolean) -> Unit,
 ) {
     val view = LocalView.current
@@ -202,7 +203,7 @@ fun WheelPill(
                     .graphicsLayer {
                         alpha = morph.value
                         translationY = (1f - morph.value) * CameraUiMetrics.WheelBadgeGap.toPx()
-                        rotationZ = glyphAngle?.value ?: 0f
+                        rotationZ = badgeAngle?.value ?: 0f
                     }
                     .clip(CircleShape)
                     .background(CameraChromeColors.cameraAccent)

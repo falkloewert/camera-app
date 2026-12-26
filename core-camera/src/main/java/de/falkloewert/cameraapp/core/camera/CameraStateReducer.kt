@@ -437,7 +437,7 @@ object CameraStateReducer {
             is CameraAction.SetTimeLapseFactor -> when {
                 action.factor == state.timeLapseFactor -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                action.factor !in TimeLapse.FACTORS ->
+                action.factor !in TimeLapse.RANGE ->
                     reject(state, CameraErrorCode.INVALID_ARGUMENT, "no ${action.factor}x time lapse")
                 else -> accept(state.copy(timeLapseFactor = action.factor))
             }

@@ -105,7 +105,7 @@ class AcceptanceMatrixDeviceTest {
                 engine.dispatch(CameraAction.SetLight(if (night) LightMode.AUTO_NIGHT else LightMode.OFF))
                 engine.dispatch(CameraAction.SetSceneDark(night))
                 fps?.let { engine.dispatch(CameraAction.SetSlowMotionRate(it)) }
-                timeLapse?.let { engine.dispatch(CameraAction.SetTimeLapseFactor(it)) }
+                timeLapse?.let { engine.dispatch(CameraAction.SetTimeLapseFactor(it.toDouble())) }
             }
             awaitBound(camera.facing, mode)
         } catch (t: Throwable) {

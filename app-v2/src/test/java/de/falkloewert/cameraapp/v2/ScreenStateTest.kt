@@ -113,15 +113,15 @@ class ScreenStateTest {
 
     @Test
     fun timeLapseChipsOnlyBeforeRecording() {
-        val idle = buildScreenState(bound(CaptureMode.TIME_LAPSE).copy(timeLapseFactor = 30), caps, granted)
+        val idle = buildScreenState(bound(CaptureMode.TIME_LAPSE).copy(timeLapseFactor = 30.0), caps, granted)
         assertEquals(
-            TimeLapse.FACTORS.map { TimeLapseChip(it, active = it == 30) },
+            TimeLapse.FACTORS,
             idle.timeLapseFactors,
         )
-        assertEquals(30, idle.timeLapseFactor)
+        assertEquals(30.0, idle.timeLapseFactor)
         val recording = buildScreenState(bound(CaptureMode.TIME_LAPSE, recording = true), caps, granted)
         assertTrue(recording.timeLapseFactors.isEmpty())
-        assertEquals(5, recording.timeLapseFactor)
+        assertEquals(5.0, recording.timeLapseFactor)
         val video = buildScreenState(bound(CaptureMode.VIDEO), caps, granted)
         assertTrue(video.timeLapseFactors.isEmpty())
         assertNull(video.timeLapseFactor)
@@ -130,9 +130,9 @@ class ScreenStateTest {
 
     @Test
     fun timeLapseTimerShowsTheClipLength() {
-        assertEquals("02:30 \u2192 00:30", formatTimeLapse(150_000, 5))
-        assertEquals("1:00:00 \u2192 00:30", formatTimeLapse(3_600_000, 120))
-        assertEquals("01:12 / 05:00 \u2192 00:02", formatTimeLapse(72_000, 30, TimeLapseLimit.Clip(10_000)))
+        assertEquals("02:30 \u2192 00:30", formatTimeLapse(150_000, 5.0))
+        assertEquals("1:00:00 \u2192 00:30", formatTimeLapse(3_600_000, 120.0))
+        assertEquals("01:12 / 05:00 \u2192 00:02", formatTimeLapse(72_000, 30.0, TimeLapseLimit.Clip(10_000)))
     }
 
     @Test

@@ -54,24 +54,27 @@ class WheelScaleTest {
     }
 
     @Test
-    fun stepsHoldLikeAMagnetAndSpringOverHalfway() {
-        val steps = StepScale(9)
-        for (i in 0..8) assertEquals(i.toFloat(), steps.value(i.toFloat()), 0f)
-        // A quarter of the way it has hardly moved, to both sides alike.
-        assertEquals(3.0625f, steps.value(3.25f), 0.0001f)
-        assertEquals(2.9375f, steps.value(2.75f), 0.0001f)
-        var last = -1f
-        for (at in 0..80) {
-            val value = steps.value(at / 10f)
-            assertTrue(value >= last)
-            last = value
-        }
-        assertEquals(0 until 9, steps.strokesIn(0f..8f))
-        assertEquals((0..8).map(Int::toFloat), (-2..12).mapNotNull(steps::markAt))
-        // One tick per step, none while it only gives a little.
-        assertFalse(steps.crossesStroke(3f, 3.4f))
-        assertTrue(steps.crossesStroke(3.4f, 3.6f))
-        // The eight speeds of the time lapse fit into the wheel: one pull reaches them all.
-        assertTrue(7 * steps.spacing.value < CameraUiMetrics.WheelWidth.value)
+    fun stepsStandStillAndJumpAndTheWayOutStandsApart() {
+        val steps = StepScale(9, marks = setOf(0, 3, 5))
+        for (i in 0..8) assertEquals(i.toFloat(), steps.value(steps.position(i.toFloat())), 0f)
+        // Always on a step, never in between.
+        assertEquals(steps.value(6f), steps.value(6.4f), 0f)
+        assertEquals(steps.value(7f), steps.value(6.6f), 0f)
+        val values = (-10..140).map { steps.value(it / 10f) }
+        assertEquals(values.sorted(), values)
+        assertEquals((0..8).map(Int::toFloat), values.distinct())
+        // From the lowest number to the way out it is further than from step to step, with nothing drawn on the way.
+        assertEquals(1f, steps.position(3f) - steps.position(2f), 0f)
+        val apart = steps.position(1f) - steps.position(0f)
+        assertTrue(apart >= 3f)
+        assertEquals(1f, steps.value(steps.position(1f) - 1f), 0f)
+        val strokes = steps.strokesIn(0f..8f)
+        assertEquals(9, strokes.size)
+        assertEquals(apart.toInt(), strokes[1] - strokes[0])
+        // Big strokes only for the marks; without the way out the scale starts at the lowest number.
+        assertEquals(listOf(0f, 3f, 5f), strokes.mapNotNull(steps::markAt))
+        assertEquals(strokes.drop(1), steps.strokesIn(1f..8f))
+        assertTrue(steps.crossesStroke(3f, 4f))
+        assertFalse(steps.crossesStroke(3f, 3f))
     }
 }

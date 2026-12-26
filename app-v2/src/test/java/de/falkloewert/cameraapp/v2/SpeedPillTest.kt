@@ -19,8 +19,10 @@ class SpeedPillTest {
     private fun screen(engine: CameraUiState, countdown: Int? = null) = buildScreenState(engine, caps, LocalState(countdown = countdown))
 
     @Test fun thePillShowsTheActiveStrengthAndOpensTheSheetWithoutTheReglerButton() {
-        assertEquals(SpeedPillState(ScreenMode.SLOW_MOTION, 8, open = true), screen(slow).speedPill)
-        assertEquals(SpeedPillState(ScreenMode.TIME_LAPSE, 30, open = true), screen(lapse.copy(timeLapseFactor = 30)).speedPill)
+        assertEquals(SpeedPillState(ScreenMode.SLOW_MOTION, 8.0, open = true), screen(slow).speedPill)
+        assertEquals(SpeedPillState(ScreenMode.TIME_LAPSE, 30.0, open = true), screen(lapse.copy(timeLapseFactor = 30.0)).speedPill)
+        // A speed that follows from two times is none of the steps.
+        assertEquals(16.8, checkNotNull(screen(lapse.copy(timeLapseFactor = 16.8)).speedPill).factor, 0.0)
         for (engine in listOf(slow, lapse)) {
             assertTrue(screen(engine).proSheetAllowed)
             assertFalse("both buttons in one place", screen(engine).canOpenPro)
@@ -50,8 +52,8 @@ class SpeedPillTest {
         assertEquals(listOf(SpeedOption(8, 240), SpeedOption(4, 120)), slowMotion.options)
         assertEquals(slowMotion.options.first(), slowMotion.selected)
         assertNull("time lapse has a wheel", screen(lapse).speedSettingOptions())
-        assertEquals("1/8×", speedChipLabel(ScreenMode.SLOW_MOTION, 8))
-        assertEquals("120×", speedChipLabel(ScreenMode.TIME_LAPSE, 120))
+        assertEquals("1/8×", slowerText(8))
+        assertEquals("120×", speedText(120.0))
     }
 
     @Test fun theActiveTileFollowsTheModeAndNeverFallsBackToNight() {

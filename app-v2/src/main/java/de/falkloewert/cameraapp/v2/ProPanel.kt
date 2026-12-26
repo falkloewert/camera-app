@@ -350,10 +350,7 @@ internal fun ProPanel(
                             tile == Control.PRO_ISO -> TileText(stringResource(R.string.pro_iso))
                             else -> null
                         }
-                        val spoken = if (dial == null || sum == null) null else {
-                            val value = dial.long(sum.value(dial))
-                            if (sum.calculated(dial)) stringResource(R.string.time_lapse_calculated, value) else value
-                        }
+                        val spoken = if (dial == null || sum == null) null else sum.spoken(dial)
                         Tile(
                             tile.tileIcon(settled.screenMode), stringResource(tile.tileLabel()), current, angle,
                             Modifier

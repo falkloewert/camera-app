@@ -81,7 +81,7 @@ internal fun RecordingTimer(
     stoppedAt: Long?,
     paused: Boolean,
     mode: CaptureMode,
-    timeLapseFactor: Int?,
+    timeLapseFactor: Double?,
     timeLapseLimit: TimeLapseLimit?,
     filmchenName: String? = null,
 ) {

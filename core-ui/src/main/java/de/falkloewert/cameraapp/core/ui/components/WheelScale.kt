@@ -19,43 +19,46 @@ interface Wheel {
     fun position(value: Float): Float
     fun value(position: Float): Float
 
-    /** The mark on [stroke], null for the plain strokes in between. */
+    /** The mark on [stroke], null for a plain stroke. */
     fun markAt(stroke: Int): Float?
 
-    /** The strokes inside [range]. */
-    fun strokesIn(range: ClosedFloatingPointRange<Float>): IntRange
+    /** The strokes inside [range]; a place left out stays empty. */
+    fun strokesIn(range: ClosedFloatingPointRange<Float>): Iterable<Int>
 
     /** Whether to tick on the way from one value to the other. */
     fun crossesStroke(from: Float, to: Float): Boolean
 }
 
 /**
- * [count] fixed steps, every stroke a mark and nothing in between (#217): the value is the step's index. Like a magnet
- * a step holds the scale until the finger is well on its way to the next, then it springs over.
+ * [count] fixed steps, the value is the step's index (#217, #377). The scale stands still on a step and jumps to the next,
+ * all of them equally far apart whatever they stand for. The ones in [marks] have a big stroke, the others a small one.
+ * Step 0 is the way out of the numbers (no limit, automatic) and stands [APART] strokes away, so a quick pull to the
+ * lowest number does not end up there.
  */
-class StepScale(private val count: Int) : Wheel {
+class StepScale(private val count: Int, private val marks: Set<Int>) : Wheel {
     init {
         require(count >= 2)
     }
 
-    override val spacing = 42.dp
+    override val spacing = 16.dp
     override val glides = true
-    override fun position(value: Float) = value
+    override fun position(value: Float) = stroke(value.roundToInt()).toFloat()
 
-    override fun value(position: Float): Float {
-        val step = position.roundToInt()
-        return step + HALF * ((position - step) / HALF).pow(MAGNET)
-    }
+    override fun value(position: Float): Float =
+        if (position < APART / 2f) 0f else step(position.roundToInt()).coerceIn(1, count - 1).toFloat()
 
-    override fun markAt(stroke: Int): Float? = stroke.takeIf { it in 0 until count }?.toFloat()
-    override fun strokesIn(range: ClosedFloatingPointRange<Float>) = 0 until count
+    override fun markAt(stroke: Int): Float? = (if (stroke == 0) 0 else step(stroke)).takeIf { it in marks }?.toFloat()
+
+    override fun strokesIn(range: ClosedFloatingPointRange<Float>) =
+        (range.start.roundToInt()..range.endInclusive.roundToInt()).map(::stroke)
+
     override fun crossesStroke(from: Float, to: Float) = from.roundToInt() != to.roundToInt()
 
-    private companion object {
-        const val HALF = 0.5f
+    private fun stroke(step: Int) = if (step <= 0) 0 else step - 1 + APART
+    private fun step(stroke: Int) = stroke - APART + 1
 
-        /** Odd, so it pulls to both sides alike; higher holds stronger. */
-        const val MAGNET = 3
+    private companion object {
+        const val APART = 4
     }
 }
 

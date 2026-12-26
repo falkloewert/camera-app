@@ -7,18 +7,21 @@ package de.falkloewert.cameraapp.core.camera
  */
 object TimeLapse {
 
-    /** Speed-ups offered, fixed when the recording starts: few big steps up to a growing plant (#217). */
-    val FACTORS = listOf(5, 10, 30, 60, 120, 300, 600, 1800)
+    /** Speed-ups offered, fixed when the recording starts, up to a growing plant (#217, #377). */
+    val FACTORS = listOf(2, 3, 5, 6, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1800, 3600)
 
-    const val DEFAULT_FACTOR = 5
+    /** What two given times may come to (#377), any value in between: from hardly faster to a day in three seconds. */
+    val RANGE = 2.0..28_800.0
+
+    const val DEFAULT_FACTOR = 5.0
 
     const val PLAYBACK_FPS = 30
 
     /** Real time between two kept frames: 5x keeps 6 frames per second, 1800x one a minute. */
-    fun frameIntervalNanos(factor: Int): Long = factor * 1_000_000_000L / PLAYBACK_FPS
+    fun frameIntervalNanos(factor: Double): Long = (factor * 1_000_000_000L / PLAYBACK_FPS).toLong()
 
     /** Expected clip length of a recording that ran [recordingMs]. */
-    fun clipDurationMs(recordingMs: Long, factor: Int): Long = recordingMs.coerceAtLeast(0) / factor
+    fun clipDurationMs(recordingMs: Long, factor: Double): Long = (recordingMs.coerceAtLeast(0) / factor).toLong()
 
     /**
      * New presentation times for the recorded samples, given in file (decode) order: the n-th frame in

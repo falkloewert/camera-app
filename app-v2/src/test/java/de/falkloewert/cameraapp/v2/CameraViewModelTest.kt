@@ -748,7 +748,7 @@ class CameraViewModelTest {
     fun aTimeLapseStopsAtItsLimitAndAPauseDoesNotCount() {
         startSession()
         vm.selectMode(ScreenMode.TIME_LAPSE)
-        vm.setTimeLapseLimit(TimeLapseLimit.Clip(5_000)) // 25 s at 5x
+        vm.setTimeLapse(LapseDial.CLIP, 5_000) // 25 s at 5x
         assertEquals(25_000L, state.speedPill?.stopsAfterMs)
         vm.onShutter()
         assertTrue(state.showPause)
@@ -761,7 +761,8 @@ class CameraViewModelTest {
         pass(14_900)
         assertTrue(state.isRecording)
         // Fixed while it records, like the speed.
-        vm.setTimeLapseLimit(null)
+        vm.setTimeLapse(LapseDial.CLIP, null)
+        vm.setTimeLapse(LapseDial.SPEED, null)
         assertEquals(TimeLapseLimit.Clip(5_000), state.timeLapseLimit)
 
         // Half a second more: the clip starts a little after the clock.
@@ -780,14 +781,30 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun withTwoGivenTimesTheEngineGetsTheSpeedAndTheRecordingItsEnd() {
+        startSession()
+        vm.selectMode(ScreenMode.TIME_LAPSE)
+        vm.setTimeLapse(LapseDial.SPEED, null)
+        vm.setTimeLapse(LapseDial.RECORDING, 60_000)
+        vm.setTimeLapse(LapseDial.CLIP, 25_000)
+        assertEquals(2.4, engine.state.value.timeLapseFactor, 0.0)
+        assertEquals(60_000L, state.speedPill?.stopsAfterMs)
+        vm.onShutter()
+        pass(59_900)
+        assertTrue(state.isRecording)
+        pass(600)
+        assertFalse(state.isRecording)
+    }
+
+    @Test
     fun withoutALimitAndAfterAnEarlyStopNothingStopsLater() {
         startSession()
         vm.selectMode(ScreenMode.TIME_LAPSE)
-        vm.setTimeLapseLimit(TimeLapseLimit.Recording(60_000))
+        vm.setTimeLapse(LapseDial.RECORDING, 60_000)
         vm.onShutter()
         pass(30_000)
         vm.onShutter()
-        vm.setTimeLapseLimit(null)
+        vm.setTimeLapse(LapseDial.RECORDING, null)
         vm.onShutter()
         pass(3_600_000)
         assertTrue(state.isRecording)
