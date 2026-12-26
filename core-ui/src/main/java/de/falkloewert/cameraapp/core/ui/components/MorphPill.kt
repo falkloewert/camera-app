@@ -33,37 +33,53 @@ import kotlinx.coroutines.launch
 /** A place on the screen whose pill lives on when another screen draws it: camera and guided series (#374). */
 enum class PillPlace { ABOVE_SHUTTER, DOCK_END }
 
-/** The size of the pill at each [PillPlace], so the next screen's pill grows out of it. Provided once around the screens. */
+/**
+ * What the pill at each [PillPlace] shows right now, so the next screen's pill carries on from there: the old content
+ * fades out in it, the white circle glides on. Provided once around the screens.
+ */
 class PillPlaces {
-    internal class Slot { var holders = 0; var size = IntSize.Zero }
+    internal class Slot {
+        var faces: List<PillFace>? = null
+        var circle: PillCircle? = null
+    }
+
     private val slots = mutableMapOf<PillPlace, Slot>()
     internal fun slot(place: PillPlace) = slots.getOrPut(place, ::Slot)
+
+    /** While a screen is composed for the first time: another one still stands and leaves in this very frame. */
+    internal val changing: Boolean get() = slots.values.any { it.faces != null }
 }
 
 val LocalPillPlaces = staticCompositionLocalOf<PillPlaces?> { null }
 
+/** For what only one of the two screens has: it fades in when the other hands over, instead of popping up. */
+@Composable
+fun Modifier.fadeInOnChange(): Modifier {
+    val places = LocalPillPlaces.current
+    val alpha = remember { Animatable(if (places?.changing == true) 0f else 1f) }
+    LaunchedEffect(alpha) { alpha.animateTo(1f, tween(FADE_MS)) }
+    return fadeAlpha { alpha.value }
+}
+
 /** One content of the pill; the [share]s of all of them always add up to 1. */
-private class PillFace<T>(val key: Any, value: T, share: Float) {
-    var value by mutableStateOf(value)
+internal class PillFace(val key: Any, content: @Composable () -> Unit, share: Float) {
+    /** The last one it was given: a leaving content stands still, also on the next screen. */
+    var content by mutableStateOf(content)
     val share = Animatable(share)
 }
 
-/** Size of a pill between its contents: every one counts by its share, what is missing to 1 by [from]. */
-internal fun morphSize(sizes: List<Pair<IntSize, Float>>, from: IntSize?): IntSize {
-    val rest = if (from == null) 0f else (1f - sizes.sumOf { it.second.toDouble() }.toFloat()).coerceAtLeast(0f)
-    val start = from ?: IntSize.Zero
-    return IntSize(
-        (sizes.sumOf { (size, share) -> (size.width * share).toDouble() } + start.width * rest).roundToInt(),
-        (sizes.sumOf { (size, share) -> (size.height * share).toDouble() } + start.height * rest).roundToInt(),
-    )
-}
+/** Size of a pill between its contents: every one counts by its share. */
+internal fun morphSize(sizes: List<Pair<IntSize, Float>>): IntSize = IntSize(
+    sizes.sumOf { (size, share) -> (size.width * share).toDouble() }.roundToInt(),
+    sizes.sumOf { (size, share) -> (size.height * share).toDouble() }.roundToInt(),
+)
 
 /**
  * One pill that turns into whatever [target] is (#374): its surface stays and glides to the new width while the contents
  * cross-fade inside, cut off at its round ends. A change halfway starts from what is on screen. Contents bring no
  * background and are told apart by [keyOf]; a new value under the same key only updates. A content may change its own
  * width (the zoom wheel), the pill follows. Contents may draw above the pill (the wheel's badge), not beside or below.
- * Coming and going is up to [FadeAway] around it.
+ * At a [place] it carries on from the pill of the screen before. Coming and going is up to [FadeAway] around it.
  */
 @Composable
 fun <T : Any> MorphPill(
@@ -76,18 +92,24 @@ fun <T : Any> MorphPill(
 ) {
     val places = LocalPillPlaces.current
     val slot = remember(places, place) { place?.let { places?.slot(it) } }
-    // Still held while this one is composed for the first time: the other screen leaves in this very frame.
-    val from = remember { slot?.takeIf { it.holders > 0 }?.size }
+    val faces = remember { mutableStateListOf<PillFace>().apply { slot?.faces?.let(::addAll) } }
+    val circle = remember { slot?.circle ?: PillCircle() }
+    // The leaving screen's effect ends before the new one's starts.
     DisposableEffect(slot) {
-        slot?.let { it.holders++ }
-        onDispose { slot?.let { it.holders-- } }
+        slot?.faces = faces
+        slot?.circle = circle
+        onDispose {
+            if (slot?.faces === faces) {
+                slot.faces = null
+                slot.circle = null
+            }
+        }
     }
-    val circle = remember { PillCircle() }
-    val faces = remember { mutableStateListOf<PillFace<T>>() }
     val targetKey = keyOf(target)
+    val shown: @Composable () -> Unit = { content(target) }
     val current = faces.firstOrNull { it.key == targetKey }
-        ?: PillFace(targetKey, target, if (faces.isEmpty() && from == null) 1f else 0f).also { faces += it }
-    current.value = target
+        ?: PillFace(targetKey, shown, if (faces.isEmpty()) 1f else 0f).also { faces += it }
+    current.content = shown
     LaunchedEffect(current) {
         coroutineScope {
             // All from where they stand with one curve, so the shares keep adding up to 1.
@@ -103,7 +125,7 @@ fun <T : Any> MorphPill(
                 key(face.key) {
                     Box(Modifier.layoutId(face).fadeAlpha { face.share.value }) {
                         CompositionLocalProvider(LocalPillCircle provides PillCircleUse(circle, live = face === current)) {
-                            Locked(face !== current) { content(face.value) }
+                            Locked(face !== current) { face.content() }
                         }
                     }
                 }
@@ -112,11 +134,10 @@ fun <T : Any> MorphPill(
         modifier = modifier.pillSurface(color),
     ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val shown = measurables.map { it.layoutId as PillFace<*> to it.measure(loose) }
-        val size = morphSize(shown.map { (face, placeable) -> IntSize(placeable.width, placeable.height) to face.share.value }, from)
-        slot?.size = size
+        val measured = measurables.map { it.layoutId as PillFace to it.measure(loose) }
+        val size = morphSize(measured.map { (face, placeable) -> IntSize(placeable.width, placeable.height) to face.share.value })
         layout(size.width, size.height) {
-            shown.forEach { (face, placeable) ->
+            measured.forEach { (face, placeable) ->
                 // The coming one on top, it takes the taps.
                 placeable.place((size.width - placeable.width) / 2, (size.height - placeable.height) / 2, if (face === current) 1f else 0f)
             }

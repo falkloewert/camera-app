@@ -21,7 +21,6 @@ import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -85,7 +84,7 @@ internal inline fun <reified T : View> PreviewView.findChild(): T? {
  * SurfaceView PixelCopy, and only hits [PreviewView.safeBitmap] (#238) if that fails. A copy of the window is no
  * substitute: it has a hole where the SurfaceView is, so the switch would show black (#260).
  */
-private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
+internal suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
     val viewWidth = view.width
     val viewHeight = view.height
     if (viewWidth <= 0 || viewHeight <= 0) return null
@@ -104,21 +103,6 @@ private suspend fun captureFrozenBitmap(view: PreviewView): Bitmap? {
         }
     }
     return view.safeBitmap()
-}
-
-/**
- * The upright 4:3 picture a guided series shows right now, without the bars around it; null where there is none. Called
- * as the series ends: the copy starts at once and keeps the surface's last picture while the view goes (#335).
- */
-internal suspend fun PreviewView.guidedPicture(): Bitmap? {
-    val surfaceView = findChild<SurfaceView>() ?: return null
-    val short = minOf(width, height)
-    if (short <= 0) return null
-    val (long, edge) = scaledDimensions(short * 4 / 3, short, FROZEN_CAPTURE_MAX_EDGE)
-    val copy = if (height >= width) copySurfaceView(surfaceView, edge, long) else copySurfaceView(surfaceView, long, edge)
-    if (copy == null || !isFrameBlack(copy.width, copy.height) { x, y -> copy[x, y] }) return copy
-    copy.recycle()
-    return null
 }
 
 private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height: Int): Bitmap? {
@@ -163,7 +147,7 @@ private suspend fun copySurfaceView(surfaceView: SurfaceView, width: Int, height
  * (JVM-tested). [freeze] captures a sharp preview copy (off the main thread for a SurfaceView) and publishes the
  * overlay before the next bind takes the surface.
  */
-internal class FrozenFrame(private val view: PreviewView, private val guided: Deferred<Bitmap?>? = null) {
+internal class FrozenFrame(private val view: PreviewView, arriving: ImageBitmap? = null) {
     var image by mutableStateOf<ImageBitmap?>(null)
         private set
 
@@ -179,8 +163,9 @@ internal class FrozenFrame(private val view: PreviewView, private val guided: De
 
     init {
         // Coming from a guided series: the first session of this preview counts as a rebind, covered by the series' picture.
-        if (guided != null) {
+        if (arriving != null) {
             transition.begin(oldStreaming = false)
+            if (transition.frameArrived(transition.cycle)) image = arriving
             rebinds = transition.cycle
         }
     }
@@ -216,13 +201,6 @@ internal class FrozenFrame(private val view: PreviewView, private val guided: De
      * early, before the new camera delivers (Pixel 9 Pro: in 25 of 43 switches out of dual, #334).
      */
     fun streaming(): Boolean = transition.newSessionStreams(view.streaming(), aroundDual)
-
-    /** Shows the last picture of the guided series the camera came from, unless this preview was faster. */
-    suspend fun adoptGuided() {
-        val cycle = transition.cycle
-        val picture = guided?.await() ?: return
-        if (transition.frameArrived(cycle)) image = picture.asImageBitmap().apply { prepareToDraw() } else picture.recycle()
-    }
 
     suspend fun freeze() {
         val capture = transition.begin(view.streaming())

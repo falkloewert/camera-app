@@ -522,7 +522,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
         settings = settings,
         isBinding = engine.binding == BindingStatus.BINDING,
-        photoDockBinding = allows(Control.PRO) && !busy(engine, local) && engine.binding == BindingStatus.BINDING,
+        // Unbound too: the first moment after a guided series, before the engine starts to bind.
+        photoDockBinding = allows(Control.PRO) && !busy(engine, local) &&
+            (engine.binding == BindingStatus.BINDING || engine.binding == BindingStatus.UNBOUND),
         canOpenPro = canOpenPro,
         proSheetAllowed = proSheetAllowed,
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning && !astroFlow,

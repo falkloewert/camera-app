@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
@@ -26,16 +27,15 @@ import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.panorama.PanoramaScreen
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.first
 
-/** CameraScreen detaches its preview on disposal before the series opens a dedicated 4:3 session. */
+/** CameraScreen detaches its preview on disposal before the series opens a dedicated 4:3 session; [handover] bridges the gap. */
 @Composable
 internal fun GuidedCamera(
     vm: CameraViewModel,
     state: CameraScreenState,
     mode: ScreenMode,
     modeBar: ModeBarState,
-    onLeave: (PreviewView) -> Unit,
+    handover: ViewfinderHandover,
 ) {
     val caps by vm.capabilities.collectAsStateWithLifecycle()
     val angle = rememberAnimatedGlyphRotation(state.glyphRotation)
@@ -60,12 +60,10 @@ internal fun GuidedCamera(
         if (kind == ScreenMode.SPHERE && facing != LensFacing.BACK) flipLens()
         vm.chooseGuided(kind)
     }
-    // Runs before the frame that takes the series away, so its preview still has a picture to hand over.
     var preview by remember { mutableStateOf<PreviewView?>(null) }
-    LaunchedEffect(Unit) {
-        vm.guided.first { it == null }
-        preview?.let(onLeave)
-    }
+    val cover = remember { SeriesCover(handover.take()) }
+    preview?.let { handover.Offer(it, cover::held) }
+    val band = with(LocalDensity.current) { cameraTopInsets.getTop(this).toDp() }
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         PanoramaScreen(
             sphere = sphere,
@@ -75,6 +73,8 @@ internal fun GuidedCamera(
             onClose = vm::closeGuided,
             onPreview = { preview = it },
             shutterBottom = footer.shutterBottom,
+            viewfinder = { PhotoViewfinder(footer, it) },
+            cover = { cover.Content(preview) },
             switchButton = { flip ->
                 SideEffect { flipLens = flip }
                 LensSwitchButton(enabled = true, angle, switchTurn, onClick = flip)
@@ -91,7 +91,7 @@ internal fun GuidedCamera(
                 }
                 val locks = entry.locked.filterTo(mutableSetOf()) { it != Control.DUAL || caps.supportsDual }
                 val visibility = if (busy) Presence.GONE else Presence.SHOWN
-                Presence(visibility, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+                Presence(visibility, Modifier.align(Alignment.TopEnd).padding(top = railTop(band), end = CameraSpacing.Sm)) {
                     Rail(
                         rail = RailState(locked = RailLock(mode, locks, light)), filmchen = null, glyphAngle = angle,
                         onLight = {}, onNight = {}, onDual = {}, onFilmchen = {}, onFilmchenBounds = {},
@@ -126,6 +126,16 @@ internal fun GuidedCamera(
                 }
             },
         )
+    }
+}
+
+/** The 4:3 photo's place on the camera screen, so the picture and the level stand still between the two (#374). */
+@Composable
+private fun PhotoViewfinder(footer: CameraFooter, content: @Composable BoxScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
+        val aspect = viewfinderAspectForWindow(viewfinderAspect(CaptureMode.PHOTO), maxWidth > maxHeight)
+        val width = viewfinderWidth(maxWidth, (maxHeight - footer.dockHeight).coerceAtLeast(0.dp), aspect)
+        Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect), content = content)
     }
 }
 

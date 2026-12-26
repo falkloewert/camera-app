@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.Presence
+import de.falkloewert.cameraapp.core.ui.components.fadeInOnChange
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 
 @Composable
@@ -42,7 +43,7 @@ internal fun Dock(
         Modifier.fillMaxWidth().padding(horizontal = CameraSpacing.Md).padding(top = CameraSpacing.Md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.weight(1f).fadeInOnChange(), contentAlignment = Alignment.CenterStart) {
             Presence(state.fixed(state.canOpenSettings, exists = state.settings != null)) {
                 DockButton(Control.SETTINGS, R.drawable.ic_gear, R.string.settings, glyphAngle, onOpenSettings)
             }

@@ -61,6 +61,7 @@ import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import de.falkloewert.cameraapp.core.ui.components.ZoomPill
+import de.falkloewert.cameraapp.core.ui.components.fadeInOnChange
 import de.falkloewert.cameraapp.core.ui.components.glide
 import de.falkloewert.cameraapp.core.ui.components.levelled
 import de.falkloewert.cameraapp.core.ui.components.overhead
@@ -79,10 +80,13 @@ fun PanoramaScreen(
     initialFacing: LensFacing,
     media: MediaConfig,
     onClose: () -> Unit,
-    /** A picture was chosen to look around in. */
     /** The live preview, for a picture of it when the series is left. */
     onPreview: (PreviewView) -> Unit,
     shutterBottom: Dp,
+    /** Puts its content where the camera shows a 4:3 photo. */
+    viewfinder: @Composable (@Composable BoxScope.() -> Unit) -> Unit,
+    /** Lies on the preview until that delivers. */
+    cover: @Composable () -> Unit,
     switchButton: @Composable (() -> Unit) -> Unit,
     thumbnail: @Composable () -> Unit,
     chrome: @Composable BoxScope.(busy: Boolean, lens: CameraCapability) -> Unit,
@@ -267,8 +271,9 @@ fun PanoramaScreen(
 
     val flip by rememberUpdatedState { if (canSwitch) switchLens() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }.padding(bottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize).statusBarsPadding(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }) { viewfinder {
             AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
+            cover()
             // Before the start the level, during a series the way to the next target.
             FadeAway(level.takeIf { active == null }) {
                 // During a series a vibration means that a photo was taken, nothing else.
@@ -285,6 +290,7 @@ fun PanoramaScreen(
             }
             Column(
                 Modifier.align(Alignment.TopCenter)
+                    .fadeInOnChange()
                     .padding(horizontal = 64.dp, vertical = 18.dp)
                     .background(CameraChromeColors.overlayContainer, MaterialTheme.shapes.large)
                     .padding(horizontal = 14.dp, vertical = 10.dp).testTag("GUIDE"),
@@ -320,7 +326,7 @@ fun PanoramaScreen(
                     }
                 }
             }
-        }
+        } }
         val wide = lens.zoomRange.min.takeIf { it < 0.95f && validOptics(checkNotNull(lens.shortTangent), it) }
         FadeAway(
             wide.takeIf { !busy },

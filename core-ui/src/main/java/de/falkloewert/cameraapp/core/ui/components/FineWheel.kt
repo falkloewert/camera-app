@@ -106,7 +106,7 @@ fun FineWheel(
 /**
  * A [pill] of buttons that grows into the [FineWheel] while a finger drags it sideways or while [pinching], with the
  * exact value in a badge above, and folds back when let go (`docs/DESIGN-SYSTEM.md` §6.3). The badge lies outside the
- * layout, so nothing moves. The surface is the [MorphPill] around it, neither this nor [pill] brings one. [haptics] off
+ * layout, so nothing moves. [pill] learns whether the wheel is wanted and whether it covers the pill completely. The surface is the [MorphPill] around it, neither this nor [pill] brings one. [haptics] off
  * (recording): no tick per stroke.
  */
 @Composable
@@ -121,7 +121,7 @@ fun WheelPill(
     label: (value: Float, current: Boolean) -> String,
     modifier: Modifier = Modifier,
     glyphAngle: State<Float>? = null,
-    pill: @Composable (adjusting: Boolean) -> Unit,
+    pill: @Composable (adjusting: Boolean, hidden: Boolean) -> Unit,
 ) {
     val view = LocalView.current
     var dragged by remember { mutableStateOf<Float?>(null) }
@@ -130,6 +130,7 @@ fun WheelPill(
     val morph = animateFloatAsState(if (shown) 1f else 0f, tween(MORPH_MS, easing = GlyphRotationEasing), label = "wheelMorph")
     val open by remember { derivedStateOf { morph.value > 0f } }
     val wheel = shown || open
+    val hidden by remember { derivedStateOf { morph.value == 1f } }
     // Scale and stops share the same progress, also on a reversal. No second fade after closing.
     val last = remember { floatArrayOf(current) }
     LaunchedEffect(current, shown) {
@@ -172,7 +173,7 @@ fun WheelPill(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.requiredWidth(pillWidth).graphicsLayer { alpha = 1f - morph.value }) { pill(shown) }
+            Box(Modifier.requiredWidth(pillWidth).graphicsLayer { alpha = 1f - morph.value }) { pill(shown, hidden) }
             if (wheel) {
                 FineWheel(
                     modifier = Modifier.graphicsLayer { alpha = morph.value },

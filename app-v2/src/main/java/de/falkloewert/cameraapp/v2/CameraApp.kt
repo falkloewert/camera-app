@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -32,7 +31,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -64,10 +62,6 @@ import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import de.falkloewert.cameraapp.feature.gallery.GalleryScreen
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.SphereViewer
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen,
@@ -84,9 +78,13 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
     // Shared by the camera and the guided series, so a tap survives the change between them (#328).
     val modeBar = rememberModeBarState()
-    val scope = rememberCoroutineScope()
-    // The last picture of a guided series on its way to the camera screen that follows it (#335).
-    val guidedPicture = remember { AtomicReference<Deferred<Bitmap?>?>() }
+    // Camera and guided series replace each other a moment after the tap, once the last picture is copied (#374).
+    val handover = remember { ViewfinderHandover() }
+    var shownGuided by remember { mutableStateOf(guided) }
+    LaunchedEffect(guided) {
+        if ((guided == null) != (shownGuided == null)) handover.capture()
+        shownGuided = guided
+    }
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     LaunchedEffect(panorama.finished) {
         panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.taken) }
@@ -307,20 +305,18 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         } else if (helpOpen) {
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
-        } else if (guided != null) {
-            CompositionLocalProvider(LocalPillPlaces provides pillPlaces) {
-                GuidedCamera(viewModel, state, checkNotNull(guided), modeBar) { preview ->
-                    guidedPicture.set(scope.async(start = CoroutineStart.UNDISPATCHED) { preview.guidedPicture() })
-                }
-            }
         } else {
+            // Over both, so the bar does not flash up between them.
+            ImmersiveStatusBar()
             CompositionLocalProvider(LocalPillPlaces provides pillPlaces) {
-                CameraScreen(
+                val series = shownGuided
+                if (series != null) GuidedCamera(viewModel, state, series, modeBar, handover)
+                else CameraScreen(
                     viewModel = viewModel,
                     state = state,
                     modeBar = modeBar,
                     updateAvailable = updateStatus is UpdateStatus.Available,
-                    guidedPicture = remember { guidedPicture.getAndSet(null) },
+                    handover = handover,
                     onMicHintClick = {
                         if (state.micAccess == CameraAccess.SETTINGS) {
                             askAgainThenSettings(Manifest.permission.RECORD_AUDIO)

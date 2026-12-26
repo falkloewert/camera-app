@@ -13,6 +13,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,7 +82,12 @@ fun ZoomControl(
         label = { value, current -> ZoomFormatter.format(value, isActive = current) },
         modifier = modifier,
         glyphAngle = glyphAngle,
-    ) { adjusting -> ZoomCells(chips, onZoom, glyphAngle, adjusting = adjusting) }
+    ) { adjusting, hidden ->
+        // Fading out under the opening wheel the stops stand still, only the badge counts (Falk 2026-12-26).
+        var still by remember { mutableStateOf(chips) }
+        if (!adjusting || hidden) still = chips
+        ZoomCells(still, onZoom, glyphAngle, adjusting = adjusting)
+    }
 }
 
 @Composable
