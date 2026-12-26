@@ -26,12 +26,22 @@ class HoldStillTest {
     @Test
     fun theDotMovesAgainstTheTurnSoThePhoneFollowsIt() {
         // Turning right is negative around y; the vertical sign is the one that felt right on the Pixel (#142).
-        val up = holdStillDot(pitch = -0.026f, yaw = 0f)
+        val up = holdStillDot(pitch = -0.026f, yaw = 0f, front = false)
         assertEquals(-1f, up.y, 0.01f)
         assertEquals(0f, up.x, 0.01f)
-        val right = holdStillDot(pitch = 0f, yaw = -0.026f)
+        val right = holdStillDot(pitch = 0f, yaw = -0.026f, front = false)
         assertEquals(-1f, right.x, 0.01f)
         // One degree of tremor stays inside the circle.
-        assertTrue(holdStillDot(0.0175f, 0f).getDistance() < 0.7f)
+        assertTrue(holdStillDot(0.0175f, 0f, front = false).getDistance() < 0.7f)
+    }
+
+    @Test
+    fun onTheFrontCameraTheDotRunsTheOtherWayOnBothAxes() {
+        val up = holdStillDot(pitch = -0.026f, yaw = 0f, front = true)
+        assertEquals(1f, up.y, 0.01f)
+        assertEquals(0f, up.x, 0.01f)
+        val right = holdStillDot(pitch = 0f, yaw = -0.026f, front = true)
+        assertEquals(1f, right.x, 0.01f)
+        assertEquals(0f, right.y, 0.01f)
     }
 }
