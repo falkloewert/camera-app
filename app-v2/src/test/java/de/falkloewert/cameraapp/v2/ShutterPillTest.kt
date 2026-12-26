@@ -5,6 +5,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
+import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -14,7 +15,7 @@ import org.junit.Test
 /** The one pill above the shutter (#374): what it is, and what counts as the same content. */
 class ShutterPillTest {
     private val photo = CameraUiState(
-        binding = BindingStatus.BOUND, mode = CaptureMode.PHOTO,
+        binding = BindingStatus.BOUND, mode = CaptureMode.PHOTO, zoomRange = ZoomRange(0.5f, 30f),
         exposureRange = ExposureRange(-6, 3, 0.5f), exposureEv = -1f, warmthAvailable = true, warmth = 0.25f,
     )
     private fun pill(engine: CameraUiState, open: Boolean, tile: Control?) =
