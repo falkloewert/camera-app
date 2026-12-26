@@ -110,9 +110,9 @@ fun <T : Any> MorphPill(
         }
     }
     val targetKey = keyOf(target)
-    // Every face gets its own value back, so the type fits.
+    // Every face gets its own value back, so the type fits. Casting [content] itself crashes: composables have another arity.
     @Suppress("UNCHECKED_CAST")
-    val shown = content as @Composable (Any) -> Unit
+    val shown: @Composable (Any) -> Unit = { content(it as T) }
     val current = faces.firstOrNull { it.key == targetKey }
         ?: PillFace(targetKey, target, shown, if (faces.isEmpty()) 1f else 0f).also { faces += it }
     current.value = target
