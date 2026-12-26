@@ -523,7 +523,9 @@ fun CameraScreen(
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = cueTop),
                 )
                 // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
-                FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) { HoldStillTarget(state.nightTimes, glyphAngle) }
+                FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) {
+                    HoldStillTarget(state.nightTimes, state.lens == LensFacing.FRONT, glyphAngle)
+                }
                 HoldStillDoneHaptic(state.holdStill, state.triggerSeq)
                 // Astro (#224): progressive preview of the latest stacked frame, waiting hint, countdown and big timer.
                 FadeAway(state.astroCapture?.preview, Modifier.fillMaxSize()) { frame ->
@@ -531,7 +533,8 @@ fun CameraScreen(
                     Image(
                         bitmap = image,
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
+                        // The stack is unmirrored like the photo, the front viewfinder below it is a mirror.
+                        modifier = Modifier.fillMaxSize().graphicsLayer { if (state.lens == LensFacing.FRONT) scaleX = -1f },
                         contentScale = ContentScale.Fit,
                     )
                 }

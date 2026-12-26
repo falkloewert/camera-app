@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-26 (Selfie: Stillhalte-Punkt richtig herum, #371)** Beim Nachtfoto mit der Frontkamera läuft der Punkt im Kreis jetzt mit dem gespiegelten Sucherbild, auf beiden Achsen andersherum als hinten. Das Zwischenbild einer Astro-Aufnahme liegt vorne ebenfalls gespiegelt über dem Sucher. Wasserwaage und Panorama stimmten schon.
 - **2026-12-25 (Stärke unten rechts, #265)** Zeitlupe und Zeitraffer zeigen die Stärke jetzt als Pille unten rechts statt oben im Sucher. Ein Tipp öffnet das Blatt „Geschwindigkeit“, die Stufen stehen über dem Auslöser, wählbar per Tipp oder Ziehen. Der Hinweis auf verstellte Helligkeit oben links liegt damit frei; beim Filmen rückt er eine Zeile unter die Uhr. Er zeigt nur noch Symbol und Plus oder Minus statt der Werte. Feinrad und feste Länge kommen später (#217, #219).
 - **2026-12-25 (360°: ein Weg zum Ansehen, #330)** Der Knopf „360° öffnen“ ist weg. Er öffnete nur die Bildauswahl von Android, die nicht nach 360° filtern kann. 360°-Bilder öffnen über das Vorschaubild oder die Galerie. Der Emulator-Rundgang prüft, dass eine Kugel dort nicht schwarz bleibt.
 - **2026-12-25 (Pause während Kamerawechsel beim Filmen, #333)** Kommt „Pause“ während oder kurz nach einem Kamerawechsel beim Filmen, wartet die Kamera jetzt, bis der neue Encoder läuft (wie beim Stoppen in #299), statt `Recorder.pauseInternal` gegen einen noch leeren Encoder zu schicken. Ein schon pausierter Clip bleibt beim Wechsel von selbst pausiert. Keine `NullPointerException` mehr im Log, Pause greift sicher.

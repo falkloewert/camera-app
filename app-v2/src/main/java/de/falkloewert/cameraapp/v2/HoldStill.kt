@@ -47,9 +47,11 @@ internal fun holdStillSecondsLeft(times: NightTimes?, elapsedMs: Long): Int? {
 /**
  * Where the dot sits for the turn since the press, in units of the target circle's radius (1 = on its edge):
  * [pitch] and [yaw] in radians around the phone's x and y axes. The phone follows it back into the circle: left when
- * the phone turns right; the vertical sign was flipped once by feel on the Pixel (#142).
+ * the phone turns right; the vertical sign was flipped once by feel on the Pixel (#142). The [front] camera looks the
+ * other way and its preview is a mirror: there the picture, and with it the dot, runs the other way on both axes.
  */
-internal fun holdStillDot(pitch: Float, yaw: Float): Offset = Offset(yaw, pitch) / HOLD_STILL_RADIUS_RAD
+internal fun holdStillDot(pitch: Float, yaw: Float, front: Boolean): Offset =
+    Offset(yaw, pitch) / if (front) -HOLD_STILL_RADIUS_RAD else HOLD_STILL_RADIUS_RAD
 
 /**
  * Target circle in the middle of the viewfinder, a dot that follows the gyroscope (white inside, the signal yellow
@@ -57,7 +59,7 @@ internal fun holdStillDot(pitch: Float, yaw: Float): Offset = Offset(yaw, pitch)
  * 1.2 s in a lit room on the Pixel), but the shutter waits until saved, and a circle gone after a blink looked broken.
  */
 @Composable
-internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
+internal fun HoldStillTarget(times: NightTimes?, front: Boolean, glyphAngle: State<Float>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val turn = remember { mutableStateOf(Offset.Zero) }
     DisposableEffect(Unit) {
@@ -105,7 +107,7 @@ internal fun HoldStillTarget(times: NightTimes?, glyphAngle: State<Float>, modif
         Canvas(Modifier.size(HOLD_STILL_SIZE)) {
             val radius = HOLD_STILL_CIRCLE.toPx() / 2
             val offset = turn.value
-            val raw = holdStillDot(pitch = offset.x, yaw = offset.y)
+            val raw = holdStillDot(pitch = offset.x, yaw = offset.y, front = front)
             val inside = hypot(raw.x, raw.y) <= 1f
             // At most a few radii out, so a big shake does not fly the dot off.
             val dot = raw * radius
