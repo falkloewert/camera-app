@@ -40,14 +40,14 @@ import org.json.JSONObject
 
 /** What to record. [maxExposureNs] keeps the picture sharp while the phone turns, [maxIso] keeps the noise bearable. */
 internal data class SweepSetup(
-    val size: Size = Size(1920, 1440),
+    val size: Size = Size(3264, 2448),
     /** Let the camera deliver finished JPEGs instead of compressing raw frames on the CPU. */
-    val cameraJpeg: Boolean = false,
+    val cameraJpeg: Boolean = true,
     val front: Boolean = false,
     val maxExposureNs: Long = 4_000_000,
     val maxIso: Int = 3200,
     val threads: Int = 4,
-    val maxMs: Long = 15_000,
+    val maxMs: Long = 20_000,
     /** Off for a pure speed test: frames are compressed, but not written. */
     val keep: Boolean = true,
 )
