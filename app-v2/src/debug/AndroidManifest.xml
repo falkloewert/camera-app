@@ -7,5 +7,20 @@
             android:name=".debuglog.DebugLogProvider"
             android:authorities="${applicationId}.debuglog"
             android:exported="false" />
+
+        <!-- Debug only: records a free sweep for the panorama trial (#268). Own launcher icon, no mode of the app. -->
+        <activity
+            android:name=".sweep.SweepActivity"
+            android:exported="true"
+            android:label="Sweep test"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:taskAffinity=".sweep"
+            android:theme="@style/Theme.FalksKamera">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
