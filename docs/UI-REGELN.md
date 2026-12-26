@@ -2,7 +2,7 @@
 
 > **Pflichtlektüre vor jeder Änderung an der Oberfläche.** Teil A sagt, *wo* etwas hinkommt und *wie* es sich verhält, Teil B, *wie* es aussieht. Maße und Einzelheiten: [`DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md). Welcher Modus was zeigt: `ControlMap` (Tabelle dort in §6.5a).
 > **Passt etwas Neues in keine Regel, erfindet der Agent keinen neuen Platz und kein neues Bedienelement, sondern fragt Falk.**
-> ⭐ = aus dem heutigen Stand abgeleitet, von Falk noch nicht ausdrücklich bestätigt.
+> Von Falk bestätigt am 2026-12-26. Änderungen an den Regeln vorher mit Falk abstimmen.
 
 # Teil A: Bedienung (UX)
 
@@ -16,7 +16,7 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 | Ist es eine **eigene Art aufzunehmen** (anderer Ablauf, anderes Ergebnis)? | **Moduswahl** unten | Astro, Nacht, Foto, Pano & 360°, Video, Zeitlupe, Zeitraffer |
 | Ist es ein **Schalter, den man von Aufnahme zu Aufnahme umlegt**? | **Leiste oben rechts** | Licht, Auto-Nacht (nur Foto), Dual, Projekt; hinter dem Pfeil Timer, Raster. Beim Filmen: Kamerawechsel, in der Pause Pause-Timer |
 | **Verstellt** man es beim Blick aufs Bild, oft neu? | **Regler-Blatt** unten rechts | Helligkeit, Weißabgleich, Nacht, Geschwindigkeit (später Fokus, ISO, Verschlusszeit) |
-| Stellt man es **einmal ein** und lässt es so? | **Einstellungs-Blatt** (Zahnrad unten links), auch wenn es für Foto und Video gilt ⭐ | Seitenverhältnis, Auflösung, Looks der Blase (später Bildrate, Stabilisierung, GPS) |
+| Stellt man es **einmal ein** und lässt es so? | **Einstellungs-Blatt** (Zahnrad unten links), auch wenn es für Foto und Video gilt | Seitenverhältnis, Auflösung, Looks der Blase (später Bildrate, Stabilisierung, GPS) |
 | Betrifft es eine **fertige Aufnahme**? | **Galerie**, im Betrachter unten; Seltenes ins ⋮ | Teilen, Bearbeiten, Löschen |
 | Betrifft es ein **Stück im Projekt**? | **Werkzeugleiste im Editor** | Teilen, Tempo, Ton, Stabilisieren |
 | Betrifft es **die App selbst**? | **Info & Hilfe** („?“) | Hilfe, Update, Fehler melden, Lizenzen |
@@ -24,8 +24,8 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 
 - **Ein Bedienelement hat genau einen Platz.** Zwei Ausnahmen, beide immer mit demselben Wert: Helligkeit und Warm/Kalt (Fokus-Ring und Regler-Blatt), Nacht und Astro (Moduswahl, Nacht-Stufen; Auto-Nacht auch in der Leiste). Weitere gibt es nicht.
 - **Leiste, sichtbar oder hinter dem Pfeil?** Sichtbar ist, was man ständig braucht. Der Rest liegt hinter dem Pfeil. Ist dort etwas eingeschaltet, das die nächste Aufnahme verändert (Timer), bleibt es auch zugeklappt sichtbar.
-- **Leiste ist voll:** ⭐ höchstens fünf Knöpfe sichtbar. Ein sechster kommt hinter den Pfeil oder ersetzt einen.
-- **Einstellungs-Blatt, Allgemein oder Pro?** ⭐ Allgemein: versteht jeder ohne Erklärung. Pro: der Rest. Reiter gibt es erst, wenn in beiden etwas steht.
+- **Leiste ist voll:** höchstens fünf Knöpfe sichtbar. Ein sechster kommt hinter den Pfeil oder ersetzt einen.
+- **Einstellungs-Blatt, Allgemein oder Pro?** Allgemein: versteht jeder ohne Erklärung. Pro: der Rest. Reiter gibt es erst, wenn in beiden etwas steht.
 - **Unten rechts ist ein Platz für das, was der Modus zu regeln hat:** Regler-Symbol, Nacht-Pille, Stärke-Pille oder Pano-Pille. Die Pille zeigt den aktuellen Wert. Ein Tipp öffnet immer das Regler-Blatt an der passenden Kachel, nie etwas anderes.
 
 ## A2. Welches Bedienelement?
@@ -33,17 +33,17 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 | Was wird gewählt? | Element | Beispiel |
 |---|---|---|
 | an oder aus, in der Leiste | runder Knopf, an = weiß gefüllt | Dual, Raster |
-| an oder aus, im Einstellungs-Blatt ⭐ | Zeile mit zwei runden Knöpfen, Off · On | später GPS |
+| an oder aus, im Einstellungs-Blatt | Zeile mit zwei runden Knöpfen, Off · On | später GPS |
 | 2 bis 5 feste Stufen, in der Leiste | Knopf wird zur **Kapsel** nach links | Timer 3 · 5 · 10 · aus |
 | 2 bis 5 feste Stufen, im Regler-Blatt | **Stufen-Pille** über dem Auslöser (`ChoicePill`) | Nacht, Geschwindigkeit |
 | fließender Wert mit neutraler Mitte | **Maßband** über dem Auslöser: rastet bei 0 ein, −/+ für Einzelschritte, Zurücksetzen | Helligkeit, Weißabgleich |
-| Wert, den sonst die Automatik wählt ⭐ | **Maßband**, Zurücksetzen = wieder Automatik | später Fokus, ISO, Verschlusszeit |
+| Wert, den sonst die Automatik wählt | **Maßband**, Zurücksetzen = wieder Automatik | später Fokus, ISO, Verschlusszeit |
 | fließender Wert über einen großen Bereich | **Stufen plus Feinrad** (`WheelPill`) | Zoom |
 | eine Einstellung, 2 bis 5 Werte | **Zeile** mit runden Knöpfen | Auflösung, Seitenverhältnis |
 | **viele Möglichkeiten** oder Auswahl plus Stärke (z. B. Filter, #229) | gibt es noch nicht: **Falk fragen** | – |
 
 - Pille, Maßband und Rad stehen immer **am Platz der Zoom-Pille** und ersetzen sie, solange das Blatt offen ist.
-- Keine weiteren Schieberegler auf der Kamera-Seite (die zwei am Fokus-Ring sind die Ausnahme), keine Aufklapp-Menüs, keine Häkchen. ⭐
+- Keine weiteren Schieberegler auf der Kamera-Seite (die zwei am Fokus-Ring sind die Ausnahme), keine Aufklapp-Menüs, keine Häkchen.
 - Panorama und 360° sind Aufnahmearten, keine Werte: Sie werden im Regler-Blatt über Kacheln gewählt.
 - Jeder Regler hat einen Weg zurück: auf neutral, auf Automatik oder, bei Stufen wie der Geschwindigkeit, auf eine andere Stufe. Wirkt eine Verstellung, zeigt das ein Hinweis oben links.
 
@@ -53,7 +53,7 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 |---|---|
 | Der **Modus** schließt es aus, sichtbarer Knopf der Leiste oder Kachel im Regler-Blatt | **grau an seinem Platz**, nichts rutscht. Ein Tipp sagt in einem Satz, warum |
 | Der **Modus** schließt es aus, überall sonst (auch hinter dem Pfeil) | gar nicht da |
-| Das **Handy oder die Linse** kann es nicht | gar nicht da. Ausnahme: Kacheln im Regler-Blatt bleiben grau mit Grund („Unavailable on this camera“) ⭐ |
+| Das **Handy oder die Linse** kann es nicht | gar nicht da. Ausnahme: Kacheln im Regler-Blatt bleiben grau mit Grund („Unavailable on this camera“) |
 | **Kurzes Warten**, das von selbst endet (Countdown, Nachtfoto) | unten blass, über dem Bild weg |
 | **Aufnahme läuft** | weg, bis auf das, was man beim Filmen braucht: Stopp, Pause, Foto, Licht, Kamerawechsel, Zoom |
 | **Geplant**, noch nicht gebaut | nur als graue Kachel im Regler-Blatt mit „Coming soon“, sonst nirgends |
@@ -75,8 +75,8 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 
 Tipp ins Bild = Fokus · Doppeltipp = Kamera wechseln · zwei Finger = Zoom · Moduswahl und Pillen lassen sich auch ziehen · in der Galerie gedrückt halten = auswählen, nach unten wischen = schließen.
 
-- **Keine Funktion nur über eine Geste.** ⭐ Es gibt immer auch einen sichtbaren Weg.
-- Im Sucher bekommen diese Gesten keine zweite Bedeutung. ⭐ Ausnahme: Zwei Finger auf der Dual-Blase ändern ihre Größe. In der Galerie zoomt der Doppeltipp, dort gibt es keine Kamera zu wechseln.
+- **Keine Funktion nur über eine Geste.** Es gibt immer auch einen sichtbaren Weg.
+- Im Sucher bekommen diese Gesten keine zweite Bedeutung. Ausnahme: Zwei Finger auf der Dual-Blase ändern ihre Größe. In der Galerie zoomt der Doppeltipp, dort gibt es keine Kamera zu wechseln.
 
 ## A6. Texte
 
@@ -104,7 +104,7 @@ Englisch, kurz, ohne Fachwort, wo es ein normales gibt. Nur das erste Wort groß
 
 **Vorbilder:** Google Kamera für alles unten und die Blätter, Snapchat für die Leiste oben rechts und den Editor, Material 3 für alle übrigen Seiten. Nachempfunden, nie kopiert.
 
-**Vorrang:** ⭐ Auf der Kamera-Seite gelten unsere gemessenen und abgenommenen Maße, auf allen anderen Seiten Material 3.
+**Vorrang:** Auf der Kamera-Seite gelten unsere gemessenen und abgenommenen Maße, auf allen anderen Seiten Material 3.
 
 1. **Schwarz-Weiß, immer dunkel.** Keine Markenfarbe, kein heller Modus, keine Farben vom Handy.
 2. **Farbe ist ein Signal:** Rot `#E53935` = Aufnahme, Gelb `#FEE75C` = getroffen oder scharf (Fokus, Wasserwaage, Ziele), Fehlerrot = Fehler und Zurücksetzen. Sonst nichts. Ausnahmen: Randfarben der Blase, Verlauf am Warm/Kalt-Regler.
