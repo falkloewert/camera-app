@@ -65,7 +65,6 @@ import de.falkloewert.cameraapp.core.ui.components.fadeInOnChange
 import de.falkloewert.cameraapp.core.ui.components.glide
 import de.falkloewert.cameraapp.core.ui.components.levelled
 import de.falkloewert.cameraapp.core.ui.components.overhead
-import de.falkloewert.cameraapp.core.ui.components.rememberLevelMorph
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
@@ -220,7 +219,6 @@ fun PanoramaScreen(
     val error = aim?.second
     val sense = remember(front) { LevelSense() }
     val level = remember(sample, sense) { sample?.up?.let { (x, y, z) -> sense.read(x, y, z, front, display) } }
-    val morph = rememberLevelMorph()
     // What is left to turn and to tilt to the next target of the series.
     val roll = error?.roll ?: 0.0
     val tilt = when {
@@ -307,7 +305,7 @@ fun PanoramaScreen(
             // Before the start the level, during a series the way to the next target.
             FadeAway(level.takeIf { active == null }) {
                 // During a series a vibration means that a photo was taken, nothing else.
-                Level(it, morph, Modifier.fillMaxSize().testTag("LEVEL")) {
+                Level(it, Modifier.fillMaxSize().testTag("LEVEL")) {
                     if (series == null) preview.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 }
             }
