@@ -39,7 +39,7 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 | fließender Wert mit neutraler Mitte | **Maßband** über dem Auslöser: rastet bei 0 ein, −/+ für Einzelschritte, Zurücksetzen | Helligkeit, Weißabgleich |
 | Wert, den sonst die Automatik wählt | **Maßband**, Zurücksetzen = wieder Automatik | später Fokus, ISO, Verschlusszeit |
 | fließender Wert über einen großen Bereich | **Stufen plus Feinrad** (`WheelPill`) | Zoom |
-| **mehr als 5 feste Stufen**, im Regler-Blatt | **Stufen plus Stufen-Rad** (`StepWheelPill`): die häufigsten und die letzte in der Pille (höchstens 6 Plätze), alle im Rad, das von Stufe zu Stufe springt | Zeitraffer: Tempo, Aufnahmedauer, Videolänge |
+| **mehr als 5 feste Stufen**, im Regler-Blatt | **Stufen plus Stufen-Rad** (`StepWheelPill`): die häufigsten in der Pille (höchstens 6 Plätze) und als große Striche im Rad, die übrigen dort als kleine Striche; es springt von Stufe zu Stufe | Zeitraffer: Tempo, Aufnahmedauer, Videolänge |
 | eine Einstellung, 2 bis 5 Werte | **Zeile** mit runden Knöpfen | Auflösung, Seitenverhältnis |
 | **viele Möglichkeiten** oder Auswahl plus Stärke (z. B. Filter, #229) | gibt es noch nicht: **Falk fragen** | – |
 
@@ -57,7 +57,7 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 | Das **Handy oder die Linse** kann es nicht | gar nicht da. Ausnahme: Kacheln im Regler-Blatt bleiben grau mit Grund („Unavailable on this camera“) |
 | **Kurzes Warten**, das von selbst endet (Countdown, Nachtfoto) | unten blass, über dem Bild weg |
 | **Aufnahme läuft** | weg, bis auf das, was man beim Filmen braucht: Stopp, Pause, Foto, Licht, Kamerawechsel, Zoom |
-| **Geplant**, noch nicht gebaut | nur als graue Kachel im Regler-Blatt oder graue Stufe in dessen Pille („Auto“ im Zeitraffer) mit „Coming soon“, sonst nirgends |
+| **Geplant**, noch nicht gebaut | nur als graue Kachel im Regler-Blatt oder graue Stufe in dessen Pille („∞“ bei Tempo „Auto“) mit „Coming soon“, sonst nirgends |
 
 ## A4. Verhalten
 
