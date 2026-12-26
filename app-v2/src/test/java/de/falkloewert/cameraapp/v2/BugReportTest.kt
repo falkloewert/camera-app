@@ -23,8 +23,8 @@ class BugReportTest {
     @Test
     fun theTextSaysWhatWhenAndOnWhat() {
         assertEquals(
-            "Fehler: Nachtfoto hängt\n\nzweite Zeile\nZeit: 2026-12-15 10:30:00\nVersion: 0.2.0 (200)\n" +
-                "Gerät: Google Pixel 9 Pro, Android 16\nModus: NIGHT\n",
+            "Problem: Nachtfoto hängt\n\nzweite Zeile\nTime: 2026-12-15 10:30:00\nVersion: 0.2.0 (200)\n" +
+                "Device: Google Pixel 9 Pro, Android 16\nMode: NIGHT\n",
             report.toText(berlin),
         )
     }

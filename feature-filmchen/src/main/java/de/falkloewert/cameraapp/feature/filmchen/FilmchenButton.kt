@@ -63,14 +63,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
+import de.falkloewert.cameraapp.core.ui.format.dateLocale
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-/** Formats a day short in the user's locale, e.g. "7. Dez." or "Dec 7". */
+/** Formats a day short, e.g. "7 Dec" or in the US "Dec 7". */
 @Composable
 fun rememberDateText(): (LocalDate) -> String {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = dateLocale(LocalConfiguration.current.locales[0])
     return remember(locale) {
         val formatter = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "dMMM"), locale)
         val format: (LocalDate) -> String = { it.format(formatter) }
@@ -88,7 +89,7 @@ fun targetName(state: FilmchenState): String? {
         ?: stringResource(R.string.filmchen_new)
 }
 
-/** [targetName] with its clip count, e.g. "25. Dez. · 7 Clips", or "Neues Filmchen"; null while off unless [turningOn]. */
+/** [targetName] with its clip count, e.g. "25 Dec · 7 clips", or "New Filmchen"; null while off unless [turningOn]. */
 @Composable
 fun targetSummary(state: FilmchenState, turningOn: Boolean = false): String? {
     if (!state.target.enabled && !turningOn) return null

@@ -45,6 +45,11 @@ android {
         compose true
     }
 
+    androidResources {
+        // The app is English only (#214): keeps the libraries' own translations (Material, Media3) out, else they would mix in.
+        localeFilters += ['en']
+    }
+
     buildTypes {
         // Own package for debug builds: a release (other key) can never be updated over one, both live side by side.
         debug {

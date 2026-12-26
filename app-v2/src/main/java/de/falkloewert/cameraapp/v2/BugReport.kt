@@ -20,11 +20,11 @@ data class BugReport(
 ) {
     /** The text that is saved and shared. [zone] only for the readable time. */
     fun toText(zone: ZoneId = ZoneId.systemDefault()): String = buildString {
-        append("Fehler: ").append(text.trim()).append('\n')
-        append("Zeit: ").append(HUMAN.format(at.atZone(zone))).append('\n')
+        append("Problem: ").append(text.trim()).append('\n')
+        append("Time: ").append(HUMAN.format(at.atZone(zone))).append('\n')
         append("Version: ").append(version).append('\n')
-        append("Gerät: ").append(device).append('\n')
-        append("Modus: ").append(mode).append('\n')
+        append("Device: ").append(device).append('\n')
+        append("Mode: ").append(mode).append('\n')
     }
 
     /** The Protokoll lines around the report: [BEFORE_MINUTES] before up to [AFTER_MINUTES] after. */

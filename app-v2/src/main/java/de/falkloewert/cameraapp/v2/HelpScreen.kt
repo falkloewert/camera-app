@@ -61,6 +61,7 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** The public repository; the app is open source (#138). */
@@ -397,7 +398,7 @@ private fun NewReportDialog(onSave: (String, share: Boolean) -> Unit, onDismiss:
     )
 }
 
-private val REPORT_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+private val REPORT_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH)
 
 private fun BugReport.whenText(): String = REPORT_TIME.format(at.atZone(ZoneId.systemDefault()))
 
