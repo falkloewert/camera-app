@@ -103,9 +103,12 @@ data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 @Immutable
 data class TimeLapseChip(val factor: Int, val active: Boolean)
 
-/** Strength pill right of the Foto/Video switch in slow motion and time lapse (#265); [open] guards against dead states. */
+/**
+ * Strength pill right of the Foto/Video switch in slow motion and time lapse (#265); [open] guards against dead states.
+ * [stopsAfterMs]: this time lapse ends by itself (#219), nobody should forget that.
+ */
 @Immutable
-data class SpeedPillState(val mode: ScreenMode, val factor: Int, val open: Boolean)
+data class SpeedPillState(val mode: ScreenMode, val factor: Int, val open: Boolean, val stopsAfterMs: Long? = null)
 
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
 @Immutable
@@ -261,6 +264,8 @@ data class CameraScreenState(
     val timeLapseFactors: List<TimeLapseChip> = emptyList(),
     /** Speed-up of a time lapse, for the expected clip length next to the recording time; null in other modes. */
     val timeLapseFactor: Int? = null,
+    /** What ends a time lapse by itself (#219), also while it records; null: nothing, and in other modes. */
+    val timeLapseLimit: TimeLapseLimit? = null,
     /** Width to height of the viewfinder, see [viewfinderAspect]. */
     val viewfinderAspect: Float = PHOTO_VIEWFINDER_ASPECT,
     /** Taps may focus; false while no preview is bound. */
@@ -366,6 +371,8 @@ internal data class LocalState(
     val recordingPausedAt: Long? = null,
     /** Video mode (without the dual camera) to return to when the switch goes back to video. */
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
+    /** What ends the next time lapse by itself (#219). Like the speed not stored; only the ViewModel stops, the engine does not know it. */
+    val timeLapseLimit: TimeLapseLimit? = null,
     /** Guided series tapped while the camera binds, until it opens or something else is chosen; only for the mode bar. */
     val guidedWish: ScreenMode? = null,
     /** Panorama or 360°, chosen in the sheet (#335); back to Panorama with a new process, like the mode itself. */
@@ -464,7 +471,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
                 SpeedPillState(screenMode, it.factor, open = proSheetAllowed)
             }
             ScreenMode.TIME_LAPSE -> timeLapseFactors.firstOrNull { it.active }?.let {
-                SpeedPillState(screenMode, it.factor, open = proSheetAllowed)
+                SpeedPillState(screenMode, it.factor, open = proSheetAllowed, stopsAfterMs = local.timeLapseLimit?.recordingMs(it.factor))
             }
             else -> null
         }
@@ -534,6 +541,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         slowMotionRates = slowMotionRates,
         timeLapseFactors = timeLapseFactors,
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
+        timeLapseLimit = local.timeLapseLimit.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
         canFocus = engine.binding == BindingStatus.BOUND && !engine.astroMode,
@@ -802,9 +810,10 @@ internal fun CameraScreenState.modeOfBarItem(id: String): ScreenMode? {
 fun modeBarItems(modes: List<ScreenMode>, label: (ScreenMode) -> String): List<CameraModeItem> =
     modes.map { it.barMode }.distinct().map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
 
-/** Recording time and the clip it gives so far, e.g. `02:30 → 00:30` at 5x. */
-fun formatTimeLapse(elapsedMs: Long, factor: Int): String =
-    "${formatElapsed(elapsedMs)} \u2192 ${formatElapsed(TimeLapse.clipDurationMs(elapsedMs, factor))}"
+/** Recording time, where it ends by itself and the clip it gives so far, e.g. `02:30 / 05:00 → 00:30` at 5x. */
+fun formatTimeLapse(elapsedMs: Long, factor: Int, limit: TimeLapseLimit? = null): String =
+    formatElapsed(elapsedMs) + limit?.let { " / ${formatElapsed(it.recordingMs(factor))}" }.orEmpty() +
+        " \u2192 ${formatElapsed(TimeLapse.clipDurationMs(elapsedMs, factor))}"
 
 /** Seconds left of the astro exposure, rounded up and never below 0; the big timer and its TalkBack text share it. */
 internal fun astroRemainingSeconds(elapsedMs: Long, totalMs: Long): Int =

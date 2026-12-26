@@ -26,7 +26,12 @@ class ShutterPillTest {
         assertEquals("\u22121.0 EV", (pill(photo, true, Control.PRO_BRIGHTNESS) as ShutterPill.Ruler).text)
         assertEquals("+25 %", (pill(photo, true, Control.PRO_WARMTH) as ShutterPill.Ruler).text)
         assertTrue(pill(photo, true, Control.PRO_NIGHT) is ShutterPill.Night)
-        assertTrue(pill(photo.copy(mode = CaptureMode.TIME_LAPSE), true, Control.PRO_SPEED) is ShutterPill.Speed)
+        assertTrue(pill(photo.copy(mode = CaptureMode.SLOW_MOTION), true, Control.PRO_SPEED) is ShutterPill.Speed)
+        val lapse = photo.copy(mode = CaptureMode.TIME_LAPSE)
+        for (dial in LapseDial.entries) {
+            assertEquals(dial, (pill(lapse, true, dial.tile) as ShutterPill.Lapse).dial)
+            assertNull(pill(lapse.copy(isRecording = true), true, dial.tile))
+        }
     }
 
     @Test fun aNewZoomOrSliderKeepsTheContentAndOtherStopsDoNot() {

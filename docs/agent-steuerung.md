@@ -56,9 +56,11 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `nachtautomatik` | `an` `aus` `wechseln` | Mond mit A in der Leiste; teilt sich die Wahl mit dem Blitz | Knopf da (Lichtsensor, Linse kann Nacht); in Dual gesperrt |
 | `raster` | `an` `aus` `wechseln` | Raster hinter dem Pfeil der Leiste | kein Countdown/Aufnahme/Nachtfoto |
 | `zoom` | eine der `zoomstufen` aus dem Status, z. B. `0.5` `2.0` | Zoom-Stufe über dem Auslöser | Stufen da (nicht während eines Nachtfotos) |
-| `pause` | `an` `aus` `wechseln` | Pause-Knopf; `aus` mit gesetztem Pause-Timer startet dessen Countdown (`countdown` im Status, `pausiert` bleibt bis zum Ende `true`); im Countdown gilt die Pause als aus: `aus` lässt ihn laufen, `an` und `wechseln` brechen ab wie ein Tipp | laufende Aufnahme in Video oder Dual-Video |
+| `pause` | `an` `aus` `wechseln` | Pause-Knopf; `aus` mit gesetztem Pause-Timer startet dessen Countdown (`countdown` im Status, `pausiert` bleibt bis zum Ende `true`); im Countdown gilt die Pause als aus: `aus` lässt ihn laufen, `an` und `wechseln` brechen ab wie ein Tipp | laufende Aufnahme in Video, Dual-Video oder Zeitraffer |
 | `pausetimer` | `0` `3` `5` `10` | Pause-Timer der Leiste (#197) | pausierte Aufnahme, kein Countdown |
-| `staerke` | einer der `staerke.werte`, z. B. `4` `8` (Zeitlupe) oder `5` `10` `30` `120` (Zeitraffer) | Stufen-Pille „Geschwindigkeit“ über dem Auslöser (ohne das Blatt zu öffnen) | Zeitlupe/Zeitraffer, vor der Aufnahme, kein Countdown |
+| `staerke` | einer der `staerke.werte`, z. B. `4` `8` (Zeitlupe) oder `5` `10` `30` `60` `120` `300` `600` `1800` (Zeitraffer) | Stufen-Pille „Geschwindigkeit“ über dem Auslöser (ohne das Blatt zu öffnen) | Zeitlupe/Zeitraffer, vor der Aufnahme, kein Countdown |
+| `aufnahmedauer` | Sekunden `60` `300` `600` `1800` `3600` `7200` `14400` `28800` oder `unbegrenzt` | Kachel „Record for“ (#219): der Zeitraffer stoppt danach von selbst; ersetzt `videolaenge` | Zeitraffer, vor der Aufnahme, kein Countdown |
+| `videolaenge` | Sekunden `5` `10` `15` `20` `30` `45` `60` `120` oder `unbegrenzt` | Kachel „Video length“ (#219): stoppt, sobald das Video so lang ist; ersetzt `aufnahmedauer` | wie `aufnahmedauer` |
 | `helligkeit` | Stufe `helligkeit.min` bis `helligkeit.max`, `0` = neutral | Helligkeits-Schieber am Fokus-Ring (ohne Tipp in den Sucher) | Feld `helligkeit` nicht `null` (nicht in der Nacht-Sitzung) |
 | `warm` | `-1` (kalt) bis `1` (warm) | Warm/Kalt-Schieber | Feld `warm` nicht `null` (nicht in Nacht, Dual, Zeitlupe) |
 | `zuruecksetzen` | – | Verstellt-Hinweis: Helligkeit und Warm auf neutral | immer (nichts verstellt: ok, ohne Wirkung) |
@@ -103,7 +105,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 ## Status
 
 ```json
-{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"pausetimer":null,"licht":{"art":"blitz","an":false},"nachtautomatik":false,"raster":false,"zoom":1.0,"zoomstufen":[0.5,1.0,2.0,5.0],"staerke":null,"helligkeit":{"wert":0,"min":-12,"max":12},"warm":0.0,"einstellungen":{"seitenverhaeltnis":{"wert":"4:3","werte":["4:3","16:9"]}},"nachtaktiv":false,"nachtsekunden":null,"letztes":null,"countdown":null,"aufnahme":false,"pausiert":false,"foto":null,"beschaeftigt":[],"fortschritt":null,"frei":true,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
+{"ok":true,"seite":"kamera","modus":"foto","welt":"foto","dual":false,"kamera":"hinten","timer":0,"pausetimer":null,"licht":{"art":"blitz","an":false},"nachtautomatik":false,"raster":false,"zoom":1.0,"zoomstufen":[0.5,1.0,2.0,5.0],"staerke":null,"laenge":null,"helligkeit":{"wert":0,"min":-12,"max":12},"warm":0.0,"einstellungen":{"seitenverhaeltnis":{"wert":"4:3","werte":["4:3","16:9"]}},"nachtaktiv":false,"nachtsekunden":null,"letztes":null,"countdown":null,"aufnahme":false,"pausiert":false,"foto":null,"beschaeftigt":[],"fortschritt":null,"frei":true,"bereit":true,"bindung":"BOUND","kamerafehler":null,"ablehnung":null,"filmchen":null}
 ```
 
 | Feld | Werte |
@@ -120,6 +122,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 | `zoom` | Zoom der Kamera (zwei Nachkommastellen) |
 | `zoomstufen` | die festen Stufen über dem Auslöser, Werte für `zoom` (Zwischenwerte des Rads gehen nur per Finger); leer, solange sie fehlen |
 | `staerke` | `{"wert":8,"werte":[4,8]}` in Zeitlupe/Zeitraffer vor der Aufnahme, sonst `null` |
+| `laenge` | `{"aufnahmedauer":300.0,"videolaenge":10.0,"gesetzt":"aufnahmedauer"}` in Sekunden, `gesetzt` nennt die eingestellte, die andere ist gerechnet; ohne Grenze alles `null`; außerhalb des Zeitraffers und während der Aufnahme ist `laenge` selbst `null` |
 | `helligkeit` | `{"wert","min","max"}` in Stufen, `null`, wo die Sitzung keine Belichtungskorrektur hat (Nacht) |
 | `warm` | `-1` bis `1`, `null`, wo die Sitzung keinen Weißabgleich verschiebt |
 | `einstellungen` | Zeilen des Einstellungs-Blatts mit `wert` und `werte`, `null`, solange es gesperrt ist oder nichts hat |

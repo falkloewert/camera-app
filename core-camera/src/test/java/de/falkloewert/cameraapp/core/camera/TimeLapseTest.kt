@@ -52,6 +52,20 @@ class TimeLapseTest {
     }
 
     @Test
+    fun aPauseMovesTheNextFrameInsteadOfLosingIt() {
+        val second = 1_000_000_000L
+        val selector = FrameSelector(TimeLapse.frameIntervalNanos(1800)) // one a minute
+        assertTrue(selector.keep(0))
+        selector.paused = true
+        // 50 s recorded, then 30 s of pause with the due time in the middle of it.
+        assertTrue(kept(selector, (50L..79L).map { it * second }).isEmpty())
+        selector.paused = false
+        val after = kept(selector, (80L..160L).map { it * second })
+        // 10 s were left, then every minute again.
+        assertEquals(listOf(90 * second, 150 * second), after)
+    }
+
+    @Test
     fun clipTimesAreEven30FpsInPresentationOrder() {
         // Decode order with a B-frame: 0, 3, 1, 2 in presentation ranks.
         val times = listOf(1_000_000L, 1_500_000L, 1_166_000L, 1_333_000L)
@@ -67,7 +81,7 @@ class TimeLapseTest {
 
     @Test
     fun factorsAsSpecified() {
-        assertEquals(listOf(5, 10, 30, 120), TimeLapse.FACTORS)
+        assertEquals(listOf(5, 10, 30, 60, 120, 300, 600, 1800), TimeLapse.FACTORS)
         assertTrue(TimeLapse.DEFAULT_FACTOR in TimeLapse.FACTORS)
     }
 

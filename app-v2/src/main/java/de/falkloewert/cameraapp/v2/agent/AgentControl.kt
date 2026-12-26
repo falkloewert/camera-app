@@ -11,12 +11,16 @@ import de.falkloewert.cameraapp.v2.CameraAccess
 import de.falkloewert.cameraapp.v2.CameraScreenState
 import de.falkloewert.cameraapp.v2.CameraViewModel
 import de.falkloewert.cameraapp.v2.CaptureWorld
+import de.falkloewert.cameraapp.v2.LapseDial
+import de.falkloewert.cameraapp.v2.LapseSetting
 import de.falkloewert.cameraapp.v2.LightKind
 import de.falkloewert.cameraapp.v2.SettingRow
 import de.falkloewert.cameraapp.v2.Control
 import de.falkloewert.cameraapp.v2.ControlMap
 import de.falkloewert.cameraapp.v2.ScreenMode
 import de.falkloewert.cameraapp.v2.TIMER_SECONDS
+import de.falkloewert.cameraapp.v2.TimeLapseLimit
+import de.falkloewert.cameraapp.v2.lapse
 import de.falkloewert.cameraapp.v2.modeBarId
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -121,6 +125,9 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 else -> unknownValue(cmd, value, (rates.keys + factors).map(Int::toString))
             }
         }
+        // What ends a time lapse by itself (#219), in seconds like the wheel's steps; setting one takes the other's place.
+        "aufnahmedauer" -> length(cmd, value, LapseDial.RECORDING, TimeLapseLimit::Recording)
+        "videolaenge" -> length(cmd, value, LapseDial.CLIP, TimeLapseLimit::Clip)
         // The focus ring's sliders (they show after a tap on the viewfinder; the agent needs no tap first).
         "helligkeit" -> onCamera { state ->
             val slider = state.exposure?.takeIf { state.canFocus }
@@ -351,6 +358,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "zoom" to (camera.zoomRatio * 100).roundToInt() / 100f,
             "zoomstufen" to state.zoomChips.map { it.ratio },
             "staerke" to strength(state),
+            "laenge" to state.lapse?.let(::lengths),
             "helligkeit" to state.exposure?.takeIf { state.canFocus }?.let { mapOf("wert" to it.index, "min" to it.min, "max" to it.max) },
             "warm" to state.warmth?.takeIf { state.canFocus },
             "einstellungen" to state.settings?.takeIf { state.canOpenSettings }?.let { sheet ->
@@ -383,6 +391,26 @@ class AgentControl(private val viewModel: CameraViewModel) {
             "filmchen" to viewModel.filmchen?.state?.value?.let { films -> films.target.takeIf { it.enabled }?.let { it.folder ?: films.pendingFolder } },
         )
     }
+
+    private fun length(cmd: String, value: String?, dial: LapseDial, limit: (Long) -> TimeLapseLimit): AgentAnswer = onCamera { state ->
+        val steps = dial.steps.associateBy { it?.div(1_000)?.toString() ?: NO_LIMIT_WORD }
+        when {
+            state.lapse == null -> unavailable("Die Länge gibt es nur im Zeitraffer vor der Aufnahme, ohne Countdown.")
+            value !in steps -> unknownValue(cmd, value, steps.keys)
+            else -> done { viewModel.setTimeLapseLimit(steps[value]?.let(limit)) }
+        }
+    }
+
+    /** Both times in seconds, null in it: no limit. `gesetzt` says which one counts, the other is calculated. */
+    private fun lengths(setting: LapseSetting) = mapOf(
+        "aufnahmedauer" to setting.value(LapseDial.RECORDING)?.let { it / 1_000f },
+        "videolaenge" to setting.value(LapseDial.CLIP)?.let { it / 1_000f },
+        "gesetzt" to when (setting.limit) {
+            is TimeLapseLimit.Recording -> "aufnahmedauer"
+            is TimeLapseLimit.Clip -> "videolaenge"
+            null -> null
+        },
+    )
 
     private fun strength(state: CameraScreenState): Map<String, Any?>? = when {
         state.slowMotionRates.isNotEmpty() ->
@@ -441,7 +469,8 @@ class AgentControl(private val viewModel: CameraViewModel) {
 
     companion object {
         val COMMANDS = listOf(
-            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
+            "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke",
+            "aufnahmedauer", "videolaenge", "helligkeit", "warm",
             "zuruecksetzen", "seitenverhaeltnis", "fotoaufloesung", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
         )
 
@@ -454,6 +483,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
         private const val TOGGLE = "wechseln"
         private const val READY = "bereit"
         private const val FREE = "frei"
+        private const val NO_LIMIT_WORD = "unbegrenzt"
         private const val ZOOM_MATCH = 0.01f
         private val CAPTURE_MODES = mapOf(
             CaptureMode.PHOTO to "foto",

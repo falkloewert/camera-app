@@ -192,8 +192,8 @@ data class CameraUiState(
     /** A stop was accepted; the recording ends (and a time lapse is saved, which takes a while) with Finished. */
     val isStopping: Boolean = false,
     /**
-     * The running video recording is paused: the clip gets no frames until resumed and goes on without a gap.
-     * Slow motion and time lapse do not pause (high-speed session, retimed clip).
+     * The running video or time lapse is paused: the clip gets no frames until resumed and goes on without a gap.
+     * Slow motion does not pause (high-speed session).
      */
     val isPaused: Boolean = false,
     /** Accepted photo captures whose result is still pending (a night shot takes seconds). */

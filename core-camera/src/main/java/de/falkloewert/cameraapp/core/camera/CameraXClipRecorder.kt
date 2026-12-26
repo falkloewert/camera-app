@@ -136,7 +136,10 @@ internal class ClipRecorder(
                 RecorderPauseAction.RESUME -> clip.resume()
             }
         }.isSuccess
-        if (applied) gate.onApplied(action)
+        if (applied) {
+            gate.onApplied(action)
+            frameSelector.paused = action == RecorderPauseAction.PAUSE
+        }
     }
 
     private fun cancelPauseSync() {

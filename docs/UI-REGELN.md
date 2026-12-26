@@ -35,10 +35,11 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 | an oder aus, in der Leiste | runder Knopf, an = weiß gefüllt | Dual, Raster |
 | an oder aus, im Einstellungs-Blatt | Zeile mit zwei runden Knöpfen, Off · On | später GPS |
 | 2 bis 5 feste Stufen, in der Leiste | Knopf wird zur **Kapsel** nach links | Timer 3 · 5 · 10 · aus |
-| 2 bis 5 feste Stufen, im Regler-Blatt | **Stufen-Pille** über dem Auslöser (`ChoicePill`) | Nacht, Geschwindigkeit |
+| 2 bis 5 feste Stufen, im Regler-Blatt | **Stufen-Pille** über dem Auslöser (`ChoicePill`) | Nacht, Zeitlupen-Tempo |
 | fließender Wert mit neutraler Mitte | **Maßband** über dem Auslöser: rastet bei 0 ein, −/+ für Einzelschritte, Zurücksetzen | Helligkeit, Weißabgleich |
 | Wert, den sonst die Automatik wählt | **Maßband**, Zurücksetzen = wieder Automatik | später Fokus, ISO, Verschlusszeit |
 | fließender Wert über einen großen Bereich | **Stufen plus Feinrad** (`WheelPill`) | Zoom |
+| **mehr als 5 feste Stufen**, im Regler-Blatt | **Stufen plus Stufen-Rad** (`StepWheelPill`): die häufigsten und die letzte in der Pille (höchstens 6 Plätze), alle im Rad, das von Stufe zu Stufe springt | Zeitraffer: Tempo, Aufnahmedauer, Videolänge |
 | eine Einstellung, 2 bis 5 Werte | **Zeile** mit runden Knöpfen | Auflösung, Seitenverhältnis |
 | **viele Möglichkeiten** oder Auswahl plus Stärke (z. B. Filter, #229) | gibt es noch nicht: **Falk fragen** | – |
 
@@ -56,7 +57,7 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 | Das **Handy oder die Linse** kann es nicht | gar nicht da. Ausnahme: Kacheln im Regler-Blatt bleiben grau mit Grund („Unavailable on this camera“) |
 | **Kurzes Warten**, das von selbst endet (Countdown, Nachtfoto) | unten blass, über dem Bild weg |
 | **Aufnahme läuft** | weg, bis auf das, was man beim Filmen braucht: Stopp, Pause, Foto, Licht, Kamerawechsel, Zoom |
-| **Geplant**, noch nicht gebaut | nur als graue Kachel im Regler-Blatt mit „Coming soon“, sonst nirgends |
+| **Geplant**, noch nicht gebaut | nur als graue Kachel im Regler-Blatt oder graue Stufe in dessen Pille („Auto“ im Zeitraffer) mit „Coming soon“, sonst nirgends |
 
 ## A4. Verhalten
 
@@ -90,6 +91,7 @@ Englisch, kurz, ohne Fachwort, wo es ein normales gibt. Nur das erste Wort groß
 | Einstellungs-Blatt | Photo settings, Video settings |
 | Stück (im Editor) | piece |
 | Film | film |
+| Zeitlupe | Slo-mo |
 
 ## A7. Prüfliste für jedes neue Bedienelement
 

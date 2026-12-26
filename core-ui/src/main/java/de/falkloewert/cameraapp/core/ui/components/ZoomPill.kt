@@ -1,34 +1,16 @@
 package de.falkloewert.cameraapp.core.ui.components
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import de.falkloewert.cameraapp.core.ui.R
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
-import de.falkloewert.cameraapp.core.ui.theme.CameraTextStyles
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 
 /**
@@ -97,73 +79,12 @@ private fun ZoomCells(
     glyphAngle: State<Float>?,
     adjusting: Boolean = false,
 ) {
-    val selected = chips.indexOfFirst { it.active }
-    // Under the wheel the circle follows at once, so on release it stands at the actual value without replaying the
-    // drag.
-    val position = pillSelection(selected, chips.size, follow = adjusting)
-    Row(
-        modifier = Modifier
-            .width(CameraUiMetrics.zoomPillWidth(chips.size))
-            .height(CameraUiMetrics.ZoomPillHeight)
-            .selectableGroup()
-            .then(
-                if (selected < 0) {
-                    Modifier
-                } else {
-                    Modifier.pillSelectionCircle(
-                        position = position,
-                        count = chips.size,
-                        radius = CameraUiMetrics.ZoomActiveCircleDiameter / 2,
-                        color = CameraChromeColors.cameraAccent,
-                    )
-                },
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        chips.forEach { chip -> ZoomCell(chip, glyphAngle, onClick = { onZoom(chip.ratio) }) }
+    val cells = chips.map {
+        WheelCell(
+            label = ZoomFormatter.format(it.shown, isActive = false),
+            activeLabel = ZoomFormatter.format(it.shown, isActive = true),
+            description = stringResource(R.string.zoom_to, ZoomFormatter.format(it.shown, isActive = true)),
+        )
     }
+    WheelCells(cells, chips.indexOfFirst { it.active }, { onZoom(chips[it].ratio) }, glyphAngle, adjusting)
 }
-
-@Composable
-private fun ZoomCell(chip: ZoomChip, glyphAngle: State<Float>?, onClick: () -> Unit) {
-    val colors = CameraChromeColors
-    // The circle's arrival: the number grows and its × fades in with it instead of jumping.
-    val growth = animateFloatAsState(if (chip.active) 1f else 0f, tween(CELL_MS), label = "zoomGrowth")
-    val description = stringResource(R.string.zoom_to, ZoomFormatter.format(chip.shown, isActive = true))
-    Box(
-        modifier = Modifier
-            .size(CameraUiMetrics.ZoomCellSize)
-            .selectable(selected = chip.active, role = Role.RadioButton, onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        Crossfade(chip.active, animationSpec = tween(CELL_MS), label = "zoomLabel") { active ->
-            Box(Modifier.size(CameraUiMetrics.ZoomCellSize), contentAlignment = Alignment.Center) {
-                Text(
-                    text = ZoomFormatter.format(chip.shown, isActive = active),
-                    modifier = Modifier.graphicsLayer {
-                        rotationZ = glyphAngle?.value ?: 0f
-                        // Keep even wide values inside the disc at larger system font scales.
-                        val full = if (size.width > 0f) {
-                            (CameraUiMetrics.ZoomActiveCircleDiameter.toPx() / size.width).coerceIn(1f, 1.12f)
-                        } else {
-                            1f
-                        }
-                        val scale = 1f + (full - 1f) * growth.value
-                        scaleX = scale
-                        scaleY = scale
-                    },
-                    style = CameraTextStyles.zoomStop,
-                    // Inactive stops white like Google Camera: grey dropped to about 3:1 over a bright viewfinder.
-                    color = colors.primaryGlyph,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-    }
-}
-
-/** A stop's number changing to the active look and back, a little ahead of the gliding circle. */
-private const val CELL_MS = 120

@@ -62,6 +62,9 @@ internal const val ASTRO_COUNTDOWN_SECONDS = 3
 /** A quick second tap after starting a night photo must not immediately discard it. */
 internal const val NIGHT_CANCEL_LOCK_MS = 500L
 
+/** The clip starts up to this much after the clock (camera and encoder); without it a 10 s video would come out as 9.9 s. */
+private const val LAPSE_START_MS = 500L
+
 /** Debounce window for continuous exposure/warmth slider writes to [SettingsStore]. */
 internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
 
@@ -154,6 +157,9 @@ class CameraViewModel(
     private var countdownLens: LensFacing? = null
     private var countdownAction: CameraAction? = null
 
+    /** Runs while a time lapse with a limit records, see [watchTimeLapseLimit]. */
+    private var lapseStopJob: Job? = null
+
     /** Astro flow before the exposure (#224): stillness filter and the countdown job. */
     private val astroMotion = AstroMotionFilter()
     private var astroCountdownJob: Job? = null
@@ -181,6 +187,7 @@ class CameraViewModel(
             engine.state.collect {
                 onEngineState(it)
                 stopCountdownIfInterrupted(it)
+                watchTimeLapseLimit(it)
             }
         }
         val uiSettings = local.distinctUntilChanged { a, b ->
@@ -758,6 +765,35 @@ class CameraViewModel(
     fun setSlowMotionRate(fps: Int) = engine.dispatch(CameraAction.SetSlowMotionRate(fps))
 
     fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
+
+    /** What ends the next time lapse by itself (#219), null: only the shutter. Like the speed fixed while it records. */
+    fun setTimeLapseLimit(limit: TimeLapseLimit?) {
+        if (!engine.state.value.isRecording) local.update { it.copy(timeLapseLimit = limit) }
+    }
+
+    /**
+     * Stops a time lapse at its limit (#219). Only recorded time counts: a pause ends the wait, going on starts a new
+     * one from the start time [onEngineState] has moved by then. Not left to CameraX, whose own limit is checked per
+     * frame, at 1800x once a minute.
+     */
+    private fun watchTimeLapseLimit(state: CameraUiState) {
+        val target = local.value.timeLapseLimit?.recordingMs(state.timeLapseFactor)?.plus(LAPSE_START_MS)
+        if (target == null || state.mode != CaptureMode.TIME_LAPSE || !state.isRecording || state.isPaused || state.isStopping) {
+            lapseStopJob?.cancel()
+            lapseStopJob = null
+            return
+        }
+        if (lapseStopJob != null) return
+        lapseStopJob = viewModelScope.launch {
+            while (true) {
+                val left = target - (clock() - (local.value.recordingStartedAt ?: return@launch))
+                if (left <= 0) break
+                delay(left)
+            }
+            // Not the shutter's own way: with a countdown running a press would only cancel that.
+            engine.dispatch(CameraAction.StopRecording)
+        }
+    }
 
     /** Zoom when the running pinch started, null without one. */
     private var pinchStart: Float? = null

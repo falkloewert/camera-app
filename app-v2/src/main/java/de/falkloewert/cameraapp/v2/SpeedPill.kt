@@ -7,12 +7,11 @@ import androidx.compose.ui.res.stringResource
 import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
 
-/** One selectable speed option in [SpeedSettingPill], immutable so [FadeAway] can hold it during fade-out. */
+/** One slow-motion speed in [SpeedSettingPill] (time lapse has a wheel, [LapsePill]), immutable so [FadeAway] can hold it during fade-out. */
 @Immutable
 internal data class SpeedOption(
-    val mode: ScreenMode,
     val factor: Int,
-    val fps: Int? = null,
+    val fps: Int,
 )
 
 /** Snapshot of the speed choice pill passed to [FadeAway] so its options stay non-empty while fading out. */
@@ -37,15 +36,8 @@ internal fun CameraScreenState.speedSettingOptions(): SpeedSettingOptions? = whe
         val ordered = slowMotionDisplayOrder(slowMotionRates)
         val active = ordered.firstOrNull { it.active } ?: return null
         SpeedSettingOptions(
-            options = ordered.map { SpeedOption(ScreenMode.SLOW_MOTION, it.factor, it.fps) },
-            selected = SpeedOption(ScreenMode.SLOW_MOTION, active.factor, active.fps),
-        )
-    }
-    ScreenMode.TIME_LAPSE -> {
-        val active = timeLapseFactors.firstOrNull { it.active } ?: return null
-        SpeedSettingOptions(
-            options = timeLapseFactors.map { SpeedOption(ScreenMode.TIME_LAPSE, it.factor) },
-            selected = SpeedOption(ScreenMode.TIME_LAPSE, active.factor),
+            options = ordered.map { SpeedOption(it.factor, it.fps) },
+            selected = SpeedOption(active.factor, active.fps),
         )
     }
     else -> null
@@ -62,11 +54,13 @@ internal fun speedFace(pill: SpeedPillState): DockFace {
         if (pill.mode == ScreenMode.SLOW_MOTION) R.string.slow_motion_rate else R.string.time_lapse_factor,
         pill.factor,
     )
+    val description = stringResource(R.string.speed_pill, modeLabel, value)
+    val stops = pill.stopsAfterMs
     return DockFace(
         Control.SPEED_PILL,
         icon = speedModeIcon(pill.mode),
-        text = speedChipLabel(pill.mode, pill.factor),
-        description = stringResource(R.string.speed_pill, modeLabel, value),
+        text = speedChipLabel(pill.mode, pill.factor) + stops?.let { " · ${shortDuration(it)}" }.orEmpty(),
+        description = if (stops == null) description else stringResource(R.string.speed_pill_stops, description, longDuration(stops)),
         open = pill.open,
     )
 }
@@ -80,13 +74,8 @@ internal fun SpeedSettingPill(
     ChoicePill(
         options = setting.options,
         selected = setting.selected,
-        label = { speedChipLabel(it.mode, it.factor) },
-        description = {
-            stringResource(
-                if (it.mode == ScreenMode.SLOW_MOTION) R.string.slow_motion_rate else R.string.time_lapse_factor,
-                it.factor,
-            )
-        },
+        label = { speedChipLabel(ScreenMode.SLOW_MOTION, it.factor) },
+        description = { stringResource(R.string.slow_motion_rate, it.factor) },
         tag = { "${Control.SPEED_SETTING.name}_${it.factor}" },
         onSelect = onSelect,
     )

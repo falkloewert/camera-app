@@ -52,4 +52,26 @@ class WheelScaleTest {
         assertFalse(ZoomScale.crossesStroke(2.05f, 2.1f))
         assertFalse(ZoomScale.crossesStroke(2f, 2f))
     }
+
+    @Test
+    fun stepsHoldLikeAMagnetAndSpringOverHalfway() {
+        val steps = StepScale(9)
+        for (i in 0..8) assertEquals(i.toFloat(), steps.value(i.toFloat()), 0f)
+        // A quarter of the way it has hardly moved, to both sides alike.
+        assertEquals(3.0625f, steps.value(3.25f), 0.0001f)
+        assertEquals(2.9375f, steps.value(2.75f), 0.0001f)
+        var last = -1f
+        for (at in 0..80) {
+            val value = steps.value(at / 10f)
+            assertTrue(value >= last)
+            last = value
+        }
+        assertEquals(0 until 9, steps.strokesIn(0f..8f))
+        assertEquals((0..8).map(Int::toFloat), (-2..12).mapNotNull(steps::markAt))
+        // One tick per step, none while it only gives a little.
+        assertFalse(steps.crossesStroke(3f, 3.4f))
+        assertTrue(steps.crossesStroke(3.4f, 3.6f))
+        // The eight speeds of the time lapse fit into the wheel: one pull reaches them all.
+        assertTrue(7 * steps.spacing.value < CameraUiMetrics.WheelWidth.value)
+    }
 }

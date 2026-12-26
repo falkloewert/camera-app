@@ -11,6 +11,7 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
+import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
@@ -114,7 +115,7 @@ class ScreenStateTest {
     fun timeLapseChipsOnlyBeforeRecording() {
         val idle = buildScreenState(bound(CaptureMode.TIME_LAPSE).copy(timeLapseFactor = 30), caps, granted)
         assertEquals(
-            listOf(TimeLapseChip(5, false), TimeLapseChip(10, false), TimeLapseChip(30, true), TimeLapseChip(120, false)),
+            TimeLapse.FACTORS.map { TimeLapseChip(it, active = it == 30) },
             idle.timeLapseFactors,
         )
         assertEquals(30, idle.timeLapseFactor)
@@ -131,6 +132,7 @@ class ScreenStateTest {
     fun timeLapseTimerShowsTheClipLength() {
         assertEquals("02:30 \u2192 00:30", formatTimeLapse(150_000, 5))
         assertEquals("1:00:00 \u2192 00:30", formatTimeLapse(3_600_000, 120))
+        assertEquals("01:12 / 05:00 \u2192 00:02", formatTimeLapse(72_000, 30, TimeLapseLimit.Clip(10_000)))
     }
 
     @Test
