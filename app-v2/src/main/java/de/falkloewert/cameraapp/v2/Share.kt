@@ -32,8 +32,8 @@ suspend fun shareLog(context: Context, log: AppLog, title: String) {
     share(context, title, null, file)
 }
 
-/** `Protokoll.txt` in the shared cache folder; one at a time, the last share's file is replaced. */
-private fun sharedFile(context: Context) = File(context.cacheDir, "$SHARED_DIR/Protokoll.txt").apply { parentFile?.mkdirs() }
+/** `Log.txt` in the shared cache folder; one at a time, the last share's file is replaced. */
+private fun sharedFile(context: Context) = File(context.cacheDir, "$SHARED_DIR/Log.txt").apply { parentFile?.mkdirs() }
 
 private const val MARKER_DELAY_MS = 500L
 

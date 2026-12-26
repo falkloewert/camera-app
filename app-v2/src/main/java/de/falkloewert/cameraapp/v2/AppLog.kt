@@ -82,7 +82,7 @@ class AppLog internal constructor(
                     appendLine(line, replay)
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Protokoll interrupted", e)
+                Log.w(TAG, "Log interrupted", e)
             } finally {
                 flush()
             }

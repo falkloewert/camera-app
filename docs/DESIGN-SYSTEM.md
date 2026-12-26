@@ -79,12 +79,14 @@ Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**,
   - Zoom-Stufen & Zoom-Badge: `13 sp`, Gewicht 600
   - Zoom-Rad-Zahlen: `12 sp`, 60 % Weiß (`#99FFFFFF`)
   - Kopfzeilen-Chips: `9 dp` (zweizeilig z. B. `12 MP`, Zeilenabstand `0.7`)
-- **Zahlenformatierung:** Lokalisiert (DE: Dezimal-Komma, Malzeichen **`×`** statt `x`):
-  - Unter `1`: mit führender Null (`0,5`, `0,9`, `0,7×`; seit #269)
-  - `1..9,9`: maximal eine Nachkommastelle (`1×`, `6,7×`)
+- **Sprache (#214, Falk 2026-12-25):** Die App ist nur Englisch (US-Schreibweise), auf jedem Handy. Texte stehen in `values/strings.xml`, ein `values-de` gibt es nicht. Deutsche UI-Namen in dieser Datei sind Arbeitsbegriffe der Doku.
+- **Datum und Uhrzeit:** englische Wörter in der Reihenfolge der Handy-Region (`25 Dec`, `15:45`; USA `Dec 25`, `3:45 PM`), immer über `dateLocale` (`:core-ui`).
+- **Zahlenformatierung:** Dezimal-**Punkt** auf jedem Handy, Malzeichen **`×`** statt `x`. Zahlen mit Komma in dieser Datei meinen dieselben Werte.
+  - Unter `1`: mit führender Null (`0.5`, `0.9`, `0.7×`; seit #269)
+  - `1..9.9`: maximal eine Nachkommastelle (`1×`, `6.7×`)
   - Ab `10`: ganzzahlig (`17×`), damit jeder Wert sicher in den 44-dp-Zoom-Kreis passt
-  - Nur die **aktive** Zoom-Stufe trägt das `×` (`0,5 · 1× · 2 · 5`).
-  - **Tempo im Filmchen-Editor** (`FilmchenLabels.tempo`, nicht `ZoomFormatter`): unter `1` bis zwei Stellen (`0,5×`, `0,75×`, altes Drittel `0,33×`), sonst wie oben (`1×`, `1,5×`, `20×`). Knopf und großer Wert tragen das `×`, die Zahlen am Lineal nicht.
+  - Nur die **aktive** Zoom-Stufe trägt das `×` (`0.5 · 1× · 2 · 5`).
+  - **Tempo im Filmchen-Editor** (`FilmchenLabels.tempo`, nicht `ZoomFormatter`): unter `1` bis zwei Stellen (`0.5×`, `0.75×`, altes Drittel `0.33×`), sonst wie oben (`1×`, `1.5×`, `20×`). Knopf und großer Wert tragen das `×`, die Zahlen am Lineal nicht.
 
 ---
 
