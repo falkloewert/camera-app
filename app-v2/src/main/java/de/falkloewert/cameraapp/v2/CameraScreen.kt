@@ -118,7 +118,7 @@ internal fun overlayContainer(): Color = CameraChromeColors.overlayContainer
  * at the bottom, recording timer and snackbar on top, and a notice card when the camera is dead.
  */
 @Composable
-fun CameraScreen(
+internal fun CameraScreen(
     viewModel: CameraViewModel,
     state: CameraScreenState,
     modeBar: ModeBarState,
