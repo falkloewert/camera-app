@@ -31,12 +31,12 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /** Slower than this counts as held still; a hand that aims stays below. Degrees per second. */
-private const val LEVEL_STILL = 6f
-private const val LEVEL_STILL_NS = 400_000_000L
+private const val LEVEL_STILL = 10f
+private const val LEVEL_STILL_NS = 200_000_000L
 
-/** Only a real swing takes the level away again, and only if it lasts: straightening the picture must not. */
-private const val LEVEL_SWING = 25f
-private const val LEVEL_SWING_NS = 300_000_000L
+/** Only a real swing takes the level away again, and only if it lasts: a wobble or straightening the picture must not. */
+private const val LEVEL_SWING = 40f
+private const val LEVEL_SWING_NS = 600_000_000L
 
 /** Around the horizon the level comes within the first angle and goes beyond the second. */
 private const val LEVEL_NEAR = 20f
