@@ -90,6 +90,7 @@ internal fun ShutterPillSlot(
     glyphAngle: State<Float>,
     viewModel: CameraViewModel,
     onHint: (String) -> Unit,
+    onJoke: (String) -> Unit,
 ) {
     val pill = shutterPill(state, panelOpen, tile)
     var last by remember { mutableStateOf(pill) }
@@ -136,6 +137,7 @@ internal fun ShutterPillSlot(
                                 it.dial, it.setting, glyphAngle,
                                 onSet = { value -> viewModel.setTimeLapse(it.dial, value) },
                                 onHint = onHint,
+                                onJoke = onJoke,
                             )
                         }
                     }

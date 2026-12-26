@@ -368,7 +368,7 @@ capture_shot "06b-time-lapse-speed"
 # The two times are one sum with the speed: setting one calculates the other (#219)
 tap_ui "Record for"
 tap_ui "5 min"
-find_ui "= 10s" >/dev/null
+find_ui "10s" >/dev/null
 capture_shot "06c-time-lapse-length"
 tap_ui "No limit"
 adb shell input keyevent KEYCODE_BACK

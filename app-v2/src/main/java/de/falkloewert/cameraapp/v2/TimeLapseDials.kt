@@ -54,7 +54,7 @@ private const val AUTO_CLIP = 10 * SECOND
 /**
  * The three tiles of the time-lapse sheet (#217, #219, #377), one sum: recording = speed × video. [steps] are all the
  * wheel has, [stops] the ones in the pill, with a big stroke on the wheel. The speed counts in times, the others in
- * milliseconds; null is „Auto“ or „no limit“. [joke] waits at the far end of the wheel.
+ * milliseconds; null is „Auto“ or „no limit“. [joke] pops up at the far end of the wheel.
  */
 internal enum class LapseDial(
     val tile: Control, val setting: Control, @param:StringRes val label: Int, @param:StringRes val joke: Int,
@@ -215,9 +215,9 @@ internal fun speedText(factor: Double): String =
     BigDecimal(factor).setScale(if (factor < 10) 1 else 0, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() +
         ZoomFormatter.MULTIPLICATION_SIGN
 
-/** The value in a tile; „=“ marks the calculated one. */
+/** The value in a tile; over a [LapseSetting.calculated] one stands „Auto“. */
 internal fun LapseSetting.tileText(dial: LapseDial): String =
-    (if (calculated(dial)) "= " else "") + if (dial == LapseDial.SPEED) speedText(factor) else shortDuration(value(dial))
+    if (dial == LapseDial.SPEED) speedText(factor) else shortDuration(value(dial))
 
 /** The same for TalkBack. */
 @Composable
@@ -233,7 +233,7 @@ internal fun spokenSpeed(factor: Double): String =
 @Composable
 private fun spokenTime(ms: Long?): String = if (ms == null) stringResource(R.string.time_lapse_no_limit) else longDuration(ms)
 
-/** Pill and wheel of one [dial]. What cannot be picked is grey, a tap says why through [onHint]. */
+/** Pill and wheel of one [dial]. What cannot be picked is grey, a tap says why through [onHint]. [onJoke]: turned to the far end. */
 @Composable
 internal fun LapsePill(
     dial: LapseDial,
@@ -241,6 +241,7 @@ internal fun LapsePill(
     glyphAngle: State<Float>,
     onSet: (Long?) -> Unit,
     onHint: (String) -> Unit,
+    onJoke: (String) -> Unit,
 ) {
     val speed = dial == LapseDial.SPEED
     val auto = stringResource(R.string.time_lapse_auto)
@@ -272,13 +273,13 @@ internal fun LapsePill(
         state = setting.spoken(dial),
         count = dial.steps.size,
         marks = remember(dial, auto) { dial.stops.associate { dial.steps.indexOf(it) to text(it) } },
-        badge = {
-            val value = dial.steps[it]
-            if (it == dial.steps.lastIndex) "${text(value)} · $joke" else setting.with(dial, value).result(dial, auto)
-        },
+        badge = { setting.with(dial, dial.steps[it]).result(dial, auto) },
         step = setting.step(dial),
         allowed = allowed,
-        onStep = { onSet(dial.steps[it]) },
+        onStep = {
+            onSet(dial.steps[it])
+            if (it == dial.steps.lastIndex) onJoke(joke)
+        },
         cells = cells,
         selected = setting.stop(dial),
         onCell = { index -> cells[index].locked?.let(onHint) ?: onSet(shown[index]) },

@@ -35,6 +35,9 @@ import kotlinx.coroutines.delay
 
 private const val TIMER_TICK_MS = 250L
 
+/** How long [JokePill] stays. */
+internal const val JOKE_MS = 2_000L
+
 /** What the slot over the viewfinder shows; one at a time, the first that applies. */
 internal enum class TopSlot { RECORDING, MIC_HINT, HOLD_STILL, NONE }
 
@@ -114,6 +117,23 @@ internal fun RecordingTimer(
                 )
             }
         }
+    }
+}
+
+/** Pops up for a moment at the far end of a time-lapse wheel (#377), far from the wheel so nothing there moves. */
+@Composable
+internal fun JokePill(text: String) {
+    Surface(
+        shape = CircleShape,
+        color = CameraChromeColors.cameraAccent,
+        contentColor = CameraChromeColors.cameraOnAccent,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Text(
+            text,
+            Modifier.padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Sm),
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 

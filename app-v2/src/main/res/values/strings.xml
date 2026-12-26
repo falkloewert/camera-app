@@ -44,6 +44,7 @@
     <string name="speed_pill">%1$s: %2$s</string>
     <!-- TalkBack: "Time-lapse: 5x faster, stops after 5 min" -->
     <string name="speed_pill_stops">%1$s, stops after %2$s</string>
+    <!-- Speed that follows from two times; also small over any value that follows from the others -->
     <string name="time_lapse_auto">Auto</string>
     <string name="time_lapse_auto_description">Automatic speed</string>
     <string name="time_lapse_no_limit">No limit</string>
@@ -51,7 +52,7 @@
     <string name="time_lapse_calculated">%1$s, calculated</string>
     <!-- Auto speed: the recording has to be longer than the video -->
     <string name="time_lapse_too_short">Record at least twice as long as the video</string>
-    <!-- At the far end of the three wheels, after the value: "24h · Are you crazy???" -->
+    <!-- Pop up at the top of the screen at the far end of the three wheels -->
     <string name="time_lapse_joke_speed">Are you a time traveler???</string>
     <string name="time_lapse_joke_recording">Are you crazy???</string>
     <string name="time_lapse_joke_clip">Who will watch that???</string>

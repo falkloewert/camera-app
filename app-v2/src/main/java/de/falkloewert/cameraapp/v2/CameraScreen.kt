@@ -96,6 +96,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -199,6 +200,11 @@ internal fun CameraScreen(
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    var joke by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(joke) {
+        delay(JOKE_MS)
+        joke = null
+    }
     val messageText = state.message?.let { stringResource(it.kind.textRes()) }
     LaunchedEffect(state.message?.id) {
         val message = state.message ?: return@LaunchedEffect
@@ -545,6 +551,7 @@ internal fun CameraScreen(
                     }
                 }
             }
+            FadeAway(joke) { JokePill(it) }
             SnackbarHost(snackbarHostState)
         }
 
@@ -615,6 +622,7 @@ internal fun CameraScreen(
                     snackbarHostState.showSnackbar(message)
                 }
             },
+            onJoke = { joke = it },
             onShutter = {
                 capsule = null
                 viewModel.onShutter()

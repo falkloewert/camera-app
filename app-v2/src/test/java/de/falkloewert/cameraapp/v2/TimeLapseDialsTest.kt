@@ -10,7 +10,10 @@ import org.junit.Test
 class TimeLapseDialsTest {
     private val minute = 60_000L
 
-    private fun tiles(factor: Double, limit: TimeLapseLimit?) = LapseSetting(factor, limit).let { s -> LapseDial.entries.map { s.tileText(it) } }
+    private fun tiles(factor: Double, limit: TimeLapseLimit?) = LapseSetting(factor, limit).let { s -> LapseDial.entries.map(s::marked) }
+
+    /** What a tile shows, „Auto“ over the value as a prefix. */
+    private fun LapseSetting.marked(dial: LapseDial) = (if (calculated(dial)) "= " else "") + tileText(dial)
 
     @Test fun theTilesReadAsOneSum() {
         assertEquals(listOf("30×", "∞", "∞"), tiles(30.0, null))
@@ -56,12 +59,12 @@ class TimeLapseDialsTest {
 
     @Test fun autoTakesBothTimesAndTheSpeedFollows() {
         val auto = LapseSetting(5.0, null).with(LapseDial.SPEED, null)
-        assertEquals(listOf("= 180×", "30m", "10s"), LapseDial.entries.map(auto::tileText))
+        assertEquals(listOf("= 180×", "30m", "10s"), LapseDial.entries.map(auto::marked))
         // A time that was set stays, its own circle in the pill for each of the three.
         val kept = LapseSetting(5.0, TimeLapseLimit.Recording(5 * minute)).with(LapseDial.SPEED, null)
-        assertEquals(listOf("= 30×", "5m", "10s"), LapseDial.entries.map(kept::tileText))
+        assertEquals(listOf("= 30×", "5m", "10s"), LapseDial.entries.map(kept::marked))
         assertEquals(listOf(0, 1, 1), LapseDial.entries.map(kept::stop))
-        assertEquals(listOf("= 2.4×", "1m", "25s"), LapseDial.entries.map(auto.with(LapseDial.RECORDING, minute).with(LapseDial.CLIP, 25_000)::tileText))
+        assertEquals(listOf("= 2.4×", "1m", "25s"), LapseDial.entries.map(auto.with(LapseDial.RECORDING, minute).with(LapseDial.CLIP, 25_000)::marked))
     }
 
     @Test fun turningPastAutoAndBackLosesNothing() {
