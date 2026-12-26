@@ -2,7 +2,7 @@
 <resources>
     <string name="gallery_title">Gallery</string>
     <string name="gallery_tab_captures">Photos &amp; videos</string>
-    <string name="gallery_tab_filmchen">Filmchen</string>
+    <string name="gallery_tab_filmchen">Projects</string>
     <string name="gallery_back">Back</string>
     <string name="gallery_empty">No photos or videos yet.</string>
     <string name="gallery_today">Today</string>
@@ -27,7 +27,7 @@
     <string name="gallery_unreadable">This file can\'t be shown</string>
     <string name="gallery_delete">Delete</string>
     <string name="gallery_trashed">Moved to trash</string>
-    <string name="gallery_trashed_filmchen">Moved to trash, now missing in a Filmchen</string>
+    <string name="gallery_trashed_filmchen">Moved to trash, now missing in a project</string>
     <string name="gallery_undo">Undo</string>
     <string name="gallery_trash_failed">Couldn\'t delete</string>
     <string name="gallery_undo_failed">Couldn\'t bring it back</string>
@@ -46,16 +46,16 @@
         <item quantity="other">%d moved to trash</item>
     </plurals>
     <plurals name="gallery_missing">
-        <item quantity="one">%d is now missing in a Filmchen</item>
-        <item quantity="other">%d are now missing in a Filmchen</item>
+        <item quantity="one">%d is now missing in a project</item>
+        <item quantity="other">%d are now missing in a project</item>
     </plurals>
     <string name="gallery_trash">Trash</string>
-    <string name="gallery_trash_note">Your phone deletes them after 30 days. Deleted Filmchen are in the “Filmchen” tab.</string>
+    <string name="gallery_trash_note">Your phone deletes them after 30 days. Deleted projects are in the “Projects” tab.</string>
     <string name="gallery_trash_empty">The trash is empty.</string>
     <string name="gallery_restore">Restore</string>
     <string name="gallery_delete_forever">Delete forever</string>
     <string name="gallery_delete_text">This can\'t be undone.</string>
-    <string name="gallery_delete_missing_one">It will be missing in a Filmchen for good.</string>
+    <string name="gallery_delete_missing_one">It will be missing in a project for good.</string>
     <string name="gallery_cancel">Cancel</string>
     <string name="gallery_days_none">Last day</string>
     <plurals name="gallery_days_left">
@@ -71,7 +71,7 @@
         <item quantity="other">Delete %d forever?</item>
     </plurals>
     <plurals name="gallery_delete_missing">
-        <item quantity="one">%d of them will be missing in a Filmchen for good.</item>
-        <item quantity="other">%d of them will be missing in a Filmchen for good.</item>
+        <item quantity="one">%d of them will be missing in a project for good.</item>
+        <item quantity="other">%d of them will be missing in a project for good.</item>
     </plurals>
 </resources>

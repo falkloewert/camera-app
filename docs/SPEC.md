@@ -1,5 +1,7 @@
 # Kamera-App – Produkt-Spec & Roadmap
 
+> **Filmchen heißen in der App „Projects“ (#230).** Hier, im Code und in Ordnern steht noch Filmchen, gemeint ist dasselbe.
+
 > **Single Source of Truth für Produktziele, Features und Roadmap.**
 > Architektur & Module: [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) · UI & Maße: [`docs/DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md) · Audit & Beschluss: [`docs/ARCHITECTURE-AUDIT.md`](ARCHITECTURE-AUDIT.md) · Prüf-Grenzen: [`docs/testing-boundaries.md`](testing-boundaries.md) · Historie ab 2026-11-21: [`docs/changelog.md`](changelog.md).
 > Historische Open-Camera-Protokolle (Schritte A–N, alte Kickoffs): [`docs/archive/`](archive/).
@@ -37,7 +39,7 @@
 | 3 | **Dual-Kamera** (Selfie-Blase, Zoom auf dem großen Bild) | **Erledigt (2026-12-01, `:app-v2`)**: Schalter „Dual“ in der Leiste (seit #125, vorher Modus) für Foto und Video, Blase in jede Ecke ziehbar | `:app-v2`, `:core-camera` | §4.3, Issue #58 |
 | 4 | **Panorama (Weitwinkel, waagerecht/senkrecht, Selfie)** | **MVP #244** · PM-16/17/18 auf Rust-Kern, Praxisprüfung offen | `:feature-panorama360` | §4.4 |
 | 5 | **Kamera während Videoaufnahme umdrehen** | **Erledigt (`:app-v2`, PR #47)**: CameraX-Persistent-Recording, ein Clip mit beiden Kameras | `:app-v2` | PR #47 |
-| 6 | **Material-3-UI (Kamera-Chrome, Zoom-Rad, Blätter, Pro-Panel, Overlays)** | **Designsprache Material 3 (m3.material.io, Entscheidung 2026-11-23)**; v1-Werte nur Orientierung für Kamera-Spezifisches | `:core-ui`, `:feature-camera` | `DESIGN-SYSTEM.md` |
+| 6 | **Material-3-UI (Kamera-Chrome, Zoom-Rad, Blätter, Pro-Panel, Overlays)** | **Designsprache Material 3 (m3.material.io, Entscheidung 2026-11-23)**; auf der Kamera-Seite gelten die gemessenen Maße, sonst M3 (`UI-REGELN.md` Teil B) | `:core-ui`, `:feature-camera` | `DESIGN-SYSTEM.md` |
 | 7 | **Zeitraffer & Zeitlupe (120/240 fps)** | **Erledigt (`:app-v2`)**: Zeitlupe 4×/8× (`HighSpeedVideoSessionConfig`), Zeitraffer 5×–120× (Issue #53) | `:app-v2` | §4.5 |
 | 8 | **Doppeltippen auf Sucher wechselt Kamera (Selfie ↔ hinten)** | **Erledigt (2026-11-23, `:app-v2`)** | `:app-v2` | Issue #11, PR #43 |
 | 9 | **Serienbilder als Galerie-/Immich-Stapel** | **Offen** (Format-Recherche nötig) | `:feature-camera`, `:core-media` | §4.6 |
