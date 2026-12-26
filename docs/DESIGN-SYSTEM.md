@@ -1,10 +1,10 @@
 # Design-System & UI-Spezifikation (`camera-app`)
 
-> **Verbindliche Single Source of Truth für alle UI- und Compose-Arbeiten.**
+> **Maße und Einzelheiten.** Die Regeln (wohin kommt was, welches Element, wie sieht es aus) stehen kurz in [`UI-REGELN.md`](UI-REGELN.md), zuerst dort lesen. Bei Widerspruch gelten die Regeln dort.
 > Konsolidiert alle gemessenen Pixel-Referenzwerte (`960 × 2142 px` @ `2,25 px/dp` = `427 × 952 dp`), Design-Entscheidungen aus v1 (Schritte A–N) und das Branding aus Issue #16.
 > Referenzbilder: [`docs/design-reference/`](design-reference/) (4 Kern-PNGs) · Historische Einzel-Analysen: [`docs/archive/design-reference/`](archive/design-reference/).
 
-> **Designsprache ab 2026-11-23 (Falks Entscheidung): [Material 3](https://m3.material.io/) von Google.** Komponenten, Farbrollen (neutrales Schwarz-Weiß-Schema, seit 2026-11-30), Typografie, Abstände, Formen, Motion und Barrierefreiheit folgen den M3-Richtlinien und den Compose-Material3-Standardkomponenten. Die v1-Messwerte und -Entscheidungen unten sind **nur noch Orientierung** für kamera-spezifische Elemente, die M3 nicht abdeckt (Sucher-Overlays, Zoom-Rad, Auslöser). **Bei Widerspruch gewinnt M3.**
+> **Designsprache ab 2026-11-23 (Falks Entscheidung): [Material 3](https://m3.material.io/) von Google.** Komponenten, Farbrollen (neutrales Schwarz-Weiß-Schema, seit 2026-11-30), Typografie, Abstände, Formen, Motion und Barrierefreiheit folgen den M3-Richtlinien und den Compose-Material3-Standardkomponenten. Vorrang: Auf der Kamera-Seite gelten die gemessenen und abgenommenen Werte unten, auf allen anderen Seiten M3 (`UI-REGELN.md`, Teil B).
 
 ---
 
@@ -108,7 +108,7 @@ Für alle App-Oberflächen gilt das M3-`darkColorScheme` **`SchemeMonochrome`**,
 - **Ortsfestes Layout:** Position und Größe von Sucher, Kopfband, Zoom-Pille, Auslöser, Karussell und Dock ändern sich beim Drehen **nie**.
 - **Isolierte Glyphen-Drehung:** Ein Orientierungssensor (60°-Hysterese, 0° / 90° / 180° / 270°) dreht ausschließlich die Glyphen (Icons, Zoom-Ziffern, Galerie-Thumbnail, Auslöser-Symbol, Umschalter-Icons, Zoom-Badge, Kopf-Chips) um die eigene Achse — **300 ms**, Easing `cubic-bezier(0.2, 0, 0, 1)`.
 - **Modus-Beschriftungen:** Bleiben in der Leiste gedreht (quer lesbar, wie gedruckt).
-- **Einstellungs-Blatt:** Dreht sich als gesamtes Paneel in die physische Unterkante (`ui_rotation`), alle Inhalte stehen aufrecht zum Nutzer.
+- **Einstellungs-Blatt:** Bleibt wie alles andere unten stehen, nur die Zeichen in den Knöpfen drehen sich mit.
 - **Dateien:** EXIF-Orientierung (Fotos) und Video-Rotations-Hint folgen immer der realen physischen Orientierung.
 
 ---
