@@ -127,7 +127,8 @@ internal fun LastCaptureThumbnail(
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, media?.uri, ThumbnailCache.generation) {
+    // A screen that takes over (photo <-> pano) has the picture in its first frame, no placeholder in between (#374).
+    val bitmap by produceState(initialValue = media?.let { ThumbnailCache.peek(it.uri) }, media?.uri, ThumbnailCache.generation) {
         value = media?.let { m ->
             val loaded = ThumbnailCache.loadThumbnail(context, m.uri)
             // Medium deleted meanwhile; other failures only leave the placeholder.

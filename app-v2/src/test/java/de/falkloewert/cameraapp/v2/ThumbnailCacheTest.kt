@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,6 +36,16 @@ class ThumbnailCacheTest {
         assertEquals(Result.success("bitmap-1"), second)
         assertEquals(1, loads.get())
         storeScope.cancel()
+    }
+
+    @Test
+    fun peekGivesOnlyWhatIsDecoded() = runTest {
+        val store = ThumbnailStore<String>(scope = this)
+        assertNull(store.peek("content://media/1"))
+        store.load("content://media/1") { "bitmap" }
+        assertEquals("bitmap", store.peek("content://media/1"))
+        store.clear()
+        assertNull(store.peek("content://media/1"))
     }
 
     @Test

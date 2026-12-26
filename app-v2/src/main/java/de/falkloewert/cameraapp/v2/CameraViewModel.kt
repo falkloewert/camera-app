@@ -503,6 +503,8 @@ class CameraViewModel(
      * video, slow motion and time lapse: start, or stop while recording (never delayed).
      */
     fun onShutter() {
+        // The camera screen still shows for a moment while a guided series is about to replace it.
+        if (_guided.value != null) return
         val state = engine.state.value
         if (state.mode == CaptureMode.PHOTO && state.astroMode && !state.dual) return onAstroShutter()
         if (state.nightCaptureRunning) {

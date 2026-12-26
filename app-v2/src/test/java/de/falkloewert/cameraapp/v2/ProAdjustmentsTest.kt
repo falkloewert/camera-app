@@ -29,6 +29,9 @@ class ProAdjustmentsTest {
         val switching = screen(photo.copy(binding = BindingStatus.BINDING))
         assertTrue(switching.photoDockBinding)
         assertFalse(switching.canOpenPro)
+        // Coming from pano nothing is bound yet: the Regler is there from the first frame.
+        assertTrue(screen(photo.copy(binding = BindingStatus.UNBOUND)).photoDockBinding)
+        assertFalse(screen().photoDockBinding)
         assertTrue(switching.proSheetAllowed)
         assertNull(screen(photo.copy(boundNight = true), countdown = 2).nightPill)
         assertFalse(screen(photo.copy(dual = true)).canOpenPro)

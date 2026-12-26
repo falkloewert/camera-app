@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -24,7 +25,6 @@ import de.falkloewert.cameraapp.core.ui.components.FADE_MS
 import de.falkloewert.cameraapp.core.ui.components.Level
 import de.falkloewert.cameraapp.core.ui.components.LevelReading
 import de.falkloewert.cameraapp.core.ui.components.LevelSense
-import de.falkloewert.cameraapp.core.ui.components.rememberLevelMorph
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.min
@@ -113,7 +113,6 @@ internal fun turnBetween(a: FloatArray, b: FloatArray): Float {
 internal fun ViewfinderLevel(active: Boolean, front: Boolean, focusing: Boolean, modifier: Modifier = Modifier) {
     val focus by rememberUpdatedState(focusing)
     val view = LocalView.current
-    val morph = rememberLevelMorph()
     // Stands still while the level fades out.
     var reading by remember { mutableStateOf<LevelReading?>(null) }
     var shown by remember { mutableStateOf(false) }
@@ -145,8 +144,11 @@ internal fun ViewfinderLevel(active: Boolean, front: Boolean, focusing: Boolean,
     }
     AnimatedVisibility(shown, modifier, enter = fadeIn(tween(FADE_MS)), exit = fadeOut(tween(FADE_MS))) {
         reading?.let {
-            Level(it, morph, Modifier.fillMaxSize().testTag(Control.LEVEL.name)) {
-                if (shown) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            // Line and cross never change over here, see [LevelGate]. Even if one comes while the other still fades.
+            key(it.steep) {
+                Level(it, Modifier.fillMaxSize().testTag(Control.LEVEL.name)) {
+                    if (shown) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                }
             }
         }
     }

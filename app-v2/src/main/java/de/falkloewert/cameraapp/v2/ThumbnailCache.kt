@@ -41,6 +41,9 @@ internal class ThumbnailStore<T : Any>(
         }
     }
 
+    /** What is decoded already, without waiting. */
+    fun peek(key: String): T? = synchronized(lock) { cache[key] }
+
     suspend fun load(key: String, loader: suspend (String) -> T): Result<T> {
         val deferred = synchronized(lock) {
             cache[key]?.let { return Result.success(it) }
@@ -82,6 +85,8 @@ internal object ThumbnailCache {
         store.clear()
         generation++
     }
+
+    fun peek(uri: String): ImageBitmap? = store.peek(uri)
 
     suspend fun loadThumbnail(context: Context, uri: String): Result<ImageBitmap> {
         val resolver = context.applicationContext.contentResolver

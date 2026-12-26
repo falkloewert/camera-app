@@ -4,8 +4,11 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ExperimentalComposeApi
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.monotonicFrameClock
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -15,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -97,11 +101,21 @@ class ModeBarState internal constructor(private val scope: CoroutineScope) {
         glide(selectAtEnd = target != before && enabled)
     }
 
+    /** Returns once no glide is under way. A new one started meanwhile counts too. */
+    suspend fun awaitRest() {
+        while (true) motion?.takeIf { it.isActive }?.join() ?: return
+    }
+
+    @OptIn(ExperimentalComposeApi::class)
     private fun glide(selectAtEnd: Boolean = false) {
         motion?.cancel()
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val end = target.toFloat()
-            if (position != end) animate(position, end, animationSpec = ModeSnap) { value, _ -> position = value }
+            if (position != end) {
+                withContext(SteadyClock(coroutineContext.monotonicFrameClock)) {
+                    animate(position, end, animationSpec = ModeSnap) { value, _ -> position = value }
+                }
+            }
             if (selectAtEnd) select(ids[target])
             // The app needs a moment to show the new mode, usually far less than the glide.
             repeat(CONFIRM_FRAMES) { withFrameNanos { } }
@@ -115,6 +129,26 @@ class ModeBarState internal constructor(private val scope: CoroutineScope) {
 
     private companion object {
         const val CONFIRM_FRAMES = 3
+    }
+}
+
+/**
+ * A long frame, like the one in which the screen answers the first tap after the start, holds the glide up instead of
+ * making it leap (#374).
+ */
+private class SteadyClock(private val frames: MonotonicFrameClock) : MonotonicFrameClock {
+    private var last = 0L
+    private var time = 0L
+
+    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = frames.withFrameNanos { now ->
+        time = if (last == 0L) now else time + (now - last).coerceAtMost(MAX_STEP_NANOS)
+        last = now
+        onFrame(time)
+    }
+
+    private companion object {
+        /** Two frames at 60 Hz. */
+        const val MAX_STEP_NANOS = 34_000_000L
     }
 }
 

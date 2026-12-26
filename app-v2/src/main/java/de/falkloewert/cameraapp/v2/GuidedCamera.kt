@@ -11,13 +11,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
@@ -26,30 +25,36 @@ import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.panorama.PanoramaScreen
+import de.falkloewert.cameraapp.feature.panorama.SeriesExit
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.first
 
-/** CameraScreen detaches its preview on disposal before the series opens a dedicated 4:3 session. */
+/** CameraScreen detaches its preview on disposal before the series opens a dedicated 4:3 session; [handover] bridges the gap. */
 @Composable
 internal fun GuidedCamera(
     vm: CameraViewModel,
     state: CameraScreenState,
     mode: ScreenMode,
+    /** The camera is wanted again and replaces this screen in a moment. */
+    leaving: Boolean,
     modeBar: ModeBarState,
-    onLeave: (PreviewView) -> Unit,
+    handover: ViewfinderHandover,
+    updateAvailable: Boolean,
 ) {
     val caps by vm.capabilities.collectAsStateWithLifecycle()
     val angle = rememberAnimatedGlyphRotation(state.glyphRotation)
     val footer = with(LocalDensity.current) {
         CameraFooter(WindowInsets.navigationBars.getBottom(this).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
     }
-    if (mode !in state.worldModes) {
+    // Leaving, [state] is already the next mode's, maybe of the other world: this screen stays whole until it is replaced.
+    var modes by remember { mutableStateOf(state.worldModes) }
+    if (!leaving) modes = state.worldModes
+    if (mode !in modes) {
         LaunchedEffect(mode) { vm.closeGuided() }
         return
     }
-    val entry = ControlMap.entry(mode)
+    val filmchen = vm.filmchen?.state?.collectAsStateWithLifecycle()?.value
     val sphere = mode == ScreenMode.SPHERE
-    val items = cameraModeItems(state.worldModes)
+    val items = cameraModeItems(modes)
     // The series owns its lens (button and double tap); the arrows follow what it reports.
     val initialFacing = remember { if (sphere) LensFacing.BACK else state.lens }
     var facing by remember { mutableStateOf(initialFacing) }
@@ -61,12 +66,10 @@ internal fun GuidedCamera(
         if (kind == ScreenMode.SPHERE && facing != LensFacing.BACK) flipLens()
         vm.chooseGuided(kind)
     }
-    // Runs before the frame that takes the series away, so its preview still has a picture to hand over.
     var preview by remember { mutableStateOf<PreviewView?>(null) }
-    LaunchedEffect(Unit) {
-        vm.guided.first { it == null }
-        preview?.let(onLeave)
-    }
+    val cover = remember { SeriesCover(handover.take()) }
+    preview?.let { handover.Offer(it, cover::held) }
+    val band = with(LocalDensity.current) { cameraTopInsets.getTop(this).toDp() }
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
         PanoramaScreen(
             sphere = sphere,
@@ -76,6 +79,13 @@ internal fun GuidedCamera(
             onClose = vm::closeGuided,
             onPreview = { preview = it },
             shutterBottom = footer.shutterBottom,
+            viewfinder = { PhotoViewfinder(footer, it) },
+            cover = {
+                cover.Content(preview)
+                handover.Leaving()
+            },
+            exit = if (leaving) SeriesExit(state.zoomChips, state.shutter) else null,
+            beforeRebind = { preview?.let { cover.freeze(it) } },
             switchButton = { flip ->
                 SideEffect { flipLens = flip }
                 LensSwitchButton(enabled = true, angle, switchTurn, onClick = flip)
@@ -85,20 +95,16 @@ internal fun GuidedCamera(
             },
             chrome = { busy, lens ->
                 SideEffect { facing = lens.facing }
-                val light = when {
-                    lens.facing == LensFacing.FRONT -> LightKind.RING
-                    lens.hasFlashUnit -> LightKind.FLASH
-                    else -> null
-                }
-                val locks = entry.locked.filterTo(mutableSetOf()) { it != Control.DUAL || caps.supportsDual }
+                val shown = if (leaving) state else state.toward(mode, lens, caps.supportsDual)
                 val visibility = if (busy) Presence.GONE else Presence.SHOWN
-                Presence(visibility, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+                Presence(visibility, Modifier.align(Alignment.TopEnd).padding(top = railTop(band), end = CameraSpacing.Sm, bottom = footer.zoomTop + CameraSpacing.Sm)) {
                     Rail(
-                        rail = RailState(locked = RailLock(mode, locks, light)), filmchen = null, glyphAngle = angle,
+                        rail = shown.rail, filmchen = filmchen?.takeIf { it.loaded && shown.showFilmchen }, glyphAngle = angle,
                         onLight = {}, onNight = {}, onDual = {}, onFilmchen = {}, onFilmchenBounds = {},
                         onTimer = {}, capsule = null, onCapsule = {}, onGrid = {}, onPauseTimer = {}, onSwitchLens = {},
                     )
                 }
+                HelpButton(shown, updateAvailable, angle, Modifier.align(Alignment.TopEnd).offset(y = helpButtonTop(band)), onClick = {})
                 // After the series' own handler, so Back closes the sheet first.
                 BackHandler(enabled = sheet.visible && !busy) { sheet.moveTo(false) }
                 LaunchedEffect(busy) { if (busy && sheet.visible) sheet.moveTo(false) }
@@ -108,10 +114,10 @@ internal fun GuidedCamera(
                             alpha = (sheet.position.requireOffset() / sheet.heightPx).coerceIn(0f, 1f)
                         }) {
                             ModeBar(
-                                items, mode.barMode.modeBarId(), { item -> state.modeOfBarItem(item.id)?.let(vm::selectBarMode) },
+                                items, (shown.barMode.takeIf { it in modes } ?: mode.barMode).modeBarId(), { item -> state.modeOfBarItem(item.id)?.let(vm::selectBarMode) },
                                 enabled = !busy && !sheet.visible, state = modeBar,
                             )
-                            GuidedDock(mode, vm::selectWorld, angle) { sheet.moveTo(true) }
+                            Dock(shown, angle, onOpenSettings = {}, sheet, vm, onOpenPanel = {}, onOpenSeries = { sheet.moveTo(true) })
                         }
                     }
                     if (sheet.visible) {
@@ -120,7 +126,7 @@ internal fun GuidedCamera(
                                 .proSheetDrag(sheet, !busy),
                         ) {
                             Locked(!sheet.dragging && !sheet.position.targetValue) {
-                                PanoSheet(state.worldModes.filter { it.guided }, mode, angle, ::choose) { sheet.moveTo(false) }
+                                PanoSheet(modes.filter { it.guided }, mode, angle, ::choose) { sheet.moveTo(false) }
                             }
                         }
                     }
@@ -130,21 +136,12 @@ internal fun GuidedCamera(
     }
 }
 
-/** Same places as the camera's dock; the settings have nothing for a series. */
+/** The 4:3 photo's place on the camera screen, so the picture and the level stand still between the two (#374). */
 @Composable
-private fun GuidedDock(kind: ScreenMode, onWorld: (CaptureWorld) -> Unit, angle: State<Float>, onOpen: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = CameraSpacing.Md).padding(top = CameraSpacing.Md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spacer(Modifier.weight(1f))
-        WorldSwitch(CaptureWorld.PHOTO, onWorld, angle)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            val label = ControlMap.entry(kind).label
-            DockPill(
-                kind.kindIcon(), label, stringResource(R.string.pano_pill, stringResource(R.string.mode_pano), label), onOpen,
-                Modifier.testTag(Control.PANO_PILL.name),
-            )
-        }
+private fun PhotoViewfinder(footer: CameraFooter, content: @Composable BoxScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
+        val aspect = viewfinderAspectForWindow(viewfinderAspect(CaptureMode.PHOTO), maxWidth > maxHeight)
+        val width = viewfinderWidth(maxWidth, (maxHeight - footer.dockHeight).coerceAtLeast(0.dp), aspect)
+        Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect), content = content)
     }
 }

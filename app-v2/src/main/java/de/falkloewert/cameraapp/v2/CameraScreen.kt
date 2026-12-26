@@ -1,6 +1,5 @@
 package de.falkloewert.cameraapp.v2
 
-import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.compose.BackHandler
@@ -45,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,7 +58,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -97,8 +96,6 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -110,7 +107,7 @@ private const val MOVING_BUBBLE_CONTROLS_ALPHA = 0.3f
 private class FocusTap(val offset: Offset, val showSliders: Boolean)
 
 /** Width of the viewfinder of [aspect] (width to height) that fits [maxWidth] by [maxHeight]. */
-private fun viewfinderWidth(maxWidth: Dp, maxHeight: Dp, aspect: Float): Dp = minOf(maxWidth, maxHeight * aspect)
+internal fun viewfinderWidth(maxWidth: Dp, maxHeight: Dp, aspect: Float): Dp = minOf(maxWidth, maxHeight * aspect)
 
 /** Container color of controls floating over the live viewfinder. */
 internal fun overlayContainer(): Color = CameraChromeColors.overlayContainer
@@ -121,14 +118,14 @@ internal fun overlayContainer(): Color = CameraChromeColors.overlayContainer
  * at the bottom, recording timer and snackbar on top, and a notice card when the camera is dead.
  */
 @Composable
-fun CameraScreen(
+internal fun CameraScreen(
     viewModel: CameraViewModel,
     state: CameraScreenState,
     modeBar: ModeBarState,
     onMicHintClick: () -> Unit,
     updateAvailable: Boolean = false,
-    /** The last picture of the guided series the camera comes from. */
-    guidedPicture: Deferred<Bitmap?>? = null,
+    /** The last picture of the guided series the camera comes from, and the camera's own for the way there. */
+    handover: ViewfinderHandover,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -144,15 +141,16 @@ fun CameraScreen(
     val scope = rememberCoroutineScope()
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
-    val frozen = remember(previewView) { FrozenFrame(previewView, guidedPicture) }
-    LaunchedEffect(frozen) { frozen.adoptGuided() }
+    val arriving = remember { handover.take() }
+    val frozen = remember(previewView) { FrozenFrame(previewView, arriving?.image) }
     var lastShownAspect by remember { mutableFloatStateOf(state.viewfinderAspect) }
     val shownViewfinderAspect = state.displayAspect(lastShownAspect, frozen.protectSurface, frozen.image != null)
     // Commit only an applied layout. The overlay and the resize must appear in the same frame.
     if (shownViewfinderAspect != lastShownAspect) SideEffect { lastShownAspect = shownViewfinderAspect }
     val blackProbe = remember(previewView) { BlackFrameProbe(previewView) }
     val frozenAlpha = remember { Animatable(1f) }
-    val frozenDim = remember { Animatable(0f) }
+    val frozenDim = remember { Animatable(arriving?.dim ?: 0f) }
+    handover.Offer(previewView) { frozen.image?.let { HeldPicture(it, frozenDim.value) } }
     val bind = {
         viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, frozen::streaming, frozen::preparePreview) {
             frozen.freeze()
@@ -187,35 +185,11 @@ fun CameraScreen(
         // Every session (also dual, night, slow motion and time lapse) may report STREAMING while its surface is
         // still black for a moment (dual bubble up to 300 ms on the Pixel 9 Pro after a swap): wait bounded for a
         // picture before fading, so the frozen frame never hands over to a black frame.
-        var useFastProbe = true
-        var blackSince = 0L
-        withTimeoutOrNull(BLACK_FRAME_MAX_MS) {
-            while (true) {
-                val black = if (useFastProbe) {
-                    when (blackProbe.checkFast()) {
-                        BlackCheck.BLACK -> {
-                            val now = SystemClock.elapsedRealtime()
-                            if (blackSince == 0L) blackSince = now
-                            now - blackSince < DARK_SCENE_MS
-                        }
-                        BlackCheck.NO_PICTURE -> true
-                        BlackCheck.NOT_BLACK -> false
-                        BlackCheck.UNAVAILABLE -> {
-                            useFastProbe = false
-                            previewView.showsBlackFallback()
-                        }
-                    }
-                } else {
-                    previewView.showsBlackFallback()
-                }
-                if (!black) break
-                delay(if (useFastProbe) BLACK_FRAME_POLL_MS else BLACK_FRAME_FALLBACK_POLL_MS)
-            }
-        }
+        val fast = blackProbe.awaitPicture()
         // Dual streams a moment before it counts as bound. Until then the lens cue stands, and it goes before the picture comes.
         withTimeoutOrNull(BLACK_FRAME_MAX_MS) { snapshotFlow { binding && notice == null }.first { !it } }
         // Allow one extra frame for the less precise fallback before starting the fade.
-        repeat(if (useFastProbe) 1 else 2) { withFrameNanos { } }
+        repeat(if (fast) 1 else 2) { withFrameNanos { } }
         // What the user waits for (#302): the engine's "State BINDING" line is the tap, this one the new picture.
         Log.d("CameraScreen", "Switch picture ${SystemClock.elapsedRealtime() - frozenAt} ms after the frozen frame (stream=$streamMs)")
         frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS, easing = LinearEasing))
@@ -232,7 +206,6 @@ fun CameraScreen(
         viewModel.onMessageShown(message.id)
     }
 
-    ImmersiveStatusBar()
     val glyphAngle = rememberAnimatedGlyphRotation(state.glyphRotation)
     val switchTurn = rememberSwitchTurn(state.lens)
     val chrome = CameraChromeColors
@@ -248,7 +221,8 @@ fun CameraScreen(
     // The dark tone belongs to the frozen frame: it starts with every new one, stays over a rebind that keeps it and
     // fades out with it. Also makes the white lens cue read over a white scene. Not while recording (Falk 2026-12-23).
     LaunchedEffect(frozen.image) {
-        frozenDim.snapTo(0f)
+        // The one brought along goes on from its tone.
+        if (frozen.image == null || frozen.image !== arriving?.image) frozenDim.snapTo(0f)
         if (frozen.image != null && !currentState.isRecording) {
             frozenDim.animateTo(FROZEN_FRAME_DIM, tween(FROZEN_FRAME_DIM_MS, easing = LinearOutSlowInEasing))
         }
@@ -355,20 +329,8 @@ fun CameraScreen(
                     .size(width, width / aspect),
             ) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-                frozen.image?.let {
-                    Image(
-                        it,
-                        contentDescription = null,
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = frozenAlpha.value }
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(Color.Black, alpha = frozenDim.value)
-                            },
-                        contentScale = ContentScale.Crop,
-                    )
-                }
+                frozen.image?.let { FrozenPicture(it, alpha = { frozenAlpha.value }, dim = { frozenDim.value }) }
+                handover.Leaving()
                 if (state.showGrid) ThirdsGrid()
                 // Below the gestures and the bubble. Not behind an open sheet, where it would still buzz.
                 ViewfinderLevel(
@@ -624,31 +586,13 @@ fun CameraScreen(
                 .graphicsLayer { alpha = controlsAlpha.value },
         )
 
-        // The „?“ in the black band over the viewfinder, like Google Camera (#138), in the column of the rail's buttons.
-        FadeAway(
-            state.showHelp.takeIf { it },
-            Modifier
-                .align(Alignment.TopEnd)
-                .offset(y = helpButtonTop(band))
-                .padding(end = HELP_BUTTON_END),
-        ) {
-            IconButton(
-                onClick = viewModel::openHelp,
-                modifier = Modifier
-                    .testTag(Control.HELP.name)
-                    .graphicsLayer { alpha = controlsAlpha.value },
-            ) {
-                // A newer release (#138): the dot of M3's small badge, like an app icon's.
-                BadgedBox(badge = { if (updateAvailable) Badge() }) {
-                    Icon(
-                        painterResource(R.drawable.ic_help),
-                        contentDescription = stringResource(R.string.help),
-                        tint = if (state.ringLight) Color.Black else Color.White,
-                        modifier = Modifier.size(HELP_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
-                    )
-                }
-            }
-        }
+        HelpButton(
+            state,
+            updateAvailable,
+            glyphAngle,
+            Modifier.align(Alignment.TopEnd).offset(y = helpButtonTop(band)).graphicsLayer { alpha = controlsAlpha.value },
+            onClick = viewModel::openHelp,
+        )
 
         FadeAway(state.notice, Modifier.align(Alignment.Center)) { notice ->
             NoticeCard(notice = notice, onRetry = { bind() })
@@ -753,6 +697,30 @@ internal fun helpButtonTop(band: Dp): Dp = maxOf((band - CameraSpacing.MinTouchT
 /** Top of the rail: 8 dp under the band, lower only where the „?“ would reach it (a band under 40 dp, not the Pixel 9 Pro). */
 internal fun railTop(band: Dp): Dp =
     maxOf(band + CameraSpacing.Sm, helpButtonTop(band) + CameraSpacing.MinTouchTarget + CameraSpacing.Xs)
+
+/** The „?“ in the black band over the viewfinder, like Google Camera (#138), in the column of the rail's buttons. */
+@Composable
+internal fun HelpButton(
+    state: CameraScreenState,
+    updateAvailable: Boolean,
+    glyphAngle: State<Float>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    FadeAway(state.showHelp.takeIf { it }, modifier.padding(end = HELP_BUTTON_END)) {
+        IconButton(onClick = onClick, modifier = Modifier.testTag(Control.HELP.name)) {
+            // A newer release (#138): the dot of M3's small badge, like an app icon's.
+            BadgedBox(badge = { if (updateAvailable) Badge() }) {
+                Icon(
+                    painterResource(R.drawable.ic_help),
+                    contentDescription = stringResource(R.string.help),
+                    tint = if (state.ringLight) Color.Black else Color.White,
+                    modifier = Modifier.size(HELP_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
+                )
+            }
+        }
+    }
+}
 
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
 @Composable

@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -26,12 +25,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -51,6 +50,8 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
+import de.falkloewert.cameraapp.core.ui.components.LocalPillPlaces
+import de.falkloewert.cameraapp.core.ui.components.PillPlaces
 import de.falkloewert.cameraapp.core.ui.components.rememberModeBarState
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupCard
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
@@ -61,10 +62,6 @@ import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import de.falkloewert.cameraapp.feature.gallery.GalleryScreen
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.SphereViewer
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen,
@@ -76,14 +73,19 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filmchenEditor by viewModel.filmchenEditor.collectAsStateWithLifecycle()
     val guided by viewModel.guided.collectAsStateWithLifecycle()
+    val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
     val gallery by viewModel.gallery.collectAsStateWithLifecycle()
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
     // Shared by the camera and the guided series, so a tap survives the change between them (#328).
     val modeBar = rememberModeBarState()
-    val scope = rememberCoroutineScope()
-    // The last picture of a guided series on its way to the camera screen that follows it (#335).
-    val guidedPicture = remember { AtomicReference<Deferred<Bitmap?>?>() }
+    // Camera and guided series replace each other a moment after the tap, once the leaving one stands still (#374).
+    val handover = remember { ViewfinderHandover() }
+    var shownGuided by remember { mutableStateOf(guided) }
+    LaunchedEffect(guided) {
+        if ((guided == null) != (shownGuided == null)) handover.leave(modeBar) else handover.stay()
+        shownGuided = guided
+    }
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     LaunchedEffect(panorama.finished) {
         panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.taken) }
@@ -225,6 +227,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val pages = rememberSaveableStateHolder()
     LaunchedEffect(gallery == null) { if (gallery == null) pages.removeState(GALLERY_PAGE) }
 
+    // Pills that camera and guided series both have grow from one into the other (#374).
+    val pillPlaces = remember { PillPlaces() }
     when (state.access) {
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
         // Instead of the camera, which unbinds meanwhile.
@@ -302,25 +306,31 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         } else if (helpOpen) {
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
-        } else if (guided != null) {
-            GuidedCamera(viewModel, state, checkNotNull(guided), modeBar) { preview ->
-                guidedPicture.set(scope.async(start = CoroutineStart.UNDISPATCHED) { preview.guidedPicture() })
-            }
         } else {
-            CameraScreen(
-                viewModel = viewModel,
-                state = state,
-                modeBar = modeBar,
-                updateAvailable = updateStatus is UpdateStatus.Available,
-                guidedPicture = remember { guidedPicture.getAndSet(null) },
-                onMicHintClick = {
-                    if (state.micAccess == CameraAccess.SETTINGS) {
-                        askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
-                    } else {
-                        requestPermissions()
-                    }
-                },
-            )
+            // Over both, so the bar does not flash up between them.
+            ImmersiveStatusBar()
+            CompositionLocalProvider(LocalPillPlaces provides pillPlaces) {
+                val series = shownGuided
+                if (series != null) GuidedCamera(viewModel, state, series, leaving = guided == null, modeBar, handover, updateStatus is UpdateStatus.Available)
+                else CameraScreen(
+                    viewModel = viewModel,
+                    // Everything already turns into the series that comes next.
+                    state = guided?.let { next ->
+                        val lens = capabilities.forFacing(if (next == ScreenMode.SPHERE) LensFacing.BACK else state.lens)
+                        lens?.let { state.toward(next, it, capabilities.supportsDual) }
+                    } ?: state,
+                    modeBar = modeBar,
+                    updateAvailable = updateStatus is UpdateStatus.Available,
+                    handover = handover,
+                    onMicHintClick = {
+                        if (state.micAccess == CameraAccess.SETTINGS) {
+                            askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            requestPermissions()
+                        }
+                    },
+                )
+            }
         }
         else -> PermissionScreen(
             access = state.access,
