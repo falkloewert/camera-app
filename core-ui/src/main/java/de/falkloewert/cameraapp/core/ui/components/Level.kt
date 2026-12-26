@@ -2,7 +2,6 @@ package de.falkloewert.cameraapp.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -122,10 +121,6 @@ class LevelSense {
 private fun degrees(radians: Float) = radians * 180f / PI.toFloat()
 private fun radians(degrees: Float) = degrees * PI.toFloat() / 180f
 
-/** Between the line (0) and the cross (1). Kept by the caller, so a level that comes back begins with the last shape. */
-@Composable
-fun rememberLevelMorph(): Animatable<Float, AnimationVector1D> = remember { Animatable(0f) }
-
 /**
  * The level of the viewfinder. Held upright: a fixed line with a mark in the middle, the horizon turning over it and a
  * shorter line that moves up and down with the pitch. Each turns yellow once it is straight, the fixed line when both
@@ -135,11 +130,12 @@ fun rememberLevelMorph(): Animatable<Float, AnimationVector1D> = remember { Anim
 @Composable
 fun Level(
     reading: LevelReading,
-    morph: Animatable<Float, AnimationVector1D>,
     modifier: Modifier = Modifier,
     onSnap: () -> Unit = {},
 ) {
     val snap by rememberUpdatedState(onSnap)
+    // Between the line (0) and the cross (1). Appears in the shape it needs, only a change while it is there moves.
+    val morph = remember { Animatable(if (reading.steep) 1f else 0f) }
     var seen by remember { mutableStateOf(reading) }
     LaunchedEffect(reading.rollLevel, reading.pitchLevel, reading.plumb) {
         val before = seen
@@ -234,7 +230,7 @@ private fun DrawScope.line(from: Offset, to: Offset, color: Color) {
 
 /** Quick enough to feel attached, slow enough to hide the steps of the sensor. No overshoot. */
 @Composable
-private fun glide(target: Float) = animateFloatAsState(target, spring(dampingRatio = 1f, stiffness = 600f), label = "glide")
+fun glide(target: Float) = animateFloatAsState(target, spring(dampingRatio = 1f, stiffness = 600f), label = "glide")
 
 @Composable
 private fun signal(reached: Boolean, label: String) =

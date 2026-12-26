@@ -66,7 +66,7 @@ internal fun WorldSwitch(
                 .offset { IntOffset(knobX.roundToPx(), 0) }
                 .size(WORLD_SWITCH_KNOB)
                 .clip(CircleShape)
-                .background(scheme.inverseSurface),
+                .background(scheme.primary),
         )
         Row(Modifier.matchParentSize()) {
             for ((option, icon, label) in listOf(
@@ -90,7 +90,7 @@ internal fun WorldSwitch(
                     Icon(
                         painter = painterResource(icon),
                         contentDescription = stringResource(label),
-                        tint = if (selected) scheme.inverseOnSurface else scheme.onSurface,
+                        tint = if (selected) scheme.onPrimary else scheme.onSurface,
                         modifier = Modifier.size(WORLD_SWITCH_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
                     )
                 }

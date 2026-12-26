@@ -56,19 +56,20 @@ Ausgabe: `Broadcast completed: result=-1, data="{"ok":true}"`.
 | `nachtautomatik` | `an` `aus` `wechseln` | Mond mit A in der Leiste; teilt sich die Wahl mit dem Blitz | Knopf da (Lichtsensor, Linse kann Nacht); in Dual gesperrt |
 | `raster` | `an` `aus` `wechseln` | Raster hinter dem Pfeil der Leiste | kein Countdown/Aufnahme/Nachtfoto |
 | `zoom` | eine der `zoomstufen` aus dem Status, z. B. `0.5` `2.0` | Zoom-Stufe über dem Auslöser | Stufen da (nicht während eines Nachtfotos) |
-| `pause` | `an` `aus` `wechseln` | Pause-Knopf; `aus` mit gesetztem Pause-Timer startet dessen Countdown (`countdown` im Status, `pausiert` bleibt bis zum Ende `true`); im Countdown gilt die Pause als aus: `aus` lässt ihn laufen, `an` und `wechseln` brechen ab wie ein Tipp | laufende Aufnahme in Video, Dual-Video oder Zeitraffer |
+| `pause` | `an` `aus` `wechseln` | Pause-Knopf; `aus` mit gesetztem Pause-Timer startet dessen Countdown (`countdown` im Status, `pausiert` bleibt bis zum Ende `true`); im Countdown gilt die Pause als aus: `aus` lässt ihn laufen, `an` und `wechseln` brechen ab wie ein Tipp | laufende Aufnahme in Video oder Dual-Video |
 | `pausetimer` | `0` `3` `5` `10` | Pause-Timer der Leiste (#197) | pausierte Aufnahme, kein Countdown |
-| `staerke` | Zeitlupe: eine der `staerke.werte` (`4` `8`); Zeitraffer: `auto` oder jeder ganzzahlige Faktor `1` bis `1800` (Vorgaben `5` `10` `30` `120`) | Stärke-Pille im Dock rechts bzw. Einstell-Pille/Feinrad über dem Auslöser | Zeitlupe/Zeitraffer, vor der Aufnahme, kein Countdown |
+| `staerke` | einer der `staerke.werte`, z. B. `4` `8` (Zeitlupe) oder `5` `10` `30` `120` (Zeitraffer) | Stufen-Pille „Geschwindigkeit“ über dem Auslöser (ohne das Blatt zu öffnen) | Zeitlupe/Zeitraffer, vor der Aufnahme, kein Countdown |
 | `helligkeit` | Stufe `helligkeit.min` bis `helligkeit.max`, `0` = neutral | Helligkeits-Schieber am Fokus-Ring (ohne Tipp in den Sucher) | Feld `helligkeit` nicht `null` (nicht in der Nacht-Sitzung) |
 | `warm` | `-1` (kalt) bis `1` (warm) | Warm/Kalt-Schieber | Feld `warm` nicht `null` (nicht in Nacht, Dual, Zeitlupe) |
 | `zuruecksetzen` | – | Verstellt-Hinweis: Helligkeit und Warm auf neutral | immer (nichts verstellt: ok, ohne Wirkung) |
 | `seitenverhaeltnis` | `4:3` `16:9` | Zeile im Einstellungs-Blatt (ohne es zu öffnen) | Zeile in `einstellungen` |
+| `fotoaufloesung` | z. B. `12mp` `8mp` | Zeile im Reiter Pro (#225) | Zeile in `einstellungen` (Foto) |
 | `aufloesung` | z. B. `fhd` `uhd` | Zeile im Einstellungs-Blatt | Zeile in `einstellungen` (Video, Zeitraffer, nicht während der Aufnahme) |
-| `filmchen` | `aus` `neu` oder ein offenes Filmchen (Ordner) | Filmchen-Blatt: Ziel der nächsten Aufnahme | Filmchen-Knopf da. Umbenennen, Löschen, Editor bleiben bei Menschen |
+| `filmchen` | `aus` `an` (das letzte, sonst neu) `neu` oder ein offenes Filmchen (Ordner) | Filmchen-Kapsel und -Blatt: Ziel der nächsten Aufnahme | Filmchen-Knopf da. Umbenennen, Löschen, Editor bleiben bei Menschen |
 | `kamera` | `hinten` `vorne` | Kamera-wechseln-Knopf, beim Filmen der oben in der Leiste (#195) | Knopf aktiv (gleiche Linse: nichts zu tun, ok) |
 | `foto` | – | Foto-Knopf beim Filmen rechts neben dem Auslöser (#195); die Aufnahme läuft weiter, auch pausiert | `foto` im Status `true` (Video oder Dual-Video läuft) |
 | `ausloesen` | – | Auslöser (Foto, Video Start/Stopp, Countdown oder laufendes Nachtfoto abbrechen) | Auslöser aktiv (`bereit`) |
-| `seite` | `hilfe` `filmchen-liste` `kamera` | „?“, „Alle Filmchen“ bzw. Zurück | von der Kamera-Seite, „?“ bzw. Filmchen-Knopf sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
+| `seite` | `hilfe` `galerie` `filmchen-liste` `kamera` | „?“, Vorschaubild, dort Reiter „Filmchen“ bzw. Zurück | (`galerie` öffnet nach einem Filmchen-Clip dessen Editor) von der Kamera-Seite, „?“ bzw. Vorschaubild sichtbar (nicht bei Aufnahme, Countdown, Nachtfoto) |
 | `warte` | – | – | immer (App offen), siehe unten |
 
 Alle Befehle außer `status`, `seite` und `warte` gehen nur auf der Kamera-Seite. Gleicher Modus, gleiche Linse, `an` bei schon an: ok, ohne Wirkung.
@@ -107,7 +108,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 
 | Feld | Werte |
 |---|---|
-| `seite` | `kamera` `hilfe` `filmchen-liste` `filmchen-editor` `berechtigung` |
+| `seite` | `kamera` `hilfe` `galerie` `filmchen-liste` `filmchen-editor` `berechtigung` |
 | `modus` | wie bei `modus`; Dual ist kein Modus, sondern `dual` |
 | `welt` | `foto` `video` |
 | `dual` | `true` `false` |
@@ -118,7 +119,7 @@ Antwortet, sobald erreicht (`{"ok":true,"gewartet":420,"status":{…}}`), sonst 
 | `nachtautomatik`, `raster` | `true` `false`, `null`, solange der Knopf fehlt (Nacht-Automatik: auch ohne Lichtsensor) |
 | `zoom` | Zoom der Kamera (zwei Nachkommastellen) |
 | `zoomstufen` | die festen Stufen über dem Auslöser, Werte für `zoom` (Zwischenwerte des Rads gehen nur per Finger); leer, solange sie fehlen |
-| `staerke` | Zeitlupe `{"wert":8,"werte":[8,4]}`; Zeitraffer `{"wert":5,"auto":true,"werte":[5,10,30,120]}` (aufgelöster Faktor und Auto-Kennzeichen), sonst `null` |
+| `staerke` | `{"wert":8,"werte":[4,8]}` in Zeitlupe/Zeitraffer vor der Aufnahme, sonst `null` |
 | `helligkeit` | `{"wert","min","max"}` in Stufen, `null`, wo die Sitzung keine Belichtungskorrektur hat (Nacht) |
 | `warm` | `-1` bis `1`, `null`, wo die Sitzung keinen Weißabgleich verschiebt |
 | `einstellungen` | Zeilen des Einstellungs-Blatts mit `wert` und `werte`, `null`, solange es gesperrt ist oder nichts hat |

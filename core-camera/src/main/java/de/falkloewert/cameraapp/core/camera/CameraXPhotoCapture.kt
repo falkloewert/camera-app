@@ -76,9 +76,7 @@ internal class PhotoCapture(
                 val started = attachment()?.lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
                 val current = state.value
                 if (started && current.binding == BindingStatus.BOUND && !current.nightCaptureRunning) {
-                    val millis = runCatching { capture.realtimeCaptureLatencyEstimate }
-                        .onFailure { Log.w(TAG, "Night estimate failed", it) }
-                        .getOrNull()
+                    val millis = latencyEstimate(capture)
                         ?.takeIf { it != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY }
                         ?.let { it.captureLatencyMillis + it.processingLatencyMillis }
                     if (millis != current.nightEstimateMs) emit(CameraEvent.NightEstimate(millis))
@@ -87,6 +85,14 @@ internal class PhotoCapture(
             }
         }
     }
+
+    private fun latencyEstimate(capture: ImageCapture) = runCatching { capture.realtimeCaptureLatencyEstimate }
+        .onFailure { Log.w(TAG, "Night estimate failed", it) }
+        .getOrNull()
+
+    /** Only these say something about the pipeline; a closed camera or full storage does not. */
+    private fun ImageCaptureException.blamesPipeline() =
+        imageCaptureError == ImageCapture.ERROR_CAPTURE_FAILED || imageCaptureError == ImageCapture.ERROR_UNKNOWN
 
     fun takePhoto() {
         if (state.value.dual) return takeDualPhoto()
@@ -121,13 +127,9 @@ internal class PhotoCapture(
                 override fun onError(exception: ImageCaptureException) {
                     // Attribute a failed shot to its original pipeline before Finished reconciles the plan.
                     // A closed camera (home, lens switch) or full storage says nothing about that pipeline.
-                    if (exception.imageCaptureError == ImageCapture.ERROR_CAPTURE_FAILED ||
-                        exception.imageCaptureError == ImageCapture.ERROR_UNKNOWN
-                    ) {
-                        if (capture.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) {
-                            Log.w(TAG, "Ultra HDR capture failed for ${state.value.lens}, rebinding with JPEG", exception)
-                            useCases.ultraHdrFailed += state.value.lens
-                        }
+                    if (exception.blamesPipeline() && capture.outputFormat == ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) {
+                        Log.w(TAG, "Ultra HDR capture failed for ${state.value.lens}, rebinding with JPEG", exception)
+                        useCases.ultraHdrFailed += state.value.lens
                     }
                     emit(failure(CameraErrorCode.CAPTURE_FAILED, exception.message))
                 }
@@ -146,9 +148,7 @@ internal class PhotoCapture(
         val values = contentValues(CaptureMode.PHOTO, Environment.DIRECTORY_PICTURES, folder)
         val pressedAt = SystemClock.elapsedRealtime()
         // A closing extension session throws here (see watchNightEstimate); the shot goes on without an estimate.
-        val estimate = runCatching { capture.realtimeCaptureLatencyEstimate }
-            .onFailure { Log.w(TAG, "Night estimate failed", it) }
-            .getOrNull()
+        val estimate = latencyEstimate(capture)
         if (estimate != null) {
             Log.i(TAG, "Night shot: estimate capture ${estimate.captureLatencyMillis} ms + processing ${estimate.processingLatencyMillis} ms")
             if (estimate != ImageCaptureLatencyEstimate.UNDEFINED_IMAGE_CAPTURE_LATENCY) {
@@ -188,9 +188,7 @@ internal class PhotoCapture(
                         }
                         activeNightShot = null
                         shot.file.delete()
-                        if (exception.imageCaptureError == ImageCapture.ERROR_CAPTURE_FAILED ||
-                            exception.imageCaptureError == ImageCapture.ERROR_UNKNOWN
-                        ) {
+                        if (exception.blamesPipeline()) {
                             Log.w(TAG, "Night capture failed for $lens, rebinding without", exception)
                             useCases.nightFailed += lens
                         }
@@ -237,10 +235,8 @@ internal class PhotoCapture(
     }
 
     fun cancelNightCapture() {
-        val shot = activeNightShot
-        shot?.canceled = true
-        activeNightShot = null
-        shot?.file?.delete()
+        abandonNightShot()
+        // Includes the file of the abandoned shot.
         clearNightCache()
         Log.i(TAG, "Night shot: canceled")
     }

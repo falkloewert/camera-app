@@ -509,6 +509,13 @@ impl OutputProjection {
     /// to a unit world ray.
     #[inline]
     pub fn output_to_world(&self, x: i32, y: i32) -> Vec3 {
+        self.output_to_world_f(f64::from(x), f64::from(y))
+    }
+
+    /// Maps fractional output canvas coordinates `(x, y)` (pixel center at `x + 0.5, y + 0.5`)
+    /// to a unit world ray.
+    #[inline]
+    pub fn output_to_world_f(&self, x: f64, y: f64) -> Vec3 {
         match *self {
             Self::Equirectangular {
                 yaw_min,
@@ -516,9 +523,9 @@ impl OutputProjection {
                 px_per_rad,
                 ..
             } => {
-                let yaw = yaw_min + (f64::from(x) + 0.5) / px_per_rad;
-                let pitch = (pitch_max - (f64::from(y) + 0.5) / px_per_rad)
-                    .clamp(-FRAC_PI_2 + 1e-6, FRAC_PI_2 - 1e-6);
+                let yaw = yaw_min + (x + 0.5) / px_per_rad;
+                let pitch =
+                    (pitch_max - (y + 0.5) / px_per_rad).clamp(-FRAC_PI_2 + 1e-6, FRAC_PI_2 - 1e-6);
                 yaw_pitch_to_dir(yaw, pitch)
             }
             Self::TransverseVertical {
@@ -528,13 +535,31 @@ impl OutputProjection {
                 px_per_rad,
                 ..
             } => {
-                let alpha = (alpha_min + (f64::from(x) + 0.5) / px_per_rad)
-                    .clamp(-FRAC_PI_2 + 1e-6, FRAC_PI_2 - 1e-6);
-                let beta = beta_max - (f64::from(y) + 0.5) / px_per_rad;
+                let alpha =
+                    (alpha_min + (x + 0.5) / px_per_rad).clamp(-FRAC_PI_2 + 1e-6, FRAC_PI_2 - 1e-6);
+                let beta = beta_max - (y + 0.5) / px_per_rad;
                 let (sa, ca) = alpha.sin_cos();
                 let (sb, cb) = beta.sin_cos();
                 // Transverse sphere ray in central-meridian frame, rotated to world yaw.
                 rot_center_yaw.mul_vec(Vec3::new(sa, ca * sb, ca * cb))
+            }
+        }
+    }
+
+    /// The angles of the picture for the app's viewer, in the words of GPano but not as GPano: Immich
+    /// refuses to edit what carries that (#345). Goes into a JPEG comment.
+    pub fn view_comment(&self) -> String {
+        match *self {
+            Self::Equirectangular {
+                full_pano_width,
+                cropped_top,
+                ..
+            } => format!(
+                "Panorama=\"horizontal\" FullPanoWidthPixels=\"{full_pano_width}\" CroppedAreaTopPixels=\"{cropped_top}\""
+            ),
+            Self::TransverseVertical { px_per_rad, .. } => {
+                let full = (TAU * px_per_rad).round() as u32;
+                format!("Panorama=\"vertical\" FullPanoWidthPixels=\"{full}\"")
             }
         }
     }

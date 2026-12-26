@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.falkloewert.cameraapp.core.ui.components.LOCKED_ALPHA
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import java.io.FileNotFoundException
 
@@ -42,6 +44,27 @@ internal val SIDE_CONTROL_SIZE = 56.dp
 /** The white disc of the photo button while recording (#195) and its camera glyph. */
 private val VIDEO_PHOTO_DISC = 40.dp
 private val VIDEO_PHOTO_GLYPH = 22.dp
+
+/** One look for the round buttons beside the shutter: see-through like the zoom pill (Falk 2026-12-23), on and off. */
+@Composable
+private fun sideButtonColors() = IconButtonDefaults.filledTonalIconButtonColors(
+    containerColor = overlayContainer(),
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    disabledContainerColor = overlayContainer(),
+)
+
+/** The lens switch right of the shutter, the same in every mode, also in a guided series. */
+@Composable
+internal fun LensSwitchButton(enabled: Boolean, glyphAngle: State<Float>, turn: State<Float>, onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
+        colors = sideButtonColors(),
+    ) {
+        SwitchArrows(36.dp, glyphAngle, turn)
+    }
+}
 
 /**
  * A photo while recording (#195), in the lens switch's place right of the shutter: a white disc with the camera, so
@@ -53,14 +76,15 @@ internal fun VideoPhotoButton(enabled: Boolean, glyphAngle: State<Float>, onClic
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.VIDEO_PHOTO.name),
+        colors = sideButtonColors(),
     ) {
         // White like a rail button that is on; grey like a disabled button while the photo waits (lens switch, stop).
-        val disc = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = LOCKED_ALPHA) }
+        val disc = MaterialTheme.colorScheme.primary.let { if (enabled) it else it.copy(alpha = LOCKED_ALPHA) }
         Box(Modifier.size(VIDEO_PHOTO_DISC).background(disc, CircleShape), contentAlignment = Alignment.Center) {
             Icon(
                 painter = painterResource(R.drawable.ic_mode_photo),
                 contentDescription = stringResource(R.string.video_photo),
-                tint = MaterialTheme.colorScheme.surface,
+                tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(VIDEO_PHOTO_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
             )
         }
@@ -74,6 +98,7 @@ internal fun PauseButton(paused: Boolean, counting: Boolean, enabled: Boolean, g
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.PAUSE.name),
+        colors = sideButtonColors(),
     ) {
         Icon(
             painter = painterResource(if (paused) R.drawable.ic_resume else R.drawable.ic_pause),
@@ -90,19 +115,20 @@ internal fun PauseButton(paused: Boolean, counting: Boolean, enabled: Boolean, g
     }
 }
 
-/** Thumbnail of the last capture; tap opens it in the gallery. Counter-rotates with the glyphs. */
+/** Thumbnail of the last capture; tap opens the gallery there, without one its overview. Counter-rotates with the glyphs. */
 @Composable
 internal fun LastCaptureThumbnail(
     media: SavedMedia?,
     glyphAngle: State<Float>,
-    onClick: (SavedMedia) -> Unit,
+    onClick: () -> Unit,
     onMissing: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, media?.uri, ThumbnailCache.generation) {
+    // A screen that takes over (photo <-> pano) has the picture in its first frame, no placeholder in between (#374).
+    val bitmap by produceState(initialValue = media?.let { ThumbnailCache.peek(it.uri) }, media?.uri, ThumbnailCache.generation) {
         value = media?.let { m ->
             val loaded = ThumbnailCache.loadThumbnail(context, m.uri)
             // Medium deleted meanwhile; other failures only leave the placeholder.
@@ -110,7 +136,7 @@ internal fun LastCaptureThumbnail(
             loaded.getOrNull()
         }
     }
-    val description = stringResource(if (media != null) R.string.open_last_capture else R.string.no_capture_yet)
+    val description = stringResource(if (media != null) R.string.open_last_capture else R.string.open_gallery)
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     Box(
         modifier = modifier
@@ -120,7 +146,7 @@ internal fun LastCaptureThumbnail(
             .background(overlayContainer())
             .border(1.dp, scheme.outline, shape)
             .semantics { contentDescription = description }
-            .clickable(enabled = media != null, role = Role.Button) { media?.let(onClick) },
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         val thumbnail = bitmap

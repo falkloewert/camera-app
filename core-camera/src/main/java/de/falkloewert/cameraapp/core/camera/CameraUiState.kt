@@ -16,6 +16,9 @@ enum class CaptureMode { PHOTO, VIDEO, SLOW_MOTION, TIME_LAPSE }
 /** Frame of a photo by its [long] and [short] side; the portrait viewfinder shows it upright (3:4, 9:16). */
 enum class PhotoAspect(val long: Int, val short: Int) { RATIO_4_3(4, 3), RATIO_16_9(16, 9) }
 
+/** Size of a photo (#225): [FULL] is the largest the camera delivers, [SAVING] a clearly smaller one where it has one. */
+enum class PhotoResolution { FULL, SAVING }
+
 /**
  * More light for a photo, one choice (Falk's decision 2026-12-01, like Google Camera): [OFF] neither,
  * [AUTO_NIGHT] the night extension once the host reports a dark scene (see [CameraUiState.sceneDark]),
@@ -31,6 +34,8 @@ enum class LightMode { OFF, AUTO_NIGHT, FLASH }
  */
 data class CaptureSettings(
     val photoAspect: PhotoAspect = PhotoAspect.RATIO_4_3,
+    /** Wanted photo size; a lens or ratio without a smaller one takes [PhotoResolution.FULL] and keeps the wish. */
+    val photoResolution: PhotoResolution = PhotoResolution.FULL,
     val light: LightMode = LightMode.AUTO_NIGHT,
     /** Wanted quality of normal video and time lapse; null records the highest the lens offers. */
     val videoQuality: VideoQuality? = null,
@@ -152,14 +157,8 @@ data class CameraUiState(
     val zoomRange: ZoomRange = ZoomRange.FIXED,
     /** Chosen slow-motion capture rate in fps; null takes the highest the camera offers. */
     val slowMotionFps: Int? = null,
-    /** Resolved time-lapse speed-up (1..1800); the engine, timer and length target all read this single value. */
+    /** Chosen time-lapse speed-up, one of [TimeLapse.FACTORS]. */
     val timeLapseFactor: Int = TimeLapse.DEFAULT_FACTOR,
-    /** Automatic speed chosen: the speed pill marks Auto, the resolved factor is [TimeLapse.DEFAULT_FACTOR] for now. */
-    val timeLapseAuto: Boolean = true,
-    /** Time-lapse length target (#219); the chosen film/recording durations are wishes kept per mode. */
-    val timeLapseLengthMode: TimeLapseLengthMode = TimeLapseLengthMode.UNLIMITED,
-    val timeLapseFilmMs: Long = TimeLapseLength.DEFAULT_FILM_MS,
-    val timeLapseRecordingMs: Long = TimeLapseLength.DEFAULT_RECORDING_MS,
     /** The host measures a dark scene; with [LightMode.AUTO_NIGHT] the photo session then runs night. */
     val sceneDark: Boolean = false,
     /** Lenses whose night session failed (bind, stream or capture); they take normal photos from then on. */
@@ -193,8 +192,8 @@ data class CameraUiState(
     /** A stop was accepted; the recording ends (and a time lapse is saved, which takes a while) with Finished. */
     val isStopping: Boolean = false,
     /**
-     * The running video or time-lapse recording is paused: the clip gets no frames until resumed and goes on
-     * without a gap. Slow motion does not pause (high-speed session).
+     * The running video recording is paused: the clip gets no frames until resumed and goes on without a gap.
+     * Slow motion and time lapse do not pause (high-speed session, retimed clip).
      */
     val isPaused: Boolean = false,
     /** Accepted photo captures whose result is still pending (a night shot takes seconds). */

@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.camera
 
+import de.falkloewert.cameraapp.core.camera.capability.PhotoSize
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
@@ -122,6 +123,16 @@ object CameraStateReducer {
         (state.nightMode || state.settings.light == LightMode.AUTO_NIGHT && state.sceneDark) &&
             state.mode == CaptureMode.PHOTO && !state.dual && !state.astroMode &&
             caps.forFacing(state.lens)?.supportsNight == true && state.lens !in state.nightRefused
+
+    /**
+     * The photo size a normal photo session of [state] asks for; null leaves the choice to CameraX, which takes the
+     * largest (also in night, astro, dual and every other mode, which ignore the wish).
+     */
+    fun requestedPhotoSize(state: CameraUiState, caps: CameraCapabilities): PhotoSize? {
+        if (state.settings.photoResolution != PhotoResolution.SAVING) return null
+        if (state.mode != CaptureMode.PHOTO || state.dual || state.astroMode || nightActive(state, caps)) return null
+        return caps.forFacing(state.lens)?.photoSizes?.get(state.settings.photoAspect)?.saving
+    }
 
     /** The astro mode of [state] runs a photo capture on a lens that supports it (#224). */
     fun astroActive(state: CameraUiState, caps: CameraCapabilities): Boolean =
@@ -408,11 +419,7 @@ object CameraStateReducer {
                     next.settings == state.settings -> ignore(state)
                     state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                     nightChanges && state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
-                    else -> {
-                        val qualityChanges = (state.mode == CaptureMode.VIDEO || state.mode == CaptureMode.TIME_LAPSE) &&
-                            videoQuality(next, camera) != videoQuality(state, camera)
-                        accept(if (nightChanges || qualityChanges) rebinding(next) else next)
-                    }
+                    else -> accept(if (nightChanges || qualityRebinds(state, next, camera)) rebinding(next) else next)
                 }
             }
 
@@ -428,39 +435,11 @@ object CameraStateReducer {
             }
 
             is CameraAction.SetTimeLapseFactor -> when {
+                action.factor == state.timeLapseFactor -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                !TimeLapse.isSupported(action.factor) ->
+                action.factor !in TimeLapse.FACTORS ->
                     reject(state, CameraErrorCode.INVALID_ARGUMENT, "no ${action.factor}x time lapse")
-                action.factor == state.timeLapseFactor && !state.timeLapseAuto -> ignore(state)
-                else -> accept(state.copy(timeLapseFactor = action.factor, timeLapseAuto = false))
-            }
-
-            CameraAction.SetTimeLapseAuto -> when {
-                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                state.timeLapseAuto && state.timeLapseFactor == TimeLapse.DEFAULT_FACTOR -> ignore(state)
-                else -> accept(state.copy(timeLapseFactor = TimeLapse.DEFAULT_FACTOR, timeLapseAuto = true))
-            }
-
-            is CameraAction.SetTimeLapseLengthMode -> when {
-                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                action.mode == state.timeLapseLengthMode -> ignore(state)
-                else -> accept(state.copy(timeLapseLengthMode = action.mode))
-            }
-
-            is CameraAction.SetTimeLapseLength -> when {
-                state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
-                action.mode == TimeLapseLengthMode.UNLIMITED ->
-                    reject(state, CameraErrorCode.INVALID_ARGUMENT, "unlimited has no duration")
-                else -> {
-                    val duration = TimeLapseLength.clamp(action.mode, action.durationMs)
-                    when (action.mode) {
-                        TimeLapseLengthMode.FILM ->
-                            if (duration == state.timeLapseFilmMs) ignore(state) else accept(state.copy(timeLapseFilmMs = duration))
-                        TimeLapseLengthMode.RECORDING ->
-                            if (duration == state.timeLapseRecordingMs) ignore(state) else accept(state.copy(timeLapseRecordingMs = duration))
-                        TimeLapseLengthMode.UNLIMITED -> ignore(state)
-                    }
-                }
+                else -> accept(state.copy(timeLapseFactor = action.factor))
             }
 
             is CameraAction.SetPhotoAspect -> when {
@@ -474,6 +453,17 @@ object CameraStateReducer {
                 }
             }
 
+            is CameraAction.SetPhotoResolution -> {
+                val next = state.copy(settings = state.settings.copy(photoResolution = action.resolution))
+                when {
+                    action.resolution == state.settings.photoResolution -> ignore(state)
+                    // Night, astro, dual and a lens without a smaller size: the wish alone, no new session.
+                    requestedPhotoSize(state, caps) == requestedPhotoSize(next, caps) -> accept(next)
+                    state.photosInProgress > 0 -> reject(state, CameraErrorCode.NOT_READY, "photo in progress")
+                    else -> accept(rebinding(next))
+                }
+            }
+
             is CameraAction.SetVideoQuality -> {
                 val camera = caps.forFacing(state.lens)
                 when {
@@ -483,9 +473,7 @@ object CameraStateReducer {
                     action.quality !in camera?.videoQualities.orEmpty() ->
                         reject(state, CameraErrorCode.UNSUPPORTED, "no ${action.quality} video on ${state.lens}")
                     else -> state.copy(settings = state.settings.copy(videoQuality = action.quality)).let {
-                        val rebind = (state.mode == CaptureMode.VIDEO || state.mode == CaptureMode.TIME_LAPSE) &&
-                            videoQuality(it, camera) != videoQuality(state, camera)
-                        accept(if (rebind) rebinding(it) else it)
+                        accept(if (qualityRebinds(state, it, camera)) rebinding(it) else it)
                     }
                 }
             }
@@ -614,14 +602,17 @@ object CameraStateReducer {
             // A recording that just ended on its own takes a late tap silently, like a late stop.
             CameraAction.PauseRecording -> when {
                 !state.isRecording || state.isStopping || state.isPaused -> ignore(state)
-                state.mode != CaptureMode.VIDEO && state.mode != CaptureMode.TIME_LAPSE ->
-                    reject(state, CameraErrorCode.NOT_READY, "${state.mode} does not pause")
+                state.mode != CaptureMode.VIDEO -> reject(state, CameraErrorCode.NOT_READY, "${state.mode} does not pause")
                 else -> accept(state.copy(isPaused = true))
             }
 
             CameraAction.ResumeRecording ->
                 if (state.isPaused && !state.isStopping) accept(state.copy(isPaused = false)) else ignore(state)
         }
+
+    private fun qualityRebinds(before: CameraUiState, after: CameraUiState, camera: CameraCapability?) =
+        (before.mode == CaptureMode.VIDEO || before.mode == CaptureMode.TIME_LAPSE) &&
+            videoQuality(after, camera) != videoQuality(before, camera)
 
     private fun awaitingEnrichment(state: CameraUiState) =
         reject(state, CameraErrorCode.NOT_READY, "capability scan still in progress")

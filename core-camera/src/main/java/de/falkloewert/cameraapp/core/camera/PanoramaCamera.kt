@@ -9,10 +9,10 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
-import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.camera2.interop.cameraCharacteristics
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
@@ -54,14 +54,13 @@ class PanoramaCamera private constructor(
         }
 
     /** Focus distance as 1/m, null if the lens is fixed or its scale means nothing. */
-    @get:OptIn(ExperimentalCamera2Interop::class)
     val diopters: Float?
         get() {
-            val info = Camera2CameraInfo.from((camera ?: return null).cameraInfo)
-            val scale = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION)
+            val info = (camera ?: return null).cameraInfo.cameraCharacteristics
+            val scale = info.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION)
             val known = scale == CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_APPROXIMATE ||
                 scale == CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_CALIBRATED
-            val moves = (info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) > 0f
+            val moves = (info.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) > 0f
             return if (known && moves) result?.get(CaptureResult.LENS_FOCUS_DISTANCE) else null
         }
 
@@ -71,12 +70,12 @@ class PanoramaCamera private constructor(
     @OptIn(ExperimentalCamera2Interop::class)
     fun lockExposure(locked: Boolean) {
         val bound = camera ?: return
-        val info = Camera2CameraInfo.from(bound.cameraInfo)
+        val info = bound.cameraInfo.cameraCharacteristics
         val options = CaptureRequestOptions.Builder()
-        if (info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true) {
+        if (info.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true) {
             options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, locked)
         }
-        if (info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) == true) {
+        if (info.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) == true) {
             options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, locked)
         }
         Camera2CameraControl.from(bound.cameraControl).setCaptureRequestOptions(options.build())

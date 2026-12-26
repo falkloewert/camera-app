@@ -12,10 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -35,22 +32,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
+import de.falkloewert.cameraapp.core.ui.components.FADE_MS
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
+import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.ModeBar
+import de.falkloewert.cameraapp.core.ui.components.ModeBarState
+import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
-import de.falkloewert.cameraapp.core.ui.components.ZoomControl
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
@@ -64,13 +62,14 @@ internal fun cameraModeItems(modes: List<ScreenMode>): List<CameraModeItem> {
     val timeLapse = stringResource(R.string.mode_time_lapse)
     val night = stringResource(R.string.night_mode)
     val astro = stringResource(R.string.mode_astro)
-    return remember(modes, photo, night, astro, video, slowMotion, timeLapse) {
+    val pano = stringResource(R.string.mode_pano)
+    return remember(modes, photo, night, astro, pano, video, slowMotion, timeLapse) {
         modeBarItems(modes) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
                 ScreenMode.NIGHT -> night
                 ScreenMode.ASTRO -> astro
-                ScreenMode.PANORAMA, ScreenMode.SPHERE -> ControlMap.entry(it).label
+                ScreenMode.PANORAMA, ScreenMode.SPHERE -> pano
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse
@@ -92,29 +91,22 @@ internal fun Controls(
     session: ProPanelState?,
     onOpenPanel: (Control) -> Unit,
     onPanelHint: (String) -> Unit,
+    onShutter: () -> Unit,
     footer: CameraFooter,
     pinching: Boolean,
     onThumbnailBounds: (Rect) -> Unit,
     filmchenOn: Boolean,
     tipPicker: AstroTipPicker,
+    modeBar: ModeBarState,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val scrim = CameraChromeColors.shutterRowScrim
     val modeItems = cameraModeItems(state.worldModes)
 
-    val selectedTile = session?.selected
-    val nightTab = panel != null && selectedTile == Control.PRO_NIGHT &&
-        ControlMap.allows(state.screenMode, Control.NIGHT_SETTING)
-    val speedTab = panel != null && selectedTile == Control.PRO_SPEED &&
-        ControlMap.allows(state.screenMode, Control.SPEED_SETTING)
-    val lengthTab = panel != null && selectedTile == Control.PRO_LENGTH &&
-        ControlMap.allows(state.screenMode, Control.LENGTH_SETTING)
-    val specialTile = selectedTile == Control.PRO_NIGHT || selectedTile == Control.PRO_SPEED || selectedTile == Control.PRO_LENGTH
-    val ruler = session?.takeIf { !specialTile }?.let {
-        state.ruler(it.selected) ?: proTiles.firstNotNullOfOrNull(state::ruler)
-    }
-    val activeTile = if (specialTile) selectedTile else ruler?.control
+    val activeTile = session?.let { resolveActiveProTile(it.selected, state) }
+    // A rebind leaves the sliders without values for a moment: the tile stays lit instead of blinking.
+    var shownTile by remember(session) { mutableStateOf(activeTile) }
+    if (activeTile != null || !state.isBinding) shownTile = activeTile
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -122,66 +114,8 @@ internal fun Controls(
             .background(Brush.verticalGradient(listOf(Color.Transparent, scrim))),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        // Both pills end at the same baseline. The value grows above it. Keep the incoming touch target on top.
         Box(Modifier.padding(bottom = footer.zoomBottom), contentAlignment = Alignment.BottomCenter) {
-            FadeAway(
-                state.zoomChips.takeIf { panel == null && it.isNotEmpty() },
-                Modifier.zIndex(if (panel == null) 1f else 0f),
-            ) { chips ->
-                Tagged(Control.ZOOM) {
-                    ZoomControl(
-                        chips = chips,
-                        range = state.zoomRange.min..state.zoomRange.max,
-                        onZoom = viewModel::setZoom,
-                        pinching = pinching,
-                        // The microphone would pick up the ticks.
-                        haptics = !state.isRecording,
-                        glyphAngle = glyphAngle,
-                    )
-                }
-            }
-            FadeAway(ruler.takeIf { panel != null }) { value ->
-                ProRuler(value, state.adjustmentBadge) { step ->
-                    if (value.control == Control.PRO_BRIGHTNESS) viewModel.setExposure(step)
-                    else viewModel.setWarmth(step.toFloat() / WARMTH_STEPS)
-                }
-            }
-            FadeAway(true.takeIf { nightTab }) {
-                Tagged(Control.NIGHT_SETTING) {
-                    NightSettingPill(
-                        setting = state.nightChoice ?: NightSetting.OFF,
-                        onSelect = viewModel::selectNightSetting,
-                    )
-                }
-            }
-            FadeAway(state.speedPill.takeIf { speedTab && state.speedChoices.isNotEmpty() }) { pill ->
-                Tagged(Control.SPEED_SETTING) {
-                    SpeedSettingControl(
-                        mode = state.screenMode,
-                        choices = state.speedChoices,
-                        activeFactor = pill.factor,
-                        enabled = !state.isRecording,
-                        onSelect = { choice ->
-                            when {
-                                choice.auto -> viewModel.setTimeLapseAuto()
-                                state.screenMode == ScreenMode.SLOW_MOTION -> choice.rateFps?.let(viewModel::setSlowMotionRate)
-                                else -> choice.factor?.let(viewModel::setTimeLapseFactor)
-                            }
-                        },
-                        onTimeLapseFactor = viewModel::setTimeLapseFactor,
-                    )
-                }
-            }
-            FadeAway(state.timeLapseLength.takeIf { lengthTab }) { length ->
-                Tagged(Control.LENGTH_SETTING) {
-                    LengthSettingControl(
-                        length = length,
-                        enabled = !length.locked && !state.isRecording,
-                        onMode = viewModel::setTimeLapseLengthMode,
-                        onDuration = { viewModel.setTimeLapseLength(length.mode, it) },
-                    )
-                }
-            }
+            ShutterPillSlot(state, panel != null, activeTile, pinching, glyphAngle, viewModel)
             FadeAway(
                 state.astroNotice,
                 durationMs = if (state.astroNotice == AstroNotice.SHAKE) FADE_MS else ASTRO_TIP_FADE_MS,
@@ -195,14 +129,11 @@ internal fun Controls(
             // Like the lens switch: what a recording cannot use leaves, the space stays.
             // Pause and thumbnail share the place and cross-fade; the one on its way out is locked.
             Box(contentAlignment = Alignment.Center) {
-                Presence(state.fixed(!state.isRecording && !state.dimmed && !state.astroRunning)) {
+                Presence(state.fixed(!state.thumbnailLeaves)) {
                     LastCaptureThumbnail(
                         media = state.lastSaved,
                         glyphAngle = glyphAngle,
-                        onClick = { media ->
-                            if (media.sphere) viewModel.showSphere(media.uri)
-                            else if (!viewModel.openFilmchenOf(media.uri) && !openInGallery(context, media)) viewModel.onViewerMissing()
-                        },
+                        onClick = viewModel::openGallery,
                         onMissing = viewModel::onThumbnailMissing,
                         modifier = Modifier.onGloballyPositioned { onThumbnailBounds(it.boundsInRoot()) },
                     )
@@ -232,7 +163,7 @@ internal fun Controls(
                 }
                 ShutterButton(
                     state = state.shutter,
-                    onClick = viewModel::onShutter,
+                    onClick = onShutter,
                     enabled = state.shutterEnabled,
                     glyphRotationDegrees = state.glyphRotation,
                     contentDescription = when {
@@ -248,25 +179,25 @@ internal fun Controls(
                     centerOverlay = when {
                         state.countdown != null || astroAbortX || state.holdStill -> {
                             // White on the red video shutter (#180) and on the red stop of a paused recording (#197).
-                            val tint = if (state.shutter == ShutterButtonState.PhotoIdle) Color.Black else Color.White
+                            val tint = if (state.shutter == ShutterButtonState.PhotoIdle) CameraChromeColors.cameraOnAccent else CameraChromeColors.primaryGlyph
                             { Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         astroIdle -> {
-                            { Icon(painterResource(R.drawable.ic_astro), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                            { Icon(painterResource(R.drawable.ic_astro), contentDescription = null, tint = CameraChromeColors.cameraOnAccent, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         state.nightShutter -> {
-                            { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = Color.Black, modifier = Modifier.size(SHUTTER_GLYPH)) }
+                            { Icon(painterResource(R.drawable.ic_night), contentDescription = null, tint = CameraChromeColors.cameraOnAccent, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         modeGlyph != null -> {
                             {
                                 Icon(
-                                    painterResource(modeGlyph), contentDescription = null, tint = Color.White,
+                                    painterResource(modeGlyph), contentDescription = null, tint = CameraChromeColors.primaryGlyph,
                                     modifier = Modifier.size(ShutterButtonDefaults.ModeGlyphSize),
                                 )
                             }
                         }
                         filmchenOn && state.shutter != ShutterButtonState.VideoRecording && state.shutter != ShutterButtonState.PhotoStop -> {
-                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) Color.White else Color.Black
+                            val tint = if (state.shutter == ShutterButtonState.VideoIdle) CameraChromeColors.primaryGlyph else CameraChromeColors.cameraOnAccent
                             { Icon(painterResource(R.drawable.ic_filmchen), contentDescription = null, tint = tint, modifier = Modifier.size(SHUTTER_GLYPH)) }
                         }
                         else -> null
@@ -292,6 +223,8 @@ internal fun Controls(
                         NightCaptureRing(state.captureProgress, state.nightTimes, saved = !state.holdStill) { nightRingFilling = false }
                     }
                 }
+                // The rings below come and go at once on purpose: they lie on the shutter, and FadeAway would swallow
+                // its taps while a ring fades out (stop right after the countdown, a new try after a cancel).
                 state.astroCapture?.let { capture ->
                     AstroCaptureRing(if (capture.saving) 1f else capture.progress)
                 }
@@ -304,19 +237,7 @@ internal fun Controls(
             // motion and time lapse have neither, the place stays empty. Like pause and thumbnail they cross-fade.
             Box(contentAlignment = Alignment.Center) {
                 Presence(state.fixed(!state.dimmed && !state.isRecording && !state.astroRunning)) {
-                    FilledTonalIconButton(
-                        onClick = viewModel::switchLens,
-                        enabled = state.canSwitchLens,
-                        modifier = Modifier.size(SIDE_CONTROL_SIZE).testTag(Control.LENS_SWITCH.name),
-                        // See-through like the zoom pill (Falk 2026-12-23).
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = overlayContainer(),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            disabledContainerColor = overlayContainer(),
-                        ),
-                    ) {
-                        SwitchArrows(36.dp, glyphAngle, switchTurn)
-                    }
+                    LensSwitchButton(state.canSwitchLens, glyphAngle, switchTurn, viewModel::switchLens)
                 }
                 Presence(if (state.videoPhoto != null) Presence.SHOWN else Presence.GONE) {
                     VideoPhotoButton(enabled = state.videoPhoto == true, glyphAngle = glyphAngle, onClick = viewModel::onVideoPhoto)
@@ -332,11 +253,12 @@ internal fun Controls(
                     Presence(state.fixed(state.modeBarVisible, exists = modeItems.isNotEmpty()), Modifier.height(CameraUiMetrics.ModeBarHeight)) {
                         ModeBar(
                             modes = modeItems,
-                            selectedModeId = state.screenMode.modeBarId(),
+                            selectedModeId = state.barMode.modeBarId(),
                             onModeSelected = { item ->
-                                state.worldModes.firstOrNull { it.modeBarId() == item.id }?.let(viewModel::selectBarMode)
+                                state.modeOfBarItem(item.id)?.let(viewModel::selectBarMode)
                             },
                             enabled = state.modeBarVisible && panel == null,
+                            state = modeBar,
                         )
                     }
                     Dock(state, glyphAngle, onOpenSettings, sheet, viewModel, onOpenPanel)
@@ -349,11 +271,26 @@ internal fun Controls(
                         .proSheetDrag(sheet, state.proSheetAllowed),
                 ) {
                     Locked(panel == null) {
-                        ProPanel(session, state, activeTile, glyphAngle, { sheet.moveTo(false) }, viewModel::resetAdjustments, onPanelHint)
+                        ProPanel(session, state, shownTile, glyphAngle, { sheet.moveTo(false) }, viewModel::resetAdjustments, onPanelHint)
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Active tile for the current mode, keeping the sheet aligned even if the mode switches while it is open. Null while a
+ * rebind leaves the sliders without values: falling back to the night tile would flash its pill.
+ */
+internal fun resolveActiveProTile(selected: Control, state: CameraScreenState): Control? {
+    val mode = state.screenMode
+    return when {
+        selected == Control.PRO_NIGHT && ControlMap.allows(mode, Control.PRO_NIGHT) -> Control.PRO_NIGHT
+        selected == Control.PRO_SPEED && ControlMap.allows(mode, Control.PRO_SPEED) -> Control.PRO_SPEED
+        selected in proTiles && state.ruler(selected) != null -> selected
+        ControlMap.allows(mode, Control.PRO_SPEED) -> Control.PRO_SPEED
+        else -> proTiles.firstOrNull { state.ruler(it) != null }
     }
 }
 

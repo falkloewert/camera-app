@@ -6,12 +6,12 @@ import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 /**
- * Localized zoom ratio formatter implementing `docs/DESIGN-SYSTEM.md` §3:
- * - Uses locale-specific decimal separator (`,` in DE, `.` in US) and multiplication sign `×` (`\u00D7`).
- * - `< 1.0`: keeps the leading zero (`0,5`, `0,9`, active `0,7×`; #269).
- * - `1.0 ..< 10.0`: at most 1 decimal place with trailing `.0` stripped (`1×`, `2`, `6,7×`).
+ * Zoom ratio formatter implementing `docs/DESIGN-SYSTEM.md` §3:
+ * - Decimal point as the app is English only (#214), another [Locale] brings its own separator; multiplication sign `×` (`\u00D7`).
+ * - `< 1.0`: keeps the leading zero (`0.5`, `0.9`, active `0.7×`; #269).
+ * - `1.0 ..< 10.0`: at most 1 decimal place with trailing `.0` stripped (`1×`, `2`, `6.7×`).
  * - `>= 10.0`: rounded integer (`10×`, `17×`) so every value fits inside the 44 dp zoom circle.
- * - `isActive = true` appends `×`; `isActive = false` omits `×` (e.g. `0,5 · 1× · 2 · 5`).
+ * - `isActive = true` appends `×`; `isActive = false` omits `×` (e.g. `0.5 · 1× · 2 · 5`).
  */
 object ZoomFormatter {
     const val MULTIPLICATION_SIGN: Char = '\u00D7'
@@ -21,7 +21,7 @@ object ZoomFormatter {
     fun format(
         zoomRatio: Float,
         isActive: Boolean,
-        locale: Locale = Locale.getDefault(),
+        locale: Locale = Locale.ENGLISH,
     ): String {
         val clamped = clampZoom(zoomRatio)
         val decimal = BigDecimal(clamped.toString())

@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.hardware.Sensor
@@ -22,6 +23,7 @@ import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
 import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenBackupFile
 import de.falkloewert.cameraapp.core.media.filmchen.MediaStoreFilmchenMedia
+import de.falkloewert.cameraapp.core.media.gallery.MediaStoreCaptures
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
@@ -90,10 +92,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal val cameraMedia = MediaConfig(albumName = "Falks Kamera", fileNamePrefix = "FK")
+/** Where this app saves: the debug build has an album of its own, so tests never touch the release app's captures. */
+internal val Context.cameraMedia get() = MediaConfig(albumName = getString(R.string.album_name), fileNamePrefix = "FK")
 
 /**
- * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera` (Filmchen clips in `Movies/Falks
+ * Real engine, saved to `Pictures/Falks Kamera` and `Movies/Falks Kamera` ([cameraMedia]; Filmchen clips in `Movies/Falks
  * Kamera/Filmchen/<folder>`, their manifests in the app's files with a backup in `Documents/Falks Kamera`; exported films next to the videos, clips for
  * editing apps in `Movies/Falks Kamera/Schnitt-Apps/<name>`), released with the ViewModel; the
  * settings sheet's choices come back from the last start. Without a light sensor there is no auto night.
@@ -102,7 +105,7 @@ private val cameraViewModelFactory = viewModelFactory {
     initializer {
         val application = checkNotNull(this[APPLICATION_KEY]) as Application
         val store = PreferencesSettingsStore(application)
-        val media = cameraMedia
+        val media = application.cameraMedia
         val stored = store.load()
         val engine = CameraXEngine(
             application, media, initialSettings = stored.camera, initialExposureEv = stored.exposureEv, initialWarmth = stored.warmth,
@@ -115,20 +118,25 @@ private val cameraViewModelFactory = viewModelFactory {
         val filmchenStore = FilmchenStore(File(application.filesDir, "filmchen"))
         val backupFile = MediaStoreFilmchenBackupFile(application, MediaNaming.relativePath(Environment.DIRECTORY_DOCUMENTS, media))
         val backup = FilmchenBackupKeeper(backupFile, application.filesDir)
-        val lightSensor = application.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT)
+        val sensors = application.getSystemService(SensorManager::class.java)
         CameraViewModel(
             engine,
             onRelease = engine::release,
             settingsStore = store,
-            hasLightSensor = lightSensor != null,
-            hasRotationVector = application.getSystemService(SensorManager::class.java)
-                ?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null,
+            hasLightSensor = sensors?.getDefaultSensor(Sensor.TYPE_LIGHT) != null,
+            hasRotationVector = sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null,
             filmchenFactory = { scope ->
                 FilmchenController(engine, filmchenStore, filmchenMedia, scope, adoptNewFolders = backup::adoptNewFolders)
             },
             backup = backup,
             backupPickerStart = backupFile.pickerStart,
             exporter = FilmchenExporter.get(application, filmchenMedia, MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media)),
+            captures = MediaStoreCaptures(
+                application,
+                MediaNaming.relativePath(Environment.DIRECTORY_MOVIES, media),
+                MediaNaming.relativePath(Environment.DIRECTORY_PICTURES, media),
+                filmchenMedia,
+            ),
             initialSettings = stored,
         )
     }

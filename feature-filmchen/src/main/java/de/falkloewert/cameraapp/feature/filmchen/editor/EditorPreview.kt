@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +42,8 @@ import androidx.media3.exoplayer.image.ImageOutput
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import java.time.LocalDate
@@ -67,7 +68,7 @@ internal fun Preview(
     progress: Float,
     modifier: Modifier,
 ) {
-    Box(modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().background(CameraChromeColors.cameraChromeBackground), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .padding(8.dp)
@@ -95,7 +96,7 @@ internal fun Preview(
                     it.asImageBitmap(),
                     contentDescription = null,
                     contentScale = if (stillFit) ContentScale.Fit else ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().background(Color.Black).graphicsLayer { scaleX = stillScale; scaleY = stillScale },
+                    modifier = Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground).graphicsLayer { scaleX = stillScale; scaleY = stillScale },
                 )
             }
             if (missing && peek == null) {
@@ -120,7 +121,7 @@ internal fun Preview(
                 }
             }
             peek?.let {
-                Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(Color.Black))
+                Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground))
             }
             if (stabilizing != null && peek == null && !missing) {
                 Box(
@@ -128,16 +129,15 @@ internal fun Preview(
                     contentAlignment = Alignment.Center,
                 ) { StabilizeRing(stabilizing, Modifier.size(44.dp)) }
             }
-            if (note != null) {
+            FadeAway(note, Modifier.align(Alignment.BottomCenter)) {
                 Text(
-                    note,
-                    color = Color.White,
+                    it,
+                    color = CameraChromeColors.primaryGlyph,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .padding(12.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.7f), MaterialTheme.shapes.medium)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 )
@@ -145,7 +145,7 @@ internal fun Preview(
             // Clips in the trash still play for the app that made them: dim them, so they never look editable.
             if (trashedDaysLeft != null && trashEndsOn != null) TrashedVeil(trashedDaysLeft, trashEndsOn)
         }
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Color.White))
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(MaterialTheme.colorScheme.primary))
     }
 }
 
@@ -157,13 +157,13 @@ internal fun TrashedVeil(days: Int, endsOn: LocalDate) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+        Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = CameraChromeColors.primaryGlyph, modifier = Modifier.size(48.dp))
         Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.filmchen_editor_clips_in_trash), style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.filmchen_editor_clips_in_trash), style = MaterialTheme.typography.titleMedium, color = CameraChromeColors.primaryGlyph, textAlign = TextAlign.Center)
         Text(
             pluralStringResource(R.plurals.filmchen_editor_clips_trash_ends, days, days, rememberDateText()(endsOn)),
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.8f),
+            color = CameraChromeColors.primaryGlyph.copy(alpha = 0.8f),
             textAlign = TextAlign.Center,
         )
     }

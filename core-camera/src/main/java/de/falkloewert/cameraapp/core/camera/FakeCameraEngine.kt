@@ -1,6 +1,8 @@
 package de.falkloewert.cameraapp.core.camera
 
 import androidx.camera.video.VideoRecordEvent.Finalize
+import de.falkloewert.cameraapp.core.camera.capability.PhotoSize
+import de.falkloewert.cameraapp.core.camera.capability.PhotoSizes
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
@@ -39,6 +41,9 @@ class FakeCameraEngine(
     /** Makes the next bind, photo or recording stop fail with this error (consumed once). */
     var nextFailure: CameraError? = null
 
+    /** A photo stays on its way until [finishPhoto], like a real one for a moment. */
+    var holdPhotos = false
+
     override fun dispatch(action: CameraAction) {
         _actions += action
         val wasRecording = _state.value.isRecording
@@ -59,7 +64,7 @@ class FakeCameraEngine(
             is CameraAction.SelectLens -> if (_state.value.dual && _state.value.binding == BindingStatus.BOUND) {
                 _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.DualSwapped(scannedZoom(), EXPOSURE_RANGE))
             }
-            CameraAction.CapturePhoto -> finish(CaptureMode.PHOTO, "content://fake/photo/${++photoCount}")
+            CameraAction.CapturePhoto -> if (!holdPhotos) finishPhoto()
             CameraAction.StopRecording ->
                 finish(_state.value.mode, "content://fake/video/${++videoCount}")
             CameraAction.StopAstro ->
@@ -99,6 +104,8 @@ class FakeCameraEngine(
             _state.value = CameraStateReducer.reduce(_state.value, bound)
         }
     }
+
+    fun finishPhoto() = finish(CaptureMode.PHOTO, "content://fake/photo/${++photoCount}")
 
     /** [scripted] false keeps [nextFailure] for the action that follows (a rebind). */
     private fun finish(mode: CaptureMode, uri: String, scripted: Boolean = true) {
@@ -171,6 +178,10 @@ class FakeCameraEngine(
                     zoomRange = ZoomRange(0.5f, 30f),
                     supportsNight = true,
                     supportsAstro = true,
+                    photoSizes = mapOf(
+                        PhotoAspect.RATIO_4_3 to PhotoSizes(PhotoSize(4080, 3072), saving = PhotoSize(3264, 2448)),
+                        PhotoAspect.RATIO_16_9 to PhotoSizes(PhotoSize(4032, 2268)),
+                    ),
                     supportsManualWhiteBalance = true,
                     supportsTimeLapse = true,
                     hasFlashUnit = true,

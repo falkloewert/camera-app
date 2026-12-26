@@ -1,5 +1,7 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,19 +25,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.exoplayer.ExoPlayer
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.ui.components.FADE_MS
+import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportPlan
@@ -160,7 +166,11 @@ private fun Toolbar(
     onStabilize: () -> Unit,
     onRemoved: () -> Unit,
 ) {
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+    FlowRow(
+        // "Entfernt (n)" may open a second row: the row glides open, the preview above with it.
+        Modifier.fillMaxWidth().animateContentSize(tween(FADE_MS, easing = SLIDE_EASING)).padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceAround,
+    ) {
         Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = !photo, on = false, onSplit)
         Tool(R.drawable.ic_speed, stringResource(R.string.filmchen_editor_tempo, FilmchenLabels.tempo(rate)), selected && !photo, on = abs(rate - 1.0) > FilmchenEdit.RATE_TOLERANCE, onTempo)
         Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected, on = false, onRemove)
@@ -183,21 +193,25 @@ private fun Toolbar(
 @Composable
 internal fun StabilizeRing(progress: () -> Float, modifier: Modifier) {
     if (progress() > 0f) {
-        CircularProgressIndicator(progress = progress, modifier = modifier, color = Color.White, strokeWidth = 3.dp, trackColor = Color.White.copy(alpha = 0.25f))
+        CircularProgressIndicator(progress = progress, modifier = modifier, color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp, trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
     } else {
-        CircularProgressIndicator(modifier = modifier, color = Color.White, strokeWidth = 3.dp)
+        CircularProgressIndicator(modifier = modifier, color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp)
     }
 }
 
-/** A disabled tool still answers a tap (with "tap a piece first"), so it is only dimmed. */
+/** A disabled tool still answers a tap (with "tap a piece first"), so it is only dimmed and TalkBack reads "unavailable". */
 @Composable
 private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClick: () -> Unit, ring: (() -> Float)? = null) {
+    val unavailable = stringResource(R.string.filmchen_unavailable)
     Column(
         Modifier
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .semantics { if (on) this.selected = true }
-            .alpha(if (enabled) 1f else 0.38f)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                if (on) this.selected = true
+                if (!enabled) stateDescription = unavailable
+            }
+            .alpha(if (enabled) 1f else CameraUiMetrics.DisabledAlpha)
             .widthIn(min = 48.dp)
             .heightIn(min = 48.dp)
             .padding(horizontal = 4.dp, vertical = 6.dp),
@@ -208,7 +222,7 @@ private fun Tool(icon: Int, label: String, enabled: Boolean, on: Boolean, onClic
                 painterResource(icon),
                 contentDescription = null,
                 modifier = Modifier
-                    .then(if (on) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp)) else Modifier)
+                    .then(if (on) Modifier.background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small) else Modifier)
                     .padding(2.dp),
             )
             // Around the icon, over its padding: the row keeps its height.

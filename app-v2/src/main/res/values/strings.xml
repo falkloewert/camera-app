@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Falks Kamera v2</string>
+    <!-- Folder of all captures below Pictures, Movies and Documents. Never change or translate it: the app only shows what lies there. -->
+    <string name="album_name" translatable="false">Falks Kamera</string>
 
     <string name="permission_title">Camera access needed</string>
     <string name="permission_body">Falks Kamera needs the camera for photos and videos. The microphone is optional and only records the sound of videos.</string>
@@ -16,7 +18,7 @@
     <string name="mode_photo">Photo</string>
     <string name="mode_video">Video</string>
     <string name="mode_slow_motion">Slow motion</string>
-    <string name="mode_time_lapse">Time lapse</string>
+    <string name="mode_time_lapse">Time-lapse</string>
     <string name="mode_dual">Dual</string>
     <string name="dual_bubble">Selfie bubble, drag to another corner, pinch to resize, tap for size and look</string>
     <string name="dual_bubble_larger">Larger bubble</string>
@@ -35,11 +37,30 @@
     <string name="world_photo">Photo</string>
     <string name="world_video">Video</string>
     <string name="open_last_capture">Open last capture</string>
-    <string name="no_capture_yet">No capture yet</string>
+    <string name="open_gallery">Open gallery</string>
+    <string name="slow_motion_rate">%1$dx slower</string>
+    <string name="time_lapse_factor">%1$dx faster</string>
+    <!-- TalkBack: mode and active strength, e.g. "Time-lapse: 5x faster" -->
+    <string name="speed_pill">%1$s: %2$s</string>
     <string name="mode_astro">Astro</string>
+    <string name="mode_pano">Pano &amp; 360°</string>
+    <!-- TalkBack: mode and what it takes now, e.g. "Pano & 360°: Panorama" -->
+    <string name="pano_pill">%1$s: %2$s</string>
     <string name="astro_waiting_hint">Put the phone down or prop it up</string>
     <string name="astro_waiting_description">Movement detected. Put the phone down or prop it up until the countdown starts.</string>
-    <string name="astro_countdown_description">Astro starts in %1$d seconds</string>
+    <plurals name="astro_countdown_description">
+        <item quantity="one">Astro starts in %1$d second</item>
+        <item quantity="other">Astro starts in %1$d seconds</item>
+    </plurals>
+    <string name="astro_remaining">%1$s left</string>
+    <plurals name="astro_remaining_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="astro_remaining_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
     <string name="astro_shake_hint">Shake detected – hold still</string>
     <string name="astro_cancel">Cancel astro</string>
     <string name="astro_stop_save">Stop astro and save</string>
@@ -64,11 +85,11 @@
     </string-array>
     <string-array name="astro_tips_atmosphere">
         <item>Take a moment to look up\nwhile you wait.</item>
-        <item>The light hitting the sensor right now\nhas been travelling for millennia.</item>
+        <item>The light hitting the sensor right now\nhas been traveling for millennia.</item>
         <item>Take a breath.\nThe sky is not going anywhere.</item>
         <item>**Night mode** for your head.</item>
         <item>Some stars in this picture\nmay no longer exist.</item>
-        <item>Just don\'t look at your phone\nfor four minutes.</item>
+        <item>Just don\'t look at your phone\nfor a while.</item>
         <item>Darkness is just light\nthat hasn\'t arrived yet.</item>
     </string-array>
     <string-array name="astro_tips_humor">
@@ -88,7 +109,7 @@
         <item>Speed of light: 300,000 km/s.\nThis photo still takes a while.</item>
         <item>The Earth is turning away beneath\nyour tripod at about 1,000 km/h.</item>
         <item>Andromeda is 2.5 million light-years\naway. Your photo takes less.</item>
-        <item>**Pro tip:** A red torch\npreserves your night vision.</item>
+        <item>**Pro tip:** A red flashlight\npreserves your night vision.</item>
         <item>No flash needed.\nIt wouldn\'t reach Orion anyway.</item>
         <item>Stars don\'t really twinkle –\nthat\'s just our restless atmosphere.</item>
     </string-array>
@@ -108,9 +129,9 @@
     </string-array>
     <string-array name="astro_tips_egg">
         <item>👽 Message from Kepler-186f:\n⟊⍜⟟⋏ ⎍⌇ ⏃⏁ ⏁⊑⟒ ⋏⟒⏚⎍⌰⏃</item>
-        <item>🛸 **[SIGNAL RECEIVED]**\n... translating ... \"Nice camera.\"</item>
+        <item>🛸 **[SIGNAL RECEIVED]**\n… translating … \"Nice camera.\"</item>
         <item>⚠️ **Warning:** Too many stars found.\nJust kidding, carry on.</item>
-        <item>👀 Wait… did that dot\njust move?</item>
+        <item>👀 Wait … did that dot\njust move?</item>
         <item>**404:** Clouds not found.\n(Thankfully.)</item>
         <item>🌌 Calculating the answer to the universe …\n**(42 %)**</item>
         <item>✨ Fun fact: tonight\'s **best photo**.</item>
@@ -138,6 +159,13 @@
     <string name="settings">Settings</string>
     <string name="setting_timer">Timer</string>
     <string name="rail_pause_timer">Pause timer</string>
+    <string name="settings_photo">Photo settings</string>
+    <string name="settings_video">Video settings</string>
+    <string name="tab_general">General</string>
+    <string name="tab_pro">Pro</string>
+    <string name="megapixels">%1$d MP</string>
+    <string name="resolution_night">The camera chooses at night</string>
+    <string name="count_of">%1$d of %2$d</string>
     <string name="setting_photo_aspect">Aspect ratio</string>
     <string name="setting_video_quality">Resolution</string>
     <string name="setting_bubble_looks">Looks to cycle through</string>
@@ -155,8 +183,8 @@
     <string name="timer_seconds">%1$d s</string>
     <string name="timer_off">Timer off</string>
     <plurals name="countdown_description">
-        <item quantity="one">Photo in %1$d second, tap the shutter to cancel</item>
-        <item quantity="other">Photo in %1$d seconds, tap the shutter to cancel</item>
+        <item quantity="one">%1$d second left, tap the shutter to cancel</item>
+        <item quantity="other">%1$d seconds left, tap the shutter to cancel</item>
     </plurals>
 
     <string name="notice_in_use_title">Camera in use</string>
@@ -179,17 +207,17 @@
     <string name="message_dual_timeout">Dual could not start. Switched back to a single camera.</string>
     <string name="message_not_ready">Not possible right now</string>
     <string name="message_unsupported">Not supported by this camera</string>
-    <string name="message_no_viewer">No gallery app found</string>
     <string name="message_generic">Something went wrong</string>
     <string name="rail_flash">Flash</string>
-    <string name="rail_torch">Torch</string>
-    <string name="rail_filmchen">Filmchen</string>
+    <string name="rail_torch">Flashlight</string>
+    <string name="rail_filmchen">Project</string>
     <string name="rail_grid">Grid</string>
     <string name="rail_more">More switches</string>
     <string name="rail_less">Fewer switches</string>
     <string name="rail_ring_light">Ring light</string>
     <string name="rail_locked_dual">%1$s does not work with Dual.</string>
     <string name="rail_locked_night_mode">%1$s does not work in Night mode.</string>
+    <string name="rail_locked_astro_mode">%1$s does not work in Astro mode.</string>
     <string name="rail_locked_state">unavailable</string>
 
     <string name="help">Info &amp; help</string>
@@ -212,8 +240,8 @@
     <string name="help_developer_hide_summary">Also turns the agent control off</string>
     <string name="help_section_help">Help</string>
     <string name="help_modes">Modes explained</string>
-    <string name="help_modes_summary">Photo, Night, Video, Slow motion, Time lapse, Dual, Filmchen</string>
-    <string name="help_modes_text">Photo: normal photos. With „Auto night“ on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake. Tap the X to cancel it without saving.\n\nAstro: long exposure for stars and darkness. Start it, put the phone down or prop it up; after a short wait and a 3-second countdown it stacks pictures for up to 4 minutes. Tap the X to cancel, the stop square to keep what is there.\n\nVideo: normal videos with sound.\n\nSlow motion: the video plays slower, pick the strength at the bottom right in the speed sheet. No sound, main camera only, up to 2× zoom.\n\nTime lapse: the video plays faster, pick the speed and length at the bottom right in the sheet. No sound.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nFilmchen (switch in the rail): not a mode but a target. Photos and videos collect over days in a Filmchen that later becomes a film.</string>
+    <string name="help_modes_summary">Astro, Night, Photo, Pano &amp; 360°, Video, Slow motion, Time-lapse, Dual, Projects</string>
+    <string name="help_modes_text">Photo: normal photos. With “Auto night” on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake. Tap the X to cancel it without saving.\n\nAstro: long exposure for stars and darkness. Start it, put the phone down or prop it up; after a short wait and a 3-second countdown it stacks pictures for up to 4 minutes. Tap the X to cancel, the stop square to keep what is there.\n\nPano &amp; 360°: one mode for both. The bottom right shows what you take; tap it to change between Panorama and 360°.\n\nPanorama: a wide or tall picture made of several photos. Hold the phone upright and sweep sideways, or hold it sideways and sweep up or down; guide the dots into the circle as you go. The stop square also saves a part. Not with Dual or a project.\n\n360°: a picture all around you to look around in later. Line up the back camera with the horizon, tap the shutter and guide every dot into the circle; only then the picture is made. Tap the thumbnail and then “View 360°” to view it. Older ones are in the gallery, marked with the 360° symbol. Not with Dual or a project.\n\nVideo: normal videos with sound.\n\nSlow motion: the video plays slower, pick the strength at the bottom right. No sound, main camera only, up to 2× zoom.\n\nTime-lapse: the video plays faster, pick the strength at the bottom right. No sound.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nProjects (switch in the rail): not a mode but a place to collect. While a project is on, your photos and videos go into it, over days or months, and you can turn them into a film later. For example a vacation, one photo a day, a growing plant or a renovation.</string>
     <string name="help_report">Report a problem</string>
     <string name="help_report_summary">With the time, so it can be found in the log</string>
     <string name="help_report_hint">What happened?</string>
@@ -244,7 +272,7 @@
     <string name="help_news_summary">Changes per version on GitHub</string>
     <string name="help_privacy">Privacy &amp; permissions</string>
     <string name="help_privacy_summary">What the app may do and what it sends</string>
-    <string name="help_privacy_text">Photos, videos, Filmchen, problem reports and the log stay on the phone. No ads, no analytics, no account, no cloud backup.\n\nCamera: for the viewfinder and captures.\n\nMicrophone: only for the sound of videos. Without it the app still works, videos are silent.\n\nRead photos and videos: only after a reinstall, to find the clips of the Filmchen again.\n\nInternet: only for „Update“, the app asks GitHub for the newest version and downloads it. GitHub sees your IP address, nothing else.\n\nInstall apps: only to hand an update to Android; Android asks first.\n\nShare: problem reports and the log only go where you send them in the share menu.</string>
+    <string name="help_privacy_text">Photos, videos, projects, problem reports and the log stay on the phone. No ads, no analytics, no account, no cloud backup.\n\nCamera: for the viewfinder and captures.\n\nMicrophone: only for the sound of videos. Without it the app still works, videos are silent.\n\nRead photos and videos: only after a reinstall, to find the clips of your projects again.\n\nInternet: only for “Update”, the app asks GitHub for the newest version and downloads it. GitHub sees your IP address, nothing else.\n\nInstall apps: only to hand an update to Android; Android asks first.\n\nShare: problem reports and the log only go where you send them in the share menu.</string>
     <string name="help_licenses">Licenses</string>
     <string name="help_licenses_summary">Open source libraries used</string>
     <string name="help_licenses_text">Falks Kamera itself is under the PolyForm Noncommercial License 1.0.0: free for private, noncommercial use, commercial use only with a license from Falk Loewert.\n\nFalks Kamera uses these libraries, all under the Apache License 2.0 (apache.org/licenses/LICENSE-2.0):\n\nAndroid Jetpack (AndroidX): Activity, Core, Lifecycle, Compose, Material 3, CameraX, Media3. © The Android Open Source Project\n\nKotlin, kotlinx.coroutines, kotlinx.serialization. © JetBrains s.r.o.\n\nThe font Roboto Flex is under the SIL Open Font License 1.1.</string>
@@ -255,31 +283,16 @@
     <string name="pro_focus">Focus</string>
     <string name="pro_time">Shutter speed</string>
     <string name="pro_iso">ISO</string>
+    <string name="pro_speed">Speed</string>
     <string name="pro_reset">Reset value</string>
     <string name="pro_reset_all">Reset all</string>
     <string name="pro_confirm">Reset all?</string>
     <string name="pro_soon">Coming soon</string>
     <string name="pro_unsupported">Unavailable on this camera</string>
     <string name="pro_night_unavailable">Not available in Night mode</string>
+    <string name="pro_astro_unavailable">Not available in Astro mode</string>
     <string name="pro_info_night">Night · the camera sets the values itself</string>
     <string name="pro_more">Increase</string>
     <string name="pro_less">Decrease</string>
     <string name="rail_locked_guided">%1$s is unavailable during guided capture.</string>
-    <string name="pro_speed">Speed</string>
-    <string name="pro_length">Length</string>
-    <string name="speed_auto">Auto</string>
-    <string name="speed_slow_motion_short">1/%1$d×</string>
-    <string name="speed_factor_short">%1$d×</string>
-    <string name="speed_pill_slow_motion">Slow motion %1$s</string>
-    <string name="speed_pill_time_lapse">Time lapse %1$s</string>
-    <string name="speed_choice_slow_motion">1/%1$d× slower</string>
-    <string name="speed_choice_factor">%1$d× faster</string>
-    <string name="speed_choice_auto">Auto speed</string>
-    <string name="speed_wheel_description">Speed %1$s</string>
-    <string name="length_unlimited">Unlimited</string>
-    <string name="length_film">Film</string>
-    <string name="length_recording">Recording</string>
-    <string name="length_info_film">Film %1$s → Recording %2$s</string>
-    <string name="length_info_recording">Recording %1$s → Clip %2$s</string>
-    <string name="length_wheel_description">Length %1$s</string>
 </resources>

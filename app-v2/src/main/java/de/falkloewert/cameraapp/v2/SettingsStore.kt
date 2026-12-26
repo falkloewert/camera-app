@@ -10,6 +10,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureSettings
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.MAX_EXPOSURE_EV
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 
 /** Self-timer choices of the rail in seconds, stepped through in this order; 0 is off. */
@@ -68,6 +69,7 @@ private const val KEY_GRID = "grid"
 private const val KEY_EXPOSURE = "exposure_ev"
 private const val KEY_WARMTH = "warmth"
 private const val KEY_ASPECT = "photo_aspect"
+private const val KEY_RESOLUTION = "photo_resolution"
 private const val KEY_LIGHT = "light"
 private const val KEY_VIDEO_QUALITY = "video_quality"
 private const val KEY_BUBBLE_SIZE = "bubble_size"
@@ -82,6 +84,7 @@ internal fun encode(settings: StoredSettings): Map<String, String> = mapOf(
     KEY_EXPOSURE to settings.exposureEv.toString(),
     KEY_WARMTH to settings.warmth.toString(),
     KEY_ASPECT to settings.camera.photoAspect.name,
+    KEY_RESOLUTION to settings.camera.photoResolution.name,
     KEY_LIGHT to settings.camera.light.name,
     KEY_VIDEO_QUALITY to settings.camera.videoQuality?.name.orEmpty(),
     KEY_BUBBLE_SIZE to settings.camera.bubbleSize.name,
@@ -102,6 +105,7 @@ internal fun decode(read: (String) -> String?): StoredSettings {
     return StoredSettings(
         camera = CaptureSettings(
             photoAspect = read(KEY_ASPECT).toEnum<PhotoAspect>() ?: defaults.camera.photoAspect,
+            photoResolution = read(KEY_RESOLUTION).toEnum<PhotoResolution>() ?: defaults.camera.photoResolution,
             light = read(KEY_LIGHT).toEnum<LightMode>() ?: defaults.camera.light,
             videoQuality = read(KEY_VIDEO_QUALITY).toEnum<VideoQuality>(),
             bubbleSize = read(KEY_BUBBLE_SIZE).toEnum<BubbleSize>() ?: defaults.camera.bubbleSize,

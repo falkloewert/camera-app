@@ -1,5 +1,7 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +21,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** Scale, position and the finger on the timeline: the film time at the playhead is the truth, dragX only while panning/trimming. */
 internal class EditorTimelineState(initialPxPerMs: Float) {
@@ -33,6 +38,26 @@ internal class EditorTimelineState(initialPxPerMs: Float) {
     var panRaw by mutableStateOf<Float?>(null)
     // A time chosen during an edit, applied once the edit is in the layout (else the old length cuts it off).
     var pendingTime by mutableStateOf<Long?>(null)
+    // The view sliding to a tapped piece; the time is there already.
+    private var slide: Job? = null
+
+    /** Slides the view from [fromX] to [toX], where the line already is. */
+    fun slide(scope: CoroutineScope, fromX: Float, toX: Float) {
+        stopSlide()
+        dragX = fromX
+        slide = scope.launch {
+            animate(fromX, toX, animationSpec = tween(SLIDE_MS)) { x, _ -> dragX = x }
+            dragX = null
+            slide = null
+        }
+    }
+
+    /** Any touch: the view is where the line is. */
+    fun stopSlide() {
+        slide?.cancel() ?: return
+        slide = null
+        dragX = null
+    }
 }
 
 /** The timeline's gestures for this composition: [shown] and [viewX] are what is on screen now. */
@@ -49,6 +74,7 @@ internal fun EditorTimelineState.gestures(
     haptic: HapticFeedback,
     seekPlayer: (Long) -> Unit,
     setTime: (Long) -> Unit,
+    slide: (fromX: Float, toX: Float) -> Unit,
 ): TimelineGestures {
     val readOnly = f.clipsTrashed
     val minScale = with(density) { 1.dp.toPx() } / 1000f
@@ -57,9 +83,17 @@ internal fun EditorTimelineState.gestures(
         override fun tap(contentX: Float) {
             val span = shown.spanAt(contentX)?.takeIf { contentX >= 0 && contentX <= shown.widthPx }
             editor.selectedId = span?.piece?.id?.takeIf { it != editor.selectedId }
+            // The line goes into the chosen piece: what the tools change is what the preview shows (#342).
+            val chosen = shown.timed(editor.selectedId) ?: return
+            if (timeMs in chosen.startMs until chosen.endMs) return
+            // The near end is the shorter way; a playing film would leave the last picture at once.
+            val t = if (player.playWhenReady) chosen.startMs else chosen.inside(timeMs)
+            setTime(t)
+            slide(viewX, shown.xOf(t))
         }
 
         override fun panStart() {
+            stopSlide()
             player.pause()
             player.setScrubbingModeEnabled(true)
             dragX = shown.xOf(timeMs)
@@ -70,13 +104,27 @@ internal fun EditorTimelineState.gestures(
             val raw = ((panRaw ?: dragX ?: shown.xOf(timeMs)) - dx).coerceIn(0f, shown.widthPx)
             panRaw = raw
             var x = raw
-            val snapPx = with(density) { 8.dp.toPx() }
+            // Just enough to hit a cut; 8 dp held the finger back at every piece (#346).
+            val snapPx = with(density) { 4.dp.toPx() }
             val edge = shown.edges.firstOrNull { abs(it - x) < snapPx }
             if (edge != null) {
                 if (snapEdge != edge) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 x = edge
             }
             snapEdge = edge
+            moveTo(x)
+        }
+
+        override fun glide(dx: Float): Boolean {
+            val raw = (panRaw ?: dragX ?: shown.xOf(timeMs)) - dx
+            val x = raw.coerceIn(0f, shown.widthPx)
+            panRaw = x
+            snapEdge = null
+            moveTo(x)
+            return x == raw
+        }
+
+        private fun moveTo(x: Float) {
             dragX = x
             timeMs = shown.timeAt(x)
             seekPlayer(timeMs)
@@ -95,6 +143,9 @@ internal fun EditorTimelineState.gestures(
             panRaw = null
             snapEdge = null
             player.setScrubbingModeEnabled(false)
+            // On its own end, where the line snaps to trim it, the piece stays selected.
+            val chosen = shown.timed(editor.selectedId)
+            if (chosen != null && timeMs == chosen.endMs) setTime(chosen.inside(timeMs)) else editor.followLine(shown, timeMs)
         }
 
         override fun longPress(contentX: Float, screenX: Float) {
@@ -157,7 +208,20 @@ internal fun EditorTimelineState.gestures(
             editor.apply { FilmchenEdit.trim(it, t.id, p.startMs, p.outMs) }
             if (x != null) pendingTime = TimelineLayout(d.clips, missing, pxPerMs, missingWidth).timeAt(x)
         }
+
+        override fun trimTo(id: String, left: Boolean, clipMs: Long): Boolean {
+            val p = editor.filmchen.clips.firstOrNull { it.id == id } ?: return false
+            if (readOnly || p.uri in missing) return false
+            val range = p.trimmedTo(left, clipMs) ?: return false
+            player.pause()
+            return editor.apply { FilmchenEdit.trim(it, id, range.first, range.last) }
+        }
     }
+}
+
+/** With a piece selected the selection goes along to the one at the line; without one nothing gets selected (#342). */
+internal fun FilmchenEditorState.followLine(layout: TimelineLayout, timeMs: Long) {
+    if (selectedId != null) layout.timedAt(timeMs)?.let { selectedId = it.first.piece.id }
 }
 
 /** Sorting: the tile row scrolls when the finger nears an edge. */
@@ -188,4 +252,5 @@ internal data class TrimDrag(
     val accumPx: Float = 0f,
 )
 
+private const val SLIDE_MS = 200
 internal const val FRAME_MS = 33L // about one frame, for the trim peek and a missing clip; ‹ › use the clip's rate

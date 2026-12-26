@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,11 +58,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import java.util.concurrent.atomic.AtomicBoolean
@@ -106,7 +109,6 @@ private val FOCUS_SLIDER_TRACK = 3.dp
 private val FOCUS_SLIDER_NEUTRAL_MARK = 10.dp
 private const val FOCUS_SLIDER_INACTIVE_ALPHA = 0.40f
 private val FOCUS_SLIDER_INACTIVE_COLOR = Color.White.copy(alpha = FOCUS_SLIDER_INACTIVE_ALPHA)
-private val FOCUS_SLIDER_THUMB_ICON_TINT = Color(0xFF1F1F1F)
 private val WARMTH_WARM_COLOR = Color(0xFFF2994A)
 private val WARMTH_NEUTRAL_COLOR = Color(0xFFE0E0E0)
 private val WARMTH_COOL_COLOR = Color(0xFF4A90E2)
@@ -234,7 +236,8 @@ internal fun rememberShutterFeedback(cue: ShutterCue?, onHandled: (Long) -> Unit
  * Focus ring centered on [center] (pixels in the viewfinder) and vertical sliders stacked on the left edge of the
  * viewfinder (Pixel Camera style, #112): brightness on top, warm/cold below (orange-to-blue track), with a reset arrow
  * above whenever either value is off neutral. Keeping both on the left leaves the right edge completely free for the
- * expandable rail; [band] moves a lone brightness slider in Dual mode away from a left-corner bubble.
+ * expandable rail; [band] moves a lone brightness slider in Dual mode away from a left-corner bubble. [badge] holds the
+ * camera's values, TalkBack reads them on the sliders.
  * The ring pulses in and fades out; the sliders hold longer, any move starts their hold again, then [onGone].
  * Compose it once per tap, e.g. inside `key(tap)`.
  */
@@ -249,6 +252,7 @@ internal fun FocusControls(
     onGone: () -> Unit,
     modifier: Modifier = Modifier,
     band: SliderBand = SliderBand.CENTER,
+    badge: AdjustmentBadge? = null,
 ) {
     val pulse = remember { Animatable(FOCUS_RING_PULSE_FROM) }
     val alpha = remember { Animatable(1f) }
@@ -341,6 +345,7 @@ internal fun FocusControls(
                     },
                     icon = R.drawable.ic_brightness,
                     label = R.string.focus_brightness,
+                    valueText = exposureText(badge?.exposureEv),
                     tag = Control.BRIGHTNESS,
                     interactionSource = exposureDrag,
                     warmthGradient = false,
@@ -360,6 +365,7 @@ internal fun FocusControls(
                     },
                     icon = R.drawable.ic_warmth,
                     label = R.string.focus_warmth,
+                    valueText = warmthText(badge?.warmth),
                     tag = Control.WARMTH,
                     interactionSource = warmthDrag,
                     warmthGradient = true,
@@ -377,12 +383,12 @@ internal fun FocusControls(
 @Composable
 private fun SliderResetSlot(visible: Boolean, onReset: () -> Unit) {
     Box(Modifier.size(CameraSpacing.MinTouchTarget), contentAlignment = Alignment.Center) {
-        if (visible) {
+        FadeAway(true.takeIf { visible }) {
             IconButton(onClick = onReset, modifier = Modifier.size(CameraSpacing.MinTouchTarget)) {
                 Icon(
                     painter = painterResource(R.drawable.ic_reset),
                     contentDescription = stringResource(R.string.adjustment_reset),
-                    tint = Color.White,
+                    tint = CameraChromeColors.primaryGlyph,
                     modifier = Modifier
                         .background(FOCUS_SLIDER_HALO, CircleShape)
                         .padding(FOCUS_SLIDER_ICON_PAD)
@@ -405,6 +411,7 @@ private fun FocusSlider(
     onMove: (Float) -> Unit,
     @DrawableRes icon: Int,
     @StringRes label: Int,
+    valueText: String,
     tag: Control,
     interactionSource: MutableInteractionSource,
     warmthGradient: Boolean,
@@ -451,6 +458,7 @@ private fun FocusSlider(
             )
             .semantics {
                 contentDescription = description
+                stateDescription = valueText
                 progressBarRangeInfo = ProgressBarRangeInfo(position.value, range)
                 setProgress {
                     moveTo(it)
@@ -491,12 +499,12 @@ private fun FocusSlider(
                         drawContext.canvas.restore()
                         if (gradient != null) {
                             drawLine(gradient, top, bottom, stroke, StrokeCap.Round)
-                            drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
+                            drawLine(CameraChromeColors.primaryGlyph, markStart, markEnd, stroke, StrokeCap.Round)
                         } else {
                             val thumb = yOf(position.value, size.height)
                             drawLine(FOCUS_SLIDER_INACTIVE_COLOR, top, bottom, stroke, StrokeCap.Round)
-                            drawLine(Color.White, markStart, markEnd, stroke, StrokeCap.Round)
-                            drawLine(Color.White, Offset(x, neutral), Offset(x, thumb), stroke, StrokeCap.Round)
+                            drawLine(CameraChromeColors.primaryGlyph, markStart, markEnd, stroke, StrokeCap.Round)
+                            drawLine(CameraChromeColors.primaryGlyph, Offset(x, neutral), Offset(x, thumb), stroke, StrokeCap.Round)
                         }
                     }
                 },
@@ -507,13 +515,13 @@ private fun FocusSlider(
                 .size(FOCUS_SLIDER_THUMB_SIZE)
                 .border(FOCUS_SLIDER_HALO_WIDTH, FOCUS_SLIDER_HALO, CircleShape)
                 .padding(FOCUS_SLIDER_HALO_WIDTH)
-                .background(Color.White, CircleShape),
+                .background(CameraChromeColors.primaryGlyph, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
-                tint = FOCUS_SLIDER_THUMB_ICON_TINT,
+                tint = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.size(FOCUS_SLIDER_ICON),
             )
         }

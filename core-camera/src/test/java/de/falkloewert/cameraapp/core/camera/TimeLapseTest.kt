@@ -15,34 +15,6 @@ class TimeLapseTest {
     fun intervalPerFactor() {
         assertEquals(166_666_666L, TimeLapse.frameIntervalNanos(5))
         assertEquals(4_000_000_000L, TimeLapse.frameIntervalNanos(120))
-        // 1800x keeps one frame per minute.
-        assertEquals(60_000_000_000L, TimeLapse.frameIntervalNanos(1800))
-    }
-
-    @Test
-    fun everyIntegerFactorFromOneToOneThousandEightHundredIsSupported() {
-        assertTrue(TimeLapse.isSupported(1))
-        assertTrue(TimeLapse.isSupported(1800))
-        assertTrue(TimeLapse.isSupported(47))
-        org.junit.Assert.assertFalse(TimeLapse.isSupported(0))
-        org.junit.Assert.assertFalse(TimeLapse.isSupported(-5))
-        org.junit.Assert.assertFalse(TimeLapse.isSupported(1801))
-    }
-
-    @Test
-    fun longIntervalsKeepOneFramePerMinuteAt1800x() {
-        val selector = FrameSelector(TimeLapse.frameIntervalNanos(1800))
-        assertEquals(true, selector.keep(1_000_000_000L))
-        assertEquals(false, selector.keep(59_966_666_667L))
-        assertEquals(true, selector.keep(61_000_000_000L))
-        assertEquals(false, selector.keep(61_033_333_333L))
-        assertEquals(true, selector.keep(121_000_000_000L))
-    }
-
-    @Test
-    fun clipDurationAtTheUpperLimit() {
-        assertEquals(2_000L, TimeLapse.clipDurationMs(3_600_000, 1800))
-        assertEquals(0L, TimeLapse.clipDurationMs(1_000, 1800))
     }
 
     @Test

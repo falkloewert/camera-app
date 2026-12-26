@@ -674,6 +674,31 @@ fn draw_row(
     let at = |line: &[f32], x: i32| usize::try_from(x).ok().and_then(|x| line.get(x)).copied();
     let weight =
         |x: i32| at(upper, x).unwrap_or(0.0) * (1.0 - blend) + at(lower, x).unwrap_or(0.0) * blend;
+    let has_warp = !weights.warp.is_empty();
+    let empty_warp: &[[f32; 2]] = &[];
+    let warp_row = |r: i32| {
+        if has_warp && r >= 0 && r < weights.height as i32 {
+            &weights.warp[r as usize * weights.width..][..weights.width]
+        } else {
+            empty_warp
+        }
+    };
+    let (warp_u, warp_l) = (warp_row(row), warp_row(row + 1));
+    let at_w = |line: &[[f32; 2]], x: i32| {
+        usize::try_from(x)
+            .ok()
+            .and_then(|x| line.get(x))
+            .copied()
+            .unwrap_or([0.0, 0.0])
+    };
+    let warp_at = |x: i32| {
+        let a = at_w(warp_u, x);
+        let b = at_w(warp_l, x);
+        [
+            a[0] * (1.0 - blend) + b[0] * blend,
+            a[1] * (1.0 - blend) + b[1] * blend,
+        ]
+    };
     let [px, py, pz] = view.row(grid.rows[y as usize]);
     let rect = photo.rect;
     let (left, top) = (view.cx - rect.x0 as f32, view.cy - rect.y0 as f32);
@@ -688,6 +713,11 @@ fn draw_row(
         if w0 <= 0.0 && w1 <= 0.0 {
             continue;
         }
+        let (d0, d1) = if has_warp {
+            (warp_at(cell), warp_at(cell + 1))
+        } else {
+            ([0.0, 0.0], [0.0, 0.0])
+        };
         // Full-size pixels between the centers of two small ones.
         let start = |c: i32| (((weights.x0 + c) as f32 + 0.5) / scale - 0.5).ceil() as i32;
         let (mut from, mut to) = (start(cell), start(cell + 1));
@@ -703,9 +733,11 @@ fn draw_row(
             if w <= 0.0 || z < 1e-3 {
                 continue;
             }
+            let du = d0[0] + (d1[0] - d0[0]) * u;
+            let dv = d0[1] + (d1[1] - d0[1]) * u;
             let inv = 1.0 / z;
-            let sx = ((px[0] * s + px[1] * c + px[2]) * inv + left).clamp(0.0, max_x);
-            let sy = ((py[0] * s + py[1] * c + py[2]) * inv + top).clamp(0.0, max_y);
+            let sx = ((px[0] * s + px[1] * c + px[2]) * inv + left + du).clamp(0.0, max_x);
+            let sy = ((py[0] * s + py[1] * c + py[2]) * inv + top + dv).clamp(0.0, max_y);
             let (ix, iy) = (sx as usize, sy as usize);
             let (fx, fy) = (sx - ix as f32, sy - iy as f32);
             let a = iy * stride + ix * 3;

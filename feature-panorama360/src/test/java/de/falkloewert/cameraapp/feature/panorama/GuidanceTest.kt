@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.feature.panorama
 
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
+import androidx.compose.ui.geometry.Offset
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -236,6 +237,9 @@ class GuidanceTest {
         assertThrows(IOException::class.java) { request.result(2, stats) }
         assertThrows(IOException::class.java) { request.result(0, stats.clone().apply { set(3, 0) }) }
         assertThrows(IOException::class.java) { request.result(0, stats.clone().apply { set(1, 2010) }) }
+        // A partial sweep carries no GPano (#345), a full turn does.
+        val sweep = request(job.copy(projection = Projection.HORIZONTAL))
+        for (xmp in 0L..1L) sweep.result(0, longArrayOf(9000, 2000, job.frames.size.toLong(), xmp, 200, 21, 0))
     }
 
     @Test fun jobsSurviveTheProcess() {
@@ -258,10 +262,76 @@ class GuidanceTest {
     }
 
     @Test fun viewerWrapsAndStopsAtThePoles() {
-        val view = ViewAngle(175f).move(-100f, 5000f, 10f, 500)
+        val sphere = Coverage.of(4000, 2000, "")
+        assertEquals(Coverage(false, 360f, 180f, 0f), sphere)
+        val view = sphere.move(ViewAngle(175f, 0f, 85f), -.2f, 10f, 10f, 2f)
         assertEquals(-168f, view.yaw, .01f)
         assertEquals(89.9f, view.pitch, .01f)
-        assertEquals(35f, view.fov, .01f)
-        assertEquals(110f, view.move(0f, 0f, .1f, 200).fov, .01f)
+        assertEquals(85f / 3, view.fov, .01f)
+        assertEquals(110f, sphere.move(view, 0f, 0f, .1f, 2f).fov, .01f)
+    }
+
+    @Test fun viewerKnowsThePartAPanoramaShows() {
+        // 120° wide, 60° high, the horizon 10° below its middle.
+        val tag = "Panorama=\"horizontal\" FullPanoWidthPixels=\"3600\" CroppedAreaTopPixels=\"500\""
+        assertEquals(Coverage(false, 120f, 60f, 10f), Coverage.of(1200, 600, tag))
+        assertEquals(Coverage(false, 120f, 60f, 10f), Coverage.of(1200, 600, "GPano:FullPanoWidthPixels=\"3600\"\n GPano:CroppedAreaTopPixels=\"500\""))
+        // A short vertical sweep may be wider than high, only the tag tells.
+        assertEquals(Coverage(true, 60f, 70f), Coverage.of(700, 600, "Panorama=\"vertical\" FullPanoWidthPixels=\"3600\""))
+        // One from before the tag.
+        assertEquals(Coverage(true, 130f, 65f), Coverage.of(1000, 2000, "JFIF"))
+    }
+
+    @Test fun viewerStaysInsideAPanorama() {
+        val high = 2.2f
+        for (shown in listOf(Coverage(false, 120f, 60f, 10f), Coverage(true, 120f, 60f))) {
+            val start = shown.start(high)
+            for ((dx, dy) in listOf(9f to 9f, -9f to 9f, 9f to -9f, -9f to -9f)) for (zoom in listOf(1f, 1.5f, 3f)) {
+                val view = shown.move(start, dx, dy, zoom, high)
+                // No corner of the screen leaves the picture.
+                for (x in listOf(-1, 0, 1)) for (y in listOf(-1, 0, 1)) {
+                    val wide = tan(view.fov.toDouble() / 2 * PI / 180)
+                    val a = if (shown.vertical) y * wide * high else x * wide
+                    val b = if (shown.vertical) x * wide else y * wide * high
+                    val p = view.pitch * PI / 180
+                    val length = sqrt(a * a + b * b + 1)
+                    val along = view.yaw + atan2(a, cos(p) - b * sin(p)) * 180 / PI
+                    val across = asin((b * cos(p) + sin(p)) / length) * 180 / PI
+                    assertTrue("$shown $view along $along", abs(along) <= shown.along / 2 + .01)
+                    assertTrue("$shown $view across $across", abs(across - shown.middle) <= shown.across / 2 + .01)
+                }
+            }
+            // Zoomed out it shows all of one direction, in the middle, and goes back to where it began.
+            val far = shown.move(start, 9f, 9f, .01f, high)
+            assertEquals(shown.middle, far.pitch, .01f)
+            assertTrue(far.fov > start.fov)
+        }
+        // A closed ring has no end.
+        val ring = Coverage(false, 360f, 60f)
+        assertTrue(ring.move(ring.start(high).copy(yaw = 179f), -.2f, 0f, 1f, high).yaw < -170)
+    }
+
+    @Test fun aFlickGoesOnWhereTheFingerWent() {
+        // One place every 8 ms. The curve fitted before made the shorter ones turn around.
+        for (flick in listOf(listOf(200f), listOf(120f, 260f), listOf(60f, 200f, 330f), listOf(90f, 190f, 250f, 280f), listOf(40f, 160f, 330f, 480f, 560f))) {
+            val speed = FingerSpeed(100)
+            flick.forEachIndexed { i, x -> speed.moved(108 + 8L * i, Offset(-x, 0f)) }
+            val end = 100 + 8L * flick.size
+            assertEquals(-flick.last() / (8 * flick.size) * 1000, speed.lifted(end + 8, 1e6f).x, 1f)
+            assertEquals(-5000f, speed.lifted(end + 8, 5000f).x, 1f)
+            assertEquals(Offset.Zero, speed.lifted(end + 60, 1e6f))
+        }
+        // Only the last moments count: to the right, then quickly back.
+        val back = FingerSpeed(0)
+        for (i in 1..20) back.moved(8L * i, Offset(20f * i, 0f))
+        for (i in 1..8) back.moved(160 + 8L * i, Offset(400f - 40f * i, 0f))
+        assertEquals(-5000f, back.lifted(226, 1e6f).x, 1f)
+        assertEquals(Offset.Zero, FingerSpeed(0).lifted(5, 1e6f))
+    }
+
+    @Test fun viewerDecodesWithinItsMemory() {
+        assertEquals(1, sampleSize(4000, 2000))
+        assertEquals(4, sampleSize(18592, 9296))
+        assertEquals(2, sampleSize(20000, 900))
     }
 }

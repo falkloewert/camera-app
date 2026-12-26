@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Environment
 import android.os.SystemClock
 import android.os.Trace
 import android.provider.MediaStore
@@ -20,10 +21,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraXCapabilityScanner
-import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.concurrentFrontBack
+import de.falkloewert.cameraapp.core.camera.capability.toCameraX
 import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
+import de.falkloewert.cameraapp.core.camera.media.TimeLapseClip
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -115,7 +117,7 @@ class CameraXEngine(
     )
     private val dual: DualCameras = DualCameras(_state, useCases, ::onCameraState)
     private val controls: CameraControls =
-        CameraControls(this.context, _state, _capabilities, useCases, sessionReadings)
+        CameraControls(this.context, _state, _capabilities, useCases, sessionReadings, scope)
     private val photo: PhotoCapture = PhotoCapture(
         context = this.context,
         mainExecutor = mainExecutor,
@@ -134,6 +136,8 @@ class CameraXEngine(
         fileScope = fileScope,
         state = _state,
         useCases = useCases,
+        streaming = { attachment?.streaming?.invoke() },
+        lastBoundAt = { lastBoundAt },
         contentValues = ::contentValues,
         emit = ::emit,
     )
@@ -184,6 +188,18 @@ class CameraXEngine(
         }
     }
 
+    /** Time lapses an earlier run could not save ([TimeLapseClip.keep]): once more, into the gallery. */
+    private fun saveLeftTimeLapses() {
+        TimeLapseClip.unsaved(context.noBackupFilesDir).forEach { file ->
+            try {
+                TimeLapseClip.save(context, file, contentValues(CaptureMode.TIME_LAPSE, Environment.DIRECTORY_MOVIES, null))
+                file.delete()
+            } catch (t: Throwable) {
+                Log.w(TAG, "Time-lapse clip still cannot be saved", t)
+            }
+        }
+    }
+
     /** The attached preview's lifecycle owner changed, see [PreviewAttachment]. */
     private fun onLifecycle(source: PreviewAttachment, event: Lifecycle.Event) {
         if (attachment !== source) return
@@ -221,6 +237,7 @@ class CameraXEngine(
         if (staleClipsCleared.compareAndSet(false, true)) {
             fileScope.launch {
                 context.cacheDir.listFiles { f -> f.name.startsWith(TIME_LAPSE_FILE_PREFIX) }?.forEach { it.delete() }
+                saveLeftTimeLapses()
             }
         }
         scope.launch { scanCapabilities() }
@@ -321,15 +338,13 @@ class CameraXEngine(
                 }
             }
             is CameraAction.SelectMode, is CameraAction.SetSlowMotionRate,
-            is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect,
+            is CameraAction.SetLight, is CameraAction.SetSceneDark, is CameraAction.SetPhotoAspect, is CameraAction.SetPhotoResolution,
             is CameraAction.SetVideoQuality, is CameraAction.SetDual, is CameraAction.SetNightMode,
             is CameraAction.SetAstroMode, is CameraAction.RestoreSettings,
             ->
                 if (_state.value.binding == BindingStatus.BINDING) bindRequests.trySend(Unit)
-            // The factor is read when the recording starts; length/auto only steer the state and the auto-stop.
-            is CameraAction.SetTimeLapseFactor, CameraAction.SetTimeLapseAuto,
-            is CameraAction.SetTimeLapseLengthMode, is CameraAction.SetTimeLapseLength,
-            -> Unit
+            // The factor is read when the recording starts.
+            is CameraAction.SetTimeLapseFactor -> Unit
             is CameraAction.SetBubbleCorner, is CameraAction.SetBubbleSize, is CameraAction.SetBubbleStyle,
             is CameraAction.SetBubbleLooks, is CameraAction.SetBubbleBorderColor,
             ->
@@ -354,10 +369,8 @@ class CameraXEngine(
             // Read when the next recording starts.
             is CameraAction.SetCaptureFolder -> Unit
             CameraAction.StartRecording -> clips.startRecording()
-            CameraAction.StopRecording -> clips.recording?.stop()
-            // An interrupted recording is stopped but kept until its finalize; CameraX throws on it then.
-            CameraAction.PauseRecording -> runCatching { clips.recording?.pause() }
-            CameraAction.ResumeRecording -> runCatching { clips.recording?.resume() }
+            CameraAction.StopRecording -> clips.stopRecording()
+            CameraAction.PauseRecording, CameraAction.ResumeRecording -> clips.syncPause()
         }
         // Also before a rebind: a manual white balance must not reach the next session.
         syncAdjustments()
@@ -509,9 +522,7 @@ class CameraXEngine(
         val unbindStarted = SystemClock.elapsedRealtime()
         unbind()
         unbindMs = SystemClock.elapsedRealtime() - unbindStarted
-        clips.recording = kept
-        // A paused clip stays paused on the new lens, as the state says.
-        if (current.isPaused) runCatching { kept?.pause() }
+        clips.carryOver(kept)
         val selector = CameraSelector.Builder().requireLensFacing(current.lens.toCameraX()).build()
         val watchWhiteBalance = plan.watchWhiteBalance
         val useCasesStarted = SystemClock.elapsedRealtime()
@@ -599,7 +610,7 @@ class CameraXEngine(
         emit(
             CameraEvent.Bound(
                 zoomRange = CameraStateReducer.zoomLimits(
-                    zoomRangeOf(frame.info),
+                    caps.forFacing(current.lens)?.nightZoomRange?.takeIf { useCases.boundNight } ?: zoomRangeOf(frame.info),
                     current.mode,
                     if (current.dual) _state.value.lens else current.lens,
                 ),
@@ -691,8 +702,6 @@ class CameraXEngine(
     }
 
     private fun fail(code: CameraErrorCode, t: Throwable) {
-        boundPlan = null
-        lastBoundAt = 0L
         Log.w(TAG, "Bind failed ($code)", t)
         bindFailed(CameraError(code, "${t::class.simpleName}: ${t.message}"))
     }
@@ -702,11 +711,6 @@ class CameraXEngine(
         if (before.binding != after.binding || before.lens != after.lens || before.mode != after.mode || before.dual != after.dual) {
             Log.i(TAG, "State ${after.binding} lens=${after.lens} mode=${after.mode} dual=${after.dual}")
         }
-    }
-
-    private fun LensFacing.toCameraX(): Int = when (this) {
-        LensFacing.BACK -> CameraSelector.LENS_FACING_BACK
-        LensFacing.FRONT -> CameraSelector.LENS_FACING_FRONT
     }
 }
 

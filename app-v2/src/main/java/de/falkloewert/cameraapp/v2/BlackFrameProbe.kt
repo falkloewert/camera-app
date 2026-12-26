@@ -1,15 +1,17 @@
 package de.falkloewert.cameraapp.v2
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.graphics.Color
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
 import kotlin.coroutines.resume
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** After a new session streams, the frozen frame waits at most this long for a non-black preview picture. */
 internal const val BLACK_FRAME_MAX_MS = 600L
@@ -78,13 +80,43 @@ internal class BlackFrameProbe(private val view: PreviewView) {
         return BlackCheck.UNAVAILABLE
     }
 
+    /**
+     * Every session (also dual, night, slow motion and time lapse) may report STREAMING while its surface is still black
+     * for a moment (dual bubble up to 300 ms on the Pixel 9 Pro after a swap): waits bounded for a picture, so the frozen
+     * frame never hands over to a black one. False: only the less precise fallback could tell.
+     */
+    suspend fun awaitPicture(): Boolean {
+        var fast = true
+        var blackSince = 0L
+        withTimeoutOrNull(BLACK_FRAME_MAX_MS) {
+            while (true) {
+                val black = if (fast) {
+                    when (checkFast()) {
+                        BlackCheck.BLACK -> {
+                            val now = SystemClock.elapsedRealtime()
+                            if (blackSince == 0L) blackSince = now
+                            now - blackSince < DARK_SCENE_MS
+                        }
+                        BlackCheck.NO_PICTURE -> true
+                        BlackCheck.NOT_BLACK -> false
+                        BlackCheck.UNAVAILABLE -> {
+                            fast = false
+                            view.showsBlackFallback()
+                        }
+                    }
+                } else {
+                    view.showsBlackFallback()
+                }
+                if (!black) break
+                delay(if (fast) BLACK_FRAME_POLL_MS else BLACK_FRAME_FALLBACK_POLL_MS)
+            }
+        }
+        return fast
+    }
+
     private fun checkTextureView(textureView: TextureView): BlackCheck {
         if (!textureView.isAvailable) return BlackCheck.UNAVAILABLE
-        val probe = textureBitmap ?: Bitmap.createBitmap(
-            BLACK_PROBE_EDGE,
-            BLACK_PROBE_EDGE,
-            Bitmap.Config.ARGB_8888,
-        ).also { textureBitmap = it }
+        val probe = textureBitmap ?: createBitmap(BLACK_PROBE_EDGE, BLACK_PROBE_EDGE).also { textureBitmap = it }
         // getBitmap may return the destination unchanged if the texture disappears mid-copy.
         probe.eraseColor(android.graphics.Color.BLACK)
         val copied = runCatching { textureView.getBitmap(probe) }.getOrNull() ?: return BlackCheck.UNAVAILABLE
@@ -106,13 +138,9 @@ internal class BlackFrameProbe(private val view: PreviewView) {
                 }
                 val reused = !copyInFlight
                 val bitmap = if (reused) {
-                    surfaceBitmap ?: Bitmap.createBitmap(
-                        BLACK_PROBE_EDGE,
-                        BLACK_PROBE_EDGE,
-                        Bitmap.Config.ARGB_8888,
-                    ).also { surfaceBitmap = it }
+                    surfaceBitmap ?: createBitmap(BLACK_PROBE_EDGE, BLACK_PROBE_EDGE).also { surfaceBitmap = it }
                 } else {
-                    Bitmap.createBitmap(BLACK_PROBE_EDGE, BLACK_PROBE_EDGE, Bitmap.Config.ARGB_8888)
+                    createBitmap(BLACK_PROBE_EDGE, BLACK_PROBE_EDGE)
                 }
                 if (reused) copyInFlight = true
                 val listener = PixelCopy.OnPixelCopyFinishedListener { result ->

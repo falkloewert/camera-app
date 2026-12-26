@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gallery_title">Gallery</string>
+    <string name="gallery_tab_captures">Photos &amp; videos</string>
+    <string name="gallery_tab_filmchen">Projects</string>
+    <string name="gallery_back">Back</string>
+    <string name="gallery_empty">No photos or videos yet.</string>
+    <string name="gallery_today">Today</string>
+    <string name="gallery_yesterday">Yesterday</string>
+    <string name="gallery_photo">Photo, %1$s</string>
+    <string name="gallery_video">Video, %1$s</string>
+    <string name="gallery_panorama">Panorama, %1$s</string>
+    <string name="gallery_sphere">360° picture, %1$s</string>
+    <string name="gallery_open">Open</string>
+    <string name="gallery_more">More options</string>
+    <string name="gallery_overview">Overview</string>
+    <string name="gallery_share">Share</string>
+    <string name="gallery_edit">Edit</string>
+    <string name="gallery_open_with">Open in another app</string>
+    <string name="gallery_view_sphere">View 360°</string>
+    <string name="gallery_view_panorama">Look around</string>
+    <string name="gallery_play">Play</string>
+    <string name="gallery_pause">Pause</string>
+    <string name="gallery_position">Position</string>
+    <string name="gallery_controls">Show or hide controls</string>
+    <string name="gallery_no_app">No app found for this</string>
+    <string name="gallery_unreadable">This file can\'t be shown</string>
+    <string name="gallery_delete">Delete</string>
+    <string name="gallery_trashed">Moved to trash</string>
+    <string name="gallery_trashed_filmchen">Moved to trash, now missing in a project</string>
+    <string name="gallery_undo">Undo</string>
+    <string name="gallery_trash_failed">Couldn\'t delete</string>
+    <string name="gallery_undo_failed">Couldn\'t bring it back</string>
+    <string name="gallery_select">Select</string>
+    <string name="gallery_select_day">Select the whole day</string>
+    <string name="gallery_select_all">Select all</string>
+    <string name="gallery_selection_end">End selection</string>
+    <string name="gallery_share_limit">Share at most %1$d at once</string>
+    <string name="gallery_trashed_some">%1$d of %2$d moved to trash</string>
+    <plurals name="gallery_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <plurals name="gallery_trashed_many">
+        <item quantity="one">%d moved to trash</item>
+        <item quantity="other">%d moved to trash</item>
+    </plurals>
+    <plurals name="gallery_missing">
+        <item quantity="one">%d is now missing in a project</item>
+        <item quantity="other">%d are now missing in a project</item>
+    </plurals>
+    <string name="gallery_trash">Trash</string>
+    <string name="gallery_trash_note">Your phone deletes them after 30 days. Deleted projects are in the “Projects” tab.</string>
+    <string name="gallery_trash_empty">The trash is empty.</string>
+    <string name="gallery_restore">Restore</string>
+    <string name="gallery_delete_forever">Delete forever</string>
+    <string name="gallery_delete_text">This can\'t be undone.</string>
+    <string name="gallery_delete_missing_one">It will be missing in a project for good.</string>
+    <string name="gallery_cancel">Cancel</string>
+    <string name="gallery_days_none">Last day</string>
+    <plurals name="gallery_days_left">
+        <item quantity="one">%d day left</item>
+        <item quantity="other">%d days left</item>
+    </plurals>
+    <plurals name="gallery_restored">
+        <item quantity="one">Restored</item>
+        <item quantity="other">%d restored</item>
+    </plurals>
+    <plurals name="gallery_delete_title">
+        <item quantity="one">Delete forever?</item>
+        <item quantity="other">Delete %d forever?</item>
+    </plurals>
+    <plurals name="gallery_delete_missing">
+        <item quantity="one">%d of them will be missing in a project for good.</item>
+        <item quantity="other">%d of them will be missing in a project for good.</item>
+    </plurals>
+</resources>

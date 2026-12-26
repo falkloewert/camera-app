@@ -26,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -180,6 +181,46 @@ class FilmchenControllerTest {
         assertNull(filmchen.filmchenOf(normal))
         assertEquals("2026-12-07", filmchen.state.value.target.folder)
         assertFalse(filmchen.state.value.target.enabled)
+    }
+
+    /** #356: on goes back to the last one; only once that is finished or gone it starts a new one. */
+    @Test
+    fun turningOnTakesTheLastOneAgainUnlessItIsFinishedOrDeleted() = runTest {
+        val filmchen = controller()
+        filmchen.turnOn()
+        runCurrent()
+        assertTrue(filmchen.state.value.target.enabled)
+        assertNull(filmchen.state.value.target.folder)
+        record()
+        val first = filmchen.state.value.all.single()
+
+        filmchen.turnOff()
+        runCurrent()
+        assertEquals(first.folder, filmchen.state.value.last?.folder)
+        filmchen.turnOn()
+        runCurrent()
+        assertEquals(first.folder, filmchen.state.value.active?.folder)
+
+        // Finished while chosen: already on, it stays; off and on again starts a new one.
+        filmchen.recordExport(first.folder, cuts = false, ExportRecord(now, first.exportKey(), emptyList()))
+        filmchen.turnOn()
+        runCurrent()
+        assertEquals(first.folder, filmchen.state.value.active?.folder)
+        filmchen.turnOff()
+        filmchen.turnOn()
+        runCurrent()
+        assertNull(filmchen.state.value.last)
+        assertNull(filmchen.state.value.target.folder)
+
+        record()
+        val second = filmchen.state.value.target.folder!!
+        assertFalse(second == first.folder)
+        filmchen.turnOff()
+        filmchen.delete(second)
+        filmchen.turnOn()
+        runCurrent()
+        assertTrue(filmchen.state.value.target.enabled)
+        assertNull(filmchen.state.value.target.folder)
     }
 
     @Test
@@ -992,6 +1033,37 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun anExportThatLeftTheGalleryBeforeItWasRecordedDeletesNothing() = runTest {
+        val m = mixed()
+        // E.g. the record could only be saved at the next start, and the film is deleted by then.
+        media.missing += "content://media/film1"
+
+        export(m, deleteClips = true)
+
+        assertTrue(media.trashed.isEmpty())
+        val filmchen = m.controller.state.value.all.single()
+        assertNull(filmchen.clipsTrashedAt)
+        assertEquals(setOf(filmchen.folder), m.controller.state.value.clipsNotTrashed)
+    }
+
+    @Test
+    fun aFullDiskAtStartKeepsTheCutsInsteadOfRebuildingThemFromTheFolders() = runTest {
+        val m = mixed()
+        val before = m.controller.state.value.all.single()
+        assertTrue(dir.root.setWritable(false))
+        try {
+            // Root may write anyway, then there is nothing to show.
+            assumeFalse(dir.root.canWrite())
+
+            val restarted = controller()
+
+            assertEquals(before.clips, restarted.state.value.all.single().clips)
+        } finally {
+            dir.root.setWritable(true)
+        }
+    }
+
+    @Test
     fun aFilmchenInTheTrashLosesNoClipsToAnExportThatEndsLate() = runTest {
         val m = mixed()
         m.controller.delete("2026-12-07")
@@ -1691,8 +1763,8 @@ class FilmchenControllerTest {
         assertEquals("0:05", FilmchenLabels.duration(5_400))
         assertEquals("12:03", FilmchenLabels.duration(723_000))
         assertEquals("1:00:00", FilmchenLabels.duration(3_600_000))
-        assertEquals("0:07,50", FilmchenLabels.precise(7_504))
-        assertEquals("0:00,00", FilmchenLabels.precise(-3))
+        assertEquals("0:07.50", FilmchenLabels.precise(7_504))
+        assertEquals("0:00.00", FilmchenLabels.precise(-3))
         val day = TimeUnit.DAYS.toMillis(1)
         assertEquals(30, FilmchenLabels.daysLeft(0, 0))
         assertEquals(30, FilmchenLabels.daysLeft(0, 1))

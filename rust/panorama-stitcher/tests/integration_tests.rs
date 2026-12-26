@@ -1236,7 +1236,7 @@ fn wobble(i: usize) -> (f64, f64) {
 }
 
 #[test]
-fn shaky_partial_sweeps_have_no_black_border_and_the_heading_of_their_middle() {
+fn shaky_partial_sweeps_have_no_black_border_and_no_360_tag() {
     for (pitch, direction) in [(0.0, 1.0), (0.0, -1.0), (28.0, 1.0)] {
         let poses: Vec<_> = (0..4)
             .map(|i| {
@@ -1251,18 +1251,60 @@ fn shaky_partial_sweeps_have_no_black_border_and_the_heading_of_their_middle() {
             stats.output_width,
             stats.output_height
         );
-        let gpano = stats.gpano_metadata.expect("GPano");
-        let expected = 100.0 + direction * 43.5;
         assert!(
-            (f64::from(gpano.pose_heading_degrees) - expected).abs() < 6.0,
-            "heading {} instead of {expected}",
-            gpano.pose_heading_degrees
+            stats.gpano_metadata.is_none(),
+            "partial sweep stays editable"
         );
-        assert_eq!(gpano.cropped_area_image_width_pixels, stats.output_width);
-        assert!(
-            gpano.cropped_area_top_pixels + gpano.cropped_area_image_height_pixels
-                <= gpano.full_pano_height_pixels
-        );
+    }
+}
+
+/// The app's viewer reads the angles there, Immich must not (#345).
+#[test]
+fn a_partial_sweep_says_its_angles_in_a_comment_only() {
+    for (mode, word) in [
+        (PanoramaMode::Horizontal, "horizontal"),
+        (PanoramaMode::Vertical, "vertical"),
+    ] {
+        let vertical = mode == PanoramaMode::Vertical;
+        let (w, h, hfov) = if vertical {
+            (240, 180, 62.0)
+        } else {
+            (180, 240, 48.0)
+        };
+        let mut session = StitchSession::new(StitchConfig {
+            mode,
+            ..StitchConfig::default()
+        });
+        for i in 0..4 {
+            let turn = 25.0 * f64::from(i);
+            let pose = if vertical {
+                CameraPose::new(0.0, turn - 40.0, 0.0)
+            } else {
+                CameraPose::new(turn, 0.0, 0.0)
+            };
+            let rgb = render_synthetic_frame(w, h, hfov, pose, 1.0);
+            session.add_frame_rgb(w, h, rgb, pose, hfov).unwrap();
+        }
+        let (jpeg, stats) = session.stitch_to_jpeg_bytes(None).unwrap();
+        assert!(extract_xmp_from_jpeg(&jpeg).unwrap().is_none());
+        let head = String::from_utf8_lossy(&jpeg[..1024]).into_owned();
+        assert!(head.contains(&format!("Panorama=\"{word}\"")), "{head}");
+        let full: f64 = head
+            .split("FullPanoWidthPixels=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap()
+            .parse()
+            .unwrap();
+        let along = if vertical {
+            stats.output_height
+        } else {
+            stats.output_width
+        };
+        let degrees = 360.0 * f64::from(along) / full;
+        // 75 degrees between the outer photos plus one photo, less the crop.
+        assert!((100.0..125.0).contains(&degrees), "{word}: {degrees}");
+        assert!(image::load_from_memory(&jpeg).is_ok());
     }
 }
 
@@ -1285,9 +1327,8 @@ fn full_ring_keeps_360_degrees_and_a_missing_frame_leaves_a_clean_partial_sweep(
 
     // 12 degrees stay open here, still inside the planner's "full ring" tolerance.
     let partial = stitch_sweep(PanoramaMode::Horizontal, &ring[..11]);
-    let gpano = partial.gpano_metadata.expect("GPano");
-    assert!(gpano.cropped_area_image_width_pixels < gpano.full_pano_width_pixels);
-    assert!(partial.output_width > gpano.full_pano_width_pixels * 8 / 10);
+    assert!(partial.gpano_metadata.is_none());
+    assert!(partial.output_width > full.full_pano_width_pixels * 8 / 10);
     assert!(partial.output_height > 100);
 }
 
@@ -1466,4 +1507,231 @@ fn a_vertical_sweep_at_arms_length_indoors_loses_nothing_between_the_photos() {
         .flat_map(|shift| (-4..=4).map(move |k| error(shift, 1.0 + 0.005 * f64::from(k))))
         .fold(f64::MAX, f64::min);
     assert!(best < 12.0, "mean error {best:.1}, tiles are missing");
+}
+
+#[test]
+fn horizontal_indoor_arm_parallax_closes_360_without_steps() {
+    // Indoors at arm's length, a 56 deg lens behaves like ~45 deg around the room (~1.28x zoom),
+    // shifting every adjacent pair by ~8.5 deg relative to the sensor's prediction.
+    // Dim luminance (0.25x) mirrors indoor walls when AE locked on a bright window.
+    let (w, h) = (480u32, 640u32);
+    let (true_hfov, sensor_hfov) = (45.0, 56.0);
+    let count = 11usize;
+    let step_deg = 360.0 / count as f64;
+
+    let mut session = StitchSession::new(StitchConfig::default());
+    for i in 0..count {
+        let (dp, roll) = wobble(i);
+        let true_yaw = -180.0 + step_deg * i as f64;
+        let truth = CameraPose::new(true_yaw, dp * 0.4, roll * 0.4);
+        let photo = photo_of(&CameraModel::new(w, h, true_hfov, truth), w, h, |dir| {
+            tiled_world(dir).map(|c| (f32::from(c) * 0.25).round() as u8)
+        });
+        let felt = CameraPose::new(
+            true_yaw + 0.35 * (i as f64),
+            dp * 0.4 + 0.5 * (i as f64).cos(),
+            roll * 0.4 + 0.6 * (i as f64 * 1.7).sin(),
+        );
+        session
+            .add_frame_rgb(w, h, photo, felt, sensor_hfov)
+            .unwrap();
+    }
+
+    let (image, stats) = session.stitch_to_rgb(None).expect("stitch indoor 360");
+    assert_eq!(
+        stats.alignment_pairs_matched, count,
+        "every indoor pair must match despite ~8.5 deg arm-parallax shift"
+    );
+    assert!(stats.loop_closure_applied, "360 loop must close cleanly");
+
+    let gpano = stats.gpano_metadata.expect("full 360 GPano");
+    let full = f64::from(gpano.full_pano_width_pixels);
+    let error = |shift_x: f64, shift_y: f64| -> f64 {
+        let (mut sum, mut n) = (0.0, 0.0);
+        for y in (8..image.height - 8).step_by(23) {
+            for x in (0..image.width).step_by(29) {
+                let yaw = (f64::from(x) + 0.5 + shift_x) / full * std::f64::consts::TAU
+                    - std::f64::consts::PI;
+                let row = f64::from(gpano.cropped_area_top_pixels + y) + 0.5 + shift_y;
+                let pitch = (0.5 - row / (full * 0.5)) * std::f64::consts::PI;
+                let want = tiled_world(
+                    CameraPose::new(yaw.to_degrees(), pitch.to_degrees(), 0.0).forward(),
+                )
+                .map(|c| (f32::from(c) * 0.25).round() as u8);
+                let at = ((y * image.width + x) * 3) as usize;
+                for (c, want) in want.into_iter().enumerate() {
+                    sum += f64::from(image.rgb[at + c].abs_diff(want));
+                    n += 1.0;
+                }
+            }
+        }
+        sum / n
+    };
+    let best = (-80..=80)
+        .step_by(2)
+        .flat_map(|x| (-8..=8).step_by(2).map(move |y| (x, y)))
+        .map(|(x, y)| error(f64::from(x), f64::from(y)))
+        .fold(f64::MAX, f64::min);
+    assert!(
+        best < 4.0,
+        "indoor arm-parallax 360 ring misaligned against ground truth: MAE={best:.2}"
+    );
+}
+
+#[test]
+fn photo_sphere_with_indoor_parallax_and_featureless_poles_stays_aligned() {
+    // Indoor 360 sphere: arm parallax (~1.24x zoom), blank plaster ceiling, repeating floor rug,
+    // and crisp tiled walls along the horizon. Featureless/repeating poles must not poison the
+    // bundle adjustment with bogus fallback matches.
+    let (w, h) = (240u32, 320u32);
+    let (true_hfov, sensor_hfov) = (54.0, 66.0);
+    let indoor_world = |dir: Vec3| -> [u8; 3] {
+        let (yaw, pitch) = dir_to_yaw_pitch(dir.normalized());
+        let deg = pitch.to_degrees();
+        if deg > 50.0 {
+            let shade = (182.0 - (deg - 50.0) * 0.3 + 2.0 * yaw.cos()).clamp(150.0, 200.0) as u8;
+            [shade, shade, shade.saturating_sub(2)]
+        } else if deg < -50.0 {
+            // Repeating rug weave that easily fools unconstrained coarse correlation.
+            let weave = 7.0 * (yaw * 24.0).sin() * (pitch * 36.0).cos();
+            let v = (132.0 + weave).clamp(110.0, 155.0) as u8;
+            [v, v.saturating_sub(4), v.saturating_sub(10)]
+        } else {
+            tiled_world(dir)
+        }
+    };
+
+    let mut session = StitchSession::new(StitchConfig {
+        mode: PanoramaMode::PhotoSphere360,
+        blend_mode: BlendMode::MultiBand,
+        ..StitchConfig::default()
+    });
+    let rings: &[(f64, usize, f64)] = &[
+        (0.0, 10, 0.0),
+        (38.0, 8, 3.5),
+        (-38.0, 8, -3.5),
+        (75.0, 4, 2.0),
+        (-75.0, 4, -2.0),
+    ];
+    let mut idx = 0usize;
+    for &(pitch, count, arm_pitch_bias) in rings {
+        for k in 0..count {
+            let yaw = -180.0 + (360.0 / count as f64) * k as f64;
+            let roll = 1.5 * (idx as f64 * 1.3).sin();
+            let truth = CameraPose::new(yaw, pitch, roll);
+            let photo = photo_of(
+                &CameraModel::new(w, h, true_hfov, truth),
+                w,
+                h,
+                indoor_world,
+            );
+            // Sensor under-reports vertical arm lift/drop and has small jitter.
+            let felt = CameraPose::new(
+                yaw + 0.8 * (idx as f64 * 0.7).cos(),
+                (pitch - arm_pitch_bias).clamp(-89.0, 89.0),
+                roll + 0.7 * (idx as f64).sin(),
+            );
+            session
+                .add_frame_rgb(w, h, photo, felt, sensor_hfov)
+                .unwrap();
+            idx += 1;
+        }
+    }
+
+    let (image, stats) = session.stitch_to_rgb(None).expect("stitch indoor sphere");
+    assert_eq!(stats.output_width, stats.output_height * 2);
+    assert!(stats.gpano_metadata.is_some());
+    assert_eq!(uncovered_pixels(&image.rgb), 0, "sphere must have no holes");
+
+    // Check horizon band (|pitch| < 30 deg) against ground truth.
+    let fw = f64::from(image.width);
+    let fh = f64::from(image.height);
+    let y_lo = image.height / 3;
+    let y_hi = image.height * 2 / 3;
+    let error = |shift_x: f64, shift_y: f64| -> f64 {
+        let (mut sum, mut n) = (0.0, 0.0);
+        for y in (y_lo..y_hi).step_by(11) {
+            for x in (0..image.width).step_by(17) {
+                let yaw = (f64::from(x) + 0.5 + shift_x) / fw * std::f64::consts::TAU
+                    - std::f64::consts::PI;
+                let pitch = (0.5 - (f64::from(y) + 0.5 + shift_y) / fh) * std::f64::consts::PI;
+                let want = indoor_world(
+                    CameraPose::new(yaw.to_degrees(), pitch.to_degrees(), 0.0).forward(),
+                );
+                let at = ((y * image.width + x) * 3) as usize;
+                for (c, want) in want.into_iter().enumerate() {
+                    sum += f64::from(image.rgb[at + c].abs_diff(want));
+                    n += 1.0;
+                }
+            }
+        }
+        sum / n
+    };
+    let best = (-40..=40)
+        .step_by(2)
+        .flat_map(|x| (-12..=12).step_by(2).map(move |y| (x, y)))
+        .map(|(x, y)| error(f64::from(x), f64::from(y)))
+        .fold(f64::MAX, f64::min);
+    assert!(
+        best < 9.0,
+        "indoor sphere horizon distorted by polar fallbacks: MAE={best:.2}"
+    );
+}
+
+#[test]
+fn local_seam_warp_smoothly_closes_small_parallax_step_across_horizon_bar() {
+    // Two overlapping frames with identical textured walls above/below (so global poses lock
+    // rigidly) plus a bright horizontal bar shifted vertically by ~2.6 px in the second frame
+    // to simulate near-object parallax crossing the seam.
+    let (w, h, hfov) = (480u32, 640u32, 56.0);
+    let mut session = StitchSession::new(StitchConfig::default());
+    for (yaw, bar_pitch_deg) in [(-15.0, 0.0), (15.0, 0.30)] {
+        let pose = CameraPose::new(yaw, 0.0, 0.0);
+        let photo = photo_of(&CameraModel::new(w, h, hfov, pose), w, h, |dir| {
+            let (_, pitch) = dir_to_yaw_pitch(dir.normalized());
+            let p = pitch.to_degrees();
+            if (p - bar_pitch_deg).abs() < 0.75 {
+                [245, 245, 245]
+            } else if (p - bar_pitch_deg).abs() < 2.2 {
+                [24, 24, 28]
+            } else {
+                tiled_world(dir)
+            }
+        });
+        session.add_frame_rgb(w, h, photo, pose, hfov).unwrap();
+    }
+
+    let (image, _) = session.stitch_to_rgb(None).expect("stitch bar parallax");
+    let iw = image.width as usize;
+    let ih = image.height as usize;
+    // Measure vertical centroid of the bright horizontal bar in every column across the overlap.
+    let x_lo = iw / 4;
+    let x_hi = iw * 3 / 4;
+    let y_lo = ih * 3 / 8;
+    let y_hi = ih * 5 / 8;
+    let mut centroids = Vec::with_capacity(x_hi - x_lo);
+    for x in x_lo..x_hi {
+        let (mut wy, mut wsum) = (0.0f64, 0.0f64);
+        for y in y_lo..y_hi {
+            let i = (y * iw + x) * 3;
+            let luma = 0.299 * f64::from(image.rgb[i])
+                + 0.587 * f64::from(image.rgb[i + 1])
+                + 0.114 * f64::from(image.rgb[i + 2]);
+            if luma > 180.0 {
+                let weight = luma - 180.0;
+                wy += y as f64 * weight;
+                wsum += weight;
+            }
+        }
+        assert!(wsum > 0.0, "bright bar missing at column {x}");
+        centroids.push(wy / wsum);
+    }
+    let max_step = centroids
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0f64, f64::max);
+    assert!(
+        max_step < 1.3,
+        "hard vertical step ({max_step:.2} px) remained on the horizontal bar across the seam"
+    );
 }

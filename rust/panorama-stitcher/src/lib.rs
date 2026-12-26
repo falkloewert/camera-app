@@ -415,6 +415,7 @@ impl StitchSession {
             prepared.projection.height(),
             self.config.jpeg_quality,
             prepared.gpano.as_ref(),
+            &prepared.projection.view_comment(),
         )?;
 
         let render_report = self.render(&prepared, progress, cancel, |strip_rgb, strip_rows| {
@@ -609,7 +610,13 @@ fn build_gpano_for_projection(
     frame_count: u32,
 ) -> Option<GpanoMetadata> {
     let should_write = config.write_gpano_xmp.unwrap_or(match config.mode {
-        PanoramaMode::PhotoSphere360 | PanoramaMode::Horizontal => true,
+        PanoramaMode::PhotoSphere360 => true,
+        // Immich refuses to edit tagged images, so only a full turn gets the tag (#345).
+        PanoramaMode::Horizontal => matches!(
+            *projection,
+            OutputProjection::Equirectangular { width, full_pano_width, .. }
+                if width == full_pano_width
+        ),
         // Vertical panoramas use transverse spherical projection and must display as upright
         // portrait images without being stretched onto a horizontal equirectangular sphere (PM-18).
         PanoramaMode::Vertical => false,

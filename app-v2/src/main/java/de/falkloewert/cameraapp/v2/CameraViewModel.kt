@@ -18,11 +18,12 @@ import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.PreviewSnapshot
-import de.falkloewert.cameraapp.core.camera.TimeLapseLength
-import de.falkloewert.cameraapp.core.camera.TimeLapseLengthMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
+import de.falkloewert.cameraapp.core.media.gallery.Capture
+import de.falkloewert.cameraapp.core.media.gallery.CaptureSource
 import android.net.Uri
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
@@ -30,20 +31,24 @@ import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /** Steps of the warm/cold slider per side, see [CameraViewModel.setWarmth]. */
@@ -60,8 +65,8 @@ internal const val NIGHT_CANCEL_LOCK_MS = 500L
 /** Debounce window for continuous exposure/warmth slider writes to [SettingsStore]. */
 internal const val SETTINGS_SAVE_DEBOUNCE_MS = 250L
 
-/** How often the time-lapse auto-stop checks the active recording time, so pause/resume is noticed at once. */
-private const val AUTO_STOP_POLL_MS = 250L
+/** How long leaving the viewfinder waits for photos on their way, see [CameraViewModel.afterPhotos]. */
+internal const val PHOTO_WAIT_MS = 3_000L
 
 /**
  * Holds the [CameraEngine] across configuration changes and turns its state into [CameraScreenState].
@@ -72,7 +77,7 @@ private const val AUTO_STOP_POLL_MS = 250L
  * ViewModel's scope; without it the camera has no Filmchen. [exporter] outlives the ViewModel; its finished exports
  * go into the manifests here, also one that finished while no ViewModel was alive. [backup] keeps the
  * Filmchen-Sicherung with the Filmchen and the settings and brings them back after a reinstall; its file picker opens
- * in [backupPickerStart].
+ * in [backupPickerStart]. [captures] is what the gallery shows; without it the gallery is empty.
  */
 class CameraViewModel(
     private val engine: CameraEngine,
@@ -86,6 +91,7 @@ class CameraViewModel(
     val backup: FilmchenBackupKeeper? = null,
     val backupPickerStart: Uri? = null,
     hasRotationVector: Boolean = false,
+    private val captures: CaptureSource? = null,
     initialSettings: StoredSettings = settingsStore.load(),
 ) : ViewModel() {
 
@@ -118,10 +124,10 @@ class CameraViewModel(
         }
     }
 
-    private val _filmchenList = MutableStateFlow<FilmchenListRequest?>(null)
+    private val _filmchenEditor = MutableStateFlow<EditorRequest?>(null)
 
-    /** The Filmchen list shows instead of the camera. */
-    val filmchenList: StateFlow<FilmchenListRequest?> = _filmchenList
+    /** The editor of a Filmchen lies over the camera or the gallery; closing it leads back there. */
+    val filmchenEditor: StateFlow<EditorRequest?> = _filmchenEditor
 
     private val _helpOpen = MutableStateFlow(false)
 
@@ -156,9 +162,6 @@ class CameraViewModel(
 
     /** Start of the running night photo, for the short lock that swallows a double tap. */
     private var nightStartedAt: Long? = null
-
-    /** Runs while a time-lapse recording with a length target is active; stops it when the target is reached. */
-    private var timeLapseStopJob: Job? = null
 
     val previewReading = engine.previewReading
 
@@ -213,12 +216,14 @@ class CameraViewModel(
             }
             backup.start(viewModelScope, filmchen, settings) { applySettings(decode(it::get)) }
         }
+        findLastSaved()
     }
 
     /** The settings of a Filmchen-Sicherung taken over after a reinstall; saved like any change. */
     private fun applySettings(settings: StoredSettings) {
         val camera = settings.camera
         engine.dispatch(CameraAction.SetPhotoAspect(camera.photoAspect))
+        engine.dispatch(CameraAction.SetPhotoResolution(camera.photoResolution))
         engine.dispatch(CameraAction.RestoreSettings(camera.light, camera.videoQuality))
         engine.dispatch(CameraAction.SetBubbleSize(camera.bubbleSize))
         // The looks first: a style that is not among them would be stepped past.
@@ -265,108 +270,67 @@ class CameraViewModel(
     }
 
     /** Derives feedback from the engine's counters; successes only update the thumbnail. */
-    private fun onEngineState(state: CameraUiState) {
-        local.update { s ->
-            var next = s
-            val capture = state.astroCapture
-            if (capture != null) {
-                if (!astroExposureActive) {
-                    astroExposureActive = true
-                    astroCountdownJob?.cancel()
-                    astroCountdownJob = null
-                    astroShakeSent = false
-                    next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
-                }
-            } else if (astroExposureActive) {
-                astroExposureActive = false
+    private fun onEngineState(state: CameraUiState) = local.update { s ->
+        var next = s
+        val capture = state.astroCapture
+        if (capture != null) {
+            if (!astroExposureActive) {
+                astroExposureActive = true
+                astroCountdownJob?.cancel()
+                astroCountdownJob = null
                 astroShakeSent = false
-                astroMotion.reset()
-                next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
-            } else if (next.astroStage != AstroStage.IDLE && (!state.astroMode || state.mode != CaptureMode.PHOTO || state.dual)) {
-                cancelAstroCountdown()
-                astroMotion.reset()
                 next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
             }
-            if (state.isRecording && s.recordingStartedAt == null) next = next.copy(recordingStartedAt = clock())
-            if (!state.isRecording && s.recordingStartedAt != null) {
-                next = next.copy(recordingStartedAt = null, recordingStoppedAt = null, recordingPausedAt = null)
-            }
-            if (state.isRecording && state.isPaused && s.recordingPausedAt == null) next = next.copy(recordingPausedAt = clock())
-            if (state.isRecording && !state.isPaused && s.recordingPausedAt != null) {
-                next = next.copy(
-                    recordingStartedAt = next.recordingStartedAt?.plus(clock() - s.recordingPausedAt),
-                    recordingPausedAt = null,
-                )
-            }
-            if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
-            if (!state.nightCaptureRunning) nightStartedAt = null
-            // The pause timer holds for one resume only (#197): recording again or stopped, it is off.
-            if (!state.isPaused && s.pauseTimerSeconds != 0) next = next.copy(pauseTimerSeconds = 0)
-            val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
-            if (videoMode && state.mode != s.lastVideoMode) {
-                next = next.copy(lastVideoMode = state.mode)
-            }
-
-            if (state.resultSeq != s.seenResultSeq) {
-                next = next.copy(seenResultSeq = state.resultSeq)
-                val result = state.lastResult
-                if (result is CameraResult.Saved) {
-                    next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder), lastSavedAt = wallClock())
-                }
-                if (result is CameraResult.Saved && result.shakeWarning) next = next.withMessage(MessageKind.ASTRO_SHAKE)
-                if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
-            }
-            if (state.triggerSeq != s.seenTriggerSeq) {
-                next = next.copy(
-                    seenTriggerSeq = state.triggerSeq,
-                    cue = state.lastTrigger?.let { ShutterCue(state.triggerSeq, it) },
-                )
-            }
-            if (state.rejectionSeq != s.seenRejectionSeq) {
-                next = next.copy(seenRejectionSeq = state.rejectionSeq)
-                state.lastRejection?.let { next = next.withMessage(messageFor(it)) }
-            }
-            next
+        } else if (astroExposureActive) {
+            astroExposureActive = false
+            astroShakeSent = false
+            astroMotion.reset()
+            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
+        } else if (next.astroStage != AstroStage.IDLE && (!state.astroMode || state.mode != CaptureMode.PHOTO || state.dual)) {
+            cancelAstroCountdown()
+            astroMotion.reset()
+            next = next.copy(astroStage = AstroStage.IDLE, astroCountdown = null)
         }
-        updateTimeLapseAutoStop(state)
-    }
-
-    /** Stops a time-lapse recording when the chosen length target is reached; only active recording time counts. */
-    private fun updateTimeLapseAutoStop(state: CameraUiState) {
-        val target = TimeLapseLength.targetRecordingMs(
-            state.timeLapseLengthMode, state.timeLapseFilmMs, state.timeLapseRecordingMs, state.timeLapseFactor,
-        )
-        val active = state.mode == CaptureMode.TIME_LAPSE && state.isRecording && !state.isStopping && target != null
-        if (!active) {
-            timeLapseStopJob?.cancel()
-            timeLapseStopJob = null
-            return
+        if (state.isRecording && s.recordingStartedAt == null) next = next.copy(recordingStartedAt = clock())
+        if (!state.isRecording && s.recordingStartedAt != null) {
+            next = next.copy(recordingStartedAt = null, recordingStoppedAt = null, recordingPausedAt = null)
         }
-        if (timeLapseStopJob?.isActive == true) return
-        timeLapseStopJob = viewModelScope.launch {
-            while (true) {
-                val camera = engine.state.value
-                val goal = TimeLapseLength.targetRecordingMs(
-                    camera.timeLapseLengthMode, camera.timeLapseFilmMs, camera.timeLapseRecordingMs, camera.timeLapseFactor,
-                )
-                if (camera.mode != CaptureMode.TIME_LAPSE || !camera.isRecording || camera.isStopping || goal == null) break
-                val elapsed = activeRecordingMs(camera, local.value)
-                if (elapsed >= goal) {
-                    engine.dispatch(CameraAction.StopRecording)
-                    break
-                }
-                // Short ticks so a pause, resume or stop is noticed at once; pause freezes elapsed, never counts.
-                val waitMs = if (camera.isPaused) AUTO_STOP_POLL_MS else (goal - elapsed).coerceIn(1L, AUTO_STOP_POLL_MS)
-                delay(waitMs)
+        if (state.isRecording && state.isPaused && s.recordingPausedAt == null) next = next.copy(recordingPausedAt = clock())
+        if (state.isRecording && !state.isPaused && s.recordingPausedAt != null) {
+            next = next.copy(
+                recordingStartedAt = next.recordingStartedAt?.plus(clock() - s.recordingPausedAt),
+                recordingPausedAt = null,
+            )
+        }
+        if (state.isStopping && s.recordingStoppedAt == null) next = next.copy(recordingStoppedAt = clock())
+        if (!state.nightCaptureRunning) nightStartedAt = null
+        // The pause timer holds for one resume only (#197): recording again or stopped, it is off.
+        if (!state.isPaused && s.pauseTimerSeconds != 0) next = next.copy(pauseTimerSeconds = 0)
+        val videoMode = !state.dual && ControlMap.world(ScreenMode.of(state.mode, dual = false)) == CaptureWorld.VIDEO
+        if (videoMode && state.mode != s.lastVideoMode) {
+            next = next.copy(lastVideoMode = state.mode)
+        }
+
+        if (state.resultSeq != s.seenResultSeq) {
+            next = next.copy(seenResultSeq = state.resultSeq)
+            val result = state.lastResult
+            if (result is CameraResult.Saved) {
+                next = next.copy(lastSaved = SavedMedia(result.uri, result.mode, result.subfolder), lastSavedAt = wallClock())
             }
+            if (result is CameraResult.Saved && result.shakeWarning) next = next.withMessage(MessageKind.ASTRO_SHAKE)
+            if (result != null) messageFor(result)?.let { next = next.withMessage(it) }
         }
-    }
-
-    /** Active recording time: starts at the first frame and stands still from pause until resume shifts the start. */
-    private fun activeRecordingMs(state: CameraUiState, localState: LocalState): Long {
-        val started = localState.recordingStartedAt ?: return 0L
-        val running = if (state.isPaused) localState.recordingPausedAt ?: clock() else clock()
-        return (running - started).coerceAtLeast(0L)
+        if (state.triggerSeq != s.seenTriggerSeq) {
+            next = next.copy(
+                seenTriggerSeq = state.triggerSeq,
+                cue = state.lastTrigger?.let { ShutterCue(state.triggerSeq, it) },
+            )
+        }
+        if (state.rejectionSeq != s.seenRejectionSeq) {
+            next = next.copy(seenRejectionSeq = state.rejectionSeq)
+            state.lastRejection?.let { next = next.withMessage(messageFor(it)) }
+        }
+        next
     }
 
     private fun LocalState.withMessage(kind: MessageKind) =
@@ -377,9 +341,6 @@ class CameraViewModel(
 
     /** The UI played the cue [id]; a newer cue stays. */
     fun onCueHandled(id: Long) = local.update { if (it.cue?.id == id) it.copy(cue = null) else it }
-
-    /** The gallery intent found no app. */
-    fun onViewerMissing() = local.update { it.withMessage(MessageKind.NO_VIEWER) }
 
     /**
      * [afterRequest] is true once the system dialog ran; only then does a missing grant with
@@ -416,20 +377,24 @@ class CameraViewModel(
     val capabilities get() = engine.capabilities
 
     fun closeGuided() {
-        guidedWish?.cancel()
+        dropGuidedWish()
         _guided.value = null
     }
 
     /** A guided mode tapped while the camera still binds: opens once it is bound, the last mode tapped wins. */
     private var guidedWish: Job? = null
 
-    /** [taken] in epoch milliseconds. Stitching takes a while, a photo taken since then stays in front. */
-    fun panoramaSaved(uri: String, sphere: Boolean, taken: Long) = local.update {
-        if (taken < it.lastSavedAt) it
-        else it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO, sphere = sphere), lastSavedAt = taken)
+    private fun dropGuidedWish() {
+        guidedWish?.cancel()
+        local.update { it.copy(guidedWish = null) }
     }
 
-    /** Sphere on display, opened from the thumbnail or the notification. */
+    /** [taken] in epoch milliseconds. Stitching takes a while, a photo taken since then stays in front. */
+    fun panoramaSaved(uri: String, taken: Long) = local.update {
+        if (taken < it.lastSavedAt) it else it.copy(lastSaved = SavedMedia(uri, CaptureMode.PHOTO), lastSavedAt = taken)
+    }
+
+    /** Sphere or panorama to look around in, opened from the gallery or the notification. */
     private val _sphere = MutableStateFlow<String?>(null)
     val sphere: StateFlow<String?> = _sphere
 
@@ -443,11 +408,13 @@ class CameraViewModel(
      * it (CameraStateReducer: SelectMode).
      */
     fun selectMode(mode: ScreenMode) {
-        guidedWish?.cancel()
+        dropGuidedWish()
         if (mode.guided) {
             if (_guided.value == null && engine.state.value.binding == BindingStatus.BINDING) {
+                local.update { it.copy(guidedWish = mode) }
                 guidedWish = viewModelScope.launch {
                     if (engine.state.first { it.binding != BindingStatus.BINDING }.binding == BindingStatus.BOUND) openGuided(mode)
+                    local.update { it.copy(guidedWish = null) }
                 }
             } else {
                 openGuided(mode)
@@ -481,6 +448,12 @@ class CameraViewModel(
                 it.capture == mode.capture && it.dual == dual && it.night == mode.night && it.astro == mode.astro
             } ?: mode,
         )
+    }
+
+    /** Panorama or 360° in the sheet of „Pano & 360°“ (#335); kept until the process ends. */
+    fun chooseGuided(kind: ScreenMode) {
+        local.update { it.copy(guidedKind = kind) }
+        selectMode(kind)
     }
 
     /** Dual switch in the rail: photo and video stay what they are, slow motion and time lapse go to video. */
@@ -530,6 +503,8 @@ class CameraViewModel(
      * video, slow motion and time lapse: start, or stop while recording (never delayed).
      */
     fun onShutter() {
+        // The camera screen still shows for a moment while a guided series is about to replace it.
+        if (_guided.value != null) return
         val state = engine.state.value
         if (state.mode == CaptureMode.PHOTO && state.astroMode && !state.dual) return onAstroShutter()
         if (state.nightCaptureRunning) {
@@ -707,6 +682,7 @@ class CameraViewModel(
     fun setGrid(on: Boolean) = local.update { it.copy(grid = on) }
 
     fun setPhotoAspect(aspect: PhotoAspect) = engine.dispatch(CameraAction.SetPhotoAspect(aspect))
+    fun setPhotoResolution(resolution: PhotoResolution) = engine.dispatch(CameraAction.SetPhotoResolution(resolution))
 
     fun setLight(light: LightMode) = engine.dispatch(CameraAction.SetLight(light))
 
@@ -783,13 +759,6 @@ class CameraViewModel(
 
     fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
 
-    fun setTimeLapseAuto() = engine.dispatch(CameraAction.SetTimeLapseAuto)
-
-    fun setTimeLapseLengthMode(mode: TimeLapseLengthMode) = engine.dispatch(CameraAction.SetTimeLapseLengthMode(mode))
-
-    fun setTimeLapseLength(mode: TimeLapseLengthMode, durationMs: Long) =
-        engine.dispatch(CameraAction.SetTimeLapseLength(mode, durationMs))
-
     /** Zoom when the running pinch started, null without one. */
     private var pinchStart: Float? = null
 
@@ -820,38 +789,113 @@ class CameraViewModel(
 
     /**
      * The thumbnail of [uri] could not be loaded because the medium is gone (deleted in the gallery): drop it,
-     * so no dead link stays clickable. A newer capture is kept.
+     * so no dead link stays clickable, and the next one takes its place. A newer capture is kept.
      */
-    fun onThumbnailMissing(uri: String) =
+    fun onThumbnailMissing(uri: String) {
         local.update { if (it.lastSaved?.uri == uri) it.copy(lastSaved = null) else it }
-
-    fun openFilmchenList(highlight: String? = null) {
-        _filmchenList.value = FilmchenListRequest(highlight)
+        findLastSaved()
     }
 
-    fun closeFilmchenList() {
-        _filmchenList.value = null
+    /** An empty thumbnail shows the newest capture in the media store; one taken meanwhile stays. */
+    private fun findLastSaved() {
+        if (captures == null || local.value.lastSaved != null) return
+        viewModelScope.launch {
+            val newest = captures.latest() ?: return@launch
+            // Every video counts as VIDEO here, the thumbnail and the gallery make no difference.
+            val media = SavedMedia(newest.uri, if (newest.photo) CaptureMode.PHOTO else CaptureMode.VIDEO, found = true)
+            local.update { if (it.lastSaved == null) it.copy(lastSaved = media, lastSavedAt = newest.takenMs) else it }
+        }
     }
 
-    /** The editor of [folder] over the list; back returns to the list. */
-    fun openFilmchenEditor(folder: String) {
-        _filmchenList.value = (_filmchenList.value ?: FilmchenListRequest(null)).copy(editing = folder)
+    private val _gallery = MutableStateFlow<GalleryRequest?>(null)
+
+    /** The gallery shows instead of the camera (#117). */
+    val gallery: StateFlow<GalleryRequest?> = _gallery
+    val galleryCaptures: Flow<List<Capture>> = captures?.all ?: emptyFlow()
+    val galleryTrash: Flow<List<Capture>> = captures?.trash ?: emptyFlow()
+
+    /** A tap on the thumbnail while a photo is being saved: opens once it is, see [openGallery]. */
+    private var galleryWish: Job? = null
+
+    /**
+     * The thumbnail's tap: the gallery at the last capture, or its overview while there is none. A clip of a Filmchen
+     * opens in the editor there. Leaving the camera would fail a photo still being saved, so that one comes first and is
+     * the capture then shown. [filmchenTab]: at the overview's tab with the Filmchen instead.
+     */
+    fun openGallery(filmchenTab: Boolean = false) {
+        if (galleryWish?.isActive == true) return
+        galleryWish = viewModelScope.launch {
+            withTimeoutOrNull(GALLERY_WAIT_MS) { engine.state.first { it.photosInProgress == 0 } } ?: return@launch
+            val last = local.value.lastSaved?.takeUnless { filmchenTab }
+            val folder = last?.let { filmchenOf(it) }
+            // Something else started while it waited.
+            if (currentScreenState().thumbnailLeaves) return@launch
+            if (last != null && folder != null) openFilmchenEditor(folder, last.uri) else _gallery.value = GalleryRequest(last?.uri, filmchenTab)
+        }
     }
 
+    /** The folder of the Filmchen [media] is in. A clip just taken may still be joining it. */
+    private suspend fun filmchenOf(media: SavedMedia): String? {
+        val controller = filmchen ?: return null
+        return withTimeoutOrNull(GALLERY_WAIT_MS) {
+            controller.state.first { controller.filmchenOf(media.uri) != null || (it.loaded && media.subfolder == null) }
+            controller.filmchenOf(media.uri)?.folder
+        }
+    }
+
+    fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show) }
+
+    /** Moves captures of the gallery to the system's trash or back, also if the gallery closes meanwhile. Returns the ones that moved. */
+    suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String> = viewModelScope.async {
+        val moved = captures?.setTrashed(uris, trashed).orEmpty()
+        if (moved.isEmpty()) return@async moved
+        // The newest may be another one now. The gallery only opens with every photo saved, so nothing newer gets lost.
+        local.update { it.copy(lastSaved = null) }
+        findLastSaved()
+        moved
+    }.await()
+
+    /** Deletes captures in the system's trash for good, also if the gallery closes meanwhile. Returns the ones that are gone. */
+    suspend fun deleteForGood(uris: List<String>): List<String> = viewModelScope.async { captures?.delete(uris).orEmpty() }.await()
+
+    fun closeGallery() {
+        _gallery.value = null
+        findLastSaved()
+    }
+
+    /** Back to the camera from the gallery and the editor, e.g. to continue filming. */
+    fun backToCamera() {
+        _filmchenEditor.value = null
+        closeGallery()
+    }
+
+    /** [at]: the clip to begin at. */
+    fun openFilmchenEditor(folder: String, at: String? = null) = afterPhotos { _filmchenEditor.value = EditorRequest(folder, at) }
+
+    /** Back leads to the gallery: as it was left, or to all captures if the editor was opened from the camera. */
     fun closeFilmchenEditor() {
-        _filmchenList.value = _filmchenList.value?.copy(editing = null)
-    }
-
-    /** Thumbnail tap: a Filmchen clip opens its Filmchen in the list; false for any other capture. */
-    fun openFilmchenOf(uri: String): Boolean {
-        val folder = filmchen?.filmchenOf(uri)?.folder ?: return false
-        openFilmchenList(folder)
-        return true
+        if (_gallery.value == null) _gallery.value = GalleryRequest(null)
+        _filmchenEditor.value = null
     }
 
     /** The „?“ in the band over the viewfinder; only where it shows ([CameraScreenState.showHelp]). */
     fun openHelp() {
-        if (currentScreenState().showHelp) _helpOpen.value = true
+        if (currentScreenState().showHelp) afterPhotos { _helpOpen.value = true }
+    }
+
+    private var leaving: Job? = null
+
+    /**
+     * Runs [leave], which takes the viewfinder away: at once, or once the photos on their way are saved, because
+     * closing the camera drops them. The last tap wins; a result that never comes holds it only [PHOTO_WAIT_MS].
+     */
+    internal fun afterPhotos(leave: () -> Unit) {
+        leaving?.cancel()
+        if (engine.state.value.photosInProgress == 0) return leave()
+        leaving = viewModelScope.launch {
+            withTimeoutOrNull(PHOTO_WAIT_MS) { engine.state.first { it.photosInProgress == 0 } }
+            leave()
+        }
     }
 
     fun closeHelp() {
@@ -896,8 +940,11 @@ class CameraViewModel(
     }
 }
 
-/**
- * The Filmchen list is open, [highlight] marks the Filmchen the camera's thumbnail pointed at; [editing] = the
- * editor of that Filmchen is open over it.
- */
-data class FilmchenListRequest(val highlight: String?, val editing: String? = null)
+/** The editor of the Filmchen [folder] is open, first at the clip [at]. */
+data class EditorRequest(val folder: String, val at: String? = null)
+
+/** The gallery is open, first at the capture [start]; null = at the overview. [filmchenTab]: its tab with the Filmchen. */
+data class GalleryRequest(val start: String?, val filmchenTab: Boolean = false)
+
+/** A photo is usually saved within a second; past this the tap has long been forgotten. */
+private const val GALLERY_WAIT_MS = 5_000L

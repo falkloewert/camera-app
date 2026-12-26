@@ -29,10 +29,13 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.FalksKamera">
 
+        <!-- singleTop: a second one over the first (installer, notification, adb) would bring a second camera engine that
+             interferes with this one. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation|locale|layoutDirection|fontScale"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

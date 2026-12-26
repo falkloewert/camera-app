@@ -16,11 +16,11 @@ from pathlib import Path
 
 PKG = "de.falkloewert.cameraapp.v2.debug"
 # TIMER (while off) and GRID sit behind the rail's arrow (#125, #136), the walk leaves it closed. *_LOCKED: grey rail buttons (#160).
-CONTROLS = {"SLOW_MOTION_RATE", "TIME_LAPSE_FACTOR", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH",
-            "SETTINGS", "LIGHT", "NIGHT", "DUAL", "FILMCHEN", "TIMER", "GRID", "PHOTO_ASPECT", "VIDEO_QUALITY",
+CONTROLS = {"SPEED_PILL", "MIC_HINT", "BRIGHTNESS", "WARMTH", "ZOOM", "LENS_SWITCH",
+            "SETTINGS", "LIGHT", "NIGHT", "DUAL", "FILMCHEN", "TIMER", "GRID", "PHOTO_ASPECT", "PHOTO_RESOLUTION", "VIDEO_QUALITY",
             "LIGHT_LOCKED", "NIGHT_LOCKED", "DUAL_LOCKED"}
 # Rows of the settings sheet, only on screen while it is open.
-SHEET_ROWS = {"PHOTO_ASPECT", "VIDEO_QUALITY"}
+SHEET_ROWS = {"PHOTO_ASPECT", "PHOTO_RESOLUTION", "VIDEO_QUALITY"}
 
 
 class Device:
@@ -121,6 +121,14 @@ def walk(dev: Device, out: Path, serial: str) -> list[dict]:
                         sheet_shot = out / f"ui-{safe}-{lens}-{mode}-settings.png"
                         dev.screenshot(sheet_shot)
                         shots.append(sheet_shot.name)
+                        pro_tab = dev.nodes().get("SETTINGS_TAB_PRO")
+                        if pro_tab:
+                            dev.tap(pro_tab)
+                            time.sleep(2)
+                            sheet = sorted(set(sheet) | (SHEET_ROWS & set(dev.nodes())))
+                            pro_shot = out / f"ui-{safe}-{lens}-{mode}-settings-pro.png"
+                            dev.screenshot(pro_shot)
+                            shots.append(pro_shot.name)
                         dev.sh("input", "keyevent", "KEYCODE_BACK")
                         for _ in range(10):
                             time.sleep(1)

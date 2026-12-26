@@ -56,7 +56,8 @@ interface FilmchenMedia {
     /**
      * The clips lying in any Filmchen folder right now, also those in the system trash (which [scan] does not list),
      * each with its URI only: a Filmchen's own recordings among them are the ones delete and restore may touch. Any
-     * folder, as a duplicate's clips lie in the one of its original, which may be gone from the list by now (#293).
+     * folder, as a duplicate's clips lie in the one of its original, which may be gone from the list by now (#293), and
+     * of any album, as the clips stay where they are when the app's album gets another name (#117).
      * Throws when the media store does not answer: an empty answer would let restore leave the clips in the trash.
      */
     suspend fun clipsInFilmchen(): Set<String>
@@ -129,8 +130,7 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     override fun canAskConsent(): Boolean = MediaConsent.canAsk()
 
     override suspend fun clipsInFilmchen(): Set<String> = withContext(Dispatchers.IO) {
-        urisIn(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoPrefix) +
-            urisIn(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoPrefix)
+        urisIn(MediaStore.Video.Media.EXTERNAL_CONTENT_URI) + urisIn(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
     }
 
     private fun scan(collection: Uri, prefix: String, photo: Boolean): List<ScannedClip> {
@@ -166,10 +166,10 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     }
 
     /** The clips of all Filmchen folders in [collection], trashed rows included (hidden from queries unless asked for), nothing else read. */
-    private fun urisIn(collection: Uri, prefix: String): Set<String> {
+    private fun urisIn(collection: Uri): Set<String> {
         val query = Bundle().apply {
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?")
-            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$prefix%"))
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("%/${FilmchenNaming.ROOT}/%"))
             putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
         }
         val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.RELATIVE_PATH)
@@ -180,7 +180,7 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
             val idCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val pathCol = it.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
             while (it.moveToNext()) {
-                if (folderOfPath(prefix, it.getString(pathCol)) != null) found += ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
+                if (inFilmchenFolder(it.getString(pathCol))) found += ContentUris.withAppendedId(collection, it.getLong(idCol)).toString()
             }
         }
         return found
@@ -214,9 +214,11 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
                 }
             },
             batchConsent = { foreign ->
-                val valid = validForTrashRequest(resolver, foreign, trashed)
-                val allowed = valid.isNotEmpty() && consent { MediaStore.createTrashRequest(resolver, valid.map { it.toUri() }, trashed) }
-                if (allowed) valid else emptyList()
+                foreign.chunked(MAX_REQUEST).flatMap { part ->
+                    val valid = validForTrashRequest(resolver, part, trashed)
+                    val allowed = valid.isNotEmpty() && consent { MediaStore.createTrashRequest(resolver, valid.map { it.toUri() }, trashed) }
+                    if (allowed) valid else emptyList()
+                }
             },
         )
     }
@@ -368,6 +370,9 @@ class MediaStoreFilmchenMedia(context: Context, videoAlbum: String, photoAlbum: 
     }
     private companion object {
         const val BATCH_QUERY_SIZE = 500
+
+        /** The system takes no more in one question. */
+        const val MAX_REQUEST = 2000
     }
 }
 
@@ -388,6 +393,18 @@ internal fun parseExternalMediaCollection(uri: String): Pair<String, Long>? {
     val collection = "content://media/" + segments.dropLast(1).joinToString("/")
     return collection to id
 }
+
+/**
+ * Whether [clip] of a Filmchen shows the media store item [uri]: the same row, or picked from the gallery. The photo
+ * picker has URIs of its own that end with the row's id, for media on the phone behind the name of its provider.
+ */
+fun isSameMedium(clip: String, uri: String): Boolean {
+    if (clip == uri) return true
+    val id = parseExternalMediaCollection(uri)?.second ?: return false
+    return clip.startsWith("content://media/picker") && clip.endsWith("$LOCAL_PICKER_ITEM$id")
+}
+
+private const val LOCAL_PICKER_ITEM = "/com.android.providers.media.photopicker/media/"
 
 /**
  * Classifies missing clip URIs from the MediaStore `IS_TRASHED` lookup and read permission (#113):
@@ -457,6 +474,12 @@ internal fun folderOfPath(prefix: String, path: String?): String? {
     if (path == null || !path.startsWith(prefix)) return null
     val folder = path.removePrefix(prefix).removeSuffix("/")
     return folder.takeUnless { folder.isEmpty() || '/' in folder }
+}
+
+/** Whether a media row at [path] lies directly in a Filmchen folder of whatever album: "Movies/<album>/Filmchen/<folder>/". */
+internal fun inFilmchenFolder(path: String?): Boolean {
+    val parts = path?.removeSuffix("/")?.split('/') ?: return false
+    return parts.size == 4 && parts[2] == FilmchenNaming.ROOT && parts[3].isNotEmpty()
 }
 
 /**

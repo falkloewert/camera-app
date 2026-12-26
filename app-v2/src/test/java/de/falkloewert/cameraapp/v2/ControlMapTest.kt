@@ -22,9 +22,12 @@ class ControlMapTest {
     }
 
     @Test
-    fun everyWorldHasAModeAndPhotoAndVideoLeadTheirWorld() {
-        assertEquals(ScreenMode.PHOTO, ControlMap.modes(CaptureWorld.PHOTO).first())
-        assertEquals(ScreenMode.VIDEO, ControlMap.modes(CaptureWorld.VIDEO).first())
+    fun theModeBarKeepsFalksOrder() {
+        assertEquals(
+            listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO, ScreenMode.PANORAMA, ScreenMode.SPHERE),
+            ControlMap.modes(CaptureWorld.PHOTO),
+        )
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), ControlMap.modes(CaptureWorld.VIDEO))
         // The mode bar holds the capture modes only; dual is the rail's switch (#125).
         assertTrue(ScreenMode.entries.filter { it.dual }.none { it in ControlMap.modes(ControlMap.world(it)) })
         for (mode in ScreenMode.entries) {
@@ -45,48 +48,48 @@ class ControlMapTest {
             )
         }
         fun modesWith(control: Control) = ControlMap.entries.filter { control in it.controls }.map { it.mode }
+        val all = ControlMap.entries.map { it.mode }
         // Night is photo processing a dual snapshot does not have (night video was dropped, #126). Light is everywhere: flash,
         // torch, or the screen as ring light (front lens and dual bubble, #123). The strengths belong to their mode.
         // Night mode runs night anyway and never flashes (#142).
-        val standard = ScreenMode.entries.filterNot { it.guided }
+        val standard = all.filterNot { it.guided }
         val guided = listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE)
         assertEquals(guided, modesWith(Control.GUIDE))
-        assertEquals(ScreenMode.entries.toList(), modesWith(Control.LEVEL))
+        assertEquals(all, modesWith(Control.LEVEL))
         assertEquals(guided, modesWith(Control.PANO_CANCEL))
         assertEquals(guided, modesWith(Control.PANO_LENS))
-        assertEquals(listOf(ScreenMode.SPHERE), modesWith(Control.SPHERE_VIEWER))
+        // One entry of the bar (#335): both kinds show which one runs and offer the other.
+        assertEquals(guided, modesWith(Control.PANO_PILL))
+        assertEquals(guided, modesWith(Control.PANO_KIND))
         assertEquals(standard, modesWith(Control.ZOOM))
-        assertEquals(ScreenMode.entries - ScreenMode.SPHERE, modesWith(Control.LENS_SWITCH))
+        assertEquals(all - ScreenMode.SPHERE, modesWith(Control.LENS_SWITCH))
         for (mode in guided) assertEquals(setOf(Control.LIGHT, Control.DUAL), ControlMap.entry(mode).locked)
         val nightAlways = standard - ScreenMode.NIGHT - ScreenMode.ASTRO
         assertEquals(listOf(ScreenMode.PHOTO), modesWith(Control.NIGHT))
         // The pill shows what night does: auto night in photo, night mode always (#142).
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.NIGHT_PILL))
+        assertEquals(listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO), modesWith(Control.NIGHT_PILL))
         // The night tile and its Aus/Auto/Max/Astro choice live in the photo and night sheets (#218).
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.PRO_NIGHT))
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.NIGHT_SETTING))
+        assertEquals(listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO), modesWith(Control.PRO_NIGHT))
+        assertEquals(listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO), modesWith(Control.NIGHT_SETTING))
         // The night sheet keeps brightness, reset and ruler; warm/cold is grey there with its own reason.
         for (control in listOf(Control.PRO_BRIGHTNESS, Control.PRO_RESET, Control.PRO_RULER)) {
-            assertEquals("$control", listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(control))
+            assertEquals("$control", listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO), modesWith(control))
         }
         assertEquals(setOf(Control.PRO_WARMTH), ControlMap.entry(ScreenMode.NIGHT).unavailable)
         assertEquals(setOf(Control.PRO_WARMTH), ControlMap.entry(ScreenMode.ASTRO).unavailable)
         assertEquals(nightAlways, modesWith(Control.LIGHT))
-        assertEquals(listOf(ScreenMode.SLOW_MOTION), modesWith(Control.SLOW_MOTION_RATE))
-        assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.TIME_LAPSE_FACTOR))
-        // The speed and length controls live in the sheets of slow motion and time lapse (#217/#219).
-        assertEquals(listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), modesWith(Control.PRO_SPEED))
-        assertEquals(listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), modesWith(Control.SPEED_SETTING))
-        assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.PRO_LENGTH))
-        assertEquals(listOf(ScreenMode.TIME_LAPSE), modesWith(Control.LENGTH_SETTING))
+        // The strength pill, its tile and its choices belong together (#265); brightness has no tile there.
+        for (control in listOf(Control.SPEED_PILL, Control.PRO_SPEED, Control.SPEED_SETTING)) {
+            assertEquals("$control", listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), modesWith(control))
+        }
         // High-speed and time-lapse clips carry no sound.
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.MIC_HINT))
         // Every standard capture can go into a Filmchen, the engine's capture folder applies to photos and recordings alike.
         assertEquals(standard, modesWith(Control.FILMCHEN))
-        // VIDEO recordings pause, and time lapse pauses too so its length target counts active time only (#219).
-        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO, ScreenMode.TIME_LAPSE), modesWith(Control.PAUSE))
+        // Only the engine's VIDEO recording pauses (CameraStateReducer: PauseRecording).
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.PAUSE))
         // The frame belongs to the photo world; slow motion and the dual camera record their own quality.
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), modesWith(Control.PHOTO_ASPECT))
+        assertEquals(listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO), modesWith(Control.PHOTO_ASPECT))
         // The self-timer is in every mode, one value for photo and video (#180); astro has its own countdown (#224).
         assertEquals(standard - ScreenMode.ASTRO, modesWith(Control.TIMER))
         // The rail is the same in photo and video (#125): dual and the grid everywhere, but no dual in night mode.
@@ -140,5 +143,17 @@ class ControlMapTest {
             ControlMap.markdownTable(),
             table,
         )
+    }
+
+    @Test
+    fun aLockedControlNamesTheModeThatRulesItOut() {
+        assertEquals(R.string.rail_locked_astro_mode, lockReason(ScreenMode.ASTRO))
+        assertEquals(R.string.rail_locked_night_mode, lockReason(ScreenMode.NIGHT))
+        assertEquals(R.string.rail_locked_dual, lockReason(ScreenMode.DUAL_PHOTO))
+        assertEquals(R.string.rail_locked_guided, lockReason(ScreenMode.PANORAMA))
+        assertEquals(R.string.pro_astro_unavailable, unavailableReason(ScreenMode.ASTRO))
+        assertEquals(R.string.pro_night_unavailable, unavailableReason(ScreenMode.NIGHT))
+        // Auto night running in photo: white balance is grey because of night.
+        assertEquals(R.string.pro_night_unavailable, unavailableReason(ScreenMode.PHOTO))
     }
 }

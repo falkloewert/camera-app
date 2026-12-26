@@ -30,30 +30,53 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.horizontalScrollAxisRange
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /** Sorting after a long press: the pieces become equal tiles, the held one follows the finger. */
 internal class Reorder(val id: String, val from: Int, val startX: Float) {
@@ -70,6 +93,9 @@ internal interface TimelineGestures {
     fun tap(contentX: Float)
     fun panStart()
     fun pan(dx: Float)
+
+    /** [pan] without the finger: past the cuts without snapping to them; false once an end of the timeline is reached. */
+    fun glide(dx: Float): Boolean
     fun zoom(factor: Float)
     fun panEnd()
     fun longPress(contentX: Float, screenX: Float)
@@ -78,6 +104,9 @@ internal interface TimelineGestures {
     fun handleStart(left: Boolean)
     fun handleDrag(dx: Float)
     fun handleEnd()
+
+    /** TalkBack: puts one end of piece [id] at [clipMs]; false if that changes nothing. */
+    fun trimTo(id: String, left: Boolean, clipMs: Long): Boolean
 }
 
 /**
@@ -94,6 +123,7 @@ internal fun EditorTimeline(
     reorder: Reorder?,
     media: EditorMedia,
     gestures: TimelineGestures,
+    fling: Fling,
     onAdd: () -> Unit,
     readOnly: Boolean,
     modifier: Modifier = Modifier,
@@ -101,12 +131,30 @@ internal fun EditorTimeline(
     val density = LocalDensity.current
     val currentViewX by rememberUpdatedState(viewX)
     val handler by rememberUpdatedState(gestures)
+    val currentWidth by rememberUpdatedState(layout.widthPx)
+    val fingers = remember { Fingers() }
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .height(TIMELINE_HEIGHT)
             .clipToBounds()
-            .pointerInput(Unit) { timelineGestures({ handler }, { currentViewX - size.width / 2f }) },
+            // Only the pieces in view exist: TalkBack scrolls on to the next ones like in any list.
+            .semantics {
+                horizontalScrollAxisRange = ScrollAxisRange({ currentViewX }, { currentWidth })
+                scrollBy { dx, _ ->
+                    handler.panStart()
+                    handler.pan(-dx)
+                    handler.panEnd()
+                    true
+                }
+            }
+            // Before the handles see an event: each of them only knows the fingers on itself.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) fingers.down = awaitPointerEvent(PointerEventPass.Initial).changes.count { it.pressed }
+                }
+            }
+            .pointerInput(fling) { timelineGestures({ handler }, { currentViewX - size.width / 2f }, fling) },
     ) {
         val viewWidth = constraints.maxWidth.toFloat()
         val left = viewX - viewWidth / 2f
@@ -116,11 +164,11 @@ internal fun EditorTimeline(
         }
         Ruler(layout, left, viewWidth)
         val margin = with(density) { 48.dp.toPx() }
-        for (span in layout.spans) {
-            if (span.right < left - margin || span.x > left + viewWidth + margin) continue
+        layout.spans.forEachIndexed { index, span ->
+            if (span.right < left - margin || span.x > left + viewWidth + margin) return@forEachIndexed
             // Keyed: while a handle moves the view, pieces come and go and the held handle must stay the same.
             key(span.piece.id) {
-                PieceView(span, left, viewWidth, margin, span.piece.id == selectedId, readOnly, layout.pxPerMs, media, handler)
+                PieceView(span, index + 1, layout.spans.size, left, viewWidth, margin, span.piece.id == selectedId, readOnly, layout.pxPerMs, media, handler, fingers)
             }
         }
         if (!readOnly) {
@@ -143,26 +191,37 @@ internal fun EditorTimeline(
                 .offset { IntOffset((viewWidth / 2f - with(density) { 1.dp.toPx() }).roundToInt(), with(density) { PIECE_TOP.roundToPx() } - 4) }
                 .width(2.dp)
                 .height(PIECE_HEIGHT + 8.dp)
-                .background(Color.White),
+                .background(MaterialTheme.colorScheme.primary),
         )
     }
 }
 
-/** One gesture at a time: tap, pan (one finger) and pinch (two), or long press + drag to sort. */
+/** One gesture at a time: tap, pan (one finger, a fast one glides on) and pinch (two), or long press + drag to sort. */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timelineGestures(
     handler: () -> TimelineGestures,
     left: () -> Float,
+    fling: Fling,
 ) = awaitEachGesture {
     val down = awaitFirstDown() // a trim handle consumes its own downs
     val slop = viewConfiguration.touchSlop
-    val kind = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+    val velocity = VelocityTracker().apply { addPointerInputChange(down) }
+    var way = Offset.Zero // of the finger when it became a pan
+    var lifted = false
+    // A finger that stopped a glide has the timeline at once, as in any list.
+    val kind = if (fling.caught) Kind.PAN else withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
         while (true) {
             val event = awaitPointerEvent()
             if (event.changes.any { it.isConsumed }) return@withTimeoutOrNull Kind.NONE
             if (event.changes.count { it.pressed } > 1) return@withTimeoutOrNull Kind.PAN
             val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull Kind.NONE
+            velocity.addPointerInputChange(change)
+            // The way first: on a busy phone a quick swipe may come as down and up alone, that is no tap.
+            if ((change.position - down.position).getDistance() > slop) {
+                way = change.position - down.position
+                lifted = !change.pressed
+                return@withTimeoutOrNull Kind.PAN
+            }
             if (!change.pressed) return@withTimeoutOrNull Kind.TAP
-            if ((change.position - down.position).getDistance() > slop) return@withTimeoutOrNull Kind.PAN
         }
         @Suppress("UNREACHABLE_CODE")
         Kind.NONE
@@ -171,16 +230,26 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.timeline
         Kind.TAP -> handler().tap(left() + down.position.x)
         Kind.PAN -> {
             handler().panStart()
-            while (true) {
+            // What a quick finger did in its first step counts, only the slop is lost.
+            if (abs(way.x) > slop) handler().pan(way.x - slop * sign(way.x))
+            var glides = true
+            while (!lifted) {
                 val event = awaitPointerEvent()
+                if (event.changes.size > 1) glides = false // the last finger of a zoom does not throw the timeline
+                event.changes.firstOrNull { it.id == down.id }?.let(velocity::addPointerInputChange)
                 if (event.changes.none { it.pressed }) break
+                if (event.changes.singleOrNull()?.isConsumed == true) { // a handle took the finger; two always zoom on
+                    glides = false
+                    break
+                }
                 // Pan first, in the scale the view has; then zoom about the playhead.
                 handler().pan(event.calculatePan().x)
                 val zoom = event.calculateZoom()
                 if (zoom != 1f) handler().zoom(zoom)
                 event.changes.forEach { it.consume() }
             }
-            handler().panEnd()
+            val max = viewConfiguration.maximumFlingVelocity
+            if (glides) fling.release(velocity.calculateVelocity(Velocity(max, max)).x) else handler().panEnd()
         }
         Kind.LONG -> {
             handler().longPress(left() + down.position.x, down.position.x)
@@ -211,7 +280,8 @@ private fun Ruler(layout: TimelineLayout, left: Float, viewWidth: Float) {
         Box(
             Modifier
                 .offset { IntOffset((x - with(density) { labelWidth.toPx() } / 2f).roundToInt(), (PIECE_TOP + PIECE_HEIGHT + 4.dp).roundToPx()) }
-                .size(labelWidth, RULER_HEIGHT),
+                .size(labelWidth, RULER_HEIGHT)
+                .clearAndSetSemantics {}, // TalkBack goes from piece to piece; the time is in the control row
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -227,6 +297,8 @@ private fun Ruler(layout: TimelineLayout, left: Float, viewWidth: Float) {
 @Composable
 private fun PieceView(
     span: TimelineLayout.Span,
+    number: Int,
+    count: Int,
     left: Float,
     viewWidth: Float,
     margin: Float,
@@ -235,6 +307,7 @@ private fun PieceView(
     pxPerMs: Float,
     media: EditorMedia,
     gestures: TimelineGestures,
+    fingers: Fingers,
 ) {
     val density = LocalDensity.current
     // Only the visible part of the piece; its rounded ends only where the piece really ends.
@@ -259,7 +332,8 @@ private fun PieceView(
             .size(with(density) { width.toDp() }, PIECE_HEIGHT)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier),
+            .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .clearAndSetSemantics(pieceSemantics(span, number, count, selected, readOnly, gestures)),
     ) {
         if (span.missing) {
             Column(
@@ -269,7 +343,7 @@ private fun PieceView(
                 Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.filmchen_editor_missing), fontSize = 10.sp, lineHeight = 11.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                 if (span.piece.filmMs > 0L) {
-                    Text(FilmchenLabels.seconds(span.piece.filmMs), fontSize = 9.sp, lineHeight = 10.sp, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+                    Text(FilmchenLabels.seconds(span.piece.filmMs), fontSize = 11.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                 }
             }
         } else {
@@ -280,13 +354,13 @@ private fun PieceView(
                 Text(
                     FilmchenLabels.seconds(span.piece.filmMs),
                     fontSize = 10.sp,
-                    color = Color.White,
+                    color = CameraChromeColors.primaryGlyph,
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = with(density) { (-x0).coerceAtLeast(0f).toDp() } + handle + 4.dp, bottom = 4.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f), MaterialTheme.shapes.extraSmall)
                         .padding(horizontal = 4.dp),
                 )
             }
@@ -294,17 +368,66 @@ private fun PieceView(
                 Icon(
                     painterResource(R.drawable.ic_volume_off),
                     contentDescription = stringResource(R.string.filmchen_editor_sound_off),
-                    tint = Color.White,
+                    tint = CameraChromeColors.primaryGlyph,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = if (selected) 22.dp else 4.dp, bottom = 4.dp)
-                        .size(16.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)),
+                        .size(16.dp).background(Color.Black.copy(alpha = 0.55f), MaterialTheme.shapes.extraSmall),
                 )
             }
         }
     }
     if (selected && !span.missing && !readOnly) {
         // A photo has no start to trim: both its handles set the time it stands.
-        if (startsHere) Handle(x0, top, left = true, gestures)
-        if (endsHere) Handle(x0 + width - with(density) { HANDLE_WIDTH.toPx() }, top, left = false, gestures)
+        if (startsHere) Handle(x0, width, top, left = true, gestures, fingers)
+        if (endsHere) Handle(x0, width, top, left = false, gestures, fingers)
+    }
+}
+
+/**
+ * A piece for TalkBack: which one it is, chosen or not, how long, and its ends to trim without dragging. The handles
+ * are no elements of their own: they would cover the chosen piece, a short one entirely, and hide it.
+ */
+@Composable
+private fun pieceSemantics(
+    span: TimelineLayout.Span,
+    number: Int,
+    count: Int,
+    selected: Boolean,
+    readOnly: Boolean,
+    gestures: TimelineGestures,
+): SemanticsPropertyReceiver.() -> Unit {
+    val piece = span.piece
+    val kind = when {
+        span.missing -> R.string.filmchen_editor_missing
+        piece.photo -> R.string.filmchen_editor_piece_photo
+        else -> R.string.filmchen_editor_piece_video
+    }
+    val description = listOfNotNull(
+        stringResource(R.string.filmchen_export_piece, number, count),
+        stringResource(kind),
+        if (piece.muted) stringResource(R.string.filmchen_editor_sound_off) else null,
+    ).joinToString()
+    // Unknown for a clip that went missing before it was ever measured: no "0,0 s", as on the piece itself.
+    val length = if (piece.filmMs > 0L) FilmchenLabels.seconds(piece.filmMs) else null
+    val state = if (selected && length != null) stringResource(R.string.filmchen_editor_piece_selected, length) else length
+    val tapLabel = stringResource(if (selected) R.string.filmchen_editor_piece_deselect else R.string.filmchen_editor_piece_select)
+    val actions = if (readOnly || span.missing) {
+        emptyList()
+    } else {
+        TrimStep.entries.filter { it.target(piece) != null }.map { step ->
+            CustomAccessibilityAction(stringResource(step.label)) {
+                step.target(piece)?.let { gestures.trimTo(piece.id, step.left, it) } ?: false
+            }
+        }
+    }
+    return {
+        contentDescription = description
+        if (state != null) stateDescription = state
+        this.selected = selected
+        onClick(tapLabel) {
+            gestures.tap(span.x + span.width / 2)
+            true
+        }
+        customActions = actions
     }
 }
 
@@ -330,21 +453,28 @@ private fun Frame(piece: FilmchenClip, timeMs: Long, sizePx: Int, media: EditorM
 }
 
 @Composable
-private fun Handle(x: Float, top: Int, left: Boolean, gestures: TimelineGestures) {
+private fun Handle(pieceX: Float, pieceWidth: Float, top: Int, left: Boolean, gestures: TimelineGestures, fingers: Fingers) {
+    val density = LocalDensity.current
     val handler by rememberUpdatedState(gestures)
+    val barWidth = with(density) { HANDLE_WIDTH.toPx() }
+    val touchX = handleTouchX(pieceX, pieceWidth, left, barWidth, with(density) { HANDLE_TOUCH.toPx() }).roundToInt()
+    // The bar sits inside the piece's end, wherever the wider touch area around it lies.
+    val barX by rememberUpdatedState((if (left) pieceX else pieceX + pieceWidth - barWidth).roundToInt() - touchX)
     val shape = if (left) RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp) else RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp)
     Box(
         Modifier
-            .offset { IntOffset(x.roundToInt(), top - 4) }
-            .size(HANDLE_WIDTH, PIECE_HEIGHT + 8.dp)
-            .clip(shape)
-            .background(Color.White)
+            .offset { IntOffset(touchX, top - 4) }
+            .size(HANDLE_TOUCH, PIECE_HEIGHT + 8.dp)
             .pointerInput(left) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    if (fingers.down > 1) return@awaitEachGesture // the second finger of a zoom
+                    val onBar = down.position.x >= barX && down.position.x < barX + barWidth
+                    val way = if (onBar) 0f else awaitSidewaysDrag(down, fingers) ?: return@awaitEachGesture
                     down.consume()
                     handler.handleStart(left)
                     try {
+                        if (way != 0f) handler.handleDrag(way)
                         drag(down.id) { change ->
                             handler.handleDrag(change.positionChange().x)
                             change.consume()
@@ -354,9 +484,38 @@ private fun Handle(x: Float, top: Int, left: Boolean, gestures: TimelineGestures
                     }
                 }
             },
-        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.width(2.dp).height(22.dp).background(Color(0xFF555555)))
+        Box(
+            Modifier
+                .offset { IntOffset(barX, 0) }
+                .size(HANDLE_WIDTH, PIECE_HEIGHT + 8.dp)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.width(2.dp).height(22.dp).background(Color(0xFF555555)))
+        }
+    }
+}
+
+/**
+ * Beside its bar a handle shares the finger with the timeline, see [HandleClaim]. Null leaves the gesture to the
+ * timeline, else the way past the touch slop.
+ */
+private suspend fun AwaitPointerEventScope.awaitSidewaysDrag(down: PointerInputChange, fingers: Fingers): Float? {
+    val claim = HandleClaim(viewConfiguration.touchSlop)
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return null
+        if (!change.pressed || change.isConsumed) return null
+        // The finger's own steps, not its place on the handle: that moves along while the film plays.
+        when (claim.move(change.positionChange(), fingers.down)) {
+            HandleClaim.Verdict.WAIT -> Unit
+            HandleClaim.Verdict.LEAVE -> return null
+            HandleClaim.Verdict.TAKE -> {
+                change.consume()
+                return claim.pastSlop
+            }
+        }
     }
 }
 
@@ -389,7 +548,7 @@ private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifi
             .size(TILE_WIDTH, TILE_HEIGHT)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .then(if (lifted) Modifier.border(3.dp, Color.White, shape) else Modifier),
+            .then(if (lifted) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (span.missing) {
@@ -399,7 +558,7 @@ private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifi
             Text(
                 FilmchenLabels.duration(span.piece.filmMs),
                 fontSize = 10.sp,
-                color = Color.White,
+                color = CameraChromeColors.primaryGlyph,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp),
             )
         }
@@ -411,7 +570,7 @@ private fun Tile(span: TimelineLayout.Span, media: EditorMedia, modifier: Modifi
 internal fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     FilledIconButton(
         onClick = onClick,
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color(0xFF1B1B1B)),
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
         modifier = modifier.size(ADD_SIZE),
     ) {
         Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.filmchen_editor_add))
@@ -429,6 +588,7 @@ private val ADD_SIZE = 40.dp
 private val MIN_LABEL_PIECE = 40.dp
 private val PIECE_HEIGHT = 64.dp
 private val HANDLE_WIDTH = 18.dp
+private val HANDLE_TOUCH = 48.dp
 private val CELL_WIDTH = 44.dp
 private val TILE_WIDTH = 60.dp
 private val TILE_HEIGHT = 84.dp

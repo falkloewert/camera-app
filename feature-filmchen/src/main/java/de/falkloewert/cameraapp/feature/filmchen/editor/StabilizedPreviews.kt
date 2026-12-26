@@ -32,7 +32,10 @@ class StabilizedPreviews(
         private set
     var fraction by mutableFloatStateOf(0f)
         private set
-    private var loaded by mutableStateOf(false)
+
+    /** The copies made earlier are known. */
+    var loaded by mutableStateOf(false)
+        private set
 
     suspend fun load() {
         val found = withContext(Dispatchers.IO) {

@@ -15,6 +15,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenTarget
 import de.falkloewert.cameraapp.core.media.filmchen.MissingClipCause
 import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
 import de.falkloewert.cameraapp.core.media.filmchen.clipsUsedBesides
+import de.falkloewert.cameraapp.core.media.filmchen.isSameMedium
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -59,6 +60,9 @@ data class FilmchenState(
 
     /** The Filmchen the next clip goes to; null while off or for a new one. */
     val active: Filmchen? get() = if (target.enabled) all.firstOrNull { it.folder == target.folder && it.deletedAt == null } else null
+
+    /** The one "an" goes back to (#356): the target's, also while off. Null for a new one or once it is finished or deleted. */
+    val last: Filmchen? get() = open.firstOrNull { it.folder == target.folder && !it.clipsTrashed }
 
     /** Subfolder for the camera engine, null while off. */
     val captureFolder: String? get() = if (target.enabled) (target.folder ?: pendingFolder)?.let(FilmchenNaming::subfolder) else null
@@ -244,7 +248,9 @@ class FilmchenController(
             // Ask for system confirmation only when an activity is in the foreground (a background export must never
             // stall the queue waiting for a dialog nobody sees); clips of an earlier install stay for the Done sheet/menu.
             val canAsk = media.canAskConsent()
-            if (exported.exportKey() == record.content) recorded.withClipsTrashed(exported, ask = canAsk) else recorded
+            // A record saved late (next start) may stand for a film that is gone from the gallery by now.
+            val matches = exported.exportKey() == record.content && media.existing(record.uris).size == record.uris.size
+            if (matches) recorded.withClipsTrashed(exported, ask = canAsk) else recorded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -431,7 +437,10 @@ class FilmchenController(
     /** Next clip starts a new Filmchen. */
     fun chooseNew() = mutate { copy(target = FilmchenTarget(enabled = true)) }
 
-    /** Captures are saved normally again; switching on in the card (#127) starts a new Filmchen. */
+    /** On again (#356): with the last one, or a new one if that is finished or gone. Already on, the target stays. */
+    fun turnOn() = mutate { if (target.enabled) this else copy(target = FilmchenTarget(enabled = true, folder = _state.value.last?.folder)) }
+
+    /** Captures are saved normally again; the target keeps its folder for [turnOn]. */
     fun turnOff() = mutate { copy(target = target.copy(enabled = false)) }
 
     /**
@@ -606,6 +615,9 @@ class FilmchenController(
     fun filmchenOf(uri: String): Filmchen? =
         _state.value.all.filter { f -> f.deletedAt == null && uri in f.allUris }.minByOrNull { it.createdAt }
 
+    /** Whether a film shows [uri] of the gallery, so it gets a gap without it. */
+    fun shows(uri: String): Boolean = _state.value.all.any { f -> f.deletedAt == null && f.clips.any { isSameMedium(it.uri, uri) } }
+
     /** The saved clip joins its Filmchen, a new one gets its manifest now; the folder on disk fills the rest. */
     private suspend fun Snapshot.addClip(folder: String, uri: String, photo: Boolean): Snapshot {
         // While a recording runs (this is a photo of it, #195) its unfinished file is in the folder already, with the length
@@ -650,7 +662,15 @@ class FilmchenController(
                     withContext(io) {
                         val current = _state.value
                         Snapshot(current.all, current.target, current.scanned).change().also {
-                            if (it.target != current.target) store.saveTarget(it.target)
+                            if (it.target == current.target) return@also
+                            // The start's load only writes back what it read: a full disk must not throw the loaded
+                            // manifests away, or the folders alone would replace them and their cuts.
+                            if (_state.value.loaded) {
+                                store.saveTarget(it.target)
+                            } else {
+                                runCatching { store.saveTarget(it.target) }
+                                    .onFailure { e -> Log.w(TAG, "Filmchen target not saved: ${e.javaClass.simpleName}") }
+                            }
                         }
                     }
                 } catch (e: CancellationException) {

@@ -55,13 +55,20 @@ internal fun catchUpSpeed(driftMs: Long, rate: Double): Float? = when {
     else -> (rate * (1 + (driftMs / (rate * 500)).coerceIn(-0.25, 0.25))).toFloat()
 }
 
+/** In a loop of [lengthMs] one of the two may have started over already: the short way round counts (#342). */
+internal fun loopDrift(driftMs: Long, lengthMs: Long): Long = when {
+    lengthMs <= 0 || abs(driftMs) <= lengthMs / 2 -> driftMs
+    driftMs > 0 -> driftMs - lengthMs
+    else -> driftMs + lengthMs
+}
+
 /**
  * The picture of [layer] in step with [main]. Hidden it lies under the player's picture and stays up to date.
- * [active]: [main] is in this layer's piece. [moved] is only the signal that the paused player was moved or loaded anew.
+ * [active]: [main] is in this layer's piece. [looping]: it repeats that piece, and so does the layer. [moved] is only the signal that the paused player was moved or loaded anew.
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Boolean, playing: Boolean, rate: Double, moved: () -> Any, fit: Boolean) {
+internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Boolean, playing: Boolean, looping: Boolean, rate: Double, moved: () -> Any, fit: Boolean) {
     val context = LocalContext.current
     val failed by rememberUpdatedState(layer.onFailed)
     val visible by rememberUpdatedState(layer.visible)
@@ -100,7 +107,8 @@ internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Bool
             ready = view?.holdsPicture() == true
         }
     }
-    LaunchedEffect(active, playing, rate) {
+    LaunchedEffect(looping) { player.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
+    LaunchedEffect(active, playing, looping, rate) {
         if (!active) {
             player.pause()
         } else if (playing) {
@@ -108,7 +116,8 @@ internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Bool
             player.setPlaybackSpeed(rate.toFloat())
             player.play()
             while (true) {
-                val speed = catchUpSpeed(main.currentPosition - player.currentPosition, rate)
+                val drift = main.currentPosition - player.currentPosition
+                val speed = catchUpSpeed(if (looping) loopDrift(drift, main.duration) else drift, rate)
                 if (speed == null) player.seekTo(main.currentPosition) else if (speed != player.playbackParameters.speed) player.setPlaybackSpeed(speed)
                 delay(if (speed == null) 400 else 100) // a jump needs a moment to land
             }

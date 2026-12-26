@@ -115,47 +115,33 @@ internal class AstroControl(
         val session = astroSession
         if (state.value.astroCapture == null) {
             // The reducer already aborted the state (X before the first frame): drop the frames without saving.
-            astroStartJob?.cancel()
-            astroStartJob = null
-            astroSession = null
-            session?.cancel()
-            lastAstroShakeElapsedMs = null
+            release()
             if (state.value.binding == BindingStatus.BOUND) requestBind()
         } else if (session != null && session.hasFrames()) {
             session.stop(manual = true)
         } else {
-            astroStartJob?.cancel()
-            astroStartJob = null
-            astroSession = null
-            session?.cancel()
-            lastAstroShakeElapsedMs = null
+            release()
             emit(failure(CameraErrorCode.CAPTURE_FAILED, "no astro frames"))
             if (state.value.binding == BindingStatus.BOUND) requestBind()
         }
     }
 
     fun cancelAstroCapture() {
-        astroStartJob?.cancel()
-        astroStartJob = null
-        val session = astroSession
-        astroSession = null
-        session?.cancel()
-        lastAstroShakeElapsedMs = null
+        release()
         if (attached() && state.value.binding == BindingStatus.BOUND) requestBind()
     }
 
     /** The app left the foreground with an astro capture pending: drop it and clear the pending photo. */
     fun interruptAstro() {
+        // A picture already being written finishes on its own; [startAstroCapture]'s onFinished then reports it.
+        if (astroSession?.isSaving == true) return
         if (astroSession == null && astroStartJob?.isActive != true && state.value.astroCapture == null) return
-        astroStartJob?.cancel()
-        astroStartJob = null
-        val session = astroSession
-        astroSession = null
-        session?.cancel()
-        lastAstroShakeElapsedMs = null
+        release()
         if (state.value.astroCapture != null) {
             emit(failure(CameraErrorCode.CAPTURE_FAILED, "astro interrupted"))
         }
+        // The preview was unbound for the astro session; without this the viewfinder stays black on return.
+        if (attached() && state.value.binding == BindingStatus.BOUND) requestBind()
     }
 }
 

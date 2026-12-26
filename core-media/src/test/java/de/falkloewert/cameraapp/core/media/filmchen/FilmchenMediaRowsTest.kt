@@ -37,6 +37,17 @@ class FilmchenMediaRowsTest {
         assertNull(folderOfPath(prefix, null))
     }
 
+    /** Else deleting a Filmchen leaves its clips behind once the album has another name, and restoring leaves them in the trash. */
+    @Test fun aFilmchenFolderCountsInAnyAlbum() {
+        assertTrue(inFilmchenFolder("Movies/Falks Kamera/Filmchen/2026-12-07/"))
+        assertTrue(inFilmchenFolder("Pictures/Falks Kamera Dev/Filmchen/2026-12-07 (2)"))
+        assertFalse(inFilmchenFolder("Movies/Falks Kamera/"))
+        assertFalse(inFilmchenFolder("Movies/Falks Kamera/Filmchen/"))
+        assertFalse(inFilmchenFolder("Movies/Falks Kamera/Filmchen/a/b/"))
+        assertFalse(inFilmchenFolder("Movies/Falks Kamera/Schnitt-Apps/Filmchen/"))
+        assertFalse(inFilmchenFolder(null))
+    }
+
     @Test fun externalMediaStoreAllowlistRejectsPickerAndDocumentUris() {
         assertTrue(isExternalMediaStoreUri("content://media/external/video/media/42"))
         assertTrue(isExternalMediaStoreUri("content://media/external_primary/images/media/7"))
@@ -49,6 +60,17 @@ class FilmchenMediaRowsTest {
         assertFalse(isExternalMediaStoreUri("content://com.android.providers.media.documents/document/video%3A42"))
         assertFalse(isExternalMediaStoreUri("content://media/internal/images/media/4"))
         assertFalse(isExternalMediaStoreUri("content://media/external/video/media"))
+    }
+
+    @Test
+    fun aClipPickedFromTheGalleryIsTheSameMediumAsItsRow() {
+        val row = "content://media/external/images/media/12"
+        assertTrue(isSameMedium(row, row))
+        assertTrue(isSameMedium("content://media/picker/0/com.android.providers.media.photopicker/media/12", row))
+        assertTrue(isSameMedium("content://media/picker_get_content/0/com.android.providers.media.photopicker/media/12", row))
+        assertFalse(isSameMedium("content://media/picker/0/com.android.providers.media.photopicker/media/112", row))
+        assertFalse("from the cloud, an id of its own", isSameMedium("content://media/picker/0/com.example.cloud/media/12", row))
+        assertFalse(isSameMedium("content://media/external/images/media/13", row))
     }
 
     @Test fun classifyMissingDistinguishesAllFiveCauses() {

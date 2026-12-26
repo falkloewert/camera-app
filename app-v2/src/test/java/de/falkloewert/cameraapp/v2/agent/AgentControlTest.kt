@@ -12,14 +12,22 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraViewModel
 import de.falkloewert.cameraapp.v2.CaptureWorld
 import de.falkloewert.cameraapp.v2.PermissionCheck
 import de.falkloewert.cameraapp.v2.ScreenMode
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenStore
+import de.falkloewert.cameraapp.core.media.filmchen.ScannedClip
+import de.falkloewert.cameraapp.core.media.gallery.Capture
+import de.falkloewert.cameraapp.core.media.gallery.CaptureSource
+import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -29,10 +37,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgentControlTest {
+
+    @get:Rule
+    val dir = TemporaryFolder()
 
     private val engine = FakeCameraEngine(FakeCameraEngine.DEFAULT_CAPABILITIES.copy(supportsDual = true))
     private lateinit var vm: CameraViewModel
@@ -181,6 +194,36 @@ class AgentControlTest {
 
         assertTrue(run("seite", "kamera").ok)
         assertFalse(vm.helpOpen.value)
+    }
+
+    @Test
+    fun theGalleryOpensLikeTheThumbnailAndClosesWithTheCameraPage() {
+        vm = CameraViewModel(
+            engine,
+            captures = object : CaptureSource {
+                override val all = emptyFlow<List<Capture>>()
+                override suspend fun latest() = Capture("content://stored/1", photo = true, takenMs = 1, durationMs = 0, name = "FK_1")
+                override suspend fun setTrashed(uris: List<String>, trashed: Boolean) = emptyList<String>()
+                override val trash = emptyFlow<List<Capture>>()
+                override suspend fun delete(uris: List<String>) = emptyList<String>()
+            },
+        )
+        agent = AgentControl(vm)
+        val allowed = PermissionCheck(granted = true, showRationale = false)
+        vm.onPermissionsChecked(allowed, allowed, afterRequest = false)
+
+        assertTrue(run("seite", "galerie").ok)
+        assertEquals("content://stored/1", vm.gallery.value?.start)
+        assertTrue(run("status").json.contains("\"seite\":\"galerie\""))
+        assertFalse(run("ausloesen").ok)
+
+        assertTrue(run("seite", "kamera").ok)
+        assertEquals(null, vm.gallery.value)
+
+        vm.openGallery(filmchenTab = true)
+        assertTrue(run("status").json.contains("\"seite\":\"filmchen-liste\""))
+        vm.showFilmchenTab(false)
+        assertTrue(run("status").json.contains("\"seite\":\"galerie\""))
     }
 
     @Test
@@ -486,26 +529,20 @@ class AgentControlTest {
     }
 
     @Test
-    fun theStrengthTakesSlowMotionAndTimeLapseSpeed() {
+    fun theStrengthTakesTheChipsOfSlowMotionAndTimeLapse() {
         assertEquals("nicht-verfuegbar", run("staerke", "8").fehler)
 
         run("modus", "zeitlupe")
-        assertTrue(run("status").json, run("status").json.contains("\"staerke\":{\"wert\":8,\"werte\":[8,4]}"))
+        assertTrue(run("status").json, run("status").json.contains("\"staerke\":{\"wert\":8,\"werte\":[4,8]}"))
         assertTrue(run("staerke", "4").ok)
         assertEquals(120, engine.state.value.slowMotionFps)
-        assertEquals("unbekannt", run("staerke", "auto").fehler)
 
         run("modus", "zeitraffer")
         val factor = engine.state.value.timeLapseFactor
-        val other = vm.currentScreenState().speedChoices.mapNotNull { it.factor }.first { it != factor }
+        val other = vm.currentScreenState().timeLapseFactors.first { it.factor != factor }.factor
         assertTrue(run("staerke", other.toString()).ok)
         assertEquals(other, engine.state.value.timeLapseFactor)
-        assertTrue(run("staerke", "7").ok)
-        assertEquals(7, engine.state.value.timeLapseFactor)
-        assertTrue(run("staerke", "auto").ok)
-        assertTrue(engine.state.value.timeLapseAuto)
-        assertEquals(5, engine.state.value.timeLapseFactor)
-        assertEquals("unbekannt", run("staerke", "1801").fehler)
+        assertEquals("unbekannt", run("staerke", "7").fehler)
     }
 
     @Test
@@ -530,7 +567,9 @@ class AgentControlTest {
 
     @Test
     fun settingsRowsByTheNamesTheStatusShows() {
-        assertTrue(run("status").json, run("status").json.contains("\"einstellungen\":{\"seitenverhaeltnis\":{\"wert\":\"4:3\",\"werte\":[\"4:3\",\"16:9\"]}}"))
+        assertTrue(run("status").json, run("status").json.contains("\"einstellungen\":{\"seitenverhaeltnis\":{\"wert\":\"4:3\",\"werte\":[\"4:3\",\"16:9\"]},\"fotoaufloesung\":{\"wert\":\"12mp\",\"werte\":[\"12mp\",\"8mp\"]}}"))
+        assertTrue(run("fotoaufloesung", "8mp").ok)
+        assertEquals(PhotoResolution.SAVING, engine.state.value.settings.photoResolution)
         assertTrue(run("seitenverhaeltnis", "16:9").ok)
         assertEquals(PhotoAspect.RATIO_16_9, engine.state.value.settings.photoAspect)
         assertEquals("nicht-verfuegbar", run("aufloesung", "uhd").fehler)
@@ -593,6 +632,42 @@ class AgentControlTest {
     fun withoutFilmchenTheirCommandsSaySo() {
         assertEquals("nicht-verfuegbar", run("filmchen", "neu").fehler)
         assertEquals("nicht-verfuegbar", run("seite", "filmchen-liste").fehler)
+    }
+
+    @Test
+    fun filmchenOnTakesTheLastOneAndOffAndNewWork() {
+        val io = UnconfinedTestDispatcher()
+        val media = object : FilmchenMedia {
+            override suspend fun scan(): List<ScannedClip> = emptyList()
+            override suspend fun clipsInFilmchen(): Set<String> = emptySet()
+            override suspend fun setTrashed(uris: List<String>, trashed: Boolean, ask: Boolean) = emptyList<String>()
+            override suspend fun copyToAlbum(uri: String, photo: Boolean) = false
+        }
+        val withFilmchen = CameraViewModel(
+            engine,
+            filmchenFactory = { scope -> FilmchenController(engine, FilmchenStore(dir.newFolder("filmchen")), media, scope, io = io) },
+        )
+        val allowed = PermissionCheck(granted = true, showRationale = false)
+        withFilmchen.onPermissionsChecked(allowed, allowed, afterRequest = false)
+        withFilmchen.bind(Preview.SurfaceProvider { }, NoLifecycle)
+        val control = AgentControl(withFilmchen)
+
+        // First "an" starts a new Filmchen; a photo creates it.
+        assertTrue(control.handle("filmchen", "an").ok)
+        assertTrue(withFilmchen.filmchen!!.state.value.target.enabled)
+        assertTrue(control.handle("ausloesen", null).ok)
+        val folder = withFilmchen.filmchen!!.state.value.active!!.folder
+
+        // Off, then "an" picks that same Filmchen again; "neu" clears the folder; unknown lists "an".
+        assertTrue(control.handle("filmchen", "aus").ok)
+        assertFalse(withFilmchen.filmchen!!.state.value.target.enabled)
+        assertTrue(control.handle("filmchen", "an").ok)
+        assertEquals(folder, withFilmchen.filmchen!!.state.value.active?.folder)
+        assertTrue(control.handle("filmchen", "neu").ok)
+        assertNull(withFilmchen.filmchen!!.state.value.target.folder)
+        val bad = control.handle("filmchen", "vielleicht")
+        assertEquals("unbekannt", bad.fehler)
+        assertTrue(bad.json, bad.json.contains("\"werte\":[\"aus\",\"an\",\"neu\""))
     }
 
     @Test

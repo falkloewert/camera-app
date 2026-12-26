@@ -20,9 +20,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +74,7 @@ object ShutterButtonDefaults {
     const val TAP_SPRING_DAMPING_RATIO: Float = 0.58f
     const val MORPH_DURATION_MS: Int = 200
     /** Material 3 disabled opacity. */
-    const val DISABLED_ALPHA: Float = 0.38f
+    const val DISABLED_ALPHA: Float = CameraUiMetrics.DisabledAlpha
     const val CAPTURING_ALPHA: Float = 0.78f
 }
 
@@ -129,9 +132,8 @@ fun ShutterButton(
         ShutterButtonState.PhotoCapturing,
         -> ShutterButtonDefaults.PhotoCoreDiameter
 
-        ShutterButtonState.PhotoStop -> ShutterButtonDefaults.RecordingStopSize
         ShutterButtonState.VideoIdle -> ShutterButtonDefaults.VideoCoreDiameter
-        ShutterButtonState.VideoRecording -> ShutterButtonDefaults.RecordingStopSize
+        ShutterButtonState.PhotoStop, ShutterButtonState.VideoRecording -> ShutterButtonDefaults.RecordingStopSize
     }
     val coreSize by animateDpAsState(
         targetValue = targetCoreSize,
@@ -164,8 +166,12 @@ fun ShutterButton(
         label = "shutterCoreColor",
     )
 
+    // Entering while the camera binds (photo <-> pano): dim from full instead of appearing dimmed.
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
     val contentAlpha = animateFloatAsState(
         targetValue = when {
+            !entered -> 1f
             !enabled -> ShutterButtonDefaults.DISABLED_ALPHA
             state == ShutterButtonState.PhotoCapturing -> ShutterButtonDefaults.CAPTURING_ALPHA
             else -> 1f

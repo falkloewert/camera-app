@@ -18,11 +18,11 @@ import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.MAX_EXPOSURE_EV
 import de.falkloewert.cameraapp.core.camera.NightTimes
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
-import de.falkloewert.cameraapp.core.camera.TimeLapseLength
-import de.falkloewert.cameraapp.core.camera.TimeLapseLengthMode
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -31,6 +31,7 @@ import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
+import de.falkloewert.cameraapp.feature.panorama.seriesZoomChips
 import java.util.Locale
 
 /** What the host knows about one runtime permission. */
@@ -64,7 +65,7 @@ enum class ViewfinderNotice { CAMERA_IN_USE, CAMERA_DISABLED, DO_NOT_DISTURB, CA
 
 /** Short feedback for failures and rejected actions, shown as a snackbar. Successes show nothing. */
 enum class MessageKind {
-    PHOTO_FAILED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, DUAL_TIMEOUT, UNSUPPORTED, NO_VIEWER, GENERIC, ASTRO_SHAKE
+    PHOTO_FAILED, RECORDING_FAILED, RECORDING_INTERRUPTED, NOT_READY, DUAL_TIMEOUT, UNSUPPORTED, GENERIC, ASTRO_SHAKE
 }
 
 /** [id] is unique per message, so the same kind twice in a row still shows twice. */
@@ -73,51 +74,19 @@ data class UiMessage(val id: Long, val kind: MessageKind)
 
 /**
  * Last saved capture, for the thumbnail and the gallery link. [uri] is the MediaStore content URI, [subfolder] set =
- * it went into a Filmchen (see CameraResult.Saved.subfolder).
+ * it went into a Filmchen (see CameraResult.Saved.subfolder). [found]: not just taken but looked up in the media store
+ * (app start, the last one was deleted), so it does not fly in.
  */
 @Immutable
-data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null, val sphere: Boolean = false)
+data class SavedMedia(val uri: String, val mode: CaptureMode, val subfolder: String? = null, val found: Boolean = false)
 
 /** One shutter feedback (sound, flash, haptic) to play; [id] is the engine's trigger count, unique per cue. */
 @Immutable
 data class ShutterCue(val id: Long, val trigger: ShutterTrigger)
 
-/**
- * One choice of the speed Einstell-Pille (#217): slow motion carries its capture [rateFps] and slower-by [factor];
- * time lapse carries its speed-up [factor], or null with [auto].
- */
+/** One slow-motion speed button: the clip plays [factor] times slower than real time. */
 @Immutable
-data class SpeedChoice(
-    val factor: Int?,
-    val active: Boolean,
-    val rateFps: Int? = null,
-    val auto: Boolean = false,
-)
-
-/** Strength pill in the dock's right context slot (#217): mode glyph and current value; [open] allows opening the sheet. */
-@Immutable
-data class SpeedPillState(
-    val mode: ScreenMode,
-    /** Slower-by factor in slow motion (4/8), speed-up factor in time lapse (1..1800). */
-    val factor: Int,
-    val auto: Boolean = false,
-    val open: Boolean = false,
-)
-
-/**
- * Time-lapse length state (#219): chosen target mode and both durations, plus the live converted target recording
- * and clip lengths at the current [factor]. [locked] while recording or counting down: the target stays fixed.
- */
-@Immutable
-data class TimeLapseLengthState(
-    val mode: TimeLapseLengthMode,
-    val filmMs: Long,
-    val recordingMs: Long,
-    val factor: Int,
-    val targetRecordingMs: Long?,
-    val resultingClipMs: Long?,
-    val locked: Boolean = false,
-)
+data class SlowMotionRateChip(val fps: Int, val factor: Int, val active: Boolean)
 
 /** Brightness slider at the focus ring: exposure compensation [index] in [min]..[max]; 0 is neutral. */
 @Immutable
@@ -130,6 +99,14 @@ data class ExposureSlider(val index: Int, val min: Int, val max: Int)
 @Immutable
 data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 
+/** One time-lapse speed button: the clip plays [factor] times faster than real time. */
+@Immutable
+data class TimeLapseChip(val factor: Int, val active: Boolean)
+
+/** Strength pill right of the Foto/Video switch in slow motion and time lapse (#265); [open] guards against dead states. */
+@Immutable
+data class SpeedPillState(val mode: ScreenMode, val factor: Int, val open: Boolean)
+
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
 @Immutable
 data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boolean = true)
@@ -137,6 +114,10 @@ data class SettingRow<T>(val options: List<T>, val selected: T, val enabled: Boo
 /** One row of the settings sheet with several choices ticked at once; [selected] never goes empty. */
 @Immutable
 data class MultiSettingRow<T>(val options: List<T>, val selected: Set<T>)
+
+/** The photo size row (#225): the choices this lens has for the ratio and what each one is in megapixels. */
+@Immutable
+data class PhotoResolutionRow(val row: SettingRow<PhotoResolution>, val megapixels: Map<PhotoResolution, Int>)
 
 /** The settings sheet for the current mode and lens: a row is null where [ControlMap] or the camera does not offer it. */
 @Immutable
@@ -146,7 +127,13 @@ data class SettingsSheetState(
     /** The dual bubble's looks the arrows step through, see [CameraUiState.settings]. */
     val bubbleLooks: MultiSettingRow<BubbleStyle>? = null,
     val bubbleBorder: SettingRow<BubbleBorderColor>? = null,
-)
+    val photoResolution: PhotoResolutionRow? = null,
+    /** Titles the sheet: the video modes' settings, not the photo ones. */
+    val video: Boolean = false,
+) {
+    val hasGeneral get() = photoAspect != null || videoQuality != null || bubbleLooks != null || bubbleBorder != null
+    val hasPro get() = photoResolution != null
+}
 
 /**
  * What the light button lights: the flash of a photo, the torch of the video modes, on the front lens and in the dual
@@ -201,6 +188,12 @@ data class CameraScreenState(
     val world: CaptureWorld = CaptureWorld.PHOTO,
     /** The available modes of [world], for the mode bar; one mode alone needs no bar. */
     val worldModes: List<ScreenMode> = listOf(ScreenMode.PHOTO),
+    /** The entry the mode bar marks ([ScreenMode.barMode]): of [screenMode], or the guided series already tapped that waits for the camera (#328). */
+    val barMode: ScreenMode = screenMode,
+    /** The guided series on screen or about to be, see [toward]; null for the camera itself. */
+    val series: ScreenMode? = null,
+    /** The guided series „Pano & 360°“ opens, as last chosen in its sheet. */
+    val guidedKind: ScreenMode = ScreenMode.PANORAMA,
     /** Corner of the dual camera's selfie bubble; null outside the dual camera. */
     val bubbleCorner: BubbleCorner? = null,
     /** Size of the dual camera's selfie bubble. */
@@ -248,6 +241,8 @@ data class CameraScreenState(
     val lens: LensFacing = LensFacing.BACK,
     /** The pill right of the Foto/Video switch, see [nightPill]; null where it does not show. */
     val nightPill: NightPillState? = null,
+    /** Strength pill right of the Foto/Video switch in slow motion and time lapse (#265); null where it does not show. */
+    val speedPill: SpeedPillState? = null,
     /**
      * Active night setting of the night tile (#218): [NightSetting.AUTO] in photo while auto night is on,
      * [NightSetting.MAX] in night mode, null where the night tile does not show (auto night off in photo).
@@ -260,14 +255,12 @@ data class CameraScreenState(
     val showGrid: Boolean = false,
     /** The level may show when the phone is held still (#300). Not while busy: a recording keeps the viewfinder free, the waits have their own sign in the middle. */
     val showLevel: Boolean = false,
-    /** Strength pill in the dock's right slot (#217), slow motion and time lapse; also a read-only display while recording. */
-    val speedPill: SpeedPillState? = null,
-    /** Choices of the speed Einstell-Pille over the shutter while the speed tile is open (#217). */
-    val speedChoices: List<SpeedChoice> = emptyList(),
+    /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
+    val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
+    /** Speed choice in time lapse before recording, see [timeLapseChips]. */
+    val timeLapseFactors: List<TimeLapseChip> = emptyList(),
     /** Speed-up of a time lapse, for the expected clip length next to the recording time; null in other modes. */
     val timeLapseFactor: Int? = null,
-    /** Time-lapse length target and live conversion (#219), null outside time lapse. */
-    val timeLapseLength: TimeLapseLengthState? = null,
     /** Width to height of the viewfinder, see [viewfinderAspect]. */
     val viewfinderAspect: Float = PHOTO_VIEWFINDER_ASPECT,
     /** Taps may focus; false while no preview is bound. */
@@ -330,6 +323,33 @@ data class CameraScreenState(
 ) {
     /** Waiting, counting down or exposing: all controls except the shutter are gone (#224). */
     val astroRunning: Boolean get() = astroWaiting || astroCountdown != null || astroCapture != null
+
+    /** The last capture's thumbnail is away or takes no tap. */
+    val thumbnailLeaves: Boolean get() = isRecording || dimmed || astroRunning
+}
+
+/**
+ * The camera's state as [series] with [lens] shows it, in every place the two screens share. Both screens draw it, the
+ * leaving one from the tap on: everything turns into its new form at once and nothing waits for the next screen (#374).
+ */
+internal fun CameraScreenState.toward(series: ScreenMode, lens: CameraCapability, supportsDual: Boolean): CameraScreenState {
+    val light = when {
+        lens.facing == LensFacing.FRONT -> LightKind.RING
+        lens.hasFlashUnit -> LightKind.FLASH
+        else -> null
+    }
+    val locks = ControlMap.entry(series).locked.filterTo(mutableSetOf()) { it != Control.DUAL || supportsDual }
+    return copy(
+        series = series,
+        barMode = series.barMode,
+        world = CaptureWorld.PHOTO,
+        zoomChips = seriesZoomChips(lens),
+        rail = RailState(locked = RailLock(series, locks, light)),
+        adjustmentBadge = null,
+        showFilmchen = false,
+        showHelp = false,
+        canOpenSettings = false,
+    )
 }
 
 /** State that lives next to the engine state: permissions, sensor angle, feedback bookkeeping. */
@@ -346,6 +366,10 @@ internal data class LocalState(
     val recordingPausedAt: Long? = null,
     /** Video mode (without the dual camera) to return to when the switch goes back to video. */
     val lastVideoMode: CaptureMode = CaptureMode.VIDEO,
+    /** Guided series tapped while the camera binds, until it opens or something else is chosen; only for the mode bar. */
+    val guidedWish: ScreenMode? = null,
+    /** Panorama or 360°, chosen in the sheet (#335); back to Panorama with a new process, like the mode itself. */
+    val guidedKind: ScreenMode = ScreenMode.PANORAMA,
     /** Self-timer setting, one of [TIMER_SECONDS]. */
     val timerSeconds: Int = 0,
     /** Pause timer (#197): delays the next resume, one of [TIMER_SECONDS]; never stored, off again once it records or stops. */
@@ -420,40 +444,30 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             NightSetting.AUTO
         else -> null
     }
+    val slowMotionRates = if (allows(Control.SPEED_SETTING) && local.countdown == null) {
+        slowMotionRateChips(engine, caps.forFacing(engine.lens)?.slowMotionRates.orEmpty())
+    } else {
+        emptyList()
+    }
+    val timeLapseFactors = if (allows(Control.SPEED_SETTING) && local.countdown == null) timeLapseChips(engine) else emptyList()
+    val speedChoicesAvailable = slowMotionRates.isNotEmpty() || timeLapseFactors.isNotEmpty()
     val astroCapture = engine.astroCapture
     val astroFlow = local.astroStage != AstroStage.IDLE || local.astroCountdown != null || astroCapture != null
-    val panelAllowed = allows(Control.PRO) || allows(Control.PRO_SPEED) ||
-        ((screenMode == ScreenMode.NIGHT || screenMode == ScreenMode.ASTRO) && allows(Control.PRO_NIGHT))
-    val busyNow = busy(engine, local)
-    val canOpenPro = panelAllowed && !busyNow && engine.binding == BindingStatus.BOUND
-    val proSheetAllowed = panelAllowed && !busyNow &&
+    val panelAllowed = allows(Control.PRO) || ((screenMode == ScreenMode.NIGHT || screenMode == ScreenMode.ASTRO) && allows(Control.PRO_NIGHT))
+    val speedPanelAllowed = allows(Control.PRO_SPEED) && speedChoicesAvailable
+    val canOpenPro = panelAllowed && !busy(engine, local) && engine.binding == BindingStatus.BOUND
+    val proSheetAllowed = (panelAllowed || speedPanelAllowed) && !busy(engine, local) &&
         (engine.binding == BindingStatus.BOUND || engine.binding == BindingStatus.BINDING)
-    val slowerRates = caps.forFacing(engine.lens)?.slowMotionRates.orEmpty().filter { it >= 2 * SLOW_MOTION_PLAYBACK_FPS }
-    val activeSlowRate = engine.slowMotionFps?.takeIf { it in slowerRates } ?: slowerRates.lastOrNull()
-    val speedPill = when {
-        screenMode == ScreenMode.SLOW_MOTION && local.countdown == null && activeSlowRate != null ->
-            SpeedPillState(screenMode, activeSlowRate / SLOW_MOTION_PLAYBACK_FPS, auto = false, open = proSheetAllowed)
-        screenMode == ScreenMode.TIME_LAPSE && local.countdown == null ->
-            SpeedPillState(screenMode, engine.timeLapseFactor, auto = engine.timeLapseAuto, open = proSheetAllowed)
-        else -> null
-    }
-    val speedChoices = when {
-        !allows(Control.SPEED_SETTING) || busyNow || local.countdown != null -> emptyList()
-        screenMode == ScreenMode.SLOW_MOTION -> slowMotionChoices(engine, slowerRates)
-        screenMode == ScreenMode.TIME_LAPSE -> timeLapseChoices(engine)
-        else -> emptyList()
-    }
-    val timeLapseLength = if (screenMode == ScreenMode.TIME_LAPSE && allows(Control.LENGTH_SETTING)) {
-        val factor = engine.timeLapseFactor
-        TimeLapseLengthState(
-            mode = engine.timeLapseLengthMode,
-            filmMs = engine.timeLapseFilmMs,
-            recordingMs = engine.timeLapseRecordingMs,
-            factor = factor,
-            targetRecordingMs = TimeLapseLength.targetRecordingMs(engine.timeLapseLengthMode, engine.timeLapseFilmMs, engine.timeLapseRecordingMs, factor),
-            resultingClipMs = TimeLapseLength.resultingClipMs(engine.timeLapseLengthMode, engine.timeLapseFilmMs, engine.timeLapseRecordingMs, factor),
-            locked = busyNow,
-        )
+    val speedPill = if (allows(Control.SPEED_PILL) && !busy(engine, local)) {
+        when (screenMode) {
+            ScreenMode.SLOW_MOTION -> slowMotionRates.firstOrNull { it.active }?.let {
+                SpeedPillState(screenMode, it.factor, open = proSheetAllowed)
+            }
+            ScreenMode.TIME_LAPSE -> timeLapseFactors.firstOrNull { it.active }?.let {
+                SpeedPillState(screenMode, it.factor, open = proSheetAllowed)
+            }
+            else -> null
+        }
     } else {
         null
     }
@@ -465,6 +479,8 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         modes = modes,
         world = world,
         worldModes = worldModes,
+        guidedKind = local.guidedKind,
+        barMode = (local.guidedWish?.takeIf { it in worldModes } ?: screenMode).barMode,
         bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
         bubbleSize = engine.bubbleSize,
         bubbleStyle = engine.bubbleStyle,
@@ -477,6 +493,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         nightShutter = engine.mode == CaptureMode.PHOTO && engine.binding == BindingStatus.BOUND && engine.boundNight,
         lens = engine.lens,
         nightPill = if (allows(Control.NIGHT_PILL) && !busy(engine, local)) nightPill(engine, screenMode, nightChoice, openPanel = proSheetAllowed) else null,
+        speedPill = speedPill,
         nightChoice = nightChoice,
         shutter = when {
             // Night shots are cancellable: same white core with an X, not a locked capturing core.
@@ -513,11 +530,10 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         ringLight = CameraStateReducer.ringLightActive(engine),
         showGrid = allows(Control.GRID) && local.grid,
         showLevel = allows(Control.LEVEL) && !busy(engine, local),
-        // The speed pill stays in the dock as a read-only display while recording; its sheet cannot open then.
-        speedPill = speedPill,
-        speedChoices = speedChoices,
+        // Speed choices for the speed tile (#265) and the agent control: gone while recording or counting down.
+        slowMotionRates = slowMotionRates,
+        timeLapseFactors = timeLapseFactors,
         timeLapseFactor = engine.timeLapseFactor.takeIf { engine.mode == CaptureMode.TIME_LAPSE },
-        timeLapseLength = timeLapseLength,
         // The frame the bound session delivers, which may differ from the wish; the wish before the first bind.
         viewfinderAspect = viewfinderAspect(engine.mode, engine.boundPhotoAspect ?: engine.settings.photoAspect),
         canFocus = engine.binding == BindingStatus.BOUND && !engine.astroMode,
@@ -534,7 +550,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         glyphRotation = DeviceRotation.glyphRotation(local.snappedDegrees, local.displayRotation),
         settings = settings,
         isBinding = engine.binding == BindingStatus.BINDING,
-        photoDockBinding = allows(Control.PRO) && !busy(engine, local) && engine.binding == BindingStatus.BINDING,
+        // Unbound too: the first moment after a guided series, before the engine starts to bind.
+        photoDockBinding = allows(Control.PRO) && !busy(engine, local) &&
+            (engine.binding == BindingStatus.BINDING || engine.binding == BindingStatus.UNBOUND),
         canOpenPro = canOpenPro,
         proSheetAllowed = proSheetAllowed,
         canOpenSettings = settings != null && local.countdown == null && !engine.nightCaptureRunning && !astroFlow,
@@ -588,6 +606,16 @@ internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities): Set
         ControlMap.allows(ScreenMode.of(engine.mode, engine.dual, engine.nightMode, engine.astroMode), control) &&
             (!engine.isRecording || control in LIVE_WHILE_RECORDING)
     val qualities = camera?.videoQualities.orEmpty().let { all -> all.filter { it >= LOWEST_OFFERED_QUALITY }.ifEmpty { all } }
+    val sizes = camera?.photoSizes?.get(engine.settings.photoAspect)
+    val photoResolution = sizes?.let {
+        val byChoice = listOfNotNull(PhotoResolution.FULL to it.full, it.saving?.let { small -> PhotoResolution.SAVING to small }).toMap()
+        val selected = engine.settings.photoResolution.takeIf { wish -> wish in byChoice } ?: PhotoResolution.FULL
+        PhotoResolutionRow(
+            SettingRow(byChoice.keys.toList(), selected, enabled = !CameraStateReducer.nightActive(engine, caps)),
+            // Rounded down with a little slack, as cameras count: 3264 x 2448 is „8 MP“, 4080 x 3072 „12 MP“.
+            byChoice.mapValues { (_, size) -> (size.area / 1_000_000.0 + 0.1).toInt() },
+        )
+    }
     val sheet = SettingsSheetState(
         photoAspect = SettingRow(PhotoAspect.entries, engine.settings.photoAspect).takeIf { allows(Control.PHOTO_ASPECT) },
         videoQuality = CameraStateReducer.videoQuality(engine, camera)
@@ -597,8 +625,10 @@ internal fun settingsSheet(engine: CameraUiState, caps: CameraCapabilities): Set
         // Without a look with a border the color would change nothing.
         bubbleBorder = SettingRow(BubbleBorderColor.entries, engine.settings.bubbleBorderColor)
             .takeIf { allows(Control.BUBBLE_BORDER) && engine.settings.bubbleLooks.any { it.border } },
+        photoResolution = photoResolution.takeIf { allows(Control.PHOTO_RESOLUTION) },
+        video = engine.mode != CaptureMode.PHOTO,
     )
-    return sheet.takeIf { it != SettingsSheetState() }
+    return sheet.takeIf { it.hasGeneral || it.hasPro }
 }
 
 /**
@@ -659,31 +689,20 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
 }
 
 /**
- * Speed choices of the Einstell-Pille in slow motion: the stronger rate first (1/8x before 1/4x), only what the
- * high-speed session reports. Without a choice yet the highest rate is active, as the engine then binds the highest.
+ * Buttons only in slow motion before recording, and only when there is a choice. Without a choice yet the
+ * highest rate is active, as the engine then binds the highest.
  */
-internal fun slowMotionChoices(engine: CameraUiState, rates: List<Int>): List<SpeedChoice> {
+internal fun slowMotionRateChips(engine: CameraUiState, rates: List<Int>): List<SlowMotionRateChip> {
     val slower = rates.filter { it >= 2 * SLOW_MOTION_PLAYBACK_FPS }
-    if (engine.mode != CaptureMode.SLOW_MOTION || slower.isEmpty()) return emptyList()
+    if (engine.mode != CaptureMode.SLOW_MOTION || engine.isRecording || slower.size < 2) return emptyList()
     val active = engine.slowMotionFps?.takeIf { it in slower } ?: slower.last()
-    return slower.sortedDescending().map { fps ->
-        val factor = fps / SLOW_MOTION_PLAYBACK_FPS
-        SpeedChoice(factor = factor, active = fps == active, rateFps = fps)
-    }
+    return slower.map { SlowMotionRateChip(it, it / SLOW_MOTION_PLAYBACK_FPS, active = it == active) }
 }
 
-/**
- * Speed choices of the Einstell-Pille in time lapse (#217): Auto, then the quick choices 5/10/30/120x; a factor set
- * with the fine wheel between them is inserted as its own active choice so the pill never hides the value.
- */
-internal fun timeLapseChoices(engine: CameraUiState): List<SpeedChoice> {
-    if (engine.mode != CaptureMode.TIME_LAPSE) return emptyList()
-    val auto = SpeedChoice(factor = null, active = engine.timeLapseAuto, auto = true)
-    val custom = engine.timeLapseFactor.takeIf { !engine.timeLapseAuto && it !in TimeLapse.FACTORS }
-    val factors = (TimeLapse.FACTORS + listOfNotNull(custom)).sorted()
-    return listOf(auto) + factors.map { factor ->
-        SpeedChoice(factor = factor, active = !engine.timeLapseAuto && factor == engine.timeLapseFactor)
-    }
+/** Buttons only in time lapse before recording; the speed is fixed for the whole clip. */
+internal fun timeLapseChips(engine: CameraUiState): List<TimeLapseChip> {
+    if (engine.mode != CaptureMode.TIME_LAPSE || engine.isRecording) return emptyList()
+    return TimeLapse.FACTORS.map { TimeLapseChip(it, active = it == engine.timeLapseFactor) }
 }
 
 /**
@@ -713,11 +732,12 @@ internal fun viewfinderAspectForWindow(portraitAspect: Float, landscapeWindow: B
 
 /**
  * The scan's range, narrowed to what the bound session takes (night and high speed may offer less), so no stop leads
- * past the end. During a rebind only the scan knows the coming camera.
+ * past the end. During a rebind only the scan knows the coming camera, for night mode its own range.
  */
 internal fun effectiveZoomRange(engine: CameraUiState, caps: CameraCapabilities): ZoomRange {
     val session = engine.zoomRange
-    val scan = caps.forFacing(engine.lens)?.zoomRange ?: session
+    val camera = caps.forFacing(engine.lens)
+    val scan = camera?.nightZoomRange?.takeIf { engine.nightMode } ?: camera?.zoomRange ?: session
     val min = maxOf(scan.min, session.min)
     val max = minOf(scan.max, session.max)
     val range = if (engine.binding == BindingStatus.BOUND && min <= max) ZoomRange(min, max) else scan
@@ -772,36 +792,30 @@ fun ScreenMode.modeBarId(): String = when (this) {
     ScreenMode.TIME_LAPSE -> ModeBarDefaults.MODE_TIME_LAPSE
 }
 
+/** The mode behind entry [id] of the mode bar: „Pano & 360°“ opens the chosen kind, or the one this camera can do. */
+internal fun CameraScreenState.modeOfBarItem(id: String): ScreenMode? {
+    val behind = worldModes.filter { it.barMode.modeBarId() == id }
+    return behind.find { it == guidedKind } ?: behind.firstOrNull()
+}
+
 /** Mode bar entries for [modes]; [label] supplies the localized text. */
 fun modeBarItems(modes: List<ScreenMode>, label: (ScreenMode) -> String): List<CameraModeItem> =
-    modes.map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
+    modes.map { it.barMode }.distinct().map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
 
 /** Recording time and the clip it gives so far, e.g. `02:30 → 00:30` at 5x. */
-fun formatTimeLapse(elapsedMs: Long, factor: Int, targetClipMs: Long? = null): String {
-    val base = "${formatElapsed(elapsedMs)} \u2192 ${formatElapsed(TimeLapse.clipDurationMs(elapsedMs, factor))}"
-    return if (targetClipMs != null) "$base / ${formatElapsed(targetClipMs)}" else base
-}
+fun formatTimeLapse(elapsedMs: Long, factor: Int): String =
+    "${formatElapsed(elapsedMs)} \u2192 ${formatElapsed(TimeLapse.clipDurationMs(elapsedMs, factor))}"
 
-/** Compact duration for the length pill and wheel, e.g. `10 s`, `5 min`, `1 h 30 min`. */
-fun formatDurationMs(durationMs: Long): String {
-    val totalSeconds = durationMs.coerceAtLeast(0) / 1000
-    val hours = totalSeconds / 3600
-    val minutes = totalSeconds % 3600 / 60
-    val seconds = totalSeconds % 60
-    return when {
-        hours > 0 -> if (minutes > 0) "$hours h $minutes min" else "$hours h"
-        minutes > 0 -> if (seconds > 0) "$minutes min $seconds s" else "$minutes min"
-        else -> "$seconds s"
-    }
-}
+/** Seconds left of the astro exposure, rounded up and never below 0; the big timer and its TalkBack text share it. */
+internal fun astroRemainingSeconds(elapsedMs: Long, totalMs: Long): Int =
+    (((totalMs - elapsedMs).coerceAtLeast(0L) + 999L) / 1_000L).toInt()
 
 /**
  * Remaining time of an astro exposure as `m:ss` (e.g. `4:00`, `3:59`, `0:09`), rounded up to the next second so the
  * timer starts at the planned total and reaches `0:00` at the end (#224).
  */
 fun formatAstroRemaining(elapsedMs: Long, totalMs: Long): String {
-    val remain = (totalMs - elapsedMs).coerceAtLeast(0L)
-    val seconds = (remain + 999L) / 1_000L
+    val seconds = astroRemainingSeconds(elapsedMs, totalMs)
     return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
 }
 

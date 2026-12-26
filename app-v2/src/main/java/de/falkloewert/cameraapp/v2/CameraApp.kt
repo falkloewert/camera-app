@@ -2,8 +2,6 @@ package de.falkloewert.cameraapp.v2
 
 import android.Manifest
 import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
@@ -16,6 +14,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.OrientationEventListener
 import android.view.Surface
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,17 +25,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -44,38 +48,62 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
+import de.falkloewert.cameraapp.core.ui.components.LocalPillPlaces
+import de.falkloewert.cameraapp.core.ui.components.PillPlaces
+import de.falkloewert.cameraapp.core.ui.components.rememberModeBarState
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupCard
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
 import de.falkloewert.cameraapp.feature.filmchen.editor.FilmchenEditorScreen
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportSheet
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
+import de.falkloewert.cameraapp.feature.gallery.GalleryScreen
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.SphereViewer
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen,
- * the viewfinder and the pages instead of it (Filmchen, Info & Hilfe). Camera is required, the microphone only adds sound to videos.
+ * the viewfinder and the pages instead of it (gallery, Filmchen, Info & Hilfe). Camera is required, the microphone only adds sound to videos.
  */
 @Composable
 fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: HelpServices) {
     val activity = LocalActivity.current ?: return
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val filmchenList by viewModel.filmchenList.collectAsStateWithLifecycle()
+    val filmchenEditor by viewModel.filmchenEditor.collectAsStateWithLifecycle()
     val guided by viewModel.guided.collectAsStateWithLifecycle()
+    val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val helpOpen by viewModel.helpOpen.collectAsStateWithLifecycle()
+    val gallery by viewModel.gallery.collectAsStateWithLifecycle()
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
+    // Shared by the camera and the guided series, so a tap survives the change between them (#328).
+    val modeBar = rememberModeBarState()
+    // Camera and guided series replace each other a moment after the tap, once the leaving one stands still (#374).
+    val handover = remember { ViewfinderHandover() }
+    var shownGuided by remember { mutableStateOf(guided) }
+    LaunchedEffect(guided) {
+        if ((guided == null) != (shownGuided == null)) handover.leave(modeBar) else handover.stay()
+        shownGuided = guided
+    }
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
     LaunchedEffect(panorama.finished) {
-        panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.sphere, it.taken) }
+        panorama.finished?.let { viewModel.panoramaSaved(it.uri, it.taken) }
     }
     val sphere by viewModel.sphere.collectAsStateWithLifecycle()
     sphere?.let { uri ->
-        Dialog(onDismissRequest = { viewModel.showSphere(null) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            SphereViewer(Uri.parse(uri)) { viewModel.showSphere(null) }
+        // A window of its own: within the camera's the picture stayed black (#330).
+        Dialog(
+            onDismissRequest = { viewModel.showSphere(null) },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            val window = (LocalView.current.parent as DialogWindowProvider).window
+            SideEffect {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            }
+            SphereViewer(uri.toUri()) { viewModel.showSphere(null) }
         }
     }
     val controller = viewModel.filmchen
@@ -195,11 +223,17 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         }
     }
 
+    // The gallery stays as it was while the editor of a Filmchen shows instead; closed it forgets.
+    val pages = rememberSaveableStateHolder()
+    LaunchedEffect(gallery == null) { if (gallery == null) pages.removeState(GALLERY_PAGE) }
+
+    // Pills that camera and guided series both have grow from one into the other (#374).
+    val pillPlaces = remember { PillPlaces() }
     when (state.access) {
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
         // Instead of the camera, which unbinds meanwhile.
-        CameraAccess.GRANTED -> if (filmchenList?.editing != null && filmchen != null && controller != null) {
-            val folder = filmchenList?.editing
+        CameraAccess.GRANTED -> if (filmchenEditor != null && filmchen != null) {
+            val folder = filmchenEditor?.folder
             val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null }
             BackHandler(onBack = viewModel::closeFilmchenEditor)
             when {
@@ -212,9 +246,10 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     onSave = controller::replace,
                     onSaveToGallery = { uri, onDone -> controller.saveToGallery(editing.folder, uri, onDone) },
                     onBack = viewModel::closeFilmchenEditor,
+                    startAt = filmchenEditor?.at,
                     onContinueFilming = {
                         controller.choose(editing.folder)
-                        viewModel.closeFilmchenList()
+                        viewModel.backToCamera()
                     },
                     onExport = { viewModel.exporter?.choose(editing.folder) },
                     onRename = controller::rename,
@@ -229,50 +264,73 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     },
                 )
             }
-        } else if (filmchenList != null && filmchen != null && controller != null) {
-            BackHandler(onBack = viewModel::closeFilmchenList)
-            FilmchenListScreen(
-                state = filmchen,
-                onBack = viewModel::closeFilmchenList,
-                onOpen = viewModel::openFilmchenEditor,
-                onExport = { folder -> viewModel.exporter?.choose(folder) },
-                onContinue = { folder ->
-                    controller.choose(folder)
-                    viewModel.closeFilmchenList()
-                },
-                onSaveToGallery = { folder, onDone -> controller.saveToGallery(folder, onDone = onDone) },
-                onDuplicate = controller::duplicate,
-                onRename = controller::rename,
-                onDelete = controller::delete,
-                onRestore = controller::restore,
-                onTrashClips = controller::trashClips,
-                onRestoreClips = controller::restoreClips,
-                sizes = controller::sizes,
-                highlight = filmchenList?.highlight,
-                top = {
-                    val backup = viewModel.backup
-                    val pickerStart = viewModel.backupPickerStart
-                    if (backup != null && pickerStart != null) FilmchenBackupCard(backup, pickerStart)
-                },
-            )
+        } else if (gallery != null) {
+            pages.SaveableStateProvider(GALLERY_PAGE) {
+                GalleryScreen(
+                    start = gallery?.start,
+                    captures = viewModel.galleryCaptures,
+                    trash = viewModel.galleryTrash,
+                    filmchenTab = gallery?.filmchenTab == true,
+                    onFilmchenTab = viewModel::showFilmchenTab,
+                    filmchen = {
+                        if (filmchen != null) FilmchenListScreen(
+                            state = filmchen,
+                            onOpen = viewModel::openFilmchenEditor,
+                            onExport = { folder -> viewModel.exporter?.choose(folder) },
+                            onContinue = { folder ->
+                                controller.choose(folder)
+                                viewModel.backToCamera()
+                            },
+                            onSaveToGallery = { folder, onDone -> controller.saveToGallery(folder, onDone = onDone) },
+                            onDuplicate = controller::duplicate,
+                            onRename = controller::rename,
+                            onDelete = controller::delete,
+                            onRestore = controller::restore,
+                            onTrashClips = controller::trashClips,
+                            onRestoreClips = controller::restoreClips,
+                            sizes = controller::sizes,
+                            top = {
+                                val backup = viewModel.backup
+                                val pickerStart = viewModel.backupPickerStart
+                                if (backup != null && pickerStart != null) FilmchenBackupCard(backup, pickerStart)
+                            },
+                        )
+                    },
+                    onClose = viewModel::closeGallery,
+                    onSphere = viewModel::showSphere,
+                    onTrash = viewModel::setTrashed,
+                    onDelete = viewModel::deleteForGood,
+                    inFilmchen = { controller?.shows(it) == true },
+                )
+            }
         } else if (helpOpen) {
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
-        } else if (guided != null) {
-            GuidedCamera(viewModel, state, checkNotNull(guided))
         } else {
-            CameraScreen(
-                viewModel = viewModel,
-                state = state,
-                updateAvailable = updateStatus is UpdateStatus.Available,
-                onMicHintClick = {
-                    if (state.micAccess == CameraAccess.SETTINGS) {
-                        askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
-                    } else {
-                        requestPermissions()
-                    }
-                },
-            )
+            // Over both, so the bar does not flash up between them.
+            ImmersiveStatusBar()
+            CompositionLocalProvider(LocalPillPlaces provides pillPlaces) {
+                val series = shownGuided
+                if (series != null) GuidedCamera(viewModel, state, series, leaving = guided == null, modeBar, handover, updateStatus is UpdateStatus.Available)
+                else CameraScreen(
+                    viewModel = viewModel,
+                    // Everything already turns into the series that comes next.
+                    state = guided?.let { next ->
+                        val lens = capabilities.forFacing(if (next == ScreenMode.SPHERE) LensFacing.BACK else state.lens)
+                        lens?.let { state.toward(next, it, capabilities.supportsDual) }
+                    } ?: state,
+                    modeBar = modeBar,
+                    updateAvailable = updateStatus is UpdateStatus.Available,
+                    handover = handover,
+                    onMicHintClick = {
+                        if (state.micAccess == CameraAccess.SETTINGS) {
+                            askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            requestPermissions()
+                        }
+                    },
+                )
+            }
         }
         else -> PermissionScreen(
             access = state.access,
@@ -297,6 +355,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     }
 }
 
+private const val GALLERY_PAGE = "gallery"
+
 private fun Activity.permissionCheck(permission: String) = PermissionCheck(
     granted = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED,
     showRationale = ActivityCompat.shouldShowRequestPermissionRationale(this, permission),
@@ -304,20 +364,6 @@ private fun Activity.permissionCheck(permission: String) = PermissionCheck(
 
 private fun Activity.openAppSettings() =
     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-
-/** Opens the capture in the user's gallery app; false when no app handles it. */
-internal fun openInGallery(context: Context, media: SavedMedia): Boolean {
-    val mimeType = if (media.mode == CaptureMode.PHOTO) "image/jpeg" else "video/mp4"
-    val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(media.uri.toUri(), mimeType)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    return try {
-        context.startActivity(intent)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    }
-}
 
 /** Cached light sensors for an activity so lens flips never re-query `SensorManager.getSensorList`. */
 private class LightSensors(

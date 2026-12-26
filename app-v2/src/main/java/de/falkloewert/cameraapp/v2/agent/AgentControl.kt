@@ -4,7 +4,7 @@ import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.PhotoAspect
-import de.falkloewert.cameraapp.core.camera.TimeLapse
+import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.v2.CameraAccess
@@ -52,6 +52,7 @@ enum class AgentPage(val id: String) {
     CAMERA("kamera"),
     GUIDED("serie"),
     HELP("hilfe"),
+    GALLERY("galerie"),
     FILMCHEN_LIST("filmchen-liste"),
     FILMCHEN_EDITOR("filmchen-editor"),
     PERMISSION("berechtigung"),
@@ -107,23 +108,17 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 else -> done { viewModel.setZoom(stop) }
             }
         }
-        // The speed pill (#217): slow motion's slower-by factor, time lapse's faster-by (1..1800) or `auto`.
+        // The strength chips over the viewfinder: slow motion's slower-by, time lapse's faster-by, whichever shows.
         "staerke" -> onCamera { state ->
-            val choices = state.speedChoices
-            val timeLapse = state.screenMode == ScreenMode.TIME_LAPSE
-            val wanted = value?.toIntOrNull()
+            val rates = state.slowMotionRates.associate { it.factor to it.fps }
+            val factors = state.timeLapseFactors.map { it.factor }
+            val wanted = value?.toIntOrNull() ?: -1
+            val fps = rates[wanted]
             when {
-                choices.isEmpty() -> unavailable("Die Stärke gibt es nur in Zeitlupe und Zeitraffer vor der Aufnahme, ohne Countdown.")
-                timeLapse && value == "auto" -> done { viewModel.setTimeLapseAuto() }
-                timeLapse && wanted != null && TimeLapse.isSupported(wanted) -> done { viewModel.setTimeLapseFactor(wanted) }
-                !timeLapse && wanted != null -> {
-                    val fps = choices.firstOrNull { it.factor == wanted }?.rateFps
-                    if (fps != null) done { viewModel.setSlowMotionRate(fps) } else unknownValue(cmd, value, choices.mapNotNull { it.factor }.map(Int::toString))
-                }
-                else -> unknownValue(
-                    cmd, value,
-                    if (timeLapse) listOf("auto") + TimeLapse.FACTORS.map(Int::toString) else choices.mapNotNull { it.factor }.map(Int::toString),
-                )
+                rates.isEmpty() && factors.isEmpty() -> unavailable("Die Stärke gibt es nur in Zeitlupe und Zeitraffer vor der Aufnahme, ohne Countdown.")
+                fps != null -> done { viewModel.setSlowMotionRate(fps) }
+                wanted in factors -> done { viewModel.setTimeLapseFactor(wanted) }
+                else -> unknownValue(cmd, value, (rates.keys + factors).map(Int::toString))
             }
         }
         // The focus ring's sliders (they show after a tap on the viewfinder; the agent needs no tap first).
@@ -149,8 +144,9 @@ class AgentControl(private val viewModel: CameraViewModel) {
         }
         // The settings sheet's rows; the sheet itself needs no opening, like the other open sheets (docs: Grenzen).
         "seitenverhaeltnis" -> setting(cmd, value, { it.settings?.photoAspect }, ::aspectName, viewModel::setPhotoAspect)
+        "fotoaufloesung" -> setting(cmd, value, { it.settings?.photoResolution?.row }, ::photoSizeName, viewModel::setPhotoResolution)
         "aufloesung" -> setting(cmd, value, { it.settings?.videoQuality }, ::qualityName, viewModel::setVideoQuality)
-        // The Filmchen chip's sheet: off, a new one, or an open one by folder. Rename, delete and the editor stay with people.
+        // The Filmchen capsule and sheet: off, on with the last one, a new one, or an open one by folder. Rename, delete and the editor stay with people.
         "filmchen" -> {
             val controller = viewModel.filmchen
             val films = controller?.state?.value
@@ -161,9 +157,10 @@ class AgentControl(private val viewModel: CameraViewModel) {
                     when {
                         !state.showFilmchen -> unavailable("Der Filmchen-Knopf ist während Aufnahme, Countdown und Nachtfoto weg.")
                         value == "aus" -> done { controller.turnOff() }
+                        value == "an" -> done { controller.turnOn() }
                         value == "neu" -> done { controller.chooseNew() }
                         value in choices -> done { controller.choose(value!!) }
-                        else -> unknownValue(cmd, value, listOf("aus", "neu") + choices)
+                        else -> unknownValue(cmd, value, listOf("aus", "an", "neu") + choices)
                     }
                 }
             }
@@ -198,17 +195,22 @@ class AgentControl(private val viewModel: CameraViewModel) {
             }
             AgentPage.CAMERA.id -> if (page() == AgentPage.GUIDED) unavailable("Eine geführte Serie am Gerät beenden.") else done {
                 viewModel.closeHelp()
-                viewModel.closeFilmchenList()
+                viewModel.backToCamera()
             }
-            // „Alle Filmchen“ in the Filmchen sheet.
+            // The thumbnail.
+            AgentPage.GALLERY.id -> when {
+                page() != AgentPage.CAMERA -> unavailable("Die Galerie öffnet sich von der Kamera-Seite.")
+                viewModel.currentScreenState().thumbnailLeaves -> unavailable("Das Vorschaubild ist während Aufnahme, Countdown und Nachtfoto weg.")
+                else -> done { viewModel.openGallery() }
+            }
+            // The thumbnail, „Übersicht“ and there the tab „Filmchen“.
             AgentPage.FILMCHEN_LIST.id -> when {
                 page() != AgentPage.CAMERA -> unavailable("Die Filmchen-Liste öffnet sich von der Kamera-Seite.")
-                // The chip shows once the Filmchen are loaded.
-                viewModel.filmchen?.state?.value?.loaded != true || !viewModel.currentScreenState().showFilmchen ->
-                    unavailable("Der Filmchen-Knopf ist gerade nicht da.")
-                else -> done { viewModel.openFilmchenList() }
+                viewModel.filmchen == null -> unavailable("Filmchen gibt es hier nicht.")
+                viewModel.currentScreenState().thumbnailLeaves -> unavailable("Das Vorschaubild ist während Aufnahme, Countdown und Nachtfoto weg.")
+                else -> done { viewModel.openGallery(filmchenTab = true) }
             }
-            else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id, AgentPage.FILMCHEN_LIST.id))
+            else -> unknownValue(cmd, value, listOf(AgentPage.CAMERA.id, AgentPage.HELP.id, AgentPage.GALLERY.id, AgentPage.FILMCHEN_LIST.id))
         }
         "warte" -> unavailable("warte läuft nicht in einer Serie.")
         else -> AgentAnswer.error("unbekannt", "befehl" to cmd, "befehle" to COMMANDS)
@@ -306,14 +308,19 @@ class AgentControl(private val viewModel: CameraViewModel) {
             options.firstOrNull { name(it) == value }?.let { done { set(it) } } ?: unknownValue(cmd, value, options.map(name))
         }
 
+    /** „12mp“, „8mp“: the sizes differ per lens and ratio, so the name comes from the row on screen. */
+    private fun photoSizeName(resolution: PhotoResolution) =
+        "${viewModel.currentScreenState().settings?.photoResolution?.megapixels?.get(resolution)}mp"
+
     /** As [de.falkloewert.cameraapp.v2.CameraApp] chooses what to show. */
     fun page(): AgentPage {
-        // The list needs the Filmchen controller, else the camera stays.
-        val list = viewModel.filmchenList.value?.takeIf { viewModel.filmchen != null }
+        val gallery = viewModel.gallery.value
         return when {
             viewModel.currentScreenState().access != CameraAccess.GRANTED -> AgentPage.PERMISSION
-            list?.editing != null -> AgentPage.FILMCHEN_EDITOR
-            list != null -> AgentPage.FILMCHEN_LIST
+            // The editor needs the Filmchen controller, else the page under it stays.
+            viewModel.filmchenEditor.value != null && viewModel.filmchen != null -> AgentPage.FILMCHEN_EDITOR
+            gallery?.filmchenTab == true -> AgentPage.FILMCHEN_LIST
+            gallery != null -> AgentPage.GALLERY
             viewModel.helpOpen.value -> AgentPage.HELP
             viewModel.guided.value != null -> AgentPage.GUIDED
             else -> AgentPage.CAMERA
@@ -350,6 +357,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
                 listOfNotNull(
                     sheet.photoAspect?.let { "seitenverhaeltnis" to row(it, ::aspectName) },
                     sheet.videoQuality?.let { "aufloesung" to row(it, ::qualityName) },
+                    sheet.photoResolution?.let { photo -> "fotoaufloesung" to row(photo.row) { "${photo.megapixels.getValue(it)}mp" } },
                 ).toMap().ifEmpty { null }
             },
             // #191 on the Pixel: whether the next photo is a night photo, and how long the camera thinks it takes.
@@ -377,18 +385,10 @@ class AgentControl(private val viewModel: CameraViewModel) {
     }
 
     private fun strength(state: CameraScreenState): Map<String, Any?>? = when {
-        state.speedChoices.isEmpty() -> null
-        state.screenMode == ScreenMode.SLOW_MOTION ->
-            mapOf(
-                "wert" to state.speedChoices.firstOrNull { it.active }?.factor,
-                "werte" to state.speedChoices.mapNotNull { it.factor },
-            )
-        state.screenMode == ScreenMode.TIME_LAPSE ->
-            mapOf(
-                "wert" to state.timeLapseFactor,
-                "auto" to (state.speedPill?.auto ?: false),
-                "werte" to TimeLapse.FACTORS,
-            )
+        state.slowMotionRates.isNotEmpty() ->
+            mapOf("wert" to state.slowMotionRates.firstOrNull { it.active }?.factor, "werte" to state.slowMotionRates.map { it.factor })
+        state.timeLapseFactors.isNotEmpty() ->
+            mapOf("wert" to state.timeLapseFactors.firstOrNull { it.active }?.factor, "werte" to state.timeLapseFactors.map { it.factor })
         else -> null
     }
 
@@ -442,7 +442,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
     companion object {
         val COMMANDS = listOf(
             "status", "modus", "dual", "timer", "licht", "nachtautomatik", "raster", "zoom", "pause", "pausetimer", "staerke", "helligkeit", "warm",
-            "zuruecksetzen", "seitenverhaeltnis", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
+            "zuruecksetzen", "seitenverhaeltnis", "fotoaufloesung", "aufloesung", "filmchen", "kamera", "foto", "ausloesen", "seite", "warte",
         )
 
         // The receiver holds the broadcast open with goAsync meanwhile: `am broadcast` queues in the background (60 s

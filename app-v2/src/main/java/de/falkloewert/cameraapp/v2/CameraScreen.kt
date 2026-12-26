@@ -8,6 +8,9 @@ import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -41,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -56,9 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -83,12 +85,17 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.ui.components.FADE_MS
+import de.falkloewert.cameraapp.core.ui.components.FadeAway
+import de.falkloewert.cameraapp.core.ui.components.Locked
+import de.falkloewert.cameraapp.core.ui.components.ModeBarState
+import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
+import de.falkloewert.cameraapp.core.ui.components.TopSlideBar
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenSheet
 import de.falkloewert.cameraapp.feature.filmchen.recordingName
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -100,7 +107,7 @@ private const val MOVING_BUBBLE_CONTROLS_ALPHA = 0.3f
 private class FocusTap(val offset: Offset, val showSliders: Boolean)
 
 /** Width of the viewfinder of [aspect] (width to height) that fits [maxWidth] by [maxHeight]. */
-private fun viewfinderWidth(maxWidth: Dp, maxHeight: Dp, aspect: Float): Dp = minOf(maxWidth, maxHeight * aspect)
+internal fun viewfinderWidth(maxWidth: Dp, maxHeight: Dp, aspect: Float): Dp = minOf(maxWidth, maxHeight * aspect)
 
 /** Container color of controls floating over the live viewfinder. */
 internal fun overlayContainer(): Color = CameraChromeColors.overlayContainer
@@ -111,11 +118,14 @@ internal fun overlayContainer(): Color = CameraChromeColors.overlayContainer
  * at the bottom, recording timer and snackbar on top, and a notice card when the camera is dead.
  */
 @Composable
-fun CameraScreen(
+internal fun CameraScreen(
     viewModel: CameraViewModel,
     state: CameraScreenState,
+    modeBar: ModeBarState,
     onMicHintClick: () -> Unit,
     updateAvailable: Boolean = false,
+    /** The last picture of the guided series the camera comes from, and the camera's own for the way there. */
+    handover: ViewfinderHandover,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -131,13 +141,16 @@ fun CameraScreen(
     val scope = rememberCoroutineScope()
     // A rebind (mode, lens, dual) turns the preview black until the new session streams; its last frame stays
     // meanwhile (Falk 2026-12-01: "irritierend").
-    val frozen = remember(previewView, scope) { FrozenFrame(previewView, scope) }
+    val arriving = remember { handover.take() }
+    val frozen = remember(previewView) { FrozenFrame(previewView, arriving?.image) }
     var lastShownAspect by remember { mutableFloatStateOf(state.viewfinderAspect) }
     val shownViewfinderAspect = state.displayAspect(lastShownAspect, frozen.protectSurface, frozen.image != null)
     // Commit only an applied layout. The overlay and the resize must appear in the same frame.
     if (shownViewfinderAspect != lastShownAspect) SideEffect { lastShownAspect = shownViewfinderAspect }
     val blackProbe = remember(previewView) { BlackFrameProbe(previewView) }
     val frozenAlpha = remember { Animatable(1f) }
+    val frozenDim = remember { Animatable(arriving?.dim ?: 0f) }
+    handover.Offer(previewView) { frozen.image?.let { HeldPicture(it, frozenDim.value) } }
     val bind = {
         viewModel.bind(previewView.surfaceProvider, lifecycleOwner, previewView::snapshot, frozen::streaming, frozen::preparePreview) {
             frozen.freeze()
@@ -172,38 +185,14 @@ fun CameraScreen(
         // Every session (also dual, night, slow motion and time lapse) may report STREAMING while its surface is
         // still black for a moment (dual bubble up to 300 ms on the Pixel 9 Pro after a swap): wait bounded for a
         // picture before fading, so the frozen frame never hands over to a black frame.
-        var useFastProbe = true
-        var blackSince = 0L
-        withTimeoutOrNull(BLACK_FRAME_MAX_MS) {
-            while (true) {
-                val black = if (useFastProbe) {
-                    when (blackProbe.checkFast()) {
-                        BlackCheck.BLACK -> {
-                            val now = SystemClock.elapsedRealtime()
-                            if (blackSince == 0L) blackSince = now
-                            now - blackSince < DARK_SCENE_MS
-                        }
-                        BlackCheck.NO_PICTURE -> true
-                        BlackCheck.NOT_BLACK -> false
-                        BlackCheck.UNAVAILABLE -> {
-                            useFastProbe = false
-                            previewView.showsBlackFallback()
-                        }
-                    }
-                } else {
-                    previewView.showsBlackFallback()
-                }
-                if (!black) break
-                delay(if (useFastProbe) BLACK_FRAME_POLL_MS else BLACK_FRAME_FALLBACK_POLL_MS)
-            }
-        }
+        val fast = blackProbe.awaitPicture()
         // Dual streams a moment before it counts as bound. Until then the lens cue stands, and it goes before the picture comes.
         withTimeoutOrNull(BLACK_FRAME_MAX_MS) { snapshotFlow { binding && notice == null }.first { !it } }
         // Allow one extra frame for the less precise fallback before starting the fade.
-        repeat(if (useFastProbe) 1 else 2) { withFrameNanos { } }
+        repeat(if (fast) 1 else 2) { withFrameNanos { } }
         // What the user waits for (#302): the engine's "State BINDING" line is the tap, this one the new picture.
         Log.d("CameraScreen", "Switch picture ${SystemClock.elapsedRealtime() - frozenAt} ms after the frozen frame (stream=$streamMs)")
-        frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS))
+        frozenAlpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS, easing = LinearEasing))
         frozen.clear(cycle)
         // Reset while image is null so a subsequent switch never renders 1 frame at alpha = 0f.
         frozenAlpha.snapTo(1f)
@@ -217,7 +206,6 @@ fun CameraScreen(
         viewModel.onMessageShown(message.id)
     }
 
-    ImmersiveStatusBar()
     val glyphAngle = rememberAnimatedGlyphRotation(state.glyphRotation)
     val switchTurn = rememberSwitchTurn(state.lens)
     val chrome = CameraChromeColors
@@ -230,9 +218,15 @@ fun CameraScreen(
     val lensCue = rememberLensCue(state.lens) {
         currentState.notice == null && (currentState.isBinding || frozen.streamed != frozen.rebinds)
     }
-    // The dark tone belongs to the frozen frame and fades with it. Not while recording.
-    var frozenDim by remember { mutableStateOf(false) }
-    if (lensCue != null) frozenDim = !state.isRecording else if (frozen.image == null) frozenDim = false
+    // The dark tone belongs to the frozen frame: it starts with every new one, stays over a rebind that keeps it and
+    // fades out with it. Also makes the white lens cue read over a white scene. Not while recording (Falk 2026-12-23).
+    LaunchedEffect(frozen.image) {
+        // The one brought along goes on from its tone.
+        if (frozen.image == null || frozen.image !== arriving?.image) frozenDim.snapTo(0f)
+        if (frozen.image != null && !currentState.isRecording) {
+            frozenDim.animateTo(FROZEN_FRAME_DIM, tween(FROZEN_FRAME_DIM_MS, easing = LinearOutSlowInEasing))
+        }
+    }
     val tipPicker = remember { AstroTipPicker() }
     LaunchedEffect(state.astroCapture == null) { if (state.astroCapture == null) tipPicker.reset() }
     // Last tap that focused; a plain class, so every tap is a new key even at the same spot.
@@ -258,8 +252,9 @@ fun CameraScreen(
     // Where a saved capture flies to (CaptureFlight), in root coordinates; null while not on screen.
     var thumbnailBounds by remember { mutableStateOf<Rect?>(null) }
     var filmchenBounds by remember { mutableStateOf<Rect?>(null) }
-    // The rail's timer capsule (#136): a tap in the viewfinder closes it instead of focusing.
-    var timerPicking by rememberSaveable { mutableStateOf(false) }
+    // The rail's open capsule (timer #136, pause timer, Filmchen #356), one at a time: a tap in the viewfinder closes it
+    // instead of focusing.
+    var capsule by rememberSaveable { mutableStateOf<Control?>(null) }
     val footer = with(density) {
         CameraFooter(WindowInsets.navigationBars.getBottom(density).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
     }
@@ -280,25 +275,28 @@ fun CameraScreen(
         if (!sheet.visible) panelInitial = Control.PRO_BRIGHTNESS
     }
     val openPanel: (Control) -> Unit = { tile ->
-        panelInitial = tile
-        sheet.moveTo(true)
+        if (currentState.proSheetAllowed) {
+            panelInitial = tile
+            sheet.moveTo(true)
+        }
     }
     LaunchedEffect(panel) {
         if (panel != null) {
-            timerPicking = false
-            focusTap = null
+            capsule = null
+            if (ControlMap.allows(currentState.screenMode, Control.PRO_BRIGHTNESS)) focusTap = null
         }
     }
     var hasInfo by remember { mutableStateOf(false) }
+    val showProInfo = panel != null && ControlMap.allows(state.screenMode, Control.PRO_BRIGHTNESS)
     val infoProgress = animateFloatAsState(
-        targetValue = if (panel != null && hasInfo) 1f else 0f,
+        targetValue = if (showProInfo && hasInfo) 1f else 0f,
         animationSpec = tween(FADE_MS, easing = SLIDE_EASING),
         label = "proInfo",
     )
     val infoBarHeight = with(density) { MaterialTheme.typography.labelSmall.lineHeight.toDp() } + CameraSpacing.Sm * 2
-    BackHandler(enabled = sheet.visible) {
-        if (timerPicking) timerPicking = false else sheet.moveTo(false)
-    }
+    BackHandler(enabled = sheet.visible) { sheet.moveTo(false) }
+    // After the panel's, so Back closes the capsule first.
+    BackHandler(enabled = capsule != null) { capsule = null }
     // The bubble's bottom corners lie behind the controls, which fade while it moves to show where it lands.
     // A pinch on the viewfinder is running: the zoom pill shows its wheel (#269).
     var pinching by remember { mutableStateOf(false) }
@@ -331,17 +329,8 @@ fun CameraScreen(
                     .size(width, width / aspect),
             ) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-                frozen.image?.let {
-                    Image(
-                        it,
-                        contentDescription = null,
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = frozenAlpha.value },
-                        contentScale = ContentScale.Crop,
-                        colorFilter = if (frozenDim) ColorFilter.tint(LENS_CUE_DIM, BlendMode.SrcAtop) else null,
-                    )
-                }
+                frozen.image?.let { FrozenPicture(it, alpha = { frozenAlpha.value }, dim = { frozenDim.value }) }
+                handover.Leaving()
                 if (state.showGrid) ThirdsGrid()
                 // Below the gestures and the bubble. Not behind an open sheet, where it would still buzz.
                 ViewfinderLevel(
@@ -361,19 +350,22 @@ fun CameraScreen(
                             // The tap comes after the double tap's window: what counts is whether the bubble was
                             // selected when the finger came down, so a timeout in between does not let it focus.
                             var dismisses = false
-                            var closesTimer = false
+                            var closesCapsule = false
                             detectTapGestures(
                                 onPress = {
                                     dismisses = bubbleSelection.selected
-                                    closesTimer = timerPicking
+                                    closesCapsule = capsule != null
                                 },
                                 onTap = { offset ->
-                                    if (closesTimer) {
-                                        timerPicking = false
+                                    if (closesCapsule) {
+                                        capsule = null
                                     } else if (dismisses) {
                                         bubbleSelection.select(false)
                                     } else if (currentState.canFocus) {
-                                        focusTap = FocusTap(offset, showSliders = !proOpen)
+                                        focusTap = FocusTap(
+                                            offset,
+                                            showSliders = !proOpen || !ControlMap.allows(currentState.screenMode, Control.PRO_BRIGHTNESS),
+                                        )
                                         viewModel.focusAt(
                                             previewView.meteringPointFactory.createPoint(offset.x, offset.y),
                                             offset.x / size.width,
@@ -433,11 +425,19 @@ fun CameraScreen(
                         onMoving = { bubbleMoving = it },
                     )
                 }
-                // Top left, below a bubble that sits there (it would cover the badge).
-                val badgeTop = badgeTopOffsetDp(state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value)
+                // Top left, below a bubble or whatever stands in the top slot (both would cover the badge, #265).
+                val badgeTop by animateDpAsState(
+                    badgeTopOffsetDp(
+                        state.bubbleCorner, state.bubbleSize, aspect, (width / aspect).value,
+                        topSlotTaken = topSlot(state) != TopSlot.NONE,
+                    ).dp,
+                    tween(FADE_MS, easing = SLIDE_EASING),
+                    label = "badgeTop",
+                )
+                val hideBadgeForSheet = panel != null && ControlMap.allows(state.screenMode, Control.PRO_RESET)
                 FadeAway(
-                    state.adjustmentBadge.takeIf { panel == null },
-                    Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop.dp).graphicsLayer { alpha = controlsAlpha.value },
+                    state.adjustmentBadge.takeIf { !hideBadgeForSheet },
+                    Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop).graphicsLayer { alpha = controlsAlpha.value },
                 ) { badge ->
                     Tagged(Control.ADJUSTMENTS) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
                 }
@@ -445,6 +445,7 @@ fun CameraScreen(
                     key(tap) {
                         FocusControls(
                             band = sliderBand(state.bubbleCorner, state.warmth != null),
+                            badge = state.adjustmentBadge,
                             center = tap.offset,
                             exposure = state.exposure.takeIf { tap.showSliders },
                             warmth = state.warmth.takeIf { tap.showSliders },
@@ -463,7 +464,7 @@ fun CameraScreen(
                 ) {
                     ProInfo(
                         viewModel = viewModel,
-                        open = panel != null,
+                        open = showProInfo,
                         nightSession = state.nightShutter || state.screenMode == ScreenMode.ASTRO,
                         progress = infoProgress,
                         barHeight = infoBarHeight,
@@ -474,7 +475,7 @@ fun CameraScreen(
                 FadeAway(state.countdown, Modifier.align(Alignment.Center)) { Countdown(it, glyphAngle) }
                 // Top middle, below whatever stands there. One lens only: the engine picks it at the start, nobody switched.
                 val cueTop = when {
-                    panel != null && hasInfo -> (railTop(band) - band).coerceAtLeast(CameraSpacing.Sm) + infoBarHeight
+                    showProInfo && hasInfo -> (railTop(band) - band).coerceAtLeast(CameraSpacing.Sm) + infoBarHeight
                     topSlot(state) != TopSlot.NONE -> CameraSpacing.Sm * 2 + CameraSpacing.MinTouchTarget
                     else -> CameraSpacing.Sm
                 }
@@ -484,22 +485,26 @@ fun CameraScreen(
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = cueTop),
                 )
                 // Night shot: target circle, gyro dot and the seconds until saved; a buzz when it is.
-                FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) { HoldStillTarget(state.nightTimes, glyphAngle) }
+                FadeAway(state.holdStill.takeIf { it }, Modifier.align(Alignment.Center)) {
+                    HoldStillTarget(state.nightTimes, state.lens == LensFacing.FRONT, glyphAngle)
+                }
                 HoldStillDoneHaptic(state.holdStill, state.triggerSeq)
                 // Astro (#224): progressive preview of the latest stacked frame, waiting hint, countdown and big timer.
-                state.astroCapture?.preview?.let { frame ->
+                FadeAway(state.astroCapture?.preview, Modifier.fillMaxSize()) { frame ->
                     val image = remember(frame) { frame.asImageBitmap() }
                     Image(
                         bitmap = image,
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
+                        // The stack is unmirrored like the photo, the front viewfinder below it is a mirror.
+                        modifier = Modifier.fillMaxSize().graphicsLayer { if (state.lens == LensFacing.FRONT) scaleX = -1f },
                         contentScale = ContentScale.Fit,
                     )
                 }
                 FadeAway(state.astroWaiting.takeIf { it }, Modifier.align(Alignment.Center)) { AstroWaitingHint() }
                 FadeAway(state.astroCountdown, Modifier.align(Alignment.Center)) { AstroCountdownOverlay(it, glyphAngle) }
-                state.astroCapture?.let { capture ->
-                    AstroTimerOverlay(capture.elapsedMs, capture.totalMs, Modifier.align(Alignment.Center))
+                // Not before the first frame gave the plan.
+                FadeAway(state.astroCapture?.takeIf { it.totalMs > 0L }, Modifier.align(Alignment.Center)) { capture ->
+                    AstroTimerOverlay(capture.elapsedMs, capture.totalMs)
                 }
             }
         }
@@ -530,7 +535,6 @@ fun CameraScreen(
                                     shown.isPaused,
                                     shown.mode,
                                     shown.timeLapseFactor,
-                                    shown.timeLapseLength?.resultingClipMs,
                                     filmchenName = filmchen?.let { recordingName(it) },
                                 )
                             TopSlot.MIC_HINT -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }
@@ -550,11 +554,18 @@ fun CameraScreen(
             onLight = viewModel::toggleLight,
             onNight = viewModel::toggleNight,
             onDual = viewModel::toggleDual,
-            onOpenFilmchen = { filmchenSheetOpen = true },
+            onFilmchen = { pick ->
+                when (pick) {
+                    FilmchenPick.ON -> viewModel.filmchen?.turnOn()
+                    FilmchenPick.NEW -> viewModel.filmchen?.chooseNew()
+                    FilmchenPick.OFF -> viewModel.filmchen?.turnOff()
+                    FilmchenPick.MORE -> filmchenSheetOpen = true
+                }
+            },
             onFilmchenBounds = { filmchenBounds = it },
             onTimer = viewModel::setTimer,
-            timerPicking = timerPicking,
-            onTimerPicking = { timerPicking = it },
+            capsule = capsule,
+            onCapsule = { capsule = it },
             onGrid = viewModel::setGrid,
             onPauseTimer = viewModel::setPauseTimer,
             onSwitchLens = viewModel::switchLens,
@@ -575,38 +586,16 @@ fun CameraScreen(
                 .graphicsLayer { alpha = controlsAlpha.value },
         )
 
-        // The „?“ in the black band over the viewfinder, like Google Camera (#138), in the column of the rail's buttons.
-        FadeAway(
-            state.showHelp.takeIf { it },
-            Modifier
-                .align(Alignment.TopEnd)
-                .offset(y = helpButtonTop(band))
-                .padding(end = HELP_BUTTON_END),
-        ) {
-            IconButton(
-                onClick = viewModel::openHelp,
-                modifier = Modifier
-                    .testTag(Control.HELP.name)
-                    .graphicsLayer { alpha = controlsAlpha.value },
-            ) {
-                // A newer release (#138): the dot of M3's small badge, like an app icon's.
-                BadgedBox(badge = { if (updateAvailable) Badge() }) {
-                    Icon(
-                        painterResource(R.drawable.ic_help),
-                        contentDescription = stringResource(R.string.help),
-                        tint = if (state.ringLight) Color.Black else Color.White,
-                        modifier = Modifier.size(HELP_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
-                    )
-                }
-            }
-        }
+        HelpButton(
+            state,
+            updateAvailable,
+            glyphAngle,
+            Modifier.align(Alignment.TopEnd).offset(y = helpButtonTop(band)).graphicsLayer { alpha = controlsAlpha.value },
+            onClick = viewModel::openHelp,
+        )
 
-        state.notice?.let { notice ->
-            NoticeCard(
-                notice = notice,
-                onRetry = { bind() },
-                modifier = Modifier.align(Alignment.Center),
-            )
+        FadeAway(state.notice, Modifier.align(Alignment.Center)) { notice ->
+            NoticeCard(notice = notice, onRetry = { bind() })
         }
 
         Controls(
@@ -625,11 +614,16 @@ fun CameraScreen(
                     snackbarHostState.showSnackbar(message)
                 }
             },
+            onShutter = {
+                capsule = null
+                viewModel.onShutter()
+            },
             footer = footer,
             pinching = pinching,
             onThumbnailBounds = { thumbnailBounds = it },
             filmchenOn = state.showFilmchen && filmchen?.loaded == true && filmchen.target.enabled,
             tipPicker = tipPicker,
+            modeBar = modeBar,
             modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = controlsAlpha.value },
         )
         CaptureFlight(
@@ -641,12 +635,13 @@ fun CameraScreen(
         )
 
         // Over the controls: a bubble in a bottom corner shows its handle where the zoom chips are.
-        state.bubbleCorner?.takeIf { bubbleSelection.selected && !bubbleMoving }?.let { corner ->
+        state.bubbleCorner?.let { corner ->
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(cameraTopInsets)) {
                 val aspect = viewfinderAspectForWindow(shownViewfinderAspect, maxWidth > maxHeight)
                 val width = viewfinderWidth(maxWidth, (maxHeight - footer.dockHeight).coerceAtLeast(0.dp), aspect)
                 Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect)) {
                     BubbleControls(
+                        visible = bubbleSelection.selected && !bubbleMoving,
                         corner = corner,
                         size = state.bubbleSize,
                         style = state.bubbleStyle,
@@ -666,7 +661,7 @@ fun CameraScreen(
         // Nothing left to set (e.g. a lens without choices): the sheet closes and stays closed.
         LaunchedEffect(settings == null) { if (settings == null) settingsOpen = false }
         if (settingsOpen && settings != null) {
-            SettingsSheet(settings, viewModel, onDismiss = { settingsOpen = false })
+            SettingsSheet(settings, viewModel, glyphAngle, onDismiss = { settingsOpen = false })
         }
         // A recording or a mode without Filmchen closes the sheet.
         LaunchedEffect(state.showFilmchen) { if (!state.showFilmchen) filmchenSheetOpen = false }
@@ -676,10 +671,9 @@ fun CameraScreen(
                 state = filmchen,
                 onChoose = controller::choose,
                 onNew = controller::chooseNew,
+                onOn = controller::turnOn,
                 onOff = controller::turnOff,
-                onShowAll = { viewModel.openFilmchenList() },
                 onRename = controller::rename,
-                // Back from the editor leads to the list.
                 onOpenEditor = viewModel::openFilmchenEditor,
                 onDismiss = { filmchenSheetOpen = false },
             )
@@ -704,6 +698,30 @@ internal fun helpButtonTop(band: Dp): Dp = maxOf((band - CameraSpacing.MinTouchT
 internal fun railTop(band: Dp): Dp =
     maxOf(band + CameraSpacing.Sm, helpButtonTop(band) + CameraSpacing.MinTouchTarget + CameraSpacing.Xs)
 
+/** The „?“ in the black band over the viewfinder, like Google Camera (#138), in the column of the rail's buttons. */
+@Composable
+internal fun HelpButton(
+    state: CameraScreenState,
+    updateAvailable: Boolean,
+    glyphAngle: State<Float>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    FadeAway(state.showHelp.takeIf { it }, modifier.padding(end = HELP_BUTTON_END)) {
+        IconButton(onClick = onClick, modifier = Modifier.testTag(Control.HELP.name)) {
+            // A newer release (#138): the dot of M3's small badge, like an app icon's.
+            BadgedBox(badge = { if (updateAvailable) Badge() }) {
+                Icon(
+                    painterResource(R.drawable.ic_help),
+                    contentDescription = stringResource(R.string.help),
+                    tint = if (state.ringLight) Color.Black else Color.White,
+                    modifier = Modifier.size(HELP_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
+                )
+            }
+        }
+    }
+}
+
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
 @Composable
 internal fun Tagged(control: Control, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
@@ -717,7 +735,6 @@ private fun MessageKind.textRes(): Int = when (this) {
     MessageKind.DUAL_TIMEOUT -> R.string.message_dual_timeout
     MessageKind.NOT_READY -> R.string.message_not_ready
     MessageKind.UNSUPPORTED -> R.string.message_unsupported
-    MessageKind.NO_VIEWER -> R.string.message_no_viewer
     MessageKind.GENERIC -> R.string.message_generic
     MessageKind.ASTRO_SHAKE -> R.string.astro_saved_shake
 }

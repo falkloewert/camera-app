@@ -2,21 +2,25 @@ package de.falkloewert.cameraapp.feature.filmchen
 
 import android.graphics.Bitmap
 import android.util.Size
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -29,7 +33,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -39,10 +42,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
@@ -51,6 +57,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
@@ -63,6 +72,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.clipsUsedBesides
 import de.falkloewert.cameraapp.core.ui.components.HideStatusBarInDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -70,18 +80,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * All Filmchen in three sections: open, finished (exported and unchanged since), trash. Tapping an open or
+ * The gallery's tab with all Filmchen (#117) in three sections: open, finished (exported and unchanged since), trash. Tapping an open or
  * finished one opens the editor; the menu exports it, continues filming into it (makes it the target, back to the
  * camera), saves its clips as copies into the gallery, duplicates (#293), renames, deletes (with confirmation) or restores. Each row
  * shows what its own clips occupy ([sizes], the total on top); a finished one can drop its clips and keep the film
- * (#118): it then stays in the list, locked, and can get them back for 30 days. [highlight] is the one the camera's thumbnail pointed
- * at. [top] sits above the list, also above the empty note (the backup card after a reinstall).
+ * (#118): it then stays in the list, locked, and can get them back for 30 days. The trash is folded until tapped, also the next time the list opens (#346). [top] sits above the list, also above the empty note (the backup card after a reinstall).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FilmchenListScreen(
     state: FilmchenState,
-    onBack: () -> Unit,
     onOpen: (String) -> Unit,
     onExport: (String) -> Unit,
     onContinue: (String) -> Unit,
@@ -93,7 +100,6 @@ fun FilmchenListScreen(
     onTrashClips: (folder: String, onFailed: (filmMissing: Boolean) -> Unit) -> Unit,
     onRestoreClips: (folder: String, onFailed: () -> Unit) -> Unit,
     sizes: suspend () -> FilmchenSizes,
-    highlight: String? = null,
     now: () -> Long = System::currentTimeMillis,
     top: @Composable () -> Unit = {},
 ) {
@@ -118,16 +124,6 @@ fun FilmchenListScreen(
     fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) = snackbar.message(scope, text, duration)
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.filmchen_all)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_back), contentDescription = stringResource(R.string.filmchen_back))
-                    }
-                },
-            )
-        },
     ) { padding ->
         Column(Modifier.padding(padding)) {
             top()
@@ -137,7 +133,9 @@ fun FilmchenListScreen(
                 }
                 return@Column
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            var trashOpen by rememberSaveable { mutableStateOf(false) }
+            val listState = rememberLazyListState()
+            LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                 bytes?.let { sizes ->
                     item(key = "storage") {
                         Text(
@@ -155,7 +153,17 @@ fun FilmchenListScreen(
                 )
                 for ((title, list) in sections) {
                     if (list.isEmpty()) continue
-                    item(key = "header-$title") { SectionHeader(stringResource(title)) }
+                    if (title == R.string.filmchen_section_trash) {
+                        item(key = TRASH_HEADER) {
+                            TrashHeader(list.size, trashOpen) {
+                                trashOpen = !trashOpen
+                                if (trashOpen) scope.launch { listState.showBelow(TRASH_HEADER) }
+                            }
+                        }
+                        if (!trashOpen) continue
+                    } else {
+                        item(key = "header-$title") { SectionHeader(stringResource(title)) }
+                    }
                     items(list, key = { it.folder }) { filmchen ->
                         val inTrash = filmchen.deletedAt != null
                         // Finished: the export it is finished by; else the last one, which it changed since.
@@ -197,7 +205,6 @@ fun FilmchenListScreen(
                             } else {
                                 null
                             },
-                            highlighted = filmchen.folder == highlight,
                             // In the trash only the menu restores, a stray tap must not; clipsTrashed opens read-only in the editor (#113).
                             onClick = if (inTrash) null else { { onOpen(filmchen.folder) } },
                             menu = if (inTrash) {
@@ -315,13 +322,51 @@ private fun SectionHeader(title: String) {
     )
 }
 
+/** The trash's header: how many are in it, a tap unfolds them. */
+@Composable
+private fun TrashHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
+    val turn by animateFloatAsState(if (open) 180f else 0f, label = "trash")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .clickableRow(onToggle)
+            .semantics { if (open) collapse { onToggle(); true } else expand { onToggle(); true } }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.filmchen_section_trash) + " ($count)",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            painterResource(R.drawable.ic_drop_down),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            // Under the rows' menu dots.
+            modifier = Modifier.padding(end = 12.dp).rotate(turn),
+        )
+    }
+}
+
+/** The trash is the last section: unfolded at the screen's lower edge its rows would stay out of sight. */
+private suspend fun LazyListState.showBelow(header: Any) {
+    val index = layoutInfo.visibleItemsInfo.firstOrNull { it.key == header }?.index ?: return
+    snapshotFlow { layoutInfo.totalItemsCount }.first { it > index + 1 }
+    animateScrollToItem(index)
+}
+
+private const val TRASH_HEADER = "header-trash"
+
 @Composable
 private fun FilmchenRow(
     filmchen: Filmchen,
     name: String,
     detail: String,
     note: String?,
-    highlighted: Boolean,
     onClick: (() -> Unit)?,
     menu: List<Pair<String, () -> Unit>>,
 ) {
@@ -352,7 +397,6 @@ private fun FilmchenRow(
             }
         },
         // The item paints its own container, a background modifier would stay hidden behind it.
-        colors = if (highlighted) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
         modifier = if (onClick != null) Modifier.clickableRow(onClick) else Modifier,
     )
 }
@@ -368,7 +412,7 @@ private fun Thumbnail(uri: String?) {
             }
         }
     }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = MaterialTheme.shapes.small
     val tile = Modifier.size(56.dp).clip(shape)
     bitmap?.let {
         Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = tile)

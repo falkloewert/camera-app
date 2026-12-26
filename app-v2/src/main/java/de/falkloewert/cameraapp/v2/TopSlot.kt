@@ -82,7 +82,6 @@ internal fun RecordingTimer(
     paused: Boolean,
     mode: CaptureMode,
     timeLapseFactor: Int?,
-    timeLapseTargetClipMs: Long? = null,
     filmchenName: String? = null,
 ) {
     val elapsed by produceState(initialValue = 0L, startedAt, stoppedAt) {
@@ -101,7 +100,7 @@ internal fun RecordingTimer(
             val dot = if (paused) MaterialTheme.colorScheme.onSurfaceVariant else CameraChromeColors.videoAccent
             Box(Modifier.size(10.dp).background(dot, CircleShape))
             Text(
-                text = timeLapseFactor?.let { formatTimeLapse(elapsed, it, timeLapseTargetClipMs) } ?: formatElapsed(elapsed),
+                text = timeLapseFactor?.let { formatTimeLapse(elapsed, it) } ?: formatElapsed(elapsed),
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurface,
             )

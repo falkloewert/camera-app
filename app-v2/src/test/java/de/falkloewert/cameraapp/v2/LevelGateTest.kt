@@ -50,6 +50,16 @@ class LevelGateTest {
     }
 
     @Test
+    fun comesSoonAndSurvivesAWobble() {
+        move(500)
+        assertTrue(gate.shown)
+        // Slow following of the scene, and a quick move that ends again.
+        assertTrue(move(2_000, pan = 35f))
+        assertTrue(move(400, pan = 70f))
+        assertTrue(move(500))
+    }
+
+    @Test
     fun leavesFarFromTheHorizonAndComesBackLookingDown() {
         move(1_000)
         assertTrue(move(2_000, to = -28f))

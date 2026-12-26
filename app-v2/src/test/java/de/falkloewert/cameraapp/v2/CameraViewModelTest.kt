@@ -15,26 +15,31 @@ import de.falkloewert.cameraapp.core.camera.CameraEngine
 import de.falkloewert.cameraapp.core.camera.CameraError
 import de.falkloewert.cameraapp.core.camera.CameraErrorCode
 import de.falkloewert.cameraapp.core.camera.CameraEvent
+import de.falkloewert.cameraapp.core.camera.CameraResult
 import de.falkloewert.cameraapp.core.camera.CameraStateReducer
 import de.falkloewert.cameraapp.core.camera.CameraUiState
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.camera.FakeCameraEngine
 import de.falkloewert.cameraapp.core.camera.LightMode
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
-import de.falkloewert.cameraapp.core.camera.TimeLapseLengthMode
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
+import de.falkloewert.cameraapp.core.media.gallery.Capture
+import de.falkloewert.cameraapp.core.media.gallery.CaptureSource
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -80,6 +85,39 @@ class CameraViewModelTest {
 
     private object NoLifecycle : LifecycleOwner {
         override val lifecycle: Lifecycle get() = throw UnsupportedOperationException("not used in JVM tests")
+    }
+
+    @Test
+    fun leavingTheViewfinderWaitsForThePhotoOnItsWay() {
+        startSession()
+        engine.holdPhotos = true
+        engine.dispatch(CameraAction.CapturePhoto)
+
+        vm.openFilmchenEditor("2026-12-07")
+        vm.openHelp()
+
+        // Closing the camera now would drop the photo.
+        assertNull(vm.filmchenEditor.value)
+        assertFalse(vm.helpOpen.value)
+
+        engine.finishPhoto()
+
+        // The last tap wins.
+        assertTrue(vm.helpOpen.value)
+        assertNull(vm.filmchenEditor.value)
+    }
+
+    @Test
+    fun aPhotoThatNeverAnswersDoesNotLockTheViewfinder() {
+        startSession()
+        engine.holdPhotos = true
+        engine.dispatch(CameraAction.CapturePhoto)
+
+        vm.openFilmchenEditor("2026-12-07")
+        scheduler.advanceTimeBy(PHOTO_WAIT_MS + 1)
+        scheduler.runCurrent()
+
+        assertNotNull(vm.filmchenEditor.value)
     }
 
     // Start and lifecycle
@@ -138,14 +176,25 @@ class CameraViewModelTest {
         vm = CameraViewModel(camera, hasRotationVector = true)
         vm.selectBarMode(ScreenMode.PANORAMA)
         assertNull(vm.guided.value)
+        // The mode bar already marks it (#328), nothing else does.
+        assertEquals(ScreenMode.PANORAMA, state.barMode)
+        assertEquals(ScreenMode.PHOTO, state.screenMode)
         // Any accepted action lets the fake finish the bind.
         camera.dispatch(CameraAction.SetTargetRotation(1))
         assertEquals(ScreenMode.PANORAMA, vm.guided.value)
+        assertEquals(ScreenMode.PHOTO, state.barMode)
 
         vm = CameraViewModel(binding(), hasRotationVector = true)
         vm.selectBarMode(ScreenMode.PANORAMA)
         vm.selectBarMode(ScreenMode.VIDEO)
         assertNull(vm.guided.value)
+        assertEquals(ScreenMode.VIDEO, state.barMode)
+
+        // Dual has no series: the wish must not leave the bar without a marked mode.
+        vm = CameraViewModel(binding(), hasRotationVector = true)
+        vm.selectBarMode(ScreenMode.PANORAMA)
+        vm.setDual(true)
+        assertTrue(state.barMode in state.worldModes || state.barMode.dual)
     }
 
     @Test
@@ -164,11 +213,15 @@ class CameraViewModelTest {
         assertEquals(ScreenMode.PANORAMA, vm.guided.value)
         vm.selectBarMode(ScreenMode.SPHERE)
         assertEquals(ScreenMode.SPHERE, vm.guided.value)
+        // Only the choice in the sheet is remembered, the entry of the bar opens it again (#335).
+        vm.chooseGuided(ScreenMode.SPHERE)
+        assertEquals(ScreenMode.SPHERE, vm.guided.value)
+        assertEquals(ScreenMode.SPHERE, state.modeOfBarItem(ScreenMode.PANORAMA.modeBarId()))
         val later = System.currentTimeMillis() + 60_000
-        vm.panoramaSaved("content://test/1", true, later)
-        assertEquals(true, state.lastSaved?.sphere)
+        vm.panoramaSaved("content://test/1", later)
+        assertEquals("content://test/1", state.lastSaved?.uri)
         // Taken earlier, stitched later: the newer one stays in front.
-        vm.panoramaSaved("content://test/0", false, later - 1)
+        vm.panoramaSaved("content://test/0", later - 1)
         assertEquals("content://test/1", state.lastSaved?.uri)
         vm.selectWorld(CaptureWorld.VIDEO)
         assertNull(vm.guided.value)
@@ -676,21 +729,15 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun slowMotionShowsNoPauseButTimeLapseDoes() {
+    fun slowMotionAndTimeLapseShowNoPause() {
         startSession()
-        vm.selectMode(ScreenMode.SLOW_MOTION)
-        vm.onShutter()
-        assertTrue(state.isRecording)
-        assertFalse(state.showPause)
-        vm.onShutter()
-
-        vm.selectMode(ScreenMode.TIME_LAPSE)
-        vm.onShutter()
-        assertTrue(state.isRecording)
-        assertTrue(state.showPause)
-        vm.onPauseResume()
-        assertTrue(state.isPaused)
-        vm.onShutter()
+        for (mode in listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE)) {
+            vm.selectMode(mode)
+            vm.onShutter()
+            assertTrue("$mode", state.isRecording)
+            assertFalse("$mode", state.showPause)
+            vm.onShutter()
+        }
     }
 
     @Test
@@ -800,13 +847,6 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun missingGalleryAppIsAMessage() {
-        vm.onViewerMissing()
-
-        assertEquals(MessageKind.NO_VIEWER, state.message?.kind)
-    }
-
-    @Test
     fun failedBindShowsTheNoticeWithoutASnackbarAndRetryRecovers() {
         vm.onPermissionsChecked(allowed, allowed, afterRequest = false)
         engine.nextFailure = CameraError(CameraErrorCode.BIND_FAILED, "boom")
@@ -854,6 +894,188 @@ class CameraViewModelTest {
         vm.onThumbnailMissing("content://fake/photo/1")
 
         assertEquals("content://fake/photo/2", state.lastSaved?.uri)
+    }
+
+    // Gallery (#117)
+
+    /** What lies in the media store, newest first; [answers] false = the query still runs. */
+    private class FakeCaptures(var stored: List<Capture>, answers: Boolean = true) : CaptureSource {
+        val answers = MutableStateFlow(answers)
+        override val all get() = flowOf(stored)
+        override suspend fun latest(): Capture? {
+            answers.first { it }
+            return stored.firstOrNull { it.uri !in inTrash }
+        }
+
+        private val inTrash = mutableSetOf<String>()
+        override val trash get() = flowOf(stored.filter { it.uri in inTrash })
+        override suspend fun delete(uris: List<String>) = uris
+        var refuses = emptySet<String>()
+        override suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String> {
+            val moved = uris - refuses
+            if (trashed) inTrash += moved else inTrash -= moved.toSet()
+            return moved
+        }
+    }
+
+    private fun stored(id: Int, photo: Boolean = true) = Capture("content://stored/$id", photo, takenMs = id * 1000L, durationMs = 0, name = "FK_$id")
+
+    @Test
+    fun theThumbnailFindsTheLastCaptureAtTheStartAndDoesNotFlyIn() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(stored(2, photo = false), stored(1))))
+
+        assertEquals(SavedMedia("content://stored/2", CaptureMode.VIDEO, found = true), state.lastSaved)
+        // A finished panorama of before stays behind it, a later one comes in front.
+        vm.panoramaSaved("content://test/old", 1500)
+        assertEquals("content://stored/2", state.lastSaved?.uri)
+        vm.panoramaSaved("content://test/new", 2500)
+        assertEquals("content://test/new", state.lastSaved?.uri)
+    }
+
+    @Test
+    fun aPhotoTakenWhileTheLastCaptureIsLookedUpStays() {
+        val captures = FakeCaptures(listOf(stored(1)), answers = false)
+        vm = CameraViewModel(engine, captures = captures)
+        startSession()
+        vm.onShutter()
+
+        captures.answers.value = true
+
+        assertEquals(SavedMedia("content://fake/photo/1", CaptureMode.PHOTO), state.lastSaved)
+    }
+
+    @Test
+    fun theNextCaptureTakesTheThumbnailOfADeletedOne() {
+        val captures = FakeCaptures(listOf(stored(2), stored(1)))
+        vm = CameraViewModel(engine, captures = captures)
+
+        captures.stored = listOf(stored(1))
+        vm.onThumbnailMissing("content://stored/2")
+        assertEquals("content://stored/1", state.lastSaved?.uri)
+
+        captures.stored = emptyList()
+        vm.onThumbnailMissing("content://stored/1")
+        assertNull(state.lastSaved)
+    }
+
+    @Test
+    fun theThumbnailFollowsTheTrashAndTheUndo() = runTest {
+        val captures = FakeCaptures(listOf(stored(3), stored(2), stored(1)))
+        vm = CameraViewModel(engine, captures = captures)
+        val newest = listOf("content://stored/3", "content://stored/2")
+
+        assertEquals(newest, vm.setTrashed(newest, trashed = true))
+        assertEquals("content://stored/1", state.lastSaved?.uri)
+
+        assertEquals(newest, vm.setTrashed(newest, trashed = false))
+        assertEquals("content://stored/3", state.lastSaved?.uri)
+
+        // Only some of them went.
+        captures.refuses = setOf("content://stored/2")
+        assertEquals(newest.take(1), vm.setTrashed(newest, trashed = true))
+        assertEquals("content://stored/2", state.lastSaved?.uri)
+
+        captures.refuses += "content://stored/1"
+        assertEquals(emptyList<String>(), vm.setTrashed(listOf("content://stored/1"), trashed = true))
+        assertEquals("content://stored/2", state.lastSaved?.uri)
+    }
+
+    @Test
+    fun theThumbnailOpensTheGalleryAtTheLastCaptureOrItsOverview() {
+        val captures = FakeCaptures(emptyList())
+        vm = CameraViewModel(engine, captures = captures)
+        startSession()
+
+        vm.openGallery()
+        assertEquals(GalleryRequest(null), vm.gallery.value)
+        vm.closeGallery()
+        assertNull(vm.gallery.value)
+
+        vm.onShutter()
+        vm.openGallery()
+        assertEquals(GalleryRequest("content://fake/photo/1"), vm.gallery.value)
+    }
+
+    @Test
+    fun theEditorLeadsBackToTheGallery() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(stored(1))))
+        startSession()
+
+        vm.openFilmchenEditor("2026-12-25")
+        vm.closeFilmchenEditor()
+        assertNull(vm.filmchenEditor.value)
+        assertEquals("from the camera to all captures", GalleryRequest(null), vm.gallery.value)
+        vm.closeGallery()
+
+        vm.openGallery()
+        vm.showFilmchenTab(true)
+        vm.openFilmchenEditor("2026-12-25")
+        vm.closeFilmchenEditor()
+        assertEquals(GalleryRequest("content://stored/1", filmchenTab = true), vm.gallery.value)
+
+        vm.openFilmchenEditor("2026-12-25")
+        vm.backToCamera()
+        assertNull(vm.filmchenEditor.value)
+        assertNull("continue filming", vm.gallery.value)
+    }
+
+    @Test
+    fun theGalleryWaitsForThePhotoBeingSaved() {
+        val camera = PendingPhotos()
+        vm = CameraViewModel(camera, captures = FakeCaptures(listOf(stored(1))))
+        startSession()
+
+        vm.onShutter()
+        assertEquals(1, camera.state.value.photosInProgress)
+        vm.openGallery()
+        assertNull("leaving the camera now would lose the photo", vm.gallery.value)
+
+        camera.save("content://fake/photo/9")
+        assertEquals(GalleryRequest("content://fake/photo/9"), vm.gallery.value)
+    }
+
+    @Test
+    fun theGalleryStaysAwayWhenThePhotoTakesTooLong() {
+        val camera = PendingPhotos()
+        vm = CameraViewModel(camera, captures = FakeCaptures(listOf(stored(1))))
+        startSession()
+        vm.onShutter()
+        vm.openGallery()
+
+        scheduler.advanceTimeBy(6_000)
+        camera.save("content://fake/photo/9")
+
+        assertNull(vm.gallery.value)
+    }
+
+    @Test
+    fun noGalleryOverARecording() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(stored(1))))
+        startSession()
+        vm.selectMode(ScreenMode.VIDEO)
+        vm.onShutter()
+
+        vm.openGallery()
+
+        assertNull(vm.gallery.value)
+    }
+
+    /** A photo stays in progress until [save]. */
+    private class PendingPhotos : CameraEngine {
+        private val _state = MutableStateFlow(CameraUiState())
+        override val state: StateFlow<CameraUiState> = _state
+        override val capabilities: StateFlow<CameraCapabilities> = MutableStateFlow(FakeCameraEngine.DEFAULT_CAPABILITIES)
+
+        override fun dispatch(action: CameraAction) {
+            _state.value = CameraStateReducer.reduce(_state.value, action, capabilities.value).state
+            if (_state.value.binding == BindingStatus.BINDING) {
+                _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Bound(ZoomRange.FIXED))
+            }
+        }
+
+        fun save(uri: String) {
+            _state.value = CameraStateReducer.reduce(_state.value, CameraEvent.Finished(CameraResult.Saved(uri, CaptureMode.PHOTO)))
+        }
     }
 
     @Test
@@ -1323,70 +1545,13 @@ class CameraViewModelTest {
         assertTrue(model.uiState.value.shutterEnabled)
     }
 
-    // Time-lapse length (#219)
-
-    @Test
-    fun timeLapseStopsItselfWhenTheLengthTargetIsReached() {
-        startSession()
-        vm.selectMode(ScreenMode.TIME_LAPSE)
-        vm.setTimeLapseFactor(5)
-        vm.setTimeLapseLength(TimeLapseLengthMode.FILM, 5_000) // 5 s film at 5x = 25 s recording
-        vm.setTimeLapseLengthMode(TimeLapseLengthMode.FILM)
-
-        vm.onShutter()
-        assertTrue(state.isRecording)
-        now = 30_000L // 20 s active: not yet
-        waitFor(1)
-        assertTrue(state.isRecording)
-
-        now = 35_000L // 25 s active: the target is reached
-        scheduler.advanceTimeBy(300)
-        scheduler.runCurrent()
-        assertEquals(CameraAction.StopRecording, engine.actions.last())
-        assertFalse(state.isRecording)
-        assertEquals(SavedMedia("content://fake/video/1", CaptureMode.TIME_LAPSE), state.lastSaved)
-    }
-
-    @Test
-    fun timeLapseAutoStopCountsActiveTimeOnlyDuringPause() {
-        startSession()
-        vm.selectMode(ScreenMode.TIME_LAPSE)
-        vm.setTimeLapseFactor(5)
-        vm.setTimeLapseLength(TimeLapseLengthMode.FILM, 5_000) // 25 s active target
-        vm.setTimeLapseLengthMode(TimeLapseLengthMode.FILM)
-        vm.onShutter()
-
-        now = 20_000L // 10 s active
-        vm.onPauseResume()
-        assertTrue(state.isPaused)
-        now = 50_000L // 30 s paused: still only 10 s active
-        scheduler.advanceTimeBy(30_000)
-        scheduler.runCurrent()
-        assertTrue(state.isRecording)
-        assertTrue(state.isPaused)
-
-        vm.onPauseResume() // resume: the start shifts by the 30 s pause
-        assertFalse(state.isPaused)
-        now = 64_000L // 24 s active: not yet
-        scheduler.advanceTimeBy(300)
-        scheduler.runCurrent()
-        assertTrue(state.isRecording)
-
-        now = 65_000L // 25 s active: stops
-        scheduler.advanceTimeBy(300)
-        scheduler.runCurrent()
-        assertFalse(state.isRecording)
-        assertEquals(CameraAction.StopRecording, engine.actions.last())
-        assertEquals(CaptureMode.TIME_LAPSE, state.lastSaved?.mode)
-    }
-
     // Foto/Video switch
 
     @Test
     fun worldSwitchReturnsToTheLastVideoMode() {
         startSession()
         assertEquals(CaptureWorld.PHOTO, state.world)
-        assertEquals(listOf(ScreenMode.PHOTO, ScreenMode.NIGHT, ScreenMode.ASTRO), state.worldModes)
+        assertEquals(listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO), state.worldModes)
 
         vm.selectWorld(CaptureWorld.VIDEO)
         assertEquals(CaptureMode.VIDEO, state.mode)
