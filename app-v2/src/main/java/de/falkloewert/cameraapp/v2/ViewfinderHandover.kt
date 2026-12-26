@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.Observer
+import de.falkloewert.cameraapp.core.ui.components.ModeBarState
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -37,15 +38,21 @@ private const val OLD_SESSION_MAX_MS = 1_500L
 internal class HeldPicture(val image: ImageBitmap, val dim: Float)
 
 /**
- * Camera and guided series are two screens with a preview each (#374). Before one replaces the other, its last picture is
- * copied while it still stands; the next screen has it in its first frame and the change looks like any other rebind
- * (#334): sharp, darkening, then fading into the new picture.
+ * Camera and guided series are two screens with a preview each (#374). Building the next one takes a single long frame
+ * (up to 230 ms on the Pixel 9 Pro in a debug build), which would cut into anything that moves. So the leaving screen
+ * answers the tap itself: its last picture darkens and the mode bar glides. Only when both rest does the next screen take
+ * over, with that picture in its first frame, and fades into its own like any other rebind (#334).
  */
 internal class ViewfinderHandover {
     private class Source(val view: PreviewView, val held: () -> HeldPicture?)
 
     private var source: Source? = null
     private var picture: HeldPicture? = null
+
+    /** The leaving screen's last picture. */
+    private var leaving by mutableStateOf<ImageBitmap?>(null)
+    private val alpha = Animatable(1f)
+    private val dim = Animatable(0f)
 
     /** The screen's live preview; [held] is the frozen picture that still covers it, if any. */
     @Composable
@@ -57,9 +64,37 @@ internal class ViewfinderHandover {
         }
     }
 
-    suspend fun capture() {
+    /** Over the preview of the screen that offers it. */
+    @Composable
+    fun Leaving() {
+        leaving?.let { FrozenPicture(it, alpha = { alpha.value }, dim = { dim.value }) }
+    }
+
+    /** Returns when the screen stands still and the next one may replace it, in the same frame. */
+    suspend fun leave(modeBar: ModeBarState) {
+        picture = null
         val from = source
-        picture = from?.held?.invoke() ?: from?.let { copyPicture(it.view) }?.let { HeldPicture(it, dim = 0f) }
+        if (from == null) {
+            leaving = null
+            return
+        }
+        if (leaving == null) {
+            val last = from.held() ?: copyPicture(from.view)?.let { HeldPicture(it, dim = 0f) }
+            dim.snapTo(last?.dim ?: 0f)
+            leaving = last?.image
+        }
+        alpha.snapTo(1f)
+        if (leaving != null) dim.animateTo(FROZEN_FRAME_DIM, tween(FROZEN_FRAME_DIM_MS, easing = LinearOutSlowInEasing))
+        modeBar.awaitRest()
+        picture = leaving?.let { HeldPicture(it, dim.value) }
+        leaving = null
+    }
+
+    /** The user went back before the screen was replaced. */
+    suspend fun stay() {
+        if (leaving == null) return
+        alpha.animateTo(0f, tween(FROZEN_FRAME_FADE_MS, easing = LinearEasing))
+        leaving = null
     }
 
     /** Only once: a later return from another page must not show an old picture. */

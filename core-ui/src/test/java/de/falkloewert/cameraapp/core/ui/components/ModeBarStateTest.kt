@@ -63,6 +63,20 @@ class ModeBarStateTest {
     private fun bar(delayMs: Long = 32, accepts: (String) -> Boolean = { true }, body: TestScope.(Bar) -> Unit) = runTest { body(Bar(this, delayMs, accepts)) }
 
     @Test
+    fun restComesAfterTheLastGlide() = bar { bar ->
+        bar.tap("nacht")
+        var rested = false
+        backgroundScope.launch { bar.state.awaitRest(); rested = true }
+        advanceTimeBy(200)
+        bar.tap("astro")
+        advanceTimeBy(250)
+        assertTrue(!rested)
+        advanceTimeBy(500)
+        assertTrue(rested)
+        assertEquals(2f, bar.state.position, 0f)
+    }
+
+    @Test
     fun aTapMovesThePillBeforeTheAppAnswers() = bar(delayMs = 250) { bar ->
         bar.tap("nacht")
         assertEquals(listOf("nacht"), requests)

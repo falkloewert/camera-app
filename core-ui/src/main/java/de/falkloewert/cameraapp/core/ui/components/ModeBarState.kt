@@ -97,6 +97,11 @@ class ModeBarState internal constructor(private val scope: CoroutineScope) {
         glide(selectAtEnd = target != before && enabled)
     }
 
+    /** Returns once no glide is under way. A new one started meanwhile counts too. */
+    suspend fun awaitRest() {
+        while (true) motion?.takeIf { it.isActive }?.join() ?: return
+    }
+
     private fun glide(selectAtEnd: Boolean = false) {
         motion?.cancel()
         motion = scope.launch(start = CoroutineStart.UNDISPATCHED) {

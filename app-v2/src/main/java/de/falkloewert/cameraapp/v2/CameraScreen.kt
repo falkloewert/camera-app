@@ -330,6 +330,7 @@ internal fun CameraScreen(
             ) {
                 AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
                 frozen.image?.let { FrozenPicture(it, alpha = { frozenAlpha.value }, dim = { frozenDim.value }) }
+                handover.Leaving()
                 if (state.showGrid) ThirdsGrid()
                 // Below the gestures and the bubble. Not behind an open sheet, where it would still buzz.
                 ViewfinderLevel(

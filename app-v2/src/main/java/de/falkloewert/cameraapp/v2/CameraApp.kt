@@ -78,11 +78,11 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val updateStatus by help.update.status.collectAsStateWithLifecycle()
     // Shared by the camera and the guided series, so a tap survives the change between them (#328).
     val modeBar = rememberModeBarState()
-    // Camera and guided series replace each other a moment after the tap, once the last picture is copied (#374).
+    // Camera and guided series replace each other a moment after the tap, once the leaving one stands still (#374).
     val handover = remember { ViewfinderHandover() }
     var shownGuided by remember { mutableStateOf(guided) }
     LaunchedEffect(guided) {
-        if ((guided == null) != (shownGuided == null)) handover.capture()
+        if ((guided == null) != (shownGuided == null)) handover.leave(modeBar) else handover.stay()
         shownGuided = guided
     }
     val panorama by PanoramaQueue.work.collectAsStateWithLifecycle()
@@ -310,10 +310,11 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
             ImmersiveStatusBar()
             CompositionLocalProvider(LocalPillPlaces provides pillPlaces) {
                 val series = shownGuided
-                if (series != null) GuidedCamera(viewModel, state, series, modeBar, handover)
+                if (series != null) GuidedCamera(viewModel, state, series, leaving = guided == null, modeBar, handover)
                 else CameraScreen(
                     viewModel = viewModel,
-                    state = state,
+                    // The bar already marks the series that comes next.
+                    state = guided?.let { state.copy(barMode = it.barMode) } ?: state,
                     modeBar = modeBar,
                     updateAvailable = updateStatus is UpdateStatus.Available,
                     handover = handover,

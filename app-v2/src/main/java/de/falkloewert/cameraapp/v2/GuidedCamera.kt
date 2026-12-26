@@ -34,6 +34,8 @@ internal fun GuidedCamera(
     vm: CameraViewModel,
     state: CameraScreenState,
     mode: ScreenMode,
+    /** The camera is wanted again and replaces this screen in a moment. */
+    leaving: Boolean,
     modeBar: ModeBarState,
     handover: ViewfinderHandover,
 ) {
@@ -42,13 +44,16 @@ internal fun GuidedCamera(
     val footer = with(LocalDensity.current) {
         CameraFooter(WindowInsets.navigationBars.getBottom(this).toDp(), MaterialTheme.typography.labelSmall.lineHeight.toDp())
     }
-    if (mode !in state.worldModes) {
+    // Leaving, [state] is already the next mode's, maybe of the other world: this screen stays whole until it is replaced.
+    var modes by remember { mutableStateOf(state.worldModes) }
+    if (!leaving) modes = state.worldModes
+    if (mode !in modes) {
         LaunchedEffect(mode) { vm.closeGuided() }
         return
     }
     val entry = ControlMap.entry(mode)
     val sphere = mode == ScreenMode.SPHERE
-    val items = cameraModeItems(state.worldModes)
+    val items = cameraModeItems(modes)
     // The series owns its lens (button and double tap); the arrows follow what it reports.
     val initialFacing = remember { if (sphere) LensFacing.BACK else state.lens }
     var facing by remember { mutableStateOf(initialFacing) }
@@ -74,7 +79,11 @@ internal fun GuidedCamera(
             onPreview = { preview = it },
             shutterBottom = footer.shutterBottom,
             viewfinder = { PhotoViewfinder(footer, it) },
-            cover = { cover.Content(preview) },
+            cover = {
+                cover.Content(preview)
+                handover.Leaving()
+            },
+            leaving = leaving,
             beforeRebind = { preview?.let { cover.freeze(it) } },
             switchButton = { flip ->
                 SideEffect { flipLens = flip }
@@ -108,10 +117,10 @@ internal fun GuidedCamera(
                             alpha = (sheet.position.requireOffset() / sheet.heightPx).coerceIn(0f, 1f)
                         }) {
                             ModeBar(
-                                items, mode.barMode.modeBarId(), { item -> state.modeOfBarItem(item.id)?.let(vm::selectBarMode) },
+                                items, (state.barMode.takeIf { leaving && it in modes } ?: mode.barMode).modeBarId(), { item -> state.modeOfBarItem(item.id)?.let(vm::selectBarMode) },
                                 enabled = !busy && !sheet.visible, state = modeBar,
                             )
-                            GuidedDock(mode, vm::selectWorld, angle) { sheet.moveTo(true) }
+                            GuidedDock(mode, if (leaving) state.screenMode.world else CaptureWorld.PHOTO, vm::selectWorld, angle) { sheet.moveTo(true) }
                         }
                     }
                     if (sheet.visible) {
@@ -120,7 +129,7 @@ internal fun GuidedCamera(
                                 .proSheetDrag(sheet, !busy),
                         ) {
                             Locked(!sheet.dragging && !sheet.position.targetValue) {
-                                PanoSheet(state.worldModes.filter { it.guided }, mode, angle, ::choose) { sheet.moveTo(false) }
+                                PanoSheet(modes.filter { it.guided }, mode, angle, ::choose) { sheet.moveTo(false) }
                             }
                         }
                     }
@@ -142,13 +151,13 @@ private fun PhotoViewfinder(footer: CameraFooter, content: @Composable BoxScope.
 
 /** Same places as the camera's dock; the settings have nothing for a series. */
 @Composable
-private fun GuidedDock(kind: ScreenMode, onWorld: (CaptureWorld) -> Unit, angle: State<Float>, onOpen: () -> Unit) {
+private fun GuidedDock(kind: ScreenMode, world: CaptureWorld, onWorld: (CaptureWorld) -> Unit, angle: State<Float>, onOpen: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = CameraSpacing.Md).padding(top = CameraSpacing.Md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.weight(1f))
-        WorldSwitch(CaptureWorld.PHOTO, onWorld, angle)
+        WorldSwitch(world, onWorld, angle)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             val label = ControlMap.entry(kind).label
             DockPill(

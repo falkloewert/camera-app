@@ -90,6 +90,8 @@ fun PanoramaScreen(
     cover: @Composable () -> Unit,
     /** Another lens or stop: the running session closes after this. */
     beforeRebind: suspend () -> Unit,
+    /** About to be replaced: starts nothing new. */
+    leaving: Boolean,
     switchButton: @Composable (() -> Unit) -> Unit,
     thumbnail: @Composable () -> Unit,
     chrome: @Composable BoxScope.(busy: Boolean, lens: CameraCapability) -> Unit,
@@ -183,8 +185,9 @@ fun PanoramaScreen(
     }
     BackHandler { if (busy) task?.cancel() else onClose() }
     val switchable = !sphere && capabilities.forFacing(other)?.shortTangent != null
-    val canSwitch = switchable && !busy
+    val canSwitch = switchable && !busy && !leaving
     fun switchLens() {
+        if (!canSwitch) return
         facing = other
         message = null
     }
@@ -255,7 +258,7 @@ fun PanoramaScreen(
     fun shutter() {
         if (active != null) { active.finish(); return }
         val session = camera ?: return
-        if (!ready || series != null) return
+        if (!ready || leaving || series != null) return
         message = null
         val now = attitude ?: return
         val facing = now.facing(rotation, front)
@@ -350,7 +353,7 @@ fun PanoramaScreen(
         ) { widest ->
             ZoomPill(
                 listOf(widest, 1f).map { ZoomChip(it, active = it == zoom) },
-                onZoom = { if (!busy) { zoom = it; message = null } },
+                onZoom = { if (!busy && !leaving) { zoom = it; message = null } },
                 Modifier.testTag("PANO_LENS"),
             )
         }
