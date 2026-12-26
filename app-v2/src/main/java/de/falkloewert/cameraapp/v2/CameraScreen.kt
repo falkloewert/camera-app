@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -89,7 +90,6 @@ import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.ModeBarState
 import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
-import de.falkloewert.cameraapp.core.ui.components.fadeInOnChange
 import de.falkloewert.cameraapp.core.ui.components.TopSlideBar
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
@@ -586,32 +586,13 @@ internal fun CameraScreen(
                 .graphicsLayer { alpha = controlsAlpha.value },
         )
 
-        // The „?“ in the black band over the viewfinder, like Google Camera (#138), in the column of the rail's buttons.
-        FadeAway(
-            state.showHelp.takeIf { it },
-            Modifier
-                .align(Alignment.TopEnd)
-                .offset(y = helpButtonTop(band))
-                .padding(end = HELP_BUTTON_END)
-                .fadeInOnChange(),
-        ) {
-            IconButton(
-                onClick = viewModel::openHelp,
-                modifier = Modifier
-                    .testTag(Control.HELP.name)
-                    .graphicsLayer { alpha = controlsAlpha.value },
-            ) {
-                // A newer release (#138): the dot of M3's small badge, like an app icon's.
-                BadgedBox(badge = { if (updateAvailable) Badge() }) {
-                    Icon(
-                        painterResource(R.drawable.ic_help),
-                        contentDescription = stringResource(R.string.help),
-                        tint = if (state.ringLight) Color.Black else Color.White,
-                        modifier = Modifier.size(HELP_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
-                    )
-                }
-            }
-        }
+        HelpButton(
+            state,
+            updateAvailable,
+            glyphAngle,
+            Modifier.align(Alignment.TopEnd).offset(y = helpButtonTop(band)).graphicsLayer { alpha = controlsAlpha.value },
+            onClick = viewModel::openHelp,
+        )
 
         FadeAway(state.notice, Modifier.align(Alignment.Center)) { notice ->
             NoticeCard(notice = notice, onRetry = { bind() })
@@ -716,6 +697,30 @@ internal fun helpButtonTop(band: Dp): Dp = maxOf((band - CameraSpacing.MinTouchT
 /** Top of the rail: 8 dp under the band, lower only where the „?“ would reach it (a band under 40 dp, not the Pixel 9 Pro). */
 internal fun railTop(band: Dp): Dp =
     maxOf(band + CameraSpacing.Sm, helpButtonTop(band) + CameraSpacing.MinTouchTarget + CameraSpacing.Xs)
+
+/** The „?“ in the black band over the viewfinder, like Google Camera (#138), in the column of the rail's buttons. */
+@Composable
+internal fun HelpButton(
+    state: CameraScreenState,
+    updateAvailable: Boolean,
+    glyphAngle: State<Float>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    FadeAway(state.showHelp.takeIf { it }, modifier.padding(end = HELP_BUTTON_END)) {
+        IconButton(onClick = onClick, modifier = Modifier.testTag(Control.HELP.name)) {
+            // A newer release (#138): the dot of M3's small badge, like an app icon's.
+            BadgedBox(badge = { if (updateAvailable) Badge() }) {
+                Icon(
+                    painterResource(R.drawable.ic_help),
+                    contentDescription = stringResource(R.string.help),
+                    tint = if (state.ringLight) Color.Black else Color.White,
+                    modifier = Modifier.size(HELP_GLYPH).graphicsLayer { rotationZ = glyphAngle.value },
+                )
+            }
+        }
+    }
+}
 
 /** [content] under the test tag of [control], see the resource ids in [CameraScreen]. */
 @Composable

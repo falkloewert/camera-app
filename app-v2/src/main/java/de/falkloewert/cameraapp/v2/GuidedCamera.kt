@@ -11,7 +11,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.IntOffset
@@ -26,6 +25,7 @@ import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.rotation.rememberAnimatedGlyphRotation
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.feature.panorama.PanoramaScreen
+import de.falkloewert.cameraapp.feature.panorama.SeriesExit
 import kotlin.math.roundToInt
 
 /** CameraScreen detaches its preview on disposal before the series opens a dedicated 4:3 session; [handover] bridges the gap. */
@@ -38,6 +38,7 @@ internal fun GuidedCamera(
     leaving: Boolean,
     modeBar: ModeBarState,
     handover: ViewfinderHandover,
+    updateAvailable: Boolean,
 ) {
     val caps by vm.capabilities.collectAsStateWithLifecycle()
     val angle = rememberAnimatedGlyphRotation(state.glyphRotation)
@@ -51,7 +52,7 @@ internal fun GuidedCamera(
         LaunchedEffect(mode) { vm.closeGuided() }
         return
     }
-    val entry = ControlMap.entry(mode)
+    val filmchen = vm.filmchen?.state?.collectAsStateWithLifecycle()?.value
     val sphere = mode == ScreenMode.SPHERE
     val items = cameraModeItems(modes)
     // The series owns its lens (button and double tap); the arrows follow what it reports.
@@ -83,7 +84,7 @@ internal fun GuidedCamera(
                 cover.Content(preview)
                 handover.Leaving()
             },
-            leaving = leaving,
+            exit = if (leaving) SeriesExit(state.zoomChips, state.shutter) else null,
             beforeRebind = { preview?.let { cover.freeze(it) } },
             switchButton = { flip ->
                 SideEffect { flipLens = flip }
@@ -94,20 +95,16 @@ internal fun GuidedCamera(
             },
             chrome = { busy, lens ->
                 SideEffect { facing = lens.facing }
-                val light = when {
-                    lens.facing == LensFacing.FRONT -> LightKind.RING
-                    lens.hasFlashUnit -> LightKind.FLASH
-                    else -> null
-                }
-                val locks = entry.locked.filterTo(mutableSetOf()) { it != Control.DUAL || caps.supportsDual }
+                val shown = if (leaving) state else state.toward(mode, lens, caps.supportsDual)
                 val visibility = if (busy) Presence.GONE else Presence.SHOWN
-                Presence(visibility, Modifier.align(Alignment.TopEnd).padding(top = railTop(band), end = CameraSpacing.Sm)) {
+                Presence(visibility, Modifier.align(Alignment.TopEnd).padding(top = railTop(band), end = CameraSpacing.Sm, bottom = footer.zoomTop + CameraSpacing.Sm)) {
                     Rail(
-                        rail = RailState(locked = RailLock(mode, locks, light)), filmchen = null, glyphAngle = angle,
+                        rail = shown.rail, filmchen = filmchen?.takeIf { it.loaded && shown.showFilmchen }, glyphAngle = angle,
                         onLight = {}, onNight = {}, onDual = {}, onFilmchen = {}, onFilmchenBounds = {},
                         onTimer = {}, capsule = null, onCapsule = {}, onGrid = {}, onPauseTimer = {}, onSwitchLens = {},
                     )
                 }
+                HelpButton(shown, updateAvailable, angle, Modifier.align(Alignment.TopEnd).offset(y = helpButtonTop(band)), onClick = {})
                 // After the series' own handler, so Back closes the sheet first.
                 BackHandler(enabled = sheet.visible && !busy) { sheet.moveTo(false) }
                 LaunchedEffect(busy) { if (busy && sheet.visible) sheet.moveTo(false) }
@@ -117,10 +114,10 @@ internal fun GuidedCamera(
                             alpha = (sheet.position.requireOffset() / sheet.heightPx).coerceIn(0f, 1f)
                         }) {
                             ModeBar(
-                                items, (state.barMode.takeIf { leaving && it in modes } ?: mode.barMode).modeBarId(), { item -> state.modeOfBarItem(item.id)?.let(vm::selectBarMode) },
+                                items, (shown.barMode.takeIf { it in modes } ?: mode.barMode).modeBarId(), { item -> state.modeOfBarItem(item.id)?.let(vm::selectBarMode) },
                                 enabled = !busy && !sheet.visible, state = modeBar,
                             )
-                            GuidedDock(mode, if (leaving) state.world else CaptureWorld.PHOTO, vm::selectWorld, angle) { sheet.moveTo(true) }
+                            Dock(shown, angle, onOpenSettings = {}, sheet, vm, onOpenPanel = {}, onOpenSeries = { sheet.moveTo(true) })
                         }
                     }
                     if (sheet.visible) {
@@ -146,24 +143,5 @@ private fun PhotoViewfinder(footer: CameraFooter, content: @Composable BoxScope.
         val aspect = viewfinderAspectForWindow(viewfinderAspect(CaptureMode.PHOTO), maxWidth > maxHeight)
         val width = viewfinderWidth(maxWidth, (maxHeight - footer.dockHeight).coerceAtLeast(0.dp), aspect)
         Box(Modifier.align(Alignment.TopCenter).size(width, width / aspect), content = content)
-    }
-}
-
-/** Same places as the camera's dock; the settings have nothing for a series. */
-@Composable
-private fun GuidedDock(kind: ScreenMode, world: CaptureWorld, onWorld: (CaptureWorld) -> Unit, angle: State<Float>, onOpen: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = CameraSpacing.Md).padding(top = CameraSpacing.Md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spacer(Modifier.weight(1f))
-        WorldSwitch(world, onWorld, angle)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            val label = ControlMap.entry(kind).label
-            DockPill(
-                DockFace(Control.PANO_PILL, kind.kindIcon(), label, stringResource(R.string.pano_pill, stringResource(R.string.mode_pano), label)),
-                angle, onTap = onOpen,
-            )
-        }
     }
 }

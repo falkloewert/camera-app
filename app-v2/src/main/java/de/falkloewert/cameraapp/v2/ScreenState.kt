@@ -22,6 +22,7 @@ import de.falkloewert.cameraapp.core.camera.PhotoResolution
 import de.falkloewert.cameraapp.core.camera.ShutterTrigger
 import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
+import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
@@ -30,6 +31,7 @@ import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.ModeBarDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
+import de.falkloewert.cameraapp.feature.panorama.seriesZoomChips
 import java.util.Locale
 
 /** What the host knows about one runtime permission. */
@@ -188,6 +190,8 @@ data class CameraScreenState(
     val worldModes: List<ScreenMode> = listOf(ScreenMode.PHOTO),
     /** The entry the mode bar marks ([ScreenMode.barMode]): of [screenMode], or the guided series already tapped that waits for the camera (#328). */
     val barMode: ScreenMode = screenMode,
+    /** The guided series on screen or about to be, see [toward]; null for the camera itself. */
+    val series: ScreenMode? = null,
     /** The guided series „Pano & 360°“ opens, as last chosen in its sheet. */
     val guidedKind: ScreenMode = ScreenMode.PANORAMA,
     /** Corner of the dual camera's selfie bubble; null outside the dual camera. */
@@ -322,6 +326,30 @@ data class CameraScreenState(
 
     /** The last capture's thumbnail is away or takes no tap. */
     val thumbnailLeaves: Boolean get() = isRecording || dimmed || astroRunning
+}
+
+/**
+ * The camera's state as [series] with [lens] shows it, in every place the two screens share. Both screens draw it, the
+ * leaving one from the tap on: everything turns into its new form at once and nothing waits for the next screen (#374).
+ */
+internal fun CameraScreenState.toward(series: ScreenMode, lens: CameraCapability, supportsDual: Boolean): CameraScreenState {
+    val light = when {
+        lens.facing == LensFacing.FRONT -> LightKind.RING
+        lens.hasFlashUnit -> LightKind.FLASH
+        else -> null
+    }
+    val locks = ControlMap.entry(series).locked.filterTo(mutableSetOf()) { it != Control.DUAL || supportsDual }
+    return copy(
+        series = series,
+        barMode = series.barMode,
+        world = CaptureWorld.PHOTO,
+        zoomChips = seriesZoomChips(lens),
+        rail = RailState(locked = RailLock(series, locks, light)),
+        adjustmentBadge = null,
+        showFilmchen = false,
+        showHelp = false,
+        canOpenSettings = false,
+    )
 }
 
 /** State that lives next to the engine state: permissions, sensor angle, feedback bookkeeping. */
@@ -704,11 +732,12 @@ internal fun viewfinderAspectForWindow(portraitAspect: Float, landscapeWindow: B
 
 /**
  * The scan's range, narrowed to what the bound session takes (night and high speed may offer less), so no stop leads
- * past the end. During a rebind only the scan knows the coming camera.
+ * past the end. During a rebind only the scan knows the coming camera, for night mode its own range.
  */
 internal fun effectiveZoomRange(engine: CameraUiState, caps: CameraCapabilities): ZoomRange {
     val session = engine.zoomRange
-    val scan = caps.forFacing(engine.lens)?.zoomRange ?: session
+    val camera = caps.forFacing(engine.lens)
+    val scan = camera?.nightZoomRange?.takeIf { engine.nightMode } ?: camera?.zoomRange ?: session
     val min = maxOf(scan.min, session.min)
     val max = minOf(scan.max, session.max)
     val range = if (engine.binding == BindingStatus.BOUND && min <= max) ZoomRange(min, max) else scan
