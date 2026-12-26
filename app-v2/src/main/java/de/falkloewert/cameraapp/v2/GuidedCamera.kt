@@ -120,7 +120,7 @@ internal fun GuidedCamera(
                                 items, (state.barMode.takeIf { leaving && it in modes } ?: mode.barMode).modeBarId(), { item -> state.modeOfBarItem(item.id)?.let(vm::selectBarMode) },
                                 enabled = !busy && !sheet.visible, state = modeBar,
                             )
-                            GuidedDock(mode, if (leaving) state.screenMode.world else CaptureWorld.PHOTO, vm::selectWorld, angle) { sheet.moveTo(true) }
+                            GuidedDock(mode, if (leaving) state.world else CaptureWorld.PHOTO, vm::selectWorld, angle) { sheet.moveTo(true) }
                         }
                     }
                     if (sheet.visible) {
