@@ -3,7 +3,11 @@ package de.falkloewert.cameraapp.v2
 import android.view.HapticFeedbackConstants
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,7 +22,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,9 +53,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -82,10 +85,14 @@ import de.falkloewert.cameraapp.core.ui.components.FADE_MS
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.LOCKED_ALPHA
 import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
+import de.falkloewert.cameraapp.core.ui.components.TAP_MS
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
-import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 internal class ProPanelState(initial: Control = Control.PRO_BRIGHTNESS) {
     var selected by mutableStateOf(initial)
@@ -187,9 +194,10 @@ private fun Tile(@DrawableRes icon: Int?, label: String, active: Boolean, angle:
 @Composable
 private fun TileIcon(@DrawableRes icon: Int?, active: Boolean, angle: State<Float>) {
     val colors = MaterialTheme.colorScheme
-    val glyph = if (active) CameraChromeColors.cameraOnAccent else colors.onSurface
+    val glyph by animateColorAsState(if (active) CameraChromeColors.cameraOnAccent else colors.onSurface, tween(TAP_MS), label = "tileGlyph")
+    val fill by animateColorAsState(if (active) colors.primary else colors.surfaceContainer, tween(TAP_MS), label = "tileFill")
     Box(
-        Modifier.size(56.dp).background(if (active) colors.primary else colors.surfaceContainer, MaterialTheme.shapes.large),
+        Modifier.size(56.dp).background(fill, MaterialTheme.shapes.large),
         contentAlignment = Alignment.Center,
     ) {
         val rotate = Modifier.graphicsLayer { rotationZ = angle.value }
@@ -260,6 +268,9 @@ internal fun PanoSheet(kinds: List<ScreenMode>, chosen: ScreenMode, angle: State
 @DrawableRes
 internal fun ScreenMode.kindIcon(): Int = if (this == ScreenMode.SPHERE) R.drawable.ic_sphere else R.drawable.ic_panorama
 
+/** Every tile the sheet may show, in its order. */
+private val sheetTiles = listOf(Control.PRO_NIGHT, Control.PRO_SPEED) + proTiles
+
 @Composable
 internal fun ProPanel(
     panel: ProPanelState,
@@ -270,41 +281,45 @@ internal fun ProPanel(
     onReset: () -> Unit,
     onHint: (String) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val changed = state.adjustmentBadge != null
-    val entry = ControlMap.entry(state.screenMode)
-    val nightSession = state.screenMode == ScreenMode.NIGHT || state.screenMode == ScreenMode.ASTRO || state.nightShutter
+    // A rebind takes the values away for a moment; the tiles wait for it instead of turning grey and back.
+    var settled by remember { mutableStateOf(state) }
+    if (!state.isBinding) settled = state
+    val changed = settled.adjustmentBadge != null
+    val entry = ControlMap.entry(settled.screenMode)
+    val nightSession = settled.screenMode == ScreenMode.NIGHT || settled.screenMode == ScreenMode.ASTRO || settled.nightShutter
     // The night tile appears while auto night is on, in night mode, and stays while it is the open tile (#218).
     val nightTile = state.nightChoice != null || panel.selected == Control.PRO_NIGHT
-    val tiles = (listOf(Control.PRO_NIGHT, Control.PRO_SPEED) + proTiles).filter {
+    val tiles = sheetTiles.filter {
         (it in entry.controls || it in entry.upcoming || it in entry.unavailable) && (it != Control.PRO_NIGHT || nightTile)
     }
     val showReset = changed && Control.PRO_RESET in entry.controls
     val inset by animateDpAsState(if (showReset) 72.dp else CameraSpacing.Md, tween(FADE_MS), label = "resetInset")
     ProSheet(onClose) {
         Box(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(start = inset, end = CameraSpacing.Md),
-                horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Md),
-            ) {
-                tiles.forEach { tile ->
-                    val unavailable = tile in entry.unavailable || (tile == Control.PRO_WARMTH && nightSession)
-                    val enabled = tile == Control.PRO_NIGHT || tile == Control.PRO_SPEED || (!unavailable && state.ruler(tile) != null)
-                    val hint = stringResource(
-                        when {
-                            unavailable -> unavailableReason(state.screenMode)
-                            tile in entry.upcoming -> R.string.pro_soon
-                            else -> R.string.pro_unsupported
-                        },
-                    )
-                    val current = active == tile
-                    Tile(
-                        tile.tileIcon(state.screenMode), stringResource(tile.tileLabel()), current, angle,
-                        Modifier
-                            .alpha(if (enabled) 1f else LOCKED_ALPHA).testTag(tile.name)
-                            .semantics { selected = current; if (!enabled) stateDescription = hint }
-                            .clickable(role = Role.Button) { if (enabled) panel.selected = tile else onHint(hint) },
-                    )
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = inset)) {
+                // Every tile brings its own gap, so one that comes or goes slides its neighbours along.
+                sheetTiles.forEach { place ->
+                    FadeAway(place.takeIf { it in tiles }, slide = Orientation.Horizontal) { tile ->
+                        val unavailable = tile in entry.unavailable || (tile == Control.PRO_WARMTH && nightSession)
+                        val enabled = tile == Control.PRO_NIGHT || tile == Control.PRO_SPEED || (!unavailable && settled.ruler(tile) != null)
+                        val hint = stringResource(
+                            when {
+                                unavailable -> unavailableReason(settled.screenMode)
+                                tile in entry.upcoming -> R.string.pro_soon
+                                else -> R.string.pro_unsupported
+                            },
+                        )
+                        val current = active == tile
+                        val tileAlpha = animateFloatAsState(if (enabled) 1f else LOCKED_ALPHA, tween(FADE_MS), label = "tile")
+                        Tile(
+                            tile.tileIcon(settled.screenMode), stringResource(tile.tileLabel()), current, angle,
+                            Modifier
+                                .padding(end = CameraSpacing.Md)
+                                .graphicsLayer { alpha = tileAlpha.value }.testTag(tile.name)
+                                .semantics { selected = current; if (!enabled) stateDescription = hint }
+                                .clickable(role = Role.Button) { if (enabled) panel.selected = tile else onHint(hint) },
+                        )
+                    }
                 }
             }
             FadeAway(panel.takeIf { showReset }, Modifier.padding(CameraSpacing.Sm, CameraSpacing.Xs)) {
@@ -342,85 +357,105 @@ private fun ConfirmReset(panel: ProPanelState, onReset: () -> Unit) {
     }
 }
 
+/** The ruler's value and, off neutral, the way back to it; the pill around it follows its width. */
 @Composable
-internal fun ProRuler(value: RulerValue, badge: AdjustmentBadge?, onStep: (Int) -> Unit) {
-    val view = LocalView.current
-    val label = stringResource(value.control.tileLabel())
-    val shown = if (value.control == Control.PRO_BRIGHTNESS) {
-        exposureText(badge?.exposureEv)
-    } else {
-        warmthText(value.step.toFloat() / WARMTH_STEPS)
-    }
+internal fun ProRulerValue(ruler: ShutterPill.Ruler, onReset: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val neutral = ruler.value.step == 0
+    // The reset button already supplies the trailing space around its glyph.
+    val valueEnd by animateDpAsState(
+        if (neutral) CameraSpacing.Md else 0.dp,
+        tween(FADE_MS, easing = SLIDE_EASING),
+        label = "valueEnd",
+    )
+    // At least round: a bare "0" would stand taller than wide.
+    Row(
+        Modifier.height(CameraSpacing.MinTouchTarget).widthIn(min = CameraSpacing.MinTouchTarget),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            ruler.text,
+            Modifier.padding(start = CameraSpacing.Md, end = valueEnd)
+                .animateContentSize(tween(FADE_MS, easing = SLIDE_EASING), Alignment.Center),
+            style = MaterialTheme.typography.labelLarge, color = colors.primary, maxLines = 1, softWrap = false,
+        )
+        FadeAway(true.takeIf { !neutral }, slide = Orientation.Horizontal) {
+            IconButton(onClick = onReset, modifier = Modifier.testTag("PRO_RESET_ONE")) {
+                Icon(painterResource(R.drawable.ic_reset), stringResource(R.string.pro_reset), tint = colors.primary)
+            }
+        }
+    }
+}
+
+/** Follows the finger closely and glides over a whole reset or to the other slider's value; no bounce. */
+private val RulerSpring = spring<Float>(stiffness = 3_000f)
+
+@Composable
+internal fun ProRuler(ruler: ShutterPill.Ruler, onStep: (Int) -> Unit) {
+    val view = LocalView.current
+    val value = ruler.value
+    val label = stringResource(value.control.tileLabel())
     val latest by rememberUpdatedState(value)
     val change by rememberUpdatedState(onStep)
     fun set(step: Int) {
         change(step.coerceIn(latest.min, latest.max))
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
-    // The reset button already supplies the trailing space around its glyph.
-    val valueEnd by animateDpAsState(
-        if (value.step == 0) CameraSpacing.Md else 0.dp,
-        tween(FADE_MS, easing = SLIDE_EASING),
-        label = "valueEnd",
-    )
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(
-            Modifier.height(CameraSpacing.MinTouchTarget).clip(CircleShape).background(overlayContainer()),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                shown, Modifier.padding(start = CameraSpacing.Md, end = valueEnd),
-                style = MaterialTheme.typography.labelLarge, color = colors.primary,
-            )
-            FadeAway(true.takeIf { value.step != 0 }, slide = Orientation.Horizontal) {
-                IconButton(onClick = { set(0) }, modifier = Modifier.testTag("PRO_RESET_ONE")) {
-                    Icon(painterResource(R.drawable.ic_reset), stringResource(R.string.pro_reset), tint = colors.primary)
-                }
-            }
-        }
-        Spacer(Modifier.height(CameraSpacing.Sm))
-        Row(
-            Modifier.width(288.dp).height(CameraSpacing.MinTouchTarget).clip(CircleShape).background(overlayContainer())
-                .testTag(Control.PRO_RULER.name),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StepButton("−", R.string.pro_less, value.step > value.min) { set(value.step - 1) }
-            val ink = colors.primary
-            Canvas(
-                Modifier.weight(1f).fillMaxHeight().semantics {
-                    contentDescription = label
-                    stateDescription = shown
-                    progressBarRangeInfo = ProgressBarRangeInfo(value.step.toFloat(), value.min.toFloat()..value.max.toFloat(), value.max - value.min - 1)
-                    setProgress { set(it.roundToInt()); true }
-                }.pointerInput(value.control, value.min, value.max) {
-                    var start = latest
-                    var last = start.step
-                    var delta = 0f
+    // Under the finger the scale stands between two steps; let go it glides to the one that counts.
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    val position = animateFloatAsState(dragged ?: value.step.toFloat(), RulerSpring, label = "ruler")
+    val min = animateFloatAsState(value.min.toFloat(), RulerSpring, label = "rulerMin")
+    val max = animateFloatAsState(value.max.toFloat(), RulerSpring, label = "rulerMax")
+    Row(
+        Modifier.width(288.dp).height(CameraSpacing.MinTouchTarget).testTag(Control.PRO_RULER.name),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StepButton("−", R.string.pro_less, value.step > value.min) { set(value.step - 1) }
+        val ink = MaterialTheme.colorScheme.primary
+        Canvas(
+            Modifier.weight(1f).fillMaxHeight().semantics {
+                contentDescription = label
+                stateDescription = ruler.text
+                progressBarRangeInfo = ProgressBarRangeInfo(value.step.toFloat(), value.min.toFloat()..value.max.toFloat(), value.max - value.min - 1)
+                setProgress { set(it.roundToInt()); true }
+            }.pointerInput(value.control, value.min, value.max) {
+                var start = latest
+                var last = start.step
+                var delta = 0f
+                try {
                     detectHorizontalDragGestures(
                         onDragStart = { start = latest; last = start.step; delta = 0f },
+                        onDragEnd = { dragged = null },
+                        onDragCancel = { dragged = null },
                     ) { _, dx ->
                         delta -= dx / 8.dp.toPx()
+                        dragged = start.dragTo(delta)
                         val step = start.drag(delta)
                         if (step != last) {
                             set(step)
                             last = step
                         }
                     }
-                },
-            ) {
-                val spacing = 8.dp.toPx()
-                for (i in value.min..value.max) {
-                    val x = center.x + (i - value.step) * spacing
-                    if (x !in 0f..size.width || i == value.step) continue
-                    val half = if (i % 4 == 0) 7.dp.toPx() else 4.dp.toPx()
-                    drawLine(ink.copy(alpha = if (i == 0) 1f else 0.6f), Offset(x, center.y - half), Offset(x, center.y + half),
-                        if (i == 0) 2.dp.toPx() else 1.dp.toPx())
+                } finally {
+                    dragged = null
                 }
-                drawLine(ink, center.copy(y = center.y - 8.dp.toPx()), center.copy(y = center.y + 8.dp.toPx()), 4.dp.toPx())
+            },
+        ) {
+            val spacing = 8.dp.toPx()
+            val at = position.value
+            for (i in floor(min.value).toInt()..ceil(max.value).toInt()) {
+                val x = center.x + (i - at) * spacing
+                if (x !in 0f..size.width) continue
+                // A stroke fades under the pointer and at an end that is just moving to another range.
+                val shown = minOf(abs(i - at), i - min.value + 1f, max.value - i + 1f).coerceIn(0f, 1f)
+                val half = if (i % 4 == 0) 7.dp.toPx() else 4.dp.toPx()
+                drawLine(ink.copy(alpha = (if (i == 0) 1f else 0.6f) * shown), Offset(x, center.y - half), Offset(x, center.y + half),
+                    if (i == 0) 2.dp.toPx() else 1.dp.toPx())
             }
-            StepButton("+", R.string.pro_more, value.step < value.max) { set(value.step + 1) }
+            drawLine(ink, center.copy(y = center.y - 8.dp.toPx()), center.copy(y = center.y + 8.dp.toPx()), 4.dp.toPx())
         }
+        StepButton("+", R.string.pro_more, value.step < value.max) { set(value.step + 1) }
     }
 }
 

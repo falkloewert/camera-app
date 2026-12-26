@@ -14,10 +14,14 @@ internal val proTiles = listOf(
 
 internal data class RulerValue(val control: Control, val step: Int, val min: Int, val max: Int) {
     private val range get() = min.toFloat()..max.toFloat()
-    fun drag(deltaSteps: Float): Int {
+
+    /** Where the scale stands under the finger, between two steps too; it sticks at zero. */
+    fun dragTo(deltaSteps: Float): Float {
         val raw = magneticZeroInverse(step.toFloat(), range) + deltaSteps
-        return magneticZero(raw.coerceIn(range), range).roundToInt()
+        return magneticZero(raw.coerceIn(range), range)
     }
+
+    fun drag(deltaSteps: Float): Int = dragTo(deltaSteps).roundToInt()
 }
 
 internal fun CameraScreenState.ruler(control: Control): RulerValue? {
@@ -45,6 +49,10 @@ internal fun warmthText(warmth: Float?): String {
     val percent = (abs(value) * 100).roundToInt()
     return if (percent == 0) "0" else "${signOf(value)}$percent %"
 }
+
+/** The value above the ruler, the same number as in the chip. */
+internal fun rulerText(value: RulerValue, badge: AdjustmentBadge?): String =
+    if (value.control == Control.PRO_BRIGHTNESS) exposureText(badge?.exposureEv) else warmthText(value.step.toFloat() / WARMTH_STEPS)
 
 /** The real minus sign, like the ruler's button; TalkBack may skip a hyphen. */
 private fun signOf(value: Float) = if (value < 0) "\u2212" else "+"

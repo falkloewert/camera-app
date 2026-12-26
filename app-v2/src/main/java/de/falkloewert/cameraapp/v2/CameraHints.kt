@@ -1,6 +1,8 @@
 package de.falkloewert.cameraapp.v2
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +32,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import de.falkloewert.cameraapp.core.ui.components.FADE_MS
+import de.falkloewert.cameraapp.core.ui.components.SLIDE_EASING
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 
 /** Seconds left of the self-timer in the middle of the viewfinder; a live region, so TalkBack counts too. */
@@ -72,7 +76,11 @@ internal fun AdjustmentBadgeChip(badge: AdjustmentBadge, onReset: () -> Unit) {
     AssistChip(
         onClick = onReset,
         label = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm)) {
+            Row(
+                // A second value widens the chip gliding.
+                Modifier.animateContentSize(tween(FADE_MS, easing = SLIDE_EASING)),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CameraSpacing.Sm),
+            ) {
                 badge.exposureEv?.let { AdjustmentValue(R.drawable.ic_brightness, adjustmentSign(it)) }
                 badge.warmth?.let { AdjustmentValue(R.drawable.ic_warmth, adjustmentSign(it)) }
             }

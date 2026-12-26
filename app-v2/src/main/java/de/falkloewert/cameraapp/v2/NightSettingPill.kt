@@ -1,28 +1,21 @@
 package de.falkloewert.cameraapp.v2
 
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -34,8 +27,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import de.falkloewert.cameraapp.core.ui.components.FadeAway
-import de.falkloewert.cameraapp.core.ui.components.PillSelectionSpring
+import de.falkloewert.cameraapp.core.ui.components.pillSelection
 import de.falkloewert.cameraapp.core.ui.components.pillSelectionCircle
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
@@ -62,7 +54,7 @@ internal fun nightCellIndex(x: Float, cellWidth: Float): Int =
 /**
  * Shared selection pill above the shutter in the zoom pill's look (#288, #265): the active circle glides with
  * [PillSelectionSpring], tapping or dragging across cells switches the active option with a haptic tick while the
- * pill itself stays still.
+ * pill itself stays still. Its surface is the [ShutterPillSlot]'s.
  */
 @Composable
 internal fun <T> ChoicePill(
@@ -86,17 +78,11 @@ internal fun <T> ChoicePill(
         select(choice)
     }
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
-    val position = animateFloatAsState(
-        selectedIndex.toFloat(),
-        PillSelectionSpring,
-        label = "choiceSelection",
-    )
+    val position = pillSelection(selectedIndex, options.size)
     Row(
         modifier = modifier
             .width(CameraUiMetrics.zoomPillWidth(options.size))
             .height(CameraUiMetrics.ZoomPillHeight)
-            .clip(CircleShape)
-            .background(colors.overlayContainer)
             .selectableGroup()
             .pointerInput(options) {
                 val cell = CameraUiMetrics.ZoomCellSize.toPx()
@@ -133,7 +119,7 @@ internal fun <T> ChoicePill(
                 }
             }
             .pillSelectionCircle(
-                position = { position.value },
+                position = position,
                 count = options.size,
                 radius = CameraUiMetrics.ZoomActiveCircleDiameter / 2,
                 color = colors.cameraAccent,
@@ -173,47 +159,39 @@ internal fun <T> ChoicePill(
     }
 }
 
+/** Seconds the small pill above the night choice names (#218): only Auto and Max have a limit. */
+internal fun nightLimit(setting: NightSetting): Int? =
+    setting.takeIf { it == NightSetting.AUTO || it == NightSetting.MAX }?.let(::nightLimitSeconds)
+
+@Composable
+internal fun NightLimit(seconds: Int) {
+    Text(
+        text = stringResource(R.string.night_limit, seconds),
+        modifier = Modifier
+            .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
+            .testTag("NIGHT_SETTING_INFO"),
+        style = CameraTextStyles.zoomStop,
+        color = CameraChromeColors.primaryGlyph,
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
 /**
- * Night choice of the night tile (#218): the small limit pill above and the pill Aus/Auto/Max/Astro in the zoom
- * pill's look (#288). The active circle glides like the zoom selection with the shared spring; dragging across the
- * pill switches cells like a tap, the pill itself stays still (Falk 2026-12-19). The limit pill shows the reference
- * for Auto and Max, fades in and away, and is gone while Off. Astro is the long-exposure astro mode of #224.
+ * Night choice of the night tile (#218): Aus/Auto/Max/Astro in the zoom pill's look (#288). The active circle glides
+ * like the zoom selection with the shared spring; dragging across the pill switches cells like a tap, the pill itself
+ * stays still (Falk 2026-12-19). Astro is the long-exposure astro mode of #224.
  */
 @Composable
-internal fun NightSettingPill(
-    setting: NightSetting,
-    onSelect: (NightSetting) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = CameraChromeColors
-    val limitSeconds = setting.takeIf { it == NightSetting.AUTO || it == NightSetting.MAX }?.let(::nightLimitSeconds)
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        FadeAway(limitSeconds, slide = Orientation.Vertical) { seconds ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = stringResource(R.string.night_limit, seconds),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.overlayContainer)
-                        .padding(horizontal = CameraSpacing.Md, vertical = CameraSpacing.Xs)
-                        .testTag("NIGHT_SETTING_INFO"),
-                    style = CameraTextStyles.zoomStop,
-                    color = colors.primaryGlyph,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Spacer(Modifier.height(CameraSpacing.Sm))
-            }
-        }
-        ChoicePill(
-            options = NIGHT_CHOICES,
-            selected = setting,
-            label = { stringResource(it.labelRes()) },
-            description = { stringResource(it.labelRes()) },
-            tag = { "${Control.NIGHT_SETTING.name}_${it.name}" },
-            onSelect = onSelect,
-        )
-    }
+internal fun NightSettingPill(setting: NightSetting, onSelect: (NightSetting) -> Unit) {
+    ChoicePill(
+        options = NIGHT_CHOICES,
+        selected = setting,
+        label = { stringResource(it.labelRes()) },
+        description = { stringResource(it.labelRes()) },
+        tag = { "${Control.NIGHT_SETTING.name}_${it.name}" },
+        onSelect = onSelect,
+    )
 }
 
 private fun NightSetting.labelRes(): Int = when (this) {

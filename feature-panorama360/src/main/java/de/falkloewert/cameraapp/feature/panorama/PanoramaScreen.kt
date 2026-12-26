@@ -61,14 +61,27 @@ import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
 import de.falkloewert.cameraapp.core.ui.components.ZoomChip
 import de.falkloewert.cameraapp.core.ui.components.ZoomPill
+import de.falkloewert.cameraapp.core.ui.components.fadeInOnChange
 import de.falkloewert.cameraapp.core.ui.components.glide
 import de.falkloewert.cameraapp.core.ui.components.levelled
 import de.falkloewert.cameraapp.core.ui.components.overhead
 import de.falkloewert.cameraapp.core.ui.components.rememberLevelMorph
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlin.math.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
+
+/** What the camera, which replaces the series in a moment, has in the places both share: the series already turns into it. */
+class SeriesExit(val zoom: List<ZoomChip>, val shutter: ShutterButtonState)
+
+/** Stops of a series with [lens]; none where it only has one. */
+fun seriesZoomChips(lens: CameraCapability, zoom: Float = 1f): List<ZoomChip> {
+    val tangent = lens.shortTangent ?: return emptyList()
+    val widest = lens.zoomRange.min.takeIf { it < 0.95f && validOptics(tangent, it) } ?: return emptyList()
+    return listOf(widest, 1f).map { ZoomChip(it, active = it == zoom) }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -78,10 +91,17 @@ fun PanoramaScreen(
     initialFacing: LensFacing,
     media: MediaConfig,
     onClose: () -> Unit,
-    /** A picture was chosen to look around in. */
     /** The live preview, for a picture of it when the series is left. */
     onPreview: (PreviewView) -> Unit,
     shutterBottom: Dp,
+    /** Puts its content where the camera shows a 4:3 photo. */
+    viewfinder: @Composable (@Composable BoxScope.() -> Unit) -> Unit,
+    /** Lies on the preview until that delivers. */
+    cover: @Composable () -> Unit,
+    /** Another lens or stop: the running session closes after this. */
+    beforeRebind: suspend () -> Unit,
+    /** Not null: about to be replaced, starts nothing new. */
+    exit: SeriesExit?,
     switchButton: @Composable (() -> Unit) -> Unit,
     thumbnail: @Composable () -> Unit,
     chrome: @Composable BoxScope.(busy: Boolean, lens: CameraCapability) -> Unit,
@@ -109,6 +129,7 @@ fun PanoramaScreen(
     // Asked when the first panorama goes to the background. It runs with or without.
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val busy = active != null
+    val leaving = exit != null
 
     LifecycleStartEffect(Unit) {
         started = true
@@ -140,19 +161,32 @@ fun PanoramaScreen(
             task?.cancel()
         }
     }
-    LaunchedEffect(started, facing, zoom, retry) {
+    val wanted by rememberUpdatedState(facing to zoom)
+    val latestBeforeRebind by rememberUpdatedState(beforeRebind)
+    LaunchedEffect(started, retry) {
         if (!started) return@LaunchedEffect
+        var session: PanoramaCamera? = null
         try {
-            val session = PanoramaCamera.open(context, owner, preview.surfaceProvider, facing, zoom)
-            camera = session
-            try { awaitCancellation() } finally {
-                camera = null
-                session.close()
+            snapshotFlow { wanted }.collectLatest { (lensFacing, stop) ->
+                try {
+                    session?.let {
+                        camera = null
+                        latestBeforeRebind()
+                        it.close()
+                        session = null
+                    }
+                    session = PanoramaCamera.open(context, owner, preview.surfaceProvider, lensFacing, stop)
+                    camera = session
+                } catch (e: Exception) {
+                    // Another lens or stop meanwhile, or the screen leaves: not a failure.
+                    currentCoroutineContext().ensureActive()
+                    Log.w("Panorama", "Cannot bind photo session", e)
+                    message = R.string.camera_failed
+                }
             }
-        } catch (e: Exception) {
-            ensureActive()
-            Log.w("Panorama", "Cannot bind photo session", e)
-            message = R.string.camera_failed
+        } finally {
+            camera = null
+            session?.close()
         }
     }
     LaunchedEffect(preview) { onPreview(preview) }
@@ -162,8 +196,9 @@ fun PanoramaScreen(
     }
     BackHandler { if (busy) task?.cancel() else onClose() }
     val switchable = !sphere && capabilities.forFacing(other)?.shortTangent != null
-    val canSwitch = switchable && !busy
+    val canSwitch = switchable && !busy && !leaving
     fun switchLens() {
+        if (!canSwitch) return
         facing = other
         message = null
     }
@@ -234,7 +269,7 @@ fun PanoramaScreen(
     fun shutter() {
         if (active != null) { active.finish(); return }
         val session = camera ?: return
-        if (!ready || series != null) return
+        if (!ready || leaving || series != null) return
         message = null
         val now = attitude ?: return
         val facing = now.facing(rotation, front)
@@ -266,8 +301,9 @@ fun PanoramaScreen(
 
     val flip by rememberUpdatedState { if (canSwitch) switchLens() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }.padding(bottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize).statusBarsPadding(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onDoubleTap = { flip() }) }) { viewfinder {
             AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
+            cover()
             // Before the start the level, during a series the way to the next target.
             FadeAway(level.takeIf { active == null }) {
                 // During a series a vibration means that a photo was taken, nothing else.
@@ -282,71 +318,79 @@ fun PanoramaScreen(
                     angle = (rotation - display) * 90f, mirrored = front,
                 )
             }
-            Column(
-                Modifier.align(Alignment.TopCenter)
-                    .padding(horizontal = 64.dp, vertical = 18.dp)
-                    .background(CameraChromeColors.overlayContainer, MaterialTheme.shapes.large)
-                    .padding(horizontal = 14.dp, vertical = 10.dp).testTag("GUIDE"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                // TalkBack announces a new instruction, not every degree: the progress is read at the bar below.
-                Text(
-                    hint, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.clearAndSetSemantics {
-                        text = AnnotatedString(instruction)
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                )
-                if (message == R.string.camera_failed) {
-                    TextButton(onClick = { message = null; retry++ }) { Text(stringResource(R.string.retry)) }
-                }
-                if (active != null) {
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { active.fraction },
-                        modifier = Modifier.semantics { covered?.let { stateDescription = it } },
-                    )
-                } else if (work.stuck > 0) {
-                    Spacer(Modifier.height(8.dp))
+            FadeAway(true.takeIf { !leaving }, Modifier.align(Alignment.TopCenter).fadeInOnChange()) {
+                Column(
+                    Modifier.padding(horizontal = 64.dp, vertical = 18.dp)
+                        .background(CameraChromeColors.overlayContainer, MaterialTheme.shapes.large)
+                        .padding(horizontal = 14.dp, vertical = 10.dp).testTag("GUIDE"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // TalkBack announces a new instruction, not every degree: the progress is read at the bar below.
                     Text(
-                        stringResource(R.string.pano_stuck), color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        hint, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.clearAndSetSemantics {
+                            text = AnnotatedString(instruction)
+                            liveRegion = LiveRegionMode.Polite
+                        },
                     )
-                    // One below the other where the two do not fit, instead of a squeezed label.
-                    FlowRow(horizontalArrangement = Arrangement.Center) {
-                        TextButton(onClick = { PanoramaQueue.discardStuck(context) }) { Text(stringResource(R.string.pano_discard)) }
-                        TextButton(onClick = { PanoramaQueue.retryStuck(context) }) { Text(stringResource(R.string.pano_again)) }
+                    if (message == R.string.camera_failed) {
+                        TextButton(onClick = { message = null; retry++ }) { Text(stringResource(R.string.retry)) }
+                    }
+                    if (active != null) {
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { active.fraction },
+                            modifier = Modifier.semantics { covered?.let { stateDescription = it } },
+                        )
+                    } else if (work.stuck > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.pano_stuck), color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        // One below the other where the two do not fit, instead of a squeezed label.
+                        FlowRow(horizontalArrangement = Arrangement.Center) {
+                            TextButton(onClick = { PanoramaQueue.discardStuck(context) }) { Text(stringResource(R.string.pano_discard)) }
+                            TextButton(onClick = { PanoramaQueue.retryStuck(context) }) { Text(stringResource(R.string.pano_again)) }
+                        }
                     }
                 }
             }
-        }
-        val wide = lens.zoomRange.min.takeIf { it < 0.95f && validOptics(checkNotNull(lens.shortTangent), it) }
+        } }
+        val chips = exit?.zoom ?: seriesZoomChips(lens, zoom)
         FadeAway(
-            wide.takeIf { !busy },
+            chips.takeIf { it.isNotEmpty() && !busy },
             Modifier.align(Alignment.BottomCenter).padding(bottom = shutterBottom + CameraUiMetrics.ShutterTouchTargetSize + CameraUiMetrics.ZoomPillGap),
-        ) { widest ->
+        ) { stops ->
             ZoomPill(
-                listOf(widest, 1f).map { ZoomChip(it, active = it == zoom) },
-                onZoom = { if (!busy) { zoom = it; message = null } },
+                stops,
+                onZoom = { if (!busy && !leaving) { zoom = it; message = null } },
                 Modifier.testTag("PANO_LENS"),
             )
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = shutterBottom, start = 28.dp, end = 28.dp)) {
+        // The same places as in the camera's shutter row, so nothing moves when the mode changes between them (#374).
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = shutterBottom).padding(horizontal = CameraSpacing.Md),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             // Both share one place and cross-fade; the one on its way out takes no tap.
-            Box(Modifier.align(Alignment.CenterStart), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.size(SIDE_BUTTON), contentAlignment = Alignment.Center) {
                 Presence(if (busy) Presence.GONE else Presence.SHOWN) { thumbnail() }
-                Presence(if (busy) Presence.SHOWN else Presence.GONE) {
+                Presence(if (busy) Presence.SHOWN else Presence.GONE, Modifier.wrapContentSize(unbounded = true)) {
                     TextButton(onClick = { task?.cancel() }, modifier = Modifier.testTag("PANO_CANCEL")) { Text(stringResource(R.string.cancel)) }
                 }
             }
             ShutterButton(
-                state = if (busy) ShutterButtonState.PhotoStop else ShutterButtonState.PhotoIdle,
+                state = if (busy) ShutterButtonState.PhotoStop else exit?.shutter ?: ShutterButtonState.PhotoIdle,
                 enabled = active?.canFinish ?: (camera != null && ready),
                 contentDescription = stringResource(if (busy) R.string.finish else R.string.start),
-                onClick = ::shutter, modifier = Modifier.align(Alignment.Center),
+                onClick = ::shutter,
             )
-            Presence(if (busy) Presence.GONE else Presence.SHOWN, Modifier.align(Alignment.CenterEnd)) {
-                if (switchable) switchButton(::switchLens)
+            Box(Modifier.size(SIDE_BUTTON), contentAlignment = Alignment.Center) {
+                Presence(if (busy) Presence.GONE else Presence.SHOWN) {
+                    if (switchable) switchButton(::switchLens)
+                }
             }
         }
         chrome(busy, lens)
@@ -365,6 +409,9 @@ private val DEGREE = 5.dp
 private val RING = 28.dp
 private val DOT = 8.dp
 private val REACH = 150.dp
+
+/** Thumbnail and lens switch, the size they have in the camera (`docs/DESIGN-SYSTEM.md` §6.4). */
+private val SIDE_BUTTON = 56.dp
 
 private fun lerp(from: Float, to: Float, part: Float) = from + (to - from) * part
 

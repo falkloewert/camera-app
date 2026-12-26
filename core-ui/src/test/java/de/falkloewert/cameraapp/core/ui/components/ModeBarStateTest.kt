@@ -24,12 +24,15 @@ class ModeBarStateTest {
         var shown = "foto"
         var modes = ids
         private val clock = BroadcastFrameClock()
+
+        /** The frame under way takes until then. */
+        var busyUntil = 0L
         val state = ModeBarState(test.backgroundScope + clock)
 
         init {
             test.backgroundScope.launch {
                 while (true) {
-                    delay(16)
+                    delay(maxOf(16, busyUntil - test.currentTime))
                     clock.sendFrame(test.currentTime * 1_000_000)
                 }
             }
@@ -61,6 +64,31 @@ class ModeBarStateTest {
     }
 
     private fun bar(delayMs: Long = 32, accepts: (String) -> Boolean = { true }, body: TestScope.(Bar) -> Unit) = runTest { body(Bar(this, delayMs, accepts)) }
+
+    @Test
+    fun restComesAfterTheLastGlide() = bar { bar ->
+        bar.tap("nacht")
+        var rested = false
+        backgroundScope.launch { bar.state.awaitRest(); rested = true }
+        advanceTimeBy(200)
+        bar.tap("astro")
+        advanceTimeBy(250)
+        assertTrue(!rested)
+        advanceTimeBy(500)
+        assertTrue(rested)
+        assertEquals(2f, bar.state.position, 0f)
+    }
+
+    /** The first tap after the start took one long frame on the Pixel, and the strip leapt to 85 % of its way (#374). */
+    @Test
+    fun aLongFrameHoldsTheGlideUpInsteadOfSkippingIt() = bar { bar ->
+        bar.tap("nacht")
+        advanceTimeBy(20)
+        bar.busyUntil = currentTime + 200
+        advanceTimeBy(205)
+        assertTrue("${bar.state.position}", bar.state.position in 0.01f..0.3f)
+        bar.rests("nacht")
+    }
 
     @Test
     fun aTapMovesThePillBeforeTheAppAnswers() = bar(delayMs = 250) { bar ->

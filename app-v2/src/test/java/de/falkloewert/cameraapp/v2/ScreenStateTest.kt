@@ -349,6 +349,30 @@ class ScreenStateTest {
     }
 
     @Test
+    fun nightModeHasItsOwnStopsFromTheTapOn() {
+        val night = caps.copy(cameras = caps.cameras.map { it.copy(supportsNight = true, nightZoomRange = ZoomRange(1f, 5f)) })
+        val rebinding = bound().copy(nightMode = true, binding = BindingStatus.BINDING)
+
+        assertEquals(listOf(1f, 2f, 5f), buildScreenState(rebinding, night, granted).zoomChips.map { it.ratio })
+        assertEquals(listOf(0.5f, 1f, 2f, 5f), buildScreenState(rebinding.copy(nightMode = false), night, granted).zoomChips.map { it.ratio })
+    }
+
+    @Test
+    fun theCameraTurnsIntoTheSeriesThatComesNext() {
+        val photo = buildScreenState(bound(), caps, granted)
+        val back = checkNotNull(caps.forFacing(LensFacing.BACK)).copy(shortTangent = 0.5)
+
+        val pano = photo.toward(ScreenMode.PANORAMA, back, supportsDual = false)
+        assertEquals(listOf(0.5f, 1f), pano.zoomChips.map { it.ratio })
+        assertEquals(1f, pano.zoomChips.single { it.active }.ratio)
+        assertEquals(ScreenMode.PANORAMA, pano.series)
+        assertEquals(setOf(Control.LIGHT), pano.rail.locked?.controls)
+        assertFalse(pano.showHelp || pano.showFilmchen || pano.canOpenSettings)
+        // One stop only: no pill, as in the series.
+        assertTrue(photo.toward(ScreenMode.PANORAMA, back.copy(zoomRange = ZoomRange(1f, 10f)), supportsDual = false).zoomChips.isEmpty())
+    }
+
+    @Test
     fun viewfinderShapeFollowsTheMode() {
         assertEquals(3f / 4f, viewfinderAspect(CaptureMode.PHOTO), 0f)
         assertEquals(9f / 16f, viewfinderAspect(CaptureMode.VIDEO), 0f)
