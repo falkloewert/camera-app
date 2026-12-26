@@ -76,7 +76,10 @@ fun pillSelection(selected: Int, count: Int, follow: Boolean = false): () -> Flo
     val use = LocalPillCircle.current ?: remember { PillCircleUse(PillCircle(), live = true) }
     val circle = use.circle
     // No circle on screen: start in place, before the first frame.
-    remember(circle) { if (circle.users == 0) circle.at = Animatable(cellFromMiddle(selected.toFloat(), count)) }
+    val at = remember(circle) {
+        if (circle.users == 0) circle.at = Animatable(cellFromMiddle(selected.toFloat(), count))
+        circle.at
+    }
     DisposableEffect(circle) {
         circle.users++
         onDispose { circle.users-- }
@@ -85,8 +88,8 @@ fun pillSelection(selected: Int, count: Int, follow: Boolean = false): () -> Flo
     val snaps by rememberUpdatedState(follow)
     LaunchedEffect(circle) {
         snapshotFlow { target }.collect { to ->
-            if (to != null) launch { if (snaps) circle.at.snapTo(to) else circle.at.animateTo(to, PillSelectionSpring) }
+            if (to != null) launch { if (snaps) at.snapTo(to) else at.animateTo(to, PillSelectionSpring) }
         }
     }
-    return { cellAtMiddle(circle.at.value, count) }
+    return { cellAtMiddle(at.value, count) }
 }

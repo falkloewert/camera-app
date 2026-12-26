@@ -66,6 +66,7 @@ import de.falkloewert.cameraapp.core.ui.components.levelled
 import de.falkloewert.cameraapp.core.ui.components.overhead
 import de.falkloewert.cameraapp.core.ui.components.rememberLevelMorph
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlin.math.*
 import kotlinx.coroutines.*
@@ -331,11 +332,16 @@ fun PanoramaScreen(
                 Modifier.testTag("PANO_LENS"),
             )
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = shutterBottom, start = 28.dp, end = 28.dp)) {
+        // The same places as in the camera's shutter row, so nothing moves when the mode changes between them (#374).
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = shutterBottom).padding(horizontal = CameraSpacing.Md),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             // Both share one place and cross-fade; the one on its way out takes no tap.
-            Box(Modifier.align(Alignment.CenterStart), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.size(SIDE_BUTTON), contentAlignment = Alignment.Center) {
                 Presence(if (busy) Presence.GONE else Presence.SHOWN) { thumbnail() }
-                Presence(if (busy) Presence.SHOWN else Presence.GONE) {
+                Presence(if (busy) Presence.SHOWN else Presence.GONE, Modifier.wrapContentSize(unbounded = true)) {
                     TextButton(onClick = { task?.cancel() }, modifier = Modifier.testTag("PANO_CANCEL")) { Text(stringResource(R.string.cancel)) }
                 }
             }
@@ -343,10 +349,12 @@ fun PanoramaScreen(
                 state = if (busy) ShutterButtonState.PhotoStop else ShutterButtonState.PhotoIdle,
                 enabled = active?.canFinish ?: (camera != null && ready),
                 contentDescription = stringResource(if (busy) R.string.finish else R.string.start),
-                onClick = ::shutter, modifier = Modifier.align(Alignment.Center),
+                onClick = ::shutter,
             )
-            Presence(if (busy) Presence.GONE else Presence.SHOWN, Modifier.align(Alignment.CenterEnd)) {
-                if (switchable) switchButton(::switchLens)
+            Box(Modifier.size(SIDE_BUTTON), contentAlignment = Alignment.Center) {
+                Presence(if (busy) Presence.GONE else Presence.SHOWN) {
+                    if (switchable) switchButton(::switchLens)
+                }
             }
         }
         chrome(busy, lens)
@@ -365,6 +373,9 @@ private val DEGREE = 5.dp
 private val RING = 28.dp
 private val DOT = 8.dp
 private val REACH = 150.dp
+
+/** Thumbnail and lens switch, the size they have in the camera (`docs/DESIGN-SYSTEM.md` §6.4). */
+private val SIDE_BUTTON = 56.dp
 
 private fun lerp(from: Float, to: Float, part: Float) = from + (to - from) * part
 

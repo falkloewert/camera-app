@@ -284,7 +284,7 @@ internal fun ProPanel(
     // A rebind takes the values away for a moment; the tiles wait for it instead of turning grey and back.
     var settled by remember { mutableStateOf(state) }
     if (!state.isBinding) settled = state
-    val changed = state.adjustmentBadge != null
+    val changed = settled.adjustmentBadge != null
     val entry = ControlMap.entry(settled.screenMode)
     val nightSession = settled.screenMode == ScreenMode.NIGHT || settled.screenMode == ScreenMode.ASTRO || settled.nightShutter
     // The night tile appears while auto night is on, in night mode, and stays while it is the open tile (#218).
