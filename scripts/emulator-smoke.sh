@@ -365,6 +365,12 @@ tap_ui "30x faster|30-fach schneller"
 sleep 1
 find_ui "Speed|Geschwindigkeit" >/dev/null
 capture_shot "06b-time-lapse-speed"
+# The two times are one sum with the speed: setting one calculates the other (#219)
+tap_ui "Record for"
+tap_ui "5 min"
+find_ui "Stops after 5 min · 10 s video" >/dev/null
+capture_shot "06c-time-lapse-length"
+tap_ui "No limit"
 adb shell input keyevent KEYCODE_BACK
 find_ui "Time-lapse: 30x faster" >/dev/null
 assert_alive "time_lapse_speed"
