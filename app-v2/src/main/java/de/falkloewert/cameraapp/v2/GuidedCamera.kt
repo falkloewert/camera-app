@@ -75,6 +75,7 @@ internal fun GuidedCamera(
             shutterBottom = footer.shutterBottom,
             viewfinder = { PhotoViewfinder(footer, it) },
             cover = { cover.Content(preview) },
+            beforeRebind = { preview?.let { cover.freeze(it) } },
             switchButton = { flip ->
                 SideEffect { flipLens = flip }
                 LensSwitchButton(enabled = true, angle, switchTurn, onClick = flip)

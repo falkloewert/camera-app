@@ -71,6 +71,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlin.math.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,6 +88,8 @@ fun PanoramaScreen(
     viewfinder: @Composable (@Composable BoxScope.() -> Unit) -> Unit,
     /** Lies on the preview until that delivers. */
     cover: @Composable () -> Unit,
+    /** Another lens or stop: the running session closes after this. */
+    beforeRebind: suspend () -> Unit,
     switchButton: @Composable (() -> Unit) -> Unit,
     thumbnail: @Composable () -> Unit,
     chrome: @Composable BoxScope.(busy: Boolean, lens: CameraCapability) -> Unit,
@@ -145,19 +148,32 @@ fun PanoramaScreen(
             task?.cancel()
         }
     }
-    LaunchedEffect(started, facing, zoom, retry) {
+    val wanted by rememberUpdatedState(facing to zoom)
+    val latestBeforeRebind by rememberUpdatedState(beforeRebind)
+    LaunchedEffect(started, retry) {
         if (!started) return@LaunchedEffect
+        var session: PanoramaCamera? = null
         try {
-            val session = PanoramaCamera.open(context, owner, preview.surfaceProvider, facing, zoom)
-            camera = session
-            try { awaitCancellation() } finally {
-                camera = null
-                session.close()
+            snapshotFlow { wanted }.collectLatest { (lensFacing, stop) ->
+                try {
+                    session?.let {
+                        camera = null
+                        latestBeforeRebind()
+                        it.close()
+                        session = null
+                    }
+                    session = PanoramaCamera.open(context, owner, preview.surfaceProvider, lensFacing, stop)
+                    camera = session
+                } catch (e: Exception) {
+                    // Another lens or stop meanwhile, or the screen leaves: not a failure.
+                    currentCoroutineContext().ensureActive()
+                    Log.w("Panorama", "Cannot bind photo session", e)
+                    message = R.string.camera_failed
+                }
             }
-        } catch (e: Exception) {
-            ensureActive()
-            Log.w("Panorama", "Cannot bind photo session", e)
-            message = R.string.camera_failed
+        } finally {
+            camera = null
+            session?.close()
         }
     }
     LaunchedEffect(preview) { onPreview(preview) }
