@@ -535,6 +535,7 @@ internal fun CameraScreen(
                                     shown.isPaused,
                                     shown.mode,
                                     shown.timeLapseFactor,
+                                    shown.timeLapseLimit,
                                     filmchenName = filmchen?.let { recordingName(it) },
                                 )
                             TopSlot.MIC_HINT -> Tagged(Control.MIC_HINT) { MicHint(onMicHintClick) }

@@ -7,14 +7,14 @@ package de.falkloewert.cameraapp.core.camera
  */
 object TimeLapse {
 
-    /** Speed-ups offered, fixed when the recording starts. */
-    val FACTORS = listOf(5, 10, 30, 120)
+    /** Speed-ups offered, fixed when the recording starts: few big steps up to a growing plant (#217). */
+    val FACTORS = listOf(5, 10, 30, 60, 120, 300, 600, 1800)
 
     const val DEFAULT_FACTOR = 5
 
     const val PLAYBACK_FPS = 30
 
-    /** Real time between two kept frames: 5x keeps 6 frames per second, 120x one every 4 s. */
+    /** Real time between two kept frames: 5x keeps 6 frames per second, 1800x one a minute. */
     fun frameIntervalNanos(factor: Int): Long = factor * 1_000_000_000L / PLAYBACK_FPS
 
     /** Expected clip length of a recording that ran [recordingMs]. */
@@ -33,7 +33,7 @@ object TimeLapse {
 /**
  * Picks the frames of a time lapse: the first one, then the first at or after each interval. The schedule
  * follows a fixed grid, so camera jitter does not slow the rate down; a gap longer than an interval (the
- * camera paused) restarts the grid instead of letting a burst of frames through. Not thread-safe.
+ * camera stood still) restarts the grid instead of letting a burst of frames through. Not thread-safe but for [paused].
  */
 class FrameSelector(private val intervalNanos: Long) {
 
@@ -42,8 +42,24 @@ class FrameSelector(private val intervalNanos: Long) {
     }
 
     private var nextDue: Long? = null
+    private var pausedSince: Long? = null
+
+    /**
+     * The recording is paused (#219): nothing is kept and the time does not count. Going on, the next frame is due after
+     * what was left of its interval; at 1800x a frame lost in the pause would cost a whole minute.
+     */
+    @Volatile
+    var paused = false
 
     fun keep(timestampNanos: Long): Boolean {
+        if (paused) {
+            if (pausedSince == null) pausedSince = timestampNanos
+            return false
+        }
+        pausedSince?.let { since ->
+            nextDue = nextDue?.plus(timestampNanos - since)
+            pausedSince = null
+        }
         val due = nextDue
         if (due != null && timestampNanos < due) return false
         nextDue = if (due == null || timestampNanos - due >= intervalNanos) {

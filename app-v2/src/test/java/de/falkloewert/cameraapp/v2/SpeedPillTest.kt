@@ -47,11 +47,9 @@ class SpeedPillTest {
 
     @Test fun choicesRunFromSlowestToFastestAndKeepTheActiveOne() {
         val slowMotion = checkNotNull(screen(slow).speedSettingOptions())
-        assertEquals(listOf(SpeedOption(ScreenMode.SLOW_MOTION, 8, 240), SpeedOption(ScreenMode.SLOW_MOTION, 4, 120)), slowMotion.options)
+        assertEquals(listOf(SpeedOption(8, 240), SpeedOption(4, 120)), slowMotion.options)
         assertEquals(slowMotion.options.first(), slowMotion.selected)
-        val timeLapse = checkNotNull(screen(lapse).speedSettingOptions())
-        assertEquals(listOf(5, 10, 30, 120), timeLapse.options.map { it.factor })
-        assertEquals(5, timeLapse.selected.factor)
+        assertNull("time lapse has a wheel", screen(lapse).speedSettingOptions())
         assertEquals("1/8×", speedChipLabel(ScreenMode.SLOW_MOTION, 8))
         assertEquals("120×", speedChipLabel(ScreenMode.TIME_LAPSE, 120))
     }

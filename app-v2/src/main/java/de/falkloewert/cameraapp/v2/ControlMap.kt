@@ -96,8 +96,14 @@ enum class Control(val label: String, val place: Place) {
     PRO_NIGHT("Nacht", Place.PRO_PANEL),
     /** The speed tile of the Regler-Blatt (#265): slow motion and time lapse open the sheet on it. */
     PRO_SPEED("Geschwindigkeit", Place.PRO_PANEL),
-    /** Speed choices over the shutter while [PRO_SPEED] is open (#265), in the zoom pill's place. */
+    /** Speed choices over the shutter while [PRO_SPEED] is open (#265), in the zoom pill's place; time lapse with a wheel (#217). */
     SPEED_SETTING("Geschwindigkeit-Stufen", Place.ABOVE_SHUTTER),
+    /** Time lapse (#219): ends by itself after so much filming. Coupled with [PRO_CLIP_LENGTH] through the speed. */
+    PRO_RECORD_TIME("Aufnahmedauer", Place.PRO_PANEL),
+    /** Time lapse (#219): ends by itself once the video is so long. */
+    PRO_CLIP_LENGTH("Videolänge", Place.PRO_PANEL),
+    /** Times over the shutter while [PRO_RECORD_TIME] or [PRO_CLIP_LENGTH] is open, stops and wheel. */
+    LENGTH_SETTING("Längen-Stufen mit Rad", Place.ABOVE_SHUTTER),
 
     /** Right of the shutter, never while recording: there [VIDEO_PHOTO] takes the place and [RECORDING_LENS_SWITCH] moves up (#195). */
     LENS_SWITCH("Kamera wechseln", Place.SHUTTER_ROW),
@@ -259,8 +265,9 @@ object ControlMap {
         ModeEntry(
             ScreenMode.TIME_LAPSE, "Zeitraffer", CaptureWorld.VIDEO,
             setOf(
-                Control.HELP, Control.LEVEL, Control.SPEED_PILL, Control.PRO_SPEED, Control.SPEED_SETTING, Control.BRIGHTNESS, Control.ADJUSTMENTS,
-                Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER,
+                Control.HELP, Control.LEVEL, Control.SPEED_PILL, Control.PRO_SPEED, Control.SPEED_SETTING, Control.PRO_RECORD_TIME,
+                Control.PRO_CLIP_LENGTH, Control.LENGTH_SETTING, Control.BRIGHTNESS, Control.ADJUSTMENTS,
+                Control.WARMTH, Control.ZOOM, Control.LENS_SWITCH, Control.PAUSE, Control.SETTINGS, Control.LIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER,
                 Control.GRID, Control.VIDEO_QUALITY,
             ),
         ),

@@ -546,6 +546,23 @@ class AgentControlTest {
     }
 
     @Test
+    fun aTimeLapseEndsAfterARecordingTimeOrAVideoLength() {
+        assertEquals("nicht-verfuegbar", run("aufnahmedauer", "300").fehler)
+        assertTrue(run("status").json.contains("\"laenge\":null"))
+
+        run("modus", "zeitraffer")
+        run("staerke", "30")
+        assertTrue(run("status").json, run("status").json.contains("\"laenge\":{\"aufnahmedauer\":null,\"videolaenge\":null,\"gesetzt\":null}"))
+        assertTrue(run("aufnahmedauer", "300").ok)
+        assertTrue(run("status").json, run("status").json.contains("\"laenge\":{\"aufnahmedauer\":300.0,\"videolaenge\":10.0,\"gesetzt\":\"aufnahmedauer\"}"))
+        assertTrue(run("videolaenge", "20").ok)
+        assertTrue(run("status").json, run("status").json.contains("\"laenge\":{\"aufnahmedauer\":600.0,\"videolaenge\":20.0,\"gesetzt\":\"videolaenge\"}"))
+        assertEquals("unbekannt", run("videolaenge", "7").fehler)
+        assertTrue(run("videolaenge", "unbegrenzt").ok)
+        assertTrue(run("status").json.contains("\"gesetzt\":null"))
+    }
+
+    @Test
     fun brightnessAndWarmthLikeTheSlidersAndTheBadgeResetsBoth() {
         assertTrue(run("status").json, run("status").json.contains("\"helligkeit\":{\"wert\":0,\"min\":-12,\"max\":12},\"warm\":0.0"))
 

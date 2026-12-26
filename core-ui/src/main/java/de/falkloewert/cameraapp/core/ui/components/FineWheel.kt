@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.core.ui.components
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -62,6 +63,7 @@ fun FineWheel(
     strokes: IntRange,
     label: (Int) -> String?,
     modifier: Modifier = Modifier,
+    spacing: Dp = CameraUiMetrics.WheelStrokeSpacing,
     glyphAngle: State<Float>? = null,
 ) {
     val measurer = rememberTextMeasurer()
@@ -73,12 +75,12 @@ fun FineWheel(
             // Its own layer, so the fade at the ends only eats the scale.
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
     ) {
-        val spacing = CameraUiMetrics.WheelStrokeSpacing.toPx()
+        val gap = spacing.toPx()
         val fade = CameraUiMetrics.WheelFade.toPx()
         val top = 8.dp.toPx()
         val labelY = 35.dp.toPx()
         for (stroke in strokes) {
-            val x = center.x + (stroke - position) * spacing
+            val x = center.x + (stroke - position) * gap
             if (x < -fade || x > size.width + fade) continue
             val text = label(stroke)
             if (text == null) {
@@ -103,6 +105,9 @@ fun FineWheel(
     }
 }
 
+/** Quick and without a bounce: a step jumps under the pointer, it does not wobble there. */
+private val StepSpring = spring<Float>(stiffness = 3_000f)
+
 /**
  * A [pill] of buttons that grows into the [FineWheel] while a finger drags it sideways or while [pinching], with the
  * exact value in a badge above, and folds back when let go (`docs/DESIGN-SYSTEM.md` §6.3). The badge lies outside the
@@ -111,7 +116,7 @@ fun FineWheel(
  */
 @Composable
 fun WheelPill(
-    scale: WheelScale,
+    scale: Wheel,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onValue: (Float) -> Unit,
@@ -140,6 +145,9 @@ fun WheelPill(
         last[0] = current
     }
 
+    val at = scale.position(current)
+    val shownAt = if (scale.glides) animateFloatAsState(at, StepSpring, label = "wheelStep").value else at
+
     val latestValue by rememberUpdatedState(value)
     val latestRange by rememberUpdatedState(range)
     val latestOnValue by rememberUpdatedState(onValue)
@@ -159,7 +167,7 @@ fun WheelPill(
                         // [dx] is a difference, so the pill growing under the finger does not count as a move.
                         change.consume()
                         val limits = latestRange
-                        position = (position - dx / CameraUiMetrics.WheelStrokeSpacing.toPx())
+                        position = (position - dx / scale.spacing.toPx())
                             .coerceIn(scale.position(limits.start), scale.position(limits.endInclusive))
                         val next = scale.value(position).coerceIn(limits)
                         dragged = next
@@ -177,9 +185,10 @@ fun WheelPill(
             if (wheel) {
                 FineWheel(
                     modifier = Modifier.graphicsLayer { alpha = morph.value },
-                    position = scale.position(current),
+                    position = shownAt,
                     strokes = scale.strokesIn(range),
                     label = { stroke -> scale.markAt(stroke)?.let { label(it, false) } },
+                    spacing = scale.spacing,
                     glyphAngle = glyphAngle,
                 )
             }

@@ -602,7 +602,8 @@ object CameraStateReducer {
             // A recording that just ended on its own takes a late tap silently, like a late stop.
             CameraAction.PauseRecording -> when {
                 !state.isRecording || state.isStopping || state.isPaused -> ignore(state)
-                state.mode != CaptureMode.VIDEO -> reject(state, CameraErrorCode.NOT_READY, "${state.mode} does not pause")
+                state.mode != CaptureMode.VIDEO && state.mode != CaptureMode.TIME_LAPSE ->
+                    reject(state, CameraErrorCode.NOT_READY, "${state.mode} does not pause")
                 else -> accept(state.copy(isPaused = true))
             }
 

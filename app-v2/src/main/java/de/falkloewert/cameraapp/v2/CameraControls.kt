@@ -115,7 +115,7 @@ internal fun Controls(
         contentAlignment = Alignment.BottomCenter,
     ) {
         Box(Modifier.padding(bottom = footer.zoomBottom), contentAlignment = Alignment.BottomCenter) {
-            ShutterPillSlot(state, panel != null, activeTile, pinching, glyphAngle, viewModel)
+            ShutterPillSlot(state, panel != null, activeTile, pinching, glyphAngle, viewModel, onPanelHint)
             FadeAway(
                 state.astroNotice,
                 durationMs = if (state.astroNotice == AstroNotice.SHAKE) FADE_MS else ASTRO_TIP_FADE_MS,
@@ -287,7 +287,7 @@ internal fun resolveActiveProTile(selected: Control, state: CameraScreenState): 
     val mode = state.screenMode
     return when {
         selected == Control.PRO_NIGHT && ControlMap.allows(mode, Control.PRO_NIGHT) -> Control.PRO_NIGHT
-        selected == Control.PRO_SPEED && ControlMap.allows(mode, Control.PRO_SPEED) -> Control.PRO_SPEED
+        LapseDial.of(selected) != null && ControlMap.allows(mode, selected) -> selected
         selected in proTiles && state.ruler(selected) != null -> selected
         ControlMap.allows(mode, Control.PRO_SPEED) -> Control.PRO_SPEED
         else -> proTiles.firstOrNull { state.ruler(it) != null }

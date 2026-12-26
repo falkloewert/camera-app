@@ -586,7 +586,7 @@ class CameraStateReducerTest {
     }
 
     @Test
-    fun onlyARunningVideoRecordingPausesAndResumes() {
+    fun onlyARunningVideoOrTimeLapsePausesAndResumes() {
         val running = bound(mode = CaptureMode.VIDEO, recording = true)
         val paused = reduce(running, CameraAction.PauseRecording)
         assertTrue(paused.accepted)
@@ -600,9 +600,9 @@ class CameraStateReducerTest {
         assertTrue(resumed.accepted)
         assertFalse(resumed.state.isPaused)
         assertFalse(reduce(running, CameraAction.ResumeRecording).accepted)
-        // High-speed session and retimed clip: no pause; nor without or after the end of a recording.
+        // A high-speed session: no pause; nor without or after the end of a recording.
         assertFalse(reduce(bound(mode = CaptureMode.SLOW_MOTION, recording = true), CameraAction.PauseRecording).accepted)
-        assertFalse(reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.PauseRecording).accepted)
+        assertTrue(reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.PauseRecording).state.isPaused)
         assertFalse(reduce(bound(mode = CaptureMode.VIDEO), CameraAction.PauseRecording).accepted)
         val stopping = reduce(paused.state, CameraAction.StopRecording).state
         assertFalse(reduce(stopping, CameraAction.ResumeRecording).accepted)

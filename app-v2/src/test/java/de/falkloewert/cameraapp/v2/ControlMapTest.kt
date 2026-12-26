@@ -82,12 +82,16 @@ class ControlMapTest {
         for (control in listOf(Control.SPEED_PILL, Control.PRO_SPEED, Control.SPEED_SETTING)) {
             assertEquals("$control", listOf(ScreenMode.SLOW_MOTION, ScreenMode.TIME_LAPSE), modesWith(control))
         }
+        // How long: only a time lapse ends by itself (#219).
+        for (control in listOf(Control.PRO_RECORD_TIME, Control.PRO_CLIP_LENGTH, Control.LENGTH_SETTING)) {
+            assertEquals("$control", listOf(ScreenMode.TIME_LAPSE), modesWith(control))
+        }
         // High-speed and time-lapse clips carry no sound.
         assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.MIC_HINT))
         // Every standard capture can go into a Filmchen, the engine's capture folder applies to photos and recordings alike.
         assertEquals(standard, modesWith(Control.FILMCHEN))
-        // Only the engine's VIDEO recording pauses (CameraStateReducer: PauseRecording).
-        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO), modesWith(Control.PAUSE))
+        // The high-speed session does not pause (CameraStateReducer: PauseRecording).
+        assertEquals(listOf(ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO, ScreenMode.TIME_LAPSE), modesWith(Control.PAUSE))
         // The frame belongs to the photo world; slow motion and the dual camera record their own quality.
         assertEquals(listOf(ScreenMode.ASTRO, ScreenMode.NIGHT, ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO), modesWith(Control.PHOTO_ASPECT))
         // The self-timer is in every mode, one value for photo and video (#180); astro has its own countdown (#224).

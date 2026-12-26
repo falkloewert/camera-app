@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -40,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -164,6 +166,8 @@ private fun Control.tileLabel() = when (this) {
     Control.PRO_SHUTTER -> R.string.pro_time
     Control.PRO_NIGHT -> R.string.night_mode
     Control.PRO_SPEED -> R.string.pro_speed
+    Control.PRO_RECORD_TIME -> R.string.pro_record_time
+    Control.PRO_CLIP_LENGTH -> R.string.pro_clip_length
     else -> error("No tile for $this")
 }
 
@@ -176,14 +180,22 @@ private fun Control.tileIcon(mode: ScreenMode): Int? = when (this) {
     Control.PRO_SHUTTER -> R.drawable.ic_shutter_speed
     Control.PRO_NIGHT -> R.drawable.ic_night
     Control.PRO_SPEED -> speedModeIcon(mode)
+    // Always their value, see [TileText].
+    Control.PRO_RECORD_TIME, Control.PRO_CLIP_LENGTH -> null
     else -> error("No tile for $this")
 }
 
-/** One tile of a sheet: symbol (ISO is a word instead) and [label]. */
+/** Stands in a tile instead of a symbol. [faint]: nobody set it, it is calculated from its neighbours. */
+@Immutable
+private data class TileText(val text: String, val faint: Boolean = false)
+
+/** One tile of a sheet: symbol (or [text]) and [label]. */
 @Composable
-private fun Tile(@DrawableRes icon: Int?, label: String, active: Boolean, angle: State<Float>, modifier: Modifier = Modifier) {
+private fun Tile(
+    @DrawableRes icon: Int?, label: String, active: Boolean, angle: State<Float>, modifier: Modifier = Modifier, text: TileText? = null,
+) {
     Column(modifier.widthIn(min = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        TileIcon(icon, active, angle)
+        TileIcon(icon, text, active, angle)
         Text(
             label, Modifier.padding(top = CameraSpacing.Xs),
             color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall, maxLines = 1,
@@ -192,7 +204,7 @@ private fun Tile(@DrawableRes icon: Int?, label: String, active: Boolean, angle:
 }
 
 @Composable
-private fun TileIcon(@DrawableRes icon: Int?, active: Boolean, angle: State<Float>) {
+private fun TileIcon(@DrawableRes icon: Int?, text: TileText?, active: Boolean, angle: State<Float>) {
     val colors = MaterialTheme.colorScheme
     val glyph by animateColorAsState(if (active) CameraChromeColors.cameraOnAccent else colors.onSurface, tween(TAP_MS), label = "tileGlyph")
     val fill by animateColorAsState(if (active) colors.primary else colors.surfaceContainer, tween(TAP_MS), label = "tileFill")
@@ -201,12 +213,28 @@ private fun TileIcon(@DrawableRes icon: Int?, active: Boolean, angle: State<Floa
         contentAlignment = Alignment.Center,
     ) {
         val rotate = Modifier.graphicsLayer { rotationZ = angle.value }
-        if (icon != null) Icon(painterResource(icon), null, rotate, tint = glyph)
-        else Text(stringResource(R.string.pro_iso), rotate, color = glyph, style = MaterialTheme.typography.labelLarge)
+        if (text != null) {
+            Text(
+                text.text,
+                Modifier.wrapContentWidth(unbounded = true).graphicsLayer {
+                    rotationZ = angle.value
+                    val fit = if (size.width > 0f) (TILE_TEXT.toPx() / size.width).coerceAtMost(1f) else 1f
+                    scaleX = fit
+                    scaleY = fit
+                },
+                color = if (text.faint) glyph.copy(alpha = 0.7f) else glyph,
+                style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
+            )
+        } else if (icon != null) {
+            Icon(painterResource(icon), null, rotate, tint = glyph)
+        }
     }
 }
 
 private val SheetCorner = 24.dp
+
+/** Widest a value may get in its 56 dp tile, a wider one shrinks. */
+private val TILE_TEXT = 48.dp
 
 /** Stroke just the lip and its two arcs, leaving the sides and navigation area black. */
 private fun Modifier.sheetSurface() = clip(RoundedCornerShape(topStart = SheetCorner, topEnd = SheetCorner))
@@ -269,7 +297,7 @@ internal fun PanoSheet(kinds: List<ScreenMode>, chosen: ScreenMode, angle: State
 internal fun ScreenMode.kindIcon(): Int = if (this == ScreenMode.SPHERE) R.drawable.ic_sphere else R.drawable.ic_panorama
 
 /** Every tile the sheet may show, in its order. */
-private val sheetTiles = listOf(Control.PRO_NIGHT, Control.PRO_SPEED) + proTiles
+private val sheetTiles = listOf(Control.PRO_NIGHT) + LapseDial.entries.map { it.tile } + proTiles
 
 @Composable
 internal fun ProPanel(
@@ -284,6 +312,9 @@ internal fun ProPanel(
     // A rebind takes the values away for a moment; the tiles wait for it instead of turning grey and back.
     var settled by remember { mutableStateOf(state) }
     if (!state.isBinding) settled = state
+    // The recording or a countdown takes the choice away while the sheet still slides down.
+    var lapse by remember { mutableStateOf(state.lapse) }
+    state.lapse?.let { lapse = it }
     val changed = settled.adjustmentBadge != null
     val entry = ControlMap.entry(settled.screenMode)
     val nightSession = settled.screenMode == ScreenMode.NIGHT || settled.screenMode == ScreenMode.ASTRO || settled.nightShutter
@@ -301,7 +332,7 @@ internal fun ProPanel(
                 sheetTiles.forEach { place ->
                     FadeAway(place.takeIf { it in tiles }, slide = Orientation.Horizontal) { tile ->
                         val unavailable = tile in entry.unavailable || (tile == Control.PRO_WARMTH && nightSession)
-                        val enabled = tile == Control.PRO_NIGHT || tile == Control.PRO_SPEED || (!unavailable && settled.ruler(tile) != null)
+                        val enabled = tile == Control.PRO_NIGHT || LapseDial.of(tile) != null || (!unavailable && settled.ruler(tile) != null)
                         val hint = stringResource(
                             when {
                                 unavailable -> unavailableReason(settled.screenMode)
@@ -311,13 +342,29 @@ internal fun ProPanel(
                         )
                         val current = active == tile
                         val tileAlpha = animateFloatAsState(if (enabled) 1f else LOCKED_ALPHA, tween(FADE_MS), label = "tile")
+                        // All three as one sum, so the speed shows its number too.
+                        val dial = LapseDial.of(tile).takeIf { settled.screenMode == ScreenMode.TIME_LAPSE }
+                        val sum = lapse
+                        val text = when {
+                            dial != null && sum != null -> TileText(sum.tileText(dial), faint = sum.calculated(dial))
+                            tile == Control.PRO_ISO -> TileText(stringResource(R.string.pro_iso))
+                            else -> null
+                        }
+                        val spoken = if (dial == null || sum == null) null else {
+                            val value = dial.long(sum.value(dial))
+                            if (sum.calculated(dial)) stringResource(R.string.time_lapse_calculated, value) else value
+                        }
                         Tile(
                             tile.tileIcon(settled.screenMode), stringResource(tile.tileLabel()), current, angle,
                             Modifier
                                 .padding(end = CameraSpacing.Md)
                                 .graphicsLayer { alpha = tileAlpha.value }.testTag(tile.name)
-                                .semantics { selected = current; if (!enabled) stateDescription = hint }
+                                .semantics {
+                                    selected = current
+                                    if (!enabled) stateDescription = hint else if (spoken != null) stateDescription = spoken
+                                }
                                 .clickable(role = Role.Button) { if (enabled) panel.selected = tile else onHint(hint) },
+                            text,
                         )
                     }
                 }

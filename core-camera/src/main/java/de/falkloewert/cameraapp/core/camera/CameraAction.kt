@@ -170,7 +170,7 @@ sealed interface CameraAction {
     data object StartRecording : CameraAction
     data object StopRecording : CameraAction
 
-    /** Pauses a running video recording, see [CameraUiState.isPaused]; not slow motion or time lapse. */
+    /** Pauses a running video or time lapse, see [CameraUiState.isPaused]; not slow motion. */
     data object PauseRecording : CameraAction
 
     /** Continues a paused recording in the same clip. */

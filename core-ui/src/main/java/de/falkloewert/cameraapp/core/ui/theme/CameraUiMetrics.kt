@@ -14,6 +14,9 @@ object CameraUiMetrics {
     val ZoomCellSize = 48.dp
     val ZoomActiveCircleDiameter = 44.dp
 
+    /** Widest a number may get in the circle, a wider one shrinks. */
+    val WheelCellText = 40.dp
+
     /** From the top of the shutter's touch target to the pill. */
     val ZoomPillGap = 29.dp
 
