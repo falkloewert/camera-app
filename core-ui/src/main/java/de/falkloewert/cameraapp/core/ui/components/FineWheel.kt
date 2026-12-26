@@ -106,7 +106,8 @@ fun FineWheel(
 /**
  * A [pill] of buttons that grows into the [FineWheel] while a finger drags it sideways or while [pinching], with the
  * exact value in a badge above, and folds back when let go (`docs/DESIGN-SYSTEM.md` §6.3). The badge lies outside the
- * layout, so nothing moves. [pill] brings no background of its own. [haptics] off (recording): no tick per stroke.
+ * layout, so nothing moves. The surface is the [MorphPill] around it, neither this nor [pill] brings one. [haptics] off
+ * (recording): no tick per stroke.
  */
 @Composable
 fun WheelPill(
@@ -123,7 +124,6 @@ fun WheelPill(
     pill: @Composable (adjusting: Boolean) -> Unit,
 ) {
     val view = LocalView.current
-    val container = CameraChromeColors.overlayContainer
     var dragged by remember { mutableStateOf<Float?>(null) }
     val current = dragged ?: value
     val shown = pinching || dragged != null
@@ -169,9 +169,7 @@ fun WheelPill(
                     val width = lerp(pillWidth, CameraUiMetrics.WheelWidth, morph.value).roundToPx()
                     val placeable = measurable.measure(Constraints.fixed(width, CameraUiMetrics.ZoomPillHeight.roundToPx()))
                     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                }
-                .clip(CircleShape)
-                .background(container),
+                },
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.requiredWidth(pillWidth).graphicsLayer { alpha = 1f - morph.value }) { pill(shown) }

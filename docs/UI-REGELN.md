@@ -115,6 +115,6 @@ Englisch, kurz, ohne Fachwort, wo es ein normales gibt. Nur das erste Wort groß
 7. **Schrift:** Roboto Flex. Hervorheben mit SemiBold und Weiß, nicht mit Farbe, Unterstreichung oder Großbuchstaben.
 8. **Symbole:** gefüllter Material-Stil, einfarbig. „Aus“ ist dasselbe Symbol durchgestrichen. Text am Knopf nur, wenn das Symbol allein nicht reicht.
 9. **Drehen:** Das Layout bleibt stehen, nur die Symbole drehen sich mit.
-10. **Bewegung:** Ein- und Ausblenden 250 ms, Antwort auf einen Tipp 80 ms, Auswahl gleitet mit leichter Feder. Alles über `Presence`, `FadeAway` und `ChoicePill`, nie ein nacktes `if`. Keine Bewegung nur zur Zierde.
+10. **Bewegung:** Ein- und Ausblenden 250 ms, Antwort auf einen Tipp 80 ms, Auswahl gleitet mit leichter Feder. Wird eine Pille zu einer anderen, verwandelt sie sich (`MorphPill`), sie wird nie ausgetauscht. Alles über `Presence`, `FadeAway`, `MorphPill` und `ChoicePill`, nie ein nacktes `if`. Keine Bewegung nur zur Zierde.
 11. **Spürbar:** Vibrieren beim Auslösen, Einrasten und bei jeder Stufe. Beim Filmen nicht für Zoom oder Foto, das Mikrofon hört es.
 12. **Bausteine zuerst:** Erst in `:core-ui` nachsehen, dann bauen. Gleiches sieht in Kamera, Panorama, Galerie und Editor gleich aus.

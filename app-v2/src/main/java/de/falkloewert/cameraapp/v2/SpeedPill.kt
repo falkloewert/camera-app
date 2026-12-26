@@ -3,7 +3,6 @@ package de.falkloewert.cameraapp.v2
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.format.ZoomFormatter
@@ -57,18 +56,18 @@ internal fun CameraScreenState.speedSettingOptions(): SpeedSettingOptions? = whe
  * night and pano pills. A tap opens the sheet on [Control.PRO_SPEED] while [SpeedPillState.open] is true.
  */
 @Composable
-internal fun SpeedPill(pill: SpeedPillState, onTap: () -> Unit, modifier: Modifier = Modifier) {
+internal fun speedFace(pill: SpeedPillState): DockFace {
     val modeLabel = stringResource(if (pill.mode == ScreenMode.SLOW_MOTION) R.string.mode_slow_motion else R.string.mode_time_lapse)
-    val valueDesc = stringResource(
+    val value = stringResource(
         if (pill.mode == ScreenMode.SLOW_MOTION) R.string.slow_motion_rate else R.string.time_lapse_factor,
         pill.factor,
     )
-    DockPill(
+    return DockFace(
+        Control.SPEED_PILL,
         icon = speedModeIcon(pill.mode),
         text = speedChipLabel(pill.mode, pill.factor),
-        description = stringResource(R.string.speed_pill, modeLabel, valueDesc),
-        onTap = onTap.takeIf { pill.open },
-        modifier = modifier,
+        description = stringResource(R.string.speed_pill, modeLabel, value),
+        open = pill.open,
     )
 }
 

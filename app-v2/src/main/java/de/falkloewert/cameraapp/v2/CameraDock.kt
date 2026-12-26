@@ -51,33 +51,31 @@ internal fun Dock(
             WorldSwitch(world = state.world, onSelect = viewModel::selectWorld, glyphAngle = glyphAngle)
         }
         Box(Modifier.weight(1f).heightIn(min = CameraSpacing.MinTouchTarget), contentAlignment = Alignment.CenterEnd) {
-            // Binding may take longer than the fade. Keep the last symbol until its replacement is ready.
-            var lastPro by remember(state.screenMode) { mutableStateOf(false) }
-            var lastMoon by remember(state.screenMode) { mutableStateOf<NightPillState?>(null) }
-            var lastSpeed by remember(state.screenMode) { mutableStateOf<SpeedPillState?>(null) }
+            val regler = DockFace(Control.PRO, R.drawable.ic_settings, null, stringResource(R.string.pro_open))
+            val night = state.nightPill?.let { nightFace(it) }
+            val speed = state.speedPill?.let { speedFace(it) }
+            // Binding photo, the camera cannot say yet whether auto night runs: the moon stays until it can, everything
+            // else is the Regler already.
+            var last by remember { mutableStateOf<DockFace?>(null) }
             if (!state.photoDockBinding) {
-                lastPro = state.canOpenPro && state.nightPill == null && state.speedPill == null
-                lastMoon = state.nightPill
-                lastSpeed = state.speedPill
+                last = night ?: speed ?: regler.takeIf { state.canOpenPro }
+            } else if (last?.control != Control.NIGHT_PILL) {
+                last = regler
             }
             // Taps count while the camera binds too: the sheet opens at once, its values follow.
-            Box {
-                FadeAway(true.takeIf { lastPro }) {
-                    Box(Modifier.proSheetDrag(sheet, state.proSheetAllowed)) {
-                        DockButton(Control.PRO, R.drawable.ic_settings, R.string.pro_open, glyphAngle) {
-                            onOpenPanel(Control.PRO_BRIGHTNESS)
-                        }
-                    }
-                }
-                FadeAway(lastMoon) { pill ->
-                    Tagged(Control.NIGHT_PILL) {
-                        NightPill(pill, onTap = { onOpenPanel(Control.PRO_NIGHT) })
-                    }
-                }
-                FadeAway(lastSpeed) { pill ->
-                    Tagged(Control.SPEED_PILL) {
-                        SpeedPill(pill, onTap = { onOpenPanel(Control.PRO_SPEED) })
-                    }
+            FadeAway(last) { face ->
+                DockPill(
+                    face,
+                    glyphAngle,
+                    Modifier.proSheetDrag(sheet, state.proSheetAllowed && face.control == Control.PRO),
+                ) {
+                    onOpenPanel(
+                        when (face.control) {
+                            Control.NIGHT_PILL -> Control.PRO_NIGHT
+                            Control.SPEED_PILL -> Control.PRO_SPEED
+                            else -> Control.PRO_BRIGHTNESS
+                        },
+                    )
                 }
             }
         }

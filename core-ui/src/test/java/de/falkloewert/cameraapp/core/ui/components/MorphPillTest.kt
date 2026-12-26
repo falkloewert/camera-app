@@ -1,0 +1,32 @@
+package de.falkloewert.cameraapp.core.ui.components
+
+import androidx.compose.ui.unit.IntSize
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class MorphPillTest {
+    private val zoom = IntSize(192, 48)
+    private val ruler = IntSize(288, 48)
+
+    @Test fun aloneThePillIsAsBigAsItsContent() {
+        assertEquals(zoom, morphSize(listOf(zoom to 1f), from = null))
+    }
+
+    @Test fun halfwayItIsBetweenBothAndEndsWithoutAJump() {
+        assertEquals(zoom, morphSize(listOf(zoom to 1f, ruler to 0f), from = null))
+        assertEquals(IntSize(240, 48), morphSize(listOf(zoom to 0.5f, ruler to 0.5f), from = null))
+        assertEquals(ruler, morphSize(listOf(zoom to 0f, ruler to 1f), from = null))
+        assertEquals(ruler, morphSize(listOf(ruler to 1f), from = null))
+    }
+
+    @Test fun aThirdContentStartsFromTheWidthOnScreen() {
+        val dock = IntSize(48, 48)
+        assertEquals(IntSize(240, 48), morphSize(listOf(zoom to 0.5f, ruler to 0.5f, dock to 0f), from = null))
+    }
+
+    @Test fun onANewScreenItGrowsOutOfTheOldOnesSize() {
+        assertEquals(zoom, morphSize(listOf(IntSize(96, 48) to 0f), from = zoom))
+        assertEquals(IntSize(144, 48), morphSize(listOf(IntSize(96, 48) to 0.5f), from = zoom))
+        assertEquals(IntSize(96, 48), morphSize(listOf(IntSize(96, 48) to 1f), from = zoom))
+    }
+}

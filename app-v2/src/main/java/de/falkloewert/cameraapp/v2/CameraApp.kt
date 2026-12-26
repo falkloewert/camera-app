@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +52,8 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.media.filmchen.MediaConsent
+import de.falkloewert.cameraapp.core.ui.components.LocalPillPlaces
+import de.falkloewert.cameraapp.core.ui.components.PillPlaces
 import de.falkloewert.cameraapp.core.ui.components.rememberModeBarState
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupCard
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
@@ -225,6 +228,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     val pages = rememberSaveableStateHolder()
     LaunchedEffect(gallery == null) { if (gallery == null) pages.removeState(GALLERY_PAGE) }
 
+    // Pills that camera and guided series both have grow from one into the other (#374).
+    val pillPlaces = remember { PillPlaces() }
     when (state.access) {
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
         // Instead of the camera, which unbinds meanwhile.
@@ -303,24 +308,28 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
             BackHandler(onBack = viewModel::closeHelp)
             HelpScreen(developerStore = developerStore, services = help, mode = state.screenMode, onBack = viewModel::closeHelp)
         } else if (guided != null) {
-            GuidedCamera(viewModel, state, checkNotNull(guided), modeBar) { preview ->
-                guidedPicture.set(scope.async(start = CoroutineStart.UNDISPATCHED) { preview.guidedPicture() })
+            CompositionLocalProvider(LocalPillPlaces provides pillPlaces) {
+                GuidedCamera(viewModel, state, checkNotNull(guided), modeBar) { preview ->
+                    guidedPicture.set(scope.async(start = CoroutineStart.UNDISPATCHED) { preview.guidedPicture() })
+                }
             }
         } else {
-            CameraScreen(
-                viewModel = viewModel,
-                state = state,
-                modeBar = modeBar,
-                updateAvailable = updateStatus is UpdateStatus.Available,
-                guidedPicture = remember { guidedPicture.getAndSet(null) },
-                onMicHintClick = {
-                    if (state.micAccess == CameraAccess.SETTINGS) {
-                        askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
-                    } else {
-                        requestPermissions()
-                    }
-                },
-            )
+            CompositionLocalProvider(LocalPillPlaces provides pillPlaces) {
+                CameraScreen(
+                    viewModel = viewModel,
+                    state = state,
+                    modeBar = modeBar,
+                    updateAvailable = updateStatus is UpdateStatus.Available,
+                    guidedPicture = remember { guidedPicture.getAndSet(null) },
+                    onMicHintClick = {
+                        if (state.micAccess == CameraAccess.SETTINGS) {
+                            askAgainThenSettings(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            requestPermissions()
+                        }
+                    },
+                )
+            }
         }
         else -> PermissionScreen(
             access = state.access,

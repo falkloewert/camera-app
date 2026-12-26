@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -33,14 +32,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.components.CameraModeItem
 import de.falkloewert.cameraapp.core.ui.components.FADE_MS
@@ -52,7 +49,6 @@ import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.components.ShutterButton
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonDefaults
 import de.falkloewert.cameraapp.core.ui.components.ShutterButtonState
-import de.falkloewert.cameraapp.core.ui.components.ZoomControl
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
@@ -108,11 +104,9 @@ internal fun Controls(
     val modeItems = cameraModeItems(state.worldModes)
 
     val activeTile = session?.let { resolveActiveProTile(it.selected, state) }
-    val nightTab = panel != null && activeTile == Control.PRO_NIGHT &&
-        ControlMap.allows(state.screenMode, Control.NIGHT_SETTING)
-    val speedTab = panel != null && activeTile == Control.PRO_SPEED &&
-        ControlMap.allows(state.screenMode, Control.SPEED_SETTING)
-    val ruler = activeTile?.takeIf { it in proTiles }?.let(state::ruler)
+    // A rebind leaves the sliders without values for a moment: the tile stays lit instead of blinking.
+    var shownTile by remember(session) { mutableStateOf(activeTile) }
+    if (activeTile != null || !state.isBinding) shownTile = activeTile
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -120,49 +114,8 @@ internal fun Controls(
             .background(Brush.verticalGradient(listOf(Color.Transparent, scrim))),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        // Both pills end at the same baseline. The value grows above it. Keep the incoming touch target on top.
         Box(Modifier.padding(bottom = footer.zoomBottom), contentAlignment = Alignment.BottomCenter) {
-            FadeAway(
-                state.zoomChips.takeIf { panel == null && it.isNotEmpty() },
-                Modifier.zIndex(if (panel == null) 1f else 0f),
-            ) { chips ->
-                Tagged(Control.ZOOM) {
-                    ZoomControl(
-                        chips = chips,
-                        range = state.zoomRange.min..state.zoomRange.max,
-                        onZoom = viewModel::setZoom,
-                        pinching = pinching,
-                        // The microphone would pick up the ticks.
-                        haptics = !state.isRecording,
-                        glyphAngle = glyphAngle,
-                    )
-                }
-            }
-            FadeAway(ruler.takeIf { panel != null }) { value ->
-                ProRuler(value, state.adjustmentBadge) { step ->
-                    if (value.control == Control.PRO_BRIGHTNESS) viewModel.setExposure(step)
-                    else viewModel.setWarmth(step.toFloat() / WARMTH_STEPS)
-                }
-            }
-            FadeAway(true.takeIf { nightTab }) {
-                Tagged(Control.NIGHT_SETTING) {
-                    NightSettingPill(
-                        setting = state.nightChoice ?: NightSetting.OFF,
-                        onSelect = viewModel::selectNightSetting,
-                    )
-                }
-            }
-            FadeAway(state.speedSettingOptions().takeIf { speedTab }) { options ->
-                Tagged(Control.SPEED_SETTING) {
-                    SpeedSettingPill(options) { picked ->
-                        if (picked.mode == ScreenMode.SLOW_MOTION) {
-                            picked.fps?.let(viewModel::setSlowMotionRate)
-                        } else {
-                            viewModel.setTimeLapseFactor(picked.factor)
-                        }
-                    }
-                }
-            }
+            ShutterPillSlot(state, panel != null, activeTile, pinching, glyphAngle, viewModel)
             FadeAway(
                 state.astroNotice,
                 durationMs = if (state.astroNotice == AstroNotice.SHAKE) FADE_MS else ASTRO_TIP_FADE_MS,
@@ -318,7 +271,7 @@ internal fun Controls(
                         .proSheetDrag(sheet, state.proSheetAllowed),
                 ) {
                     Locked(panel == null) {
-                        ProPanel(session, state, activeTile, glyphAngle, { sheet.moveTo(false) }, viewModel::resetAdjustments, onPanelHint)
+                        ProPanel(session, state, shownTile, glyphAngle, { sheet.moveTo(false) }, viewModel::resetAdjustments, onPanelHint)
                     }
                 }
             }

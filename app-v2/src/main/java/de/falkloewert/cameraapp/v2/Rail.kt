@@ -431,10 +431,11 @@ private fun railButtonColors() =
 
 /**
  * The shell of a rail button that grows left, at the same height, into [places] round places (#136): [others] to the
- * left while [open] or still shrinking, [home] at the button's own place. Only the width moves, so nothing below shifts.
+ * left while [open] or still shrinking, [home] at the button's own place, open or closed. Only the width moves, so
+ * nothing below shifts.
  */
 @Composable
-private fun Capsule(open: Boolean, places: Int, others: @Composable () -> Unit, home: @Composable () -> Unit) {
+private fun Capsule(open: Boolean, places: Int, others: @Composable () -> Unit, home: @Composable (open: Boolean) -> Unit) {
     val width by animateDpAsState(
         if (open) RAIL_BUTTON_SIZE * places + CAPSULE_GAP * (places - 1) else RAIL_BUTTON_SIZE,
         tween(CAPSULE_MS),
@@ -451,7 +452,8 @@ private fun Capsule(open: Boolean, places: Int, others: @Composable () -> Unit, 
             horizontalArrangement = Arrangement.spacedBy(CAPSULE_GAP),
         ) {
             if (open || width > RAIL_BUTTON_SIZE) others()
-            home()
+            // The button turns into the choice at its own place and back while the capsule grows and shrinks.
+            Crossfade(open, animationSpec = tween(CAPSULE_MS), label = "capsuleHome") { shown -> Locked(shown != open) { home(shown) } }
         }
     }
 }
@@ -464,11 +466,13 @@ private fun Capsule(open: Boolean, places: Int, others: @Composable () -> Unit, 
 @Composable
 private fun CapsulePlace(on: Boolean, tag: String, action: Modifier, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (on) scheme.primary else scheme.primary.copy(alpha = 0f), tween(CAPSULE_MS), label = "placeFill")
+    val glyph by animateColorAsState(if (on) scheme.onPrimary else scheme.onSurface, tween(CAPSULE_MS), label = "placeGlyph")
     Box(
-        Modifier.size(RAIL_BUTTON_SIZE).clip(CircleShape).background(if (on) scheme.primary else Color.Transparent)
+        Modifier.size(RAIL_BUTTON_SIZE).clip(CircleShape).background(fill)
             .then(action).testTag(tag),
         contentAlignment = Alignment.Center,
-    ) { CompositionLocalProvider(LocalContentColor provides if (on) scheme.onPrimary else scheme.onSurface, content = content) }
+    ) { CompositionLocalProvider(LocalContentColor provides glyph, content = content) }
 }
 
 /** What a tap in the Filmchen capsule wants (#356): on with the last one, a new one, off, or the card with all of them. */
@@ -542,8 +546,8 @@ private fun FilmchenCapsule(
                     Place(FilmchenPick.NEW, shownOn && shownActive == null, R.drawable.ic_add, stringResource(R.string.filmchen_new))
                     if (showOnPlace) Place(FilmchenPick.ON, shownOn && shownActive != null, R.drawable.ic_filmchen, stringResource(R.string.filmchen_pick_on))
                 },
-                home = {
-                    if (picking) {
+                home = { open ->
+                    if (open) {
                         Place(FilmchenPick.OFF, !shownOn, R.drawable.ic_filmchen_off, stringResource(R.string.filmchen_pick_off))
                     } else {
                         Box(Modifier.size(RAIL_BUTTON_SIZE))
@@ -553,17 +557,27 @@ private fun FilmchenCapsule(
             // Over the capsule, not in it: its round clip would cut off the badge. The place stays the flight's target
             // (CaptureFlight) while the capsule is open; bounds before the turn, so a turning glyph does not move it.
             Box(Modifier.size(RAIL_BUTTON_SIZE + CAPSULE_GAP * 2).onGloballyPositioned { c -> onBounds(c.boundsInRoot()) }) {
-                if (!picking) {
+                val button = animateFloatAsState(if (picking) 0f else 1f, tween(CAPSULE_MS), label = "filmchenButton")
+                val composed by remember { derivedStateOf { button.value > 0f } }
+                if (!picking || composed) {
                     FilmchenButton(
                         state,
                         onClick = {
-                            if (!on) {
-                                turningOn = true
-                                onPick(FilmchenPick.ON)
+                            // Still fading, it already is the "off" below it: a quick second tap must count (#356).
+                            if (picking) {
+                                pick(FilmchenPick.OFF)
+                            } else {
+                                if (!on) {
+                                    turningOn = true
+                                    onPick(FilmchenPick.ON)
+                                }
+                                onCapsule(Control.FILMCHEN)
                             }
-                            onCapsule(Control.FILMCHEN)
                         },
-                        modifier = Modifier.testTag(Control.FILMCHEN.name).graphicsLayer { rotationZ = glyphAngle.value },
+                        modifier = Modifier
+                            .then(if (picking) Modifier.clearAndSetSemantics {} else Modifier.testTag(Control.FILMCHEN.name))
+                            .fadeAlpha { button.value }
+                            .graphicsLayer { rotationZ = glyphAngle.value },
                     )
                 }
             }
@@ -599,13 +613,14 @@ private fun TimerCapsule(
             choices.forEach { choice ->
                 val choiceLabel = stringResource(R.string.timer_seconds, choice)
                 val on = picking && choice == seconds
+                val digits by animateColorAsState(if (on) scheme.primary else scheme.surface, tween(CAPSULE_MS), label = "digits")
                 CapsulePlace(on, "${control.name}_$choice", pick(choice)) {
-                    TimerClock(choice, choiceLabel, digits = if (on) scheme.primary else scheme.surface, glyphAngle)
+                    TimerClock(choice, choiceLabel, digits, glyphAngle)
                 }
             }
         },
-        home = {
-            if (picking) {
+        home = { open ->
+            if (open) {
                 CapsulePlace(seconds == 0, "${control.name}_0", pick(0)) {
                     TimerIcon(R.drawable.ic_timer_off_filled, stringResource(R.string.timer_off), glyphAngle)
                 }

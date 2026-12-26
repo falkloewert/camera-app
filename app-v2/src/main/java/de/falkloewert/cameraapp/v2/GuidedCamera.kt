@@ -11,7 +11,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -142,8 +141,8 @@ private fun GuidedDock(kind: ScreenMode, onWorld: (CaptureWorld) -> Unit, angle:
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             val label = ControlMap.entry(kind).label
             DockPill(
-                kind.kindIcon(), label, stringResource(R.string.pano_pill, stringResource(R.string.mode_pano), label), onOpen,
-                Modifier.testTag(Control.PANO_PILL.name),
+                DockFace(Control.PANO_PILL, kind.kindIcon(), label, stringResource(R.string.pano_pill, stringResource(R.string.mode_pano), label)),
+                angle, onTap = onOpen,
             )
         }
     }
