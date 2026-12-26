@@ -71,7 +71,7 @@ class WheelScaleTest {
         // One tick per step, none while it only gives a little.
         assertFalse(steps.crossesStroke(3f, 3.4f))
         assertTrue(steps.crossesStroke(3.4f, 3.6f))
-        // Nine steps still fit into the wheel.
-        assertTrue(8 * steps.spacing.value < CameraUiMetrics.WheelWidth.value)
+        // The eight speeds of the time lapse fit into the wheel: one pull reaches them all.
+        assertTrue(7 * steps.spacing.value < CameraUiMetrics.WheelWidth.value)
     }
 }

@@ -38,7 +38,7 @@ class StepScale(private val count: Int) : Wheel {
         require(count >= 2)
     }
 
-    override val spacing = 44.dp
+    override val spacing = 42.dp
     override val glides = true
     override fun position(value: Float) = value
 
