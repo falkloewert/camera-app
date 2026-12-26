@@ -89,7 +89,7 @@ fun targetName(state: FilmchenState): String? {
         ?: stringResource(R.string.filmchen_new)
 }
 
-/** [targetName] with its clip count, e.g. "25 Dec · 7 clips", or "New Filmchen"; null while off unless [turningOn]. */
+/** [targetName] with its clip count, e.g. "25 Dec · 7 clips", or "New project"; null while off unless [turningOn]. */
 @Composable
 fun targetSummary(state: FilmchenState, turningOn: Boolean = false): String? {
     if (!state.target.enabled && !turningOn) return null

@@ -1,5 +1,7 @@
 # Kamera-App – Produkt-Spec & Roadmap
 
+> **Filmchen heißen in der App „Projects“ (#230).** Hier, im Code und in Ordnern steht noch Filmchen, gemeint ist dasselbe.
+
 > **Single Source of Truth für Produktziele, Features und Roadmap.**
 > Architektur & Module: [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) · UI & Maße: [`docs/DESIGN-SYSTEM.md`](DESIGN-SYSTEM.md) · Audit & Beschluss: [`docs/ARCHITECTURE-AUDIT.md`](ARCHITECTURE-AUDIT.md) · Prüf-Grenzen: [`docs/testing-boundaries.md`](testing-boundaries.md) · Historie ab 2026-11-21: [`docs/changelog.md`](changelog.md).
 > Historische Open-Camera-Protokolle (Schritte A–N, alte Kickoffs): [`docs/archive/`](archive/).
