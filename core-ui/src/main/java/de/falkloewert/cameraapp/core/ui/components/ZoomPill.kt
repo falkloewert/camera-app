@@ -2,7 +2,6 @@ package de.falkloewert.cameraapp.core.ui.components
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -91,12 +90,8 @@ private fun ZoomCells(
 ) {
     val selected = chips.indexOfFirst { it.active }
     // Under the wheel the circle follows at once, so on release it stands at the actual value without replaying the
-    // drag. A second tap in flight redirects the same spring.
-    val position = animateFloatAsState(
-        selected.toFloat(),
-        if (adjusting) snap() else PillSelectionSpring,
-        label = "zoomSelection",
-    )
+    // drag.
+    val position = pillSelection(selected, chips.size, follow = adjusting)
     Row(
         modifier = Modifier
             .width(CameraUiMetrics.zoomPillWidth(chips.size))
@@ -107,7 +102,7 @@ private fun ZoomCells(
                     Modifier
                 } else {
                     Modifier.pillSelectionCircle(
-                        position = { position.value },
+                        position = position,
                         count = chips.size,
                         radius = CameraUiMetrics.ZoomActiveCircleDiameter / 2,
                         color = CameraChromeColors.cameraAccent,

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,6 +82,7 @@ fun <T : Any> MorphPill(
         slot?.let { it.holders++ }
         onDispose { slot?.let { it.holders-- } }
     }
+    val circle = remember { PillCircle() }
     val faces = remember { mutableStateListOf<PillFace<T>>() }
     val targetKey = keyOf(target)
     val current = faces.firstOrNull { it.key == targetKey }
@@ -100,7 +102,9 @@ fun <T : Any> MorphPill(
             faces.forEach { face ->
                 key(face.key) {
                     Box(Modifier.layoutId(face).fadeAlpha { face.share.value }) {
-                        Locked(face !== current) { content(face.value) }
+                        CompositionLocalProvider(LocalPillCircle provides PillCircleUse(circle, live = face === current)) {
+                            Locked(face !== current) { content(face.value) }
+                        }
                     }
                 }
             }

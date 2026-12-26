@@ -1,7 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -28,7 +27,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import de.falkloewert.cameraapp.core.ui.components.PillSelectionSpring
+import de.falkloewert.cameraapp.core.ui.components.pillSelection
 import de.falkloewert.cameraapp.core.ui.components.pillSelectionCircle
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraSpacing
@@ -79,11 +78,7 @@ internal fun <T> ChoicePill(
         select(choice)
     }
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
-    val position = animateFloatAsState(
-        selectedIndex.toFloat(),
-        PillSelectionSpring,
-        label = "choiceSelection",
-    )
+    val position = pillSelection(selectedIndex, options.size)
     Row(
         modifier = modifier
             .width(CameraUiMetrics.zoomPillWidth(options.size))
@@ -124,7 +119,7 @@ internal fun <T> ChoicePill(
                 }
             }
             .pillSelectionCircle(
-                position = { position.value },
+                position = position,
                 count = options.size,
                 radius = CameraUiMetrics.ZoomActiveCircleDiameter / 2,
                 color = colors.cameraAccent,

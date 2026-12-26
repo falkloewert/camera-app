@@ -368,7 +368,12 @@ internal fun ProRulerValue(ruler: ShutterPill.Ruler, onReset: () -> Unit) {
         tween(FADE_MS, easing = SLIDE_EASING),
         label = "valueEnd",
     )
-    Row(Modifier.height(CameraSpacing.MinTouchTarget), verticalAlignment = Alignment.CenterVertically) {
+    // At least round: a bare "0" would stand taller than wide.
+    Row(
+        Modifier.height(CameraSpacing.MinTouchTarget).widthIn(min = CameraSpacing.MinTouchTarget),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             ruler.text,
             Modifier.padding(start = CameraSpacing.Md, end = valueEnd)

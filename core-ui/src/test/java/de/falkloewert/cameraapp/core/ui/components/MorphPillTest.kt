@@ -24,6 +24,12 @@ class MorphPillTest {
         assertEquals(IntSize(240, 48), morphSize(listOf(zoom to 0.5f, ruler to 0.5f, dock to 0f), from = null))
     }
 
+    @Test fun theCircleKeepsItsPlaceWhenTheContentHasMoreCells() {
+        assertEquals(-1f, cellFromMiddle(0f, 3), 0f)
+        assertEquals(0.5f, cellAtMiddle(cellFromMiddle(0f, 3), 4), 0f)
+        assertEquals(2f, cellAtMiddle(cellFromMiddle(2f, 4), 4), 0f)
+    }
+
     @Test fun onANewScreenItGrowsOutOfTheOldOnesSize() {
         assertEquals(zoom, morphSize(listOf(IntSize(96, 48) to 0f), from = zoom))
         assertEquals(IntSize(144, 48), morphSize(listOf(IntSize(96, 48) to 0.5f), from = zoom))
