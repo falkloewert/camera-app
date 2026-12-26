@@ -30,6 +30,14 @@ class MorphPillTest {
         assertEquals(2f, cellAtMiddle(cellFromMiddle(2f, 4), 4), 0f)
     }
 
+    @Test fun bothCirclesOfAChangeLieOnTopOfEachOther() {
+        // Last of four cells while a three-cell content leaves: outside its cells, yet the same place in the pill.
+        val at = withinPill(cellFromMiddle(3f, 4), widest = 4)
+        val wide = pillCircleCenter(cellAtMiddle(at, 4), 4, 192f, rtl = false) - 96f
+        val narrow = pillCircleCenter(cellAtMiddle(at, 3), 3, 144f, rtl = false) - 72f
+        assertEquals(wide, narrow, 0f)
+    }
+
     @Test fun onANewScreenItGrowsOutOfTheOldOnesSize() {
         assertEquals(zoom, morphSize(listOf(IntSize(96, 48) to 0f), from = zoom))
         assertEquals(IntSize(144, 48), morphSize(listOf(IntSize(96, 48) to 0.5f), from = zoom))
