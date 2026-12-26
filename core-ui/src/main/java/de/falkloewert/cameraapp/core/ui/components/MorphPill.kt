@@ -62,8 +62,12 @@ fun Modifier.fadeInOnChange(): Modifier {
 }
 
 /** One content of the pill; the [share]s of all of them always add up to 1. */
-internal class PillFace(val key: Any, content: @Composable () -> Unit, share: Float) {
-    /** The last one it was given: a leaving content stands still, also on the next screen. */
+internal class PillFace(val key: Any, value: Any, content: @Composable (Any) -> Unit, share: Float) {
+    /**
+     * The last one it was given: a leaving content stands still, also on the next screen. Kept beside [content], not
+     * captured in it: Compose updates a composable lambda in place, the leaving face would show the new value at once.
+     */
+    var value by mutableStateOf(value)
     var content by mutableStateOf(content)
     val share = Animatable(share)
 }
@@ -106,9 +110,12 @@ fun <T : Any> MorphPill(
         }
     }
     val targetKey = keyOf(target)
-    val shown: @Composable () -> Unit = { content(target) }
+    // Every face gets its own value back, so the type fits.
+    @Suppress("UNCHECKED_CAST")
+    val shown = content as @Composable (Any) -> Unit
     val current = faces.firstOrNull { it.key == targetKey }
-        ?: PillFace(targetKey, shown, if (faces.isEmpty()) 1f else 0f).also { faces += it }
+        ?: PillFace(targetKey, target, shown, if (faces.isEmpty()) 1f else 0f).also { faces += it }
+    current.value = target
     current.content = shown
     LaunchedEffect(current) {
         coroutineScope {
@@ -125,7 +132,7 @@ fun <T : Any> MorphPill(
                 key(face.key) {
                     Box(Modifier.layoutId(face).fadeAlpha { face.share.value }) {
                         CompositionLocalProvider(LocalPillCircle provides PillCircleUse(circle, live = face === current)) {
-                            Locked(face !== current) { face.content() }
+                            Locked(face !== current) { face.content(face.value) }
                         }
                     }
                 }
