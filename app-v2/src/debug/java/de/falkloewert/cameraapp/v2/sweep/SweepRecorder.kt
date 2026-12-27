@@ -106,6 +106,7 @@ internal class SweepRecorder(
         val compressMs = AtomicLong()
         val liveFrames = AtomicInteger()
         val liveNs = AtomicLong()
+        val readNs = AtomicLong()
         /** From the tap on Stop: the phone goes down now, the last pictures of the sweep are still being saved. */
         @Volatile var stopped = false
         @Volatile var ended = false
@@ -225,6 +226,7 @@ internal class SweepRecorder(
         if (run.stopped) return@use
         val began = System.nanoTime()
         val (frame, gray) = frames.read(it)
+        run.readNs.addAndGet(System.nanoTime() - began)
         run.painter.add(it.timestamp, frame, gray)
         run.liveFrames.incrementAndGet()
         run.liveNs.addAndGet(System.nanoTime() - began)
@@ -318,7 +320,8 @@ internal class SweepRecorder(
             .put("compress_ms", run.compressMs.get().toDouble() / savedCount.coerceAtLeast(1))
             .put("exposure_ns", exposure).put("iso", iso).put("live_size", liveSize.toString())
             .put("live_frames", run.liveFrames.get()).put("live_painted", run.painter.pictures)
-            .put("live_times", run.painter.times()).put("live_ms", run.liveNs.get() / 1e6 / run.liveFrames.get().coerceAtLeast(1))
+            .put("live_times", run.painter.times()).put("live_read_ms", run.readNs.get() / 1e6 / run.liveFrames.get().coerceAtLeast(1))
+            .put("live_ms", run.liveNs.get() / 1e6 / run.liveFrames.get().coerceAtLeast(1))
         val meta = JSONObject().put("setup", setup.toString()).put("width", setup.size.width).put("height", setup.size.height)
             .put("front", setup.front).put("sensor_orientation", info.get(CameraCharacteristics.SENSOR_ORIENTATION))
             .put("began", run.began).put("metered", run.metered).put("stats", stats).put("camera", describeCamera())

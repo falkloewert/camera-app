@@ -31,7 +31,8 @@ internal fun measureMotion(from: Gray, to: Gray, guess: Motion = Motion()): Moti
     for (round in 1..10) {
         val m = Array(4) { DoubleArray(5) }
         val j = DoubleArray(4)
-        for (py in h / 5 until h - h / 5) for (px in w / 5 until w - w / 5) {
+        // Every other point is plenty for four numbers.
+        for (py in h / 5 until h - h / 5 step 2) for (px in w / 5 until w - w / 5 step 2) {
             val x = px - cx; val y = py - cy
             val u = ((1 + a) * x - b * y + tx + cx).toFloat()
             val v = (b * x + (1 + a) * y + ty + cy).toFloat()
@@ -46,14 +47,16 @@ internal fun measureMotion(from: Gray, to: Gray, guess: Motion = Motion()): Moti
             val weight = 1.0 / (1 + diff * diff / 100.0)
             j[0] = (gx * x + gy * y).toDouble(); j[1] = (gy * x - gx * y).toDouble(); j[2] = gx.toDouble(); j[3] = gy.toDouble()
             for (row in 0..3) {
-                for (col in row..3) m[row][col] += weight * j[row] * j[col]
-                m[row][4] += weight * j[row] * diff
+                val line = m[row]
+                val k = weight * j[row]
+                for (col in row..3) line[col] += k * j[col]
+                line[4] += k * diff
             }
         }
         for (row in 0..3) for (col in 0 until row) m[row][col] = m[col][row]
         val step = solve(m) ?: return Motion(2f * dx, 2f * dy)
         a += step[0]; b += step[1]; tx += step[2]; ty += step[3]
-        if (abs(step[2]) + abs(step[3]) < 0.005) break
+        if (abs(step[2]) + abs(step[3]) + 30 * (abs(step[0]) + abs(step[1])) < 0.01) break
     }
     // A fit that ran away from the coarse search found nothing: a blank wall, or a hand before the lens.
     if (hypot(tx - 2 * dx, ty - 2 * dy) > 4 || abs(a) > 0.2 || abs(b) > 0.3) return Motion(2f * dx, 2f * dy)
