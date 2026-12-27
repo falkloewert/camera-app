@@ -15,9 +15,28 @@ Die erste Serie mit vier normalen Camera2-Fotos und drei Fotos mit Übersicht en
 
 Nach dem Abkühlen gelang ein vollständiger Lauf mit drei Fotos bei wenig Licht und bewegtem Ausschnitt. In 6,225 Sekunden kamen 72 Aktualisierungen im Sucher und 24 in der Ecke an (rund 12 und 4 pro Sekunde). Größte Lücke in der Ecke 351 ms. Alle drei Fotos bestätigten 30×, volle Auflösung und HDR-Zusatzebene. Startsignal nach 230–405 ms. Das Motiv änderte sich zwischen den Live-Aufnahmen und den drei Kontrollfotos mit CameraX. Kein belastbarer Schärfevergleich in diesem Lauf.
 
+## Vergleich am festen Motiv
+
+Zuerst drei Fotos mit Livefenster (`burst-hdr`), danach drei über den regulären CameraX-Fotoweg in derselben Test-APK (`ZoomProbeTest`, `order=AAA`). Alle sechs bei 30× mit dem Teleobjektiv, 30 ms Belichtungszeit, 4080 × 3072 Pixeln und lesbarer HDR-Zusatzebene mit 1020 × 768 Pixeln. Beide Gerätetests bestanden, Wärmestufe jeweils 0.
+
+Während der 6,213 Sekunden mit drei Aufnahmen aktualisierte sich der große Sucher 137-mal und die 12×-Übersicht 46-mal (22,1 bzw. 7,4 Bilder/s). Längste Pause in der Ecke 152 ms. Auch hier entsprach der große Ausschnitt ungefähr den mittleren 40 % des kleinen Bilds je Achse.
+
+| Messwert, Median aus je drei Fotos | Regulär | Mit Livefenster |
+| --- | ---: | ---: |
+| Helligkeit des JPEG-Grundbilds (0–255) | 175,1 | 175,8 |
+| Breite der linken Kante in Pixeln | 30,46 | 29,35 |
+| Breite der rechten Kante in Pixeln | 20,42 | 20,93 |
+| Zeit bis zum Startsignal | 128 ms | 202 ms |
+
+Zwischen den Serien lag der dunkle Streifen im Bild um rund 7,5 % der Breite und 2,5 % der Höhe versetzt. Ursache offen. Für die Schärfe beide Kanten am gleichen Motivabschnitt nach Ausgleich dieses Versatzes messen (`shift` und `edge_width` aus `scripts/zoom-probe.py`, Hochformat, Ausschnitt von (240, 360) bis (1750, 1560) im ersten Kontrollfoto, rechte Kante gespiegelt). Ein schmalerer Übergang von 90 auf 10 % bedeutet eine schärfere Kante. Die Streubereiche überlappen sich an beiden Kanten. Kein eindeutiger Schärfe- oder Helligkeitsverlust bei diesem Motiv. Die Startsignale stammen aus unterschiedlichen Schnittstellen. Aus den sechs Werten lässt sich keine genaue zusätzliche Auslösezeit ableiten.
+
+**Autofokus bleibt offen.** Mit Fenster meldeten alle drei Fotoaufträge und die letzten beiden Vorschauansichten [keinen gefundenen Fokus (6)](https://developer.android.com/reference/android/hardware/camera2/CameraMetadata#CONTROL_AF_STATE_PASSIVE_UNFOCUSED). Der reguläre Weg meldete vor allen drei Fotos [Fokus gefunden (2)](https://developer.android.com/reference/android/hardware/camera2/CameraMetadata#CONTROL_AF_STATE_PASSIVE_FOCUSED). Dort fehlt die Meldung zum Foto selbst. In der ersten, bewegten Serie meldeten auch alle drei Fotos mit Fenster einen gefundenen Fokus. Aus den Meldungen allein ergibt sich weder eine sichtbare Unschärfe noch deren Ursache.
+
 ## Stand
 
-Der Live-Nachweis gilt für dieses Gerät und diese beiden Zoomwerte. Eine zusätzliche Wartezeit von 500 ms entfällt. Unveränderte Fotoqualität, flüssige Bewegung, ein stabiler Fokus und das Verhalten bei längerem Betrieb sind noch offen. Für #382 muss bei Wärme die zusätzliche Vorschau wirklich gestoppt werden. Nur Ausblenden würde weiterhin weite Bilder anfordern. Die Ursache der Erwärmung lässt sich aus den kurzen Reihen nicht isolieren. Kein Merge des Messcodes.
+Der Live-Nachweis gilt für dieses Gerät und diese beiden Zoomwerte. Die feste Wartezeit von 500 ms entfällt. Keine Freigabe für den Einbau. Für die Fokusprüfung als Nächstes dieselben Camera2-Fotoaufträge mit und ohne Übersicht am gleichen Motiv abwechseln und die Schärfe auch nach einem Wechsel der Motivdistanz prüfen. Unveränderte Fotoqualität und flüssige Bewegung bei wenig Licht sind noch offen.
+
+Für #382 fehlt ein längerer Wärmetest. Bei Wärme muss die zusätzliche Vorschau wirklich gestoppt werden. Nur Ausblenden würde weiterhin weite Bilder anfordern. Die Ursache der Erwärmung lässt sich aus den kurzen Reihen nicht isolieren. Kein Merge des Messcodes.
 
 Die Test-APK wurde auf dem PC gebaut. 296 JVM-Tests bestanden, Lint meldete null Fehler und zehn bestehende Warnungen. Der Versuch mit dem leeren Tele-Ausgang und der abgebrochene Wärmelauf sind gesonderte fehlgeschlagene Gerätetests.
 
