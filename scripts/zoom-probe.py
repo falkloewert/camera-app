@@ -1,4 +1,4 @@
-"""Offline inspection for #380. Use on a stable scene with a vertical dark edge on the right."""
+"""Offline inspection for #380. Use on a stable scene with a high-contrast edge."""
 
 import argparse
 import io
@@ -56,7 +56,41 @@ def shift(view, photo):
     return 100 * dx / w, 100 * dy / h, score
 
 
-def inspect(path):
+def horizontal_edge(image, box):
+    """Measure a dark-to-light horizontal edge in a fixed region of the oriented original."""
+    left, top, right, bottom = box
+    if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+        raise ValueError("Edge box outside the photo")
+    pixels = np.asarray(image.crop(box))
+    widths = []
+    # Average adjacent columns to reduce noise. Follow the edge independently in each strip.
+    for x in range(0, pixels.shape[1] - 31, 32):
+        col = pixels[:, x:x + 32].mean(axis=1)
+        if len(col) < 180:
+            break
+        center = np.argmax(col[20:] - col[:-20]) + 10
+        if not 80 < center < len(col) - 100:
+            continue
+        low = np.median(col[center - 35:center - 15])
+        high = np.median(col[center + 50:center + 80])
+        if high - low < 65:
+            continue
+
+        def cross(fraction):
+            target = low + (high - low) * fraction
+            above = np.flatnonzero(col[center - 20:center + 60] > target)
+            if not above.size or above[0] == 0:
+                return np.nan
+            j = center - 20 + above[0]
+            return j - 1 + (target - col[j - 1]) / (col[j] - col[j - 1])
+
+        distance = cross(0.9) - cross(0.1)
+        if distance > 0:
+            widths.append(distance)
+    return len(widths), np.median(widths) if widths else np.nan
+
+
+def inspect(path, box=None):
     data = path.read_bytes()
     source = Image.open(io.BytesIO(data))
     photo = ImageOps.exif_transpose(source).convert("L")
@@ -70,7 +104,7 @@ def inspect(path):
         gain.load()
         hdr = f"{gain.width}x{gain.height}"
     dx, dy, score = shift(view, photo)
-    count, width = edge_width(photo)
+    count, width = horizontal_edge(photo, box) if box else edge_width(photo)
     print(f"{path.stem} {source.width}x{source.height} gain={hdr} "
           f"dx={dx:.2f}% dy={dy:.2f}% correlation={score:.3f} "
           f"edge_px={width:.2f} samples={count}")
@@ -79,9 +113,12 @@ def inspect(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    folder = parser.parse_args().directory
+    parser.add_argument("--horizontal", nargs=4, type=int, metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+                        help="Measure the rising edge inside this box in oriented photo pixels.")
+    args = parser.parse_args()
+    folder = args.directory
     files = sorted(folder.glob("[0-9]*[ABC].jpg"), key=lambda p: int(p.stem[:-1]))
     if not files:
         parser.error("No probe photos found")
     for file in files:
-        inspect(file)
+        inspect(file, args.horizontal)

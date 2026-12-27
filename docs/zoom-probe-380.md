@@ -58,3 +58,25 @@ Zwölf Aufnahmen in der Folge ABCCBABACBCA, alle ohne Wärmemeldung. Nur die ers
 Alle drei vergleichbaren B-Fotos sind sichtlich zu dunkel. Die Vorschau bestätigte bereits 30×, die Belichtungswerte entsprachen beim Auslösen aber noch weitgehend denen der 12×-Ansicht. Bei einem der drei Fälle meldete die Kamera dabei sogar eine eingeregelte Belichtung. Die reine Zoom-Bestätigung genügt daher nicht. C korrigierte die Helligkeit hier in beiden Fällen. Gegenüber A kam die Startmeldung rund 750 ms später. Die Grauwerte stammen aus der auf 768 × 1024 verkleinerten JPEG-Basis ohne HDR-Zusatzebene (Pillow, Graustufen, Lanczos). Sie beschreiben die Helligkeit des Bildes, keine physikalische Lichtmessung.
 
 Alle zwölf Dateien hatten 4080 × 3072 Pixel und eine dekodierbare HDR-Zusatzebene mit 1020 × 768 Pixeln. Das allein sagt nichts über korrekte Belichtung oder Schärfe aus. Keine Freigabe für B. Für C steht der Schärfevergleich mit einem kontrastreichen Motiv noch aus. Wärmestufe 0 bei allen zwölf Messpunkten ist kein Nachweis für Dauerbetrieb oder Akkuverbrauch (#382).
+
+### Schärfe am ruhenden Motiv mit Schrift und waagerechter Kante
+
+Zwei vollständige Reihen am Pixel 9 Pro ohne Ladekabel, ACBAACCABCCA und CAACCAAC. Alle 20 Fotos hatten 4080 × 3072 Pixel, die HDR-Zusatzebene ließ sich jeweils mit 1020 × 768 Pixeln dekodieren. Jede Aufnahme ging mit bestätigter 30×-Vorschau los. Der größte gemessene Versatz zur eigenen Vorschau war 0,56 % der Bildbreite und 0 % der Höhe. Die Rückmeldung zum Zoom der Fotodatei selbst fehlte weiterhin.
+
+| Messwert (Median) | A normal | B sofort nach Wechsel | C weitere 500 ms warten |
+|---|---:|---:|---:|
+| Aufnahmen | 9 | 2 | 9 |
+| Startmeldung ab Auslösen | 142 ms | 387 ms | 858 ms |
+| Speichermeldung ab Auslösen | 431 ms | 677 ms | 1169 ms |
+| Bis wieder 12× bestätigt war, ab Auslösen | entfällt | 912 ms | 1423 ms |
+| Grauwert wie oben | 141 | 130 | 141 |
+| Kantenbreite in Pixeln | 37,71 | 41,96 | 36,73 |
+| Spannweite der Kantenbreite | 34,23–42,96 | 41,57–42,35 | 35,39–39,47 |
+
+Auswertung mit `python3 scripts/zoom-probe.py <Verzeichnis> --horizontal 240 2400 2800 3400`. Die bisherige senkrechte Messung fand hier keine geeignete Kante. Im ausgerichteten Original wurde am selben waagerechten Übergang von dunkel zu hell in 80 Streifen von je 32 Pixeln die Breite von 10 bis 90 Prozent des lokalen Kontrasts gemessen. Erst der Median je Bild, dann der Median der Bilder je Variante. Bei A war der Zoom beim Auslösen schon mindestens rund 1,2 Sekunden eingestellt. Auch zwei A-Fotos der ersten Reihe waren dunkler. Die zweite Reihe mit ausschließlich A und C lieferte ähnliche Grauwerte und Kantenbreiten (A 37,68 px, C 36,74 px).
+
+**Ergebnis für #380.** Bei C ist an diesem Motiv kein systematischer Schärfeverlust erkennbar. Auch beim Vergleich derselben Schriftausschnitte fiel keine durchgehend schlechtere Variante auf. Die Streuung erlaubt keine Aussage über einen Schärfegewinn. Die Startmeldung kam bei C im Median 716 ms später als bei A. Der Test belegt weder gleichbleibende Qualität in anderen Lichtsituationen noch zuverlässige Aufnahmen aus der Hand oder bei Bewegung. Die vergrößerte Vorschau nutzt nur 640 × 480 Pixel. Der Rahmen war mittig fixiert. Der bewegliche Rahmen aus dem Video wurde nicht geprüft.
+
+**Wärme (#382).** Alle 20 Messpunkte in beiden Reihen meldeten Stufe 0. Rund zehn Sekunden nach der letzten Aufnahme meldete Android Stufe 1. Kamera, Display, Übertragung der Testdateien und Berechnung der Übersicht liefen im selben Versuch. Der Anteil der Übersicht ist unklar.
+
+**Empfehlung.** Kein Einbau mit Umschalten beim Auslösen. B scheitert an der Belichtung. C ist bei diesem Motiv brauchbar, verzögert aber die Aufnahme und sichert die Qualität nicht für alle Situationen ab. Als separaten Versuch eine Orientierungshilfe prüfen, bei der der echte Fotozoom während der Aufnahmebereitschaft durchgehend erhalten bleibt. Keine Änderung der Foto-App.
