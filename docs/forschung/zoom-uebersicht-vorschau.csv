@@ -1,0 +1,9 @@
+series,case,physical_id,duration_ms,main_updates,corner_updates,max_gap_ms,active_id,crop_width,crop_height,thermal
+P1,tele-hdr,6,1615,47,0,,4,606,455,0
+P1,main-hdr,2,1604,38,40,101,4,137,103,0
+P2,tele-hdr,4,1646,49,49,51,4,606,455,0
+P2,burst-hdr,,1637,36,12,164,4,,,0
+P2,tele-none,4,1645,48,48,51,4,606,455,0
+H,single-hdr,,8501,247,0,,4,,,0
+M,burst-hdr,,6225,72,24,351,4,,,0
+F,burst-hdr,,6213,137,46,152,4,,,0
