@@ -41,6 +41,31 @@ class SweepMotionTest {
     @Test fun `a blank wall gives no movement`() =
         assertEquals(Motion(), measureMotion(Gray(96, 128, FloatArray(96 * 128) { 90f }), Gray(96, 128, FloatArray(96 * 128) { 90f })))
 
+    /** Follows a view that lies still in the dark, right after a movement: only the noise changes. */
+    private fun takenAtRest(contrast: Float, noise: Float): Int {
+        val r = java.util.Random(7)
+        val still = view()
+        fun shot() = Gray(96, 128, FloatArray(still.v.size) { 20 + (still.v[it] - 128) * contrast + noise * r.nextGaussian().toFloat() })
+        val gate = MoveGate()
+        gate.take(0, Place(x = 0.1f))
+        var last = shot(); var place = Place(x = 0.1f); var motion = Motion(-8f, 0f); var taken = 0
+        for (i in 1..90) {
+            val now = shot()
+            val m = measureMotion(last, now, if (gate.moving) motion else Motion())
+            val next = Place(place.x - m.dx / 96, place.y - m.dy / 96, place.turn - m.turn, place.zoom + kotlin.math.ln(m.scale))
+            if (gate.take(i * frame, next)) { last = now; place = next; motion = m; taken++ }
+        }
+        return taken
+    }
+
+    @Test fun `noise in the dark is no movement`() {
+        for ((contrast, noise) in listOf(0f to 1f, 0f to 4f, 0.02f to 1f, 0.05f to 2f, 0.2f to 3f, 1f to 3f)) {
+            val taken = takenAtRest(contrast, noise)
+            println("rest: contrast $contrast noise $noise taken $taken")
+            assertTrue("contrast $contrast, noise $noise: $taken", taken <= 12)
+        }
+    }
+
     private val frame = 33_333_333L
 
     @Test fun `a trembling hand takes no picture`() {
