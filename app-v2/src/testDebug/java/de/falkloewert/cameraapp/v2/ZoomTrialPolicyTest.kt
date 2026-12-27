@@ -22,6 +22,8 @@ class ZoomTrialPolicyTest {
 
     @Test fun shutterRequiresFreshMainResult() {
         assertTrue(readyForPhoto(30f, 30f, true, true, 50))
+        assertTrue(readyForPhoto(20f, 19.95f, true, true, 50))
+        assertFalse(readyForPhoto(20f, 19.5f, true, true, 50))
         assertFalse(readyForPhoto(30f, 12f, true, true, 50))
         assertFalse(readyForPhoto(30f, null, true, true, 50))
         assertFalse(readyForPhoto(30f, 30f, false, true, 50))

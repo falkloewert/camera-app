@@ -16,13 +16,14 @@ internal data class TrialZoom(val ratio: Float = 30f, val overview: Boolean = tr
 }
 
 // A result for the wide preview, or from before a zoom/focus change, cannot arm the shutter.
+// Allow sensor crop rounding (e.g. 14.985× for 15×). Request generation is checked separately.
 internal fun readyForPhoto(
     requested: Float,
     reported: Float?,
     focused: Boolean,
     exposed: Boolean,
     ageMs: Long,
-) = reported != null && abs(requested - reported) < 0.02f && focused && exposed && ageMs in 0..300
+) = reported != null && abs(requested - reported) <= requested * .01f && focused && exposed && ageMs in 0..300
 
 internal fun sensorPoint(x: Float, y: Float, orientation: Int): Pair<Float, Float> =
     if (orientation == 90) y to 1f - x else 1f - y to x
