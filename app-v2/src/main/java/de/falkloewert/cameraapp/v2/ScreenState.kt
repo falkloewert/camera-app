@@ -228,6 +228,8 @@ data class CameraScreenState(
     val zoomChips: List<ZoomChip> = emptyList(),
     /** What the camera in the frame can zoom right now; the stops and the wheel end here. */
     val zoomRange: ZoomRange = ZoomRange.FIXED,
+    /** The zoom the viewfinder shows, for the zoom overview's frame (#380). */
+    val zoom: Float = 1f,
     /** A night photo is being taken: the phone has to stay still until it is saved. */
     val holdStill: Boolean = false,
     /** Progress of that night photo, 0..1, null while the camera reports none (the ring then spins). */
@@ -526,6 +528,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
             emptyList()
         },
         zoomRange = zoomRange,
+        zoom = engine.zoomRatio,
         holdStill = engine.nightCaptureRunning,
         captureProgress = engine.captureProgress?.let { it / 100f },
         nightTimes = engine.nightTimes,

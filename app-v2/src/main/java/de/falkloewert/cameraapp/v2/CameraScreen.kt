@@ -445,7 +445,7 @@ internal fun CameraScreen(
                 )
                 // The zoom overview takes this corner from 15x on, the badge goes below it (#380).
                 var zoomFinderZoom by remember { mutableStateOf(false) }
-                zoomFinderZoom = zoomOverviewShown(state.zoomRatio, zoomFinderZoom)
+                zoomFinderZoom = zoomOverviewShown(state.zoom, zoomFinderZoom)
                 val hasOverview by remember(viewModel) { viewModel.zoomOverview.map { it != null }.distinctUntilChanged() }
                     .collectAsStateWithLifecycle(false)
                 val showZoomFinder = zoomFinderZoom && hasOverview && ControlMap.allows(state.screenMode, Control.ZOOM_FINDER)
@@ -453,7 +453,7 @@ internal fun CameraScreen(
                     Unit.takeIf { showZoomFinder },
                     Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop),
                 ) {
-                    Tagged(Control.ZOOM_FINDER) { ZoomFinder(viewModel.zoomOverview, state.zoomRatio) }
+                    Tagged(Control.ZOOM_FINDER) { ZoomFinder(viewModel.zoomOverview, state.zoom) }
                 }
                 val belowFinder by animateDpAsState(
                     if (showZoomFinder) ZOOM_FINDER_WIDTH / aspect + CameraSpacing.Sm else 0.dp,
