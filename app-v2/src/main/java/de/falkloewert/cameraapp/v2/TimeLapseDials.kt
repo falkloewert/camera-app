@@ -56,7 +56,7 @@ private const val AUTO_CLIP = 10 * SECOND
 /**
  * The three tiles of the time-lapse sheet (#217, #219, #377), one sum: recording = speed × video. [steps] are all the
  * wheel has, [stops] the ones in the pill, [marks] those with a big stroke and a number on the wheel: not all of the
- * times, their numbers would run into each other. The speed counts in times, the others in
+ * times, their numbers would run into each other, and one that is no stop where the gap would be wide. The speed counts in times, the others in
  * milliseconds; null is „Auto“ or „no limit“. One of [jokes] pops up at the far end of the wheel.
  */
 internal enum class LapseDial(
@@ -73,7 +73,7 @@ internal enum class LapseDial(
         listOf<Long?>(null) + listOf(1, 2, 3, 5, 7, 10, 15, 20, 30, 45).map { it * MINUTE } +
             listOf(60, 90, 120, 180, 240, 360, 480, 720, 1440).map { it * MINUTE },
         listOf(null, 5 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR, 8 * HOUR),
-        marks = listOf(null, 5 * MINUTE, 30 * MINUTE, 8 * HOUR),
+        marks = listOf(null, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 8 * HOUR),
     ),
     CLIP(
         Control.PRO_CLIP_LENGTH, Control.LENGTH_SETTING, R.string.pro_clip_length, R.array.time_lapse_jokes_clip,
