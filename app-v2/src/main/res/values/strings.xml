@@ -31,6 +31,7 @@
     <string name="switch_camera">Switch camera</string>
     <string name="lens_front">Front</string>
     <string name="lens_back">Back</string>
+    <string name="zoom_overview">Zoom overview</string>
     <string name="video_photo">Take photo while recording</string>
     <string name="pause_recording">Pause recording</string>
     <string name="resume_recording">Resume recording</string>

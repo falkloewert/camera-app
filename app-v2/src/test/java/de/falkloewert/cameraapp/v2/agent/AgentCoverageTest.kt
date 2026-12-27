@@ -48,6 +48,7 @@ class AgentCoverageTest {
     private val withoutCommand = mapOf(
         Control.GUIDE to "noch nicht, Zielpunkte erfordern eine reale Drehbewegung",
         Control.LEVEL to "nur Anzeige, folgt der Haltung des Geräts",
+        Control.ZOOM_FINDER to "nur Anzeige, folgt dem Zoom",
         Control.PANO_LENS to "noch nicht, eigene Kamera-Sitzung ohne freien Zoom",
         Control.PANO_CANCEL to "noch nicht, die Serie startet nur am Gerät",
         Control.PANO_PILL to "öffnet nur das Blatt mit PANO_KIND",

@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.core.camera
 
+import android.annotation.SuppressLint
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CaptureRequest
 import android.os.Handler
@@ -47,6 +48,7 @@ internal class BoundUseCases(
     private val frameSelector: () -> FrameSelector,
     private val sessionWatcher: (whiteBalance: Boolean) -> CameraCaptureSession.CaptureCallback,
     private val planFor: (CameraUiState, CameraCapabilities, PreviewAttachment) -> BindPlan,
+    private val overview: ZoomOverviewFeed,
 ) {
     var imageCapture: ImageCapture? = null
         private set
@@ -64,6 +66,9 @@ internal class BoundUseCases(
 
     /** Same for the night extension: such lenses take normal photos until the engine ends. */
     val nightFailed = mutableSetOf<LensFacing>()
+
+    /** Lenses whose photo session would not take the zoom overview's second preview (#380). */
+    val overviewFailed = mutableSetOf<LensFacing>()
 
     /** Lenses whose video session would not take the image capture for a photo while recording (#195). */
     val videoPhotoFailed = mutableSetOf<LensFacing>()
@@ -152,11 +157,30 @@ internal class BoundUseCases(
         } else {
             ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
         }
-        fun bindWith(ultraHdr: Boolean): Camera {
+        fun bindWith(ultraHdr: Boolean, small: Preview? = null): Camera {
             val capture = newCapture(ultraHdr, captureMode, photo.photoSize)
             val preview = newPreview(target, ratio, photo.watchWhiteBalance, astro = photo.astro)
-            return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, preview, capture)
+            val useCases = listOfNotNull(preview, small, capture).toTypedArray()
+            return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, *useCases)
                 .also { imageCapture = capture }
+        }
+        photo.overviewLens?.let { overviewLens ->
+            // The overview is extra: where the session does not take it, everything else stays as it was.
+            try {
+                val small = overview.preview(overviewLens, ratio)
+                val camera = bindWith(photo.ultraHdr, small)
+                // CameraX answers an unsupported combination by sharing one stream between both previews, which
+                // would show the viewfinder's own field.
+                @SuppressLint("RestrictedApi")
+                val ownStream = small.camera?.hasTransform != false
+                check(ownStream) { "the overview shares the viewfinder's stream" }
+                return camera
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "No zoom overview on $lens", e)
+                overviewFailed += lens
+                cameraProvider.unbindAll()
+                imageCapture = null
+            }
         }
         return try {
             bindWith(photo.ultraHdr)

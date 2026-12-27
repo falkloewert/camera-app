@@ -63,6 +63,8 @@ enum class Control(val label: String, val place: Place) {
     GUIDE("Ziel und Fortschritt", Place.VIEWFINDER),
     /** Line at the horizon, cross looking straight down (#300). In the normal modes only while the phone is held still. */
     LEVEL("Wasserwaage", Place.VIEWFINDER),
+    /** From 15x the wider picture of the tele with the viewfinder's frame in it (#380); goes by itself. */
+    ZOOM_FINDER("Umgebungsbild", Place.VIEWFINDER),
     PANO_LENS("Feste Linsenstufen", Place.ABOVE_SHUTTER),
     PANO_CANCEL("Serie abbrechen", Place.SHUTTER_ROW),
     /** What „Pano & 360°“ takes now, like [NIGHT_PILL]; a tap opens the sheet with [PANO_KIND] (#335). */
@@ -199,7 +201,7 @@ object ControlMap {
         ModeEntry(
             ScreenMode.PHOTO, "Foto", CaptureWorld.PHOTO,
             setOf(
-                Control.HELP, Control.LEVEL, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
+                Control.HELP, Control.LEVEL, Control.ZOOM_FINDER, Control.BRIGHTNESS, Control.ADJUSTMENTS, Control.WARMTH, Control.ZOOM, Control.NIGHT_PILL, Control.NIGHT_SETTING,
                 Control.LENS_SWITCH, Control.SETTINGS, Control.PRO, Control.PRO_BRIGHTNESS, Control.PRO_WARMTH, Control.PRO_RESET,
                 Control.PRO_RULER, Control.PRO_NIGHT,
                 Control.LIGHT, Control.NIGHT, Control.DUAL, Control.FILMCHEN, Control.TIMER, Control.GRID, Control.PHOTO_ASPECT,

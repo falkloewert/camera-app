@@ -170,6 +170,7 @@ class CameraViewModel(
     private var nightStartedAt: Long? = null
 
     val previewReading = engine.previewReading
+    val zoomOverview = engine.zoomOverview
 
     val uiState: StateFlow<CameraScreenState> =
         combine(engine.state, engine.capabilities, local, ::buildScreenState).stateIn(

@@ -70,6 +70,14 @@ internal class SessionReadings(
 
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             if (owner != this@SessionReadings.session) return
+            // PROBE #380, remove before merge: what the overview's lens really delivers.
+            if (result.frameNumber % 60 == 0L && android.os.Build.VERSION.SDK_INT >= 31) {
+                val physical = result.physicalCameraTotalResults.entries.joinToString { (id, r) ->
+                    "$id zoom=${r.get(CaptureResult.CONTROL_ZOOM_RATIO)} crop=${r.get(CaptureResult.SCALER_CROP_REGION)}"
+                }
+                android.util.Log.i("ZoomProbe", "logical zoom=${result.get(CaptureResult.CONTROL_ZOOM_RATIO)} active=" +
+                    "${result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)} physical=[$physical]")
+            }
             val physicalId = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID)
             if (physicalId != _activePhysicalCamera.value) _activePhysicalCamera.value = physicalId
             val afMode = result.get(CaptureResult.CONTROL_AF_MODE)

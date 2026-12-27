@@ -89,6 +89,8 @@ class CameraXEngine(
     )
     override val capabilities: StateFlow<CameraCapabilities> = _capabilities
     override val state: StateFlow<CameraUiState> = _state
+    private val _zoomOverview = MutableStateFlow<ZoomOverview?>(null)
+    override val zoomOverview: StateFlow<ZoomOverview?> = _zoomOverview
 
     private var attachment: PreviewAttachment? = null
     private var nextAttachmentId = 0
@@ -114,6 +116,10 @@ class CameraXEngine(
         frameSelector = { clips.frameSelector },
         sessionWatcher = sessionReadings::watcher,
         planFor = ::planFor,
+        overview = ZoomOverviewFeed(
+            wanted = { _state.value.zoomRatio >= ZOOM_OVERVIEW_UNTIL },
+            publish = { _zoomOverview.value = it },
+        ),
     )
     private val dual: DualCameras = DualCameras(_state, useCases, ::onCameraState)
     private val controls: CameraControls =
@@ -272,7 +278,7 @@ class CameraXEngine(
     }
 
     private fun planFor(state: CameraUiState, caps: CameraCapabilities, target: PreviewAttachment): BindPlan =
-        bindPlan(state, caps, target.id, extensions != null, useCases.nightFailed, useCases.ultraHdrFailed, useCases.videoPhotoFailed)
+        bindPlan(state, caps, target.id, extensions != null, useCases.nightFailed, useCases.ultraHdrFailed, useCases.videoPhotoFailed, useCases.overviewFailed)
 
     /** Always compare against the latest wishes, including when a capture delayed Auto Night. */
     private fun reconcileSession(state: CameraUiState): CameraUiState {
@@ -661,6 +667,7 @@ class CameraXEngine(
         dual.reset()
         camera = null
         useCases.forget()
+        _zoomOverview.value = null
         clips.recording = null
         boundPlan = null
         lastBoundAt = 0L

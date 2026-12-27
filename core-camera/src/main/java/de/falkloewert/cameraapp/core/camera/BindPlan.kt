@@ -4,6 +4,7 @@ import de.falkloewert.cameraapp.core.camera.capability.PhotoSize
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.HighSpeedProfile
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
+import de.falkloewert.cameraapp.core.camera.capability.PhysicalLens
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 
 /**
@@ -45,6 +46,8 @@ internal data class BindPlan(
     val watchWhiteBalance: Boolean,
     /** Non-null when capability scanning failed and the bind must retry/report instead of skipping. */
     val scanError: String?,
+    /** The photo session also binds the zoom overview's lens (#380); null where there is none. */
+    val overviewLens: PhysicalLens? = null,
 )
 
 /** The plan [state] would bind now; [extensionsAvailable] is false while the night extension manager is missing. */
@@ -56,6 +59,7 @@ internal fun bindPlan(
     nightFailed: Set<LensFacing> = emptySet(),
     ultraHdrFailed: Set<LensFacing> = emptySet(),
     videoPhotoFailed: Set<LensFacing> = emptySet(),
+    overviewFailed: Set<LensFacing> = emptySet(),
 ): BindPlan {
     val lens = state.lens
     val camera = caps.forFacing(lens)
@@ -86,6 +90,11 @@ internal fun bindPlan(
             camera?.supportsVideoSnapshot == true && lens !in videoPhotoFailed,
         watchWhiteBalance = !state.dual && camera?.supportsManualWhiteBalance == true,
         scanError = caps.scanError,
+        // Neither the night extension nor astro takes a second preview, and dual has its two cameras already.
+        overviewLens = camera?.overviewLens()?.takeIf {
+            state.mode == CaptureMode.PHOTO && !state.dual && !night && !astro &&
+                lens == LensFacing.BACK && lens !in overviewFailed
+        },
     )
 }
 

@@ -105,3 +105,12 @@ class ZoomStopsTest {
         assertEquals(listOf(1f, 2f), chips.map { it.ratio })
     }
 }
+
+class ZoomFinderTest {
+    @Test
+    fun theFrameIsTheViewfindersShareOfTheOverview() {
+        assertEquals(1f / 3f, zoomFinderFrame(overviewZoom = 5f, zoom = 15f), 1e-6f)
+        assertEquals(1f / 6f, zoomFinderFrame(overviewZoom = 5f, zoom = 30f), 1e-6f)
+        assertEquals(1f, zoomFinderFrame(overviewZoom = 5f, zoom = 2f), 0f)
+    }
+}

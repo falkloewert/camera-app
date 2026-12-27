@@ -80,6 +80,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import de.falkloewert.cameraapp.core.camera.zoomOverviewShown
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -440,10 +443,28 @@ internal fun CameraScreen(
                     tween(FADE_MS, easing = SLIDE_EASING),
                     label = "badgeTop",
                 )
+                // The zoom overview takes this corner from 15x on, the badge goes below it (#380).
+                var zoomFinderZoom by remember { mutableStateOf(false) }
+                zoomFinderZoom = zoomOverviewShown(state.zoomRatio, zoomFinderZoom)
+                val hasOverview by remember(viewModel) { viewModel.zoomOverview.map { it != null }.distinctUntilChanged() }
+                    .collectAsStateWithLifecycle(false)
+                val showZoomFinder = zoomFinderZoom && hasOverview && ControlMap.allows(state.screenMode, Control.ZOOM_FINDER)
+                FadeAway(
+                    Unit.takeIf { showZoomFinder },
+                    Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop),
+                ) {
+                    Tagged(Control.ZOOM_FINDER) { ZoomFinder(viewModel.zoomOverview, state.zoomRatio) }
+                }
+                val belowFinder by animateDpAsState(
+                    if (showZoomFinder) ZOOM_FINDER_WIDTH / aspect + CameraSpacing.Sm else 0.dp,
+                    tween(FADE_MS, easing = SLIDE_EASING),
+                    label = "belowFinder",
+                )
                 val hideBadgeForSheet = panel != null && ControlMap.allows(state.screenMode, Control.PRO_RESET)
                 FadeAway(
                     state.adjustmentBadge.takeIf { !hideBadgeForSheet },
-                    Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop).graphicsLayer { alpha = controlsAlpha.value },
+                    Modifier.align(Alignment.TopStart).padding(start = CameraSpacing.Sm, top = badgeTop + belowFinder)
+                        .graphicsLayer { alpha = controlsAlpha.value },
                 ) { badge ->
                     Tagged(Control.ADJUSTMENTS) { AdjustmentBadgeChip(badge, onReset = viewModel::resetAdjustments) }
                 }
