@@ -23,8 +23,6 @@ Ausführung: `.github/workflows/ui-evidence.yml` + `scripts/emulator-smoke.sh` (
 
 ## 3. Finale Hardware-Abnahme am Pixel 9 Pro (Mensch – bewusste Eskalation)
 
-Der [Forschungsbericht zur Live-Zoom-Übersicht am Pixel 9 Pro](forschung/zoom-uebersicht.md) zeigt an einem vollständigen Beispiel, welche Unterschiede erst am Gerät sichtbar werden. Er enthält Messdaten und eine Anleitung zur Wiederholung.
-
 Was Unit-Tests und Emulator (CI-Smoke, Abnahme-Rundgang `scripts/acceptance/`) nicht beweisen. Aus dieser Liste füllt jeder App-PR den Abschnitt **„Nicht bewiesen“** der PR-Vorlage:
 
 - **Physische Linsen & Zoom-Optik:** Ultraweitwinkel, Hauptlinse, 5× Tele, Makro; welches Objektiv bei welcher Zoom-Stufe wirklich aktiv ist (Emulator kennt kein Tele, das Pixel wechselt erst nach ~2 s und bleibt bei wenig Licht oft auf dem Hauptsensor).
