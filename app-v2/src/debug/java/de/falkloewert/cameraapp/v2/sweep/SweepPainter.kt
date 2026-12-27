@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import java.util.concurrent.CompletableFuture
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -150,12 +151,13 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
             postRotate(Math.toDegrees(at.turn.toDouble()).toFloat())
             postTranslate(at.x * width, at.y * width)
         }
+        val large = CompletableFuture.runAsync { whole.paint(frame, matrix, part) }
         synchronized(lock) {
             show.paint(frame, matrix, part)
             val w = width.toFloat(); val h = height.toFloat()
             outline = floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h).also(matrix::mapPoints)
         }
-        whole.paint(frame, matrix, part)
+        large.join()
         place = at
         last = gray
         pictures++

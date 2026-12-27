@@ -134,7 +134,7 @@ class SweepActivity : Activity(), SurfaceHolder.Callback {
     private fun replay(folder: String) = Thread {
         var painter: SweepPainter? = null
         var ms = 0L
-        val files = File(filesDir, folder).listFiles().orEmpty().filter { it.name.matches(Regex("\\d+\\.jpg")) }.sorted()
+        val files = File(filesDir, folder).also { it.mkdirs() }.listFiles().orEmpty().filter { it.name.matches(Regex("\\d+\\.jpg")) }.sorted()
         for ((i, file) in files.withIndex()) {
             val raw = BitmapFactory.decodeFile(file.path)
             val frame = Bitmap.createScaledBitmap(raw, 768, 768 * raw.height / raw.width, true)

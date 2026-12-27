@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.v2.sweep
 
 import android.graphics.Bitmap
 import android.media.Image
+import java.util.stream.IntStream
 
 /** Turns the small camera frames upright, in colour for the picture and in grey for the movement. Reuses its memory. */
 internal class SweepFrames(sensorWidth: Int, sensorHeight: Int, private val orientation: Int) {
@@ -19,7 +20,8 @@ internal class SweepFrames(sensorWidth: Int, sensorHeight: Int, private val orie
         u = pu.buffer.let { b -> (if (u.size == b.remaining()) u else ByteArray(b.remaining())).also(b::get) }
         v = pv.buffer.let { b -> (if (v.size == b.remaining()) v else ByteArray(b.remaining())).also(b::get) }
         val back = orientation == 270
-        for (row in 0 until height) {
+        // Four parts at once: a frame has 33 ms for everything.
+        IntStream.range(0, 4).parallel().forEach { part -> for (row in part * height / 4 until (part + 1) * height / 4) {
             val sx = if (back) height - 1 - row else row
             val cx = (sx shr 1) * pu.pixelStride
             var at = row * width
@@ -37,7 +39,7 @@ internal class SweepFrames(sensorWidth: Int, sensorHeight: Int, private val orie
                 if (b < 0) b = 0 else if (b > 255) b = 255
                 pixels[at++] = (255 shl 24) or (r shl 16) or (g shl 8) or b
             }
-        }
+        } }
         bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         return bitmap to gray(pixels, width, height)
     }
