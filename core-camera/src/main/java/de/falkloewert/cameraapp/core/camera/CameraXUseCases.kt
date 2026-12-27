@@ -168,7 +168,7 @@ internal class BoundUseCases(
             // The overview is extra: where the session does not take it, everything else stays as it was.
             try {
                 val small = overview.preview(overviewLens, ratio)
-                val camera = bindWith(photo.ultraHdr, small)
+                val camera = bindWith(ultraHdr = false, small) // PROBE #380
                 // CameraX answers an unsupported combination by sharing one stream between both previews, which
                 // would show the viewfinder's own field.
                 @SuppressLint("RestrictedApi")
