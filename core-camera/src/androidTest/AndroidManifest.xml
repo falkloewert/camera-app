@@ -4,4 +4,9 @@
     <!-- Only for the device test; the consuming app declares its own permissions. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <application>
+        <activity android:name="de.falkloewert.cameraapp.core.camera.ZoomProbeActivity"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:screenOrientation="portrait" android:exported="false" />
+    </application>
 </manifest>

@@ -9,6 +9,7 @@ android {
 
     defaultConfig {
         minSdk = 31
+        testApplicationId 'de.falkloewert.cameraapp.core.camera.zoomprobe380.test'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles 'consumer-rules.pro'
     }
