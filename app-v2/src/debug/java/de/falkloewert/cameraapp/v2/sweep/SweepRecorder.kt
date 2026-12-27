@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.v2.sweep
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.graphics.YuvImage
@@ -34,7 +35,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
-import kotlin.math.acos
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -44,18 +44,22 @@ internal data class SweepSetup(
     /** Let the camera deliver finished JPEGs instead of compressing raw frames on the CPU. */
     val cameraJpeg: Boolean = true,
     val front: Boolean = false,
+    /** The widest frame for the picture that grows on the screen. */
+    val liveWidth: Int = 1024,
     val maxExposureNs: Long = 4_000_000,
     val maxIso: Int = 3200,
     val threads: Int = 4,
-    val maxMs: Long = 20_000,
-    /** Off for a pure speed test: frames are compressed, but not written. */
+    val maxMs: Long = 60_000,
+    val maxPictures: Int = 600,
+    /** Off for a pure speed test: frames are compressed, but not written, and a still phone counts as moving. */
     val keep: Boolean = true,
 )
 
 /**
  * Test tool for the free sweep panorama (#268), debug build only. Records every frame the camera delivers with fixed
- * exposure, white balance and focus, next to the raw motion sensor readings on the same clock. Nothing is judged or
- * joined here: the poses are worked out on the computer, so one recording can be tried in many ways.
+ * exposure, white balance and focus while the view moves, next to the raw motion sensor readings on the same clock.
+ * A small second stream feeds the [SweepPainter], so the sweep can be watched while it grows; the full pictures are
+ * kept for the computer, so one recording can be tried in many ways.
  */
 internal class SweepRecorder(
     private val context: Context,
@@ -63,10 +67,12 @@ internal class SweepRecorder(
     private val preview: Surface,
     private val onState: (String) -> Unit,
     private val onReady: () -> Unit,
-    private val onDone: (String) -> Unit,
+    private val onStarted: (SweepPainter) -> Unit,
+    private val onDone: (String, File, Bitmap?) -> Unit,
 ) : AutoCloseable, SensorEventListener {
     private val cameraThread = HandlerThread("SweepCamera").also { it.start() }
     private val sensorThread = HandlerThread("SweepSensors").also { it.start() }
+    private val liveThread = HandlerThread("SweepLive").also { it.start() }
     private val handler = Handler(cameraThread.looper)
     private val workers = Executors.newFixedThreadPool(setup.threads)
     private val manager = context.getSystemService(CameraManager::class.java)
@@ -78,12 +84,17 @@ internal class SweepRecorder(
     private val info = manager.getCameraCharacteristics(id)
     private val format = if (setup.cameraJpeg) ImageFormat.JPEG else ImageFormat.YUV_420_888
     private val reader = ImageReader.newInstance(setup.size.width, setup.size.height, format, IMAGES)
+    private val liveSize = checkNotNull(info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP))
+        .getOutputSizes(ImageFormat.YUV_420_888).filter { it.width <= setup.liveWidth && abs(3 * it.width - 4 * it.height) <= 48 }
+        .maxBy { it.width }
+    private val liveReader = ImageReader.newInstance(liveSize.width, liveSize.height, ImageFormat.YUV_420_888, 3)
+    private val frames = SweepFrames(liveSize.width, liveSize.height, info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90)
 
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     @Volatile private var latest: TotalCaptureResult? = null
 
-    private class Recording(val dir: File, val lens: Float?, val metered: JSONObject) {
+    private class Recording(val dir: File, val lens: Float?, val metered: JSONObject, val painter: SweepPainter) {
         val began = SystemClock.elapsedRealtimeNanos()
         val results = ConcurrentHashMap<Long, TotalCaptureResult>()
         val saved = ConcurrentHashMap<Long, String>()
@@ -93,8 +104,11 @@ internal class SweepRecorder(
         val waiting = AtomicInteger()
         val bytes = AtomicLong()
         val compressMs = AtomicLong()
+        val liveFrames = AtomicInteger()
+        val liveNs = AtomicLong()
+        /** From the tap on Stop: the phone goes down now, the last pictures of the sweep are still being saved. */
+        @Volatile var stopped = false
         @Volatile var ended = false
-        @Volatile var firstTurn: FloatArray? = null
     }
 
     @Volatile private var recording: Recording? = null
@@ -106,10 +120,11 @@ internal class SweepRecorder(
             sensors.getDefaultSensor(type)?.let { sensors.registerListener(this, it, 5_000, Handler(sensorThread.looper)) }
         }
         reader.setOnImageAvailableListener({ onImage(it.acquireNextImage() ?: return@setOnImageAvailableListener) }, handler)
+        liveReader.setOnImageAvailableListener({ onLive(it.acquireLatestImage() ?: return@setOnImageAvailableListener) }, Handler(liveThread.looper))
         manager.openCamera(id, { handler.post(it) }, object : CameraDevice.StateCallback() {
             override fun onOpened(camera: CameraDevice) {
                 device = camera
-                val outputs = listOf(OutputConfiguration(preview), OutputConfiguration(reader.surface))
+                val outputs = listOf(OutputConfiguration(preview), OutputConfiguration(reader.surface), OutputConfiguration(liveReader.surface))
                 camera.createCaptureSession(SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs, { handler.post(it) },
                     object : CameraCaptureSession.StateCallback() {
                         override fun onConfigured(opened: CameraCaptureSession) {
@@ -150,6 +165,7 @@ internal class SweepRecorder(
             return builder.build()
         }
         builder.addTarget(reader.surface)
+        builder.addTarget(liveReader.surface)
         builder.setTag(TAG_RECORD)
         val (exposure, iso) = shorter(metered)
         builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
@@ -175,16 +191,19 @@ internal class SweepRecorder(
         val session = session ?: return@post
         val metered = latest ?: return@post onState("Wait a moment")
         if (running) return@post
+        if (context.filesDir.usableSpace < MIN_SPACE) return@post onState("Too little storage left")
         val dir = File(context.filesDir, "sweeps/${System.currentTimeMillis()}").also { it.mkdirs() }
-        val run = Recording(dir, metered.get(CaptureResult.LENS_FOCUS_DISTANCE), describe(metered))
+        val run = Recording(dir, metered.get(CaptureResult.LENS_FOCUS_DISTANCE), describe(metered), SweepPainter(frames.width, frames.height))
         recording = run
+        onStarted(run.painter)
         session.setRepeatingRequest(request(metered), results, handler)
         handler.postDelayed({ if (recording === run) stop() }, setup.maxMs)
     }
 
     fun stop() = handler.post {
         val run = recording ?: return@post
-        if (run.ended) return@post
+        if (run.stopped) return@post
+        run.stopped = true
         session?.setRepeatingRequest(request(null), results, handler)
         onState("Saving…")
         // The last frames and their readings are still on the way.
@@ -193,16 +212,36 @@ internal class SweepRecorder(
             Thread {
                 while (run.waiting.get() > 0) Thread.sleep(20)
                 val text = finish(run)
+                val picture = run.painter.whole.cropped()
+                picture?.let { File(run.dir, "result.jpg").outputStream().use { out -> it.compress(Bitmap.CompressFormat.JPEG, QUALITY, out) } }
                 recording = null
-                onDone(text)
+                onDone(text, run.dir, picture)
             }.start()
         }, 400)
+    }
+
+    private fun onLive(image: Image) = image.use {
+        val run = recording ?: return@use
+        if (run.stopped) return@use
+        val began = System.nanoTime()
+        val (frame, gray) = frames.read(it)
+        run.painter.add(it.timestamp, frame, gray)
+        run.liveFrames.incrementAndGet()
+        run.liveNs.addAndGet(System.nanoTime() - began)
+        onState(if (run.painter.moving) "${run.saved.size} pictures" else "Waiting for a movement")
     }
 
     private fun onImage(image: Image) {
         val run = recording
         if (run == null || run.ended) return image.close()
         val stamp = image.timestamp
+        // The small frames come first and tell whether the view moves. A little more is kept on both sides.
+        val still = !run.painter.moving && stamp - run.painter.movedAt > 300_000_000L
+        if (setup.keep && (still || run.stopped && stamp > run.painter.movedAt)) return image.close()
+        if (run.received.get() >= setup.maxPictures) {
+            stop()
+            return image.close()
+        }
         val number = run.received.incrementAndGet()
         // Two images stay free for the camera, otherwise it stalls.
         if (run.waiting.get() >= IMAGES - 2) {
@@ -247,17 +286,7 @@ internal class SweepRecorder(
             else -> "gyro"
         }
         run.motion += "$kind,${event.timestamp},${event.values.take(4).joinToString(",")}"
-        if (kind != "game") return
-        val now = event.values.copyOf(4)
-        val first = run.firstTurn ?: now.also { run.firstTurn = it }
-        val angle = 2 * Math.toDegrees(acos(abs((0..3).sumOf { (first[it] * now[it]).toDouble() }).coerceAtMost(1.0)))
-        if (event.timestamp / 100_000_000 != lastShown) {
-            lastShown = event.timestamp / 100_000_000
-            onState("%.0f°  ·  %d pictures".format(angle, run.received.get()))
-        }
     }
-
-    private var lastShown = 0L
 
     private fun finish(run: Recording): String {
         val stamps = run.results.keys.sorted()
@@ -275,6 +304,7 @@ internal class SweepRecorder(
             }
         }
         File(run.dir, "motion.csv").printWriter().use { out -> run.motion.forEach(out::println) }
+        File(run.dir, "way.csv").writeText(run.painter.way.toString())
         val used = stamps.map { run.results.getValue(it) }
         val span = if (stamps.size > 1) (stamps.last() - stamps.first()) / 1e9 else 0.0
         val fps = if (span > 0) (stamps.size - 1) / span else 0.0
@@ -286,7 +316,9 @@ internal class SweepRecorder(
             .put("results", stamps.size).put("received", run.received.get()).put("dropped", run.dropped.get())
             .put("saved", savedCount).put("mb_per_frame", run.bytes.get() / 1e6 / savedCount.coerceAtLeast(1))
             .put("compress_ms", run.compressMs.get().toDouble() / savedCount.coerceAtLeast(1))
-            .put("exposure_ns", exposure).put("iso", iso)
+            .put("exposure_ns", exposure).put("iso", iso).put("live_size", liveSize.toString())
+            .put("live_frames", run.liveFrames.get()).put("live_painted", run.painter.pictures)
+            .put("live_ms", run.liveNs.get() / 1e6 / run.liveFrames.get().coerceAtLeast(1))
         val meta = JSONObject().put("setup", setup.toString()).put("width", setup.size.width).put("height", setup.size.height)
             .put("front", setup.front).put("sensor_orientation", info.get(CameraCharacteristics.SENSOR_ORIENTATION))
             .put("began", run.began).put("metered", run.metered).put("stats", stats).put("camera", describeCamera())
@@ -326,6 +358,9 @@ internal class SweepRecorder(
             workers.shutdown()
             workers.awaitTermination(3, TimeUnit.SECONDS)
             reader.close()
+            liveThread.quitSafely()
+            liveThread.join(1000)
+            liveReader.close()
             cameraThread.quitSafely()
             sensorThread.quitSafely()
         }
@@ -334,6 +369,7 @@ internal class SweepRecorder(
     private companion object {
         const val IMAGES = 12
         const val QUALITY = 95
+        const val MIN_SPACE = 4_000_000_000L
         const val TAG_RECORD = "record"
     }
 }

@@ -1,0 +1,64 @@
+package de.falkloewert.cameraapp.v2.sweep
+
+import kotlin.math.cos
+import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SweepMotionTest {
+    /** Soft blobs of many sizes without repetition, known at every point. */
+    private val blobs = java.util.Random(4).let { r -> List(400) { floatArrayOf(r.nextFloat() * 400 - 200, r.nextFloat() * 400 - 200, 3 + r.nextFloat() * 9, r.nextFloat() * 160 - 80) } }
+
+    private fun scene(x: Float, y: Float) = 128 + blobs.sumOf { (bx, by, r, v) ->
+        val d = ((x - bx) * (x - bx) + (y - by) * (y - by)) / (r * r)
+        if (d > 9) 0.0 else v * Math.exp(-d.toDouble())
+    }.toFloat()
+
+    /** The picture after its content moved by [m]. */
+    private fun view(m: Motion = Motion()) = Gray(96, 128).also {
+        for (y in 0 until 128) for (x in 0 until 96) {
+            val px = (x - 47.5f - m.dx) / m.scale; val py = (y - 63.5f - m.dy) / m.scale
+            it.v[y * 96 + x] = scene(cos(m.turn) * px + sin(m.turn) * py, -sin(m.turn) * px + cos(m.turn) * py)
+        }
+    }
+
+    private fun check(m: Motion, guess: Motion = Motion()) {
+        val got = measureMotion(view(), view(m), guess)
+        assertEquals("$got", m.dx, got.dx, 0.1f)
+        assertEquals("$got", m.dy, got.dy, 0.1f)
+        assertEquals("$got", m.turn, got.turn, 0.003f)
+        assertEquals("$got", m.scale, got.scale, 0.003f)
+    }
+
+    @Test fun `a still view does not move`() = check(Motion())
+    @Test fun `small steps are found below one pixel`() = check(Motion(0.4f, -0.3f))
+    @Test fun `a fast swing is found without a hint`() = check(Motion(-15.3f, 4.2f))
+    @Test fun `lifting straight up is found`() = check(Motion(0f, 18.6f))
+    @Test fun `turning and going nearer are found too`() = check(Motion(3f, 1f, 0.05f, 1.03f))
+
+    @Test fun `a blank wall gives no movement`() =
+        assertEquals(Motion(), measureMotion(Gray(96, 128, FloatArray(96 * 128) { 90f }), Gray(96, 128, FloatArray(96 * 128) { 90f })))
+
+    private val frame = 33_333_333L
+
+    @Test fun `a trembling hand takes no picture`() {
+        val gate = MoveGate()
+        for (i in 1..300) assertFalse(gate.take(i * frame, Place(0.006f * sin(i * 0.9f), 0.006f * cos(i * 0.5f))))
+    }
+
+    @Test fun `a movement takes every picture and ends at rest`() {
+        val gate = MoveGate()
+        val taken = (1..90).count { gate.take(it * frame, Place(y = -0.01f * minOf(it, 60))) }
+        assertTrue("$taken", taken in 58..60)
+        assertFalse(gate.moving)
+    }
+
+    @Test fun `going nearer and turning count as movement`() {
+        for (go in listOf<(Int) -> Place>({ Place(zoom = 0.02f * it) }, { Place(turn = 0.02f * it) })) {
+            val gate = MoveGate()
+            assertTrue((1..30).count { gate.take(it * frame, go(it)) } > 20)
+        }
+    }
+}

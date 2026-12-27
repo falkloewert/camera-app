@@ -1,0 +1,137 @@
+package de.falkloewert.cameraapp.v2.sweep
+
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+/** A small upright brightness picture, only for measuring how the view moved. */
+internal class Gray(val width: Int, val height: Int, val v: FloatArray = FloatArray(width * height)) {
+    fun half(): Gray {
+        val out = Gray(width / 2, height / 2)
+        for (y in 0 until out.height) for (x in 0 until out.width) {
+            val at = 2 * y * width + 2 * x
+            out.v[y * out.width + x] = (v[at] + v[at + 1] + v[at + width] + v[at + width + 1]) / 4
+        }
+        return out
+    }
+}
+
+/** How the picture content moved around the middle: point p comes to `scale * turned(p) + (dx, dy)`, in [Gray] pixels. */
+internal data class Motion(val dx: Float = 0f, val dy: Float = 0f, val turn: Float = 0f, val scale: Float = 1f)
+
+/**
+ * Compares the middle of two pictures, where the slit stands. A coarse search finds large steps, then a least squares
+ * fit gets below one pixel. Moving things and near objects count less.
+ */
+internal fun measureMotion(from: Gray, to: Gray, guess: Motion = Motion()): Motion {
+    val (dx, dy) = search(from.half(), to.half(), guess)
+    var a = 0.0; var b = 0.0; var tx = 2.0 * dx; var ty = 2.0 * dy
+    val w = from.width; val h = from.height
+    val cx = (w - 1) / 2f; val cy = (h - 1) / 2f
+    for (round in 1..10) {
+        val m = Array(4) { DoubleArray(5) }
+        val j = DoubleArray(4)
+        for (py in h / 5 until h - h / 5) for (px in w / 5 until w - w / 5) {
+            val x = px - cx; val y = py - cy
+            val u = ((1 + a) * x - b * y + tx + cx).toFloat()
+            val v = (b * x + (1 + a) * y + ty + cy).toFloat()
+            if (u < 1 || v < 1 || u >= w - 2 || v >= h - 2) continue
+            val iu = u.toInt(); val iv = v.toInt(); val fu = u - iu; val fv = v - iv
+            val at = iv * w + iu
+            val p = to.v[at]; val q = to.v[at + 1]; val r = to.v[at + w]; val s = to.v[at + w + 1]
+            val top = p + (q - p) * fu; val low = r + (s - r) * fu
+            val gx = (q - p) * (1 - fv) + (s - r) * fv
+            val gy = low - top
+            val diff = from.v[py * w + px] - (top + gy * fv)
+            val weight = 1.0 / (1 + diff * diff / 100.0)
+            j[0] = (gx * x + gy * y).toDouble(); j[1] = (gy * x - gx * y).toDouble(); j[2] = gx.toDouble(); j[3] = gy.toDouble()
+            for (row in 0..3) {
+                for (col in row..3) m[row][col] += weight * j[row] * j[col]
+                m[row][4] += weight * j[row] * diff
+            }
+        }
+        for (row in 0..3) for (col in 0 until row) m[row][col] = m[col][row]
+        val step = solve(m) ?: return Motion(2f * dx, 2f * dy)
+        a += step[0]; b += step[1]; tx += step[2]; ty += step[3]
+        if (abs(step[2]) + abs(step[3]) < 0.005) break
+    }
+    // A fit that ran away from the coarse search found nothing: a blank wall, or a hand before the lens.
+    if (hypot(tx - 2 * dx, ty - 2 * dy) > 4 || abs(a) > 0.2 || abs(b) > 0.3) return Motion(2f * dx, 2f * dy)
+    return Motion(tx.toFloat(), ty.toFloat(), atan2(b, 1 + a).toFloat(), hypot(1 + a, b).toFloat())
+}
+
+/** Whole pixel search over a fifth of the picture in every direction. */
+private fun search(from: Gray, to: Gray, guess: Motion): Pair<Int, Int> {
+    val w = from.width; val h = from.height
+    val rx = w / 5; val ry = h / 5
+    var best = Float.MAX_VALUE; var bx = 0; var by = 0
+    for (dy in -ry..ry) for (dx in -rx..rx) {
+        // Where many places look alike, the hand rather keeps its pace.
+        var sum = (abs(dx - guess.dx / 2) + abs(dy - guess.dy / 2)) * w * h / 4 * 0.02f
+        var y = ry
+        while (y < h - ry && sum < best) {
+            var x = rx
+            while (x < w - rx) {
+                sum += abs(from.v[y * w + x] - to.v[(y + dy) * w + x + dx])
+                x += 2
+            }
+            y += 2
+        }
+        if (sum < best) { best = sum; bx = dx; by = dy }
+    }
+    return bx to by
+}
+
+/** Gaussian elimination of four equations; null where the picture shows no structure to hold on to. */
+private fun solve(m: Array<DoubleArray>): DoubleArray? {
+    for (c in 0..3) {
+        val pivot = (c..3).maxBy { abs(m[it][c]) }
+        m[c] = m[pivot].also { m[pivot] = m[c] }
+        if (abs(m[c][c]) < 1.0) return null
+        for (r in 0..3) if (r != c) {
+            val f = m[r][c] / m[c][c]
+            for (k in c..4) m[r][k] -= f * m[c][k]
+        }
+    }
+    return DoubleArray(4) { m[it][4] / m[it][it] }
+}
+
+/** Where the view is, in picture widths from the start. Turning around the lens and going nearer are ways too. */
+internal data class Place(val x: Float = 0f, val y: Float = 0f, val turn: Float = 0f, val zoom: Float = 0f) {
+    fun to(o: Place) = hypot(hypot(x - o.x, y - o.y), hypot(turn - o.turn, zoom - o.zoom) / 4)
+}
+
+/**
+ * Tells a movement from a hand that tries to hold still. At rest the view must get [START] away from the last picture;
+ * once it goes, every small step counts until the view stays within [START] for [PATIENCE]: trembling does not add up.
+ */
+internal class MoveGate {
+    var moving = false
+        private set
+    private var last = Place()
+    private val recent = ArrayDeque<Pair<Long, Place>>()
+
+    /** Whether the picture taken at this [place] belongs to the sweep. */
+    fun take(ns: Long, place: Place): Boolean {
+        if (!moving) {
+            if (place.to(last) < START) return false
+            moving = true
+            recent.clear()
+        }
+        recent += ns to place
+        while (recent.size > 1 && ns - recent[1].first >= PATIENCE) recent.removeFirst()
+        if (ns - recent.first().first >= PATIENCE && place.to(recent.first().second) < START) {
+            moving = false
+            return false
+        }
+        if (place.to(last) < STEP) return false
+        last = place
+        return true
+    }
+
+    companion object {
+        const val START = 0.015f
+        const val STEP = 0.0025f
+        const val PATIENCE = 400_000_000L
+    }
+}
