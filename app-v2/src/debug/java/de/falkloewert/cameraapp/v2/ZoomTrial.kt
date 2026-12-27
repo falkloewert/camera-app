@@ -94,10 +94,10 @@ private fun TrialScreen(spec: TrialCameraSpec, rotation: Float, exit: () -> Unit
         exit()
     }
     DisposableEffect(camera) { onDispose { camera.close() } }
-    LaunchedEffect(main, corner) {
-        val big = main ?: return@LaunchedEffect
-        val small = corner ?: return@LaunchedEffect
-        camera.start(big, small)
+    val big = main
+    val small = corner
+    if (big != null && small != null) {
+        LaunchedEffect(camera, big, small) { camera.start(big, small) }
     }
     Column(
         Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().semantics { testTagsAsResourceId = true },

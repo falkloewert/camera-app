@@ -61,6 +61,7 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
     private var generation = 0
     private var lastReady = 0L
     private var lastCorner = 0L
+    private var cornerPrimed = false
     private var lastMain = 0L
     private var problem = 0
 
@@ -103,6 +104,7 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
     }
 
     fun start(main: SurfaceTexture, corner: SurfaceTexture) = guarded {
+        if (::big.isInitialized) return@guarded
         fun surface(texture: SurfaceTexture, size: Size): Surface {
             texture.setDefaultBufferSize(size.width, size.height)
             return Surface(texture)
@@ -148,7 +150,7 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
     }
 
     fun cornerUpdated() {
-        if (closed || !zoom.overview || leaving) return
+        if (closed || !zoom.overview || leaving || !cornerPrimed) return
         lastCorner = now()
         live = true
     }
@@ -174,7 +176,10 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
         if (busy || closed || leaving) return
         val next = zoom.at(value)
         if (zoom == next) return
-        if (!next.overview) live = false
+        if (!next.overview) {
+            live = false
+            cornerPrimed = false
+        }
         if (!zoom.overview && next.overview) lastCorner = now()
         zoom = next
         focusPoint = null
@@ -224,7 +229,7 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
         ready = false
         val main = request(big, zoom.ratio).apply { setTag(token) }.build()
         if (zoom.overview) {
-            val overview = request(small, OVERVIEW_RATIO).build()
+            val overview = request(small, OVERVIEW_RATIO).apply { setTag(-token) }.build()
             s.setRepeatingBurst(listOf(main, main, main, overview), preview, handler)
         } else {
             s.setRepeatingRequest(main, preview, handler)
@@ -238,7 +243,15 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
 
     private val preview = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(s: CameraCaptureSession, request: Q, result: TotalCaptureResult) {
-            if (closed || leaving || request.tag != generation) return
+            if (closed || leaving) return
+            // A fully transparent TextureView may not draw until its parent becomes visible.
+            // Only prime it from a new wide result. Subsequent heartbeats must come from the texture.
+            if (request.tag == -generation && !cornerPrimed && zoom.overview) {
+                cornerPrimed = true
+                lastCorner = now()
+                live = true
+            }
+            if (request.tag != generation) return
             lastMain = now()
             val exposed = when (result[Result.CONTROL_AE_STATE]) {
                 Result.CONTROL_AE_STATE_CONVERGED, Result.CONTROL_AE_STATE_FLASH_REQUIRED -> true
