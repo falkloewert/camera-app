@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import java.util.concurrent.CompletableFuture
+import java.util.stream.IntStream
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -30,13 +31,22 @@ internal class GrowingPicture(private var scale: Float, private val maxPixels: I
         val box = RectF(0f, 0f, frame.width.toFloat(), frame.height.toFloat()).also(place::mapRect)
         used.union(box)
         makeRoom(box)
-        val canvas = Canvas(checkNotNull(bitmap))
-        canvas.concat(toBitmap())
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        if (part == null) return canvas.drawBitmap(frame, place, paint)
-        canvas.concat(place)
-        paint.shader = BitmapShader(frame, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        canvas.drawPath(part, paint)
+        val onto = checkNotNull(bitmap)
+        val rows = RectF(box).also(toBitmap()::mapRect)
+        val top = floor(rows.top).toInt()
+        val high = ceil(rows.bottom).toInt() - top
+        // Four strips at once. They share no pixel, so they do not get in each other's way.
+        IntStream.range(0, 4).parallel().forEach { strip ->
+            val canvas = Canvas(onto)
+            canvas.clipRect(0, top + strip * high / 4, onto.width, top + (strip + 1) * high / 4)
+            canvas.concat(toBitmap())
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            if (part == null) canvas.drawBitmap(frame, place, paint) else {
+                canvas.concat(place)
+                paint.shader = BitmapShader(frame, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                canvas.drawPath(part, paint)
+            }
+        }
     }
 
     /** From sweep pixels to pixels of [bitmap]. */
