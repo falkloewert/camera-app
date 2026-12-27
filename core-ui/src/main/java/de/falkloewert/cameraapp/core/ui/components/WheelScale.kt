@@ -40,7 +40,7 @@ class StepScale(private val count: Int, private val marks: Set<Int>) : Wheel {
         require(count >= 2)
     }
 
-    override val spacing = 16.dp
+    override val spacing = 12.dp
     override val glides = true
     override fun position(value: Float) = stroke(value.roundToInt()).toFloat()
 

@@ -55,12 +55,13 @@ private const val AUTO_CLIP = 10 * SECOND
 
 /**
  * The three tiles of the time-lapse sheet (#217, #219, #377), one sum: recording = speed × video. [steps] are all the
- * wheel has, [stops] the ones in the pill, with a big stroke on the wheel. The speed counts in times, the others in
+ * wheel has, [stops] the ones in the pill, [marks] those with a big stroke and a number on the wheel: not all of the
+ * times, their numbers would run into each other, and one that is no stop where the gap would be wide. The speed counts in times, the others in
  * milliseconds; null is „Auto“ or „no limit“. One of [jokes] pops up at the far end of the wheel.
  */
 internal enum class LapseDial(
     val tile: Control, val setting: Control, @param:StringRes val label: Int, @param:ArrayRes val jokes: Int,
-    val steps: List<Long?>, val stops: List<Long?>,
+    val steps: List<Long?>, val stops: List<Long?>, val marks: List<Long?> = stops,
 ) {
     SPEED(
         Control.PRO_SPEED, Control.SPEED_SETTING, R.string.pro_speed, R.array.time_lapse_jokes_speed,
@@ -72,11 +73,13 @@ internal enum class LapseDial(
         listOf<Long?>(null) + listOf(1, 2, 3, 5, 7, 10, 15, 20, 30, 45).map { it * MINUTE } +
             listOf(60, 90, 120, 180, 240, 360, 480, 720, 1440).map { it * MINUTE },
         listOf(null, 5 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR, 8 * HOUR),
+        marks = listOf(null, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 8 * HOUR),
     ),
     CLIP(
         Control.PRO_CLIP_LENGTH, Control.LENGTH_SETTING, R.string.pro_clip_length, R.array.time_lapse_jokes_clip,
         listOf<Long?>(null) + listOf(3, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180, 300).map { it * SECOND },
         listOf(null, 10 * SECOND, 20 * SECOND, 30 * SECOND, MINUTE, 2 * MINUTE),
+        marks = listOf(null, 10 * SECOND, 30 * SECOND, 2 * MINUTE),
     ),
     ;
 
@@ -282,7 +285,7 @@ internal fun LapsePill(
         description = stringResource(dial.label),
         state = setting.spoken(dial),
         count = dial.steps.size,
-        marks = remember(dial, auto) { dial.stops.associate { dial.steps.indexOf(it) to text(it) } },
+        marks = remember(dial, auto) { dial.marks.associate { dial.steps.indexOf(it) to text(it) } },
         badge = { setting.with(dial, dial.steps[it]).result(dial, auto) },
         step = setting.step(dial),
         allowed = allowed,
