@@ -29,6 +29,22 @@ class ZoomTrialPolicyTest {
         assertFalse(readyForPhoto(30f, 30f, true, true, 301))
     }
 
+    @Test fun exposureRequiresTimeAndSamples() {
+        val exposure = ExposureWindow()
+        for (i in 0..4) assertFalse(exposure.settled(50L * i, 1000, 100))
+        assertTrue(exposure.settled(250, 1040, 102))
+        assertFalse(exposure.settled(300, 1100, 100))
+        assertFalse(exposure.settled(600, 1100, 100))
+    }
+
+    @Test fun missingOrChangingReadingsRestartTheWindow() {
+        val exposure = ExposureWindow()
+        for (i in 0..3) assertFalse(exposure.settled(100L * i, 1000, 100))
+        assertFalse(exposure.settled(400, 1000, 120))
+        assertFalse(exposure.settled(500, null, 120))
+        assertFalse(exposure.settled(600, 1000, 120))
+    }
+
     @Test fun portraitFocusCoordinates() {
         assertEquals(.75f to .75f, sensorPoint(.25f, .75f, 90))
         assertEquals(.25f to .25f, sensorPoint(.25f, .75f, 270))

@@ -59,6 +59,8 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
     private var awaitingImage = false
     private var focusPoint: Pair<Float, Float>? = null
     private var generation = 0
+    private var exposure = ExposureWindow()
+    private var checkAfter = 0L
     private var lastReady = 0L
     private var lastCorner = 0L
     private var cornerPrimed = false
@@ -226,6 +228,8 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
     private fun repeatPreview() = guarded {
         val s = session ?: return@guarded
         val token = ++generation
+        exposure = ExposureWindow()
+        checkAfter = now() + 1800
         ready = false
         val main = request(big, zoom.ratio).apply { setTag(token) }.build()
         if (zoom.overview) {
@@ -253,12 +257,22 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
             }
             if (request.tag != generation) return
             lastMain = now()
-            val exposed = when (result[Result.CONTROL_AE_STATE]) {
+            val ns = result[Result.SENSOR_EXPOSURE_TIME]
+            val iso = result[Result.SENSOR_SENSITIVITY]
+            val settled = exposure.settled(lastMain, ns, iso)
+            val ae = result[Result.CONTROL_AE_STATE]
+            val exposed = when (ae) {
                 Result.CONTROL_AE_STATE_CONVERGED, Result.CONTROL_AE_STATE_FLASH_REQUIRED -> true
+                Result.CONTROL_AE_STATE_SEARCHING -> settled
                 else -> false
             }
             ready = readyForPhoto(zoom.ratio, result[Result.CONTROL_ZOOM_RATIO], result.focused(), exposed, 0)
             if (ready) lastReady = lastMain
+            if (lastMain >= checkAfter) {
+                checkAfter = Long.MAX_VALUE
+                Log.d("ZoomTrial", "zoom=${result[Result.CONTROL_ZOOM_RATIO]} focus=${result[Result.CONTROL_AF_STATE]} " +
+                    "ae=$ae steady=$settled time=$ns iso=$iso ready=$ready")
+            }
             message = when {
                 problem != 0 -> problem
                 ready -> 0

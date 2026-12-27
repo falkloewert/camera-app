@@ -74,7 +74,9 @@ internal fun ZoomTrial(rotation: Float, exit: () -> Unit) {
         BackHandler(onBack = exit)
         return
     }
-    TrialScreen(spec, rotation, exit)
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        TrialScreen(spec, rotation, exit)
+    }
 }
 
 @RequiresApi(34)

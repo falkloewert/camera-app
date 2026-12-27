@@ -26,3 +26,29 @@ internal fun readyForPhoto(
 
 internal fun sensorPoint(x: Float, y: Float, orientation: Int): Pair<Float, Float> =
     if (orientation == 90) y to 1f - x else 1f - y to x
+
+// Some cameras report AE_SEARCHING even with steady sensor settings. Require an uninterrupted
+// quarter second of steady main-view exposure time AND sensitivity, reset on each new request.
+internal class ExposureWindow {
+    private var since = 0L
+    private var last = 0L
+    private var baseTime = 0L
+    private var baseIso = 0
+    private var count = 0
+
+    fun settled(time: Long, ns: Long?, iso: Int?): Boolean {
+        if (ns == null || iso == null || ns <= 0 || iso <= 0) {
+            count = 0
+            return false
+        }
+        if (count == 0 || time - last !in 0..180 || abs(ns - baseTime) > baseTime * .05 || abs(iso - baseIso) > baseIso * .05) {
+            since = time
+            baseTime = ns
+            baseIso = iso
+            count = 0
+        }
+        last = time
+        count++
+        return count >= 5 && time - since >= 250
+    }
+}
