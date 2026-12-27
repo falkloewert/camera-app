@@ -147,7 +147,7 @@ class SweepActivity : Activity(), SurfaceHolder.Callback {
         val result = painter?.whole?.cropped()
         result?.let { File(filesDir, "$folder/result.jpg").outputStream().use { out -> it.compress(Bitmap.CompressFormat.JPEG, 95, out) } }
         File(filesDir, "$folder/way.csv").writeText(painter?.way.toString())
-        val text = "${painter?.pictures} of ${files.size} pictures, ${ms / files.size.coerceAtLeast(1)} ms each"
+        val text = "${painter?.pictures} of ${files.size} pictures, ${ms / files.size.coerceAtLeast(1)} ms each: ${painter?.times()}"
         android.util.Log.i("Sweep", "replay $folder: $text, ${result?.width}x${result?.height}")
         runOnUiThread { showResult(text, null, result) }
     }.start()

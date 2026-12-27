@@ -93,6 +93,11 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
     @Volatile var movedAt = 0L
         private set
     val moving get() = gate.moving
+    private var motionNs = 0L
+    private var showNs = 0L
+    private var wholeNs = 0L
+    /** Where the time goes, per used picture. */
+    fun times() = "motion %.1f, screen %.1f, full %.1f ms".format(motionNs / 1e6 / pictures, showNs / 1e6 / pictures, wholeNs / 1e6 / pictures)
     val way = StringBuilder("timestamp,x,y,turn,zoom\n")
 
     private val gate = MoveGate()
@@ -109,7 +114,9 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
             paint(ns, frame, gray, Place(), null)
             return true
         }
+        val began = System.nanoTime()
         val motion = measureMotion(before, gray, if (gate.moving) lastMotion else Motion())
+        motionNs += System.nanoTime() - began
         val toFrame = 1f / gray.width
         // The content turns one way, so the view turned the other way.
         val turn = place.turn - motion.turn
@@ -151,12 +158,17 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
             postRotate(Math.toDegrees(at.turn.toDouble()).toFloat())
             postTranslate(at.x * width, at.y * width)
         }
-        val large = CompletableFuture.runAsync { whole.paint(frame, matrix, part) }
+        val began = System.nanoTime()
+        val large = CompletableFuture.runAsync {
+            whole.paint(frame, matrix, part)
+            wholeNs += System.nanoTime() - began
+        }
         synchronized(lock) {
             show.paint(frame, matrix, part)
             val w = width.toFloat(); val h = height.toFloat()
             outline = floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h).also(matrix::mapPoints)
         }
+        showNs += System.nanoTime() - began
         large.join()
         place = at
         last = gray

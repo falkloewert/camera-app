@@ -228,7 +228,7 @@ internal class SweepRecorder(
         run.painter.add(it.timestamp, frame, gray)
         run.liveFrames.incrementAndGet()
         run.liveNs.addAndGet(System.nanoTime() - began)
-        onState(if (run.painter.moving) "${run.saved.size} pictures" else "Waiting for a movement")
+        if (!run.stopped) onState(if (run.painter.moving) "${run.saved.size} pictures" else "Waiting for a movement")
     }
 
     private fun onImage(image: Image) {
@@ -318,7 +318,7 @@ internal class SweepRecorder(
             .put("compress_ms", run.compressMs.get().toDouble() / savedCount.coerceAtLeast(1))
             .put("exposure_ns", exposure).put("iso", iso).put("live_size", liveSize.toString())
             .put("live_frames", run.liveFrames.get()).put("live_painted", run.painter.pictures)
-            .put("live_ms", run.liveNs.get() / 1e6 / run.liveFrames.get().coerceAtLeast(1))
+            .put("live_times", run.painter.times()).put("live_ms", run.liveNs.get() / 1e6 / run.liveFrames.get().coerceAtLeast(1))
         val meta = JSONObject().put("setup", setup.toString()).put("width", setup.size.width).put("height", setup.size.height)
             .put("front", setup.front).put("sensor_orientation", info.get(CameraCharacteristics.SENSOR_ORIENTATION))
             .put("began", run.began).put("metered", run.metered).put("stats", stats).put("camera", describeCamera())
