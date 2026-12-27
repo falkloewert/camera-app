@@ -39,3 +39,22 @@ Vorschau 1600 × 1200, davon im vergrößerten Sucher 640 × 480. Bei B in rund 
 Abbruch nach B bei Wärmestufe 1, während das Gerät lud. Ursache der Erwärmung ungeklärt (#382). Das erste Paar reicht nicht als Qualitätsnachweis. Das Motiv war zwischen den Aufnahmen verschoben, das Licht schwach. Variante C fehlt. Keine Freigabe. Bei der Wiederholung fest aufstellen, mehr Licht, abgekühlt und möglichst ohne Ladekabel. Erst mehrere vollständige Reihen vergleichen, danach bei Bedarf Bewegung prüfen. Ein Unterschied zulasten der Fotos schließt die Variante aus.
 
 Geprüft auf dem Build-Rechner mit `:core-camera:assembleDebugAndroidTest`, `:core-camera:testDebugUnitTest` (296 bestanden) und `:core-camera:lintDebug` (keine Fehler, zehn bestehende Warnungen). Die Geräteserie ist unvollständig.
+
+## Wiederholung am 27.12.2026 ohne Ladekabel
+
+### Belichtung bei unterschiedlicher Helligkeit im Zentrum und am Rand
+
+Zwölf Aufnahmen in der Folge ABCCBABACBCA, alle ohne Wärmemeldung. Nur die ersten acht zeigen dieselbe unbewegte Szene. Die übrigen vier sind für diesen Vergleich ausgeschlossen, da sich das Motiv änderte. Die glatte Fläche ist für die Schärfe und Versatzmessung ungeeignet, zeigt aber einen Belichtungsfehler.
+
+| Messwert (Median, nur erste acht Fotos) | A durchgehend 30× | B sofort nach Wechsel | C weitere 500 ms warten |
+|---|---:|---:|---:|
+| Aufnahmen | 3 | 3 | 2 |
+| Startmeldung ab Auslösen | 141 ms | 390 ms | 894 ms |
+| Speichermeldung ab Auslösen | 446 ms | 690 ms | 1193 ms |
+| Belichtungszeit laut Foto | 30 ms | 10 ms | 30 ms |
+| ISO laut Foto | 254 | 69 | 230 |
+| Mittlerer Grauwert des JPEG-Grundbilds (0 bis 255) | 190 | 67 | 188 |
+
+Alle drei vergleichbaren B-Fotos sind sichtlich zu dunkel. Die Vorschau bestätigte bereits 30×, die Belichtungswerte entsprachen beim Auslösen aber noch weitgehend denen der 12×-Ansicht. Bei einem der drei Fälle meldete die Kamera dabei sogar eine eingeregelte Belichtung. Die reine Zoom-Bestätigung genügt daher nicht. C korrigierte die Helligkeit hier in beiden Fällen. Gegenüber A kam die Startmeldung rund 750 ms später. Die Grauwerte stammen aus der auf 768 × 1024 verkleinerten JPEG-Basis ohne HDR-Zusatzebene (Pillow, Graustufen, Lanczos). Sie beschreiben die Helligkeit des Bildes, keine physikalische Lichtmessung.
+
+Alle zwölf Dateien hatten 4080 × 3072 Pixel und eine dekodierbare HDR-Zusatzebene mit 1020 × 768 Pixeln. Das allein sagt nichts über korrekte Belichtung oder Schärfe aus. Keine Freigabe für B. Für C steht der Schärfevergleich mit einem kontrastreichen Motiv noch aus. Wärmestufe 0 bei allen zwölf Messpunkten ist kein Nachweis für Dauerbetrieb oder Akkuverbrauch (#382).
