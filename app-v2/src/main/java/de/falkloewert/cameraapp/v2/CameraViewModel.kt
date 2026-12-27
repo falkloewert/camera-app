@@ -764,11 +764,16 @@ class CameraViewModel(
 
     fun setSlowMotionRate(fps: Int) = engine.dispatch(CameraAction.SetSlowMotionRate(fps))
 
-    fun setTimeLapseFactor(factor: Int) = engine.dispatch(CameraAction.SetTimeLapseFactor(factor))
-
-    /** What ends the next time lapse by itself (#219), null: only the shutter. Like the speed fixed while it records. */
-    fun setTimeLapseLimit(limit: TimeLapseLimit?) {
-        if (!engine.state.value.isRecording) local.update { it.copy(timeLapseLimit = limit) }
+    /**
+     * Turns one [dial] of the next time lapse (#217, #219, #377). The only way in for speed and times: with two given times
+     * the speed follows, so they must never be set apart. Fixed while it records.
+     */
+    internal fun setTimeLapse(dial: LapseDial, value: Long?) {
+        val state = engine.state.value
+        if (state.isRecording) return
+        val next = LapseSetting(state.timeLapseFactor, local.value.timeLapseLimit).with(dial, value)
+        local.update { it.copy(timeLapseLimit = next.limit) }
+        if (next.factor != state.timeLapseFactor) engine.dispatch(CameraAction.SetTimeLapseFactor(next.factor))
     }
 
     /**

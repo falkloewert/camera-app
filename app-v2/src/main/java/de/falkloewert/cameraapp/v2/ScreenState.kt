@@ -99,16 +99,12 @@ data class ExposureSlider(val index: Int, val min: Int, val max: Int)
 @Immutable
 data class AdjustmentBadge(val exposureEv: Float?, val warmth: Float?)
 
-/** One time-lapse speed button: the clip plays [factor] times faster than real time. */
-@Immutable
-data class TimeLapseChip(val factor: Int, val active: Boolean)
-
 /**
  * Strength pill right of the Foto/Video switch in slow motion and time lapse (#265); [open] guards against dead states.
  * [stopsAfterMs]: this time lapse ends by itself (#219), nobody should forget that.
  */
 @Immutable
-data class SpeedPillState(val mode: ScreenMode, val factor: Int, val open: Boolean, val stopsAfterMs: Long? = null)
+data class SpeedPillState(val mode: ScreenMode, val factor: Double, val open: Boolean, val stopsAfterMs: Long? = null)
 
 /** One row of the settings sheet: the choices, the active one, and whether it can change right now. */
 @Immutable
@@ -261,9 +257,9 @@ data class CameraScreenState(
     /** Speed choice in slow motion before recording, see [slowMotionRateChips]. */
     val slowMotionRates: List<SlowMotionRateChip> = emptyList(),
     /** Speed choice in time lapse before recording, see [timeLapseChips]. */
-    val timeLapseFactors: List<TimeLapseChip> = emptyList(),
+    val timeLapseFactors: List<Int> = emptyList(),
     /** Speed-up of a time lapse, for the expected clip length next to the recording time; null in other modes. */
-    val timeLapseFactor: Int? = null,
+    val timeLapseFactor: Double? = null,
     /** What ends a time lapse by itself (#219), also while it records; null: nothing, and in other modes. */
     val timeLapseLimit: TimeLapseLimit? = null,
     /** Width to height of the viewfinder, see [viewfinderAspect]. */
@@ -456,7 +452,7 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     } else {
         emptyList()
     }
-    val timeLapseFactors = if (allows(Control.SPEED_SETTING) && local.countdown == null) timeLapseChips(engine) else emptyList()
+    val timeLapseFactors = if (allows(Control.SPEED_SETTING) && local.countdown == null) timeLapseFactors(engine) else emptyList()
     val speedChoicesAvailable = slowMotionRates.isNotEmpty() || timeLapseFactors.isNotEmpty()
     val astroCapture = engine.astroCapture
     val astroFlow = local.astroStage != AstroStage.IDLE || local.astroCountdown != null || astroCapture != null
@@ -468,10 +464,10 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
     val speedPill = if (allows(Control.SPEED_PILL) && !busy(engine, local)) {
         when (screenMode) {
             ScreenMode.SLOW_MOTION -> slowMotionRates.firstOrNull { it.active }?.let {
-                SpeedPillState(screenMode, it.factor, open = proSheetAllowed)
+                SpeedPillState(screenMode, it.factor.toDouble(), open = proSheetAllowed)
             }
-            ScreenMode.TIME_LAPSE -> timeLapseFactors.firstOrNull { it.active }?.let {
-                SpeedPillState(screenMode, it.factor, open = proSheetAllowed, stopsAfterMs = local.timeLapseLimit?.recordingMs(it.factor))
+            ScreenMode.TIME_LAPSE -> engine.timeLapseFactor.takeIf { timeLapseFactors.isNotEmpty() }?.let {
+                SpeedPillState(screenMode, it, open = proSheetAllowed, stopsAfterMs = local.timeLapseLimit?.recordingMs(it))
             }
             else -> null
         }
@@ -707,10 +703,10 @@ internal fun slowMotionRateChips(engine: CameraUiState, rates: List<Int>): List<
     return slower.map { SlowMotionRateChip(it, it / SLOW_MOTION_PLAYBACK_FPS, active = it == active) }
 }
 
-/** Buttons only in time lapse before recording; the speed is fixed for the whole clip. */
-internal fun timeLapseChips(engine: CameraUiState): List<TimeLapseChip> {
+/** The speeds to pick from, only in time lapse before recording; the speed is fixed for the whole clip. */
+internal fun timeLapseFactors(engine: CameraUiState): List<Int> {
     if (engine.mode != CaptureMode.TIME_LAPSE || engine.isRecording) return emptyList()
-    return TimeLapse.FACTORS.map { TimeLapseChip(it, active = it == engine.timeLapseFactor) }
+    return TimeLapse.FACTORS
 }
 
 /**
@@ -811,7 +807,7 @@ fun modeBarItems(modes: List<ScreenMode>, label: (ScreenMode) -> String): List<C
     modes.map { it.barMode }.distinct().map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
 
 /** Recording time, where it ends by itself and the clip it gives so far, e.g. `02:30 / 05:00 → 00:30` at 5x. */
-fun formatTimeLapse(elapsedMs: Long, factor: Int, limit: TimeLapseLimit? = null): String =
+fun formatTimeLapse(elapsedMs: Long, factor: Double, limit: TimeLapseLimit? = null): String =
     formatElapsed(elapsedMs) + limit?.let { " / ${formatElapsed(it.recordingMs(factor))}" }.orEmpty() +
         " \u2192 ${formatElapsed(TimeLapse.clipDurationMs(elapsedMs, factor))}"
 

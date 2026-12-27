@@ -37,13 +37,17 @@ adb install -r -g "$APK_PATH"
 adb logcat -c
 adb shell rm -f "$VIDEO_REMOTE" /sdcard/ui-dump.xml || true
 
-# Start screen recording in the background (max 90s)
-echo "[smoke] Starting screen recording..."
-RECORD_START_MS="$(date +%s%3N)"
-adb shell screenrecord --size 720x1280 --bit-rate 2000000 --time-limit 180 "$VIDEO_REMOTE" &
-RECORD_PID=$!
-printf '%s\n' "$RECORD_START_MS" > "${OUT_DIR}/record-start-ms.txt"
-: > "${OUT_DIR}/black-switches.txt"
+# screenrecord stops after 180 s, less than the whole walk takes on a slow runner. The walk is therefore
+# recorded in two parts, and each part is checked for its own mode switches.
+start_recording() {
+  echo "[smoke] Starting screen recording..."
+  date +%s%3N > "${OUT_DIR}/record-start-ms.txt"
+  : > "${OUT_DIR}/black-switches.txt"
+  adb shell screenrecord --size 720x1280 --bit-rate 2000000 --time-limit 180 "$VIDEO_REMOTE" &
+  RECORD_PID=$!
+}
+: > "${OUT_DIR}/black-frames.txt"
+start_recording
 
 cleanup() {
   if kill -0 "$RECORD_PID" 2>/dev/null; then
@@ -226,12 +230,29 @@ for name, tap_ms in checks:
     lines.append(f"{name}: frames={len(ys)} minY={min(y for _, y in ys):.1f} black={len(dark)}")
     for t, y in dark[:5]:
         bad.append(f"{name} at video {start + t:.2f}s (Y={y:.1f})")
-open(report, "w").write("\n".join(lines + bad) + "\n")
+open(report, "a").write("\n".join(lines + bad) + "\n")
 print("\n".join(lines))
 if bad:
     print("ERROR: black viewfinder frame(s) during mode switch:\n  " + "\n  ".join(bad), file=sys.stderr)
     sys.exit(1)
 PY
+}
+
+finish_recording() {
+  local video="${OUT_DIR}/$1.mp4"
+  echo "[smoke] Stopping screen recording..."
+  adb shell pkill -2 screenrecord >/dev/null 2>&1 || true
+  wait "$RECORD_PID" 2>/dev/null || true
+  sleep 2
+  if ! adb shell test -f "$VIDEO_REMOTE" 2>/dev/null; then
+    echo "[smoke] ERROR: no screen recording to check mode switches for black frames (#238)" >&2
+    exit 1
+  fi
+  adb pull "$VIDEO_REMOTE" "$video" >/dev/null
+  adb shell rm -f "$VIDEO_REMOTE"
+  echo "[smoke] Saved video: ${video} ($(du -h "$video" | cut -f1))"
+  echo "[smoke] Checking recorded mode switches for black viewfinder frames..."
+  check_black_frames "$video"
 }
 
 capture_shot() {
@@ -357,6 +378,8 @@ switch_without_black "video-timelapse" "Time-lapse"
 sleep 4
 assert_alive "time_lapse_mode"
 capture_shot "06-time-lapse-mode"
+finish_recording "camera-app-smoke"
+start_recording
 
 # Step 5b: the strength pill opens the sheet, a choice keeps it open and shows on the pill afterwards (#265)
 tap_ui "Time-lapse: 5x faster"
@@ -368,7 +391,7 @@ capture_shot "06b-time-lapse-speed"
 # The two times are one sum with the speed: setting one calculates the other (#219)
 tap_ui "Record for"
 tap_ui "5 min"
-find_ui "Stops after 5 min · 10 s video" >/dev/null
+find_ui "10s" >/dev/null
 capture_shot "06c-time-lapse-length"
 tap_ui "No limit"
 adb shell input keyevent KEYCODE_BACK
@@ -383,20 +406,7 @@ assert_alive "photo_mode_again"
 # Final UI hierarchy dump
 dump_ui "${OUT_DIR}/ui-hierarchy-final.xml" || true
 
-# Stop recording and pull video
-echo "[smoke] Stopping screen recording..."
-adb shell pkill -2 screenrecord >/dev/null 2>&1 || true
-wait "$RECORD_PID" 2>/dev/null || true
-sleep 2
-if adb shell test -f "$VIDEO_REMOTE" 2>/dev/null; then
-  adb pull "$VIDEO_REMOTE" "${OUT_DIR}/camera-app-smoke.mp4" >/dev/null
-  echo "[smoke] Saved video: ${OUT_DIR}/camera-app-smoke.mp4 ($(du -h "${OUT_DIR}/camera-app-smoke.mp4" | cut -f1))"
-  echo "[smoke] Checking recorded mode switches for black viewfinder frames..."
-  check_black_frames "${OUT_DIR}/camera-app-smoke.mp4"
-else
-  echo "[smoke] ERROR: no screen recording to check mode switches for black frames (#238)" >&2
-  exit 1
-fi
+finish_recording "camera-app-smoke-2"
 
 # Step 7: open a 2:1 sphere test picture in SphereViewer from the gallery and verify it is not black (#330)
 SPHERE_NAME="FK_SPHERE_20991231_235959.jpg"

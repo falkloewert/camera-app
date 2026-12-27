@@ -25,8 +25,7 @@ internal data class SpeedSettingOptions(
 internal fun speedModeIcon(mode: ScreenMode): Int =
     if (mode == ScreenMode.SLOW_MOTION) CoreUiR.drawable.ic_shutter_slow_motion else CoreUiR.drawable.ic_shutter_time_lapse
 
-internal fun speedChipLabel(mode: ScreenMode, factor: Int): String =
-    if (mode == ScreenMode.SLOW_MOTION) "1/$factor${ZoomFormatter.MULTIPLICATION_SIGN}" else "$factor${ZoomFormatter.MULTIPLICATION_SIGN}"
+internal fun slowerText(factor: Int): String = "1/$factor${ZoomFormatter.MULTIPLICATION_SIGN}"
 
 /** Display order of slow-motion choices in the pill: stronger slow-down on the left (e.g. `1/8× · 1/4×`). */
 internal fun slowMotionDisplayOrder(rates: List<SlowMotionRateChip>): List<SlowMotionRateChip> = rates.reversed()
@@ -49,17 +48,15 @@ internal fun CameraScreenState.speedSettingOptions(): SpeedSettingOptions? = whe
  */
 @Composable
 internal fun speedFace(pill: SpeedPillState): DockFace {
-    val modeLabel = stringResource(if (pill.mode == ScreenMode.SLOW_MOTION) R.string.mode_slow_motion else R.string.mode_time_lapse)
-    val value = stringResource(
-        if (pill.mode == ScreenMode.SLOW_MOTION) R.string.slow_motion_rate else R.string.time_lapse_factor,
-        pill.factor,
-    )
+    val slow = pill.mode == ScreenMode.SLOW_MOTION
+    val modeLabel = stringResource(if (slow) R.string.mode_slow_motion else R.string.mode_time_lapse)
+    val value = if (slow) stringResource(R.string.slow_motion_rate, pill.factor.toInt()) else spokenSpeed(pill.factor)
     val description = stringResource(R.string.speed_pill, modeLabel, value)
     val stops = pill.stopsAfterMs
     return DockFace(
         Control.SPEED_PILL,
         icon = speedModeIcon(pill.mode),
-        text = speedChipLabel(pill.mode, pill.factor) + stops?.let { " · ${shortDuration(it)}" }.orEmpty(),
+        text = (if (slow) slowerText(pill.factor.toInt()) else speedText(pill.factor)) + stops?.let { " · ${shortDuration(it)}" }.orEmpty(),
         description = if (stops == null) description else stringResource(R.string.speed_pill_stops, description, longDuration(stops)),
         open = pill.open,
     )
@@ -74,7 +71,7 @@ internal fun SpeedSettingPill(
     ChoicePill(
         options = setting.options,
         selected = setting.selected,
-        label = { speedChipLabel(ScreenMode.SLOW_MOTION, it.factor) },
+        label = { slowerText(it.factor) },
         description = { stringResource(R.string.slow_motion_rate, it.factor) },
         tag = { "${Control.SPEED_SETTING.name}_${it.factor}" },
         onSelect = onSelect,

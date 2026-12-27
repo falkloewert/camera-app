@@ -539,9 +539,9 @@ class AgentControlTest {
 
         run("modus", "zeitraffer")
         val factor = engine.state.value.timeLapseFactor
-        val other = vm.currentScreenState().timeLapseFactors.first { it.factor != factor }.factor
+        val other = vm.currentScreenState().timeLapseFactors.first { it.toDouble() != factor }
         assertTrue(run("staerke", other.toString()).ok)
-        assertEquals(other, engine.state.value.timeLapseFactor)
+        assertEquals(other.toDouble(), engine.state.value.timeLapseFactor, 0.0)
         assertEquals("unbekannt", run("staerke", "7").fehler)
     }
 
@@ -560,6 +560,17 @@ class AgentControlTest {
         assertEquals("unbekannt", run("videolaenge", "7").fehler)
         assertTrue(run("videolaenge", "unbegrenzt").ok)
         assertTrue(run("status").json.contains("\"gesetzt\":null"))
+
+        // Automatic speed: both times count, no limit is not among them.
+        assertTrue(run("staerke", "auto").ok)
+        assertTrue(run("aufnahmedauer", "420").ok)
+        assertTrue(run("videolaenge", "25").ok)
+        assertTrue(run("status").json, run("status").json.contains("\"laenge\":{\"aufnahmedauer\":420.0,\"videolaenge\":25.0,\"gesetzt\":\"beide\"}"))
+        assertTrue(run("status").json, run("status").json.contains("\"staerke\":{\"wert\":16.8,\"auto\":true,"))
+        assertEquals("nicht-verfuegbar", run("aufnahmedauer", "unbegrenzt").fehler)
+        assertEquals("nicht-verfuegbar", run("videolaenge", "300").fehler)
+        assertTrue(run("staerke", "30").ok)
+        assertTrue(run("status").json, run("status").json.contains("\"staerke\":{\"wert\":30,\"auto\":false,"))
     }
 
     @Test

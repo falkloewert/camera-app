@@ -91,6 +91,7 @@ internal fun Controls(
     session: ProPanelState?,
     onOpenPanel: (Control) -> Unit,
     onPanelHint: (String) -> Unit,
+    onJoke: (() -> String) -> Unit,
     onShutter: () -> Unit,
     footer: CameraFooter,
     pinching: Boolean,
@@ -115,7 +116,7 @@ internal fun Controls(
         contentAlignment = Alignment.BottomCenter,
     ) {
         Box(Modifier.padding(bottom = footer.zoomBottom), contentAlignment = Alignment.BottomCenter) {
-            ShutterPillSlot(state, panel != null, activeTile, pinching, glyphAngle, viewModel, onPanelHint)
+            ShutterPillSlot(state, panel != null, activeTile, pinching, glyphAngle, viewModel, onPanelHint, onJoke)
             FadeAway(
                 state.astroNotice,
                 durationMs = if (state.astroNotice == AstroNotice.SHAKE) FADE_MS else ASTRO_TIP_FADE_MS,

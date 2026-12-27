@@ -39,20 +39,49 @@
     <string name="open_last_capture">Open last capture</string>
     <string name="open_gallery">Open gallery</string>
     <string name="slow_motion_rate">%1$dx slower</string>
-    <string name="time_lapse_factor">%1$dx faster</string>
+    <string name="time_lapse_factor">%1$sx faster</string>
     <!-- TalkBack: mode and active strength, e.g. "Time-lapse: 5x faster" -->
     <string name="speed_pill">%1$s: %2$s</string>
     <!-- TalkBack: "Time-lapse: 5x faster, stops after 5 min" -->
     <string name="speed_pill_stops">%1$s, stops after %2$s</string>
+    <!-- Speed that follows from two times; also small over any value that follows from the others -->
     <string name="time_lapse_auto">Auto</string>
     <string name="time_lapse_auto_description">Automatic speed</string>
     <string name="time_lapse_no_limit">No limit</string>
     <!-- TalkBack: a time that follows from the other two values, e.g. "10 s, calculated" -->
     <string name="time_lapse_calculated">%1$s, calculated</string>
-    <!-- Without a limit, e.g. "Records until you stop · 1 min gives 2 s" -->
-    <string name="time_lapse_rate">Records until you stop · %1$s gives %2$s</string>
-    <!-- With a limit, e.g. "Stops after 5 min · 10 s video" -->
-    <string name="time_lapse_stops">Stops after %1$s · %2$s video</string>
+    <!-- Auto speed: the recording has to be longer than the video -->
+    <string name="time_lapse_too_short">Record at least twice as long as the video</string>
+    <!-- Pop up at the top of the screen at the far end of the three wheels -->
+    <string-array name="time_lapse_jokes_speed">
+        <item>Are you in a hurry???</item>
+        <item>Where\'s the fire???</item>
+        <item>Filming grass grow???</item>
+        <item>Is it tomorrow already???</item>
+        <item>One frame per season.</item>
+        <item>Just take a photo.</item>
+        <item>Blink and it\'s over.</item>
+        <item>No sense of time left.</item>
+        <item>Okay, that\'s enough.</item>
+    </string-array>
+    <string-array name="time_lapse_jokes_recording">
+        <item>Are you crazy???</item>
+        <item>Hope it\'s plugged in.</item>
+        <item>Got a spare phone?</item>
+        <item>Security cams are 20 bucks…</item>
+        <item>Put it down, go outside.</item>
+        <item>See you next year.</item>
+        <item>For future archaeologists.</item>
+        <item>Your arm won\'t make it.</item>
+    </string-array>
+    <string-array name="time_lapse_jokes_clip">
+        <item>Who will watch that???</item>
+        <item>Nobody\'s watching all that.</item>
+        <item>Certified slow TV.</item>
+        <item>Just shoot a normal video.</item>
+        <item>You\'re never editing this…</item>
+        <item>Exporting until Tuesday.</item>
+    </string-array>
     <string name="mode_astro">Astro</string>
     <string name="mode_pano">Pano &amp; 360°</string>
     <!-- TalkBack: mode and what it takes now, e.g. "Pano & 360°: Panorama" -->
@@ -252,7 +281,7 @@
     <string name="help_section_help">Help</string>
     <string name="help_modes">Modes explained</string>
     <string name="help_modes_summary">Astro, Night, Photo, Pano &amp; 360°, Video, Slo-mo, Time-lapse, Dual, Projects</string>
-    <string name="help_modes_text">Photo: normal photos. With “Auto night” on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake. Tap the X to cancel it without saving.\n\nAstro: long exposure for stars and darkness. Start it, put the phone down or prop it up; after a short wait and a 3-second countdown it stacks pictures for up to 4 minutes. Tap the X to cancel, the stop square to keep what is there.\n\nPano &amp; 360°: one mode for both. The bottom right shows what you take; tap it to change between Panorama and 360°.\n\nPanorama: a wide or tall picture made of several photos. Hold the phone upright and sweep sideways, or hold it sideways and sweep up or down; guide the dots into the circle as you go. The stop square also saves a part. Not with Dual or a project.\n\n360°: a picture all around you to look around in later. Line up the back camera with the horizon, tap the shutter and guide every dot into the circle; only then the picture is made. Tap the thumbnail and then “View 360°” to view it. Older ones are in the gallery, marked with the 360° symbol. Not with Dual or a project.\n\nVideo: normal videos with sound.\n\nSlo-mo: the video plays slower, pick the strength at the bottom right. No sound, main camera only, up to 2× zoom.\n\nTime-lapse: the video plays faster, pick the speed at the bottom right. There you can also set when it stops by itself: after some time of recording (“Record for”) or once the video is long enough (“Video length”). Set one, the other is calculated. Drag the numbers sideways for the steps in between. No sound. Leave the app open and the screen on until it is done; for hours, plug the phone in.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nProjects (switch in the rail): not a mode but a place to collect. While a project is on, your photos and videos go into it, over days or months, and you can turn them into a film later. For example a vacation, one photo a day, a growing plant or a renovation.</string>
+    <string name="help_modes_text">Photo: normal photos. With “Auto night” on in the rail, it takes a night photo by itself in the dark (moon in the shutter).\n\nNight: every photo as a night photo. It exposes longer, so hold still until it is saved; the dot in the circle shows whether you shake. Tap the X to cancel it without saving.\n\nAstro: long exposure for stars and darkness. Start it, put the phone down or prop it up; after a short wait and a 3-second countdown it stacks pictures for up to 4 minutes. Tap the X to cancel, the stop square to keep what is there.\n\nPano &amp; 360°: one mode for both. The bottom right shows what you take; tap it to change between Panorama and 360°.\n\nPanorama: a wide or tall picture made of several photos. Hold the phone upright and sweep sideways, or hold it sideways and sweep up or down; guide the dots into the circle as you go. The stop square also saves a part. Not with Dual or a project.\n\n360°: a picture all around you to look around in later. Line up the back camera with the horizon, tap the shutter and guide every dot into the circle; only then the picture is made. Tap the thumbnail and then “View 360°” to view it. Older ones are in the gallery, marked with the 360° symbol. Not with Dual or a project.\n\nVideo: normal videos with sound.\n\nSlo-mo: the video plays slower, pick the strength at the bottom right. No sound, main camera only, up to 2× zoom.\n\nTime-lapse: the video plays faster, pick the speed at the bottom right. There you can also set when it stops by itself: after some time of recording (“Record for”) or once the video is long enough (“Video length”). Set one, the other is calculated. With the speed on “Auto” you set both and the speed follows. Drag the numbers sideways for the steps in between. No sound. Leave the app open and the screen on until it is done; for hours, plug the phone in.\n\nDual (switch in the rail): front and back camera at once, the selfie bubble can be moved and resized.\n\nProjects (switch in the rail): not a mode but a place to collect. While a project is on, your photos and videos go into it, over days or months, and you can turn them into a film later. For example a vacation, one photo a day, a growing plant or a renovation.</string>
     <string name="help_report">Report a problem</string>
     <string name="help_report_summary">With the time, so it can be found in the log</string>
     <string name="help_report_hint">What happened?</string>

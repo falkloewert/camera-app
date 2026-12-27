@@ -115,19 +115,20 @@ class AgentControl(private val viewModel: CameraViewModel) {
         // The strength chips over the viewfinder: slow motion's slower-by, time lapse's faster-by, whichever shows.
         "staerke" -> onCamera { state ->
             val rates = state.slowMotionRates.associate { it.factor to it.fps }
-            val factors = state.timeLapseFactors.map { it.factor }
+            val factors = state.timeLapseFactors
             val wanted = value?.toIntOrNull() ?: -1
             val fps = rates[wanted]
             when {
                 rates.isEmpty() && factors.isEmpty() -> unavailable("Die Stärke gibt es nur in Zeitlupe und Zeitraffer vor der Aufnahme, ohne Countdown.")
                 fps != null -> done { viewModel.setSlowMotionRate(fps) }
-                wanted in factors -> done { viewModel.setTimeLapseFactor(wanted) }
-                else -> unknownValue(cmd, value, (rates.keys + factors).map(Int::toString))
+                wanted in factors -> done { viewModel.setTimeLapse(LapseDial.SPEED, wanted.toLong()) }
+                value == AUTO_WORD && factors.isNotEmpty() -> done { viewModel.setTimeLapse(LapseDial.SPEED, null) }
+                else -> unknownValue(cmd, value, (rates.keys + factors).map(Int::toString) + listOfNotNull(AUTO_WORD.takeIf { factors.isNotEmpty() }))
             }
         }
         // What ends a time lapse by itself (#219), in seconds like the wheel's steps; setting one takes the other's place.
-        "aufnahmedauer" -> length(cmd, value, LapseDial.RECORDING, TimeLapseLimit::Recording)
-        "videolaenge" -> length(cmd, value, LapseDial.CLIP, TimeLapseLimit::Clip)
+        "aufnahmedauer" -> length(cmd, value, LapseDial.RECORDING)
+        "videolaenge" -> length(cmd, value, LapseDial.CLIP)
         // The focus ring's sliders (they show after a tap on the viewfinder; the agent needs no tap first).
         "helligkeit" -> onCamera { state ->
             val slider = state.exposure?.takeIf { state.canFocus }
@@ -392,12 +393,15 @@ class AgentControl(private val viewModel: CameraViewModel) {
         )
     }
 
-    private fun length(cmd: String, value: String?, dial: LapseDial, limit: (Long) -> TimeLapseLimit): AgentAnswer = onCamera { state ->
+    private fun length(cmd: String, value: String?, dial: LapseDial): AgentAnswer = onCamera { state ->
         val steps = dial.steps.associateBy { it?.div(1_000)?.toString() ?: NO_LIMIT_WORD }
+        val lapse = state.lapse
         when {
-            state.lapse == null -> unavailable("Die Länge gibt es nur im Zeitraffer vor der Aufnahme, ohne Countdown.")
+            lapse == null -> unavailable("Die Länge gibt es nur im Zeitraffer vor der Aufnahme, ohne Countdown.")
             value !in steps -> unknownValue(cmd, value, steps.keys)
-            else -> done { viewModel.setTimeLapseLimit(steps[value]?.let(limit)) }
+            dial.steps.indexOf(steps[value]) !in lapse.allowed(dial) ->
+                unavailable("Bei staerke auto braucht es beide Zeiten, die Aufnahme mindestens doppelt so lang wie das Video.")
+            else -> done { viewModel.setTimeLapse(dial, steps[value]) }
         }
     }
 
@@ -408,6 +412,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
         "gesetzt" to when (setting.limit) {
             is TimeLapseLimit.Recording -> "aufnahmedauer"
             is TimeLapseLimit.Clip -> "videolaenge"
+            is TimeLapseLimit.Auto -> "beide"
             null -> null
         },
     )
@@ -416,7 +421,12 @@ class AgentControl(private val viewModel: CameraViewModel) {
         state.slowMotionRates.isNotEmpty() ->
             mapOf("wert" to state.slowMotionRates.firstOrNull { it.active }?.factor, "werte" to state.slowMotionRates.map { it.factor })
         state.timeLapseFactors.isNotEmpty() ->
-            mapOf("wert" to state.timeLapseFactors.firstOrNull { it.active }?.factor, "werte" to state.timeLapseFactors.map { it.factor })
+            mapOf(
+                // Whole numbers without a decimal; two given times can come to 16.8.
+                "wert" to state.timeLapseFactor?.let { if (it % 1.0 == 0.0) it.toInt() else it.toFloat() },
+                "auto" to (state.timeLapseLimit is TimeLapseLimit.Auto),
+                "werte" to state.timeLapseFactors,
+            )
         else -> null
     }
 
@@ -484,6 +494,7 @@ class AgentControl(private val viewModel: CameraViewModel) {
         private const val READY = "bereit"
         private const val FREE = "frei"
         private const val NO_LIMIT_WORD = "unbegrenzt"
+        private const val AUTO_WORD = "auto"
         private const val ZOOM_MATCH = 0.01f
         private val CAPTURE_MODES = mapOf(
             CaptureMode.PHOTO to "foto",

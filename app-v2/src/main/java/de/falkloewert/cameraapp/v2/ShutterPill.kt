@@ -72,14 +72,12 @@ private fun lapseDial(state: CameraScreenState, tile: Control?): LapseDial? =
 private sealed interface PillInfo {
     data class Value(val ruler: ShutterPill.Ruler) : PillInfo
     data class NightLimit(val seconds: Int) : PillInfo
-    data class Lapse(val setting: LapseSetting) : PillInfo
 }
 
 private fun ShutterPill.info(): PillInfo? = when (this) {
     is ShutterPill.Ruler -> PillInfo.Value(this)
     is ShutterPill.Night -> nightLimit(setting)?.let(PillInfo::NightLimit)
-    is ShutterPill.Lapse -> PillInfo.Lapse(setting)
-    is ShutterPill.Zoom, is ShutterPill.Speed -> null
+    is ShutterPill.Zoom, is ShutterPill.Speed, is ShutterPill.Lapse -> null
 }
 
 /** The pill above the shutter with its small one on top. During a rebind the last one stays, locked, instead of blinking. */
@@ -92,6 +90,7 @@ internal fun ShutterPillSlot(
     glyphAngle: State<Float>,
     viewModel: CameraViewModel,
     onHint: (String) -> Unit,
+    onJoke: (() -> String) -> Unit,
 ) {
     val pill = shutterPill(state, panelOpen, tile)
     var last by remember { mutableStateOf(pill) }
@@ -100,18 +99,15 @@ internal fun ShutterPillSlot(
         if (control == Control.PRO_BRIGHTNESS) viewModel.setExposure(step)
         else viewModel.setWarmth(step.toFloat() / WARMTH_STEPS)
     }
-    // The wheel's badge takes the small pill's place.
-    var turning by remember { mutableStateOf<LapseDial?>(null) }
     FadeAway(last) { shown ->
         Locked(pill == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FadeAway(shown.info().takeUnless { turning != null }) { info ->
+                FadeAway(shown.info()) { info ->
                     Box(Modifier.padding(bottom = CameraSpacing.Sm)) {
                         MorphPill(info, overlayContainer(), keyOf = { it::class }) {
                             when (it) {
                                 is PillInfo.Value -> ProRulerValue(it.ruler) { set(it.ruler.value.control, 0) }
                                 is PillInfo.NightLimit -> NightLimit(it.seconds)
-                                is PillInfo.Lapse -> LapseSummary(it.setting)
                             }
                         }
                     }
@@ -139,16 +135,9 @@ internal fun ShutterPillSlot(
                         is ShutterPill.Lapse -> Tagged(it.dial.setting) {
                             LapsePill(
                                 it.dial, it.setting, glyphAngle,
-                                onSet = { value ->
-                                    when (it.dial) {
-                                        LapseDial.SPEED -> value?.let { factor -> viewModel.setTimeLapseFactor(factor.toInt()) }
-                                        LapseDial.RECORDING -> viewModel.setTimeLapseLimit(value?.let(TimeLapseLimit::Recording))
-                                        LapseDial.CLIP -> viewModel.setTimeLapseLimit(value?.let(TimeLapseLimit::Clip))
-                                    }
-                                },
-                                // A pill on its way out must not speak for the next one.
-                                onTurning = { open -> if (open) turning = it.dial else if (turning == it.dial) turning = null },
+                                onSet = { value -> viewModel.setTimeLapse(it.dial, value) },
                                 onHint = onHint,
+                                onJoke = onJoke,
                             )
                         }
                     }

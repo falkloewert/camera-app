@@ -185,9 +185,9 @@ private fun Control.tileIcon(mode: ScreenMode): Int? = when (this) {
     else -> error("No tile for $this")
 }
 
-/** Stands in a tile instead of a symbol. [faint]: nobody set it, it is calculated from its neighbours. */
+/** Stands in a tile instead of a symbol. [over] is a small word above it: nobody set the value, it follows its neighbours. */
 @Immutable
-private data class TileText(val text: String, val faint: Boolean = false)
+private data class TileText(val text: String, val over: String? = null)
 
 /** One tile of a sheet: symbol (or [text]) and [label]. */
 @Composable
@@ -214,17 +214,21 @@ private fun TileIcon(@DrawableRes icon: Int?, text: TileText?, active: Boolean, 
     ) {
         val rotate = Modifier.graphicsLayer { rotationZ = angle.value }
         if (text != null) {
-            Text(
-                text.text,
+            Column(
                 Modifier.wrapContentWidth(unbounded = true).graphicsLayer {
                     rotationZ = angle.value
                     val fit = if (size.width > 0f) (TILE_TEXT.toPx() / size.width).coerceAtMost(1f) else 1f
                     scaleX = fit
                     scaleY = fit
                 },
-                color = if (text.faint) glyph.copy(alpha = 0.7f) else glyph,
-                style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val color = if (text.over != null) glyph.copy(alpha = 0.7f) else glyph
+                FadeAway(text.over, slide = Orientation.Vertical) {
+                    Text(it, color = color, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                }
+                Text(text.text, color = color, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+            }
         } else if (icon != null) {
             Icon(painterResource(icon), null, rotate, tint = glyph)
         }
@@ -346,14 +350,11 @@ internal fun ProPanel(
                         val dial = LapseDial.of(tile).takeIf { settled.screenMode == ScreenMode.TIME_LAPSE }
                         val sum = lapse
                         val text = when {
-                            dial != null && sum != null -> TileText(sum.tileText(dial), faint = sum.calculated(dial))
+                            dial != null && sum != null -> TileText(sum.tileText(dial), over = stringResource(R.string.time_lapse_auto).takeIf { sum.calculated(dial) })
                             tile == Control.PRO_ISO -> TileText(stringResource(R.string.pro_iso))
                             else -> null
                         }
-                        val spoken = if (dial == null || sum == null) null else {
-                            val value = dial.long(sum.value(dial))
-                            if (sum.calculated(dial)) stringResource(R.string.time_lapse_calculated, value) else value
-                        }
+                        val spoken = if (dial == null || sum == null) null else sum.spoken(dial)
                         Tile(
                             tile.tileIcon(settled.screenMode), stringResource(tile.tileLabel()), current, angle,
                             Modifier

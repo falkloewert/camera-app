@@ -14,7 +14,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -22,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,55 +131,56 @@ private fun Cell(cell: WheelCell, selected: Boolean, glyphAngle: State<Float>?, 
 }
 
 /**
- * [cells] that turn into a wheel of [steps] when dragged sideways (#217, #219): few big steps, the wheel jumps from one
- * to the next. [step] is the one that counts, [onStep] gets every new one while the finger moves. A cell need not have
- * a step of its own ([selected], [onCell] are up to the caller). [description] names it for TalkBack. [onTurning]: the wheel is open. Brings no surface, it
- * lives in a [MorphPill].
+ * [cells] that turn into a wheel when dragged sideways (#217, #219, #377), jumping from step to step. [marks] are the
+ * steps with a big stroke and what stands under it, the others only show in the [badge]. [step] is the one that counts
+ * or the nearest to it, [onStep] gets every new one of the [allowed] while the finger moves. A cell need not have a step
+ * of its own ([selected], [onCell] are up to the caller); without a selected one the first move already sets the step.
+ * [description] and [state] are for TalkBack. Brings no surface, it lives in a [MorphPill].
  */
 @Composable
 fun StepWheelPill(
     description: String,
-    steps: List<String>,
+    state: String,
+    count: Int,
+    marks: Map<Int, String>,
+    badge: (Int) -> String,
     step: Int,
+    allowed: IntRange,
     onStep: (Int) -> Unit,
     cells: List<WheelCell>,
     selected: Int,
     onCell: (Int) -> Unit,
-    onTurning: (Boolean) -> Unit,
     glyphAngle: State<Float>? = null,
 ) {
     // The last one reported, not the last one composed: a finger may go there and back within one frame.
-    var reported by remember { mutableIntStateOf(step) }
-    LaunchedEffect(step) { reported = step }
+    var reported by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(step, selected) { reported = if (selected < 0) -1 else step }
     fun turnTo(value: Float) {
-        val next = value.roundToInt().coerceIn(steps.indices)
+        val next = value.roundToInt().coerceIn(allowed)
         if (next == reported) return
         reported = next
         onStep(next)
     }
-    val turning by rememberUpdatedState(onTurning)
+    val range = allowed.first.toFloat()..allowed.last.toFloat()
     WheelPill(
-        scale = remember(steps.size) { StepScale(steps.size) },
+        scale = remember(count, marks.keys) { StepScale(count, marks.keys) },
         value = step.toFloat(),
-        range = 0f..steps.lastIndex.toFloat(),
+        range = range,
         onValue = ::turnTo,
         pinching = false,
         haptics = true,
         pillWidth = CameraUiMetrics.zoomPillWidth(cells.size),
-        label = { value, _ -> steps[value.roundToInt().coerceIn(steps.indices)] },
+        label = { value, current -> value.roundToInt().let { if (current) badge(it) else marks[it].orEmpty() } },
         // Every step for TalkBack too, which cannot drag.
         modifier = Modifier.semantics {
             contentDescription = description
-            stateDescription = steps[step]
-            progressBarRangeInfo = ProgressBarRangeInfo(step.toFloat(), 0f..steps.lastIndex.toFloat(), steps.size - 2)
+            stateDescription = state
+            progressBarRangeInfo = ProgressBarRangeInfo(step.toFloat(), range, (allowed.last - allowed.first - 1).coerceAtLeast(0))
             setProgress { turnTo(it); true }
         },
         glyphAngle = glyphAngle,
+        badgeAngle = null,
     ) { adjusting, hidden ->
-        DisposableEffect(adjusting) {
-            turning(adjusting)
-            onDispose { turning(false) }
-        }
         // Like the zoom stops: standing still while they fade out under the opening wheel.
         var still by remember { mutableStateOf(cells to selected) }
         if (!adjusting || hidden) still = cells to selected

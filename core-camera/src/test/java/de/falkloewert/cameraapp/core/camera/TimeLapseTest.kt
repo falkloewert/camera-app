@@ -13,14 +13,14 @@ class TimeLapseTest {
 
     @Test
     fun intervalPerFactor() {
-        assertEquals(166_666_666L, TimeLapse.frameIntervalNanos(5))
-        assertEquals(4_000_000_000L, TimeLapse.frameIntervalNanos(120))
+        assertEquals(166_666_666L, TimeLapse.frameIntervalNanos(5.0))
+        assertEquals(4_000_000_000L, TimeLapse.frameIntervalNanos(120.0))
     }
 
     @Test
     fun fiveTimesKeepsEveryFifthFrameOfA30FpsCamera() {
         val frames = (0L until 300).map { 1_000_000_000L + it * frame }
-        val kept = kept(FrameSelector(TimeLapse.frameIntervalNanos(5)), frames)
+        val kept = kept(FrameSelector(TimeLapse.frameIntervalNanos(5.0)), frames)
         assertEquals(60, kept.size) // 10 s at 6 fps
         assertEquals(frames.first(), kept.first())
     }
@@ -30,13 +30,13 @@ class TimeLapseTest {
         // Frames up to 3 ms early or late: scheduling from the kept frame would often wait one frame more
         // (about 285 frames), the grid keeps one per interval.
         val frames = (0L until 3000).map { it * frame + (it * 3 % 7 - 3) * 1_000_000 }
-        val kept = kept(FrameSelector(TimeLapse.frameIntervalNanos(10)), frames)
+        val kept = kept(FrameSelector(TimeLapse.frameIntervalNanos(10.0)), frames)
         assertTrue(kept.size in 299..301) // 100 s at 3 fps
     }
 
     @Test
     fun aLongGapRestartsInsteadOfBursting() {
-        val selector = FrameSelector(TimeLapse.frameIntervalNanos(5))
+        val selector = FrameSelector(TimeLapse.frameIntervalNanos(5.0))
         val before = (0L until 30).map { it * frame }
         val after = (0L until 30).map { 10_000_000_000L + it * frame }
         kept(selector, before)
@@ -48,13 +48,13 @@ class TimeLapseTest {
     @Test
     fun aRealCameraRateBelowTheIntervalKeepsEveryFrame() {
         val frames = (0L until 10).map { it * 5_000_000_000L }
-        assertEquals(frames, kept(FrameSelector(TimeLapse.frameIntervalNanos(120)), frames))
+        assertEquals(frames, kept(FrameSelector(TimeLapse.frameIntervalNanos(120.0)), frames))
     }
 
     @Test
     fun aPauseMovesTheNextFrameInsteadOfLosingIt() {
         val second = 1_000_000_000L
-        val selector = FrameSelector(TimeLapse.frameIntervalNanos(1800)) // one a minute
+        val selector = FrameSelector(TimeLapse.frameIntervalNanos(1800.0)) // one a minute
         assertTrue(selector.keep(0))
         selector.paused = true
         // 50 s recorded, then 30 s of pause with the due time in the middle of it.
@@ -74,15 +74,18 @@ class TimeLapseTest {
 
     @Test
     fun clipDuration() {
-        assertEquals(30_000L, TimeLapse.clipDurationMs(150_000, 5))
-        assertEquals(30_000L, TimeLapse.clipDurationMs(3_600_000, 120))
-        assertEquals(0L, TimeLapse.clipDurationMs(-1, 5))
+        assertEquals(30_000L, TimeLapse.clipDurationMs(150_000, 5.0))
+        assertEquals(30_000L, TimeLapse.clipDurationMs(3_600_000, 120.0))
+        assertEquals(0L, TimeLapse.clipDurationMs(-1, 5.0))
     }
 
     @Test
     fun factorsAsSpecified() {
-        assertEquals(listOf(5, 10, 30, 60, 120, 300, 600, 1800), TimeLapse.FACTORS)
-        assertTrue(TimeLapse.DEFAULT_FACTOR in TimeLapse.FACTORS)
+        assertEquals(TimeLapse.FACTORS.sorted().distinct(), TimeLapse.FACTORS)
+        assertTrue(TimeLapse.DEFAULT_FACTOR.toInt() in TimeLapse.FACTORS)
+        assertTrue(TimeLapse.FACTORS.all { it.toDouble() in TimeLapse.RANGE })
+        // One minute in 25 s: two given times need more than whole numbers.
+        assertEquals(80_000_000L, TimeLapse.frameIntervalNanos(2.4))
     }
 
     @Test

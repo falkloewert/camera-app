@@ -157,8 +157,8 @@ data class CameraUiState(
     val zoomRange: ZoomRange = ZoomRange.FIXED,
     /** Chosen slow-motion capture rate in fps; null takes the highest the camera offers. */
     val slowMotionFps: Int? = null,
-    /** Chosen time-lapse speed-up, one of [TimeLapse.FACTORS]. */
-    val timeLapseFactor: Int = TimeLapse.DEFAULT_FACTOR,
+    /** Chosen time-lapse speed-up, within [TimeLapse.RANGE]. */
+    val timeLapseFactor: Double = TimeLapse.DEFAULT_FACTOR,
     /** The host measures a dark scene; with [LightMode.AUTO_NIGHT] the photo session then runs night. */
     val sceneDark: Boolean = false,
     /** Lenses whose night session failed (bind, stream or capture); they take normal photos from then on. */

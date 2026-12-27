@@ -102,8 +102,8 @@ sealed interface CameraAction {
     /** Slow-motion capture rate in fps, one of the lens's `slowMotionRates`; rebinds in slow motion. */
     data class SetSlowMotionRate(val fps: Int) : CameraAction
 
-    /** Time-lapse speed-up, one of [TimeLapse.FACTORS]; applies from the next recording, no rebind. */
-    data class SetTimeLapseFactor(val factor: Int) : CameraAction
+    /** Time-lapse speed-up within [TimeLapse.RANGE]; applies from the next recording, no rebind. */
+    data class SetTimeLapseFactor(val factor: Double) : CameraAction
 
     /** Photo frame; rebinds in photo mode, not while a photo is still processed. */
     data class SetPhotoAspect(val aspect: PhotoAspect) : CameraAction

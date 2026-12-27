@@ -1053,31 +1053,31 @@ class CameraStateReducerTest {
 
     @Test
     fun timeLapseDefaultsToFiveTimes() {
-        assertEquals(5, CameraUiState().timeLapseFactor)
+        assertEquals(5.0, CameraUiState().timeLapseFactor, 0.0)
     }
 
     @Test
     fun timeLapseFactorIsStoredWithoutRebind() {
-        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(120))
+        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(120.0))
         assertTrue(r.accepted)
-        assertEquals(120, r.state.timeLapseFactor)
+        assertEquals(120.0, r.state.timeLapseFactor, 0.0)
         assertEquals(BindingStatus.BOUND, r.state.binding)
     }
 
     @Test
-    fun timeLapseFactorOutsideTheChoiceIsRejected() {
-        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(7))
+    fun timeLapseFactorOutsideTheRangeIsRejected() {
+        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE), CameraAction.SetTimeLapseFactor(1.0))
         assertFalse(r.accepted)
         assertEquals(CameraErrorCode.INVALID_ARGUMENT, errorCode(r.state))
-        assertEquals(5, r.state.timeLapseFactor)
+        assertEquals(5.0, r.state.timeLapseFactor, 0.0)
     }
 
     @Test
     fun timeLapseFactorIsFixedWhileRecording() {
-        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.SetTimeLapseFactor(30))
+        val r = reduce(bound(mode = CaptureMode.TIME_LAPSE, recording = true), CameraAction.SetTimeLapseFactor(30.0))
         assertFalse(r.accepted)
         assertEquals(CameraErrorCode.NOT_READY, errorCode(r.state))
-        assertEquals(5, r.state.timeLapseFactor)
+        assertEquals(5.0, r.state.timeLapseFactor, 0.0)
     }
 
     @Test
