@@ -4,4 +4,18 @@
     <string name="app_name">Falks Kamera Dev</string>
     <!-- Own folder: tests never show or delete the release app's captures (#117). -->
     <string name="album_name" translatable="false">Falks Kamera Dev</string>
+    <string name="zoom_trial">Live zoom test</string>
+    <string name="zoom_trial_start">Start</string>
+    <string name="zoom_trial_exit">Back</string>
+    <string name="zoom_trial_focus">Tap a detail to focus</string>
+    <string name="zoom_trial_warm">Phone warm. Overview off until you leave the test.</string>
+    <string name="zoom_trial_unavailable">Camera unavailable. Go back and try again.</string>
+    <string name="zoom_trial_stalled">Overview stopped. Reopen the test to retry.</string>
+    <string name="zoom_trial_save_error">Could not save photo</string>
+    <string name="zoom_trial_shot_error">Could not take photo</string>
+    <string name="zoom_trial_focus_warning">Check the photo. Focus was lost.</string>
+    <string name="zoom_trial_exposure">Waiting for exposure</string>
+    <string name="zoom_trial_label">4:3 · Ultra HDR</string>
+    <string name="zoom_trial_opening">Opening camera…</string>
+    <string name="zoom_trial_overview">Live overview</string>
 </resources>

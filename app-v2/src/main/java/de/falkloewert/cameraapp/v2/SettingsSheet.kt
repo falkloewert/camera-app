@@ -70,7 +70,13 @@ private val SheetGrip = Color(0xFF919191)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewModel, glyphAngle: State<Float>, onDismiss: () -> Unit) {
+internal fun SettingsSheet(
+    settings: SettingsSheetState,
+    viewModel: CameraViewModel,
+    glyphAngle: State<Float>,
+    onDismiss: () -> Unit,
+    extra: @Composable () -> Unit,
+) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -108,6 +114,7 @@ internal fun SettingsSheet(settings: SettingsSheetState, viewModel: CameraViewMo
                 settings.photoResolution?.let { PhotoResolutionRowView(it, glyphAngle, viewModel::setPhotoResolution) }
             } else {
                 GeneralRows(settings, viewModel, glyphAngle)
+                extra()
             }
         }
     }

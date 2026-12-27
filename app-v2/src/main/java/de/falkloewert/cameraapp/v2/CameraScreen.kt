@@ -129,6 +129,11 @@ internal fun CameraScreen(
     handover: ViewfinderHandover,
 ) {
     val context = LocalContext.current
+    var trial by remember { mutableStateOf(false) }
+    if (trial) {
+        ZoomTrial(state.glyphRotation) { trial = false }
+        return
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     // The viewfinder box has the aspect of the capture (4:3 photo, 16:9 video, both portrait) and the engine
     // binds the preview with the same ratio, so FIT shows the saved frame without cropping. Slow motion
@@ -670,7 +675,16 @@ internal fun CameraScreen(
         // Nothing left to set (e.g. a lens without choices): the sheet closes and stays closed.
         LaunchedEffect(settings == null) { if (settings == null) settingsOpen = false }
         if (settingsOpen && settings != null) {
-            SettingsSheet(settings, viewModel, glyphAngle, onDismiss = { settingsOpen = false })
+            SettingsSheet(settings, viewModel, glyphAngle, onDismiss = { settingsOpen = false }) {
+                if (state.lens == LensFacing.BACK && ControlMap.allows(state.screenMode, Control.ZOOM_TRIAL) &&
+                    state.shutterEnabled && state.canSwitchLens && filmchen?.loaded == true && !filmchen.target.enabled
+                ) {
+                    ZoomTrialEntry {
+                        settingsOpen = false
+                        trial = true
+                    }
+                }
+            }
         }
         // A recording or a mode without Filmchen closes the sheet.
         LaunchedEffect(state.showFilmchen) { if (!state.showFilmchen) filmchenSheetOpen = false }
