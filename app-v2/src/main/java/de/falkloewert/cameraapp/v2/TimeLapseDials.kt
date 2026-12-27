@@ -1,10 +1,12 @@
 package de.falkloewert.cameraapp.v2
 
+import androidx.annotation.ArrayRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.ui.components.StepWheelPill
@@ -54,25 +56,25 @@ private const val AUTO_CLIP = 10 * SECOND
 /**
  * The three tiles of the time-lapse sheet (#217, #219, #377), one sum: recording = speed × video. [steps] are all the
  * wheel has, [stops] the ones in the pill, with a big stroke on the wheel. The speed counts in times, the others in
- * milliseconds; null is „Auto“ or „no limit“. [joke] pops up at the far end of the wheel.
+ * milliseconds; null is „Auto“ or „no limit“. One of [jokes] pops up at the far end of the wheel.
  */
 internal enum class LapseDial(
-    val tile: Control, val setting: Control, @param:StringRes val label: Int, @param:StringRes val joke: Int,
+    val tile: Control, val setting: Control, @param:StringRes val label: Int, @param:ArrayRes val jokes: Int,
     val steps: List<Long?>, val stops: List<Long?>,
 ) {
     SPEED(
-        Control.PRO_SPEED, Control.SPEED_SETTING, R.string.pro_speed, R.string.time_lapse_joke_speed,
+        Control.PRO_SPEED, Control.SPEED_SETTING, R.string.pro_speed, R.array.time_lapse_jokes_speed,
         listOf<Long?>(null) + TimeLapse.FACTORS.map(Int::toLong),
         listOf(null, 5, 10, 30, 120, 1800),
     ),
     RECORDING(
-        Control.PRO_RECORD_TIME, Control.LENGTH_SETTING, R.string.pro_record_time, R.string.time_lapse_joke_recording,
+        Control.PRO_RECORD_TIME, Control.LENGTH_SETTING, R.string.pro_record_time, R.array.time_lapse_jokes_recording,
         listOf<Long?>(null) + listOf(1, 2, 3, 5, 7, 10, 15, 20, 30, 45).map { it * MINUTE } +
             listOf(60, 90, 120, 180, 240, 360, 480, 720, 1440).map { it * MINUTE },
         listOf(null, 5 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR, 8 * HOUR),
     ),
     CLIP(
-        Control.PRO_CLIP_LENGTH, Control.LENGTH_SETTING, R.string.pro_clip_length, R.string.time_lapse_joke_clip,
+        Control.PRO_CLIP_LENGTH, Control.LENGTH_SETTING, R.string.pro_clip_length, R.array.time_lapse_jokes_clip,
         listOf<Long?>(null) + listOf(3, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180, 300).map { it * SECOND },
         listOf(null, 10 * SECOND, 20 * SECOND, 30 * SECOND, MINUTE, 2 * MINUTE),
     ),
@@ -176,6 +178,14 @@ private fun nearest(values: List<Long?>, value: Long?): Int {
         .minBy { abs(ln(value.coerceAtLeast(1) / values[it]!!.toDouble())) }
 }
 
+private val jokeDecks = mutableMapOf<LapseDial, ArrayDeque<String>>()
+
+/** Shuffled once per app run, then in turn: every joke of a [dial] comes before one comes again. */
+internal fun nextJoke(dial: LapseDial, jokes: Array<String>): String {
+    val deck = jokeDecks.getOrPut(dial) { ArrayDeque(jokes.asList().shuffled()) }
+    return deck.removeFirst().also(deck::addLast)
+}
+
 /** Null while the speed cannot be chosen: other modes, recording, counting down. */
 internal val CameraScreenState.lapse: LapseSetting?
     get() = timeLapseFactor?.takeIf { timeLapseFactors.isNotEmpty() }?.let { LapseSetting(it, timeLapseLimit) }
@@ -241,11 +251,11 @@ internal fun LapsePill(
     glyphAngle: State<Float>,
     onSet: (Long?) -> Unit,
     onHint: (String) -> Unit,
-    onJoke: (String) -> Unit,
+    onJoke: (() -> String) -> Unit,
 ) {
     val speed = dial == LapseDial.SPEED
     val auto = stringResource(R.string.time_lapse_auto)
-    val joke = stringResource(dial.joke)
+    val jokes = stringArrayResource(dial.jokes)
     val soon = stringResource(R.string.pro_soon)
     val short = stringResource(R.string.time_lapse_too_short)
     fun text(value: Long?) = when {
@@ -278,7 +288,7 @@ internal fun LapsePill(
         allowed = allowed,
         onStep = {
             onSet(dial.steps[it])
-            if (it == dial.steps.lastIndex) onJoke(joke)
+            if (it == dial.steps.lastIndex) onJoke { nextJoke(dial, jokes) }
         },
         cells = cells,
         selected = setting.stop(dial),

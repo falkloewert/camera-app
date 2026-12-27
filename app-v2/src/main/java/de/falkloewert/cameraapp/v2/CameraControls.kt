@@ -91,7 +91,7 @@ internal fun Controls(
     session: ProPanelState?,
     onOpenPanel: (Control) -> Unit,
     onPanelHint: (String) -> Unit,
-    onJoke: (String) -> Unit,
+    onJoke: (() -> String) -> Unit,
     onShutter: () -> Unit,
     footer: CameraFooter,
     pinching: Boolean,

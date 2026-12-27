@@ -622,7 +622,7 @@ internal fun CameraScreen(
                     snackbarHostState.showSnackbar(message)
                 }
             },
-            onJoke = { joke = it },
+            onJoke = { next -> if (joke == null) joke = next() },
             onShutter = {
                 capsule = null
                 viewModel.onShutter()

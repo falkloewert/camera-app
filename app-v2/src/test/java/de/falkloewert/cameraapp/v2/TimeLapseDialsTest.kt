@@ -124,4 +124,12 @@ class TimeLapseDialsTest {
         expected.forEach { (ms, text) -> assertEquals(text, shortDuration(ms) to longDuration(ms)) }
         assertEquals("∞", shortDuration(null))
     }
+
+    @Test
+    fun everyJokeComesBeforeOneComesAgain() {
+        val jokes = arrayOf("a", "b", "c", "d")
+        val first = List(jokes.size) { nextJoke(LapseDial.CLIP, jokes) }
+        assertEquals(jokes.toSet(), first.toSet())
+        assertEquals(first, List(jokes.size) { nextJoke(LapseDial.CLIP, jokes) })
+    }
 }

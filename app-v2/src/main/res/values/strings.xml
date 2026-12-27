@@ -53,9 +53,35 @@
     <!-- Auto speed: the recording has to be longer than the video -->
     <string name="time_lapse_too_short">Record at least twice as long as the video</string>
     <!-- Pop up at the top of the screen at the far end of the three wheels -->
-    <string name="time_lapse_joke_speed">Are you a time traveler???</string>
-    <string name="time_lapse_joke_recording">Are you crazy???</string>
-    <string name="time_lapse_joke_clip">Who will watch that???</string>
+    <string-array name="time_lapse_jokes_speed">
+        <item>Are you in a hurry???</item>
+        <item>Where\'s the fire???</item>
+        <item>Filming grass grow???</item>
+        <item>Is it tomorrow already???</item>
+        <item>One frame per season.</item>
+        <item>Just take a photo.</item>
+        <item>Blink and it\'s over.</item>
+        <item>No sense of time left.</item>
+        <item>Okay, that\'s enough.</item>
+    </string-array>
+    <string-array name="time_lapse_jokes_recording">
+        <item>Are you crazy???</item>
+        <item>Hope it\'s plugged in.</item>
+        <item>Got a spare phone?</item>
+        <item>Security cams are 20 bucks…</item>
+        <item>Put it down, go outside.</item>
+        <item>See you next year.</item>
+        <item>For future archaeologists.</item>
+        <item>Your arm won\'t make it.</item>
+    </string-array>
+    <string-array name="time_lapse_jokes_clip">
+        <item>Who will watch that???</item>
+        <item>Nobody\'s watching all that.</item>
+        <item>Certified slow TV.</item>
+        <item>Just shoot a normal video.</item>
+        <item>You\'re never editing this…</item>
+        <item>Exporting until Tuesday.</item>
+    </string-array>
     <string name="mode_astro">Astro</string>
     <string name="mode_pano">Pano &amp; 360°</string>
     <!-- TalkBack: mode and what it takes now, e.g. "Pano & 360°: Panorama" -->
