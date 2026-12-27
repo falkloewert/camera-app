@@ -84,7 +84,7 @@ internal class GrowingPicture(private var scale: Float, private val maxPixels: I
 internal class SweepPainter(private val width: Int, private val height: Int) {
     val lock = Any()
     val show = GrowingPicture(480f / width, 2_000_000)
-    val whole = GrowingPicture(1f, 20_000_000)
+    private val whole = GrowingPicture(1f, 20_000_000)
     /** The outline of the latest view, in sweep pixels. */
     @Volatile var outline: FloatArray = floatArrayOf()
         private set
@@ -100,6 +100,12 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
     fun times() = "motion %.1f, screen %.1f, full %.1f ms".format(motionNs / 1e6 / pictures, showNs / 1e6 / pictures, wholeNs / 1e6 / pictures)
     val way = StringBuilder("timestamp,x,y,turn,zoom\n")
 
+    /** The large picture is painted while the next frame is read already. */
+    private var large = CompletableFuture<Void>().also { it.complete(null) }
+
+    /** The finished sweep, once no more pictures come. */
+    fun result(): Bitmap? = large.join().let { whole.cropped() }
+
     private val gate = MoveGate()
     private var last: Gray? = null
     private var lastMotion = Motion()
@@ -107,7 +113,7 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
     private var dirX = 0f
     private var dirY = 0f
 
-    /** Returns whether the picture was used; at rest none is. */
+    /** Returns whether the picture was used; at rest none is. A used [frame] must stay as it is until the next but one. */
     fun add(ns: Long, frame: Bitmap, gray: Gray): Boolean {
         val before = last
         if (before == null) {
@@ -159,9 +165,11 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
             postTranslate(at.x * width, at.y * width)
         }
         val began = System.nanoTime()
-        val large = CompletableFuture.runAsync {
+        large.join()
+        large = CompletableFuture.runAsync {
+            val from = System.nanoTime()
             whole.paint(frame, matrix, part)
-            wholeNs += System.nanoTime() - began
+            wholeNs += System.nanoTime() - from
         }
         synchronized(lock) {
             show.paint(frame, matrix, part)
@@ -169,7 +177,6 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
             outline = floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h).also(matrix::mapPoints)
         }
         showNs += System.nanoTime() - began
-        large.join()
         place = at
         last = gray
         pictures++

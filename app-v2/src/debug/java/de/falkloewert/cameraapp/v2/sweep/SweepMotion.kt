@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.v2.sweep
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** A small upright brightness picture, only for measuring how the view moved. */
 internal class Gray(val width: Int, val height: Int, val v: FloatArray = FloatArray(width * height)) {
@@ -27,6 +28,7 @@ internal fun measureMotion(from: Gray, to: Gray, guess: Motion = Motion()): Moti
     val (dx, dy) = search(from.half(), to.half(), guess)
     var a = 0.0; var b = 0.0; var tx = 2.0 * dx; var ty = 2.0 * dy
     val w = from.width; val h = from.height
+    val old = from.v; val new = to.v
     val cx = (w - 1) / 2f; val cy = (h - 1) / 2f
     for (round in 1..10) {
         val m = Array(4) { DoubleArray(5) }
@@ -39,11 +41,11 @@ internal fun measureMotion(from: Gray, to: Gray, guess: Motion = Motion()): Moti
             if (u < 1 || v < 1 || u >= w - 2 || v >= h - 2) continue
             val iu = u.toInt(); val iv = v.toInt(); val fu = u - iu; val fv = v - iv
             val at = iv * w + iu
-            val p = to.v[at]; val q = to.v[at + 1]; val r = to.v[at + w]; val s = to.v[at + w + 1]
+            val p = new[at]; val q = new[at + 1]; val r = new[at + w]; val s = new[at + w + 1]
             val top = p + (q - p) * fu; val low = r + (s - r) * fu
             val gx = (q - p) * (1 - fv) + (s - r) * fv
             val gy = low - top
-            val diff = from.v[py * w + px] - (top + gy * fv)
+            val diff = old[py * w + px] - (top + gy * fv)
             val weight = 1.0 / (1 + diff * diff / 100.0)
             j[0] = (gx * x + gy * y).toDouble(); j[1] = (gy * x - gx * y).toDouble(); j[2] = gx.toDouble(); j[3] = gy.toDouble()
             for (row in 0..3) {
@@ -63,26 +65,38 @@ internal fun measureMotion(from: Gray, to: Gray, guess: Motion = Motion()): Moti
     return Motion(tx.toFloat(), ty.toFloat(), atan2(b, 1 + a).toFloat(), hypot(1 + a, b).toFloat())
 }
 
-/** Whole pixel search over a fifth of the picture in every direction. */
+/** Whole pixel search over a fifth of the picture in every direction, from the expected place on: that ends most early. */
 private fun search(from: Gray, to: Gray, guess: Motion): Pair<Int, Int> {
     val w = from.width; val h = from.height
+    val a = from.v; val b = to.v
     val rx = w / 5; val ry = h / 5
+    val hopeX = (guess.dx / 2).roundToInt().coerceIn(-rx, rx)
+    val hopeY = (guess.dy / 2).roundToInt().coerceIn(-ry, ry)
     var best = Float.MAX_VALUE; var bx = 0; var by = 0
-    for (dy in -ry..ry) for (dx in -rx..rx) {
+    fun attempt(dx: Int, dy: Int) {
         // Where many places look alike, the hand rather keeps its pace.
-        var sum = (abs(dx - guess.dx / 2) + abs(dy - guess.dy / 2)) * w * h / 4 * 0.02f
+        var sum = (abs(dx - hopeX) + abs(dy - hopeY)) * w * h / 4 * 0.02f
         var y = ry
         while (y < h - ry && sum < best) {
-            var x = rx
-            while (x < w - rx) {
-                sum += abs(from.v[y * w + x] - to.v[(y + dy) * w + x + dx])
-                x += 2
-            }
+            sum += lineDifference(a, y * w + rx, b, (y + dy) * w + rx + dx, w - 2 * rx)
             y += 2
         }
         if (sum < best) { best = sum; bx = dx; by = dy }
     }
+    attempt(hopeX, hopeY)
+    for (dy in -ry..ry) for (dx in -rx..rx) attempt(dx, dy)
     return bx to by
+}
+
+private fun lineDifference(a: FloatArray, atA: Int, b: FloatArray, atB: Int, length: Int): Float {
+    var sum = 0f
+    var i = 0
+    while (i < length) {
+        val d = a[atA + i] - b[atB + i]
+        sum += if (d < 0) -d else d
+        i += 2
+    }
+    return sum
 }
 
 /** Gaussian elimination of four equations; null where the picture shows no structure to hold on to. */

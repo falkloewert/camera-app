@@ -144,7 +144,7 @@ class SweepActivity : Activity(), SurfaceHolder.Callback {
             live.add(i * 33_333_333L, frame, SweepFrames.gray(pixels, frame.width, frame.height))
             ms += SystemClock.elapsedRealtime() - began
         }
-        val result = painter?.whole?.cropped()
+        val result = painter?.result()
         result?.let { File(filesDir, "$folder/result.jpg").outputStream().use { out -> it.compress(Bitmap.CompressFormat.JPEG, 95, out) } }
         File(filesDir, "$folder/way.csv").writeText(painter?.way.toString())
         val text = "${painter?.pictures} of ${files.size} pictures, ${ms / files.size.coerceAtLeast(1)} ms each: ${painter?.times()}"

@@ -23,6 +23,7 @@ import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Process
 import android.os.SystemClock
 import android.util.Range
 import android.util.Size
@@ -72,7 +73,7 @@ internal class SweepRecorder(
 ) : AutoCloseable, SensorEventListener {
     private val cameraThread = HandlerThread("SweepCamera").also { it.start() }
     private val sensorThread = HandlerThread("SweepSensors").also { it.start() }
-    private val liveThread = HandlerThread("SweepLive").also { it.start() }
+    private val liveThread = HandlerThread("SweepLive", Process.THREAD_PRIORITY_URGENT_DISPLAY).also { it.start() }
     private val handler = Handler(cameraThread.looper)
     private val workers = Executors.newFixedThreadPool(setup.threads)
     private val manager = context.getSystemService(CameraManager::class.java)
@@ -213,7 +214,7 @@ internal class SweepRecorder(
             Thread {
                 while (run.waiting.get() > 0) Thread.sleep(20)
                 val text = finish(run)
-                val picture = run.painter.whole.cropped()
+                val picture = run.painter.result()
                 picture?.let { File(run.dir, "result.jpg").outputStream().use { out -> it.compress(Bitmap.CompressFormat.JPEG, QUALITY, out) } }
                 recording = null
                 onDone(text, run.dir, picture)

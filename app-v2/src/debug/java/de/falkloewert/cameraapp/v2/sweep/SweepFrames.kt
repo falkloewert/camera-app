@@ -9,7 +9,9 @@ internal class SweepFrames(sensorWidth: Int, sensorHeight: Int, private val orie
     val width = sensorHeight
     val height = sensorWidth
     private val pixels = IntArray(width * height)
-    private val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    /** In turns: the one before may still be painted from. */
+    private val bitmaps = List(3) { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }
+    private var turn = 0
     private var y = ByteArray(0)
     private var u = ByteArray(0)
     private var v = ByteArray(0)
@@ -29,6 +31,7 @@ internal class SweepFrames(sensorWidth: Int, sensorHeight: Int, private val orie
                 block(yy, uu, vv, yRow, yStep, cRow, cStep, first, minOf(first + BLOCK, (part + 1) * height / 4), pixels)
             }
         }
+        val bitmap = bitmaps[turn++ % bitmaps.size]
         bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         return bitmap to gray(pixels, width, height)
     }
