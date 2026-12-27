@@ -62,7 +62,27 @@ internal fun measureMotion(from: Gray, to: Gray, guess: Motion = Motion()): Moti
     }
     // A fit that ran away from the coarse search found nothing: a blank wall, or a hand before the lens.
     if (hypot(tx - 2 * dx, ty - 2 * dy) > 4 || abs(a) > 0.2 || abs(b) > 0.3) return Motion(2f * dx, 2f * dy)
+    // Between the pixels noise is averaged, which alone makes a fit look a fifth better. Less than that is no movement;
+    // a slow one shows a little later, as the comparison stays with the same picture until then.
+    if (dx == 0 && dy == 0 && difference(from, to, a, b, tx, ty) > 0.75 * difference(from, to, 0.0, 0.0, 0.0, 0.0)) return Motion()
     return Motion(tx.toFloat(), ty.toFloat(), atan2(b, 1 + a).toFloat(), hypot(1 + a, b).toFloat())
+}
+
+private fun difference(from: Gray, to: Gray, a: Double, b: Double, tx: Double, ty: Double): Double {
+    val w = from.width; val h = from.height
+    val cx = (w - 1) / 2f; val cy = (h - 1) / 2f
+    var sum = 0.0
+    for (py in h / 5 until h - h / 5 step 2) for (px in w / 5 until w - w / 5 step 2) {
+        val x = px - cx; val y = py - cy
+        val u = ((1 + a) * x - b * y + tx + cx).toFloat().coerceIn(0f, w - 2f)
+        val v = (b * x + (1 + a) * y + ty + cy).toFloat().coerceIn(0f, h - 2f)
+        val at = v.toInt() * w + u.toInt()
+        val fu = u - u.toInt(); val fv = v - v.toInt()
+        val top = to.v[at] + (to.v[at + 1] - to.v[at]) * fu
+        val low = to.v[at + w] + (to.v[at + w + 1] - to.v[at + w]) * fu
+        sum += abs(from.v[py * w + px] - (top + (low - top) * fv))
+    }
+    return sum
 }
 
 /** Whole pixel search over a fifth of the picture in every direction, from the expected place on: that ends most early. */

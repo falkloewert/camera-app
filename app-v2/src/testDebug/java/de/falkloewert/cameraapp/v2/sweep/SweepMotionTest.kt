@@ -59,11 +59,10 @@ class SweepMotionTest {
     }
 
     @Test fun `noise in the dark is no movement`() {
-        for ((contrast, noise) in listOf(0f to 1f, 0f to 4f, 0.02f to 1f, 0.05f to 2f, 0.2f to 3f, 1f to 3f)) {
-            val taken = takenAtRest(contrast, noise)
-            println("rest: contrast $contrast noise $noise taken $taken")
-            assertTrue("contrast $contrast, noise $noise: $taken", taken <= 12)
-        }
+        val taken = listOf(0f to 1f, 0f to 4f, 0.02f to 1f, 0.05f to 2f, 0.2f to 3f, 1f to 3f).associateWith { takenAtRest(it.first, it.second) }
+        println("rest: $taken")
+        // Within its patience the gate may still take a few.
+        assertTrue("contrast to noise, pictures taken: $taken", taken.values.all { it <= 12 })
     }
 
     private val frame = 33_333_333L
