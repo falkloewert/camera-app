@@ -73,9 +73,9 @@ private fun search(from: Gray, to: Gray, guess: Motion): Pair<Int, Int> {
     val hopeX = (guess.dx / 2).roundToInt().coerceIn(-rx, rx)
     val hopeY = (guess.dy / 2).roundToInt().coerceIn(-ry, ry)
     var best = Float.MAX_VALUE; var bx = 0; var by = 0
-    fun attempt(dx: Int, dy: Int) {
+    fun attempt(dx: Int, dy: Int, extra: Float) {
         // Where many places look alike, the hand rather keeps its pace.
-        var sum = (abs(dx - hopeX) + abs(dy - hopeY)) * w * h / 4 * 0.02f
+        var sum = extra + (abs(dx - hopeX) + abs(dy - hopeY)) * w * h / 4 * 0.02f
         var y = ry
         while (y < h - ry && sum < best) {
             sum += lineDifference(a, y * w + rx, b, (y + dy) * w + rx + dx, w - 2 * rx)
@@ -83,8 +83,11 @@ private fun search(from: Gray, to: Gray, guess: Motion): Pair<Int, Int> {
         }
         if (sum < best) { best = sum; bx = dx; by = dy }
     }
-    attempt(hopeX, hopeY)
-    for (dy in -ry..ry) for (dx in -rx..rx) attempt(dx, dy)
+    // In the dark every place fits equally badly. A movement must fit clearly better than standing still.
+    attempt(0, 0, -(abs(hopeX) + abs(hopeY)) * w * h / 4 * 0.02f)
+    best *= 0.8f
+    attempt(hopeX, hopeY, 0f)
+    for (dy in -ry..ry) for (dx in -rx..rx) attempt(dx, dy, 0f)
     return bx to by
 }
 
