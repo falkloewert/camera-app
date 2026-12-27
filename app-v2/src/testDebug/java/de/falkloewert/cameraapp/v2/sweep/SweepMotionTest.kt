@@ -85,4 +85,59 @@ class SweepMotionTest {
             assertTrue((1..30).count { gate.take(it * frame, go(it)) } > 20)
         }
     }
+
+    /** What a camera sees that stands still, looks this way and never turns around its lens. */
+    private fun look(yaw: Double, pitch: Double): Gray {
+        val out = Gray(96, 128)
+        val f = 48 / kotlin.math.tan(Math.toRadians(27.5))
+        for (py in 0 until 128) for (px in 0 until 96) {
+            val x = (px - 47.5) / f; val y = -(py - 63.5) / f; val n = kotlin.math.sqrt(1 + x * x + y * y)
+            // first up and down, then around the vertical axis
+            val up = (y * cos(pitch) + sin(pitch)) / n; val deep = (cos(pitch) - y * sin(pitch)) / n; val side = x / n
+            val east = side * cos(yaw) + deep * sin(yaw); val north = deep * cos(yaw) - side * sin(yaw)
+            out.v[py * 96 + px] = 128 + waves.sumOf { (a, b, c, s) -> 12 * sin(a * east + b * north + c * up + s) }.toFloat()
+        }
+        return out
+    }
+
+    private val waves = java.util.Random(9).let { r -> List(24) { DoubleArray(4) { (r.nextDouble() - 0.5) * 50 } } }
+
+    /** Twice around a square: right, down, left, up. Returns the turn and the way from the start, both should be none. */
+    private fun loop(lean: Lean?): Place {
+        val corners = listOf(-30 to -20, 30 to -20, 30 to -60, -30 to -60, -30 to -20)
+        val tracker = SweepTracker()
+        var ns = 0L
+        for (round in 1..2) for ((from, to) in corners.zipWithNext()) for (i in 0..15) {
+            val yaw = from.first + (to.first - from.first) * i / 15.0
+            val pitch = from.second + (to.second - from.second) * i / 15.0
+            tracker.add(ns, look(Math.toRadians(yaw), Math.toRadians(pitch)), lean)
+            ns += frame
+        }
+        return tracker.place
+    }
+
+    @Test fun `loops do not turn the picture`() {
+        val blind = loop(null)
+        val held = loop(Lean(0f, 1f))
+        println("two loops: pictures only $blind, with gravity $held")
+        assertTrue("$blind", kotlin.math.abs(blind.turn) > 0.6f)
+        assertEquals(0f, held.turn, 0.1f)
+    }
+
+    @Test fun `gravity tells how the phone is held`() {
+        val half = kotlin.math.sqrt(0.5f)
+        // upright: a quarter turn around the x axis lifts the phone from the table
+        assertEquals(0f, Lean.of(half, 0f, 0f, half).turn, 0.001f)
+        assertEquals(1f, Lean.of(half, 0f, 0f, half).trust, 0.001f)
+        // flat on the table there is no upright
+        assertEquals(0f, Lean.of(0f, 0f, 0f, 1f).trust, 0.001f)
+        // then a quarter to the left around its own screen
+        assertEquals(-Math.PI / 2, Lean.of(0.5f, -0.5f, 0.5f, 0.5f).turn.toDouble(), 0.001)
+    }
+
+    @Test fun `a phone held sideways gives an upright picture`() {
+        val tracker = SweepTracker()
+        tracker.add(0, view(), Lean(-1.5f, 1f))
+        assertEquals(-Math.PI.toFloat() / 2, tracker.place.turn, 0.001f)
+    }
 }

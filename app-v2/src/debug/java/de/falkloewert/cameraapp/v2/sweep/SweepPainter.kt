@@ -12,10 +12,8 @@ import java.util.concurrent.CompletableFuture
 import java.util.stream.IntStream
 import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
-import kotlin.math.ln
 import kotlin.math.sin
 
 /** A picture that grows where it is painted. Beyond [maxPixels] it goes on at half the resolution. */
@@ -102,7 +100,7 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
         private set
     @Volatile var movedAt = 0L
         private set
-    val moving get() = gate.moving
+    val moving get() = tracker.moving
     private var motionNs = 0L
     private var showNs = 0L
     private var wholeNs = 0L
@@ -116,42 +114,21 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
     /** The finished sweep, once no more pictures come. */
     fun result(): Bitmap? = large.join().let { whole.cropped() }
 
-    private val gate = MoveGate()
-    private var last: Gray? = null
-    private var lastMotion = Motion()
-    private var place = Place()
-    private var dirX = 0f
-    private var dirY = 0f
+    private val tracker = SweepTracker()
 
     /** Returns whether the picture was used; at rest none is. A used [frame] must stay as it is until the next but one. */
-    fun add(ns: Long, frame: Bitmap, gray: Gray): Boolean {
-        val before = last
-        if (before == null) {
-            paint(ns, frame, gray, Place(), null)
-            return true
-        }
+    fun add(ns: Long, frame: Bitmap, gray: Gray, lean: Lean?): Boolean {
         val began = System.nanoTime()
-        val motion = measureMotion(before, gray, if (gate.moving) lastMotion else Motion())
+        val used = tracker.add(ns, gray, lean)
         motionNs += System.nanoTime() - began
-        val toFrame = 1f / gray.width
-        // The content turns one way, so the view turned the other way.
-        val turn = place.turn - motion.turn
-        val stepX = -(cos(turn) * motion.dx - sin(turn) * motion.dy) * toFrame
-        val stepY = -(sin(turn) * motion.dx + cos(turn) * motion.dy) * toFrame
-        val next = Place(place.x + stepX, place.y + stepY, turn, place.zoom + ln(motion.scale))
-        if (!gate.take(ns, next)) return false
-        lastMotion = motion
-        movedAt = ns
-        // The slit follows the way slowly, so a trembling hand does not swing it around.
-        val keep = exp(-hypot(stepX, stepY) / DIRECTION_LENGTH)
-        dirX = dirX * keep + stepX
-        dirY = dirY * keep + stepY
-        paint(ns, frame, gray, next, ahead(turn))
+        if (!used) return false
+        if (pictures > 0) movedAt = ns
+        paint(ns, frame, tracker.place, if (pictures == 0) null else ahead(tracker.place.turn, tracker.dirX, tracker.dirY))
         return true
     }
 
     /** The half of the view that lies ahead of the slit, in frame pixels. */
-    private fun ahead(turn: Float): Path? {
+    private fun ahead(turn: Float, dirX: Float, dirY: Float): Path? {
         val length = hypot(dirX, dirY)
         if (length < 1e-4f) return null
         val x = (cos(turn) * dirX + sin(turn) * dirY) / length
@@ -168,7 +145,7 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
         return half.apply { op(view, Path.Op.INTERSECT) }
     }
 
-    private fun paint(ns: Long, frame: Bitmap, gray: Gray, at: Place, part: Path?) {
+    private fun paint(ns: Long, frame: Bitmap, at: Place, part: Path?) {
         val matrix = Matrix().apply {
             setTranslate(-width / 2f, -height / 2f)
             postRotate(Math.toDegrees(at.turn.toDouble()).toFloat())
@@ -187,11 +164,7 @@ internal class SweepPainter(private val width: Int, private val height: Int) {
             outline = floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h).also(matrix::mapPoints)
         }
         showNs += System.nanoTime() - began
-        place = at
-        last = gray
         pictures++
         way.append("$ns,${at.x},${at.y},${at.turn},${at.zoom}\n")
     }
-
-    private companion object { const val DIRECTION_LENGTH = 0.08f }
 }

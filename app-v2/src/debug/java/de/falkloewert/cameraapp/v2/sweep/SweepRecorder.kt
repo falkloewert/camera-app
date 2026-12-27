@@ -33,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
@@ -111,6 +112,7 @@ internal class SweepRecorder(
         /** From the tap on Stop: the phone goes down now, the last pictures of the sweep are still being saved. */
         @Volatile var stopped = false
         @Volatile var ended = false
+        val written = AtomicBoolean()
     }
 
     @Volatile private var recording: Recording? = null
@@ -213,9 +215,8 @@ internal class SweepRecorder(
             run.ended = true
             Thread {
                 while (run.waiting.get() > 0) Thread.sleep(20)
-                val text = finish(run)
-                val picture = run.painter.result()
-                picture?.let { File(run.dir, "result.jpg").outputStream().use { out -> it.compress(Bitmap.CompressFormat.JPEG, QUALITY, out) } }
+                if (run.written.getAndSet(true)) return@Thread
+                val (text, picture) = finish(run) to saveResult(run)
                 recording = null
                 onDone(text, run.dir, picture)
             }.start()
@@ -228,7 +229,7 @@ internal class SweepRecorder(
         val began = System.nanoTime()
         val (frame, gray) = frames.read(it)
         run.readNs.addAndGet(System.nanoTime() - began)
-        run.painter.add(it.timestamp, frame, gray)
+        run.painter.add(it.timestamp, frame, gray, leanAt(it.timestamp))
         run.liveFrames.incrementAndGet()
         run.liveNs.addAndGet(System.nanoTime() - began)
         if (!run.stopped) onState(if (run.painter.moving) "${run.saved.size} pictures" else "Waiting for a movement")
@@ -280,7 +281,18 @@ internal class SweepRecorder(
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
+    private val leans = ArrayDeque<Pair<Long, Lean>>()
+
+    /** The live frames come later than the motion readings, so the right one is already there. */
+    private fun leanAt(ns: Long): Lean? = synchronized(leans) { leans.minByOrNull { abs(it.first - ns) } }
+        ?.takeIf { abs(it.first - ns) < 50_000_000L }?.second
+
     override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) synchronized(leans) {
+            leans += event.timestamp to event.values.let { Lean.of(it[0], it[1], it[2], it[3]) }
+            // About a second, more than any frame needs.
+            if (leans.size > 200) leans.removeFirst()
+        }
         val run = recording ?: return
         if (run.ended) return
         val kind = when (event.sensor.type) {
@@ -289,6 +301,10 @@ internal class SweepRecorder(
             else -> "gyro"
         }
         run.motion += "$kind,${event.timestamp},${event.values.take(4).joinToString(",")}"
+    }
+
+    private fun saveResult(run: Recording) = run.painter.result()?.also {
+        File(run.dir, "result.jpg").outputStream().use { out -> it.compress(Bitmap.CompressFormat.JPEG, QUALITY, out) }
     }
 
     private fun finish(run: Recording): String {
@@ -356,7 +372,9 @@ internal class SweepRecorder(
     override fun close() {
         sensors.unregisterListener(this)
         handler.post {
-            recording?.ended = true
+            val run = recording
+            run?.stopped = true
+            run?.ended = true
             session?.close()
             device?.close()
             workers.shutdown()
@@ -365,6 +383,11 @@ internal class SweepRecorder(
             liveThread.quitSafely()
             liveThread.join(1000)
             liveReader.close()
+            // Left in the middle of a sweep, for a screenshot or a call: what there is stays complete.
+            if (run != null && !run.written.getAndSet(true)) {
+                finish(run)
+                saveResult(run)
+            }
             cameraThread.quitSafely()
             sensorThread.quitSafely()
         }

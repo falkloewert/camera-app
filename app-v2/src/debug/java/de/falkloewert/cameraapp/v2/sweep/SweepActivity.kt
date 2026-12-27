@@ -141,7 +141,7 @@ class SweepActivity : Activity(), SurfaceHolder.Callback {
             val pixels = IntArray(frame.width * frame.height).also { frame.getPixels(it, 0, frame.width, 0, 0, frame.width, frame.height) }
             val live = painter ?: SweepPainter(frame.width, frame.height).also { painter = it; runOnUiThread { picture.painter = it } }
             val began = SystemClock.elapsedRealtime()
-            live.add(i * 33_333_333L, frame, SweepFrames.gray(pixels, frame.width, frame.height))
+            live.add(i * 33_333_333L, frame, SweepFrames.gray(pixels, frame.width, frame.height), null)
             ms += SystemClock.elapsedRealtime() - began
         }
         val result = painter?.result()

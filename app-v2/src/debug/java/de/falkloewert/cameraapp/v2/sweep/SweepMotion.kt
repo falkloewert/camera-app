@@ -2,8 +2,12 @@ package de.falkloewert.cameraapp.v2.sweep
 
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** A small upright brightness picture, only for measuring how the view moved. */
 internal class Gray(val width: Int, val height: Int, val v: FloatArray = FloatArray(width * height)) {
@@ -173,5 +177,81 @@ internal class MoveGate {
         const val START = 0.015f
         const val STEP = 0.0025f
         const val PATIENCE = 400_000_000L
+    }
+}
+
+/**
+ * How the phone leans against gravity: [turn] is clockwise from upright, as the user sees it. [trust] fades to 0 when
+ * the lens looks straight down or up, where there is no upright.
+ */
+internal data class Lean(val turn: Float, val trust: Float) {
+    companion object {
+        /** From a rotation vector sensor: its third row tells where up is along the axes of the phone. */
+        fun of(x: Float, y: Float, z: Float, w: Float): Lean {
+            val upX = 2 * (x * z - w * y)
+            val upY = 2 * (y * z + w * x)
+            return Lean(atan2(-upX, upY), ((hypot(upX, upY) - 0.25f) / 0.25f).coerceIn(0f, 1f))
+        }
+    }
+}
+
+/**
+ * Follows the view from picture to picture. The pictures alone are not enough for the turn: panning a tilted camera
+ * turns its picture a little, and after a loop that adds up although the phone never turned. So gravity holds it.
+ */
+internal class SweepTracker {
+    var place = Place()
+        private set
+    /** The way the view goes, smoothed over [DIRECTION_LENGTH], so a trembling hand does not swing the slit around. */
+    var dirX = 0f
+        private set
+    var dirY = 0f
+        private set
+    val moving get() = gate.moving
+    private val gate = MoveGate()
+    private var last: Gray? = null
+    private var lastMotion = Motion()
+    /** What the turn is more than the [Lean], once that was known. */
+    private var offset: Float? = null
+
+    /** Moves on to the next picture. False at rest: then it does not belong to the sweep. */
+    fun add(ns: Long, gray: Gray, lean: Lean?): Boolean {
+        val before = last
+        if (before == null) {
+            last = gray
+            if (lean != null && lean.trust == 1f) {
+                // Held sideways the picture still comes out upright, a slight tilt stays as it was meant.
+                val quarter = (Math.PI / 2).toFloat()
+                place = Place(turn = (lean.turn / quarter).roundToInt() * quarter)
+                offset = place.turn - lean.turn
+            }
+            return true
+        }
+        val motion = measureMotion(before, gray, if (gate.moving) lastMotion else Motion())
+        // The content turns one way, so the view turned the other way.
+        var turn = place.turn - motion.turn
+        if (lean != null && lean.trust > 0) {
+            val more = offset ?: (turn - lean.turn).also { offset = it }
+            turn += PULL * lean.trust * wrap(lean.turn + more - turn)
+        }
+        val stepX = -(cos(turn) * motion.dx - sin(turn) * motion.dy) / gray.width
+        val stepY = -(sin(turn) * motion.dx + cos(turn) * motion.dy) / gray.width
+        val next = Place(place.x + stepX, place.y + stepY, turn, place.zoom + ln(motion.scale))
+        if (!gate.take(ns, next)) return false
+        val keep = exp(-hypot(stepX, stepY) / DIRECTION_LENGTH)
+        dirX = dirX * keep + stepX
+        dirY = dirY * keep + stepY
+        place = next
+        last = gray
+        lastMotion = motion
+        return true
+    }
+
+    private fun wrap(angle: Float) = atan2(sin(angle), cos(angle))
+
+    private companion object {
+        const val DIRECTION_LENGTH = 0.08f
+        /** Part of the way back to upright per picture: soon enough for a pan, soft enough after looking straight down. */
+        const val PULL = 0.3f
     }
 }
