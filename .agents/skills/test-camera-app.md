@@ -92,7 +92,7 @@ Der Lauf prüft den Debug-Build **`de.falkloewert.cameraapp.v2.debug`** (`:app-v
    - `06-time-lapse-mode.png` (Modus „Time lapse“) & `06b-time-lapse-speed.png` (Stärke-Pille getippt, 30× gewählt, Blatt noch offen, #265)
    - `07-sphere-gallery.png` (2:1-Kugel-Testbild über Galerie › „360° ansehen“ geöffnet; Bildmitte per ffmpeg `YAVG >= 20` nicht schwarz, #330)
    - Foto→Video, Video→Zeitraffer und Zeitraffer→Foto werden nach der Aufnahme im `screenrecord`-Video geprüft (`switch_without_black` merkt die Tipp-Zeit, `check_black_frames` misst die Suchermitte per ffmpeg, `YAVG < 20` gilt als schwarzer Zwischenframe; Bericht `black-frames.txt` im Artefakt): ein solcher Frame bricht den Lauf ab (#238).
-4. Bildschirmvideo `camera-app-smoke.mp4` + UI-Hierarchie-Dumps, alles im Artefakt `ui-evidence-bundle`
+4. Bildschirmvideo in zwei Teilen (`camera-app-smoke.mp4`, `camera-app-smoke-2.mp4`; `screenrecord` endet nach 180 s) + UI-Hierarchie-Dumps, alles im Artefakt `ui-evidence-bundle`
 
 Neue Kern-Knöpfe oder umbenannte Beschriftungen: Labels in `scripts/emulator-smoke.sh` mitziehen.
 
