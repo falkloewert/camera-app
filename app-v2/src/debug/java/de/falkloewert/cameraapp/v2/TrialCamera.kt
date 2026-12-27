@@ -91,8 +91,9 @@ internal class TrialCamera(private val context: Context, private val spec: Trial
                         device = camera
                         guarded { configure(camera) }
                     }
-                    override fun onDisconnected(camera: CameraDevice) = onError(camera, -1)
-                    override fun onError(camera: CameraDevice, error: Int) {
+                    override fun onDisconnected(camera: CameraDevice) = unavailable(camera)
+                    override fun onError(camera: CameraDevice, error: Int) = unavailable(camera)
+                    private fun unavailable(camera: CameraDevice) {
                         camera.close()
                         fail()
                     }
