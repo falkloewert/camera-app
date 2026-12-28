@@ -1,5 +1,14 @@
 name: UI Evidence (Emulator Smoke)
 
+# Since 2026-12-28 this workflow starts the emulator itself (instead of reactivecircus/android-emulator-runner),
+# builds x86_64 only and runs build and emulator setup in parallel: about 5 instead of 9-10 minutes.
+# ROLLBACK if it hangs or flakes for reasons that are not the app:
+#   m=$(git log origin/master --merges --grep=kamera-app-oberflachentest --format=%h | tail -1)
+#   git checkout "$m^1" -- .github/workflows/ui-evidence.yml   # old, slower workflow; works with today's script
+#   (check `git log $m..origin/master -- .github/workflows/ui-evidence.yml` first and keep later changes)
+# If the walk itself flakes: undo the UI-dump reuse in scripts/emulator-smoke.sh (find_ui, dump_ui, 0.5 s polling),
+# but keep test steps that were added after this change.
+
 on:
   # Every PR: the smoke is a required check, so PRs without app changes need it too. The `changes` job
   # skips the emulator job for them, and a skipped job counts as passed.
