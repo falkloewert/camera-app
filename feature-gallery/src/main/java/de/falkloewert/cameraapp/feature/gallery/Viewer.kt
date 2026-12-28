@@ -40,13 +40,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -99,8 +101,10 @@ internal fun Viewer(
     onSphere: (uri: String) -> Unit,
     onTrash: (Capture) -> Unit,
     trash: TrashActions?,
+    onBottomBarHeight: (Dp) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(initialPage = captures.indexOf(first).coerceAtLeast(0)) { captures.size }
     val capture = captures[pager.currentPage.coerceIn(captures.indices)]
@@ -112,13 +116,27 @@ internal fun Viewer(
     var controls by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var hdr by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    var scrubGear by remember { mutableStateOf(ScrubGear.NORMAL) }
+    var preciseTime by remember { mutableStateOf(false) }
     // Every touch of the controls keeps them a while longer over a playing video.
     var touches by remember { mutableIntStateOf(0) }
     LaunchedEffect(settled?.uri) {
         zoomed = false
         hdr = false
+        dragging = false
+        scrubGear = ScrubGear.NORMAL
+        preciseTime = false
         settled?.let(onSeen)
         video.show(settled?.takeIf { !it.photo }?.uri)
+    }
+    LaunchedEffect(video.uri, video.durationMs) {
+        val activeUri = video.uri ?: return@LaunchedEffect
+        val activeCapture = captures.firstOrNull { it.uri == activeUri }
+        video.loadFrames(activeUri, activeCapture?.durationMs ?: 0L)
+    }
+    LaunchedEffect(video.playing) {
+        if (video.playing) preciseTime = false
     }
     LaunchedEffect(goTo, captures) {
         val page = captures.indexOfFirst { it.uri == goTo }
@@ -126,9 +144,9 @@ internal fun Viewer(
         pager.animateScrollToPage(page)
         onThere()
     }
-    LaunchedEffect(video.playing, controls, touches) {
+    LaunchedEffect(video.playing, controls, touches, video.scrubbing) {
         // With TalkBack they stay, nothing could bring them back unseen.
-        if (!video.playing || !controls || context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) return@LaunchedEffect
+        if (!video.playing || !controls || video.scrubbing || context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) return@LaunchedEffect
         delay(CONTROLS_MS)
         controls = false
     }
@@ -145,12 +163,13 @@ internal fun Viewer(
     }
 
     var down by remember { mutableFloatStateOf(0f) }
-    val leaveAt = with(LocalDensity.current) { LEAVE_DISTANCE.toPx() }
+    val leaveAt = with(density) { LEAVE_DISTANCE.toPx() }
+    val gestureLocked = zoomed || video.scrubbing
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(
             state = pager,
             key = { captures[it].uri },
-            userScrollEnabled = !zoomed,
+            userScrollEnabled = !gestureLocked,
             pageSpacing = 16.dp,
             beyondViewportPageCount = 1,
             modifier = Modifier
@@ -158,7 +177,7 @@ internal fun Viewer(
                 .draggable(
                     rememberDraggableState { down = (down + it).coerceAtLeast(0f) },
                     Orientation.Vertical,
-                    enabled = !zoomed,
+                    enabled = !gestureLocked,
                     onDragStopped = { if (down > leaveAt) onBack() else animate(down, 0f) { value, _ -> down = value } },
                 )
                 .graphicsLayer {
@@ -173,23 +192,23 @@ internal fun Viewer(
                 Modifier.fillMaxSize().semantics {
                     contentDescription = description
                     onClick(toggleLabel) {
-                        controls = !controls
+                        if (!video.scrubbing) controls = !controls
                         true
                     }
                 },
             ) {
                 if (shown.photo) {
-                    PhotoPage(shown, tiles, settled = shown.uri == settled?.uri, { controls = !controls }, { zoomed = it }, { hdr = it })
+                    PhotoPage(shown, tiles, settled = shown.uri == settled?.uri, { if (!video.scrubbing) controls = !controls }, { zoomed = it }, { hdr = it })
                 } else {
-                    VideoPage(shown, tiles, video) { controls = !controls }
+                    VideoPage(shown, tiles, video) { if (!video.scrubbing) controls = !controls }
                 }
                 // On its picture, so it goes along with it.
                 val mine = video.uri == shown.uri
-                Presence(if (controls && !zoomed) Presence.SHOWN else Presence.GONE, Modifier.align(Alignment.Center)) {
+                Presence(if (controls && !zoomed && !dragging) Presence.SHOWN else Presence.GONE, Modifier.align(Alignment.Center)) {
                     when {
                         !shown.photo && !(mine && video.failed) -> MiddleButton(
-                            if (mine && video.playing) R.drawable.ic_gallery_pause else R.drawable.ic_gallery_play,
-                            if (mine && video.playing) R.string.gallery_pause else R.string.gallery_play,
+                            if (mine && video.playWanted) R.drawable.ic_gallery_pause else R.drawable.ic_gallery_play,
+                            if (mine && video.playWanted) R.string.gallery_pause else R.string.gallery_play,
                         ) {
                             touches++
                             if (mine) video.toggle()
@@ -207,29 +226,81 @@ internal fun Viewer(
             TopControls(capture, onBack, onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null })
         }
         Presence(presence, Modifier.align(Alignment.BottomCenter)) {
-            Column(
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, SCRIM)))
-                    .windowInsetsPadding(viewerInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                    .padding(top = 24.dp, bottom = 8.dp),
+                    .windowInsetsPadding(viewerInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
             ) {
-                if (!capture.photo) {
-                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs) {
-                        touches++
-                        video.seek(it)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { with(density) { onBottomBarHeight(it.height.toDp()) } }
+                        .padding(top = 16.dp, bottom = 8.dp),
+                ) {
+                    if (!capture.photo) {
+                        key(capture.uri) {
+                            val mine = video.uri == capture.uri
+                            val effectiveDuration = if (mine) video.effectiveDurationMs(capture.durationMs) else capture.durationMs
+                            val active = mine && !video.failed && effectiveDuration > 0L
+                            val position = if (mine) video.positionMs else 0L
+                            val index = if (active) video.frameIndex(capture.durationMs) else null
+                            VideoControls(
+                                uri = capture.uri,
+                                positionMs = position,
+                                durationMs = effectiveDuration,
+                                enabled = active,
+                                preciseTime = preciseTime && mine,
+                                gear = if (mine) scrubGear else ScrubGear.NORMAL,
+                                canStepBack = index?.canStep(position, -1, video.afterPlayback) == true,
+                                canStepForward = index?.canStep(position, 1, video.afterPlayback) == true,
+                                onScrubStart = {
+                                    touches++
+                                    preciseTime = true
+                                    video.scrubStart(capture.uri)
+                                },
+                                onScrubTo = { video.scrubTo(capture.uri, it) },
+                                onScrubEnd = {
+                                    touches++
+                                    video.scrubEnd(capture.uri, capture.durationMs)
+                                },
+                                onDragChange = { dragging = it },
+                                onGearChange = { scrubGear = it },
+                                onTalkBackSeek = {
+                                    touches++
+                                    preciseTime = true
+                                    video.seekDirect(capture.uri, it)
+                                },
+                                onStepBack = {
+                                    touches++
+                                    if (video.stepFrame(capture.uri, -1, capture.durationMs)) preciseTime = true
+                                },
+                                onStepForward = {
+                                    touches++
+                                    if (video.stepFrame(capture.uri, 1, capture.durationMs)) preciseTime = true
+                                },
+                                onStepHoldStart = {
+                                    touches++
+                                    video.scrubStart(capture.uri)
+                                },
+                                onStepHoldEnd = {
+                                    touches++
+                                    video.scrubEnd(capture.uri, capture.durationMs)
+                                },
+                            )
+                        }
                     }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    if (trash != null) {
-                        trash.Buttons { listOf(capture) }
-                        return@Row
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        if (trash != null) {
+                            trash.Buttons { listOf(capture) }
+                            return@Row
+                        }
+                        Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
+                        Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, listOf(capture))) }
+                        Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
+                        // A clip in a Filmchen's folder is the Filmchen's to delete.
+                        if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
                     }
-                    Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                    Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, listOf(capture))) }
-                    Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
-                    // A clip in a Filmchen's folder is the Filmchen's to delete.
-                    if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
                 }
             }
         }
@@ -289,21 +360,6 @@ internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = tr
     ) {
         Icon(painterResource(icon), contentDescription = null, tint = CameraChromeColors.primaryGlyph)
         Text(label, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun SeekRow(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit) {
-    val label = stringResource(R.string.gallery_position)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(durationText(positionMs), style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
-        Slider(
-            value = positionMs.coerceIn(0, durationMs).toFloat(),
-            onValueChange = { onSeek(it.toLong()) },
-            valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = label },
-        )
-        Text(durationText(durationMs), style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
     }
 }
 

@@ -48,3 +48,10 @@ internal fun durationText(ms: Long): String {
     val rest = "%02d".format(seconds % 60)
     return if (seconds < 3600) "${seconds / 60}:$rest" else "${seconds / 3600}:${"%02d".format(seconds / 60 % 60)}:$rest"
 }
+
+/** "0:09.27", from an hour on "1:02:03.45" (dot decimal, #214). */
+internal fun preciseDurationText(ms: Long): String {
+    val safe = ms.coerceAtLeast(0)
+    val hundredths = (safe % 1000) / 10
+    return "${durationText(safe)}.${"%02d".format(hundredths)}"
+}

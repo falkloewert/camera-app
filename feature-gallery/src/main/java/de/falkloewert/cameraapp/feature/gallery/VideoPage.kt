@@ -23,9 +23,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.gallery.Capture
@@ -33,7 +35,9 @@ import kotlinx.coroutines.delay
 
 /** The one player of the viewer; it holds the video of the page in view, see [show]. */
 @Stable
+@androidx.annotation.OptIn(UnstableApi::class) // scrubbing mode
 internal class VideoState(context: Context) : Player.Listener {
+    private val appContext = context.applicationContext
     private val player = ExoPlayer.Builder(context)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
@@ -47,39 +51,137 @@ internal class VideoState(context: Context) : Player.Listener {
         private set
     var playing by mutableStateOf(false)
         private set
+
+    /** True while play is wanted (including while scrubbing mode suppresses playback), so the play icon stays calm. */
+    var playWanted by mutableStateOf(false)
+        private set
     var failed by mutableStateOf(false)
         private set
     var positionMs by mutableLongStateOf(0)
         private set
+    var durationMs by mutableLongStateOf(0)
+        private set
+    var scrubbing by mutableStateOf(false)
+        private set
+
+    /** True after playback or pausing playback (floor to shown frame); false after seek/scrub/step (ceil). */
+    var afterPlayback by mutableStateOf(false)
+        private set
+    var frames by mutableStateOf<VideoFrameIndex?>(null)
+        private set
+
+    private var scrubbingUri: String? = null
+    private var playerFps: Float = VideoFrameIndex.DEFAULT_FPS
 
     /** Loads the video, paused at its start; null empties the player. */
     fun show(uri: String?) {
         if (uri == this.uri) return
+        if (scrubbing) {
+            scrubbing = false
+            scrubbingUri = null
+            player.setScrubbingModeEnabled(false)
+        }
         this.uri = uri
         ready = false
         failed = false
         positionMs = 0
+        durationMs = 0
+        playWanted = false
+        afterPlayback = false
+        frames = null
+        playerFps = VideoFrameIndex.DEFAULT_FPS
         player.pause()
         if (uri == null) return player.clearMediaItems()
         player.setMediaItem(MediaItem.fromUri(uri.toUri()))
         player.prepare()
     }
 
+    /** Loads real frame timestamps for [forUri] off the main thread when not yet indexed. */
+    suspend fun loadFrames(forUri: String, fallbackDurationMs: Long) {
+        if (uri != forUri || frames != null) return
+        val loaded = loadVideoFrames(appContext, forUri.toUri(), effectiveDurationMs(fallbackDurationMs))
+        if (uri == forUri && loaded != null) frames = loaded
+    }
+
+    fun effectiveDurationMs(fallbackDurationMs: Long): Long = if (durationMs > 0L) durationMs else fallbackDurationMs
+
+    fun frameIndex(fallbackDurationMs: Long): VideoFrameIndex =
+        frames ?: VideoFrameIndex.uniform(effectiveDurationMs(fallbackDurationMs), playerFps)
+
     fun toggle() {
-        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (player.playbackState == Player.STATE_ENDED) {
+            positionMs = 0
+            afterPlayback = false
+            player.seekTo(0)
+        }
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else player.play()
     }
 
-    fun pause() = player.pause()
+    fun pause() {
+        if (scrubbing) {
+            scrubbing = false
+            scrubbingUri = null
+            player.setScrubbingModeEnabled(false)
+        }
+        player.pause()
+    }
 
-    fun seek(ms: Long) {
-        positionMs = ms
-        player.seekTo(ms)
+    /** Enters scrubbing mode for [forUri]; scrubbing mode itself suspends playback and respects [pause] on ON_PAUSE. */
+    fun scrubStart(forUri: String) {
+        if (uri != forUri || failed) return
+        if (scrubbing && scrubbingUri == forUri) return
+        scrubbing = true
+        scrubbingUri = forUri
+        player.setScrubbingModeEnabled(true)
+    }
+
+    fun scrubTo(forUri: String, ms: Long) {
+        if (uri != forUri || failed) return
+        val clamped = ms.coerceIn(0L, durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
+        positionMs = clamped
+        afterPlayback = false
+        player.seekTo(clamped)
+    }
+
+    /** Idempotent and bound to [forUri]: exits scrubbing mode and pauses only when released at the video's end. */
+    fun scrubEnd(forUri: String, fallbackDurationMs: Long) {
+        if (!scrubbing || scrubbingUri != forUri) return
+        val end = effectiveDurationMs(fallbackDurationMs)
+        if (uri == forUri && (player.playbackState == Player.STATE_ENDED || (end > 0L && positionMs >= end))) {
+            player.pause()
+        }
+        scrubbing = false
+        scrubbingUri = null
+        player.setScrubbingModeEnabled(false)
+    }
+
+    fun seekDirect(forUri: String, ms: Long) {
+        if (uri != forUri || failed) return
+        val clamped = ms.coerceIn(0L, durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
+        positionMs = clamped
+        afterPlayback = false
+        player.seekTo(clamped)
+    }
+
+    /** Pauses and moves [delta] frames for [forUri]; returns true if a frame step occurred. */
+    fun stepFrame(forUri: String, delta: Int, fallbackDurationMs: Long): Boolean {
+        if (uri != forUri || failed) return false
+        val index = frameIndex(fallbackDurationMs)
+        if (!index.canStep(positionMs, delta, afterPlayback)) return false
+        val next = index.step(positionMs, delta, afterPlayback)
+        if (player.playWhenReady) player.pause()
+        positionMs = next
+        afterPlayback = false
+        player.seekTo(next)
+        return true
     }
 
     suspend fun followPosition() {
         while (true) {
-            positionMs = player.currentPosition
+            if (!scrubbing) {
+                positionMs = player.currentPosition
+                afterPlayback = true
+            }
             delay(POSITION_MS)
         }
     }
@@ -90,15 +192,29 @@ internal class VideoState(context: Context) : Player.Listener {
 
     fun release() = player.release()
 
+    override fun onEvents(player: Player, events: Player.Events) {
+        playWanted = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        val rate = player.videoFormat?.frameRate ?: Format.NO_VALUE.toFloat()
+        if (rate.isFinite() && rate >= 1f) playerFps = rate
+    }
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         playing = isPlaying
-        // Also the end, which the loop above no longer sees.
-        if (!isPlaying) positionMs = player.currentPosition
+        if (isPlaying) afterPlayback = true
+        // Also the end, which the loop above no longer sees; never clobber position while scrubbing.
+        if (!isPlaying && !scrubbing) positionMs = player.currentPosition
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
-        // Else it stays "playing" at the end and a seek back would start it.
-        if (playbackState == Player.STATE_ENDED) player.pause()
+        if (playbackState == Player.STATE_READY && !scrubbing) {
+            val d = player.duration
+            if (d != C.TIME_UNSET && d > 0L) durationMs = d
+        }
+        // Else it stays "playing" at the end and a seek back would start it; while scrubbing keep playWhenReady intact.
+        if (playbackState == Player.STATE_ENDED && !scrubbing) {
+            afterPlayback = true
+            player.pause()
+        }
     }
 
     override fun onRenderedFirstFrame() {

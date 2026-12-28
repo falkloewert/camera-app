@@ -68,6 +68,7 @@ fun GalleryScreen(
     var inTrash by rememberSaveable { mutableStateOf(false) }
     // In the viewer; the overview scrolls to it once and forgets it.
     var seen by rememberSaveable { mutableStateOf(start) }
+    var viewerBottomBar by remember { mutableStateOf(156.dp) }
 
     val scope = rememberCoroutineScope()
     // Here, as deleting the last one leads from the viewer to the overview.
@@ -272,14 +273,15 @@ fun GalleryScreen(
                             onSphere = onSphere,
                             onTrash = { moveToTrash(listOf(it.uri)) },
                             trash = trashActions.takeIf { inTrash },
+                            onBottomBarHeight = { viewerBottomBar = it },
                         )
                     }
                 }
             }
         }
         val above = when {
-            // Over the viewer's buttons and a video's slider.
-            viewing -> 136.dp
+            // Over the viewer's measured bottom bar (adapts to video controls and large font sizes).
+            viewing -> viewerBottomBar
             selecting -> SELECTION_ACTIONS
             else -> 0.dp
         }
