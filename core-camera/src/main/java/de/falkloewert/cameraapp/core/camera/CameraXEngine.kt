@@ -528,7 +528,7 @@ class CameraXEngine(
         val useCasesStarted = SystemClock.elapsedRealtime()
         Trace.beginSection("CameraXEngine.bindUseCases")
         try {
-            target.preparePreview?.invoke(current.dual)
+            target.preparePreview?.invoke(current.dual, current.mode == CaptureMode.SLOW_MOTION)
             camera = if (current.dual) dual.bindDual(cameraProvider, target, current) else when (current.mode) {
                 CaptureMode.PHOTO -> useCases.bindPhoto(cameraProvider, target, selector, current, caps, plan)
                 CaptureMode.VIDEO -> {
@@ -621,6 +621,7 @@ class CameraXEngine(
                     ?.takeIf { current.mode == CaptureMode.PHOTO }
                     ?.let(::aspectOf),
                 night = useCases.boundNight,
+                slowMotionFps = useCases.boundSlowMotionFps,
                 nightRefused = current.mode == CaptureMode.PHOTO && CameraStateReducer.nightActive(current, caps) && !useCases.boundNight,
                 videoPhoto = current.mode == CaptureMode.VIDEO && !current.dual && useCases.imageCapture != null,
             ),

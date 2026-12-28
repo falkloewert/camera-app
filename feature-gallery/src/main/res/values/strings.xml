@@ -75,4 +75,13 @@
         <item quantity="one">%d of them will be missing in a project for good.</item>
         <item quantity="other">%d of them will be missing in a project for good.</item>
     </plurals>
+    <string name="gallery_slow_motion">Slo-mo</string>
+    <string name="gallery_slow_rate">1/%1$s×</string>
+    <string name="gallery_slow_range">Slo-mo start and end</string>
+    <string name="gallery_save_copy">Save a copy</string>
+    <string name="gallery_saving_copy">Saving a copy…</string>
+    <string name="gallery_save_failed">Couldn\'t save a copy</string>
+    <string name="gallery_share_original">Share original</string>
+    <string name="gallery_edit_original">Edit original</string>
+    <string name="gallery_open_original">Open original in another app</string>
 </resources>

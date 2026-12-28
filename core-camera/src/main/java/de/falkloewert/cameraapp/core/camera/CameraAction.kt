@@ -31,7 +31,7 @@ sealed interface CameraAction {
         val snapshot: (() -> PreviewSnapshot?)? = null,
         val streaming: (() -> Boolean)? = null,
         /** Select the surface implementation for this actual bind, after freezing the previous surface. */
-        val preparePreview: ((dual: Boolean) -> Unit)? = null,
+        val preparePreview: ((dual: Boolean, slowMotion: Boolean) -> Unit)? = null,
         val beforeRebind: (suspend () -> Unit)? = null,
     ) : CameraAction
 

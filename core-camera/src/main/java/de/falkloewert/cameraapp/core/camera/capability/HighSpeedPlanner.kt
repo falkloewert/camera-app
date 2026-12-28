@@ -5,11 +5,21 @@ data class HighSpeedPlan(val quality: VideoQuality, val fps: FpsRange?)
 
 /**
  * Chooses quality and frame rate for the CameraX high-speed session from the discovered profiles.
- * Measured on the Pixel 9 Pro: only FHD at [240, 240] binds with a preview.
+ * Prefer 120 fps for longer possible exposures under artificial light. Keep higher rates selectable.
  */
 object HighSpeedPlanner {
 
     private val PREFERRED = listOf(VideoQuality.FHD, VideoQuality.HD)
+
+    fun preferredRate(rates: List<Int>, chosen: Int?): Int? =
+        chosen?.takeIf { it in rates } ?: 120.takeIf { it in rates } ?: rates.maxOrNull()
+
+    /** Try the selected rate across qualities before falling back to other supported rates. */
+    fun attempts(profiles: List<HighSpeedProfile>, chosen: Int?): List<HighSpeedPlan> {
+        val target = preferredRate(rates(profiles), chosen)
+        val preferred = plan(profiles, target).filter { it.fps?.upper == target }
+        return (preferred + plan(profiles)).distinct()
+    }
 
     /** Highest upper bound; among equal bounds the fixed range (e.g. [240, 240] over [120, 240]). */
     fun bestFps(ranges: List<FpsRange>): FpsRange? =

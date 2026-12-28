@@ -53,6 +53,16 @@ class HighSpeedPlannerTest {
     )
 
     @Test
+    fun prefer120WithPreviewFallbackAndRespectExplicitChoices() {
+        assertEquals(listOf(120, 240), HighSpeedPlanner.attempts(pixelLike, null).map { it.fps?.lower })
+        assertEquals(240, HighSpeedPlanner.attempts(pixelLike, 240).first().fps?.upper)
+        assertEquals(240, HighSpeedPlanner.preferredRate(listOf(240), 120))
+        assertNull(HighSpeedPlanner.preferredRate(emptyList(), null))
+        val hd = HighSpeedProfile(VideoQuality.HD, listOf(FpsRange(240, 240)))
+        assertEquals(listOf(120, 240, 240), HighSpeedPlanner.attempts(pixelLike + hd, null).map { it.fps?.upper })
+    }
+
+    @Test
     fun planTakesRangeOfTargetFpsPreferringFixed() {
         assertEquals(FpsRange(120, 120), HighSpeedPlanner.plan(pixelLike, targetFps = 120).single().fps)
     }
