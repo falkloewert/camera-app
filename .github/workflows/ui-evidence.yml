@@ -134,7 +134,13 @@ jobs:
             set -euo pipefail
             t0=$SECONDS
             if ! command -v ffmpeg >/dev/null 2>&1; then
-              sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+              sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
+                apt-get update -qq </dev/null
+              sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
+                apt-get install -y -qq --no-install-recommends \
+                -o Dpkg::Options::="--force-confdef" \
+                -o Dpkg::Options::="--force-confold" \
+                ffmpeg </dev/null
             fi
             echo "[timing] ffmpeg ready in $((SECONDS - t0))s"
           ) >"$FFMPEG_LOG" 2>&1 &
@@ -143,7 +149,7 @@ jobs:
           (
             set -euo pipefail
             t0=$SECONDS
-            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+            (yes || true) | sdkmanager --licenses >/dev/null 2>&1 || true
             if [ ! -x "$ANDROID_HOME/emulator/emulator" ]; then
               sdkmanager --install emulator --channel=0 >/dev/null
             fi
@@ -157,16 +163,22 @@ jobs:
             nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test \
               -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
               -camera-back emulated -camera-front emulated >"$EMU_RUNTIME_LOG" 2>&1 </dev/null &
+            EMU_PROC_PID=$!
 
             adb start-server >/dev/null 2>&1 || true
-            deadline=$((SECONDS + 300))
+            deadline=$((SECONDS + 240))
             while :; do
-              boot="$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
+              if ! kill -0 "$EMU_PROC_PID" 2>/dev/null; then
+                echo "ERROR: Emulator process exited prematurely" >&2
+                tail -n 60 "$EMU_RUNTIME_LOG" >&2 || true
+                exit 1
+              fi
+              boot="$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
               if [ "$boot" = "1" ]; then
                 break
               fi
               if (( SECONDS >= deadline )); then
-                echo "ERROR: Emulator failed to boot within 300s" >&2
+                echo "ERROR: Emulator failed to boot within 240s" >&2
                 tail -n 60 "$EMU_RUNTIME_LOG" >&2 || true
                 exit 1
               fi
@@ -181,14 +193,14 @@ jobs:
           EMU_PID=$!
 
           rc=0
-          wait "$BUILD_PID" || rc=1
-          echo "::group::Build Debug APK (x86_64)"
-          cat "$BUILD_LOG"
-          echo "::endgroup::"
-
           wait "$FFMPEG_PID" || rc=1
           echo "::group::Install ffmpeg"
           cat "$FFMPEG_LOG"
+          echo "::endgroup::"
+
+          wait "$BUILD_PID" || rc=1
+          echo "::group::Build Debug APK (x86_64)"
+          cat "$BUILD_LOG"
           echo "::endgroup::"
 
           wait "$EMU_PID" || rc=1
