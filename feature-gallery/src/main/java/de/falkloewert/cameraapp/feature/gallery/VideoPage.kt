@@ -194,7 +194,7 @@ internal class VideoState(context: Context) : Player.Listener {
 
     override fun onEvents(player: Player, events: Player.Events) {
         playWanted = player.playWhenReady && player.playbackState != Player.STATE_ENDED
-        val rate = player.videoFormat?.frameRate ?: Format.NO_VALUE.toFloat()
+        val rate = this.player.videoFormat?.frameRate ?: Format.NO_VALUE.toFloat()
         if (rate.isFinite() && rate >= 1f) playerFps = rate
     }
 
