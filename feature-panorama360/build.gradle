@@ -13,6 +13,17 @@ android {
         minSdk = 31
         consumerProguardFiles 'consumer-rules.pro'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // Optional comma-separated ABI filter (e.g. -PabiFilters=x86_64 for x86_64 emulator smoke builds).
+        // Unset keeps all ABIs for Android CI, releases, and local device builds.
+        def abiFilterList = providers.gradleProperty('abiFilters').orNull
+                ?.split(',')
+                ?.collect { it.trim() }
+                ?.findAll { !it.isEmpty() }
+        if (abiFilterList) {
+            ndk {
+                abiFilters.addAll(abiFilterList)
+            }
+        }
     }
     externalNativeBuild {
         cmake {
