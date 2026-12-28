@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -121,14 +122,33 @@ internal fun Viewer(
     var preciseTime by remember { mutableStateOf(false) }
     // Every touch of the controls keeps them a while longer over a playing video.
     var touches by remember { mutableIntStateOf(0) }
-    LaunchedEffect(settled?.uri) {
+    var saving by remember { mutableStateOf<Pair<Capture, SlowMotion>?>(null) }
+    var savedUri by remember { mutableStateOf<String?>(null) }
+    val saveError = stringResource(R.string.gallery_save_failed)
+    saving?.let { (source, range) ->
+        SavingCopy(source, range, onCancel = { saving = null }) { uri ->
+            saving = null
+            if (uri != null) savedUri = uri else scope.launch { snackbar.showSnackbar(saveError) }
+        }
+    }
+    LaunchedEffect(savedUri, captures) {
+        val uri = savedUri ?: return@LaunchedEffect
+        val index = captures.indexOfFirst { it.uri == uri }
+        if (index >= 0) {
+            pager.scrollToPage(index)
+            savedUri = null
+        }
+    }
+    LaunchedEffect(settled?.uri, settled?.durationMs) {
         zoomed = false
         hdr = false
         dragging = false
         scrubGear = ScrubGear.NORMAL
         preciseTime = false
         settled?.let(onSeen)
-        video.show(settled?.takeIf { !it.photo }?.uri)
+        video.pause()
+        val range = if (trash == null) settled?.readSlowMotion(context) else null
+        video.show(settled?.takeIf { !it.photo }?.uri, range)
     }
     LaunchedEffect(video.uri, video.durationMs) {
         val activeUri = video.uri ?: return@LaunchedEffect
@@ -221,9 +241,20 @@ internal fun Viewer(
             }
         }
 
+        val range = video.slowMotion?.takeIf { video.uri == capture.uri && !video.failed && trash == null }
+        val showOriginal = range != null
         val presence = if (controls) Presence.SHOWN else Presence.GONE
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
-            TopControls(capture, onBack, onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null })
+            TopControls(
+                capture, onBack,
+                onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null },
+                onSave = range?.let { selected ->
+                    {
+                        video.pause()
+                        saving = capture to selected
+                    }
+                },
+            )
         }
         Presence(presence, Modifier.align(Alignment.BottomCenter)) {
             Box(
@@ -239,17 +270,29 @@ internal fun Viewer(
                         .padding(top = 16.dp, bottom = 8.dp),
                 ) {
                     if (!capture.photo) {
+                        if (range != null) {
+                            SlowMotionRow(range, onChange = { next, position ->
+                                touches++
+                                video.pause()
+                                video.setRange(next)
+                                video.seek(position)
+                            }, onFinish = {
+                                if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
+                            })
+                        }
                         key(capture.uri) {
                             val mine = video.uri == capture.uri
                             val effectiveDuration = if (mine) video.effectiveDurationMs(capture.durationMs) else capture.durationMs
                             val active = mine && !video.failed && effectiveDuration > 0L
-                            val position = if (mine) video.positionMs else 0L
+                            // At high playback speed the player's clock can briefly run ahead of the final sample.
+                            val position = if (mine) video.positionMs.coerceIn(0L, effectiveDuration.coerceAtLeast(0L)) else 0L
                             val index = if (active) video.frameIndex(capture.durationMs) else null
                             VideoControls(
                                 uri = capture.uri,
                                 positionMs = position,
                                 durationMs = effectiveDuration,
                                 enabled = active,
+                                alignWithRange = range != null,
                                 preciseTime = preciseTime && mine,
                                 gear = if (mine) scrubGear else ScrubGear.NORMAL,
                                 canStepBack = index?.canStep(position, -1, video.afterPlayback) == true,
@@ -296,8 +339,10 @@ internal fun Viewer(
                             return@Row
                         }
                         Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                        Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, listOf(capture))) }
-                        Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
+                        val shareLabel = stringResource(if (showOriginal) R.string.gallery_share_original else R.string.gallery_share)
+                        val editLabel = stringResource(if (showOriginal) R.string.gallery_edit_original else R.string.gallery_edit)
+                        Action(R.drawable.ic_gallery_share, shareLabel) { hand(share(context, listOf(capture))) }
+                        Action(R.drawable.ic_gallery_edit, editLabel) { hand(edit(context, capture)) }
                         // A clip in a Filmchen's folder is the Filmchen's to delete.
                         if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
                     }
@@ -308,7 +353,7 @@ internal fun Viewer(
 }
 
 @Composable
-private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?) {
+private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?, onSave: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -336,7 +381,17 @@ private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() ->
                 Icon(painterResource(R.drawable.ic_gallery_more), stringResource(R.string.gallery_more), tint = CameraChromeColors.primaryGlyph)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.gallery_open_with)) }, onClick = {
+                if (onSave != null) DropdownMenuItem(
+                    text = { Text(stringResource(R.string.gallery_save_copy)) },
+                    modifier = Modifier.testTag(GalleryTool.SLO_COPY.name),
+                    onClick = {
+                        menu = false
+                        onSave()
+                    },
+                )
+                DropdownMenuItem(text = {
+                    Text(stringResource(if (onSave != null) R.string.gallery_open_original else R.string.gallery_open_with))
+                }, onClick = {
                     menu = false
                     onOpenWith()
                 })

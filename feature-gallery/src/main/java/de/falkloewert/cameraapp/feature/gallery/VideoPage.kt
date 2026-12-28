@@ -35,10 +35,13 @@ import kotlinx.coroutines.delay
 
 /** The one player of the viewer; it holds the video of the page in view, see [show]. */
 @Stable
-@androidx.annotation.OptIn(UnstableApi::class) // scrubbing mode
-internal class VideoState(context: Context) : Player.Listener {
+@androidx.annotation.OptIn(UnstableApi::class) // scrubbing mode and video effects
+internal class VideoState(private val context: Context) : Player.Listener {
     private val appContext = context.applicationContext
-    private val player = ExoPlayer.Builder(context)
+    private var filtered = false
+    private var player by mutableStateOf(newPlayer())
+
+    private fun newPlayer(): ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
         .build()
@@ -69,31 +72,62 @@ internal class VideoState(context: Context) : Player.Listener {
         private set
     var frames by mutableStateOf<VideoFrameIndex?>(null)
         private set
+    var slowMotion by mutableStateOf<SlowMotion?>(null)
+        private set
 
     private var scrubbingUri: String? = null
     private var playerFps: Float = VideoFrameIndex.DEFAULT_FPS
 
+    fun setRange(range: SlowMotion?) {
+        slowMotion = range
+        updateSpeed(positionMs)
+    }
+
+    private fun updateSpeed(ms: Long) {
+        val speed = slowMotion?.speedAt(ms * 1000) ?: 1f
+        if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
+    }
+
     /** Loads the video, paused at its start; null empties the player. */
-    fun show(uri: String?) {
-        if (uri == this.uri) return
+    fun show(uri: String?, range: SlowMotion?) {
+        if (uri == this.uri && range == slowMotion) return
         if (scrubbing) {
             scrubbing = false
             scrubbingUri = null
             player.setScrubbingModeEnabled(false)
         }
+        val uriChanged = uri != this.uri
         this.uri = uri
         ready = false
         failed = false
+        player.pause()
         positionMs = 0
         durationMs = 0
         playWanted = false
         afterPlayback = false
-        frames = null
-        playerFps = VideoFrameIndex.DEFAULT_FPS
-        player.pause()
-        if (uri == null) return player.clearMediaItems()
+        if (uriChanged) {
+            frames = null
+            playerFps = VideoFrameIndex.DEFAULT_FPS
+        }
+        if (uri == null) {
+            setRange(null)
+            return player.clearMediaItems()
+        }
+        // Effects have to be installed before prepare. Keep ordinary videos on the direct decoder path.
+        if (filtered != (range != null)) {
+            replacePlayer()
+            filtered = range != null
+        }
+        if (filtered) player.setVideoEffects(listOf(SlowMotionDenoise))
+        setRange(range)
         player.setMediaItem(MediaItem.fromUri(uri.toUri()))
         player.prepare()
+    }
+
+    private fun replacePlayer() {
+        player.removeListener(this)
+        player.release()
+        player = newPlayer()
     }
 
     /** Loads real frame timestamps for [forUri] off the main thread when not yet indexed. */
@@ -109,11 +143,7 @@ internal class VideoState(context: Context) : Player.Listener {
         frames ?: VideoFrameIndex.uniform(effectiveDurationMs(fallbackDurationMs), playerFps)
 
     fun toggle() {
-        if (player.playbackState == Player.STATE_ENDED) {
-            positionMs = 0
-            afterPlayback = false
-            player.seekTo(0)
-        }
+        if (player.playbackState == Player.STATE_ENDED) seek(0)
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else player.play()
     }
 
@@ -124,6 +154,13 @@ internal class VideoState(context: Context) : Player.Listener {
             player.setScrubbingModeEnabled(false)
         }
         player.pause()
+    }
+
+    fun seek(ms: Long) {
+        positionMs = ms
+        afterPlayback = false
+        updateSpeed(ms)
+        player.seekTo(ms)
     }
 
     /** Enters scrubbing mode for [forUri]; scrubbing mode itself suspends playback and respects [pause] on ON_PAUSE. */
@@ -140,6 +177,7 @@ internal class VideoState(context: Context) : Player.Listener {
         val clamped = ms.coerceIn(0L, durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
         positionMs = clamped
         afterPlayback = false
+        updateSpeed(clamped)
         player.seekTo(clamped)
     }
 
@@ -160,6 +198,7 @@ internal class VideoState(context: Context) : Player.Listener {
         val clamped = ms.coerceIn(0L, durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
         positionMs = clamped
         afterPlayback = false
+        updateSpeed(clamped)
         player.seekTo(clamped)
     }
 
@@ -172,6 +211,7 @@ internal class VideoState(context: Context) : Player.Listener {
         if (player.playWhenReady) player.pause()
         positionMs = next
         afterPlayback = false
+        updateSpeed(next)
         player.seekTo(next)
         return true
     }
@@ -181,8 +221,13 @@ internal class VideoState(context: Context) : Player.Listener {
             if (!scrubbing) {
                 positionMs = player.currentPosition
                 afterPlayback = true
+                updateSpeed(positionMs)
             }
-            delay(POSITION_MS)
+            // Wake at the next boundary even when crossing the lead-in at 8x.
+            val nowUs = positionMs * 1000
+            val change = slowMotion?.nextChangeUs(nowUs)
+            val waitMs = change?.let { ((it - nowUs) / (1000 * player.playbackParameters.speed)).toLong() }
+            delay(waitMs?.coerceIn(1, POSITION_MS) ?: POSITION_MS)
         }
     }
 
@@ -222,7 +267,17 @@ internal class VideoState(context: Context) : Player.Listener {
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        failed = true
+        val source = uri
+        if (filtered && source != null) {
+            // A GPU that rejects the effect must still be able to play the original.
+            filtered = false
+            val resume = player.playWhenReady
+            replacePlayer()
+            updateSpeed(positionMs)
+            player.setMediaItem(MediaItem.fromUri(source.toUri()), positionMs)
+            player.prepare()
+            if (resume) player.play()
+        } else failed = true
     }
 
     private companion object {

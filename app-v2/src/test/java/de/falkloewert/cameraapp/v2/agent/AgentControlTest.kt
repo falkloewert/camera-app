@@ -533,7 +533,7 @@ class AgentControlTest {
         assertEquals("nicht-verfuegbar", run("staerke", "8").fehler)
 
         run("modus", "zeitlupe")
-        assertTrue(run("status").json, run("status").json.contains("\"staerke\":{\"wert\":8,\"werte\":[4,8]}"))
+        assertTrue(run("status").json, run("status").json.contains("\"staerke\":{\"wert\":4,\"werte\":[4,8]}"))
         assertTrue(run("staerke", "4").ok)
         assertEquals(120, engine.state.value.slowMotionFps)
 

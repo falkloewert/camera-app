@@ -55,6 +55,8 @@ internal class BoundUseCases(
     /** The bound photo session runs the night extension. */
     var boundNight = false
         private set
+    var boundSlowMotionFps: Int? = null
+        private set
 
     /** Frame dropping of the bound time-lapse session, closed on unbind. */
     private var timeLapseEffect: OverlayEffect? = null
@@ -76,6 +78,7 @@ internal class BoundUseCases(
     /** Forgets the bound use cases, after the provider unbound them. */
     fun forget() {
         boundNight = false
+        boundSlowMotionFps = null
         imageCapture = null
         videoCapture = null
     }
@@ -242,9 +245,7 @@ internal class BoundUseCases(
         targetFps: Int?,
     ): Camera {
         val profiles = caps.forFacing(lens)?.highSpeed.orEmpty()
-        // ponytail: a rate that does not bind falls back to the best one while the button still shows the
-        // choice; report it in the state if a device ever lists a rate it cannot bind with a preview.
-        val plans = (HighSpeedPlanner.plan(profiles, targetFps) + HighSpeedPlanner.plan(profiles)).distinct()
+        val plans = HighSpeedPlanner.attempts(profiles, targetFps)
         require(plans.isNotEmpty()) { "no high-speed quality reported for $lens" }
         val failures = mutableListOf<String>()
         for (plan in plans) {
@@ -266,6 +267,7 @@ internal class BoundUseCases(
             try {
                 return cameraProvider.bindToLifecycle(target.lifecycleOwner, selector, config).also {
                     videoCapture = capture
+                    boundSlowMotionFps = plan.fps?.upper
                 }
             } catch (t: Throwable) {
                 cameraProvider.unbindAll()

@@ -39,6 +39,7 @@ class ModeBarState internal constructor(private val scope: CoroutineScope) {
         private set
 
     private var ids: List<String> = emptyList()
+    private var locked = -1
     private var active = 0
     private var target = 0
     private var enabled = true
@@ -50,11 +51,12 @@ class ModeBarState internal constructor(private val scope: CoroutineScope) {
     private var motion: Job? = null
 
     /** What the app shows, after every composition of the bar on screen. */
-    internal fun update(ids: List<String>, activeId: String, enabled: Boolean, select: (String) -> Unit) {
+    internal fun update(ids: List<String>, activeId: String, enabled: Boolean, select: (String) -> Unit, locked: Int = -1) {
         this.select = select
         this.enabled = enabled
         active = ids.indexOf(activeId)
-        if (ids != this.ids) {
+        if (ids != this.ids || locked != this.locked) {
+            this.locked = locked
             // Other lens or world: another strip, nothing to glide from.
             this.ids = ids
             motion?.cancel()
@@ -71,6 +73,7 @@ class ModeBarState internal constructor(private val scope: CoroutineScope) {
     /** Every tap counts, however soon after the last one (Falk 2026-12-24). */
     internal fun choose(index: Int) {
         if (!enabled || index !in ids.indices || index == target) return
+        if (index == locked) return select(ids[index]) // Explain without moving the strip.
         target = index
         choosing = true
         glide()
@@ -96,6 +99,11 @@ class ModeBarState internal constructor(private val scope: CoroutineScope) {
             fling > 0 -> ceil(position).toInt()
             fling < 0 -> floor(position).toInt()
             else -> position.roundToInt()
+        }
+        if (target == locked) {
+            // Continue past a rear-only mode in the direction of travel.
+            val next = locked + (locked - before).compareTo(0)
+            target = if (next in ids.indices) next else before
         }
         choosing = true
         glide(selectAtEnd = target != before && enabled)

@@ -19,7 +19,7 @@ class SpeedPillTest {
     private fun screen(engine: CameraUiState, countdown: Int? = null) = buildScreenState(engine, caps, LocalState(countdown = countdown))
 
     @Test fun thePillShowsTheActiveStrengthAndOpensTheSheetWithoutTheReglerButton() {
-        assertEquals(SpeedPillState(ScreenMode.SLOW_MOTION, 8.0, open = true), screen(slow).speedPill)
+        assertEquals(SpeedPillState(ScreenMode.SLOW_MOTION, 4.0, open = true), screen(slow).speedPill)
         assertEquals(SpeedPillState(ScreenMode.TIME_LAPSE, 30.0, open = true), screen(lapse.copy(timeLapseFactor = 30.0)).speedPill)
         // A speed that follows from two times is none of the steps.
         assertEquals(16.8, checkNotNull(screen(lapse.copy(timeLapseFactor = 16.8)).speedPill).factor, 0.0)
@@ -50,7 +50,7 @@ class SpeedPillTest {
     @Test fun choicesRunFromSlowestToFastestAndKeepTheActiveOne() {
         val slowMotion = checkNotNull(screen(slow).speedSettingOptions())
         assertEquals(listOf(SpeedOption(8, 240), SpeedOption(4, 120)), slowMotion.options)
-        assertEquals(slowMotion.options.first(), slowMotion.selected)
+        assertEquals(slowMotion.options.last(), slowMotion.selected)
         assertNull("time lapse has a wheel", screen(lapse).speedSettingOptions())
         assertEquals("1/8×", slowerText(8))
         assertEquals("120×", speedText(120.0))

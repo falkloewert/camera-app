@@ -17,6 +17,17 @@ android {
         def (major, minor, patch) = appVersion.tokenize('.').collect { it.toInteger() }
         versionCode = major * 10000 + minor * 100 + patch
         versionName = appVersion
+        // Optional comma-separated ABI filter (e.g. -PabiFilters=x86_64 for x86_64 emulator smoke builds).
+        // Unset keeps all ABIs for Android CI, releases, and local device builds.
+        def abiFilterList = providers.gradleProperty('abiFilters').orNull
+                ?.split(',')
+                ?.collect { it.trim() }
+                ?.findAll { !it.isEmpty() }
+        if (abiFilterList) {
+            ndk {
+                abiFilters.addAll(abiFilterList)
+            }
+        }
     }
 
     // Release key from release.yml's secrets; without them (PC test builds) release is signed with the debug key.
@@ -50,10 +61,32 @@ android {
         localeFilters += ['en']
     }
 
+    // -PtestApp=391 -PtestName=Video-Editor: own app per pull request, side by side with Dev (scripts/testapp).
+    def testApp = providers.gradleProperty('testApp').getOrNull()
+    if (testApp) {
+        def testName = providers.gradleProperty('testName').getOrElse('Test')
+        if (!(testApp ==~ /[0-9]+/) || !(testName ==~ /[\p{L}0-9 -]+/)) {
+            throw new GradleException("testApp needs a number, testName only letters, digits, spaces and hyphens")
+        }
+        def testRes = layout.buildDirectory.dir("generated/testApp/$testApp/res").get().asFile
+        def strings = new File(testRes, 'values/strings.xml')
+        strings.parentFile.mkdirs()
+        strings.setText("""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">$testApp $testName</string>
+    <string name="album_name" translatable="false">Falks Kamera Test $testApp</string>
+</resources>
+""", 'UTF-8')
+        sourceSets.debug.res.srcDir(testRes)
+        base.archivesName = "app-v2-pr$testApp"
+    } else {
+        sourceSets.debug.res.srcDir('src/dev/res')
+    }
+
     buildTypes {
         // Own package for debug builds: a release (other key) can never be updated over one, both live side by side.
         debug {
-            applicationIdSuffix '.debug'
+            applicationIdSuffix testApp ? ".debug.pr$testApp" : '.debug'
         }
         release {
             signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.debug

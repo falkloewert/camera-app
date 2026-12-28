@@ -57,6 +57,7 @@ internal fun VideoControls(
     positionMs: Long,
     durationMs: Long,
     enabled: Boolean,
+    alignWithRange: Boolean = false,
     preciseTime: Boolean,
     gear: ScrubGear,
     canStepBack: Boolean,
@@ -100,7 +101,9 @@ internal fun VideoControls(
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val rowPad = if (alignWithRange) 16.dp else 4.dp
+            val sliderPad = if (alignWithRange) 12.dp else 4.dp
+            Row(Modifier.fillMaxWidth().padding(horizontal = rowPad), verticalAlignment = Alignment.CenterVertically) {
                 RepeatButton(
                     icon = R.drawable.ic_gallery_frame_back,
                     description = stringResource(R.string.gallery_frame_back),
@@ -124,7 +127,7 @@ internal fun VideoControls(
                     onDragChange = onDragChange,
                     onGearChange = onGearChange,
                     onTalkBackSeek = onTalkBackSeek,
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = sliderPad),
                 )
                 RepeatButton(
                     icon = R.drawable.ic_gallery_frame_next,

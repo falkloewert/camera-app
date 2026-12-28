@@ -155,8 +155,10 @@ data class CameraUiState(
     val zoomRatio: Float = 1f,
     /** Limits of the bound camera, fixed 1x until the first successful bind. */
     val zoomRange: ZoomRange = ZoomRange.FIXED,
-    /** Chosen slow-motion capture rate in fps; null takes the highest the camera offers. */
+    /** Chosen slow-motion capture rate in fps; null prefers 120 fps when available. */
     val slowMotionFps: Int? = null,
+    /** Session rate after binding, which may have fallen back to a different profile. */
+    val boundSlowMotionFps: Int? = null,
     /** Chosen time-lapse speed-up, within [TimeLapse.RANGE]. */
     val timeLapseFactor: Double = TimeLapse.DEFAULT_FACTOR,
     /** The host measures a dark scene; with [LightMode.AUTO_NIGHT] the photo session then runs night. */

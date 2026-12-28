@@ -50,6 +50,7 @@ start_recording() {
 start_recording
 
 cleanup() {
+  rm -f "${OUT_DIR}/.ui-xml-fresh"
   if kill -0 "$RECORD_PID" 2>/dev/null; then
     adb shell pkill -2 screenrecord >/dev/null 2>&1 || true
     wait "$RECORD_PID" 2>/dev/null || true
@@ -57,18 +58,31 @@ cleanup() {
 }
 trap cleanup EXIT
 
+UI_XML_FRESH_FILE="${OUT_DIR}/.ui-xml-fresh"
+
+invalidate_ui() {
+  rm -f "$UI_XML_FRESH_FILE"
+}
+
+press_back() {
+  adb shell input keyevent KEYCODE_BACK
+  invalidate_ui
+}
+
 dump_ui() {
+  local tmp="${1}.tmp"
+  if adb exec-out 'uiautomator dump /sdcard/ui-dump.xml >/dev/null 2>&1 && cat /sdcard/ui-dump.xml' > "$tmp" 2>/dev/null \
+    && grep -q '</hierarchy>' "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$1"
+    return 0
+  fi
+  rm -f "$tmp"
   adb shell uiautomator dump /sdcard/ui-dump.xml >/dev/null 2>&1 || return 1
   adb pull /sdcard/ui-dump.xml "$1" >/dev/null 2>&1
 }
 
-# Prints the centre of the first enabled node whose content-desc or text equals one of the '|'-separated
-# labels. Retries for up to $2 seconds (default 20): the emulator camera takes a while to bind.
-find_ui() {
-  local labels="$1" wait_s="${2:-20}" xml_file="${OUT_DIR}/ui-hierarchy-step.xml" coords
-  local deadline=$((SECONDS + wait_s))
-  while :; do
-    if dump_ui "$xml_file" && coords="$(python3 -I - "$xml_file" "$labels" <<'PY'
+parse_ui_exact() {
+  python3 -I - "$1" "$2" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 labels = set(sys.argv[2].split("|"))
 for node in ET.parse(sys.argv[1]).iter("node"):
@@ -83,15 +97,32 @@ for node in ET.parse(sys.argv[1]).iter("node"):
                 sys.exit(0)
 sys.exit(1)
 PY
-    )"; then
-      echo "$coords"
-      return 0
+}
+
+# Prints the centre of the first enabled node whose content-desc or text equals one of the '|'-separated
+# labels. Retries for up to $2 seconds (default 20): the emulator camera takes a while to bind.
+# Reuses the most recent hierarchy dump if no UI-mutating input happened since it was captured; falls back
+# to a fresh dump immediately if the requested label is not in the cached tree.
+find_ui() {
+  local labels="$1" wait_s="${2:-20}" xml_file="${OUT_DIR}/ui-hierarchy-step.xml" coords
+  if [[ -f "$UI_XML_FRESH_FILE" && -f "$xml_file" ]] && coords="$(parse_ui_exact "$xml_file" "$labels" 2>/dev/null)"; then
+    echo "$coords"
+    return 0
+  fi
+  local deadline=$((SECONDS + wait_s))
+  while :; do
+    if dump_ui "$xml_file"; then
+      : > "$UI_XML_FRESH_FILE"
+      if coords="$(parse_ui_exact "$xml_file" "$labels")"; then
+        echo "$coords"
+        return 0
+      fi
     fi
     if ((SECONDS >= deadline)); then
       echo "[smoke] ERROR: '${labels}' not found on screen" >&2
       return 1
     fi
-    sleep 2
+    sleep 0.5
   done
 }
 
@@ -101,15 +132,12 @@ tap_ui() {
   echo "[smoke] Tapping '$1' at (${coords})..."
   # shellcheck disable=SC2086
   adb shell input tap $coords
+  invalidate_ui
+  sleep 0.3
 }
 
-# Like find_ui/tap_ui, matching any enabled node whose text or content-desc contains one of the '|'-separated
-# substrings (needed for dynamic gallery tiles).
-find_ui_contains() {
-  local needles="$1" wait_s="${2:-20}" xml_file="${OUT_DIR}/ui-hierarchy-step.xml" coords
-  local deadline=$((SECONDS + wait_s))
-  while :; do
-    if dump_ui "$xml_file" && coords="$(python3 -I - "$xml_file" "$needles" <<'PY'
+parse_ui_contains() {
+  python3 -I - "$1" "$2" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 needles = sys.argv[2].split("|")
 for node in ET.parse(sys.argv[1]).iter("node"):
@@ -126,9 +154,24 @@ for node in ET.parse(sys.argv[1]).iter("node"):
                 sys.exit(0)
 sys.exit(1)
 PY
-    )"; then
-      echo "$coords"
-      return 0
+}
+
+# Like find_ui/tap_ui, matching any enabled node whose text or content-desc contains one of the '|'-separated
+# substrings (needed for dynamic gallery tiles).
+find_ui_contains() {
+  local needles="$1" wait_s="${2:-20}" xml_file="${OUT_DIR}/ui-hierarchy-step.xml" coords
+  if [[ -f "$UI_XML_FRESH_FILE" && -f "$xml_file" ]] && coords="$(parse_ui_contains "$xml_file" "$needles" 2>/dev/null)"; then
+    echo "$coords"
+    return 0
+  fi
+  local deadline=$((SECONDS + wait_s))
+  while :; do
+    if dump_ui "$xml_file"; then
+      : > "$UI_XML_FRESH_FILE"
+      if coords="$(parse_ui_contains "$xml_file" "$needles")"; then
+        echo "$coords"
+        return 0
+      fi
     fi
     if ((SECONDS >= deadline)); then
       echo "[smoke] ERROR: substring '${needles}' not found on screen" >&2
@@ -138,7 +181,7 @@ PY
       fi
       return 1
     fi
-    sleep 2
+    sleep 0.5
   done
 }
 
@@ -148,6 +191,8 @@ tap_ui_contains() {
   echo "[smoke] Tapping substring '$1' at (${coords})..."
   # shellcheck disable=SC2086
   adb shell input tap $coords
+  invalidate_ui
+  sleep 0.3
 }
 
 # Checks that a captured screenshot is not black in the middle (e.g. SphereViewer GL surface, #330).
@@ -182,6 +227,7 @@ switch_without_black() {
   echo "[smoke] Switching to '${labels}' at (${coords})..."
   # shellcheck disable=SC2086
   adb shell input tap $coords
+  invalidate_ui
   printf '%s %s\n' "$name" "$(date +%s%3N)" >> "${OUT_DIR}/black-switches.txt"
 }
 
@@ -284,19 +330,20 @@ media_count() {
 # Waits up to 20s for one more file in a MediaStore folder (photos and videos are written asynchronously).
 assert_new_media() {
   local dir="$1" before="$2" step="$3" now
-  for _ in $(seq 10); do
+  for _ in $(seq 40); do
     now="$(media_count "$dir")"
     if ((now > before)); then
       echo "[smoke] Saved after '${step}': ${dir} now holds ${now} file(s)"
       return 0
     fi
-    sleep 2
+    sleep 0.5
   done
   echo "[smoke] ERROR: nothing new saved in ${dir} after '${step}'" >&2
   return 1
 }
 
 echo "[smoke] Launching ${MAIN_ACTIVITY} with default settings..."
+invalidate_ui
 adb shell am force-stop "$APP_PKG" || true
 # Saved settings (e.g. a photo timer) would change the flow; pm clear also drops the permissions.
 adb shell pm clear "$APP_PKG" >/dev/null
@@ -305,7 +352,7 @@ adb shell am start -W -n "$MAIN_ACTIVITY"
 
 # Step 1: viewfinder is up once the photo shutter is on screen
 find_ui "Take photo" 60 >/dev/null
-dump_ui "${OUT_DIR}/ui-hierarchy-initial.xml" || true
+cp "${OUT_DIR}/ui-hierarchy-step.xml" "${OUT_DIR}/ui-hierarchy-initial.xml" || true
 assert_alive "launch"
 sleep 5 # let the emulated camera deliver frames
 capture_shot "01-viewfinder"
@@ -322,7 +369,7 @@ assert_alive "photo"
 assert_new_media "$PHOTO_DIR" "$photos_before" "photo"
 find_ui "White balance|Weißabgleich" >/dev/null
 capture_shot "02-photo-taken"
-adb shell input keyevent KEYCODE_BACK
+press_back
 find_ui "Open adjustments|Regler öffnen" >/dev/null
 
 # Step 2b: the settings sheet with both tabs (#271, #225)
@@ -334,7 +381,7 @@ tap_ui "Pro"
 sleep 2
 capture_shot "02c-settings-pro"
 assert_alive "settings_sheet"
-adb shell input keyevent KEYCODE_BACK
+press_back
 find_ui "Take photo" >/dev/null
 
 # Step 3: video start / stop (the world switch is also a mode-switch transition check)
@@ -363,7 +410,7 @@ find_ui "Gallery|Galerie" >/dev/null
 sleep 2
 assert_alive "gallery_overview"
 capture_shot "04c-gallery-overview"
-adb shell input keyevent KEYCODE_BACK
+press_back
 find_ui "Start video recording" 60 >/dev/null
 assert_alive "gallery_closed"
 
@@ -394,7 +441,7 @@ tap_ui "5 min"
 find_ui "10s" >/dev/null
 capture_shot "06c-time-lapse-length"
 tap_ui "No limit"
-adb shell input keyevent KEYCODE_BACK
+press_back
 find_ui "Time-lapse: 30x faster" >/dev/null
 assert_alive "time_lapse_speed"
 
@@ -420,6 +467,7 @@ adb shell pm grant "$APP_PKG" android.permission.READ_MEDIA_IMAGES
 adb shell "mkdir -p '/storage/emulated/0/Pictures/Falks Kamera Dev'"
 adb push "$SPHERE_LOCAL" "$SPHERE_REMOTE" >/dev/null
 adb shell "content call --uri content://media --method scan_file --arg '${SPHERE_REMOTE}'"
+invalidate_ui
 sleep 2
 
 # Gallery -> overview -> 360° picture -> "View 360°"
@@ -437,7 +485,7 @@ tap_ui "Close|Schließen"
 find_ui "View 360°|360° ansehen" >/dev/null
 tap_ui "Back|Zurück"
 find_ui "Gallery|Galerie" >/dev/null
-adb shell input keyevent KEYCODE_BACK
+press_back
 find_ui "Take photo" 60 >/dev/null
 adb shell "rm -f '${SPHERE_REMOTE}'" >/dev/null 2>&1 || true
 adb shell "content call --uri content://media --method scan_file --arg '${SPHERE_REMOTE}'" >/dev/null 2>&1 || true
