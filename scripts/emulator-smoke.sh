@@ -342,6 +342,10 @@ assert_new_media() {
   return 1
 }
 
+# On a loaded machine the emulator's launcher may hang; its "isn't responding" dialog then covers our app.
+# Our own app still fails the run: without the dialog Android ends it, and assert_alive notices.
+adb shell settings put global hide_error_dialogs 1
+
 echo "[smoke] Launching ${MAIN_ACTIVITY} with default settings..."
 invalidate_ui
 adb shell am force-stop "$APP_PKG" || true
