@@ -818,7 +818,7 @@ fun modeBarItems(
         it in modes || it == ScreenMode.SLOW_MOTION
     }
     return strip.map { it.barMode }.distinct().map {
-        CameraModeItem(it.modeBarId(), label(it), rearOnlyReason.takeIf { _ -> it == ScreenMode.SLOW_MOTION })
+        CameraModeItem(it.modeBarId(), label(it), if (it == ScreenMode.SLOW_MOTION) rearOnlyReason else null)
     }
 }
 

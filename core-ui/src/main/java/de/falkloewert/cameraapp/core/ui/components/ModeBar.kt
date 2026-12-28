@@ -158,7 +158,6 @@ fun ModeBar(
             modes.find { it.id == id }?.let(onModeSelected)
         })
     }
-    }
     // A bar that leaves under the finger gets no end of the drag.
     DisposableEffect(state) { onDispose { state.dragStopped(0) } }
     Box(

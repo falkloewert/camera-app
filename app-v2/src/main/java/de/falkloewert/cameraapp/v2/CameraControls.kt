@@ -257,7 +257,8 @@ internal fun Controls(
                             modes = modeItems,
                             selectedModeId = state.barMode.modeBarId(),
                             onModeSelected = { item ->
-                                if (item.lockReason != null) onPanelHint(checkNotNull(item.lockReason))
+                                val reason = item.lockReason
+                                if (reason != null) onPanelHint(reason)
                                 else state.modeOfBarItem(item.id)?.let(viewModel::selectBarMode)
                             },
                             enabled = state.modeBarVisible && panel == null,
