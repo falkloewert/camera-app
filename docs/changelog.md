@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-28 (Zeitlupen-Bereich ruhiger)** Die Punkte der Zeitlupen-Auswahl in der Galerie stehen auf einem festen Raster und verschieben sich beim Ziehen nicht mehr. Außen weniger, innen mehr und kräftiger, keine Lücke und keine halben Punkte an den Griffen. Griffe kürzer als die Abspiel-Linie, dunklerer Verlauf hinter der Zeile.
+
 - **2026-12-28 (Zeitlupe, #387)** Ruhige Flächen im Sucher ab Android 13 geglättet, in der Galerie und bei „Save a copy“ über mehrere Bilder. Das Original bleibt erhalten. Wenn nur die Rückkamera Zeitlupe kann, erklärt ein Tipp auf das graue „Slo-mo“ im Selfie-Video den Grund.
 
 - **2026-12-28 (Zeitlupe, #387)** Zwei Griffe in der Galerie legen Anfang und Ende der Zeitlupe fest. „Save a copy“ speichert den Ablauf separat. Die Kamera bevorzugt 120 fps für längere mögliche Belichtungen bei Kunstlicht. 240 fps bleiben wählbar.
