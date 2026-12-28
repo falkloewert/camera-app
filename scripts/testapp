@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Eigene Test-App je Pull Request plus Karte in Falks Testliste (Nextcloud Deck, Board „Kamera testen“).
+
+  scripts/testapp bereit <pr> --name "Video-Editor" --pruefen "Schritt" [--pruefen "…"]
+        baut den gepushten Branch auf dem PC, installiert ihn als eigene App „<pr> <name>“ neben allen
+        anderen und legt die Karte an (oder erneuert sie). Räumt danach erledigte Test-Apps weg.
+  scripts/testapp nacharbeit <pr>   Falk hat im Chat Änderungen gewünscht: Karte nach „Wird nachgebessert“
+  scripts/testapp aufraeumen        Apps und Karten gemergter oder geschlossener PRs entfernen
+  scripts/testapp liste             offene Karten
+
+Läuft auf docker01. Nicht warten, bis Falk getestet hat: Er meldet sich im Chat, die Karte verlinkt ihn.
+--thread <id> verlinkt einen anderen Chat als den aktuellen. Zugang: ~/.config/lab-bot/netrc.
+"""
+import argparse
+import base64
+import datetime
+import json
+import netrc
+import os
+import re
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = "falkloewert/camera-app"
+PHONE = os.environ.get("TESTAPP_SERIAL", "100.106.47.27:5555")
+FALK = os.environ.get("NC_FALK", "Falk")
+BOARD, READY, REWORK = "Kamera testen", "Jetzt testen", "Wird nachgebessert"
+
+
+def run(*cmd, check=True, **kw):
+    result = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if check and result.returncode:
+        sys.exit(f"{' '.join(cmd[:4])} … Exit {result.returncode}\n{(result.stdout + result.stderr)[-3000:]}")
+    return result
+
+
+def package(pr):
+    return f"de.falkloewert.cameraapp.v2.debug.pr{pr}"
+
+
+def pull_request(pr):
+    out = run("gh", "pr", "view", str(pr), "-R", REPO, "--json", "state,url,headRefName,headRefOid").stdout
+    return json.loads(out)
+
+
+def deck(method, path, body=None):
+    hosts = netrc.netrc(os.path.expanduser("~/.config/lab-bot/netrc")).hosts
+    host, (user, _, password) = next(iter(hosts.items()))
+    request = urllib.request.Request(
+        f"https://{host}/index.php/apps/deck/api/v1.0{path}", method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"OCS-APIRequest": "true", "Accept": "application/json", "Content-Type": "application/json",
+                 "Authorization": "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()})
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return json.loads(answer.read() or "null")
+
+
+def board():
+    """Board id and its stacks by title; creates and shares the board the first time."""
+    found = next((b for b in deck("GET", "/boards") if b["title"] == BOARD and not b["deletedAt"]), None)
+    if not found:
+        found = deck("POST", "/boards", {"title": BOARD, "color": "0082c9"})
+        deck("POST", f"/boards/{found['id']}/acl", {
+            "type": 0, "participant": FALK, "permissionEdit": True, "permissionShare": True, "permissionManage": True})
+    stacks = {s["title"]: s for s in deck("GET", f"/boards/{found['id']}/stacks")}
+    for order, title in enumerate((READY, REWORK)):
+        if title not in stacks:
+            stacks[title] = deck("POST", f"/boards/{found['id']}/stacks", {"title": title, "order": order})
+    return found["id"], stacks
+
+
+def cards(stacks):
+    """Open cards by PR number: (stack id, card)."""
+    result = {}
+    for stack in stacks.values():
+        for card in stack.get("cards") or []:
+            match = re.match(r"#?(\d+) ", card["title"])
+            if match and not card.get("archived"):
+                result[int(match[1])] = (stack["id"], card)
+    return result
+
+
+def save_card(pr, stack_title, title=None, text=None):
+    board_id, stacks = board()
+    target = stacks[stack_title]["id"]
+    stack_id, card = cards(stacks).get(pr, (None, None))
+    if not card:
+        if not title:
+            sys.exit(f"Keine Karte für PR {pr}, erst „bereit“.")
+        deck("POST", f"/boards/{board_id}/stacks/{target}/cards",
+             {"title": title, "type": "plain", "order": 999, "description": text})
+        return
+    path = f"/boards/{board_id}/stacks/{stack_id}/cards/{card['id']}"
+    if title:
+        owner = card["owner"]
+        deck("PUT", path, {"title": title, "type": "plain", "order": card["order"], "description": text,
+                           "owner": owner["uid"] if isinstance(owner, dict) else owner})
+    if stack_id != target:
+        deck("PUT", path + "/reorder", {"order": 999, "stackId": target})
+
+
+def chat_link(thread):
+    env_file = os.path.expanduser("~/.t3/userdata/environment-id")
+    if not thread or not os.path.exists(env_file):
+        return None
+    with open(env_file) as file:
+        return f"https://app.t3.codes/threads/{file.read().strip()}/{urllib.parse.quote(thread, safe='')}"
+
+
+def adb(*args, check=True):
+    return run("adb", "-s", PHONE, *args, check=check)
+
+
+class Phone:
+    """Reserves the phone (agent-adb) only while installing or removing; an emulator needs no reservation."""
+
+    def __init__(self, purpose):
+        self.purpose, self.real = purpose, not PHONE.startswith("emulator-")
+
+    def __enter__(self):
+        if self.real:
+            run("adb", "connect", PHONE)
+            run("agent-adb", "start", self.purpose)
+
+    def __exit__(self, *_):
+        if self.real:
+            run("agent-adb", "end", self.purpose, check=False)
+
+
+def build(pr, branch, name):
+    print(f"Baue {branch} als „{pr} {name}“ …", flush=True)
+    log = run(os.path.join(ROOT, "scripts/pc-check.sh"), branch, ":app-v2:assembleDebug",
+              f"-PtestApp={pr}", f"-PtestName={name}")
+    apk = f"app-v2-pr{pr}-debug.apk"
+    target = os.path.join(ROOT, "build/testapp", apk)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    if os.path.exists(target):
+        os.remove(target)
+    host = os.environ.get("PC_BUILD_HOST", "pc")
+    run("scp", "-q", f"{host}:camera-app-wt/{branch.replace('/', '-')}/app-v2/build/outputs/apk/debug/{apk}", target)
+    return target, re.search(r"^== .* @ (\w+)", log.stdout, re.M)[1]
+
+
+def remove_app(pr):
+    """Uninstalls the test app; False if it stays because it holds projects or could not be checked (#111)."""
+    # The listing must come from the phone itself: an unreachable phone must not look like "not installed".
+    if f"package:{package(pr)}\n" not in adb("shell", "pm", "list", "packages").stdout.replace("\r", "") + "\n":
+        return True
+    # "ok" marks a check that really ran inside the app's folder.
+    look = adb("shell", f"run-as {package(pr)} sh -c 'ls files/filmchen 2>/dev/null; echo ok'", check=False)
+    lines = look.stdout.split()
+    if look.returncode or lines != ["ok"]:
+        return False
+    adb("uninstall", package(pr))
+    return True
+
+
+def clean_up():
+    board_id, stacks = board()
+    done = {pr: entry for pr, entry in cards(stacks).items() if pull_request(pr)["state"] != "OPEN"}
+    if not done:
+        return
+    with Phone("Alte Test-Apps entfernen"):
+        for pr, (stack_id, card) in done.items():
+            if remove_app(pr):
+                deck("PUT", f"/boards/{board_id}/stacks/{stack_id}/cards/{card['id']}/archive")
+                print(f"Entfernt: {card['title']}")
+            else:
+                print(f"BLEIBT: {card['title']}: Projekte darin oder nicht prüfbar, Falk im Chat fragen.")
+
+
+def ready(args):
+    if not re.fullmatch(r"[^\W_]+(?:[ -][^\W_]+)*", args.name) or len(args.name) > 20:
+        sys.exit("--name: höchstens 20 Zeichen, nur Buchstaben, Ziffern, Leerzeichen, Bindestrich.")
+    info = pull_request(args.pr)
+    if info["state"] != "OPEN":
+        sys.exit(f"PR {args.pr} ist nicht offen.")
+    apk, sha = build(args.pr, info["headRefName"], args.name)
+    if not info["headRefOid"].startswith(sha):
+        sys.exit(f"Gebaut wurde {sha}, der PR steht auf {info['headRefOid'][:9]}. Noch einmal starten.")
+    with Phone(f"Test-App {args.pr} {args.name} installieren"):
+        adb("install", "-r", "-g", apk)
+    chat = chat_link(args.thread)
+    now = datetime.datetime.now().strftime("%d.%m. %H:%M")
+    text = "\n".join([
+        f"**App öffnen:** „{args.pr} {args.name}“", "", "**Prüfen:**", *[f"- [ ] {step}" for step in args.pruefen], "",
+        *([f"**[Rückmeldung im Chat]({chat})**", ""] if chat else []),
+        f"[Pull Request]({info['url']}) · Stand {now}, {sha}"])
+    save_card(args.pr, READY, f"{args.pr} {args.name}", text)
+    print(f"Bereit: App „{args.pr} {args.name}“ ({package(args.pr)}), Karte in „{READY}“.")
+    clean_up()
+
+
+def show_list():
+    _, stacks = board()
+    for title in (READY, REWORK):
+        entries = stacks[title].get("cards") or []
+        print(f"{title}: {len(entries)}")
+        for card in entries:
+            print(f"  {card['title']}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    bereit = commands.add_parser("bereit")
+    bereit.add_argument("pr", type=int)
+    bereit.add_argument("--name", required=True)
+    bereit.add_argument("--pruefen", action="append", required=True)
+    bereit.add_argument("--thread", default=os.environ.get("T3CODE_THREAD_ID"))
+    commands.add_parser("nacharbeit").add_argument("pr", type=int)
+    commands.add_parser("aufraeumen")
+    commands.add_parser("liste")
+    args = parser.parse_args()
+    if args.command == "bereit":
+        ready(args)
+    elif args.command == "nacharbeit":
+        save_card(args.pr, REWORK)
+    elif args.command == "aufraeumen":
+        clean_up()
+    else:
+        show_list()
+
+
+main()
