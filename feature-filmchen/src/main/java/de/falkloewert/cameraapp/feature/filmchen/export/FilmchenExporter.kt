@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +35,7 @@ import androidx.media3.container.Mp4TimestampData
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -42,12 +44,14 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.writeAtomically
 import de.falkloewert.cameraapp.feature.filmchen.R
+import de.falkloewert.cameraapp.feature.filmchen.editor.VideoSource
 import de.falkloewert.cameraapp.feature.filmchen.editor.mimeTypeOf
 import de.falkloewert.cameraapp.feature.filmchen.editor.probeClip
 import kotlinx.coroutines.CancellationException
@@ -293,7 +297,7 @@ class FilmchenExporter private constructor(
             }
         }
         val out = File(dir, "film.mp4")
-        transformSdr(items, out, plan.video?.source?.takenMs) { progress(plan, work.renderProgress(it), plan.pieceAt(it)) }
+        transformSdr(items, out, plan.video?.source) { progress(plan, work.renderProgress(it), plan.pieceAt(it)) }
         return out
     }
 
@@ -380,7 +384,7 @@ class FilmchenExporter private constructor(
             }
             val out = File(dir, "cut$i.mp4")
             val builder = if (p.photo) Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264) else Transformer.Builder(app).experimentalSetTrimOptimizationEnabled(true)
-            transform(builder.dated(plan.video?.source?.takenMs), out, { it.start(item, out.path) }) {
+            transform(builder.like(plan.video?.source), out, { it.start(item, out.path) }) {
                 progress(plan, (doneMs + it * p.lengthMs) / plan.totalMs)
             }
             doneMs += p.lengthMs
@@ -452,26 +456,49 @@ class FilmchenExporter private constructor(
      * [items] in a row as one file, for the film and the editor's preview: H.264 for messengers and older players,
      * whatever the clips were, and SDR, as gallery videos may be HDR (own clips are not).
      */
-    private suspend fun transformSdr(items: List<EditedMediaItem>, out: File, takenMs: Long? = null, onProgress: (Float) -> Unit) {
+    private suspend fun transformSdr(items: List<EditedMediaItem>, out: File, like: VideoSource? = null, onProgress: (Float) -> Unit) {
         val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
-        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264).dated(takenMs), out, { it.start(composition, out.path) }, onProgress)
+        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264).like(like), out, { it.start(composition, out.path) }, onProgress)
     }
 
     /**
-     * A single video keeps its recording time inside the file too, else the media store and Immich sort it under
-     * today. The muxer is the Transformer's own default one, so trim optimization stays.
+     * A single video stays like its [original]. Its recording time goes inside the file too, else the media store and
+     * Immich sort it under today; the muxer is the Transformer's own default one, so trim optimization stays. Where
+     * the picture is encoded anew it gets the original's bitrate: the Transformer guesses one from the size, which
+     * halved it (#389).
      */
-    private fun Transformer.Builder.dated(takenMs: Long?): Transformer.Builder {
-        if (takenMs == null || takenMs <= 0) return this
-        val seconds = Mp4TimestampData.unixTimeToMp4TimeSeconds(takenMs)
+    private suspend fun Transformer.Builder.like(original: VideoSource?): Transformer.Builder {
+        if (original == null) return this
+        withContext(Dispatchers.IO) { bitrateOf(original.uri) }?.let { bitrate ->
+            setEncoderFactory(
+                DefaultEncoderFactory.Builder(app)
+                    .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                    .build(),
+            )
+        }
+        if (original.takenMs <= 0) return this
+        val seconds = Mp4TimestampData.unixTimeToMp4TimeSeconds(original.takenMs)
         return setMuxerFactory(
             InAppMp4Muxer.Factory { entries ->
                 entries.removeAll { it is Mp4TimestampData }
                 entries.add(Mp4TimestampData(seconds, seconds))
             },
         )
+    }
+
+    /** Bits per second of the video [uri], its sound included (next to nothing); null if unknown. Blocking. */
+    private fun bitrateOf(uri: String): Int? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(app, uri.toUri())
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()?.takeIf { it > 0 }
+        } catch (_: Exception) {
+            null
+        } finally {
+            retriever.release()
+        }
     }
 
     /** Runs one Transformer export; cancelling the coroutine cancels it. [onProgress] gets 0..1. */
