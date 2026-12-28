@@ -101,10 +101,19 @@ jobs:
 
           BUILD_LOG="$RUNNER_TEMP/build-apk.log"
           FFMPEG_LOG="$RUNNER_TEMP/install-ffmpeg.log"
-          EMU_SETUP_LOG="$RUNNER_TEMP/emulator-setup.log"
+          SDK_LOG="$RUNNER_TEMP/prepare-avd.log"
           EMU_RUNTIME_LOG="$RUNNER_TEMP/emulator-runtime.log"
 
           cleanup_emulator() {
+            local exit_code=$?
+            if [ "$exit_code" -ne 0 ]; then
+              for f in "$FFMPEG_LOG" "$SDK_LOG" "$BUILD_LOG" "$EMU_RUNTIME_LOG"; do
+                if [ -f "$f" ]; then
+                  echo "--- tail of $(basename "$f") ---" >&2
+                  tail -n 40 "$f" >&2 || true
+                fi
+              done
+            fi
             if command -v adb >/dev/null 2>&1; then
               adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
             fi
@@ -115,7 +124,7 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
 
-          # Run APK build (x86_64 only), ffmpeg install, and emulator setup/boot in parallel.
+          # Stage 1 (parallel): build x86_64 APK, install ffmpeg, and download system image + create AVD.
           (
             set -euo pipefail
             t0=$SECONDS
@@ -127,23 +136,24 @@ jobs:
             export PANORAMA_CARGO_JOBS=4
             ./gradlew --no-daemon -PabiFilters=x86_64 :app-v2:assembleDebug
             echo "[timing] build-apk finished in $((SECONDS - t0))s"
-          ) >"$BUILD_LOG" 2>&1 &
+          ) >"$BUILD_LOG" 2>&1 </dev/null &
           BUILD_PID=$!
 
           (
             set -euo pipefail
             t0=$SECONDS
             if ! command -v ffmpeg >/dev/null 2>&1; then
-              sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
-                apt-get update -qq </dev/null
-              sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
+              timeout 120 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
+                apt-get update -qq -o Acquire::http::Timeout=30 </dev/null
+              timeout 120 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
                 apt-get install -y -qq --no-install-recommends \
+                -o Acquire::http::Timeout=30 \
                 -o Dpkg::Options::="--force-confdef" \
                 -o Dpkg::Options::="--force-confold" \
                 ffmpeg </dev/null
             fi
             echo "[timing] ffmpeg ready in $((SECONDS - t0))s"
-          ) >"$FFMPEG_LOG" 2>&1 &
+          ) >"$FFMPEG_LOG" 2>&1 </dev/null &
           FFMPEG_PID=$!
 
           (
@@ -159,38 +169,8 @@ jobs:
             echo no | avdmanager create avd --force -n test --package 'system-images;android-34;default;x86_64' --device 'pixel_6'
             printf 'hw.cpu.ncore=4\nhw.ramSize=4096M\ndisk.dataPartition.size=2048M\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
             echo "[timing] avd created in $((SECONDS - t0))s"
-
-            nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test \
-              -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
-              -camera-back emulated -camera-front emulated >"$EMU_RUNTIME_LOG" 2>&1 </dev/null &
-            EMU_PROC_PID=$!
-
-            adb start-server >/dev/null 2>&1 || true
-            deadline=$((SECONDS + 240))
-            while :; do
-              if ! kill -0 "$EMU_PROC_PID" 2>/dev/null; then
-                echo "ERROR: Emulator process exited prematurely" >&2
-                tail -n 60 "$EMU_RUNTIME_LOG" >&2 || true
-                exit 1
-              fi
-              boot="$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
-              if [ "$boot" = "1" ]; then
-                break
-              fi
-              if (( SECONDS >= deadline )); then
-                echo "ERROR: Emulator failed to boot within 240s" >&2
-                tail -n 60 "$EMU_RUNTIME_LOG" >&2 || true
-                exit 1
-              fi
-              sleep 1
-            done
-            adb -s emulator-5554 shell input keyevent 82 >/dev/null 2>&1 || true
-            adb -s emulator-5554 shell settings put global window_animation_scale 0.0
-            adb -s emulator-5554 shell settings put global transition_animation_scale 0.0
-            adb -s emulator-5554 shell settings put global animator_duration_scale 0.0
-            echo "[timing] emulator booted & ready in $((SECONDS - t0))s"
-          ) >"$EMU_SETUP_LOG" 2>&1 &
-          EMU_PID=$!
+          ) >"$SDK_LOG" 2>&1 </dev/null &
+          SDK_PID=$!
 
           rc=0
           wait "$FFMPEG_PID" || rc=1
@@ -198,18 +178,57 @@ jobs:
           cat "$FFMPEG_LOG"
           echo "::endgroup::"
 
+          wait "$SDK_PID" || rc=1
+          echo "::group::Prepare AVD"
+          cat "$SDK_LOG"
+          echo "::endgroup::"
+
+          if [ "$rc" -ne 0 ]; then
+            wait "$BUILD_PID" || true
+            echo "::group::Build Debug APK (x86_64)"
+            cat "$BUILD_LOG"
+            echo "::endgroup::"
+            exit "$rc"
+          fi
+
+          # Stage 2: boot emulator in the main shell while build-apk finishes any remaining work.
+          echo "::group::Boot Emulator"
+          t_emu=$SECONDS
+          nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test \
+            -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
+            -camera-back emulated -camera-front emulated >"$EMU_RUNTIME_LOG" 2>&1 </dev/null &
+          EMU_PROC_PID=$!
+
+          adb start-server >/dev/null 2>&1 || true
+          deadline=$((SECONDS + 240))
+          while :; do
+            if ! kill -0 "$EMU_PROC_PID" 2>/dev/null; then
+              echo "ERROR: Emulator process exited prematurely" >&2
+              tail -n 60 "$EMU_RUNTIME_LOG" >&2 || true
+              exit 1
+            fi
+            boot="$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
+            if [ "$boot" = "1" ]; then
+              break
+            fi
+            if (( SECONDS >= deadline )); then
+              echo "ERROR: Emulator failed to boot within 240s" >&2
+              tail -n 60 "$EMU_RUNTIME_LOG" >&2 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          adb -s emulator-5554 shell input keyevent 82 >/dev/null 2>&1 || true
+          adb -s emulator-5554 shell settings put global window_animation_scale 0.0
+          adb -s emulator-5554 shell settings put global transition_animation_scale 0.0
+          adb -s emulator-5554 shell settings put global animator_duration_scale 0.0
+          echo "[timing] emulator booted & ready in $((SECONDS - t_emu))s"
+          head -n 30 "$EMU_RUNTIME_LOG" || true
+          echo "::endgroup::"
+
           wait "$BUILD_PID" || rc=1
           echo "::group::Build Debug APK (x86_64)"
           cat "$BUILD_LOG"
-          echo "::endgroup::"
-
-          wait "$EMU_PID" || rc=1
-          echo "::group::Prepare & boot Emulator"
-          cat "$EMU_SETUP_LOG"
-          if [ -f "$EMU_RUNTIME_LOG" ]; then
-            echo "--- emulator runtime (head) ---"
-            head -n 40 "$EMU_RUNTIME_LOG"
-          fi
           echo "::endgroup::"
 
           if [ "$rc" -ne 0 ]; then
