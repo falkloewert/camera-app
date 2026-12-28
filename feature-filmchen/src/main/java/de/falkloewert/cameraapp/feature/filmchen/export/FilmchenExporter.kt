@@ -23,6 +23,7 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.Effect
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.SpeedParameters
@@ -34,6 +35,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.container.Mp4TimestampData
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Codec
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -473,9 +475,11 @@ class FilmchenExporter private constructor(
         if (original == null) return this
         withContext(Dispatchers.IO) { bitrateOf(original.uri) }?.let { bitrate ->
             setEncoderFactory(
-                DefaultEncoderFactory.Builder(app)
-                    .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
-                    .build(),
+                OnlyIfNeeded(
+                    DefaultEncoderFactory.Builder(app)
+                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                        .build(),
+                ),
             )
         }
         if (original.takenMs <= 0) return this
@@ -486,6 +490,14 @@ class FilmchenExporter private constructor(
                 entries.add(Mp4TimestampData(seconds, seconds))
             },
         )
+    }
+
+    /** Requested settings alone make the default factory encode every picture, also those that could be copied. */
+    private class OnlyIfNeeded(private val encoders: Codec.EncoderFactory) : Codec.EncoderFactory by encoders {
+        override fun videoNeedsEncoding() = false
+
+        // A default method of the Java interface, which "by" does not hand on.
+        override fun isVideoFormatSupported(format: Format) = encoders.isVideoFormatSupported(format)
     }
 
     /** Bits per second of the video [uri], its sound included (next to nothing); null if unknown. Blocking. */
