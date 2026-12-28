@@ -17,6 +17,7 @@
 
     <string name="mode_photo">Photo</string>
     <string name="mode_video">Video</string>
+    <string name="mode_slow_motion_rear_only">Slo-mo is only available on the rear camera.</string>
     <string name="mode_slow_motion">Slo-mo</string>
     <string name="mode_time_lapse">Time-lapse</string>
     <string name="mode_dual">Dual</string>

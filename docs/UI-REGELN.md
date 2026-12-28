@@ -54,7 +54,7 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 |---|---|
 | Der **Modus** schließt es aus, sichtbarer Knopf der Leiste oder Kachel im Regler-Blatt | **grau an seinem Platz**, nichts rutscht. Ein Tipp sagt in einem Satz, warum |
 | Der **Modus** schließt es aus, überall sonst (auch hinter dem Pfeil) | gar nicht da |
-| Das **Handy oder die Linse** kann es nicht | gar nicht da. Ausnahme: Kacheln im Regler-Blatt bleiben grau mit Grund („Unavailable on this camera“) |
+| Das **Handy oder die Linse** kann es nicht | gar nicht da. Ausnahme: Kacheln im Regler-Blatt bleiben grau mit Grund („Unavailable on this camera“). Kann nur die Rückkamera Zeitlupe, bleibt „Slo-mo“ im Selfie-Video grau mit Grund |
 | **Kurzes Warten**, das von selbst endet (Countdown, Nachtfoto) | unten blass, über dem Bild weg |
 | **Aufnahme läuft** | weg, bis auf das, was man beim Filmen braucht: Stopp, Pause, Foto, Licht, Kamerawechsel, Zoom |
 | **Geplant**, noch nicht gebaut | nur als graue Kachel im Regler-Blatt oder graue Stufe in dessen Pille („∞“ bei Tempo „Auto“) mit „Coming soon“, sonst nirgends |

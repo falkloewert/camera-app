@@ -106,6 +106,22 @@ class ScreenStateTest {
     }
 
     @Test
+    fun selfieSlowMotionHintIsDisplayOnlyAndRequiresRearSupport() {
+        val video = bound(CaptureMode.VIDEO).copy(lens = LensFacing.FRONT)
+        val state = buildScreenState(video, caps, granted)
+        assertTrue(state.rearOnlySlowMotion)
+        assertNull(state.modeOfBarItem(ModeBarDefaults.MODE_SLOW_MOTION))
+        val strip = modeBarItems(state.worldModes, "rear only") { it.name }
+        assertEquals(listOf("video", "slow_motion", "time_lapse"), strip.map { it.id })
+        assertEquals(listOf(null, "rear only", null), strip.map { it.lockReason })
+        val both = caps.copy(cameras = caps.cameras.map { it.copy(highSpeed = caps.forFacing(LensFacing.BACK)!!.highSpeed) })
+        assertFalse(buildScreenState(video, both, granted).rearOnlySlowMotion)
+        val neither = caps.copy(cameras = caps.cameras.map { it.copy(highSpeed = emptyList()) })
+        assertFalse(buildScreenState(video, neither, granted).rearOnlySlowMotion)
+        assertFalse(buildScreenState(video.copy(mode = CaptureMode.PHOTO), caps, granted).rearOnlySlowMotion)
+    }
+
+    @Test
     fun timeLapseIsOfferedOnlyWhenTheLensRecordsVideo() {
         val noVideo = caps.copy(cameras = caps.cameras.map { it.copy(supportsTimeLapse = false) })
         assertFalse(ScreenMode.TIME_LAPSE in buildScreenState(bound(), noVideo, granted).modes)
@@ -530,7 +546,7 @@ class ScreenStateTest {
     fun slowMotionRatesOnlyInSlowMotionBeforeRecording() {
         val slow = buildScreenState(bound(CaptureMode.SLOW_MOTION), caps, granted)
         assertEquals(
-            listOf(SlowMotionRateChip(120, 4, active = false), SlowMotionRateChip(240, 8, active = true)),
+            listOf(SlowMotionRateChip(120, 4, active = true), SlowMotionRateChip(240, 8, active = false)),
             slow.slowMotionRates,
         )
         assertTrue(buildScreenState(bound(CaptureMode.VIDEO), caps, granted).slowMotionRates.isEmpty())
@@ -541,6 +557,8 @@ class ScreenStateTest {
     fun chosenSlowMotionRateIsActiveAndASingleRateIsNoChoice() {
         val chosen = bound(CaptureMode.SLOW_MOTION).copy(slowMotionFps = 120)
         assertEquals(listOf(true, false), slowMotionRateChips(chosen, listOf(120, 240)).map { it.active })
+        val fallback = chosen.copy(boundSlowMotionFps = 240)
+        assertEquals(listOf(false, true), slowMotionRateChips(fallback, listOf(120, 240)).map { it.active })
         assertTrue(slowMotionRateChips(bound(CaptureMode.SLOW_MOTION), listOf(30, 240)).isEmpty())
     }
 

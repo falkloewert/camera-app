@@ -16,7 +16,7 @@ internal class PreviewAttachment(
     val lifecycleOwner: LifecycleOwner,
     val snapshot: (() -> PreviewSnapshot?)?,
     val streaming: (() -> Boolean)?,
-    val preparePreview: ((Boolean) -> Unit)?,
+    val preparePreview: ((Boolean, Boolean) -> Unit)?,
     val beforeRebind: (suspend () -> Unit)?,
     onEvent: (PreviewAttachment, Lifecycle.Event) -> Unit,
 ) {

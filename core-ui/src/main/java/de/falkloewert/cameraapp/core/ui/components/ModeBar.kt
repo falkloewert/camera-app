@@ -62,6 +62,7 @@ import kotlin.math.floor
 data class CameraModeItem(
     val id: String,
     val label: String,
+    val lockReason: String? = null,
 )
 
 /**
@@ -151,8 +152,11 @@ fun ModeBar(
     val pillWidths = remember(widths) { widths.map(Int::toFloat) }
     val centers = remember(widths, gap) { modeLabelCenters(widths, gap) }
     val canChoose = enabled && modes.size > 1
+    val locked = modes.indexOfFirst { it.lockReason != null }
     SideEffect {
-        state.update(modes.map { it.id }, selectedModeId, canChoose) { id -> modes.find { it.id == id }?.let(onModeSelected) }
+        state.update(modes.map { it.id }, selectedModeId, canChoose, locked = locked, select = { id ->
+            modes.find { it.id == id }?.let(onModeSelected)
+        })
     }
     // A bar that leaves under the finger gets no end of the drag.
     DisposableEffect(state) { onDispose { state.dragStopped(0) } }
@@ -161,8 +165,8 @@ fun ModeBar(
             .semantics {
                 if (canChoose) {
                     val index = modes.indexOfFirst { it.id == selectedModeId }
-                    if (index > 0) pageLeft { state.choose(index - 1); true }
-                    if (index < modes.lastIndex) pageRight { state.choose(index + 1); true }
+                    (index - 1 downTo 0).firstOrNull { it != locked }?.let { left -> pageLeft { state.choose(left); true } }
+                    (index + 1..modes.lastIndex).firstOrNull { it != locked }?.let { right -> pageRight { state.choose(right); true } }
                 }
             }
             .draggable(
@@ -170,7 +174,7 @@ fun ModeBar(
                     if (delta != 0f) state.dragBy(-delta / modePitch(centers, state.position, forward = delta < 0f))
                 },
                 Orientation.Horizontal,
-                enabled = canChoose,
+                enabled = canChoose && modes.count { it.lockReason == null } > 1,
                 onDragStarted = { state.dragStarted() },
                 onDragStopped = { velocity ->
                     state.dragStopped(if (abs(velocity) < fling) 0 else if (velocity < 0f) 1 else -1)
@@ -217,7 +221,7 @@ fun ModeBar(
                         .graphicsLayer { translationX = centers[index] - modeValueAt(centers, state.position) }
                         .testTag("mode_${mode.id}")
                         .semantics(mergeDescendants = true) {
-                            contentDescription = mode.label
+                            contentDescription = mode.lockReason ?: mode.label
                             role = Role.RadioButton
                             selected = mode.id == selectedModeId
                             if (canChoose) onClick { state.choose(index); true } else disabled()
@@ -228,7 +232,7 @@ fun ModeBar(
                         mode.label, Modifier.padding(horizontal = LabelGap / 2),
                         maxLines = 1, softWrap = false,
                         style = labelStyle.copy(shadow = Shadow(Color.Black.copy(alpha = 0.4f), blurRadius = 4f)),
-                        color = colors.primary,
+                        color = if (mode.lockReason == null) colors.primary else colors.primary.copy(alpha = CameraUiMetrics.DisabledAlpha),
                     )
                 }
             }

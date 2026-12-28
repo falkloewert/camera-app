@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.v2
 
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.feature.filmchen.editor.VideoTool
+import de.falkloewert.cameraapp.feature.gallery.GalleryTool
 
 /** The half of the camera a mode belongs to; the Foto/Video switch picks one (docs/DESIGN-SYSTEM.md §6.5). */
 enum class CaptureWorld { PHOTO, VIDEO }
@@ -294,6 +295,10 @@ object ControlMap {
     /** Modes of [world] in the order of the mode bar: the capture modes, dual is the rail's switch. */
     fun modes(world: CaptureWorld): List<ScreenMode> = entries.filter { it.world == world && !it.mode.dual }.map { it.mode }
 
+    /** A hint on the selfie strip only. Never include a locked mode in camera or agent choices. */
+    fun showRearOnlySlowMotion(world: CaptureWorld, front: Boolean, frontSlow: Boolean, rearSlow: Boolean) =
+        world == CaptureWorld.VIDEO && front && !frontSlow && rearSlow
+
     /** The table as it stands in docs/DESIGN-SYSTEM.md: one row per control, one column per mode. */
     fun markdownTable(): String = buildString {
         // The `NAME`s are the test tags the acceptance UI walk reads (scripts/acceptance/ui-walk.py).
@@ -316,6 +321,10 @@ object ControlMap {
         appendLine("| Filmchen-Editor | Ort | Sichtbar |")
         appendLine("|---|---|---|")
         VideoTool.entries.forEach { appendLine("| ${it.label} `${it.name}` | Werkzeugleiste | An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl |") }
+        appendLine()
+        appendLine("| Galerie-Betrachter | Ort | Sichtbar |")
+        appendLine("|---|---|---|")
+        GalleryTool.entries.forEach { appendLine("| ${it.label} `${it.name}` | ${it.place} | ${it.visible} |") }
     }
 
     private fun worldLabel(world: CaptureWorld) = when (world) {
