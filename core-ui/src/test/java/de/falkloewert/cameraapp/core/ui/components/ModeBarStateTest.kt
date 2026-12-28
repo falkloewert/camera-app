@@ -23,6 +23,7 @@ class ModeBarStateTest {
     private inner class Bar(private val test: TestScope, private val delayMs: Long = 32, private val accepts: (String) -> Boolean = { true }) {
         var shown = "foto"
         var modes = ids
+        var locked = -1
         private val clock = BroadcastFrameClock()
 
         /** The frame under way takes until then. */
@@ -39,7 +40,6 @@ class ModeBarStateTest {
             update()
         }
 
-        var locked = -1
         fun update(enabled: Boolean = true) = state.update(modes, shown, enabled, ::request, locked)
 
         private fun request(id: String) {
