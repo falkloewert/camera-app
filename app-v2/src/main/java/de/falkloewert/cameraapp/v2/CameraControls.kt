@@ -55,7 +55,7 @@ import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlin.math.roundToInt
 
 @Composable
-internal fun cameraModeItems(modes: List<ScreenMode>): List<CameraModeItem> {
+internal fun cameraModeItems(modes: List<ScreenMode>, rearOnly: Boolean = false): List<CameraModeItem> {
     val photo = stringResource(R.string.mode_photo)
     val video = stringResource(R.string.mode_video)
     val slowMotion = stringResource(R.string.mode_slow_motion)
@@ -63,8 +63,9 @@ internal fun cameraModeItems(modes: List<ScreenMode>): List<CameraModeItem> {
     val night = stringResource(R.string.night_mode)
     val astro = stringResource(R.string.mode_astro)
     val pano = stringResource(R.string.mode_pano)
-    return remember(modes, photo, night, astro, pano, video, slowMotion, timeLapse) {
-        modeBarItems(modes) {
+    val reason = if (rearOnly) stringResource(R.string.mode_slow_motion_rear_only) else null
+    return remember(modes, photo, night, astro, pano, video, slowMotion, timeLapse, reason) {
+        modeBarItems(modes, reason) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
                 ScreenMode.NIGHT -> night
@@ -102,7 +103,7 @@ internal fun Controls(
     modifier: Modifier = Modifier,
 ) {
     val scrim = CameraChromeColors.shutterRowScrim
-    val modeItems = cameraModeItems(state.worldModes)
+    val modeItems = cameraModeItems(state.worldModes, state.rearOnlySlowMotion)
 
     val activeTile = session?.let { resolveActiveProTile(it.selected, state) }
     // A rebind leaves the sliders without values for a moment: the tile stays lit instead of blinking.
@@ -256,7 +257,8 @@ internal fun Controls(
                             modes = modeItems,
                             selectedModeId = state.barMode.modeBarId(),
                             onModeSelected = { item ->
-                                state.modeOfBarItem(item.id)?.let(viewModel::selectBarMode)
+                                if (item.lockReason != null) onPanelHint(checkNotNull(item.lockReason))
+                                else state.modeOfBarItem(item.id)?.let(viewModel::selectBarMode)
                             },
                             enabled = state.modeBarVisible && panel == null,
                             state = modeBar,

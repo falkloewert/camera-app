@@ -39,7 +39,8 @@ class ModeBarStateTest {
             update()
         }
 
-        fun update(enabled: Boolean = true) = state.update(modes, shown, enabled, ::request)
+        var locked = -1
+        fun update(enabled: Boolean = true) = state.update(modes, shown, enabled, ::request, locked)
 
         private fun request(id: String) {
             requests += id
@@ -64,6 +65,22 @@ class ModeBarStateTest {
     }
 
     private fun bar(delayMs: Long = 32, accepts: (String) -> Boolean = { true }, body: TestScope.(Bar) -> Unit) = runTest { body(Bar(this, delayMs, accepts)) }
+
+    @Test
+    fun lockedLabelExplainsWithoutMovingAndDragsPassItBothWays() = bar(accepts = { it != "nacht" }) { bar ->
+        bar.locked = 1
+        bar.update()
+        bar.tap("nacht")
+        advanceTimeBy(120)
+        assertEquals(0f, bar.state.position, 0f)
+        for (direction in listOf(1, -1)) {
+            bar.state.dragStarted()
+            bar.state.dragBy(0.7f * direction)
+            bar.state.dragStopped(direction)
+            bar.rests(if (direction > 0) "astro" else "foto")
+        }
+        assertEquals(listOf("nacht", "astro", "foto"), requests)
+    }
 
     @Test
     fun restComesAfterTheLastGlide() = bar { bar ->

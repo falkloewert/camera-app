@@ -14,6 +14,7 @@ import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
@@ -44,6 +45,7 @@ internal suspend fun saveSlowMotionCopy(context: Context, source: Capture, range
         override fun getNextSpeedChangeTimeUs(timeUs: Long) = range.nextChangeUs(timeUs) ?: C.TIME_UNSET
     }
     val item = EditedMediaItem.Builder(MediaItem.fromUri(source.uri.toUri()))
+        .setEffects(Effects(emptyList(), listOf(SlowMotionDenoise)))
         .setSpeed(SpeedParameters(speeds, true))
         .setFrameRate(30)
         .build()

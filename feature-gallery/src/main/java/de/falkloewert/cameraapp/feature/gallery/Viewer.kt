@@ -136,8 +136,9 @@ internal fun Viewer(
         zoomed = false
         hdr = false
         settled?.let(onSeen)
-        video.show(settled?.takeIf { !it.photo }?.uri)
-        if (trash == null && settled != null) video.setRange(settled.readSlowMotion(context))
+        video.pause()
+        val range = if (trash == null) settled?.readSlowMotion(context) else null
+        video.show(settled?.takeIf { !it.photo }?.uri, range)
     }
     LaunchedEffect(goTo, captures) {
         val page = captures.indexOfFirst { it.uri == goTo }
@@ -222,13 +223,13 @@ internal fun Viewer(
         }
 
         val range = video.slowMotion?.takeIf { video.uri == capture.uri && !video.failed && trash == null }
-        val edited = range?.edited == true
+        val showOriginal = range != null
         val presence = if (controls) Presence.SHOWN else Presence.GONE
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
             TopControls(
                 capture, onBack,
                 onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null },
-                onSave = range?.takeIf { it.edited }?.let { selected ->
+                onSave = range?.let { selected ->
                     {
                         video.pause()
                         saving = capture to selected
@@ -265,8 +266,8 @@ internal fun Viewer(
                         return@Row
                     }
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                    val shareLabel = stringResource(if (edited) R.string.gallery_share_original else R.string.gallery_share)
-                    val editLabel = stringResource(if (edited) R.string.gallery_edit_original else R.string.gallery_edit)
+                    val shareLabel = stringResource(if (showOriginal) R.string.gallery_share_original else R.string.gallery_share)
+                    val editLabel = stringResource(if (showOriginal) R.string.gallery_edit_original else R.string.gallery_edit)
                     Action(R.drawable.ic_gallery_share, shareLabel) { hand(share(context, listOf(capture))) }
                     Action(R.drawable.ic_gallery_edit, editLabel) { hand(edit(context, capture)) }
                     // A clip in a Filmchen's folder is the Filmchen's to delete.

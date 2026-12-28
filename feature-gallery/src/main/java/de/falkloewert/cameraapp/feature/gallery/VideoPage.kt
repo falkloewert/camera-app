@@ -26,6 +26,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import de.falkloewert.cameraapp.core.media.gallery.Capture
@@ -33,8 +34,11 @@ import kotlinx.coroutines.delay
 
 /** The one player of the viewer; it holds the video of the page in view, see [show]. */
 @Stable
-internal class VideoState(context: Context) : Player.Listener {
-    private val player = ExoPlayer.Builder(context)
+internal class VideoState(private val context: Context) : Player.Listener {
+    private var filtered = false
+    private var player by mutableStateOf(newPlayer())
+
+    private fun newPlayer(): ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .setHandleAudioBecomingNoisy(true)
         .build()
@@ -66,17 +70,33 @@ internal class VideoState(context: Context) : Player.Listener {
     }
 
     /** Loads the video, paused at its start; null empties the player. */
-    fun show(uri: String?) {
-        if (uri == this.uri) return
+    @androidx.annotation.OptIn(UnstableApi::class)
+    fun show(uri: String?, range: SlowMotion?) {
+        if (uri == this.uri && range == slowMotion) return
         this.uri = uri
         ready = false
         failed = false
-        positionMs = 0
         player.pause()
-        setRange(null)
-        if (uri == null) return player.clearMediaItems()
+        positionMs = 0
+        if (uri == null) {
+            setRange(null)
+            return player.clearMediaItems()
+        }
+        // Effects have to be installed before prepare. Keep ordinary videos on the direct decoder path.
+        if (filtered != (range != null)) {
+            replacePlayer()
+            filtered = range != null
+        }
+        if (filtered) player.setVideoEffects(listOf(SlowMotionDenoise))
+        setRange(range)
         player.setMediaItem(MediaItem.fromUri(uri.toUri()))
         player.prepare()
+    }
+
+    private fun replacePlayer() {
+        player.removeListener(this)
+        player.release()
+        player = newPlayer()
     }
 
     fun toggle() {
@@ -126,7 +146,17 @@ internal class VideoState(context: Context) : Player.Listener {
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        failed = true
+        val source = uri
+        if (filtered && source != null) {
+            // A GPU that rejects the effect must still be able to play the original.
+            filtered = false
+            val resume = player.playWhenReady
+            replacePlayer()
+            updateSpeed(positionMs)
+            player.setMediaItem(MediaItem.fromUri(source.toUri()), positionMs)
+            player.prepare()
+            if (resume) player.play()
+        } else failed = true
     }
 
     private companion object {

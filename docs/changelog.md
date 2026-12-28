@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-28 (Zeitlupe, #387)** Ruhige Flächen im Sucher ab Android 13 geglättet, in der Galerie und bei „Save a copy“ über mehrere Bilder. Das Original bleibt erhalten. Wenn nur die Rückkamera Zeitlupe kann, erklärt ein Tipp auf das graue „Slo-mo“ im Selfie-Video den Grund.
+
 - **2026-12-28 (Zeitlupe, #387)** Zwei Griffe in der Galerie legen Anfang und Ende der Zeitlupe fest. „Save a copy“ speichert den Ablauf separat. Die Kamera bevorzugt 120 fps für längere mögliche Belichtungen bei Kunstlicht. 240 fps bleiben wählbar.
 
 - **2026-12-26 (Zeitraffer: feinere Stufen, Auto, #377)** Das Rad hat wieder mehr Stufen (Tempo `2×` bis `3600×`, Aufnahme bis 24 h, Video 3 s bis 5 min), wirkt aber ruhiger: Nur die wichtigen Striche sind groß und beschriftet, und es springt, statt zu gleiten. „Auto“ geht: Man gibt Aufnahmezeit und Videolänge vor, das Tempo folgt daraus. Der Satz über der Pille ist weg, das Ergebnis steht beim Ziehen im weißen Schild. Über jedem gerechneten Wert steht klein „Auto“. Ganz rechts an jedem Rad kommt oben kurz ein Spruch. Auto mit offenem Ende bleibt in #220.

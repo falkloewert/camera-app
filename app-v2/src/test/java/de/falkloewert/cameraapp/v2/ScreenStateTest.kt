@@ -106,6 +106,22 @@ class ScreenStateTest {
     }
 
     @Test
+    fun selfieSlowMotionHintIsDisplayOnlyAndRequiresRearSupport() {
+        val video = bound(CaptureMode.VIDEO).copy(lens = LensFacing.FRONT)
+        val state = buildScreenState(video, caps, granted)
+        assertTrue(state.rearOnlySlowMotion)
+        assertNull(state.modeOfBarItem(ModeBarDefaults.MODE_SLOW_MOTION))
+        val strip = modeBarItems(state.worldModes, "rear only") { it.name }
+        assertEquals(listOf("video", "slow_motion", "time_lapse"), strip.map { it.id })
+        assertEquals(listOf(null, "rear only", null), strip.map { it.lockReason })
+        val both = caps.copy(cameras = caps.cameras.map { it.copy(highSpeed = caps.forFacing(LensFacing.BACK)!!.highSpeed) })
+        assertFalse(buildScreenState(video, both, granted).rearOnlySlowMotion)
+        val neither = caps.copy(cameras = caps.cameras.map { it.copy(highSpeed = emptyList()) })
+        assertFalse(buildScreenState(video, neither, granted).rearOnlySlowMotion)
+        assertFalse(buildScreenState(video.copy(mode = CaptureMode.PHOTO), caps, granted).rearOnlySlowMotion)
+    }
+
+    @Test
     fun timeLapseIsOfferedOnlyWhenTheLensRecordsVideo() {
         val noVideo = caps.copy(cameras = caps.cameras.map { it.copy(supportsTimeLapse = false) })
         assertFalse(ScreenMode.TIME_LAPSE in buildScreenState(bound(), noVideo, granted).modes)

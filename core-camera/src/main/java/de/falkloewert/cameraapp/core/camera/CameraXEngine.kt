@@ -528,7 +528,7 @@ class CameraXEngine(
         val useCasesStarted = SystemClock.elapsedRealtime()
         Trace.beginSection("CameraXEngine.bindUseCases")
         try {
-            target.preparePreview?.invoke(current.dual)
+            target.preparePreview?.invoke(current.dual, current.mode == CaptureMode.SLOW_MOTION)
             camera = if (current.dual) dual.bindDual(cameraProvider, target, current) else when (current.mode) {
                 CaptureMode.PHOTO -> useCases.bindPhoto(cameraProvider, target, selector, current, caps, plan)
                 CaptureMode.VIDEO -> {

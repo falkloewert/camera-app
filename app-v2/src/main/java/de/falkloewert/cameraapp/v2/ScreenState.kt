@@ -188,6 +188,7 @@ data class CameraScreenState(
     val world: CaptureWorld = CaptureWorld.PHOTO,
     /** The available modes of [world], for the mode bar; one mode alone needs no bar. */
     val worldModes: List<ScreenMode> = listOf(ScreenMode.PHOTO),
+    val rearOnlySlowMotion: Boolean = false,
     /** The entry the mode bar marks ([ScreenMode.barMode]): of [screenMode], or the guided series already tapped that waits for the camera (#328). */
     val barMode: ScreenMode = screenMode,
     /** The guided series on screen or about to be, see [toward]; null for the camera itself. */
@@ -483,6 +484,9 @@ internal fun buildScreenState(engine: CameraUiState, caps: CameraCapabilities, l
         modes = modes,
         world = world,
         worldModes = worldModes,
+        rearOnlySlowMotion = ControlMap.showRearOnlySlowMotion(
+            world, engine.lens == LensFacing.FRONT, slowMotion, caps.forFacing(LensFacing.BACK)?.supportsSlowMotion == true,
+        ),
         guidedKind = local.guidedKind,
         barMode = (local.guidedWish?.takeIf { it in worldModes } ?: screenMode).barMode,
         bubbleCorner = engine.bubbleCorner.takeIf { engine.dual },
@@ -805,8 +809,18 @@ internal fun CameraScreenState.modeOfBarItem(id: String): ScreenMode? {
 }
 
 /** Mode bar entries for [modes]; [label] supplies the localized text. */
-fun modeBarItems(modes: List<ScreenMode>, label: (ScreenMode) -> String): List<CameraModeItem> =
-    modes.map { it.barMode }.distinct().map { CameraModeItem(id = it.modeBarId(), label = label(it)) }
+fun modeBarItems(
+    modes: List<ScreenMode>,
+    rearOnlyReason: String? = null,
+    label: (ScreenMode) -> String,
+): List<CameraModeItem> {
+    val strip = if (rearOnlyReason == null) modes else ControlMap.modes(CaptureWorld.VIDEO).filter {
+        it in modes || it == ScreenMode.SLOW_MOTION
+    }
+    return strip.map { it.barMode }.distinct().map {
+        CameraModeItem(it.modeBarId(), label(it), rearOnlyReason.takeIf { _ -> it == ScreenMode.SLOW_MOTION })
+    }
+}
 
 /** Recording time, where it ends by itself and the clip it gives so far, e.g. `02:30 / 05:00 → 00:30` at 5x. */
 fun formatTimeLapse(elapsedMs: Long, factor: Double, limit: TimeLapseLimit? = null): String =
