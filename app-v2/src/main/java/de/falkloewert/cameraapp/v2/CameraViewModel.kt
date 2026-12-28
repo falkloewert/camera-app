@@ -913,9 +913,10 @@ class CameraViewModel(
         request?.video?.let { request.copy(video = it.copy(current = next)) } ?: request
     }
 
-    /** "Add to project" worked: the project's editor takes the video's place, unless that one was closed meanwhile. */
+    /** "Add to project" worked: the project's editor takes the video's place, at its piece, unless that one was closed meanwhile. */
     fun addedToProject(folder: String) {
-        if (_filmchenEditor.value?.video != null) openFilmchenEditor(folder)
+        val video = _filmchenEditor.value?.video ?: return
+        openFilmchenEditor(folder, video.source.uri)
     }
 
     /**

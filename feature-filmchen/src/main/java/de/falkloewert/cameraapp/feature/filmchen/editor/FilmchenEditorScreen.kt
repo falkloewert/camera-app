@@ -280,7 +280,8 @@ fun FilmchenEditorScreen(
 
     val importFailed = stringResource(R.string.filmchen_editor_import_failed)
     // One gallery video (#389): changed is what an export would write differently, not a length filled in later.
-    val changed = single != null && f.exportKey() != single.draft.original.exportKey()
+    val opened = single?.draft?.original
+    val changed = remember(f, opened) { opened != null && f.exportKey() != opened.exportKey() }
     var discarding by remember { mutableStateOf(false) }
     BackHandler(enabled = changed) { discarding = true }
     val videoInfo = single?.let { infos[it.draft.source.uri] }

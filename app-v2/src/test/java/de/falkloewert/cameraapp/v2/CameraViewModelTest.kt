@@ -1154,7 +1154,7 @@ class CameraViewModelTest {
 
         vm.addedToProject("2026-12-07")
 
-        assertEquals(EditorRequest("2026-12-07"), vm.filmchenEditor.value)
+        assertEquals(EditorRequest("2026-12-07", "content://stored/1"), vm.filmchenEditor.value)
     }
 
     @Test
