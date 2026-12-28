@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,10 +67,13 @@ import de.falkloewert.cameraapp.feature.filmchen.MissingRestoreResult
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.RenameFilmchenDialog
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportJob
+import de.falkloewert.cameraapp.feature.filmchen.export.ExportPlan
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
+import de.falkloewert.cameraapp.feature.filmchen.export.rememberAskingForNotifications
 import de.falkloewert.cameraapp.feature.filmchen.message
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -77,6 +81,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 /**
  * The mini editor of one Filmchen (#89): preview of the whole film at the playhead, the timeline below, tools at
@@ -85,6 +90,9 @@ import kotlinx.coroutines.sync.withPermit
  * gallery or goes filming into this Filmchen ([onContinueFilming]); the menu saves the chosen piece's clip as a copy
  * into the gallery ([onSaveToGallery], see FilmchenController.saveToGallery). A tap on the name renames it with the
  * list's dialog ([onRename], #124). It opens with the line at the clip [startAt], if the film has it.
+ *
+ * With [single] it edits one gallery video (#389): [filmchen] is its draft, nothing is added or renamed, leaving with
+ * changes asks first, and it is saved as a copy (or in the original's place) instead of exported.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class) // the preview player and its image output
@@ -105,6 +113,7 @@ fun FilmchenEditorScreen(
     onRestoreTrashedClips: (onFailed: () -> Unit, onRestored: (Filmchen) -> Unit) -> Unit = { onFailed, _ -> onFailed() },
     onMediaAccessGranted: () -> Unit = {},
     now: () -> Long = System::currentTimeMillis,
+    single: SingleVideo? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -124,7 +133,11 @@ fun FilmchenEditorScreen(
                 self.reload(current ?: latest)
                 scope.launch { snackbar.showSnackbar(changedText) }
             }
-        }.also { self = it }
+        }.also {
+            self = it
+            // There is only the one piece to work on.
+            if (single != null) it.selectedId = filmchen.clips.firstOrNull()?.id
+        }
     }
     fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) = snackbar.message(scope, text, duration)
 
@@ -266,6 +279,24 @@ fun FilmchenEditorScreen(
     }
 
     val importFailed = stringResource(R.string.filmchen_editor_import_failed)
+    // One gallery video (#389): changed is what an export would write differently, not a length filled in later.
+    val changed = single != null && f.exportKey() != single.draft.original.exportKey()
+    var discarding by remember { mutableStateOf(false) }
+    BackHandler(enabled = changed) { discarding = true }
+    val videoInfo = single?.let { infos[it.draft.source.uri] }
+    var saving by remember { mutableStateOf<ExportPlan?>(null) }
+    val startSaving = rememberAskingForNotifications { saving?.let { FilmchenExporter.current?.start(it) } }
+    fun save(replace: Boolean) {
+        val source = single?.draft?.source ?: return
+        player.pause()
+        val video = editor.filmchen
+        val known = infos.toMap()
+        scope.launch {
+            saving = withContext(Dispatchers.Default) { ExportPlan.ofVideo(video, known, source, replace, FilmchenExporter::encoderSupports) }
+            if (saving != null) startSaving()
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { picked ->
         if (picked.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
@@ -301,6 +332,8 @@ fun FilmchenEditorScreen(
         if (stabilizeNote != null) delay(STABILIZE_NOTE_MS)
         stabilizeNote = null
     }
+    val keepOne = stringResource(R.string.filmchen_video_keep_one)
+    val addFailed = stringResource(R.string.filmchen_editor_import_failed)
     val restoredOne = stringResource(R.string.filmchen_editor_missing_restored_one)
     val restoreCancelled = stringResource(R.string.filmchen_editor_missing_cancelled)
     val missingGoneText = stringResource(R.string.filmchen_editor_missing_gone)
@@ -333,6 +366,9 @@ fun FilmchenEditorScreen(
         }
     }
 
+    // A video is only its file: nothing to save while that one cannot be read.
+    val savable = changed && videoInfo != null
+
     Scaffold(
         // Before any button or handle sees the touch: they work on a timeline that stands.
         modifier = Modifier.pointerInput(fling) {
@@ -346,7 +382,7 @@ fun FilmchenEditorScreen(
         },
         topBar = {
             EditorTopBar(
-                name = name,
+                name = if (single != null) stringResource(R.string.filmchen_video_title) else name,
                 format = format,
                 readOnly = readOnly,
                 editor = editor,
@@ -354,13 +390,26 @@ fun FilmchenEditorScreen(
                 snackbar = snackbar,
                 scope = scope,
                 onRenameClick = { renaming = true },
-                onBack = onBack,
+                onBack = { if (changed) discarding = true else onBack() },
                 onFormat = { sheet = Sheet.FORMAT },
                 onExport = {
                     player.pause()
-                    onExport()
+                    if (single != null) save(replace = false) else onExport()
                 },
                 onSaveToGallery = onSaveToGallery,
+                single = single?.let {
+                    SingleBar(
+                        changed = savable,
+                        canReplace = !it.draft.source.inProjectFolder,
+                        usedByProject = it.usedByProject,
+                        originalFormat = f.format == null,
+                        onReplace = { save(replace = true) },
+                        onAddToProject = {
+                            player.pause()
+                            sheet = Sheet.PROJECT
+                        },
+                    )
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -380,7 +429,9 @@ fun FilmchenEditorScreen(
                     }
                 },
                 stillOutput = stillOutput,
-                format = format,
+                // "Original" is the video's own shape, also 4:3 or 1:1.
+                ratio = videoInfo?.takeIf { f.format == null && it.width > 0 && it.height > 0 }
+                    ?.let { it.width.toFloat() / it.height } ?: format.ratio,
                 fit = shownSpan?.first?.piece?.fit == true,
                 stillFit = stillSpan?.piece?.fit == true,
                 still = preview.still?.bitmap,
@@ -403,7 +454,8 @@ fun FilmchenEditorScreen(
                         if (!readOnly) AddButton(onClick = { sheet = Sheet.ADD })
                     }
                 } else {
-                    EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, fling, onAdd = { sheet = Sheet.ADD }, readOnly = readOnly)
+                    val add: () -> Unit = { sheet = Sheet.ADD }
+                    EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, fling, onAdd = add.takeIf { single == null }, readOnly = readOnly)
                 }
                 if (timeline.reorder == null) {
                     TimeRow(
@@ -524,7 +576,10 @@ fun FilmchenEditorScreen(
                                 forReading.launch(mediaReadPermissions())
                             }
                         },
-                        onRemove = { editor.apply { FilmchenEdit.remove(it, shownBar.piece.id) } },
+                        onRemove = {
+                            if (single != null && f.clips.size == 1) message(keepOne)
+                            else editor.apply { FilmchenEdit.remove(it, shownBar.piece.id) }
+                        },
                     )
                     is EditorBar.Tempo -> TempoScale(
                         rate = shownBar.piece.playbackRate,
@@ -549,6 +604,7 @@ fun FilmchenEditorScreen(
                         onTempoOpen = { tempoOpen = true },
                         onStabilizeNote = { stabilizeNote = it },
                         onRemoved = { sheet = Sheet.REMOVED },
+                        single = single != null,
                     )
                 }
             }
@@ -557,6 +613,15 @@ fun FilmchenEditorScreen(
 
     // The latest state, not the editor's: the dialog shows the name the controller has.
     if (renaming) RenameFilmchenDialog(filmchen, rememberDateText(), onRename, onDismiss = { renaming = false })
+    if (discarding) {
+        DiscardDialog(
+            onDiscard = {
+                discarding = false
+                onBack()
+            },
+            onKeep = { discarding = false },
+        )
+    }
     when (sheet) {
         Sheet.FORMAT -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             FormatSheet(
@@ -566,7 +631,14 @@ fun FilmchenEditorScreen(
                     editor.apply { g -> FilmchenEdit.setFormat(g, it) }
                     sheet = null
                 },
+                single = single != null,
             )
+        }
+        Sheet.PROJECT -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
+            AddToProjectSheet(single?.projects.orEmpty()) { folder ->
+                sheet = null
+                single?.onAddToProject?.invoke(folder, editor.filmchen) { message(addFailed) }
+            }
         }
         Sheet.ADD -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             AddSheet(
@@ -592,7 +664,7 @@ fun FilmchenEditorScreen(
     }
 }
 
-private enum class Sheet { FORMAT, ADD, REMOVED }
+private enum class Sheet { FORMAT, ADD, REMOVED, PROJECT }
 
 private const val PEEK_STEP_MS = 40L
 private const val PROBES_AT_ONCE = 4

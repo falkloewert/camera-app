@@ -4,7 +4,10 @@ import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.feature.filmchen.editor.ClipInfo
+import de.falkloewert.cameraapp.feature.filmchen.editor.VideoSource
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
@@ -27,6 +30,16 @@ data class ExportPiece(
 )
 
 /**
+ * The export of one gallery video (#389): the edited copy, with [replace] also taking the original's place.
+ * [width] x [height] is the frame if it has to be re-encoded; [originalFormat] = the video's own aspect.
+ */
+data class VideoExport(val source: VideoSource, val replace: Boolean, val width: Int, val height: Int, val originalFormat: Boolean) {
+    /** The name the new file takes over once the original is in the trash. */
+    val originalName: String
+        get() = if (source.name.endsWith(".mp4", ignoreCase = true)) source.name else source.name.substringBeforeLast('.') + ".mp4"
+}
+
+/**
  * What one export writes, fixed before it starts: the playable pieces in film order (pieces of missing clips are
  * skipped, as in the editor's playback), the film's frame with [shortSide] (1080p, or "Beste"), where the files go
  * ([subfolder] below the album, [names] one per output file) and the [content] it is made from
@@ -46,13 +59,21 @@ data class ExportPlan(
     val replaces: List<String>,
     val shortSide: Int = SHORT_SIDE,
     val deleteClips: Boolean = false,
+    val video: VideoExport? = null,
 ) {
     val totalMs: Long get() = pieces.sumOf { it.lengthMs }
     val analysisMs: Long = pieces.sumOf { if (it.stabilize) it.sourceLengthMs else 0L }
 
-    /** Output frame of the film, the short side [shortSide]; even, as encoders want it. */
-    val width: Int get() = if (format.width >= format.height) even(shortSide * format.width / format.height) else shortSide
-    val height: Int get() = if (format.height > format.width) even(shortSide * format.height / format.width) else shortSide
+    /** Output frame of the film, the short side [shortSide]; even, as encoders want it. A single video has its own. */
+    val width: Int get() = video?.width ?: if (format.width >= format.height) even(shortSide * format.width / format.height) else shortSide
+    val height: Int get() = video?.height ?: if (format.height > format.width) even(shortSide * format.height / format.width) else shortSide
+
+    /**
+     * A single video that is only cut or muted: written like the clips for editing apps, without re-encoding where
+     * the Transformer can.
+     */
+    val direct: Boolean
+        get() = video?.originalFormat == true && pieces.singleOrNull()?.let { it.rate == 1.0 && !it.stabilize } == true
 
     /** 1-based number of the piece being written at [fraction] of the film's time. */
     fun pieceAt(fraction: Float): Int {
@@ -126,6 +147,62 @@ data class ExportPlan(
                 shortSide = if (pieces.any { it.stabilize }) SHORT_SIDE else shortSide,
             )
         }
+
+        /**
+         * The export of one gallery video: [f] is its draft, [infos] as for [of]. Null if the video cannot be read.
+         * Never scaled up, up to [MAX_SHORT_SIDE] ([SHORT_SIDE] with stabilizing), and [SHORT_SIDE] at most where the
+         * encoder ([supports]) does not take more.
+         */
+        fun ofVideo(
+            f: Filmchen,
+            infos: Map<String, ClipInfo?>,
+            source: VideoSource,
+            replace: Boolean,
+            supports: (width: Int, height: Int) -> Boolean,
+        ): ExportPlan? {
+            val film = of(f, cuts = false, infos, emptyList())
+            val info = infos[source.uri]?.takeIf { it.width > 0 && it.height > 0 } ?: return null
+            if (film.pieces.isEmpty() || film.skipped > 0) return null
+            val format = FilmFormat.of(f.format)
+            // "Show whole" scales the picture down into the frame; cropping must not scale a part of it up.
+            val crop = film.pieces.none { it.fit }
+            val cap = if (film.pieces.any { it.stabilize }) SHORT_SIDE else MAX_SHORT_SIDE
+            var frame = videoFrame(info.width, info.height, format, crop, cap)
+            if (!supports(frame.first, frame.second)) frame = videoFrame(info.width, info.height, format, crop, min(cap, SHORT_SIDE))
+            return film.copy(
+                names = listOf(copyName(source.name)),
+                replaces = emptyList(),
+                shortSide = min(frame.first, frame.second),
+                video = VideoExport(source, replace, frame.first, frame.second, originalFormat = format == null),
+            )
+        }
+
+        private fun videoFrame(width: Int, height: Int, format: FilmFormat?, crop: Boolean, cap: Int): Pair<Int, Int> {
+            val short = min(min(width, height), cap)
+            var w: Double
+            var h: Double
+            if (format == null) {
+                val scale = short.toDouble() / min(width, height)
+                w = width * scale
+                h = height * scale
+            } else {
+                val ratio = format.width.toDouble() / format.height
+                w = if (ratio >= 1) short * ratio else short.toDouble()
+                h = if (ratio >= 1) short.toDouble() else short / ratio
+                if (crop) {
+                    val fit = min(1.0, min(width / w, height / h))
+                    w *= fit
+                    h *= fit
+                }
+            }
+            return even(w.roundToInt()) to even(h.roundToInt())
+        }
+
+        /** "<name>_edit.mp4": the recording time stays in the name; an edit of an edit does not stack. */
+        fun copyName(original: String): String =
+            original.substringBeforeLast('.').replace(EDITED, "") + "_edit.mp4"
+
+        private val EDITED = Regex("""_edit(?: \(\d+\))?$""")
 
         /** The Filmchen's own name for files, else "Project <folder>"; never a hidden file or a path. */
         fun baseName(f: Filmchen): String {

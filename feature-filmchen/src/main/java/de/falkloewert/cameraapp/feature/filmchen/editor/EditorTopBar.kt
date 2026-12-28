@@ -33,6 +33,16 @@ import de.falkloewert.cameraapp.feature.filmchen.message
 import de.falkloewert.cameraapp.feature.filmchen.rememberSavedText
 import kotlinx.coroutines.CoroutineScope
 
+/** What the bar offers for one gallery video instead of the project's (#389). */
+internal class SingleBar(
+    val changed: Boolean,
+    val canReplace: Boolean, // false = a clip in a project's folder, not offered at all
+    val usedByProject: Boolean,
+    val originalFormat: Boolean,
+    val onReplace: () -> Unit,
+    val onAddToProject: () -> Unit,
+)
+
 /** Name, back, format, export and the menu of the editor. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,6 +59,7 @@ internal fun EditorTopBar(
     onFormat: () -> Unit,
     onExport: () -> Unit,
     onSaveToGallery: (uri: String, onDone: (saved: Int, of: Int) -> Unit) -> Unit,
+    single: SingleBar? = null,
 ) {
     fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) = snackbar.message(scope, text, duration)
     val selectFirst = stringResource(R.string.filmchen_editor_select_first)
@@ -56,14 +67,17 @@ internal fun EditorTopBar(
     val saving = stringResource(R.string.filmchen_saving_to_gallery)
     val savedText = rememberSavedText()
     val missingNoSave = stringResource(R.string.filmchen_editor_missing_no_save)
+    val unchanged = stringResource(R.string.filmchen_video_unchanged)
+    val used = stringResource(R.string.filmchen_video_used)
     var menuOpen by remember { mutableStateOf(false) }
     TopAppBar(
         title = {
+            val rename = stringResource(R.string.filmchen_rename)
             Text(
                 name,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(onClickLabel = stringResource(R.string.filmchen_rename)) { onRenameClick() },
+                modifier = if (single != null) Modifier else Modifier.clickable(onClickLabel = rename) { onRenameClick() },
             )
         },
         navigationIcon = {
@@ -78,20 +92,45 @@ internal fun EditorTopBar(
                 contentPadding = PaddingValues(start = 12.dp, end = 6.dp),
             ) {
                 // "Automatisch" shows in the sheet; the bar needs the room for "Exportieren".
-                Text(format.key)
+                Text(if (single?.originalFormat == true) stringResource(R.string.filmchen_video_format_original) else format.key)
                 Icon(painterResource(R.drawable.ic_drop_down), contentDescription = null, modifier = Modifier.size(18.dp))
             }
             Button(
                 onClick = onExport,
-                enabled = !readOnly,
+                enabled = !readOnly && single?.changed != false,
                 contentPadding = PaddingValues(horizontal = 16.dp),
-            ) { Text(stringResource(R.string.filmchen_export)) }
+            ) { Text(stringResource(if (single != null) R.string.filmchen_video_save_copy else R.string.filmchen_export)) }
             if (!readOnly) {
                 Box {
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.filmchen_editor_more))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (single != null) {
+                            if (single.canReplace) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.filmchen_video_replace)) },
+                                    // Dimmed but tappable: the tap says why.
+                                    modifier = Modifier.alpha(if (single.changed && !single.usedByProject) 1f else CameraUiMetrics.DisabledAlpha),
+                                    onClick = {
+                                        menuOpen = false
+                                        when {
+                                            single.usedByProject -> message(used)
+                                            !single.changed -> message(unchanged)
+                                            else -> single.onReplace()
+                                        }
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.filmchen_video_add_to_project)) },
+                                onClick = {
+                                    menuOpen = false
+                                    single.onAddToProject()
+                                },
+                            )
+                            return@DropdownMenu
+                        }
                         val piece = editor.selected
                         val pieceMissing = piece != null && piece.uri in missing
                         DropdownMenuItem(

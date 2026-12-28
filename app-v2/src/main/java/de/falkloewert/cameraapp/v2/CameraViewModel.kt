@@ -27,6 +27,9 @@ import de.falkloewert.cameraapp.core.media.gallery.CaptureSource
 import android.net.Uri
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupKeeper
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
+import de.falkloewert.cameraapp.feature.filmchen.editor.VideoDraft
+import de.falkloewert.cameraapp.feature.filmchen.editor.VideoSource
+import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -899,6 +902,39 @@ class CameraViewModel(
     /** Deletes captures in the system's trash for good, also if the gallery closes meanwhile. Returns the ones that are gone. */
     suspend fun deleteForGood(uris: List<String>): List<String> = viewModelScope.async { captures?.delete(uris).orEmpty() }.await()
 
+    /** "Edit" of a video in the gallery (#389). */
+    fun openVideoEditor(capture: Capture) {
+        val source = VideoSource(capture.uri, capture.name, capture.takenMs, inProjectFolder = capture.filmchen != null)
+        _filmchenEditor.value = EditorRequest("", video = VideoDraft.of(source, capture.durationMs))
+    }
+
+    /** The editor's save of a single video: it stays in memory, here. */
+    fun updateDraft(next: Filmchen) = _filmchenEditor.update { request ->
+        request?.video?.let { request.copy(video = it.copy(current = next)) } ?: request
+    }
+
+    /** "Add to project" worked: the project's editor takes the video's place, unless that one was closed meanwhile. */
+    fun addedToProject(folder: String) {
+        if (_filmchenEditor.value?.video != null) openFilmchenEditor(folder)
+    }
+
+    /**
+     * The video is saved as [uri]: its editor closes and the gallery shows the new file. [replaced]: the original is
+     * gone, so the thumbnail looks for the newest capture again.
+     */
+    fun videoSaved(uri: String, replaced: Boolean) {
+        if (_filmchenEditor.value?.video != null) {
+            _filmchenEditor.value = null
+            _gallery.update { (it ?: GalleryRequest(null)).copy(show = uri) }
+        }
+        if (replaced) {
+            local.update { it.copy(lastSaved = null) }
+            findLastSaved()
+        }
+    }
+
+    fun galleryShown() = _gallery.update { it?.copy(show = null) }
+
     fun closeGallery() {
         _gallery.value = null
         findLastSaved()
@@ -981,11 +1017,17 @@ class CameraViewModel(
     }
 }
 
-/** The editor of the Filmchen [folder] is open, first at the clip [at]. */
-data class EditorRequest(val folder: String, val at: String? = null)
+/**
+ * The editor of the Filmchen [folder] is open, first at the clip [at]. With [video] it edits that single gallery video
+ * instead ([folder] is empty then).
+ */
+data class EditorRequest(val folder: String, val at: String? = null, val video: VideoDraft? = null)
 
-/** The gallery is open, first at the capture [start]; null = at the overview. [filmchenTab]: its tab with the Filmchen. */
-data class GalleryRequest(val start: String?, val filmchenTab: Boolean = false)
+/**
+ * The gallery is open, first at the capture [start]; null = at the overview. [filmchenTab]: its tab with the Filmchen.
+ * [show]: a video just saved, which it turns to once.
+ */
+data class GalleryRequest(val start: String?, val filmchenTab: Boolean = false, val show: String? = null)
 
 /** A photo is usually saved within a second; past this the tap has long been forgotten. */
 private const val GALLERY_WAIT_MS = 5_000L

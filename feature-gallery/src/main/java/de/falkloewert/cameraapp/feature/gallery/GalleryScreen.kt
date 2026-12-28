@@ -56,6 +56,9 @@ fun GalleryScreen(
     onTrash: suspend (uris: List<String>, trashed: Boolean) -> List<String>,
     onDelete: suspend (uris: List<String>) -> List<String>,
     inFilmchen: (uri: String) -> Boolean,
+    onEditVideo: (Capture) -> Unit,
+    show: String? = null, // the viewer turns to this new file, then [onShown]
+    onShown: () -> Unit = {},
 ) {
     val all by captures.collectAsStateWithLifecycle(null)
     val context = LocalContext.current
@@ -68,6 +71,13 @@ fun GalleryScreen(
     var inTrash by rememberSaveable { mutableStateOf(false) }
     // In the viewer; the overview scrolls to it once and forgets it.
     var seen by rememberSaveable { mutableStateOf(start) }
+    LaunchedEffect(show) {
+        if (show == null) return@LaunchedEffect
+        seen = show
+        viewing = true
+        inTrash = false
+        onShown()
+    }
 
     val scope = rememberCoroutineScope()
     // Here, as deleting the last one leads from the viewer to the overview.
@@ -272,6 +282,7 @@ fun GalleryScreen(
                             onSphere = onSphere,
                             onTrash = { moveToTrash(listOf(it.uri)) },
                             trash = trashActions.takeIf { inTrash },
+                            onEditVideo = onEditVideo,
                         )
                     }
                 }

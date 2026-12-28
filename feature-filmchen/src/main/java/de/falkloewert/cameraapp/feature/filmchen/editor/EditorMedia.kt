@@ -25,7 +25,7 @@ import kotlin.math.roundToLong
 
 /**
  * What the editor needs to know about a clip file; [portrait] after the rotation tag, [shortSide] in pixels (0 =
- * unknown). A [photo] has no duration (0), its piece holds the time it stands; [mimeType] tells the player its kind,
+ * unknown), [width] and [height] too. A [photo] has no duration (0), its piece holds the time it stands; [mimeType] tells the player its kind,
  * a content URI has no file extension. [frameMs] is one frame's length (average over the clip, 30 fps if unknown).
  */
 data class ClipInfo(
@@ -35,6 +35,8 @@ data class ClipInfo(
     val photo: Boolean = false,
     val mimeType: String? = null,
     val frameMs: Double = DEFAULT_FRAME_MS,
+    val width: Int = 0,
+    val height: Int = 0,
 )
 
 internal const val DEFAULT_FRAME_MS = 1000.0 / 30
@@ -82,7 +84,10 @@ internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
     val rotation = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
     val turned = rotation % 180 != 0
     val frames = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull()
-    return ClipInfo(duration, if (turned) w > h else h > w, minOf(w, h), frameMs = frameMsOf(duration, frames))
+    return ClipInfo(
+        duration, if (turned) w > h else h > w, minOf(w, h), frameMs = frameMsOf(duration, frames),
+        width = if (turned) h else w, height = if (turned) w else h,
+    )
 }
 
 /** Whether [uri] is a photo; asks the provider, so off the main thread. */

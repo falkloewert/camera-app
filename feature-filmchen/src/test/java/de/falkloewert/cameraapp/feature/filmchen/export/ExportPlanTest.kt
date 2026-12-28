@@ -6,7 +6,10 @@ import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.feature.filmchen.editor.ClipInfo
+import de.falkloewert.cameraapp.feature.filmchen.editor.VideoDraft
+import de.falkloewert.cameraapp.feature.filmchen.editor.VideoSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -224,5 +227,65 @@ class ExportPlanTest {
                 assertEquals(0f, m.getMixingCoefficient(3, 1), 1e-6f)
             }
         }
+    }
+
+    // One gallery video (#389).
+
+    private val source = VideoSource("content://media/external/video/media/7", "FK_VID_20261228_101500.mp4", takenMs = 1_000)
+
+    private fun video(width: Int, height: Int) =
+        mapOf<String, ClipInfo?>(source.uri to ClipInfo(10_000, portrait = height > width, shortSide = minOf(width, height), width = width, height = height))
+
+    private fun saved(
+        width: Int = 1080,
+        height: Int = 1920,
+        supports: (Int, Int) -> Boolean = { _, _ -> true },
+        change: (Filmchen) -> Filmchen = { it },
+    ) = checkNotNull(ExportPlan.ofVideo(change(VideoDraft.of(source, 10_000).original), video(width, height), source, false, supports))
+
+    private fun size(plan: ExportPlan) = plan.width to plan.height
+
+    @Test fun aVideoOnlyCutOrMutedIsWrittenWithoutReEncoding() {
+        assertTrue(saved().direct)
+        assertTrue(saved { FilmchenEdit.setMuted(FilmchenEdit.trim(it, "p1", 1_000, 5_000), "p1", true) }.direct)
+        assertFalse(saved { FilmchenEdit.setRate(it, "p1", 2.0) }.direct)
+        assertFalse(saved { FilmchenEdit.setStabilize(it, "p1", true) }.direct)
+        assertFalse(saved { FilmchenEdit.setFormat(it, FilmFormat.PORTRAIT) }.direct)
+        assertFalse(saved { checkNotNull(FilmchenEdit.split(it, "p1", 5_000)) }.direct)
+        // A project's film never takes that way.
+        val f = film(piece("p1"))
+        assertFalse(ExportPlan.of(f, false, mapOf("content://media/p1" to portrait), listOf(f)).direct)
+    }
+
+    @Test fun theSavedVideoKeepsItsShapeAndIsNeverScaledUp() {
+        assertEquals(720 to 1280, size(saved(720, 1280)))
+        assertEquals(1080 to 1080, size(saved(1080, 1080)))
+        assertEquals(1440 to 1080, size(saved(1440, 1080)))
+        assertEquals(2160 to 3840, size(saved(2160, 3840)))
+        assertEquals(2160 to 3840, size(saved(4320, 7680)))
+        assertEquals(1080 to 1920, size(saved(2160, 3840) { FilmchenEdit.setStabilize(it, "p1", true) }))
+        // Another format crops: the frame is what is left of the picture.
+        assertEquals(1080 to 1080, size(saved(1080, 1920) { FilmchenEdit.setFormat(it, FilmFormat.SQUARE) }))
+        assertEquals(1080 to 608, size(saved(1080, 1920) { FilmchenEdit.setFormat(it, FilmFormat.LANDSCAPE) }))
+        // "Show whole" shrinks the picture into a frame of its short side.
+        assertEquals(1920 to 1080, size(saved(1080, 1920) { FilmchenEdit.setFit(FilmchenEdit.setFormat(it, FilmFormat.LANDSCAPE), "p1", true) }))
+    }
+
+    @Test fun aSizeTheEncoderCannotDoFallsBackTo1080p() {
+        assertEquals(1080 to 1920, size(saved(2160, 3840, supports = { _, h -> h <= 1920 })))
+        assertEquals(720 to 1280, size(saved(720, 1280, supports = { _, _ -> false })))
+    }
+
+    @Test fun theCopyIsNamedAfterTheOriginalAndEditsDoNotStack() {
+        assertEquals(listOf("FK_VID_20261228_101500_edit.mp4"), saved().names)
+        assertEquals("a_edit.mp4", ExportPlan.copyName("a_edit.mp4"))
+        assertEquals("a_edit.mp4", ExportPlan.copyName("a_edit (1).mp4"))
+        assertEquals("a (1)_edit.mp4", ExportPlan.copyName("a (1).mov"))
+        assertEquals("FK_VID_20261228_101500.mp4", saved().video?.originalName)
+        assertTrue(saved().replaces.isEmpty())
+    }
+
+    @Test fun anUnreadableVideoHasNoPlan() {
+        assertNull(ExportPlan.ofVideo(VideoDraft.of(source, 10_000).original, mapOf(source.uri to null), source, false) { _, _ -> true })
     }
 }

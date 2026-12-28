@@ -31,6 +31,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -57,11 +58,14 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenBackupCard
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenListScreen
 import de.falkloewert.cameraapp.feature.filmchen.editor.FilmchenEditorScreen
+import de.falkloewert.cameraapp.feature.filmchen.editor.SingleVideo
+import de.falkloewert.cameraapp.feature.filmchen.export.ExportJob
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportSheet
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import de.falkloewert.cameraapp.feature.gallery.GalleryScreen
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.SphereViewer
+import kotlinx.coroutines.launch
 
 /**
  * Root composable: permission flow, orientation sensor and the choice between the permission screen,
@@ -234,11 +238,34 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
         // Instead of the camera, which unbinds meanwhile.
         CameraAccess.GRANTED -> if (filmchenEditor != null && filmchen != null) {
             val folder = filmchenEditor?.folder
+            val video = filmchenEditor?.video
             val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null }
             BackHandler(onBack = viewModel::closeFilmchenEditor)
             when {
                 // Waits for the start's reconcile, so the editor never saves over a stale manifest.
                 !filmchen.scanned -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+                // One gallery video (#389): its draft is saved to the ViewModel only.
+                video != null -> FilmchenEditorScreen(
+                    filmchen = video.current,
+                    name = "",
+                    onSave = { _, next, _ -> viewModel.updateDraft(next) },
+                    onSaveToGallery = { _, _ -> },
+                    onBack = viewModel::closeFilmchenEditor,
+                    onContinueFilming = {},
+                    onExport = {},
+                    onRename = { _, _ -> },
+                    onInspectMissing = controller::inspectMissing,
+                    onRestoreMissing = controller::restoreMissingClips,
+                    onMediaAccessGranted = { viewModel.backup?.mediaAccessGranted() ?: controller.rescan() },
+                    single = SingleVideo(
+                        draft = video,
+                        usedByProject = controller.needs(video.source.uri),
+                        projects = filmchen.open.filterNot { it.clipsTrashed },
+                        onAddToProject = { into, edited, onFailed ->
+                            controller.addToProject(into, edited) { done -> if (done != null) viewModel.addedToProject(done) else onFailed() }
+                        },
+                    ),
+                )
                 editing == null -> LaunchedEffect(folder) { viewModel.closeFilmchenEditor() }
                 else -> FilmchenEditorScreen(
                     filmchen = editing,
@@ -301,6 +328,9 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     onTrash = viewModel::setTrashed,
                     onDelete = viewModel::deleteForGood,
                     inFilmchen = { controller?.shows(it) == true },
+                    onEditVideo = viewModel::openVideoEditor,
+                    show = gallery?.show,
+                    onShown = viewModel::galleryShown,
                 )
             }
         } else if (helpOpen) {
@@ -342,6 +372,13 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     // Over every screen: after leaving the app, the running export or its result shows wherever it comes back to.
     val exporter = viewModel.exporter
     val exportJob = exporter?.job?.collectAsStateWithLifecycle()?.value
+    // A saved single video: its editor closes under the result, the gallery shows the new file.
+    val saved = exportJob as? ExportJob.Done
+    LaunchedEffect(saved?.uris) {
+        val video = saved?.plan?.video ?: return@LaunchedEffect
+        viewModel.videoSaved(saved.uris.first(), replaced = video.replace && !saved.originalKept)
+    }
+    val scope = rememberCoroutineScope()
     if (exporter != null && exportJob != null && filmchen != null) {
         ExportSheet(
             job = exportJob,
@@ -351,6 +388,10 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
             exporter = exporter,
             clipsNotTrashed = filmchen.clipsNotTrashed,
             onTrashClips = { folder -> controller?.trashClips(folder) },
+            // With Android's question: the original is not this install's.
+            onTrashOriginal = { uri ->
+                scope.launch { if (viewModel.setTrashed(listOf(uri), trashed = true).isNotEmpty()) exporter.originalTrashed() }
+            },
         )
     }
 }

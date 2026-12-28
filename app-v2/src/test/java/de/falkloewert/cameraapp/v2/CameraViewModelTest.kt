@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.v2
 
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import android.content.SharedPreferences
 import android.view.Surface
 import androidx.camera.core.Preview
@@ -1087,6 +1088,73 @@ class CameraViewModelTest {
         vm.backToCamera()
         assertNull(vm.filmchenEditor.value)
         assertNull("continue filming", vm.gallery.value)
+    }
+
+    // One gallery video (#389).
+
+    private fun galleryVideo(id: Int) = stored(id, photo = false)
+
+    @Test
+    fun theVideoEditorHoldsItsDraftAndClosesBackToTheGalleryAsItWas() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(galleryVideo(1))))
+        startSession()
+        vm.openGallery()
+        val before = vm.gallery.value
+
+        vm.openVideoEditor(galleryVideo(1))
+        val draft = checkNotNull(vm.filmchenEditor.value?.video)
+        assertEquals("content://stored/1", draft.current.clips.single().uri)
+        assertEquals("", draft.current.folder)
+
+        vm.updateDraft(FilmchenEdit.setMuted(draft.current, "p1", true))
+        assertTrue(vm.filmchenEditor.value?.video?.current?.clips?.single()?.muted == true)
+        assertEquals(draft.original, vm.filmchenEditor.value?.video?.original)
+
+        vm.closeFilmchenEditor()
+        assertNull(vm.filmchenEditor.value)
+        assertEquals(before, vm.gallery.value)
+    }
+
+    @Test
+    fun aSavedVideoShowsInTheGalleryAndAReplacedOneLeavesTheThumbnail() {
+        val captures = FakeCaptures(listOf(galleryVideo(1)))
+        vm = CameraViewModel(engine, captures = captures)
+        startSession()
+        vm.openGallery()
+        vm.openVideoEditor(galleryVideo(1))
+
+        captures.stored = listOf(galleryVideo(2))
+        vm.videoSaved("content://stored/2", replaced = true)
+
+        assertNull(vm.filmchenEditor.value)
+        assertEquals("content://stored/2", vm.gallery.value?.show)
+        assertEquals("content://stored/2", state.lastSaved?.uri)
+        vm.galleryShown()
+        assertNull(vm.gallery.value?.show)
+    }
+
+    @Test
+    fun anExportThatEndsWithoutTheVideoEditorLeavesTheGalleryAlone() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(galleryVideo(1))))
+        startSession()
+        vm.openFilmchenEditor("2026-12-25")
+
+        vm.videoSaved("content://stored/2", replaced = false)
+        vm.addedToProject("2026-12-07")
+
+        assertEquals("2026-12-25", vm.filmchenEditor.value?.folder)
+        assertNull(vm.gallery.value)
+    }
+
+    @Test
+    fun addToProjectOpensThatProjectInPlaceOfTheVideo() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(galleryVideo(1))))
+        startSession()
+        vm.openVideoEditor(galleryVideo(1))
+
+        vm.addedToProject("2026-12-07")
+
+        assertEquals(EditorRequest("2026-12-07"), vm.filmchenEditor.value)
     }
 
     @Test

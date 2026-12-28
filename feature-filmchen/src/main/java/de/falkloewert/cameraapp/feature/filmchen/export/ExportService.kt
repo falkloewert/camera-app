@@ -111,12 +111,12 @@ class ExportService : Service() {
 
     private fun ended(job: ExportJob?): Notification? = when (job) {
         is ExportJob.Done -> builder()
-            .setContentTitle(getString(if (job.plan.cuts) R.string.filmchen_export_done_cuts else R.string.filmchen_export_done_film))
+            .setContentTitle(getString(job.titleRes))
             .setContentText(getString(R.string.filmchen_export_notification_open))
             .setAutoCancel(true)
             .build()
         is ExportJob.Failed -> builder()
-            .setContentTitle(getString(R.string.filmchen_export_failed))
+            .setContentTitle(getString(if (job.video) R.string.filmchen_video_failed else R.string.filmchen_export_failed))
             .setAutoCancel(true)
             .build()
         else -> null // cancelled in the app

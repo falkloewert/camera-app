@@ -67,6 +67,7 @@ internal fun PieceToolbar(
     onTempoOpen: () -> Unit,
     onStabilizeNote: (String?) -> Unit,
     onRemoved: () -> Unit,
+    single: Boolean = false, // one gallery video (#389), see SingleVideo
 ) {
     val haptic = LocalHapticFeedback.current
     fun message(text: String) = snackbar.message(scope, text)
@@ -80,7 +81,12 @@ internal fun PieceToolbar(
     val noteCrop = stringResource(R.string.filmchen_editor_stabilize_note)
     val noteCropSize = stringResource(R.string.filmchen_editor_stabilize_note_1080)
     val missingNoEdit = stringResource(R.string.filmchen_editor_missing_no_edit)
+    val keepOne = stringResource(R.string.filmchen_video_keep_one)
+    val canRemove = !single || f.clips.size > 1
     Toolbar(
+        canRemove = canRemove,
+        // Without another format the video fills its own frame anyway.
+        showFit = !single || f.format != null,
         selected = selected != null,
         photo = selected?.photo == true,
         muted = selected?.muted == true,
@@ -88,7 +94,7 @@ internal fun PieceToolbar(
         fit = selected?.fit == true,
         stabilize = selected?.photo == false && selected.stabilize,
         stabilizing = selected?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.pending(p) }?.let { p -> { stabilized.progressOf(p) } },
-        removedCount = f.removed.size,
+        removedCount = if (single) 0 else f.removed.size,
         onSplit = {
             player.pause()
             val at = committed.timedAt(timeline.timeMs)
@@ -119,7 +125,13 @@ internal fun PieceToolbar(
                 else -> onTempoOpen()
             }
         },
-        onRemove = { selected?.let { p -> editor.apply { FilmchenEdit.remove(it, p.id) } } ?: message(selectFirst) },
+        onRemove = {
+            when {
+                !canRemove -> message(keepOne)
+                selected == null -> message(selectFirst)
+                else -> editor.apply { FilmchenEdit.remove(it, selected.id) }
+            }
+        },
         onFit = { selected?.let { p -> editor.apply { FilmchenEdit.setFit(it, p.id, !p.fit) } } ?: message(selectFirst) },
         onMute = {
             when {
@@ -150,6 +162,8 @@ internal fun PieceToolbar(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Toolbar(
+    canRemove: Boolean,
+    showFit: Boolean,
     selected: Boolean,
     photo: Boolean,
     muted: Boolean,
@@ -173,8 +187,8 @@ private fun Toolbar(
     ) {
         Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = !photo, on = false, onSplit)
         Tool(R.drawable.ic_speed, stringResource(R.string.filmchen_editor_tempo, FilmchenLabels.tempo(rate)), selected && !photo, on = abs(rate - 1.0) > FilmchenEdit.RATE_TOLERANCE, onTempo)
-        Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected, on = false, onRemove)
-        Tool(R.drawable.ic_fit, stringResource(R.string.filmchen_editor_fit), selected, on = fit, onFit)
+        Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected && canRemove, on = false, onRemove)
+        if (showFit) Tool(R.drawable.ic_fit, stringResource(R.string.filmchen_editor_fit), selected, on = fit, onFit)
         Tool(
             if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
             stringResource(if (muted) R.string.filmchen_editor_sound_off else R.string.filmchen_editor_sound_on),

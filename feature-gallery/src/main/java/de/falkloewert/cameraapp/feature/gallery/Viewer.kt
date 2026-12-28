@@ -99,6 +99,7 @@ internal fun Viewer(
     onSphere: (uri: String) -> Unit,
     onTrash: (Capture) -> Unit,
     trash: TrashActions?,
+    onEditVideo: (Capture) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -204,7 +205,13 @@ internal fun Viewer(
 
         val presence = if (controls) Presence.SHOWN else Presence.GONE
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
-            TopControls(capture, onBack, onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null })
+            TopControls(
+                capture,
+                onBack,
+                onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null },
+                // A photo's "Edit" goes to another app anyway.
+                onEditWith = { hand(edit(context, capture)) }.takeIf { !capture.photo },
+            )
         }
         Presence(presence, Modifier.align(Alignment.BottomCenter)) {
             Column(
@@ -227,7 +234,9 @@ internal fun Viewer(
                     }
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
                     Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, listOf(capture))) }
-                    Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
+                    Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) {
+                        if (capture.photo) hand(edit(context, capture)) else onEditVideo(capture)
+                    }
                     // A clip in a Filmchen's folder is the Filmchen's to delete.
                     if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
                 }
@@ -237,7 +246,7 @@ internal fun Viewer(
 }
 
 @Composable
-private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?) {
+private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?, onEditWith: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -268,6 +277,10 @@ private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() ->
                 DropdownMenuItem(text = { Text(stringResource(R.string.gallery_open_with)) }, onClick = {
                     menu = false
                     onOpenWith()
+                })
+                if (onEditWith != null) DropdownMenuItem(text = { Text(stringResource(R.string.gallery_edit_with)) }, onClick = {
+                    menu = false
+                    onEditWith()
                 })
             }
         }

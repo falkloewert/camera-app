@@ -30,6 +30,7 @@ import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.Mp4TimestampData
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
@@ -38,6 +39,7 @@ import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
@@ -87,19 +89,44 @@ sealed interface ExportJob {
         override val folder get() = plan.folder
     }
 
-    /** [names] as the gallery has them (it may have added " (1)"). */
-    data class Done(val plan: ExportPlan, val uris: List<String>, val names: List<String>) : ExportJob {
+    /**
+     * [names] as the gallery has them (it may have added " (1)"). [originalKept]: "Replace original" left the
+     * original where it was (not ours); [originalTrashed]: the user has moved it to the trash since.
+     */
+    data class Done(
+        val plan: ExportPlan,
+        val uris: List<String>,
+        val names: List<String>,
+        val originalKept: Boolean = false,
+        val originalTrashed: Boolean = false,
+    ) : ExportJob {
         override val folder get() = plan.folder
     }
 
-    data class Failed(override val folder: String, val noSpace: Boolean, val analysisFailed: Boolean = false) : ExportJob
+    data class Failed(
+        override val folder: String,
+        val noSpace: Boolean,
+        val analysisFailed: Boolean = false,
+        val video: Boolean = false,
+    ) : ExportJob
 }
 
 internal val ExportJob.Running.titleRes: Int
     get() = when {
         analyzing != null -> R.string.filmchen_export_analyzing
         plan.cuts -> R.string.filmchen_export_running_cuts
+        plan.video != null -> R.string.filmchen_video_running
         else -> R.string.filmchen_export_running_film
+    }
+
+internal val ExportJob.Done.titleRes: Int
+    get() = plan.video.let { video ->
+        when {
+            plan.cuts -> R.string.filmchen_export_done_cuts
+            video == null -> R.string.filmchen_export_done_film
+            video.replace && !originalKept -> R.string.filmchen_video_replaced
+            else -> R.string.filmchen_video_saved
+        }
     }
 
 /** A written export the Filmchen's manifest does not know yet, see [FilmchenExporter.results]. */
@@ -147,6 +174,12 @@ class FilmchenExporter private constructor(
         running?.cancel()
     }
 
+    /** The original a "Replace original" left behind is in the trash now. */
+    fun originalTrashed() {
+        val done = _job.value as? ExportJob.Done ?: return
+        _job.value = done.copy(originalTrashed = true)
+    }
+
     /** [outcome] is in its manifest now. */
     fun recorded(outcome: ExportOutcome) {
         updatePending { it - outcome }
@@ -185,19 +218,20 @@ class FilmchenExporter private constructor(
                     enoughSpace(dir, plan)
                 }
                 if (!space) {
-                    outcome = ExportJob.Failed(plan.folder, noSpace = true)
+                    outcome = ExportJob.Failed(plan.folder, noSpace = true, video = plan.video != null)
                     return@launch
                 }
-                val files = if (plan.cuts) writeCuts(plan, dir) else listOf(writeFilm(plan, dir))
+                val files = if (plan.cuts || plan.direct) writeCuts(plan, dir) else listOf(writeFilm(plan, dir))
                 currentCoroutineContext().ensureActive()
                 // Half a publish would leave a pending file or trash the old film without a new one.
-                val published = withContext(NonCancellable) {
-                    publish(plan, files).also { (uris, _) ->
-                        val pending = ExportOutcome(plan.folder, plan.cuts, ExportRecord(now(), plan.content, uris), plan.deleteClips)
+                outcome = withContext(NonCancellable) {
+                    publish(plan, files).also { done ->
+                        // A single video has no manifest to record it in.
+                        if (plan.video != null) return@also
+                        val pending = ExportOutcome(plan.folder, plan.cuts, ExportRecord(now(), plan.content, done.uris), plan.deleteClips)
                         withContext(Dispatchers.IO) { updatePending { it + pending } }
                     }
                 }
-                outcome = ExportJob.Done(plan, published.first, published.second)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -205,6 +239,7 @@ class FilmchenExporter private constructor(
                 Log.w(TAG, "Export failed: ${e.javaClass.simpleName}" + ((e as? ExportException)?.errorCodeName?.let { " $it" } ?: ""))
                 outcome = ExportJob.Failed(
                     plan.folder, noSpace = e.isNoSpace(), analysisFailed = (_job.value as? ExportJob.Running)?.analyzing != null,
+                    video = plan.video != null,
                 )
             } finally {
                 // Clean cache before leaving Running so a subsequent export cannot race with this cleanup. Both inside
@@ -258,7 +293,7 @@ class FilmchenExporter private constructor(
             }
         }
         val out = File(dir, "film.mp4")
-        transformSdr(items, out) { progress(plan, work.renderProgress(it), plan.pieceAt(it)) }
+        transformSdr(items, out, plan.video?.source?.takenMs) { progress(plan, work.renderProgress(it), plan.pieceAt(it)) }
         return out
     }
 
@@ -332,6 +367,7 @@ class FilmchenExporter private constructor(
     /**
      * One file per piece, picture as recorded: only the range and "Ton aus"; the codec stays where it can. A photo
      * becomes a still clip of its hold time (with its zoom), in its own frame, so editing apps take it like a video.
+     * Also the way of a single video that is only cut or muted ([ExportPlan.direct]).
      */
     private suspend fun writeCuts(plan: ExportPlan, dir: File): List<File> {
         val photoMimes = withContext(Dispatchers.IO) { photoMimeTypes(plan) }
@@ -344,7 +380,7 @@ class FilmchenExporter private constructor(
             }
             val out = File(dir, "cut$i.mp4")
             val builder = if (p.photo) Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264) else Transformer.Builder(app).experimentalSetTrimOptimizationEnabled(true)
-            transform(builder, out, { it.start(item, out.path) }) {
+            transform(builder.dated(plan.video?.source?.takenMs), out, { it.start(item, out.path) }) {
                 progress(plan, (doneMs + it * p.lengthMs) / plan.totalMs)
             }
             doneMs += p.lengthMs
@@ -416,11 +452,26 @@ class FilmchenExporter private constructor(
      * [items] in a row as one file, for the film and the editor's preview: H.264 for messengers and older players,
      * whatever the clips were, and SDR, as gallery videos may be HDR (own clips are not).
      */
-    private suspend fun transformSdr(items: List<EditedMediaItem>, out: File, onProgress: (Float) -> Unit) {
+    private suspend fun transformSdr(items: List<EditedMediaItem>, out: File, takenMs: Long? = null, onProgress: (Float) -> Unit) {
         val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
-        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264), out, { it.start(composition, out.path) }, onProgress)
+        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264).dated(takenMs), out, { it.start(composition, out.path) }, onProgress)
+    }
+
+    /**
+     * A single video keeps its recording time inside the file too, else the media store and Immich sort it under
+     * today. The muxer is the Transformer's own default one, so trim optimization stays.
+     */
+    private fun Transformer.Builder.dated(takenMs: Long?): Transformer.Builder {
+        if (takenMs == null || takenMs <= 0) return this
+        val seconds = Mp4TimestampData.unixTimeToMp4TimeSeconds(takenMs)
+        return setMuxerFactory(
+            InAppMp4Muxer.Factory { entries ->
+                entries.removeAll { it is Mp4TimestampData }
+                entries.add(Mp4TimestampData(seconds, seconds))
+            },
+        )
     }
 
     /** Runs one Transformer export; cancelling the coroutine cancels it. [onProgress] gets 0..1. */
@@ -464,8 +515,10 @@ class FilmchenExporter private constructor(
      * Into the gallery: the new files first (pending, under a temporary name), then the last export of this kind
      * into the system trash, then the new files get their names; that order frees the names and never leaves
      * neither. A failure before the trash removes the new files again, after it brings the old ones back.
+     * "Replace original" of a single video is the same with the original as the old file; if that one cannot be
+     * trashed it stays and the new file keeps its "_edit" name.
      */
-    private suspend fun publish(plan: ExportPlan, files: List<File>): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
+    private suspend fun publish(plan: ExportPlan, files: List<File>): ExportJob.Done = withContext(Dispatchers.IO) {
         val resolver = app.contentResolver
         val path = listOfNotNull(albumPath, plan.subfolder).joinToString("/")
         val stamp = now()
@@ -477,6 +530,8 @@ class FilmchenExporter private constructor(
                     put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
                     put(MediaStore.MediaColumns.RELATIVE_PATH, path)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    // As the original, not today.
+                    plan.video?.source?.takenMs?.takeIf { it > 0 }?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
                 }
                 val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore insert failed")
                 inserted += uri
@@ -488,15 +543,18 @@ class FilmchenExporter private constructor(
             throw t
         }
         val trashedOld = mutableListOf<String>()
+        val original = plan.video?.takeIf { it.replace }
+        var originalKept = false
         try {
-            val replaced = existing(plan.replaces)
+            val replaced = existing(plan.replaces + listOfNotNull(original?.source?.uri))
             trashedOld += media.setTrashed(replaced, trashed = true, ask = false)
             // Not ours any more (a reinstall): it stays, no question in the middle of an export (the app may be in the
             // background); the new file gets " (1)", the sheet shows the real name.
             if (trashedOld.size < replaced.size) Log.w(TAG, "Only ${trashedOld.size} of ${replaced.size} old export files went to the trash")
+            originalKept = original != null && original.source.uri in replaced && original.source.uri !in trashedOld
             inserted.forEachIndexed { i, uri ->
                 val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, plan.names[i])
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, original?.takeUnless { originalKept }?.originalName ?: plan.names[i])
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                 }
                 // Else it would stay pending, invisible, and the system deletes it after a week.
@@ -512,7 +570,7 @@ class FilmchenExporter private constructor(
                 resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
             }.getOrNull() ?: plan.names[i]
         }
-        inserted.map(Uri::toString) to names
+        ExportJob.Done(plan, inserted.map(Uri::toString), names, originalKept = originalKept)
     }
 
     /** The outcomes not yet in a manifest; a broken file counts as none (the files are in the gallery anyway). */
@@ -566,7 +624,7 @@ class FilmchenExporter private constructor(
     /** The cache file and its copy in the gallery side by side, with a margin. */
     private fun enoughSpace(dir: File, plan: ExportPlan): Boolean {
         // The film's bitrate grows about with its pixels.
-        val bytesPerSecond = if (plan.cuts) CUTS_BYTES_PER_S else FILM_BYTES_PER_S * plan.width * plan.height / (1920 * 1080)
+        val bytesPerSecond = if (plan.cuts || plan.direct) CUTS_BYTES_PER_S else FILM_BYTES_PER_S * plan.width * plan.height / (1920 * 1080)
         val needed = 2 * plan.totalMs / 1000 * bytesPerSecond + MARGIN_BYTES
         return StatFs(dir.path).availableBytes > needed
     }

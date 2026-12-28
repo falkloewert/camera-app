@@ -124,7 +124,7 @@ internal fun EditorTimeline(
     media: EditorMedia,
     gestures: TimelineGestures,
     fling: Fling,
-    onAdd: () -> Unit,
+    onAdd: (() -> Unit)?, // null = nothing can be added
     readOnly: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -171,7 +171,7 @@ internal fun EditorTimeline(
                 PieceView(span, index + 1, layout.spans.size, left, viewWidth, margin, span.piece.id == selectedId, readOnly, layout.pxPerMs, media, handler, fingers)
             }
         }
-        if (!readOnly) {
+        if (!readOnly && onAdd != null) {
             val addSize = with(density) { ADD_SIZE.toPx() }
             val addGap = with(density) { 8.dp.toPx() }
             val addX = minOf(layout.widthPx - left + addGap, viewWidth - addSize - addGap)
