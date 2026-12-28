@@ -426,6 +426,6 @@ internal val viewerInsets: WindowInsets
 private val SCRIM = Color.Black.copy(alpha = 0.75f)
 
 /** Dark enough behind the upper of two rows, where the plain gradient is still nearly clear. */
-private val RANGE_SCRIM = Brush.verticalGradient(0f to Color.Transparent, 0.25f to SCRIM.copy(alpha = 0.5f), 1f to SCRIM)
+private val RANGE_SCRIM = Brush.verticalGradient(0f to Color.Transparent, 0.15f to SCRIM.copy(alpha = 0.6f), 1f to SCRIM)
 private val LEAVE_DISTANCE = 110.dp
 private const val CONTROLS_MS = 3_000L
