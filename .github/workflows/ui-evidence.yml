@@ -152,11 +152,12 @@ jobs:
           (
             set -euo pipefail
             t0=$SECONDS
+            # The package mirror is sometimes slow (minutes): wait, the limit only catches a real hang.
             if ! command -v ffmpeg >/dev/null 2>&1; then
-              timeout 120 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
-                nice -n 10 apt-get update -qq -o Acquire::http::Timeout=30 </dev/null
-              timeout 120 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
-                nice -n 10 apt-get install -y -qq --no-install-recommends \
+              timeout 600 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
+                nice -n 10 apt-get update -q -o Acquire::http::Timeout=30 </dev/null
+              timeout 600 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
+                nice -n 10 apt-get install -y -q --no-install-recommends \
                 -o Acquire::http::Timeout=30 \
                 -o Dpkg::Options::="--force-confdef" \
                 -o Dpkg::Options::="--force-confold" \
