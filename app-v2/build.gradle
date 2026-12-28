@@ -17,6 +17,17 @@ android {
         def (major, minor, patch) = appVersion.tokenize('.').collect { it.toInteger() }
         versionCode = major * 10000 + minor * 100 + patch
         versionName = appVersion
+        // Optional comma-separated ABI filter (e.g. -PabiFilters=x86_64 for x86_64 emulator smoke builds).
+        // Unset keeps all ABIs for Android CI, releases, and local device builds.
+        def abiFilterList = providers.gradleProperty('abiFilters').orNull
+                ?.split(',')
+                ?.collect { it.trim() }
+                ?.findAll { !it.isEmpty() }
+        if (abiFilterList) {
+            ndk {
+                abiFilters.addAll(abiFilterList)
+            }
+        }
     }
 
     // Release key from release.yml's secrets; without them (PC test builds) release is signed with the debug key.

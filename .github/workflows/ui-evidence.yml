@@ -1,5 +1,14 @@
 name: UI Evidence (Emulator Smoke)
 
+# Since 2026-12-28 this workflow starts the emulator itself (instead of reactivecircus/android-emulator-runner),
+# builds x86_64 only and runs build and emulator setup in parallel: about 5 instead of 9-10 minutes.
+# ROLLBACK if it hangs or flakes for reasons that are not the app:
+#   m=$(git log origin/master --merges --grep=kamera-app-oberflachentest --format=%h | tail -1)
+#   git checkout "$m^1" -- .github/workflows/ui-evidence.yml   # old, slower workflow; works with today's script
+#   (check `git log $m..origin/master -- .github/workflows/ui-evidence.yml` first and keep later changes)
+# If the walk itself flakes: undo the UI-dump reuse in scripts/emulator-smoke.sh (find_ui, dump_ui, 0.5 s polling),
+# but keep test steps that were added after this change.
+
 on:
   # Every PR: the smoke is a required check, so PRs without app changes need it too. The `changes` job
   # skips the emulator job for them, and a skipped job counts as passed.
@@ -70,20 +79,21 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-cleanup: never
 
-      - name: Install Android Rust targets and cargo-ndk
-        run: ./scripts/setup-panorama.sh
-
-      - name: Build Debug APK (app-v2)
-        run: |
-          chmod +x ./gradlew ./scripts/emulator-smoke.sh
-          ./gradlew --no-daemon :app-v2:assembleDebug
-
-      - name: Install ffmpeg (black-frame check, #238)
-        run: |
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          fi
+      - name: Cache Rust cargo-ndk & x86_64 stitcher build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-ndk
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/registry/src/
+            ~/.cache/panorama-cargo-target/
+          key: cargo-pano-x86_64-${{ runner.os }}-ndk4.1.2-${{ hashFiles('rust/panorama-stitcher/Cargo.toml', 'rust/panorama-stitcher/Cargo.lock') }}
+          restore-keys: |
+            cargo-pano-x86_64-${{ runner.os }}-ndk4.1.2-
 
       - name: Enable KVM group permissions
         run: |
@@ -93,19 +103,149 @@ jobs:
             sudo udevadm trigger --name-match=kvm
           fi
 
-      - name: Run UI smoke test & capture screenshots/video in Emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: default
-          profile: pixel_6
-          cores: 4
-          disk-size: 2048M
-          ram-size: 4096M
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
-          disable-animations: true
-          script: ./scripts/emulator-smoke.sh app-v2/build/outputs/apk/debug/app-v2-debug.apk build/ui-evidence
+      - name: Build Debug APK (x86_64), boot Emulator & run UI smoke test
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew ./scripts/emulator-smoke.sh
+
+          BUILD_LOG="$RUNNER_TEMP/build-apk.log"
+          FFMPEG_LOG="$RUNNER_TEMP/install-ffmpeg.log"
+          SDK_LOG="$RUNNER_TEMP/prepare-avd.log"
+          EMU_RUNTIME_LOG="$RUNNER_TEMP/emulator-runtime.log"
+
+          cleanup_emulator() {
+            local exit_code=$?
+            if [ "$exit_code" -ne 0 ]; then
+              for f in "$FFMPEG_LOG" "$SDK_LOG" "$BUILD_LOG" "$EMU_RUNTIME_LOG"; do
+                if [ -f "$f" ]; then
+                  echo "--- tail of $(basename "$f") ---" >&2
+                  tail -n 40 "$f" >&2 || true
+                fi
+              done
+            fi
+            if command -v adb >/dev/null 2>&1; then
+              adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup_emulator EXIT
+
+          export PATH="$HOME/.cargo/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+
+          # Stage 1 (parallel): build x86_64 APK, install ffmpeg, and download system image + create AVD.
+          # Run APK build and ffmpeg at lower CPU priority so AVD creation finishes sooner and QEMU starts earlier.
+          (
+            set -euo pipefail
+            t0=$SECONDS
+            rustup target add x86_64-linux-android
+            if ! command -v cargo-ndk >/dev/null 2>&1; then
+              nice -n 5 cargo install cargo-ndk --version '=4.1.2' --locked
+            fi
+            export PANORAMA_CARGO_TARGET_DIR="$HOME/.cache/panorama-cargo-target"
+            export PANORAMA_CARGO_JOBS=4
+            nice -n 5 ./gradlew --no-daemon -PabiFilters=x86_64 :app-v2:assembleDebug
+            echo "[timing] build-apk finished in $((SECONDS - t0))s"
+          ) >"$BUILD_LOG" 2>&1 </dev/null &
+          BUILD_PID=$!
+
+          (
+            set -euo pipefail
+            t0=$SECONDS
+            if ! command -v ffmpeg >/dev/null 2>&1; then
+              timeout 120 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
+                nice -n 10 apt-get update -qq -o Acquire::http::Timeout=30 </dev/null
+              timeout 120 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
+                nice -n 10 apt-get install -y -qq --no-install-recommends \
+                -o Acquire::http::Timeout=30 \
+                -o Dpkg::Options::="--force-confdef" \
+                -o Dpkg::Options::="--force-confold" \
+                ffmpeg </dev/null
+            fi
+            echo "[timing] ffmpeg ready in $((SECONDS - t0))s"
+          ) >"$FFMPEG_LOG" 2>&1 </dev/null &
+          FFMPEG_PID=$!
+
+          (
+            set -euo pipefail
+            t0=$SECONDS
+            if [ ! -x "$ANDROID_HOME/emulator/emulator" ]; then
+              (yes || true) | sdkmanager --install emulator --channel=0 >/dev/null
+            fi
+            if [ ! -d "$ANDROID_HOME/system-images/android-34/default/x86_64" ]; then
+              (yes || true) | sdkmanager --install 'system-images;android-34;default;x86_64' --channel=0 >/dev/null
+            fi
+            echo no | avdmanager create avd --force -n test --package 'system-images;android-34;default;x86_64' --device 'pixel_6'
+            printf 'hw.cpu.ncore=4\nhw.ramSize=4096M\ndisk.dataPartition.size=2048M\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
+            echo "[timing] avd created in $((SECONDS - t0))s"
+          ) >"$SDK_LOG" 2>&1 </dev/null &
+          SDK_PID=$!
+
+          rc=0
+          wait "$FFMPEG_PID" || rc=1
+          echo "::group::Install ffmpeg"
+          cat "$FFMPEG_LOG"
+          echo "::endgroup::"
+
+          wait "$SDK_PID" || rc=1
+          echo "::group::Prepare AVD"
+          cat "$SDK_LOG"
+          echo "::endgroup::"
+
+          if [ "$rc" -ne 0 ]; then
+            wait "$BUILD_PID" || true
+            echo "::group::Build Debug APK (x86_64)"
+            cat "$BUILD_LOG"
+            echo "::endgroup::"
+            exit "$rc"
+          fi
+
+          # Stage 2: boot emulator in the main shell while build-apk finishes any remaining work.
+          echo "::group::Boot Emulator"
+          t_emu=$SECONDS
+          nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test \
+            -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-metrics \
+            -camera-back emulated -camera-front emulated >"$EMU_RUNTIME_LOG" 2>&1 </dev/null &
+          EMU_PROC_PID=$!
+
+          adb start-server >/dev/null 2>&1 || true
+          deadline=$((SECONDS + 240))
+          while :; do
+            if ! kill -0 "$EMU_PROC_PID" 2>/dev/null; then
+              echo "ERROR: Emulator process exited prematurely" >&2
+              tail -n 60 "$EMU_RUNTIME_LOG" >&2 || true
+              exit 1
+            fi
+            boot="$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
+            if [ "$boot" = "1" ]; then
+              break
+            fi
+            if (( SECONDS >= deadline )); then
+              echo "ERROR: Emulator failed to boot within 240s" >&2
+              tail -n 60 "$EMU_RUNTIME_LOG" >&2 || true
+              exit 1
+            fi
+            sleep 1
+          done
+          adb -s emulator-5554 shell input keyevent 82 >/dev/null 2>&1 || true
+          adb -s emulator-5554 shell settings put global window_animation_scale 0.0
+          adb -s emulator-5554 shell settings put global transition_animation_scale 0.0
+          adb -s emulator-5554 shell settings put global animator_duration_scale 0.0
+          echo "[timing] emulator booted & ready in $((SECONDS - t_emu))s"
+          head -n 30 "$EMU_RUNTIME_LOG" || true
+          echo "::endgroup::"
+
+          wait "$BUILD_PID" || rc=1
+          echo "::group::Build Debug APK (x86_64)"
+          cat "$BUILD_LOG"
+          echo "::endgroup::"
+
+          if [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+
+          ANDROID_SERIAL=emulator-5554 ./scripts/emulator-smoke.sh \
+            app-v2/build/outputs/apk/debug/app-v2-debug.apk build/ui-evidence
 
       - name: Write UI Evidence summary
         if: always()
