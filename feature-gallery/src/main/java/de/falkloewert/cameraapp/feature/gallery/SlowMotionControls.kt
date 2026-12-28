@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -22,11 +23,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToLong
+
+internal val SLOW_LABEL_WIDTH = 48.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,7 +38,8 @@ internal fun SlowMotionRow(range: SlowMotion, onChange: (SlowMotion, Long) -> Un
     val label = stringResource(R.string.gallery_slow_range)
     val color = CameraChromeColors.primaryGlyph
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.gallery_slow_motion), style = MaterialTheme.typography.labelMedium, color = color)
+        val side = Modifier.widthIn(min = SLOW_LABEL_WIDTH)
+        Text(stringResource(R.string.gallery_slow_motion), modifier = side, style = MaterialTheme.typography.labelMedium, color = color)
         RangeSlider(
             value = range.startMs.toFloat()..range.endMs.toFloat(),
             valueRange = 0f..range.durationMs.toFloat(),
@@ -58,6 +63,10 @@ internal fun SlowMotionRow(range: SlowMotion, onChange: (SlowMotion, Long) -> Un
                     }
                 }
             },
+        )
+        Text(
+            stringResource(R.string.gallery_slow_rate, range.factor.toString().removeSuffix(".0")),
+            modifier = side, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = color,
         )
     }
 }

@@ -254,7 +254,7 @@ internal fun Viewer(
                             if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
                         })
                     }
-                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs) {
+                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs, range != null) {
                         touches++
                         video.seek(it)
                     }
@@ -265,8 +265,10 @@ internal fun Viewer(
                         return@Row
                     }
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                    Action(R.drawable.ic_gallery_share, stringResource(if (edited) R.string.gallery_share_original else R.string.gallery_share)) { hand(share(context, listOf(capture))) }
-                    Action(R.drawable.ic_gallery_edit, stringResource(if (edited) R.string.gallery_edit_original else R.string.gallery_edit)) { hand(edit(context, capture)) }
+                    val shareLabel = stringResource(if (edited) R.string.gallery_share_original else R.string.gallery_share)
+                    val editLabel = stringResource(if (edited) R.string.gallery_edit_original else R.string.gallery_edit)
+                    Action(R.drawable.ic_gallery_share, shareLabel) { hand(share(context, listOf(capture))) }
+                    Action(R.drawable.ic_gallery_edit, editLabel) { hand(edit(context, capture)) }
                     // A clip in a Filmchen's folder is the Filmchen's to delete.
                     if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
                 }
@@ -342,17 +344,20 @@ internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = tr
 }
 
 @Composable
-private fun SeekRow(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit) {
+private fun SeekRow(positionMs: Long, durationMs: Long, alignWithRange: Boolean, onSeek: (Long) -> Unit) {
+    // At high playback speed the player's clock can briefly run ahead of the final sample.
+    val position = positionMs.coerceIn(0, durationMs)
+    val side = if (alignWithRange) Modifier.widthIn(min = SLOW_LABEL_WIDTH) else Modifier
     val label = stringResource(R.string.gallery_position)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(durationText(positionMs), style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+        Text(durationText(position), modifier = side, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
         Slider(
-            value = positionMs.coerceIn(0, durationMs).toFloat(),
+            value = position.toFloat(),
             onValueChange = { onSeek(it.toLong()) },
             valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = label },
         )
-        Text(durationText(durationMs), style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+        Text(durationText(durationMs), modifier = side, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
     }
 }
 
