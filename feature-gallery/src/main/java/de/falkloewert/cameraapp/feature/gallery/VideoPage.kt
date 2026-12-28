@@ -36,6 +36,9 @@ import kotlinx.coroutines.delay
 @Stable
 internal class VideoState(private val context: Context) : Player.Listener {
     private var filtered = false
+
+    /** The picture shows another moment than [positionMs]; see [preview]. */
+    private var previewing = false
     private var player by mutableStateOf(newPlayer())
 
     private fun newPlayer(): ExoPlayer = ExoPlayer.Builder(context)
@@ -77,6 +80,7 @@ internal class VideoState(private val context: Context) : Player.Listener {
         ready = false
         failed = false
         player.pause()
+        previewing = false
         positionMs = 0
         if (uri == null) {
             setRange(null)
@@ -100,20 +104,33 @@ internal class VideoState(private val context: Context) : Player.Listener {
     }
 
     fun toggle() {
+        endPreview()
         if (player.playbackState == Player.STATE_ENDED) seek(0)
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else player.play()
     }
 
     fun pause() = player.pause()
 
+    /** Pauses and shows the picture at [ms] while the playhead stays, until [endPreview]. */
+    fun preview(ms: Long) {
+        player.pause()
+        previewing = true
+        player.seekTo(ms)
+    }
+
+    fun endPreview() {
+        if (previewing) seek(positionMs)
+    }
+
     fun seek(ms: Long) {
+        previewing = false
         positionMs = ms
         updateSpeed(ms)
         player.seekTo(ms)
     }
 
     suspend fun followPosition() {
-        while (true) {
+        while (!previewing) {
             positionMs = player.currentPosition
             updateSpeed(positionMs)
             // Wake at the next boundary even when crossing the lead-in at 8x.
@@ -133,7 +150,7 @@ internal class VideoState(private val context: Context) : Player.Listener {
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         playing = isPlaying
         // Also the end, which the loop above no longer sees.
-        if (!isPlaying) positionMs = player.currentPosition
+        if (!isPlaying && !previewing) positionMs = player.currentPosition
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {

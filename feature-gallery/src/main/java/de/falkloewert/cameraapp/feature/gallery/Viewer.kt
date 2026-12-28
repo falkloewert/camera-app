@@ -249,10 +249,10 @@ internal fun Viewer(
                 if (!capture.photo) {
                     if (range != null) {
                         SlowMotionRow(range, onChange = { next, position ->
-                            video.pause()
+                            video.preview(position)
                             video.setRange(next)
-                            video.seek(position)
                         }, onFinish = {
+                            video.endPreview()
                             if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
                         })
                     }
