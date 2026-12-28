@@ -52,6 +52,19 @@ internal class VideoState(context: Context) : Player.Listener {
     var positionMs by mutableLongStateOf(0)
         private set
 
+    var slowMotion by mutableStateOf<SlowMotion?>(null)
+        private set
+
+    fun setRange(range: SlowMotion?) {
+        slowMotion = range
+        updateSpeed(positionMs)
+    }
+
+    private fun updateSpeed(ms: Long) {
+        val speed = slowMotion?.speedAt(ms * 1000) ?: 1f
+        if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
+    }
+
     /** Loads the video, paused at its start; null empties the player. */
     fun show(uri: String?) {
         if (uri == this.uri) return
@@ -60,13 +73,14 @@ internal class VideoState(context: Context) : Player.Listener {
         failed = false
         positionMs = 0
         player.pause()
+        setRange(null)
         if (uri == null) return player.clearMediaItems()
         player.setMediaItem(MediaItem.fromUri(uri.toUri()))
         player.prepare()
     }
 
     fun toggle() {
-        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (player.playbackState == Player.STATE_ENDED) seek(0)
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else player.play()
     }
 
@@ -74,13 +88,19 @@ internal class VideoState(context: Context) : Player.Listener {
 
     fun seek(ms: Long) {
         positionMs = ms
+        updateSpeed(ms)
         player.seekTo(ms)
     }
 
     suspend fun followPosition() {
         while (true) {
             positionMs = player.currentPosition
-            delay(POSITION_MS)
+            updateSpeed(positionMs)
+            // Wake at the next boundary even when crossing the lead-in at 8x.
+            val nowUs = positionMs * 1000
+            val change = slowMotion?.nextChangeUs(nowUs)
+            val waitMs = change?.let { ((it - nowUs) / (1000 * player.playbackParameters.speed)).toLong() }
+            delay(waitMs?.coerceIn(1, POSITION_MS) ?: POSITION_MS)
         }
     }
 

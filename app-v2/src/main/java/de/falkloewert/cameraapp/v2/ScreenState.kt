@@ -24,6 +24,7 @@ import de.falkloewert.cameraapp.core.camera.TimeLapse
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapabilities
 import de.falkloewert.cameraapp.core.camera.capability.CameraCapability
 import de.falkloewert.cameraapp.core.camera.capability.ExposureRange
+import de.falkloewert.cameraapp.core.camera.capability.HighSpeedPlanner
 import de.falkloewert.cameraapp.core.camera.capability.LensFacing
 import de.falkloewert.cameraapp.core.camera.capability.VideoQuality
 import de.falkloewert.cameraapp.core.camera.capability.ZoomRange
@@ -693,13 +694,14 @@ internal fun rail(engine: CameraUiState, caps: CameraCapabilities, local: LocalS
 }
 
 /**
- * Buttons only in slow motion before recording, and only when there is a choice. Without a choice yet the
- * highest rate is active, as the engine then binds the highest.
+ * Buttons only in slow motion before recording, and only when there is a choice. Show the bound profile
+ * after fallback and the requested one while binding.
  */
 internal fun slowMotionRateChips(engine: CameraUiState, rates: List<Int>): List<SlowMotionRateChip> {
     val slower = rates.filter { it >= 2 * SLOW_MOTION_PLAYBACK_FPS }
     if (engine.mode != CaptureMode.SLOW_MOTION || engine.isRecording || slower.size < 2) return emptyList()
-    val active = engine.slowMotionFps?.takeIf { it in slower } ?: slower.last()
+    val active = engine.boundSlowMotionFps?.takeIf { engine.binding == BindingStatus.BOUND && it in slower }
+        ?: HighSpeedPlanner.preferredRate(slower, engine.slowMotionFps)
     return slower.map { SlowMotionRateChip(it, it / SLOW_MOTION_PLAYBACK_FPS, active = it == active) }
 }
 

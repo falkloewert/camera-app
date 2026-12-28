@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.v2
 
 import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.feature.filmchen.editor.VideoTool
+import de.falkloewert.cameraapp.feature.gallery.GalleryTool
 
 /** The half of the camera a mode belongs to; the Foto/Video switch picks one (docs/DESIGN-SYSTEM.md §6.5). */
 enum class CaptureWorld { PHOTO, VIDEO }
@@ -316,6 +317,10 @@ object ControlMap {
         appendLine("| Filmchen-Editor | Ort | Sichtbar |")
         appendLine("|---|---|---|")
         VideoTool.entries.forEach { appendLine("| ${it.label} `${it.name}` | Werkzeugleiste | An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl |") }
+        appendLine()
+        appendLine("| Galerie-Betrachter | Ort | Sichtbar |")
+        appendLine("|---|---|---|")
+        GalleryTool.entries.forEach { appendLine("| ${it.label} `${it.name}` | ${it.place} | ${it.visible} |") }
     }
 
     private fun worldLabel(world: CaptureWorld) = when (world) {

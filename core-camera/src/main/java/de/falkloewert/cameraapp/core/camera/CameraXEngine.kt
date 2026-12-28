@@ -621,6 +621,7 @@ class CameraXEngine(
                     ?.takeIf { current.mode == CaptureMode.PHOTO }
                     ?.let(::aspectOf),
                 night = useCases.boundNight,
+                slowMotionFps = useCases.boundSlowMotionFps,
                 nightRefused = current.mode == CaptureMode.PHOTO && CameraStateReducer.nightActive(current, caps) && !useCases.boundNight,
                 videoPhoto = current.mode == CaptureMode.VIDEO && !current.dual && useCases.imageCapture != null,
             ),

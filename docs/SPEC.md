@@ -108,7 +108,7 @@
 
 ### 4.5 Feature 7 – Zeitraffer & Zeitlupe (v1-Verhalten als v2-Vorgabe)
 - Video-Untermodi im Karussell: `Video · Zeitlupe · Zeitraffer` (nur anbieten, wenn Hardware High-Speed bzw. Modus unterstützt).
-- Stärken fest beim Start gewählt: **Zeitraffer** in festen Stufen von `2×` bis `3600×` (Vorgabe `5×`, 1800× für wachsende Pflanzen, #217, #377) oder `Auto`: Aufnahmezeit und Videolänge vorgeben, das Tempo folgt daraus, **Zeitlupe** geräteabhängig aus High-Speed-HAL (Pixel 9 Pro: `1/8× · 1/4×`, Vorgabe die stärkste Stufe `1/8×`, weil nur 240 fps am Pixel sicher mit Vorschau bindet).
+- Stärken fest beim Start gewählt: **Zeitraffer** in festen Stufen von `2×` bis `3600×` (Vorgabe `5×`, 1800× für wachsende Pflanzen, #217, #377) oder `Auto`: Aufnahmezeit und Videolänge vorgeben, das Tempo folgt daraus, **Zeitlupe** geräteabhängig aus High-Speed-HAL (Pixel 9 Pro: `1/8× · 1/4×`, Vorgabe `1/4×` bei 120 fps, sonst höchste verfügbare Rate, Rückfall bei fehlgeschlagener Bindung mit Vorschau).
 - Effekt steckt direkt als Aufnahmerate/Playback-Rate im gespeicherten Standard-MP4 (spielt in Galerie & Immich korrekt ab); Ton automatisch aus; gespeicherte Standard-Videoauflösung bleibt unberührt.
 - Zeitraffer in v2 (Issue #53): CameraX 1.7 bietet keinen. Ein `OverlayEffect` lässt nur jedes n-te Kamerabild zum Encoder (5× = 6 Bilder/s, 120× = alle 4 s, 1800× = jede Minute), danach schreibt `TimeLapseClip` die Zeitstempel ohne Neukodierung auf 30 fps um. Timer zeigt Aufnahmezeit und Cliplänge (`02:30 → 00:30`), Dateipräfix `FK_TLP_`.
 - Bewusst nicht (Falk, 2026-11-30): kein Ton im Zeitraffer (beschleunigt unbrauchbar). Offen (#220): Auto ohne feste Aufnahmezeit, das Tempo steht dann erst beim Stopp fest.
