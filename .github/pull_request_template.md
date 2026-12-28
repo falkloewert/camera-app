@@ -19,4 +19,4 @@ Closes #
 |---|---|
 | | |
 
-APK: CI-Artifact `camera-app-v2-debug-apk` (Neubau, Debug-Build `de.falkloewert.cameraapp.v2.debug`).
+Test-App: `scripts/testapp bereit <pr>` (eigene App am Pixel, Karte in Falks Testliste). APK auch als CI-Artifact `camera-app-v2-debug-apk`.
