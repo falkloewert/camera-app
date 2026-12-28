@@ -229,7 +229,7 @@ internal fun Viewer(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, SCRIM)))
+                    .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to SCRIM.copy(alpha = 0.55f), 1f to SCRIM))
                     .windowInsetsPadding(viewerInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
             ) {
                 Column(
