@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.PixelCopy
@@ -190,9 +191,13 @@ internal class FrozenFrame(private val view: PreviewView, arriving: ImageBitmap?
 
     // PERFORMANCE can report STREAMING before the dual compositor has produced a picture.
     // COMPATIBLE waits for the TextureView update. Keep the low-power SurfaceView for single cameras.
-    fun preparePreview(dual: Boolean) {
+    fun preparePreview(dual: Boolean, slowMotion: Boolean) {
+        val effect = if (slowMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { slowMotionPreviewEffect() }.getOrNull()
+        } else null
+        view.setRenderEffect(effect)
         aroundDual = dual || view.implementationMode == PreviewView.ImplementationMode.COMPATIBLE
-        view.implementationMode = if (dual) PreviewView.ImplementationMode.COMPATIBLE else PreviewView.ImplementationMode.PERFORMANCE
+        view.implementationMode = if (dual || effect != null) PreviewView.ImplementationMode.COMPATIBLE else PreviewView.ImplementationMode.PERFORMANCE
         if (dual) transition.streamState(false)
     }
 

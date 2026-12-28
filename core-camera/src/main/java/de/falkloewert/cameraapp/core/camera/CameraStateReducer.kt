@@ -24,6 +24,7 @@ sealed interface CameraEvent {
         val night: Boolean = false,
         val nightRefused: Boolean = false,
         val videoPhoto: Boolean = false,
+        val slowMotionFps: Int? = null,
     ) : CameraEvent
     data object DualStartTimedOut : CameraEvent
 
@@ -424,7 +425,7 @@ object CameraStateReducer {
             }
 
             is CameraAction.SetSlowMotionRate -> when {
-                action.fps == state.slowMotionFps -> ignore(state)
+                action.fps == state.slowMotionFps && (state.boundSlowMotionFps ?: action.fps) == action.fps -> ignore(state)
                 state.isRecording -> reject(state, CameraErrorCode.NOT_READY, "recording running")
                 !caps.isScanned || !caps.isEnriched -> awaitingEnrichment(state)
                 action.fps !in caps.forFacing(state.lens)?.slowMotionRates.orEmpty() ->
@@ -641,6 +642,7 @@ object CameraStateReducer {
                 boundPhotoAspect = event.photoAspect,
                 boundNight = event.night,
                 boundVideoPhoto = event.videoPhoto,
+                boundSlowMotionFps = event.slowMotionFps,
                 nightEstimateMs = null,
                 nightRefused = if (event.nightRefused) state.nightRefused + state.lens else state.nightRefused,
                 // The lens fell back to the normal session: night mode would only pretend.

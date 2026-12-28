@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -114,11 +115,30 @@ internal fun Viewer(
     var hdr by remember { mutableStateOf(false) }
     // Every touch of the controls keeps them a while longer over a playing video.
     var touches by remember { mutableIntStateOf(0) }
-    LaunchedEffect(settled?.uri) {
+    var saving by remember { mutableStateOf<Pair<Capture, SlowMotion>?>(null) }
+    var savedUri by remember { mutableStateOf<String?>(null) }
+    val saveError = stringResource(R.string.gallery_save_failed)
+    saving?.let { (source, range) ->
+        SavingCopy(source, range, onCancel = { saving = null }) { uri ->
+            saving = null
+            if (uri != null) savedUri = uri else scope.launch { snackbar.showSnackbar(saveError) }
+        }
+    }
+    LaunchedEffect(savedUri, captures) {
+        val uri = savedUri ?: return@LaunchedEffect
+        val index = captures.indexOfFirst { it.uri == uri }
+        if (index >= 0) {
+            pager.scrollToPage(index)
+            savedUri = null
+        }
+    }
+    LaunchedEffect(settled?.uri, settled?.durationMs) {
         zoomed = false
         hdr = false
         settled?.let(onSeen)
-        video.show(settled?.takeIf { !it.photo }?.uri)
+        video.pause()
+        val range = if (trash == null) settled?.readSlowMotion(context) else null
+        video.show(settled?.takeIf { !it.photo }?.uri, range)
     }
     LaunchedEffect(goTo, captures) {
         val page = captures.indexOfFirst { it.uri == goTo }
@@ -202,9 +222,20 @@ internal fun Viewer(
             }
         }
 
+        val range = video.slowMotion?.takeIf { video.uri == capture.uri && !video.failed && trash == null }
+        val showOriginal = range != null
         val presence = if (controls) Presence.SHOWN else Presence.GONE
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
-            TopControls(capture, onBack, onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null })
+            TopControls(
+                capture, onBack,
+                onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null },
+                onSave = range?.let { selected ->
+                    {
+                        video.pause()
+                        saving = capture to selected
+                    }
+                },
+            )
         }
         Presence(presence, Modifier.align(Alignment.BottomCenter)) {
             Column(
@@ -215,7 +246,16 @@ internal fun Viewer(
                     .padding(top = 24.dp, bottom = 8.dp),
             ) {
                 if (!capture.photo) {
-                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs) {
+                    if (range != null) {
+                        SlowMotionRow(range, onChange = { next, position ->
+                            video.pause()
+                            video.setRange(next)
+                            video.seek(position)
+                        }, onFinish = {
+                            if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
+                        })
+                    }
+                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs, range != null) {
                         touches++
                         video.seek(it)
                     }
@@ -226,8 +266,10 @@ internal fun Viewer(
                         return@Row
                     }
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                    Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) { hand(share(context, listOf(capture))) }
-                    Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) { hand(edit(context, capture)) }
+                    val shareLabel = stringResource(if (showOriginal) R.string.gallery_share_original else R.string.gallery_share)
+                    val editLabel = stringResource(if (showOriginal) R.string.gallery_edit_original else R.string.gallery_edit)
+                    Action(R.drawable.ic_gallery_share, shareLabel) { hand(share(context, listOf(capture))) }
+                    Action(R.drawable.ic_gallery_edit, editLabel) { hand(edit(context, capture)) }
                     // A clip in a Filmchen's folder is the Filmchen's to delete.
                     if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
                 }
@@ -237,7 +279,7 @@ internal fun Viewer(
 }
 
 @Composable
-private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?) {
+private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?, onSave: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -265,7 +307,17 @@ private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() ->
                 Icon(painterResource(R.drawable.ic_gallery_more), stringResource(R.string.gallery_more), tint = CameraChromeColors.primaryGlyph)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.gallery_open_with)) }, onClick = {
+                if (onSave != null) DropdownMenuItem(
+                    text = { Text(stringResource(R.string.gallery_save_copy)) },
+                    modifier = Modifier.testTag(GalleryTool.SLO_COPY.name),
+                    onClick = {
+                        menu = false
+                        onSave()
+                    },
+                )
+                DropdownMenuItem(text = {
+                    Text(stringResource(if (onSave != null) R.string.gallery_open_original else R.string.gallery_open_with))
+                }, onClick = {
                     menu = false
                     onOpenWith()
                 })
@@ -293,17 +345,20 @@ internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = tr
 }
 
 @Composable
-private fun SeekRow(positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit) {
+private fun SeekRow(positionMs: Long, durationMs: Long, alignWithRange: Boolean, onSeek: (Long) -> Unit) {
+    // At high playback speed the player's clock can briefly run ahead of the final sample.
+    val position = positionMs.coerceIn(0, durationMs)
+    val side = if (alignWithRange) Modifier.widthIn(min = SLOW_LABEL_WIDTH) else Modifier
     val label = stringResource(R.string.gallery_position)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(durationText(positionMs), style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+        Text(durationText(position), modifier = side, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
         Slider(
-            value = positionMs.coerceIn(0, durationMs).toFloat(),
+            value = position.toFloat(),
             onValueChange = { onSeek(it.toLong()) },
             valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = label },
         )
-        Text(durationText(durationMs), style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+        Text(durationText(durationMs), modifier = side, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
     }
 }
 

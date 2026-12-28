@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2.agent
 
 import de.falkloewert.cameraapp.feature.filmchen.editor.VideoTool
+import de.falkloewert.cameraapp.feature.gallery.GalleryTool
 import de.falkloewert.cameraapp.v2.Control
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -68,6 +69,15 @@ class AgentCoverageTest {
         Control.BUBBLE_LOOKS to "Blase: Aussehen, das prüft ein Screenshot besser als ein Befehl",
         Control.BUBBLE_BORDER to "Blase: Aussehen, das prüft ein Screenshot besser als ein Befehl",
     )
+
+    @Test
+    fun galleryToolsWithoutACommandHaveAReason() {
+        val withoutCommand = mapOf(
+            GalleryTool.SLO_RANGE to "noch nicht, der Kamera-Agent kann keine Aufnahme in der Galerie auswählen",
+            GalleryTool.SLO_COPY to "noch nicht, der Kamera-Agent kann keinen Galerie-Export starten",
+        )
+        assertEquals(GalleryTool.entries.toSet(), withoutCommand.keys)
+    }
 
     @Test
     fun editorToolsWithoutACommandHaveAReason() {
