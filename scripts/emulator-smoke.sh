@@ -133,6 +133,7 @@ tap_ui() {
   # shellcheck disable=SC2086
   adb shell input tap $coords
   invalidate_ui
+  sleep 0.3
 }
 
 parse_ui_contains() {
@@ -191,6 +192,7 @@ tap_ui_contains() {
   # shellcheck disable=SC2086
   adb shell input tap $coords
   invalidate_ui
+  sleep 0.3
 }
 
 # Checks that a captured screenshot is not black in the middle (e.g. SphereViewer GL surface, #330).

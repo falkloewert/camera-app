@@ -125,16 +125,17 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
 
           # Stage 1 (parallel): build x86_64 APK, install ffmpeg, and download system image + create AVD.
+          # Run APK build and ffmpeg at lower CPU priority so AVD creation finishes sooner and QEMU starts earlier.
           (
             set -euo pipefail
             t0=$SECONDS
             rustup target add x86_64-linux-android
             if ! command -v cargo-ndk >/dev/null 2>&1; then
-              cargo install cargo-ndk --version '=4.1.2' --locked
+              nice -n 5 cargo install cargo-ndk --version '=4.1.2' --locked
             fi
             export PANORAMA_CARGO_TARGET_DIR="$HOME/.cache/panorama-cargo-target"
             export PANORAMA_CARGO_JOBS=4
-            ./gradlew --no-daemon -PabiFilters=x86_64 :app-v2:assembleDebug
+            nice -n 5 ./gradlew --no-daemon -PabiFilters=x86_64 :app-v2:assembleDebug
             echo "[timing] build-apk finished in $((SECONDS - t0))s"
           ) >"$BUILD_LOG" 2>&1 </dev/null &
           BUILD_PID=$!
@@ -144,9 +145,9 @@ jobs:
             t0=$SECONDS
             if ! command -v ffmpeg >/dev/null 2>&1; then
               timeout 120 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
-                apt-get update -qq -o Acquire::http::Timeout=30 </dev/null
+                nice -n 10 apt-get update -qq -o Acquire::http::Timeout=30 </dev/null
               timeout 120 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
-                apt-get install -y -qq --no-install-recommends \
+                nice -n 10 apt-get install -y -qq --no-install-recommends \
                 -o Acquire::http::Timeout=30 \
                 -o Dpkg::Options::="--force-confdef" \
                 -o Dpkg::Options::="--force-confold" \
@@ -159,12 +160,11 @@ jobs:
           (
             set -euo pipefail
             t0=$SECONDS
-            (yes || true) | sdkmanager --licenses >/dev/null 2>&1 || true
             if [ ! -x "$ANDROID_HOME/emulator/emulator" ]; then
-              sdkmanager --install emulator --channel=0 >/dev/null
+              (yes || true) | sdkmanager --install emulator --channel=0 >/dev/null
             fi
             if [ ! -d "$ANDROID_HOME/system-images/android-34/default/x86_64" ]; then
-              sdkmanager --install 'system-images;android-34;default;x86_64' --channel=0 >/dev/null
+              (yes || true) | sdkmanager --install 'system-images;android-34;default;x86_64' --channel=0 >/dev/null
             fi
             echo no | avdmanager create avd --force -n test --package 'system-images;android-34;default;x86_64' --device 'pixel_6'
             printf 'hw.cpu.ncore=4\nhw.ramSize=4096M\ndisk.dataPartition.size=2048M\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
@@ -195,7 +195,7 @@ jobs:
           echo "::group::Boot Emulator"
           t_emu=$SECONDS
           nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test \
-            -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
+            -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-metrics \
             -camera-back emulated -camera-front emulated >"$EMU_RUNTIME_LOG" 2>&1 </dev/null &
           EMU_PROC_PID=$!
 
