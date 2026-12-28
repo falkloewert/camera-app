@@ -33,7 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,7 +104,9 @@ internal fun Viewer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pager = rememberPagerState(initialPage = captures.indexOf(first).coerceAtLeast(0)) { captures.size }
+    // Not saved: behind the editor new files move the numbers, [first] is what was last seen.
+    val count by rememberUpdatedState(captures.size)
+    val pager = remember { PagerState(currentPage = captures.indexOf(first).coerceAtLeast(0)) { count } }
     val capture = captures[pager.currentPage.coerceIn(captures.indices)]
     val settled = captures.getOrNull(pager.settledPage)
     val video = remember { VideoState(context) }
