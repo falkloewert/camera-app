@@ -5,7 +5,15 @@ set(TRIPLE_arm64-v8a aarch64-linux-android)
 set(TRIPLE_armeabi-v7a armv7-linux-androideabi)
 set(TRIPLE_x86 i686-linux-android)
 set(TRIPLE_x86_64 x86_64-linux-android)
-set(TARGET_DIR "${CMAKE_CURRENT_BINARY_DIR}/cargo")
+if(DEFINED ENV{PANORAMA_CARGO_TARGET_DIR} AND NOT "$ENV{PANORAMA_CARGO_TARGET_DIR}" STREQUAL "")
+    set(TARGET_DIR "$ENV{PANORAMA_CARGO_TARGET_DIR}")
+else()
+    set(TARGET_DIR "${CMAKE_CURRENT_BINARY_DIR}/cargo")
+endif()
+set(CARGO_JOBS "2")
+if(DEFINED ENV{PANORAMA_CARGO_JOBS} AND NOT "$ENV{PANORAMA_CARGO_JOBS}" STREQUAL "")
+    set(CARGO_JOBS "$ENV{PANORAMA_CARGO_JOBS}")
+endif()
 set(ARCHIVE "${TARGET_DIR}/${TRIPLE_${ANDROID_ABI}}/release/libpanorama_stitcher.a")
 file(GLOB RUST_SOURCES CONFIGURE_DEPENDS "${CRATE}/src/*.rs")
 find_program(CARGO cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
@@ -14,7 +22,7 @@ get_filename_component(CARGO_BIN "${CARGO}" DIRECTORY)
 add_custom_command(OUTPUT "${ARCHIVE}"
     COMMAND "${CMAKE_COMMAND}" -E env "ANDROID_NDK_HOME=${CMAKE_ANDROID_NDK}"
         "PATH=${CARGO_BIN}:$ENV{PATH}" "CARGO_TARGET_DIR=${TARGET_DIR}"
-        "${CARGO}" ndk -t "${ANDROID_ABI}" --platform 31 build --release --locked -j 2
+        "${CARGO}" ndk -t "${ANDROID_ABI}" --platform 31 build --release --locked -j "${CARGO_JOBS}"
     WORKING_DIRECTORY "${CRATE}"
     DEPENDS ${RUST_SOURCES} "${CRATE}/Cargo.toml" "${CRATE}/Cargo.lock"
     VERBATIM)
