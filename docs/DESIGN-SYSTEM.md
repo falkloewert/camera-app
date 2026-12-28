@@ -256,6 +256,8 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Raster `GRID` | Leiste, aufgeklappt | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ |
 | Seitenverhältnis `PHOTO_ASPECT` | Einstellungs-Blatt | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – |
 | Foto-Auflösung `PHOTO_RESOLUTION` | Einstellungs-Blatt | – | – | ✓ | – | – | – | – | – | – | – |
+| Zoom-Test (Dev) `ZOOM_TRIAL` | Einstellungs-Blatt | – | – | ✓ | – | – | – | – | – | – | – |
+| Live-Übersicht (Dev) `ZOOM_OVERVIEW` | Sucher | – | – | ✓ | – | – | – | – | – | – | – |
 | Video-Auflösung `VIDEO_QUALITY` | Einstellungs-Blatt | – | – | – | – | – | – | ✓ | – | – | ✓ |
 | Blasen-Griff `BUBBLE_SIZE` | an der Blase | – | – | – | ✓ | – | – | – | ✓ | – | – |
 | Blasen-Look `BUBBLE_LOOK` | an der Blase | – | – | – | ✓ | – | – | – | ✓ | – | – |

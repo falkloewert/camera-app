@@ -47,6 +47,8 @@ class AgentCoverageTest {
 
     /** No command of its own, with why. */
     private val withoutCommand = mapOf(
+        Control.ZOOM_TRIAL to "noch nicht, isolierter Dev-Test außerhalb der normalen Kamera",
+        Control.ZOOM_OVERVIEW to "nur Anzeige im Dev-Test, folgt dem Zoom",
         Control.GUIDE to "noch nicht, Zielpunkte erfordern eine reale Drehbewegung",
         Control.LEVEL to "nur Anzeige, folgt der Haltung des Geräts",
         Control.PANO_LENS to "noch nicht, eigene Kamera-Sitzung ohne freien Zoom",

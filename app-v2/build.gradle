@@ -61,10 +61,14 @@ android {
         localeFilters += ['en']
     }
 
+    // Optional side-by-side installation for the field trial while Dev is used for other camera tests.
+    def zoomTrial = providers.gradleProperty('zoomTrial').isPresent()
+    sourceSets.debug.res.srcDir(zoomTrial ? 'src/zoomTrial/res' : 'src/dev/res')
+
     buildTypes {
         // Own package for debug builds: a release (other key) can never be updated over one, both live side by side.
         debug {
-            applicationIdSuffix '.debug'
+            applicationIdSuffix zoomTrial ? '.debug.zoom' : '.debug'
         }
         release {
             signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.debug
