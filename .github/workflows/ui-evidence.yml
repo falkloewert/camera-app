@@ -111,7 +111,9 @@ jobs:
           }
           trap cleanup_emulator EXIT
 
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export PATH="$HOME/.cargo/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
 
           # Run APK build (x86_64 only), ffmpeg install, and emulator setup/boot in parallel.
           (
@@ -149,7 +151,7 @@ jobs:
               sdkmanager --install 'system-images;android-34;default;x86_64' --channel=0 >/dev/null
             fi
             echo no | avdmanager create avd --force -n test --package 'system-images;android-34;default;x86_64' --device 'pixel_6'
-            printf 'hw.cpu.ncore=4\nhw.ramSize=4096M\ndisk.dataPartition.size=2048M\n' >> "$HOME/.android/avd/test.avd/config.ini"
+            printf 'hw.cpu.ncore=4\nhw.ramSize=4096M\ndisk.dataPartition.size=2048M\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
             echo "[timing] avd created in $((SECONDS - t0))s"
 
             nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test \
