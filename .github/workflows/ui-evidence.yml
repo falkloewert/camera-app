@@ -95,6 +95,22 @@ jobs:
           restore-keys: |
             cargo-pano-x86_64-${{ runner.os }}-ndk4.1.2-
 
+      - name: Name the runner image
+        id: image
+        run: |
+          echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+          echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      # The package mirror is at times so slow that ffmpeg did not arrive within 10 minutes. After a new runner
+      # image the packages of the one before are tried first.
+      - name: Cache ffmpeg packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ffmpeg-debs/*.deb
+          key: ffmpeg-debs-${{ steps.image.outputs.os }}-${{ steps.image.outputs.version }}
+          restore-keys: |
+            ffmpeg-debs-${{ steps.image.outputs.os }}-
+
       - name: Enable KVM group permissions
         run: |
           if [ -e /dev/kvm ]; then
@@ -152,16 +168,22 @@ jobs:
           (
             set -euo pipefail
             t0=$SECONDS
-            # The package mirror is sometimes slow (minutes): wait, the limit only catches a real hang.
             if ! command -v ffmpeg >/dev/null 2>&1; then
-              timeout 600 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
-                nice -n 10 apt-get update -q -o Acquire::http::Timeout=30 </dev/null
-              timeout 600 sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 \
-                nice -n 10 apt-get install -y -q --no-install-recommends \
-                -o Acquire::http::Timeout=30 \
-                -o Dpkg::Options::="--force-confdef" \
-                -o Dpkg::Options::="--force-confold" \
-                ffmpeg </dev/null
+              debs="$HOME/.cache/ffmpeg-debs"
+              apt=(sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 nice -n 10 apt-get -q
+                -o Acquire::http::Timeout=30 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+              if compgen -G "$debs/*.deb" >/dev/null \
+                && timeout 300 "${apt[@]}" install -y --no-install-recommends "$debs"/*.deb </dev/null; then
+                echo "ffmpeg installed from the cached packages"
+              else
+                # The mirror is sometimes slow (minutes): wait, the limit only catches a real hang.
+                sudo rm -rf "$debs"
+                mkdir -p "$debs/partial"
+                timeout 600 "${apt[@]}" update </dev/null
+                timeout 600 "${apt[@]}" -o Dir::Cache::archives="$debs" \
+                  install -y --no-install-recommends ffmpeg </dev/null
+              fi
+              ffmpeg -version >/dev/null
             fi
             echo "[timing] ffmpeg ready in $((SECONDS - t0))s"
           ) >"$FFMPEG_LOG" 2>&1 </dev/null &

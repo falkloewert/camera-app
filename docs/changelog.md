@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-29 (CI: ffmpeg aus dem Zwischenspeicher)** Der Oberflächentest auf GitHub holt ffmpeg nicht mehr bei jedem Lauf vom Paketserver. Der war zeitweise so langsam, dass der Lauf nach 10 Minuten abbrach, bevor die App startete (#391).
 - **2026-12-29 (Zeitlupe teilen wie eingestellt, #400)** „Share“ verschickt eine Zeitlupe mit eingestelltem Bereich jetzt so, wie die Galerie sie spielt, auch aus der Übersicht. „Share original“ steht dafür im ⋮. Ohne Bereich geht wie bisher die Datei selbst raus. Die Zeiten unter dem Video zeigen jetzt die echte Spielzeit statt der Dateilänge.
 - **2026-12-28 (Zeitlupen-Bereich ruhiger)** Die Punkte der Zeitlupen-Auswahl in der Galerie stehen auf einem festen Raster und verschieben sich beim Ziehen nicht mehr. Außen weniger, innen mehr und kräftiger, keine Lücke und keine halben Punkte an den Griffen. Griffe kürzer als die Abspiel-Linie, dunklerer Verlauf hinter der Zeile. Die Abspiel-Linie bleibt beim Ziehen der Griffe stehen, das Bild zeigt solange die Grenze.
 
