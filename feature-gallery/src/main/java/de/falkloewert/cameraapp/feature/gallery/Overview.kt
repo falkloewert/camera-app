@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -286,6 +287,11 @@ private fun Tile(
     onOpen: () -> Unit,
 ) {
     val picture by produceState(tiles.cached(capture.uri), capture.uri) { if (value == null) value = tiles.load(capture.uri.toUri()) }
+    val context = LocalContext.current
+    // As long as it plays in the viewer, like the clock there.
+    val lengthMs by produceState(capture.durationMs, capture) {
+        value = capture.readChosenRange(context)?.let { it.playedMs(it.durationMs) } ?: capture.durationMs
+    }
     val description = capture.description()
     val selectLabel = stringResource(R.string.gallery_select)
     val inset by animateDpAsState(if (selected) 10.dp else 0.dp, tween(TAP_MS), label = "inset")
@@ -333,7 +339,7 @@ private fun Tile(
             ) {
                 Icon(painterResource(badge), contentDescription = null, tint = CameraChromeColors.primaryGlyph, modifier = Modifier.size(14.dp))
                 if (!capture.photo) {
-                    Text(durationText(capture.durationMs), style = MaterialTheme.typography.labelSmall, color = CameraChromeColors.primaryGlyph)
+                    Text(durationText(lengthMs), style = MaterialTheme.typography.labelSmall, color = CameraChromeColors.primaryGlyph)
                 }
             }
         }

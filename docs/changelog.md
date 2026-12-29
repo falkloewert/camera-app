@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-29 (Übersicht zeigt die Spielzeit einer Zeitlupe, #402)** Die Kachel einer Zeitlupe mit eingestelltem Bereich zeigt jetzt dieselbe Länge wie der Betrachter (z. B. 0:14 statt 0:20).
 - **2026-12-29 (Projekte aus Test-Apps bleiben)** `scripts/testapp aufraeumen` legt Projekte einer erledigten Test-App nach „Falks Kamera Dev“ (Name der Test-App, eigene Namen bleiben), prüft die Ankunft und löscht erst dann die App. Falk wird nicht mehr gefragt.
 - **2026-12-28 (Videos in der App bearbeiten, #389)** „Edit“ bei einem Video öffnet den Projekt-Editor für nur dieses Video. „Save copy“ schreibt `<Name>_edit.mp4` mit der Aufnahmezeit des Originals, nur gekürzt oder stumm möglichst ohne Neuberechnen. „Replace original“ legt das Original in den Papierkorb (gesperrt, wenn ein Projekt es braucht), „Add to project“ macht daraus ein Projekt. „Edit in another app“ liegt im ⋮ der Galerie.
 - **2026-12-29 (Editor: Bilder sofort, Übergang ohne Ruckeln, #389)** ‹ › zeigt das nächste Bild sofort: Die Bilder um die Linie sind schon dekodiert (`FrameWindow`), der Player zieht nach. Am Wechsel zweier Stücke hält das Bild nicht mehr an, ein zweiter Decoder hat das nächste Stück bereit, und das Tempo gilt ab dem Schnitt statt eine halbe Sekunde später. Neben der Tempo-Pille steht rechts „auf 1×“. Zurück direkt nach „Make project“ macht das Projekt rückgängig.
