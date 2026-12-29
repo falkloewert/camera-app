@@ -27,6 +27,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.RawResourceDataSource
@@ -117,6 +118,8 @@ internal fun PreviewState.syncPlayer(
     val rates = committed.timed.associate { it.piece.id to it.playbackRate }
     val currentRates by rememberUpdatedState(rates)
     val currentCommitted by rememberUpdatedState(committed)
+    // The fastest the preview has sound at, less if the device refuses that.
+    var soundUpTo by remember { mutableStateOf(MAX_PLAYBACK_WITH_AUDIO) }
     val stillOutput = remember {
         val main = Handler(Looper.getMainLooper())
         object : ImageOutput {
@@ -172,6 +175,17 @@ internal fun PreviewState.syncPlayer(
                 // in the preview; the export (#90) mutes exactly. Per-piece audio processing if it bothers.
                 player.volume = if (mediaItem?.mediaId in currentMuted) 0f else 1f
                 player.setPlaybackRate(currentRates[mediaItem?.mediaId] ?: 1.0)
+            }
+
+            override fun onPlaybackParametersChanged(parameters: PlaybackParameters) {
+                // Android refused this speed for the sound, and the picture follows the sound's clock: go on without it.
+                val rate = currentRates[currentId] ?: 1.0
+                if (rate > 1.0 && parameters.speed < rate * 0.99) soundUpTo = minOf(soundUpTo, rate * 0.99)
+            }
+
+            // The sound was just switched off for a fast piece (or on again): its clock may have left the speed at 1x.
+            override fun onTracksChanged(tracks: Tracks) {
+                if (currentCommitted.timed.firstOrNull { it.piece.id == currentId }?.missing != true) player.setPlaybackRate(currentRates[currentId] ?: 1.0)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -249,11 +263,11 @@ internal fun PreviewState.syncPlayer(
         player.volume = if (isMissing || currentId in mutedIds) 0f else 1f
     }
     LaunchedEffect(rates, currentId) { player.setPlaybackRate(rates[currentId] ?: 1.0) }
-    // ExoPlayer's audio sink caps the speed at 8x (DefaultAudioSink.MAX_PLAYBACK_SPEED). Faster pieces run
-    // video-only in the preview, else the audio clock held picture and line at 8x; the saved file has their sound.
+    // ExoPlayer's sound goes up to 8x (DefaultAudioSink.MAX_PLAYBACK_SPEED), on some devices less. Faster pieces run
+    // video-only in the preview, else the audio clock held picture and line back; the saved file has their sound.
     var audioDisabled by remember { mutableStateOf(false) }
-    LaunchedEffect(rates, currentId) {
-        val off = (rates[currentId] ?: 1.0) > MAX_PLAYBACK_WITH_AUDIO
+    LaunchedEffect(rates, currentId, soundUpTo) {
+        val off = (rates[currentId] ?: 1.0) > soundUpTo
         if (off != audioDisabled) {
             audioDisabled = off
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
