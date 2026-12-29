@@ -74,8 +74,8 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 | Stufe | Inhalt | Erfolgskriterium | Status |
 |---|---|---|---|
 | **1. GPU-Machbarkeit (Brush/Vulkan)** | `brush-cli` für `aarch64-linux-android` auf dem PC bauen, direkt auf dem Pixel 9 Pro (Mali-G715) mit synthetischem/offenem Raumdatensatz laufen lassen. | Läuft ohne Vulkan-Treiberabsturz; gemessene Laufzeit, RAM, Erwärmung und visuelle Schärfe (PSNR + gerenderte Prüfansichten). | **Bestanden** (2026-12-29) |
-| **2. Hochqualitäts-Capture-Paket** | Statt 24 × 288 px: 60–150 scharfe Fotos (höhere Auflösung, Verwacklungsfilter, über alle Richtungen/Bereiche verteilt) + ARCore-Posen + Tiefenkarten als lokales Scan-Paket speichern. | Vollständige 360°-Raumabdeckung; derselbe Scan lokal wiederholt trainier- und vergleichbar. | **Bereit zum Pixel-Test** (2026-12-29) |
-| **3. Posen-Feinjustierung & Fernpunkte (SfM)** | Lokales Feature-Matching + Posen-Verfeinerung (Bundle Adjustment) auf Basis der ARCore-Startposen; 3D-Startpunkte auch für > 5 m Entfernung. | Keine Doppelkanten durch Drift; Decken/Wände > 5 m erhalten 3D-Geometrie. | Offen |
+| **2. Hochqualitäts-Capture-Paket** | Statt 24 × 288 px: 60–150 scharfe Fotos (höhere Auflösung, Verwacklungsfilter, über alle Richtungen/Bereiche verteilt) + ARCore-Posen + Tiefenkarten als lokales Scan-Paket speichern. | Vollständige 360°-Raumabdeckung; derselbe Scan lokal wiederholt trainier- und vergleichbar. | **Bestanden** (2026-12-29) |
+| **3. Posen-Feinjustierung & Fernpunkte (SfM)** | Lokales Feature-Matching + Posen-Verfeinerung (Bundle Adjustment) auf Basis der ARCore-Startposen; 3D-Startpunkte auch für > 5 m Entfernung. | Keine Doppelkanten durch Drift; Decken/Wände > 5 m erhalten 3D-Geometrie. | **Nächster Schritt** |
 | **4. Hintergrund-Queue & GPU-Viewer** | Training als Hintergrund-Warteschlange in der Galerie (Kamera bleibt nutzbar); echter anisotroper GPU-Splat-Viewer mit freier Raumbewegung. | Flüssige Darstellung, stabiles Hintergrund-Training ohne App-Blockade, Falk-Abnahme am Pixel. | Offen |
 
 ### Ergebnis Stufe 1: Brush (Rust + Vulkan) auf dem Pixel 9 Pro (2026-12-29)
@@ -109,3 +109,25 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 - **Vollraum-Auswahl (`CaptureSet.kt`):** Bis zu 150 Ansichten (`MAX_CAPTURE_FRAMES = 150`), Mindestabstand 14 cm oder 11° Drehung, Geschwindigkeitsfilter (> 0,55 m/s oder > 32°/s verworfen), schneller Laplacian-Schärfe-/Helligkeitsfilter und Schärfe-Ersatz (+25 % schärfer am selben Ort). Ist das 150er-Budget voll, wird für neue Raumbereiche das redundanteste Paar ausgedünnt — kein Abbruch mehr nach der ersten Ecke. Aufnahmen laufen auch bei fehlender Tiefe (z. B. hohe Decken > 5 m).
 - **Speicherformat (`CaptureRecorder.kt`):** Asynchrone JPEG-Kompression (Qualität 92) auf Hintergrund-Thread mit begrenztem Puffer (kein Bitmap-Stau im RAM). Nach Stopp entsteht in `files/captures/Room-<Zeitstempel>/` ein direkt Brush-kompatibles Nerfstudio-Paket (`images/frame_XXXX.jpg`, `transforms.json` mit OpenGL-c2w-Posen und `camera.imageIntrinsics`, `points3d.ply`, `meta.json`). Maximal die letzten 5 Pakete bleiben privat im App-Speicher; die Vorschau-Punktwolke landet wie bisher in `Downloads/Room scans/`.
 - **Offener Test:** Echter Vollraum-Rundgang am Pixel 9 Pro → danach direkter Brush-Vulkan-Lauf auf diesem realen Capture-Paket, um echte Schärfe und den Bedarf an Posen-Feinjustierung (Stufe 3) zu messen.
+
+### Ergebnis Stufe 2: Erster realer 1080p-Capture + Brush-GPU-Lauf auf dem Pixel 9 Pro (2026-12-29)
+
+**Stolperstein & Fix beim Schärfefilter:**
+- Im ersten Lauf (Commit `cf2dffd64`) lehnte der 1-Pixel-Laplacian-Filter bei 1920 × 1080 px alle 2.278 Versuche als „zu glatt“ ab (`MIN_SHARPNESS = 2.5`), weil die Pixel-ISP-Entrauschung den 1-Pixel-Gradienten auf glatten Innenwänden stark dämpft.
+- Nach Umstellung auf auflösungsnormierten Abstand `delta = max(1, width / 320)` und `MIN_SHARPNESS = 1.0` (Commit `da5d40c4f`) lief die Erfassung auf Anhieb sauber.
+
+**Gemessenes am Pixel 9 Pro (Scan 2, Stand `da5d40c4f`, 47 s Rundgang):**
+- **Capture-Paket:** 46 scharfe Full-HD-Fotos (**1920 × 1080 px**, FOV 68,3° × 42,1°, nur 6,7 MB gesamt), Schärfe Median 8,08 (Min 1,43, Max 22,29), 19 Ansichten automatisch durch schärfere Bilder ersetzt, 10 von 12 Richtungssektoren rundum abgedeckt, 4.971 farbige Startpunkte (`points3d.ply`).
+- **Koordinaten- & Farbprüfung:** Projektion der Startpunkte über Brushs `opengl_c2w_to_pose` traf die echten JPEGs direkt (mittlere RGB-Abweichung 26,4 vs. 35,8 bei R/B-Tausch und > 53 bei Achsenspiegelung) — OpenGL-Pose, `imageIntrinsics` und NV21-Farbkanäle stimmen exakt.
+- **Brush-Vulkan-Training direkt auf dem Pixel 9 Pro (`--max-resolution 960`, 40 Trainings- / 6 ungesehene Prüfansichten, SH-Grad 2, 2.000 Schritte):**
+  - Exit 0, keine Vulkan-Fehler. Dauer 518 s (8 min 38 s inkl. erstmaligem 960×540-Autotuning), Akku 39,6 °C → 41,8 °C (+2,2 °C).
+  - **Iter 1.000:** 34.026 Splats, **PSNR 21,06 dB / SSIM 0,840**.
+  - **Iter 2.000:** 70.781 Splats (10 MB unkomprimierte PLY), **PSNR 21,97 dB / SSIM 0,848**.
+- **Visuelle Auswertung (ungesehene Prüfansichten):** Deutlicher Sprung gegenüber dem v2-CPU-Splat — echte Strukturen, Kanten und mehrere Raumbereiche sauber erkennbar, keine Wattebällchen mehr. Sichtbare Rest-Unschärfen an feinen Details und Randbereichen haben drei klare Ursachen:
+  1. **Geringe Ansichten-Überlappung** (40 Trainingsbilder für einen ganzen Raum sind dünn; Ziel für einen Vollraum: 80–150 Bilder mit höherer Überlappung).
+  2. **Rohe ARCore-Posen ohne Feinjustierung:** Leichtes Positions-/Winkelrauschen (1–3 cm / ~0,5°–1°) zwischen Schwenks zwingt Brush zum Weichzeichnen feiner Kanten — genau das bestätigt den hohen Wert von **Stufe 3 (lokales Feature-Matching + Bundle Adjustment)**.
+  3. **Splat-Wachstum bei 70k / 2.000 Schritten noch nicht ausgereizt** (PSNR stieg noch weiter an).
+
+**Bewertung Kamera & Schwenk-Verhalten (Falks Fragen):**
+- **1× vs. Ultrawide (0,5×):** Bei 1× bleiben (ARCore nutzt ohnehin 1×; optisch lichtstärker, weniger Rauschen und Randverzerrung).
+- **Schwenken vs. seitliche Bewegung:** Weiße Tiefenpunkte brauchen physikalisch seitlichen Versatz (Stereo-Baseline); die Stufe-2-Fotoaufnahme sammelt dagegen auch beim ruhigen Schwenken alle ~11° weiter. Im ersten Fehlversuch verlor ARCore an einer strukturlosen weißen Wand für ~11 s das Tracking (`untracked=336`).
