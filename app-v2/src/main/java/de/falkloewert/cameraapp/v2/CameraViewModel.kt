@@ -906,7 +906,7 @@ class CameraViewModel(
     /** "Edit" of a video in the gallery (#389), with the [range] chosen there (#222). */
     fun openVideoEditor(capture: Capture, range: SpeedRange? = null) {
         val source = VideoSource(
-            capture.uri, capture.name, capture.takenMs, inProjectFolder = capture.filmchen != null, slowMotion = capture.slowMotion,
+            capture.uri, capture.name, capture.takenMs, inProjectFolder = capture.filmchen != null, slowMotion = capture.slowMotion, timeLapse = capture.timeLapse,
         )
         _filmchenEditor.value = EditorRequest("", video = VideoDraft.of(source, capture.durationMs, range))
     }

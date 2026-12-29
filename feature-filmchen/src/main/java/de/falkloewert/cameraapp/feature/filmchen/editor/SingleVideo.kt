@@ -27,7 +27,7 @@ import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 
 /**
  * The gallery video being edited (#389). [inProjectFolder]: a clip of a project, which its original stays for.
- * [slowMotion]: one of our own.
+ * [slowMotion], [timeLapse]: one of our own, by its name.
  */
 data class VideoSource(
     val uri: String,
@@ -35,7 +35,10 @@ data class VideoSource(
     val takenMs: Long,
     val inProjectFolder: Boolean = false,
     val slowMotion: Boolean = false,
-)
+    val timeLapse: Boolean = false,
+) {
+    internal val kind get() = if (slowMotion) ClipKind.SLOW_MOTION else if (timeLapse) ClipKind.TIME_LAPSE else null
+}
 
 /**
  * One gallery video opened in the editor: a Filmchen with one piece that lives in memory only, never in the store.

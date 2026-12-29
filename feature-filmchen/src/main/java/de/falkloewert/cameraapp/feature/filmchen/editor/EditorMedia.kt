@@ -13,6 +13,9 @@ import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.PieceSpeeds
+import de.falkloewert.cameraapp.core.media.gallery.captureRateText
+import de.falkloewert.cameraapp.core.ui.R as CoreUiR
+import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +31,8 @@ import kotlin.math.roundToLong
  * What the editor needs to know about a clip file; [portrait] after the rotation tag, [shortSide] in pixels (0 =
  * unknown), [width] and [height] too. A [photo] has no duration (0), its piece holds the time it stands; [mimeType] tells the player its kind,
  * a content URI has no file extension. [frameMs] is one frame's length (average over the clip, 30 fps if unknown).
- * [realTimeRate]: how fast the file has to run for real time, see [realTimeRateOf].
+ * [realTimeRate]: how fast the file has to run for real time, see [realTimeRateOf]. [captureFps]: frames per second the
+ * camera took, null if the file does not say.
  */
 data class ClipInfo(
     val durationMs: Long,
@@ -40,7 +44,26 @@ data class ClipInfo(
     val width: Int = 0,
     val height: Int = 0,
     val realTimeRate: Double = 1.0,
-)
+    val captureFps: Float? = null,
+) {
+    /** By the file alone, null for all that runs as it was taken. */
+    internal val kind: ClipKind?
+        get() = when {
+            realTimeRate > 1.0 -> ClipKind.SLOW_MOTION
+            captureFps != null && captureFps > 0f && captureFps * frameMs / 1000 < 0.67 -> ClipKind.TIME_LAPSE
+            else -> null
+        }
+}
+
+/** Videos taken faster or slower than they play: the editor names them, so its 1x is not taken for a normal video's. */
+internal enum class ClipKind(val label: Int, val icon: Int) {
+    SLOW_MOTION(R.string.filmchen_editor_slow_motion, CoreUiR.drawable.ic_shutter_slow_motion),
+    TIME_LAPSE(R.string.filmchen_editor_time_lapse, CoreUiR.drawable.ic_shutter_time_lapse),
+    ;
+
+    /** "120 fps", "5×"; null if the file does not say. */
+    fun rateText(captureFps: Float?): String? = captureRateText(this == SLOW_MOTION, this == TIME_LAPSE, captureFps)
+}
 
 internal const val DEFAULT_FRAME_MS = 1000.0 / 30
 
@@ -102,7 +125,7 @@ internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
     val captureFps = extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
     return ClipInfo(
         duration, if (turned) w > h else h > w, minOf(w, h), frameMs = frameMs,
-        width = if (turned) h else w, height = if (turned) w else h, realTimeRate = realTimeRateOf(captureFps, frameMs),
+        width = if (turned) h else w, height = if (turned) w else h, realTimeRate = realTimeRateOf(captureFps, frameMs), captureFps = captureFps,
     )
 }
 

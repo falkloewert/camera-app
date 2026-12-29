@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,6 +66,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -127,6 +129,7 @@ internal fun EditorTimeline(
     fling: Fling,
     onAdd: (() -> Unit)?, // null = nothing can be added
     readOnly: Boolean,
+    kindOf: (FilmchenClip) -> ClipKind?,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -169,7 +172,7 @@ internal fun EditorTimeline(
             if (span.right < left - margin || span.x > left + viewWidth + margin) return@forEachIndexed
             // Keyed: while a handle moves the view, pieces come and go and the held handle must stay the same.
             key(span.piece.id) {
-                PieceView(span, index + 1, layout.spans.size, left, viewWidth, margin, span.piece.id == selectedId, readOnly, layout.pxPerMs, media, handler, fingers)
+                PieceView(span, kindOf(span.piece), index + 1, layout.spans.size, left, viewWidth, margin, span.piece.id == selectedId, readOnly, layout.pxPerMs, media, handler, fingers)
             }
         }
         if (!readOnly && onAdd != null) {
@@ -298,6 +301,7 @@ private fun Ruler(layout: TimelineLayout, left: Float, viewWidth: Float) {
 @Composable
 private fun PieceView(
     span: TimelineLayout.Span,
+    kind: ClipKind?,
     number: Int,
     count: Int,
     left: Float,
@@ -336,7 +340,7 @@ private fun PieceView(
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-            .clearAndSetSemantics(pieceSemantics(span, number, count, selected, readOnly, gestures)),
+            .clearAndSetSemantics(pieceSemantics(span, kind, number, count, selected, readOnly, gestures)),
     ) {
         if (span.missing) {
             Column(
@@ -351,21 +355,24 @@ private fun PieceView(
             }
         } else {
             Frames(span, from, to, pxPerMs, media)
+            RangeMark(span, from, to, pxPerMs, left, viewWidth, if (selected) HANDLE_WIDTH else 0.dp)
             // Its length bottom left, held at the view's left edge while the piece runs on past it.
-            if (minOf(x0 + width, viewWidth) - maxOf(x0, 0f) >= with(density) { MIN_LABEL_PIECE.toPx() }) {
+            val visible = with(density) { (minOf(x0 + width, viewWidth) - maxOf(x0, 0f)).toDp() }
+            if (visible >= MIN_LABEL_PIECE) {
                 val handle = if (selected && startsHere) HANDLE_WIDTH else 0.dp
-                Text(
-                    FilmchenLabels.seconds(span.piece.filmMs),
-                    fontSize = 10.sp,
-                    color = CameraChromeColors.primaryGlyph,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
+                Row(
+                    Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = with(density) { (-x0).coerceAtLeast(0f).toDp() } + handle + 4.dp, bottom = 4.dp)
                         .background(Color.Black.copy(alpha = 0.55f), MaterialTheme.shapes.extraSmall)
                         .padding(horizontal = 4.dp),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (kind != null && visible - handle >= MIN_KIND_PIECE) {
+                        Icon(painterResource(kind.icon), contentDescription = null, tint = CameraChromeColors.primaryGlyph, modifier = Modifier.padding(end = 2.dp).size(12.dp))
+                    }
+                    Text(FilmchenLabels.seconds(span.piece.filmMs), fontSize = 10.sp, color = CameraChromeColors.primaryGlyph, maxLines = 1, softWrap = false)
+                }
             }
             if (span.piece.muted && endsHere) {
                 Icon(
@@ -392,6 +399,7 @@ private fun PieceView(
 @Composable
 private fun pieceSemantics(
     span: TimelineLayout.Span,
+    kind: ClipKind?,
     number: Int,
     count: Int,
     selected: Boolean,
@@ -399,14 +407,15 @@ private fun pieceSemantics(
     gestures: TimelineGestures,
 ): SemanticsPropertyReceiver.() -> Unit {
     val piece = span.piece
-    val kind = when {
+    val name = when {
         span.missing -> R.string.filmchen_editor_missing
         piece.photo -> R.string.filmchen_editor_piece_photo
+        kind != null -> kind.label
         else -> R.string.filmchen_editor_piece_video
     }
     val description = listOfNotNull(
         stringResource(R.string.filmchen_export_piece, number, count),
-        stringResource(kind),
+        stringResource(name),
         if (piece.muted) stringResource(R.string.filmchen_editor_sound_off) else null,
     ).joinToString()
     // Unknown for a clip that went missing before it was ever measured: no "0,0 s", as on the piece itself.
@@ -434,6 +443,38 @@ private fun pieceSemantics(
     }
 }
 
+/**
+ * The piece's speed range (#222) on the visible part [from]..[to]: darker outside it, its tempo on top, as on the
+ * [SpeedStrip] where it is set. The label stays in view as long as there is room for it.
+ */
+@Composable
+private fun RangeMark(span: TimelineLayout.Span, from: Float, to: Float, pxPerMs: Float, left: Float, viewWidth: Float, handle: Dp) {
+    val speeds = span.speeds
+    val outside = speeds.outside ?: return
+    val density = LocalDensity.current
+    fun x(clipMs: Long) = span.x + (speeds.filmAt(clipMs.toDouble()) * pxPerMs).toFloat()
+    val start = x(speeds.from).coerceIn(from, to)
+    val end = x(speeds.to).coerceIn(start, to)
+    val shade = MaterialTheme.colorScheme.background.copy(alpha = 0.6f)
+    Box(Modifier.size(with(density) { (start - from).toDp() }, PIECE_HEIGHT).background(shade))
+    Box(Modifier.offset { IntOffset((end - from).roundToInt(), 0) }.size(with(density) { (to - end).toDp() }, PIECE_HEIGHT).background(shade))
+    val bar = with(density) { handle.toPx() }
+    val seen = maxOf(start, left, span.x + bar)..minOf(end, left + viewWidth, span.right - bar)
+    if (seen.endInclusive - seen.start < with(density) { MIN_LABEL_PIECE.toPx() }) return
+    Text(
+        FilmchenLabels.tempo(speeds.rate / outside),
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+        color = MaterialTheme.colorScheme.onPrimary,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .offset { IntOffset((seen.start - from + 4.dp.toPx()).roundToInt(), 6.dp.roundToPx()) }
+            .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.extraSmall)
+            .padding(horizontal = 4.dp),
+    )
+}
+
 /** Frames along the visible part, one per cell, at the time under the cell's middle (rounded, so zoom reuses them). */
 @Composable
 private fun Frames(span: TimelineLayout.Span, from: Float, to: Float, pxPerMs: Float, media: EditorMedia) {
@@ -450,7 +491,7 @@ private fun Frames(span: TimelineLayout.Span, from: Float, to: Float, pxPerMs: F
 }
 
 @Composable
-private fun Frame(piece: FilmchenClip, timeMs: Long, sizePx: Int, media: EditorMedia, modifier: Modifier) {
+internal fun Frame(piece: FilmchenClip, timeMs: Long, sizePx: Int, media: EditorMedia, modifier: Modifier) {
     val bitmap by produceState<Bitmap?>(null, piece.uri, timeMs) { value = media.thumb(piece.uri, timeMs, sizePx) }
     bitmap?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
 }
@@ -496,7 +537,7 @@ private fun Handle(pieceX: Float, pieceWidth: Float, top: Int, left: Boolean, ge
                 .background(MaterialTheme.colorScheme.primary),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.width(2.dp).height(22.dp).background(Color(0xFF555555)))
+            Box(Modifier.width(2.dp).height(22.dp).background(HANDLE_GRIP))
         }
     }
 }
@@ -589,10 +630,12 @@ internal val TILE_STEP = 68.dp // tile + gap, also for the auto-scroll
 private val PIECE_TOP = CONTROLS_HEIGHT + 8.dp
 private val ADD_SIZE = 40.dp
 private val MIN_LABEL_PIECE = 40.dp
+private val MIN_KIND_PIECE = 56.dp // the kind's sign before the length
 private val PIECE_HEIGHT = 64.dp
 private val HANDLE_WIDTH = 18.dp
 private val HANDLE_TOUCH = 48.dp
-private val CELL_WIDTH = 44.dp
+internal val HANDLE_GRIP = Color(0xFF555555)
+internal val CELL_WIDTH = 44.dp
 private val TILE_WIDTH = 60.dp
 private val TILE_HEIGHT = 84.dp
 private const val FRAME_STEP_MS = 500L

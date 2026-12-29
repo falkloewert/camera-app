@@ -21,7 +21,6 @@ internal fun SlowMotionRow(range: SlowMotion, onChange: (SlowMotion, Long) -> Un
         endMs = range.endMs,
         fromMs = 0,
         toMs = range.durationMs,
-        slowInside = true,
         onChange = { start, end ->
             val next = range.move(start, end)
             if (next != range) onChange(next, if (next.startMs != range.startMs) next.startMs else next.endMs - 1)

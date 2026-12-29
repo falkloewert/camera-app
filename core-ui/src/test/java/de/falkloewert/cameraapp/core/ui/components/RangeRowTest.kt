@@ -17,10 +17,4 @@ class RangeRowTest {
             assertTrue(dots.zipWithNext().all { (a, b) -> b.x - a.x < 15f })
         }
     }
-
-    @Test fun aRangeThatIsNotSlowerKeepsAllItsDots() {
-        val dots = rangeDots(270f, 70f, 210f, 7f, slowInside = false)
-        assertEquals(rangeDots(270f, 0f, 0f, 7f).size, dots.size)
-        assertTrue(dots.all { it.inside == (it.x in 70f..210f) })
-    }
 }

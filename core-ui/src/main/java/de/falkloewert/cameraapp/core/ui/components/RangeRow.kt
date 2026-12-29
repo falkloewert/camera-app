@@ -36,7 +36,7 @@ private val DOT_STEP = 7.dp
 
 /**
  * Two handles at [startMs] and [endMs] of a video from [fromMs] until [toMs]: between them it runs at [tempo]. The dots
- * stand further apart where it is slower ([slowInside]). [onChange] gets both ends as the finger has them, uncut.
+ * stand further apart in it, where it is slower. [onChange] gets both ends as the finger has them, uncut.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,7 +49,6 @@ fun RangeRow(
     endMs: Long,
     fromMs: Long,
     toMs: Long,
-    slowInside: Boolean,
     onChange: (startMs: Long, endMs: Long) -> Unit,
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
@@ -75,7 +74,7 @@ fun RangeRow(
                     fun x(ms: Long) = size.width * (ms - fromMs) / (toMs - fromMs).coerceAtLeast(1)
                     val left = x(startMs)
                     val right = x(endMs)
-                    for (dot in rangeDots(size.width, left, right, DOT_STEP.toPx(), slowInside)) {
+                    for (dot in rangeDots(size.width, left, right, DOT_STEP.toPx())) {
                         // Dots fade out under a handle, so none is cut in half or pops while dragging.
                         val away = minOf(abs(dot.x - left), abs(dot.x - right)).toDp()
                         val shown = ((away - 4.dp) / 4.dp).coerceIn(0f, 1f)
@@ -106,12 +105,12 @@ internal data class RangeDot(val x: Float, val inside: Boolean)
  * One fixed grid over the whole clip, every other dot left out on the slower side: the handles decide which dots show,
  * never where.
  */
-internal fun rangeDots(width: Float, left: Float, right: Float, step: Float, slowInside: Boolean = true): List<RangeDot> {
+internal fun rangeDots(width: Float, left: Float, right: Float, step: Float): List<RangeDot> {
     // Even, so that both ends of the clip keep their dot.
     val cells = (width / step / 2).roundToInt().coerceAtLeast(1) * 2
     return (0..cells).mapNotNull { index ->
         val x = width * index / cells
         val inside = x in left..right
-        if (inside && slowInside && index % 2 == 1) null else RangeDot(x, inside)
+        if (inside && index % 2 == 1) null else RangeDot(x, inside)
     }
 }

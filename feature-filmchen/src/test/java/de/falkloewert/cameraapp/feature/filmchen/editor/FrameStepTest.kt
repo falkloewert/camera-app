@@ -78,4 +78,14 @@ class FrameStepTest {
             assertEquals("$fps", 1.0, realTimeRateOf(fps, frame), 0.0)
         }
     }
+
+    @Test fun aClipSaysHowItWasTaken() {
+        fun kind(fps: Float?, frameMs: Double) = ClipInfo(10_000, true, frameMs = frameMs, realTimeRate = realTimeRateOf(fps, frameMs), captureFps = fps).kind
+        assertEquals(ClipKind.SLOW_MOTION, kind(120f, 1000.0 / 30))
+        assertEquals(ClipKind.TIME_LAPSE, kind(6f, 1000.0 / 30))
+        for ((fps, frame) in listOf(null to 33.3, 30f to 33.3, 24f to 41.7, 30f to 41.7, 120f to 8.33, 0f to 33.3, Float.NaN to 33.3)) assertEquals("$fps", null, kind(fps, frame))
+        assertEquals("240 fps", ClipKind.SLOW_MOTION.rateText(240f))
+        assertEquals("5×", ClipKind.TIME_LAPSE.rateText(6f))
+        assertEquals(null, ClipKind.TIME_LAPSE.rateText(null))
+    }
 }

@@ -8,7 +8,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 /** Video-only tools of the editor, outside the capture screen's mode map. */
 enum class VideoTool(val label: String, val place: String, val visible: String) {
     EDITOR_STABILIZE("Stabilisieren", "Werkzeugleiste", "An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl"),
-    EDITOR_SPEED_RANGE("Tempo-Bereich", "Über der Tempo-Pille", "Zwei Griffe, solange „Speed“ für das gewählte Video offen ist"),
+    EDITOR_SPEED_RANGE("Tempo-Bereich", "Filmstreifen statt Zeitleiste", "Zwei Griffe auf dem Film, solange „Speed“ für das gewählte Video offen ist"),
 }
 
 /**

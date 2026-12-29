@@ -5,9 +5,9 @@ import android.media.MediaMetadataRetriever
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
+import de.falkloewert.cameraapp.core.media.gallery.CAPTURE_FILE_FPS
 import de.falkloewert.cameraapp.core.media.gallery.Capture
-import java.util.Locale
-import kotlin.math.roundToInt
+import de.falkloewert.cameraapp.core.media.gallery.captureRateText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -48,7 +48,7 @@ internal data class SlowMotion(val durationMs: Long, val factor: Float, val star
     companion object {
         fun from(capture: Capture, fps: Float?): SlowMotion? {
             if (!capture.isSlowMotionCandidate || fps == null || !fps.isFinite() || fps < 60f) return null
-            return SlowMotion(capture.durationMs, fps / FILE_FPS)
+            return SlowMotion(capture.durationMs, fps / CAPTURE_FILE_FPS)
         }
     }
 }
@@ -75,16 +75,8 @@ internal suspend fun Capture.readCaptureRate(context: Context): Float? = withCon
     }.getOrNull()
 }
 
-/** "120 fps" for a slow motion, "30×" for a time lapse; null if [fps] is neither. */
-internal fun Capture.captureRateText(fps: Float?): String? = when {
-    fps == null || !fps.isFinite() || fps <= 0f -> null
-    slowMotion && fps >= 60f -> "${fps.roundToInt()} fps"
-    timeLapse && fps < FILE_FPS -> "${"%.1f".format(Locale.US, FILE_FPS / fps).removeSuffix(".0")}×"
-    else -> null
-}
-
-/** Slow motions and time lapses are both saved at this rate. */
-private const val FILE_FPS = 30f
+/** How this one was taken, see [captureRateText][de.falkloewert.cameraapp.core.media.gallery.captureRateText]. */
+internal fun Capture.captureRateText(fps: Float?): String? = captureRateText(slowMotion, timeLapse, fps)
 
 /** The range chosen in the viewer; null without one, then the file itself plays as intended. */
 internal suspend fun Capture.readChosenRange(context: Context): SlowMotion? =
