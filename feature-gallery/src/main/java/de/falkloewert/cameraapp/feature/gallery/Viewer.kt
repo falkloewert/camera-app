@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -241,17 +242,17 @@ internal fun Viewer(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, SCRIM)))
+                    .background(if (range != null) RANGE_SCRIM else Brush.verticalGradient(listOf(Color.Transparent, SCRIM)))
                     .windowInsetsPadding(viewerInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                     .padding(top = 24.dp, bottom = 8.dp),
             ) {
                 if (!capture.photo) {
                     if (range != null) {
                         SlowMotionRow(range, onChange = { next, position ->
-                            video.pause()
+                            video.preview(position)
                             video.setRange(next)
-                            video.seek(position)
                         }, onFinish = {
+                            video.endPreview()
                             if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
                         })
                     }
@@ -356,6 +357,8 @@ private fun SeekRow(positionMs: Long, durationMs: Long, alignWithRange: Boolean,
             value = position.toFloat(),
             onValueChange = { onSeek(it.toLong()) },
             valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
+            // The default dark gray would vanish in the darker scrim.
+            colors = if (alignWithRange) SliderDefaults.colors(inactiveTrackColor = CameraChromeColors.primaryGlyph.copy(alpha = 0.3f)) else SliderDefaults.colors(),
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = label },
         )
         Text(durationText(durationMs), modifier = side, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
@@ -424,5 +427,8 @@ internal val viewerInsets: WindowInsets
     @Composable get() = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.navigationBarsIgnoringVisibility).union(WindowInsets.displayCutout)
 
 private val SCRIM = Color.Black.copy(alpha = 0.75f)
+
+/** Dark enough behind the upper of two rows, where the plain gradient is still nearly clear. */
+private val RANGE_SCRIM = Brush.verticalGradient(0f to Color.Transparent, 0.15f to SCRIM.copy(alpha = 0.6f), 1f to SCRIM)
 private val LEAVE_DISTANCE = 110.dp
 private const val CONTROLS_MS = 3_000L

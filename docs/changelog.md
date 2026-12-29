@@ -5,6 +5,8 @@
 
 ## Einträge
 
+- **2026-12-28 (Zeitlupen-Bereich ruhiger)** Die Punkte der Zeitlupen-Auswahl in der Galerie stehen auf einem festen Raster und verschieben sich beim Ziehen nicht mehr. Außen weniger, innen mehr und kräftiger, keine Lücke und keine halben Punkte an den Griffen. Griffe kürzer als die Abspiel-Linie, dunklerer Verlauf hinter der Zeile. Die Abspiel-Linie bleibt beim Ziehen der Griffe stehen, das Bild zeigt solange die Grenze.
+
 - **2026-12-29 (CI: Fenster vor der App im Oberflächentest)** Hängt im Emulator der Startbildschirm, verdeckt Androids Hinweis-Fenster nicht mehr die Kamera (roter Lauf in #395). Stürzt oder hängt die eigene App, bleibt der Lauf rot.
 - **2026-12-28 (Test-Apps nebeneinander, #396)** Jeder PR zum Abnehmen wird eine eigene App mit PR-Nummer im Namen und eigenem Album, statt die Dev-App zu überschreiben. `scripts/testapp` baut, installiert, führt Falks Testliste (Nextcloud Deck) mit Link zum Chat und räumt nach dem Merge auf.
 - **2026-12-28 (CI: Oberflächentest schneller)** Der Emulator-Rundgang auf GitHub braucht rund 5 statt 9 bis 10 Minuten (5 von 5 Läufen grün): nur `x86_64` bauen, Rust-Zwischenspeicher, Bauen und Emulator-Vorbereitung gleichzeitig, eigener Emulator-Start, weniger Bildschirm-Abfragen. Gleiche Schritte und Beweise. Rückweg: Kopf von `ui-evidence.yml`.
