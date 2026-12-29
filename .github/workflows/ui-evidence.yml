@@ -172,8 +172,11 @@ jobs:
               debs="$HOME/.cache/ffmpeg-debs"
               apt=(sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 nice -n 10 apt-get -q
                 -o Acquire::http::Timeout=30 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+              # With its package lists apt downloads the same versions again although the files are here. Without
+              # lists it knows only these files, and refuses before it installs anything if one is missing.
+              nolists="$(mktemp -d)"
               if compgen -G "$debs/*.deb" >/dev/null \
-                && timeout 300 "${apt[@]}" install -y --no-install-recommends "$debs"/*.deb </dev/null; then
+                && timeout 300 "${apt[@]}" -o Dir::State::lists="$nolists" install -y --no-install-recommends "$debs"/*.deb </dev/null; then
                 echo "ffmpeg installed from the cached packages"
               else
                 # The mirror is sometimes slow (minutes): wait, the limit only catches a real hang.
