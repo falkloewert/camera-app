@@ -75,8 +75,8 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 |---|---|---|---|
 | **1. GPU-Machbarkeit (Brush/Vulkan)** | `brush-cli` für `aarch64-linux-android` auf dem PC bauen, direkt auf dem Pixel 9 Pro (Mali-G715) mit synthetischem/offenem Raumdatensatz laufen lassen. | Läuft ohne Vulkan-Treiberabsturz; gemessene Laufzeit, RAM, Erwärmung und visuelle Schärfe (PSNR + gerenderte Prüfansichten). | **Bestanden** (2026-12-29) |
 | **2. Hochqualitäts-Capture-Paket** | Statt 24 × 288 px: 60–150 scharfe Fotos (höhere Auflösung, Verwacklungsfilter, über alle Richtungen/Bereiche verteilt) + ARCore-Posen + Tiefenkarten als lokales Scan-Paket speichern. | Vollständige 360°-Raumabdeckung; derselbe Scan lokal wiederholt trainier- und vergleichbar. | **Bestanden** (2026-12-29) |
-| **3. Posen-Feinjustierung & Fernpunkte (SfM)** | Lokales Feature-Matching + Posen-Verfeinerung (Bundle Adjustment) auf Basis der ARCore-Startposen; 3D-Startpunkte auch für > 5 m Entfernung. | Keine Doppelkanten durch Drift; Decken/Wände > 5 m erhalten 3D-Geometrie. | **Nächster Schritt** |
-| **4. Hintergrund-Queue & GPU-Viewer** | Training als Hintergrund-Warteschlange in der Galerie (Kamera bleibt nutzbar); echter anisotroper GPU-Splat-Viewer mit freier Raumbewegung. | Flüssige Darstellung, stabiles Hintergrund-Training ohne App-Blockade, Falk-Abnahme am Pixel. | Offen |
+| **3. Posen-Feinjustierung & Fernpunkte (SfM)** | Lokales Feature-Matching + Posen-Verfeinerung (Bundle Adjustment) auf Basis der ARCore-Startposen; 3D-Startpunkte auch für > 5 m Entfernung. | Keine Doppelkanten durch Drift; Decken/Wände > 5 m erhalten 3D-Geometrie. | **Bestanden** (2026-12-29) |
+| **4. App-Integration („Entwickeln“ & GPU-Viewer)** | Native JNI-Anbindung (`room-sfm` + `brush-c`) als explizit vom Nutzer gestartetes „Entwickeln“ (mit Lastwarnung wegen spürbarem UI-Lag bei GPU-Last); echter anisotroper GPU-Splat-Viewer mit freier Raumbewegung. | Stabile lokale Entwicklung aus Roh-Scan-Paket, flüssige 3D-Ansicht, Falk-Abnahme am Pixel. | **Nächster Schritt** |
 
 ### Ergebnis Stufe 1: Brush (Rust + Vulkan) auf dem Pixel 9 Pro (2026-12-29)
 
@@ -131,3 +131,20 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 **Bewertung Kamera & Schwenk-Verhalten (Falks Fragen):**
 - **1× vs. Ultrawide (0,5×):** Bei 1× bleiben (ARCore nutzt ohnehin 1×; optisch lichtstärker, weniger Rauschen und Randverzerrung).
 - **Schwenken vs. seitliche Bewegung:** Weiße Tiefenpunkte brauchen physikalisch seitlichen Versatz (Stereo-Baseline); die Stufe-2-Fotoaufnahme sammelt dagegen auch beim ruhigen Schwenken alle ~11° weiter. Im ersten Fehlversuch verlor ARCore an einer strukturlosen weißen Wand für ~11 s das Tracking (`untracked=336`).
+- **Systemlast beim GPU-Training (Falks Beobachtung):** Während Brush auf dem Pixel 9 Pro trainierte, ruckelte das Handy auch bei normaler Bedienung deutlich. Konsequenz für Stufe 4 / spätere App-UX (auch in Issue #411 vermerkt): Scans zuerst als Roh-Paket sichern und **„Entwickeln“** erst bewusst vom Nutzer auslösen lassen (mit Last-/Wärmehinweis), statt unbemerkt im Hintergrund zu trainieren.
+
+### Ergebnis Stufe 3: Eigener Rust-SfM-Kern `room-sfm` + Vorher/Nachher am Pixel 9 Pro (2026-12-29)
+
+**Umsetzung (`rust/room-sfm`, Apache-2.0, reines Rust, 1,9 MB `arm64-v8a`-Binary):**
+- Mehrskalige DoG-Keypoints + 128-dim RootSIFT-Deskriptoren (räumlich in 16×10 Zellen verteilt, parallel via `rayon`), Posen-geführte Paarwahl, gegenseitiger Lowe-Ratio-Test + 8-Punkt-RANSAC-Essential-Matrix, Union-Find-Tracks, lineare + Gauß-Newton-Triangulation (bis 45 m Reichweite für hohe Decken/Kirchen), zweistufiges **Schur-Komplement-Levenberg-Marquardt Bundle Adjustment** mit Huber-Loss und weichem ARCore-Metrik-/Schwerkraft-Prior.
+- Keine GPL/AGPL-Abhängigkeiten, kein OpenCV/Ceres/TFLite-Overhead; kompiliert für `arm64-v8a` in ~3–9 s.
+
+**Gemessenes direkt auf dem Pixel 9 Pro am selben 46-Foto-Realscan (Scan 2):**
+- **Laufzeit `room-sfm` nativ auf dem Pixel:** **5,14 s** (2,58 s Features für 15.425 Keypoints, 2,24 s Matching für 120 verifizierte Paare / 7.903 Inlier, 0,18 s Bundle Adjustment).
+- **Reprojektionsfehler (Kameraposen-Genauigkeit):** Vor BA (rohes ARCore) **Median 2,79 px / Mittel 4,24 px** → nach BA **Median 0,68 px / Mittel 0,78 px** (Sub-Pixel!).
+- **Gemessene ARCore-Drift korrigiert:** Position **Median 1,65 cm** (max. **8,15 cm**), Rotation **Median 0,42°** (max. **2,32°**).
+- **3D-Punkte:** 1.869 präzise SfM-Landmarks (max. Tiefe 5,49 m, davon 4 Punkte > 5 m; im Unit-Test mit 18-m-Gewölbe zuverlässig > 15 m trianguliert) + 4.971 mit-transformierte ARCore-Punkte = 6.840 Startpunkte.
+- **Direkter Brush-Vorher/Nachher-Vergleich am Pixel 9 Pro (identische Parameter: 960 px, 2.000 Schritte, 40 Train / 6 ungesehene Eval):**
+  - **Stufe 2 (rohes ARCore):** 70.781 Splats, **SSIM 0,848**, PSNR 21,97 dB (518 s).
+  - **Stufe 3 (+5,14 s `room-sfm`):** 90.248 Splats, **SSIM 0,871 (+0,023!)**, PSNR 21,91 dB gesamt (507 s, Akku 37,5 °C → 38,4 °C).
+  - **Per-Ansicht-PSNR auf den 6 ungesehenen Ansichten:** Strukturierte Ansichten sprangen um **+1,28 dB (auf 26,01 dB)**, **+1,75 dB** und **+1,90 dB** nach oben; visuell wurden feine Details, dünne Strukturen und Lichtpunkte scharf statt verwaschen. Auf 2 weitgehend strukturlosen, kaum überlappten Wand-/Deckenansichten fiel der PSNR leicht (-2,2 dB), was bestätigt, dass für makellose Vollräume 80–150 gut überlappte Fotos nötig sind.
