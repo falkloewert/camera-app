@@ -4,7 +4,7 @@ Berichte zu schwierigen Funktionen, die wir ausprobiert haben, bevor (oder ohne 
 
 | Thema | Stand | Issue | Ergebnis in einem Satz |
 |---|---|---|---|
-| [Raumscan und Punktdichte](raumscan.md) | 2026-12-29 | [#411](https://github.com/falkloewert/camera-app/issues/411) | Erste Skizze stabil, aber dünn. Die zweite Stufe prüft Bewegung und lokale Dichte getrennt. |
+| [Raumscan und lokales 3DGS](raumscan.md) | 2026-12-29 | [#411](https://github.com/falkloewert/camera-app/issues/411) | Stufe 1 bestanden: Brush (Rust/Vulkan, Apache-2.0) trainiert 200k anisotrope Splats stabil auf der Pixel-9-Pro-GPU (PSNR 29,1 dB, +0,6 °C). Nächster Schritt: Stufe 2 (Hochqualitäts-Capture-Paket). |
 | [Zeitlupe auf hellen und dunklen Flächen](zeitlupe.md) | 2026-12-28 | [#387](https://github.com/falkloewert/camera-app/issues/387) | Zeitliche Glättung reduziert Schwankungen im Rechentest. Eindruck im Sucher und bei Bewegung am Pixel offen. |
 | [Durchziehen: freier Schwenk als Schlitzbild](durchziehen.md) | 2026-12-27 | [#268](https://github.com/falkloewert/camera-app/issues/268) | Machbar und flüssig mit Live-Vorschau am Pixel 9 Pro; offen sind schnelle Schwenks, Schleifen und das fertige Bild in voller Auflösung. |
 | [Live-Übersicht bei starkem Fotozoom](zoom-uebersicht.md) | 2026-12-27 | [#380](https://github.com/falkloewert/camera-app/issues/380), [#382](https://github.com/falkloewert/camera-app/issues/382) | Auf dem Pixel 9 Pro lief die Übersicht bei 30× mit 3,9 bis 7,4 Bildern/s, doch die Bewegung ruckelte, der Auslöser war oft gesperrt und die Fotoqualität bleibt zu prüfen. |

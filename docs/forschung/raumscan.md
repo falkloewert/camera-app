@@ -34,3 +34,71 @@ Das Training läuft nach Stopp auf der CPU. Es optimiert Farbe, Deckkraft und is
 Der Betrachter beginnt an einer Aufnahmeposition und zeichnet mit OpenGL ES in Tiefenreihenfolge. Das eigene PLY v2 enthält die ursprüngliche Punktwolke, eine Startposition mit Blickachse und die Gaußparameter. Fremde Splat-Programme erwarten oft andere Felder. Ein einzelner Dateieintrag lässt sich als Ganzes löschen. Weder Bilder noch Kamerapfad werden dauerhaft gespeichert. Die Szene selbst kann private Details zeigen. Bei Abbruch, Pause, zu wenig Überschneidung oder Zeitlimit (60 Sekunden, Prüfung zwischen Schritten) bleibt die Punktwolke im bisherigen Format. Der Bericht enthält Ansichtsanzahl, Rechenzeit, Prüffehler und Abdeckung.
 
 Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten einer ebenen, gemusterten Wand mit fehlerfreien Tiefen und Posen ergaben 21.395 Splats. Auf dem Pixel 9 Pro dauerte die Berechnung 4,41 s. Der RGB-Fehler der ausgelassenen Ansicht sank von 0,005175 auf 0,001520 (quadratisches Mittel der Differenzen bei Kanalwerten von 0 bis 1, ohne Wurzel). Dateirundlauf bestanden. Über reale Tiefenfehler, Erwärmung und längere Scans sagt diese Einzelmessung wenig aus.
+
+## Erster realer v2-Vollraumscan (2026-12-29, Stand 17f885bf2)
+
+**Gerät & Build:** Google Pixel 9 Pro (Tensor G4, Arm Mali-G715), Test-App `de.falkloewert.cameraapp.v2.debug.pr412`.
+
+**Gemessenes (Bericht & lokale PLY-Auswertung):**
+- **Aufnahme:** 72,7 s Dauer, erste Punkte nach 2,58 s, 12.198 Vorschaupunkte über ~5,8 × 7,9 × 3,9 m, max. 1,62 m vom Start, 24/24 Blickrichtungen gesehen und bestätigt. Tracking stabil (2.116 tracked, 14 untracked, 0 noDepth).
+- **Training:** `captureAttempts=26`, `aligned=26`, `accepted=24`, `fit=trained`, `trainMs=7381`, 40.000 Gaussians (Limit erreicht). Prüfansicht: RGB-MSE 0,01773 → 0,00838, `coverage=0,995` (gilt nur für gültige Tiefenpixel dieser einen Prüfansicht, nicht für den Raum).
+- **Räumliche Abdeckung im Splat vs. Vorschau:**
+  - Vorschaupunkte decken alle zwölf 30°-Sektoren rund um die Raummitte gleichmäßig ab (678–1.453 Punkte je Sektor).
+  - Die 40.000 Gaussians konzentrieren sich auf einen Sektor (~120°–150°, 7 Sektoren haben 0 Splats). Bezogen auf 20-cm-Zellen deckt der Splat nur **27,2 % der Grundfläche** bzw. **23,4 % des 3D-Raumvolumens** ab.
+- **Splat-Parameter:** `sigma` Median 1,60 cm (P10 1,23 cm, P90 1,83 cm; entspricht ~0,98° FWHM bzw. ~18 Pixel Breite am Display). `opacity` Median 0,720 (P10 0,701, P90 0,734; kaum Bewegung vom Startwert 0,72).
+
+**Falks Eindruck:**
+- Der Raum wurde vollständig mit allen Ecken gescannt, im Ergebnis wurde aber nur ein Teil berechnet und die Ansicht wirkte sehr unscharf. Zielqualität ist ein fotorealistischer, hochauflösender 3D-Raum (z. B. auch große Innenräume wie eine Kirche im Urlaub), der wie Urlaubsfotos betrachtbar ist; mehrere Minuten Hintergrund-Rechenzeit in der Galerie sind dafür ausdrücklich akzeptabel.
+
+**Ursachen (im Code bestätigt):**
+1. **Harte 24-Bilder-Obergrenze ohne Raumverteilung:** `Keyframes.wants()` (`Keyframes.kt`) stoppt ab `MAX_VIEWS = 24`. Bei einem 73-s-Scan sind die 24 Ansichten in den ersten ~10–15 s an der ersten Wand voll; die Vorschaukarte wächst weiter, für den Splat kommen keine weiteren Ansichten hinzu.
+2. **Zu geringe Trainingsauflösung:** Keyframes werden auf 288 px Breite herunterskaliert (`RoomRenderer.kt`), die zugrundeliegende ARCore-Tiefe ist noch gröber und an Kanten verwaschen.
+3. **Isotrope Kugeln mit festen Zentren & 40k-Limit:** Kugelförmige Splats ohne Rotation/Streckung, ohne Positions-Optimierung und ohne Densification (Split/Clone) erzeugen einen weichen Aquarell-Look; 40.000 Splats reichen nicht für einen ganzen Raum.
+4. **Minimales CPU-Training:** 3 Durchläufe in Kotlin auf der CPU ändern Deckkraft und Größe kaum; leichte ARCore-Posenfehler über den Raum bleiben unkorrigiert.
+
+**Schlussfolgerung:** Der Kotlin-CPU-Prototyp hat den Ende-zu-Ende-Pfad bewiesen, skaliert aber prinzipiell nicht auf fotorealistische 3D-Qualität. Eine Erhöhung der 24-Bilder-Grenze allein würde nur den ganzen Raum gleich unscharf zeigen.
+
+## Ziel-Architektur & 4-Stufen-Plan (GPU-3DGS lokal auf Android)
+
+**Ziel:** Hochqualitative, lokal auf dem Pixel 9 Pro berechnete 3D-Räume ohne Cloud. Geometrie als stabiles Gerüst (Tiefe nah + Foto-Abgleich fern) kombiniert mit echtem, anisotropem GPU-Gaussian-Splatting darüber. Rechenzeit von mehreren Minuten als Hintergrund-Warteschlange in der Galerie ist für Falk in Ordnung.
+
+**Engine- und Lizenzprüfung (2026-12-29):**
+- **Brush (`ArthurBrussee/brush`, Apache-2.0, Rust + Burn/CubeCL + `wgpu`/Vulkan):** Vollwertiges anisotropes 3DGS mit MCMC-Training, unterstützt Android `arm64-v8a` und hat eine schlanke Headless-CLI (`brush-cli`). Passt lizenz- und toolchain-seitig zu unserem bestehenden Rust-Setup. Hauptrisiko: Vulkan-Compute-Stabilität auf der Arm-Mali-G715-GPU des Pixel 9 Pro.
+- **Referenz-Architektur `opensplat-android` (Apache-2.0):** Zeigt Ende-zu-Ende-Kombination aus ARCore-Capture, lokalem Feature-Matching/SfM (XFeat + Ceres) und Brush-Vulkan-Training auf Android.
+- **Ausgeschlossen:** `Cross3DGS` steht unter **AGPL-3.0-or-later** und kommt wegen unserer Public-Ready-Lizenzregel (kein GPL/AGPL) nicht in Frage.
+
+**Wichtige Grenze für große Räume (z. B. Kirchen):** ARCore Depth endet bei ca. 4–6 m. Für weit entfernte Wände/Gewölbe und gegen Posen-Drift über große Räume reicht reine Tiefenkarte nicht; dafür braucht Stufe 3 lokalen Foto-Abgleich (Feature-Matching + Bundle Adjustment) mit ARCore-Posen als Startwert und metrischem Maßstab.
+
+### Stufenplan & Status
+
+| Stufe | Inhalt | Erfolgskriterium | Status |
+|---|---|---|---|
+| **1. GPU-Machbarkeit (Brush/Vulkan)** | `brush-cli` für `aarch64-linux-android` auf dem PC bauen, direkt auf dem Pixel 9 Pro (Mali-G715) mit synthetischem/offenem Raumdatensatz laufen lassen. | Läuft ohne Vulkan-Treiberabsturz; gemessene Laufzeit, RAM, Erwärmung und visuelle Schärfe (PSNR + gerenderte Prüfansichten). | **Bestanden** (2026-12-29) |
+| **2. Hochqualitäts-Capture-Paket** | Statt 24 × 288 px: 60–150 scharfe Fotos (höhere Auflösung, Verwacklungsfilter, über alle Richtungen/Bereiche verteilt) + ARCore-Posen + Tiefenkarten als lokales Scan-Paket speichern. | Vollständige 360°-Raumabdeckung; derselbe Scan lokal wiederholt trainier- und vergleichbar. | **Nächster Schritt** |
+| **3. Posen-Feinjustierung & Fernpunkte (SfM)** | Lokales Feature-Matching + Posen-Verfeinerung (Bundle Adjustment) auf Basis der ARCore-Startposen; 3D-Startpunkte auch für > 5 m Entfernung. | Keine Doppelkanten durch Drift; Decken/Wände > 5 m erhalten 3D-Geometrie. | Offen |
+| **4. Hintergrund-Queue & GPU-Viewer** | Training als Hintergrund-Warteschlange in der Galerie (Kamera bleibt nutzbar); echter anisotroper GPU-Splat-Viewer mit freier Raumbewegung. | Flüssige Darstellung, stabiles Hintergrund-Training ohne App-Blockade, Falk-Abnahme am Pixel. | Offen |
+
+### Ergebnis Stufe 1: Brush (Rust + Vulkan) auf dem Pixel 9 Pro (2026-12-29)
+
+**Aufbau:**
+- **Engine:** `ArthurBrussee/brush` (Commit `f0c682c`, Apache-2.0), Headless-Binary `brush-cli` auf dem Zorin-PC mit `rustc 1.97.1`, `cargo-ndk 4.1.2` und Android NDK `27.1.12297006` für `arm64-v8a` (API 31, Release) gebaut.
+- **Zwei kleine Upstream-Stolpersteine beim Cross-Compile (für spätere Integration wichtig):**
+  1. `crates/rrfd/src/android.rs` (UI-Dateiauswahl der Demo-App) kompiliert aktuell nicht gegen `jni 0.22`; für unseren Headless-/JNI-Einsatz brauchen wir `rrfd` nicht (Stub genügte).
+  2. `crates/brush-process/src/train_stream.rs:452` nutzt das noch instabile `.map_or_default(...)` (`rustc 1.97.1` benötigt `.map_or(Default::default(), ...)`).
+  3. Für Android-Integration existiert bereits das schlanke C-FFI-Crate `apps/brush-c` (`cdylib`, `TrainOptions` + `ProgressCallback`).
+- **Benchmark-Datensatz (synthetisch, reproduzierbar):** 360°-Innenraum (6,0 × 7,0 × 3,6 m, vier Wände mit Mauerwerk, gerahmten Mustern, Buntglasfenster, Tür, 4 Säulen, Tisch, Kachelboden, Balkendecke), 40 Ansichten (640 × 480 px, 36 Training + 4 zurückgehaltene Prüfansichten über `--eval-split-every 10`), 16.000 Startpunkte (`points3d.ply`), `--sh-degree 2`, `--max-scene-batch-cache-size 512MiB`.
+
+**Gemessenes direkt auf dem Pixel 9 Pro (`wgpu-wgsl-vulkan`, Arm Mali-G715):**
+- **Lauf 1 (Smoke, 500 Schritte, max. 150k Splats, ohne beschreibbares `HOME`):**
+  - Exit 0, keine Vulkan-Fehler. Dauer 85 s (davon ~48 s erstmaliges CubeCL-Kernel-Autotuning, danach ~7,7–8,0 Schritte/s).
+  - Ergebnis nach 500 Schritten: 24.757 Splats (3,76 MB PLY), **PSNR 24,44 dB / SSIM 0,816** auf 4 ungesehenen Ansichten. Akku-Temperatur: 37,0 °C → 37,1 °C.
+- **Lauf 2 (Qualität, 2.500 Schritte, max. 200k Splats, `--refine-every 100`, mit beschreibbarem `HOME`/`XDG_CACHE_HOME`):**
+  - Exit 0, keine Vulkan-Fehler, CubeCL-Autotune-Cache sauber angelegt (~3,0 MB).
+  - **Zwischenstand bei 1.250 Schritten (~3 min 34 s):** ~140k Splats, **PSNR 29,04 dB / SSIM 0,916**.
+  - **Endstand bei 2.500 Schritten (497 s = 8 min 17 s):** 200.000 Splats (29 MB unkomprimierte PLY), **PSNR 29,08 dB / SSIM 0,922**. Im Dauerbetrieb bei 200k Splats liefen 100 Schritte konstant in ~23 s (~4,3 Schritte/s).
+  - **Erwärmung:** Akku-Temperatur 36,7 °C → 37,3 °C (+0,6 °C über >8 min Dauerlast, kein spürbares Throttling-Problem).
+- **Visuelle Prüfung (ungesehene Prüfansichten):** Alle vier Wände scharf rekonstruiert; feine Bleiglas-Linien, Mauerfugen, Türspalt und schräge Muster sind sauber und scharf dargestellt (kein Wattebällchen-Effekt mehr).
+
+**Was Stufe 1 beweist — und was noch offen ist:**
+- **Bewiesen:** Echtes, anisotropes 3DGS-GPU-Training (Brush/Burn/CubeCL/Vulkan) läuft stabil, thermisch gutmütig und mit hoher Schärfe direkt auf der Arm-Mali-G715-GPU des Pixel 9 Pro. ~1.250–1.500 Schritte (~3–4 min) erreichten im Synthetiktest bereits fast die volle Endschärfe.
+- **Noch nicht bewiesen:** Verhalten auf **realen** Handykamera-Fotos mit echtem ARCore-Posenrauschen, wechselnder Belichtung, Bewegungsunschärfe und großen Distanzen (> 5 m). Genau das wird in **Stufe 2** (echtes Capture-Paket) und **Stufe 3** (Posen-Feinjustierung / SfM, z. B. XFeat + LiteRT + Ceres Solver, alle Apache-2.0/BSD-3) getestet.
