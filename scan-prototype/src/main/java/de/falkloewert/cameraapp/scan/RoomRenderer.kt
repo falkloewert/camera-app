@@ -20,6 +20,7 @@ internal class RoomRenderer(
     private val density: Float,
     private val publish: (Guide) -> Unit,
     private val failure: () -> Unit,
+    private val capture: CaptureRecorder? = null,
 ) : GLSurfaceView.Renderer {
     private lateinit var preview: CameraPreview
     private lateinit var dots: Dots
@@ -45,9 +46,11 @@ internal class RoomRenderer(
     private var previous: Point? = null
     private var lost = false
 
+    fun elapsedMs(): Long = SystemClock.elapsedRealtime() - start
+
     fun report(reason: String) = report.summary(
-        if (lost) "lost" else reason, SystemClock.elapsedRealtime() - start, map.marks.size, survey,
-    ) + "captureAttempts=${frames.attempts} aligned=${frames.aligned} accepted=${frames.views.size}\n"
+        if (lost) "lost" else reason, elapsedMs(), map.marks.size, survey,
+    ) + (capture?.diagnostics() ?: "captureAttempts=${frames.attempts} aligned=${frames.aligned} accepted=${frames.views.size}\n")
 
     fun result() = map.marks.map { it.point }
 
@@ -80,7 +83,7 @@ internal class RoomRenderer(
         val hint = measure(frame, now)
         if (now >= nextUpdate) {
             nextUpdate = now + 200
-            publish(Guide(map.marks.size, hint, survey.snapshot(map.marks), frames.views.size))
+            publish(Guide(map.marks.size, hint, survey.snapshot(map.marks), capture?.count ?: frames.views.size))
         }
     }
 
@@ -149,13 +152,17 @@ internal class RoomRenderer(
         val trackingStart = firstTracked ?: now.also { firstTracked = it }
         val axis = pose.zAxis
         val forward = Point(-axis[0], -axis[1], -axis[2])
+        val lensPose = LensPose(eye, pose.xAxis.vector(), pose.yAxis.vector(), axis.vector())
         survey.aim(eye, forward)
         map.track(frame.timestamp, eye)
+        if (fresh) capture?.trackMotion(frame.timestamp, lensPose)
+        val wantCapture = fresh && capture?.wants(frame.timestamp, lensPose) == true
         val seconds = (now - start) * .001f
         val depth = try {
             frame.acquireDepthImage16Bits()
         } catch (_: NotYetAvailableException) { null }
         val displayPose = relative.compose(camera.displayOrientedPose)
+        var capturedThisFrame = false
         depth.use {
             if (depth == null) {
                 dots.draw(map, camera, displayPose, seconds)
@@ -166,11 +173,14 @@ internal class RoomRenderer(
                 val lens = Lens(camera.textureIntrinsics, grid)
                 if (map.begin(depth.timestamp, eye, forward, frame.timestamp)) {
                     val before = map.totalAdded
-                    val snapshot = if (fresh && frame.matches(depth.timestamp, 50_000_000L)) {
-                        val lensPose = LensPose(eye, pose.xAxis.vector(), pose.yAxis.vector(), axis.vector())
+                    val snapshot = if (capture == null && fresh && frame.matches(depth.timestamp, 50_000_000L)) {
                         lensPose.takeIf { frames.wants(frame.timestamp, it) }
                     } else null
-                    val sample = lens.sample(frame, pose, map, seconds, snapshot, frames)
+                    val sample = lens.sample(
+                        frame, pose, map, seconds, snapshot, frames,
+                        if (wantCapture) capture else null, lensPose, camera.imageIntrinsics,
+                    )
+                    capturedThisFrame = wantCapture
                     if (sample.centralHits >= 3) survey.confirmDirection()
                     val added = map.totalAdded - before
                     if (added > 0) lastGrowth = now
@@ -182,8 +192,21 @@ internal class RoomRenderer(
                 dots.draw(map, camera, displayPose, seconds, lens, pose.inverse())
             }
         }
+        if (wantCapture && !capturedThisFrame) {
+            try {
+                frame.acquireCameraImage().use { cpu ->
+                    if (frame.matches(cpu.timestamp, 35_000_000L)) {
+                        capture?.tryCapture(frame.timestamp, lensPose, cpu, camera.imageIntrinsics)
+                    }
+                }
+            } catch (_: NotYetAvailableException) {
+            } catch (_: ResourceExhaustedException) {
+            }
+        }
         val hint = survey.hint(now - trackingStart, now - maxOf(lastGrowth, trackingStart), map.marks.isNotEmpty())
-        return when {
+        return if (capture != null) {
+            hint
+        } else when {
             hint == R.string.level -> hint
             frames.views.size == MAX_VIEWS -> R.string.finish
             frames.views.size >= 12 -> R.string.ready
@@ -243,24 +266,43 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
             cx * w / grid.width, cy * h / grid.height, rgb, depth)
     }
 
-    fun sample(frame: Frame, pose: Pose, map: RoomMap, seconds: Float, snapshot: LensPose?, frames: Keyframes): Sample {
-        // Share one camera image between map colors and keyframe capture, then release it.
+    fun sample(
+        frame: Frame,
+        pose: Pose,
+        map: RoomMap,
+        seconds: Float,
+        snapshot: LensPose?,
+        frames: Keyframes,
+        capture: CaptureRecorder? = null,
+        capturePose: LensPose? = null,
+        imageIntrinsics: CameraIntrinsics? = null,
+    ): Sample {
+        // Share one camera image between map colors, keyframe capture and high-res capture, then release it.
         var image: Image? = null
-        val colors by lazy(LazyThreadSafetyMode.NONE) {
+        val cpuImage by lazy(LazyThreadSafetyMode.NONE) {
             try {
-                val cpu = frame.acquireCameraImage()
-                image = cpu
-                val axes = FloatArray(6)
-                frame.transformCoordinates2d(
-                    Coordinates2d.TEXTURE_NORMALIZED, floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f),
-                    Coordinates2d.IMAGE_PIXELS, axes,
-                )
-                val (y, u, v) = cpu.planes.map { Channel(it.buffer, it.rowStride, it.pixelStride) }
-                CameraColor(cpu.width, cpu.height, axes, y, u, v)
+                frame.acquireCameraImage().also { image = it }
             } catch (_: NotYetAvailableException) { null }
             catch (_: ResourceExhaustedException) { null }
         }
+        val colors by lazy(LazyThreadSafetyMode.NONE) {
+            val cpu = cpuImage ?: return@lazy null
+            val axes = FloatArray(6)
+            frame.transformCoordinates2d(
+                Coordinates2d.TEXTURE_NORMALIZED, floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f),
+                Coordinates2d.IMAGE_PIXELS, axes,
+            )
+            val (y, u, v) = cpu.planes.map { Channel(it.buffer, it.rowStride, it.pixelStride) }
+            CameraColor(cpu.width, cpu.height, axes, y, u, v)
+        }
         try {
+            if (capture != null && capturePose != null && imageIntrinsics != null) {
+                cpuImage?.let { cpu ->
+                    if (frame.matches(cpu.timestamp, 35_000_000L)) {
+                        capture.tryCapture(frame.timestamp, capturePose, cpu, imageIntrinsics)
+                    }
+                }
+            }
             if (snapshot != null) colors?.let {
                 if (frame.matches(checkNotNull(image).timestamp, 35_000_000L)) frames.add(capture(it, snapshot))
             }

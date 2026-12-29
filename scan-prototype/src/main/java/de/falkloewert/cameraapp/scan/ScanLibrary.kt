@@ -16,6 +16,8 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
         private set
     var notice by mutableIntStateOf(0)
         private set
+    var captureSummary by mutableStateOf<CapturePackageSummary?>(null)
+        private set
     @Volatile private var skip = false
     var selected by mutableStateOf<SavedScan?>(null)
         private set
@@ -87,6 +89,41 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
         }
     }
 
+    fun saveCapture(
+        cloud: List<Point>,
+        recorder: CaptureRecorder?,
+        durationMs: Long,
+        log: (String) -> Unit,
+    ) {
+        if (busy) {
+            recorder?.discard()
+            return
+        }
+        points = cloud
+        model = null
+        notice = 0
+        captureSummary = null
+        busy = true
+        val stamp = ScanStore.newStamp()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
+                val summary = withContext(Dispatchers.IO) {
+                    recorder?.finish(cloud, durationMs, stamp)
+                }
+                captureSummary = summary
+                log(
+                    if (summary != null) {
+                        "capturePackage=${summary.dirName} savedFrames=${summary.frameCount} " +
+                            "savedRes=${summary.width}x${summary.height}\n"
+                    } else {
+                        "capturePackage=none savedFrames=0\n"
+                    },
+                )
+                persist(cloud, stamp)
+            }
+        }
+    }
+
     fun retry() {
         val cloud = points ?: return
         if (busy) return
@@ -94,9 +131,11 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
         scope.launch { persist(cloud) }
     }
 
-    private suspend fun persist(cloud: List<Point>) {
+    private suspend fun persist(cloud: List<Point>, stamp: String = ScanStore.newStamp()) {
         error = 0
-        val result = withContext(NonCancellable + Dispatchers.IO) { runCatching { store.save(cloud, model) } }
+        val result = withContext(NonCancellable + Dispatchers.IO) {
+            runCatching { store.save(cloud, model, stamp) }
+        }
         result.onSuccess {
             selected = it
             refresh()
@@ -119,6 +158,7 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
         selected = null
         model = null
         notice = 0
+        captureSummary = null
         points = null
         error = 0
         refresh()

@@ -1,7 +1,8 @@
 <resources>
     <string name="app_name">Room scan</string>
-    <string name="intro">Keep one detailed corner in view. Move slowly sideways for at least 5 different views, then stop to build a 3D scene.</string>
-    <string name="views">Views %1$d / %2$d</string>
+    <string name="intro">Walk slowly through the room and sweep every wall and corner. Sharp high-resolution photos are collected across the whole space for local 3D reconstruction.</string>
+    <string name="photos_count">Photos %1$d</string>
+    <string name="capture_saved">Saved %1$d sharp photos (%2$d×%3$d) for local 3D GPU build</string>
     <string name="ready">Stop to build your scene or keep moving sideways</string>
     <string name="finish">Views complete · Stop to build your scene</string>
     <string name="corner">Keep the corner in view and move sideways</string>
@@ -37,7 +38,7 @@
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="storage">Camera views stay in memory during processing. Scenes in Downloads → Room scans may reveal private details. The last 20 test reports stay on this phone.</string>
+    <string name="storage">The last 5 capture photo sets stay privately in app storage for local 3D processing. Point clouds in Downloads → Room scans may reveal private details. The last 20 test reports stay on this phone.</string>
     <string name="gallery">Saved scans</string>
     <string name="next_area">Move to a new part of the room</string>
     <string name="loading">Opening scan…</string>

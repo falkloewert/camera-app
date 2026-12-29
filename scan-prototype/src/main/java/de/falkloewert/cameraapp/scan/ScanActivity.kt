@@ -19,10 +19,13 @@ import androidx.core.net.toUri
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import com.google.ar.core.ArCoreApk
+import com.google.ar.core.CameraConfig
+import com.google.ar.core.CameraConfigFilter
 import com.google.ar.core.Config
 import com.google.ar.core.Session
 import com.google.ar.core.exceptions.UnavailableException
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+import java.util.EnumSet
 
 class ScanActivity : ComponentActivity() {
     private var surface by mutableStateOf<GLSurfaceView?>(null)
@@ -31,6 +34,7 @@ class ScanActivity : ComponentActivity() {
     private val library by lazy { ScanLibrary(ScanStore(contentResolver), lifecycleScope) }
     private var session: Session? = null
     private var renderer: RoomRenderer? = null
+    private var recorder: CaptureRecorder? = null
     private var installing = false
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) start() else message = R.string.permission
@@ -95,12 +99,15 @@ class ScanActivity : ComponentActivity() {
                 message = R.string.unsupported
                 return
             }
+            selectHighResCameraConfig(active)
             active.configure(active.config.apply {
                 depthMode = Config.DepthMode.AUTOMATIC
                 planeFindingMode = Config.PlaneFindingMode.DISABLED
             })
             active.resume()
             guide = Guide()
+            val capture = CaptureRecorder(filesDir)
+            recorder = capture
             val probe = RoomRenderer(
                 active, { display?.rotation ?: 0 }, resources.displayMetrics.density,
                 publish = { runOnUiThread { if (session === active) guide = it } },
@@ -110,6 +117,7 @@ class ScanActivity : ComponentActivity() {
                         if (library.points == null) message = R.string.failed
                     }
                 } },
+                capture = capture,
             )
             renderer = probe
             surface = GLSurfaceView(this).apply {
@@ -124,6 +132,34 @@ class ScanActivity : ComponentActivity() {
         }
     }
 
+    private fun selectHighResCameraConfig(active: Session) {
+        val preferred = runCatching {
+            active.getSupportedCameraConfigs(
+                CameraConfigFilter(active).apply {
+                    facingDirection = CameraConfig.FacingDirection.BACK
+                    targetFps = EnumSet.of(CameraConfig.TargetFps.TARGET_FPS_30)
+                },
+            )
+        }.getOrDefault(emptyList())
+        val configs = preferred.ifEmpty {
+            runCatching {
+                active.getSupportedCameraConfigs(
+                    CameraConfigFilter(active).apply {
+                        facingDirection = CameraConfig.FacingDirection.BACK
+                    },
+                )
+            }.getOrDefault(emptyList())
+        }
+        val best = configs
+            .filter { it.imageSize.width * it.imageSize.height <= 2_500_000 }
+            .maxByOrNull { it.imageSize.width * it.imageSize.height }
+            ?: configs.minByOrNull { it.imageSize.width * it.imageSize.height }
+        if (best != null) {
+            runCatching { active.cameraConfig = best }
+                .onFailure { Log.w("RoomScan", "Could not apply high-res camera config", it) }
+        }
+    }
+
     override fun onPause() {
         if (surface != null) stop("pause")
         library.stopTraining()
@@ -135,13 +171,19 @@ class ScanActivity : ComponentActivity() {
         view.onPause()
         val points = renderer?.result().orEmpty()
         val summary = renderer?.report(reason).orEmpty()
-        val views = if (reason == "stop" || reason == "back") renderer?.views.orEmpty() else emptyList()
+        val durationMs = renderer?.elapsedMs() ?: 0L
+        val activeRecorder = recorder
+        recorder = null
         release()
         if (points.isEmpty()) {
-            saveReport(summary + "views=${views.size} fit=empty")
+            activeRecorder?.discard()
+            saveReport(summary + "capturePackage=empty\n")
             message = R.string.empty
+        } else if (reason == "stop" || reason == "back") {
+            library.saveCapture(points, activeRecorder, durationMs) { saveReport(summary + it) }
         } else {
-            library.build(points, views) { saveReport(summary + it) }
+            activeRecorder?.discard()
+            library.saveCapture(points, null, durationMs) { saveReport(summary + it) }
         }
     }
 
@@ -155,6 +197,8 @@ class ScanActivity : ComponentActivity() {
     private fun release() {
         surface = null
         renderer = null
+        recorder?.discard()
+        recorder = null
         val active = session ?: return
         session = null
         active.pause()
