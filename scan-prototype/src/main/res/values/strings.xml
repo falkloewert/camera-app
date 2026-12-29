@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Room scan</string>
-    <string name="intro">Aim at a corner and step slowly sideways. White dots appear where two views agree.</string>
+    <string name="intro">Hold your phone out and sweep slowly in an arc. Follow the yellow segment. Gray shows where you looked, white where points were confirmed.</string>
     <string name="services">Uses Google Play Services for AR (ARCore), provided by Google under its privacy policy.</string>
     <string name="privacy">Google Privacy Policy</string>
     <string name="start">Start room scan</string>
@@ -11,8 +11,12 @@
     <string name="unsupported">This test needs Google Play Services for AR and a camera with depth support.</string>
     <string name="failed">Could not start or keep the camera running. Close other camera apps and try again.</string>
     <string name="starting">Starting camera…</string>
-    <string name="move">Move slowly sideways</string>
-    <string name="confirm">Keep the same corner in view as you move</string>
+    <string name="arc">Extend your arm and sweep slowly in an arc</string>
+    <string name="level">Aim across the room</string>
+    <string name="offset">Shift your phone sideways, keeping the same corner in view</string>
+    <string name="right_gap">Pan right to the yellow segment</string>
+    <string name="left_gap">Pan left to the yellow segment</string>
+    <string name="coverage">Room map · %1$d directions viewed, %2$d with confirmed points</string>
     <string name="find_corner">Finding position · Aim at a detailed corner</string>
     <string name="light">More light needed · Try a brighter corner</string>
     <string name="slow">Slow down and hold the corner in view</string>
@@ -23,7 +27,7 @@
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="storage">Color points are saved in Downloads → Room scans. No photos or videos are saved.</string>
+    <string name="storage">Color points are saved in Downloads → Room scans. The app keeps the last 20 test reports locally. No photos or videos are saved.</string>
     <string name="gallery">Saved scans</string>
     <string name="next_area">Move to a new part of the room</string>
     <string name="loading">Opening scan…</string>

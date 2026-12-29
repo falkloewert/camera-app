@@ -14,3 +14,11 @@ Ziel von [#411](https://github.com/falkloewert/camera-app/issues/411) ist eine r
 ## Grenzen und nächster Versuch
 
 Die Schwellen sind Versuchsparameter. Die JVM-Tests trennen langsame Drift, Rückkehr und neue Fläche. Ein Positionssprung oder eine ungenaue Tiefenkarte kann trotzdem eine bereits erfasste Wand versetzen. Am Pixel dieselbe Ecke erneut scannen, stillhalten, den Weg wiederholen und erst dann eine weitere Wand erfassen. Punktzahl und Ortstreue vergleichen, auch auf einer kahlen Wand. In der gespeicherten Ansicht Farben an klaren Kanten prüfen.
+
+## Schwenken und Orientierung
+
+Beim überwiegenden Drehen im Stand blieben in zwei Versuchen 75 beziehungsweise 151 Punkte. Beim anschließenden Versuch mit seitlicher Bewegung waren es rund 5.850 in etwa einer halben Minute. Die damaligen PLY-Dateien enthalten keinen Weg. Das ist ein Hinweis auf den Einfluss der Bewegung, kein kontrollierter Vergleich.
+
+Die Draufsicht bleibt auf die erste horizontale Blickrichtung ausgerichtet. Der Ring beschreibt 24 Blickrichtungen am aktuellen Standort. Grau bedeutet angesehen, Weiß mindestens drei Treffer auf bestätigten Punkten nahe der Bildmitte, Gelb zeigt die nächste ungesehene Richtung. Der Ring ist keine Aussage über Vollständigkeit. Nach rund einem Meter wechselt die App den Standort. Weg und Ring bleiben nur während der Aufnahme sichtbar.
+
+Ab etwa 5° Drehung darf eine frische Tiefenkarte Kandidaten liefern. Bei einem Bogen mit 2,5 bis 4,5 cm Versatz müssen Messungen auf 5 cm übereinstimmen. Reine Drehung bestätigt keine neuen Punkte. Für die Bewegungsprüfung zählen jetzt auch Kamerabilder zwischen Tiefenkarten. Die letzten 20 Kurzprotokolle unter `files/scan-reports` enthalten Dauer, maximale Entfernung vom Start, Bild- und Messzähler, erste Bestätigung und Abschlussgrund. Ohne Bilder oder Weg. Ältere Protokolle werden automatisch entfernt, bei Deinstallation der Test-App alle.

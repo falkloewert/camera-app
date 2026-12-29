@@ -2,6 +2,10 @@ package de.falkloewert.cameraapp.scan
 
 import android.Manifest
 import android.content.Intent
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import android.content.pm.PackageManager
 import android.opengl.GLSurfaceView
 import android.os.Bundle
@@ -41,7 +45,7 @@ class ScanActivity : ComponentActivity() {
                     val view = surface
                     val points = library.points
                     when {
-                        view != null -> Viewfinder(view, guide, ::stop)
+                        view != null -> Viewfinder(view, guide) { stop(it) }
                         points != null -> Sketch(library, points) { library.close(); start() }
                         else -> Welcome(library, message, { start() }) {
                             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
@@ -74,6 +78,7 @@ class ScanActivity : ComponentActivity() {
             ArCoreApk.getInstance().requestInstall(this, offerInstall)
         } catch (_: Exception) {
             // The installer can also throw a runtime exception on devices without the Play Store.
+            saveReport("end=unavailable")
             message = R.string.unsupported
             return
         }
@@ -86,6 +91,7 @@ class ScanActivity : ComponentActivity() {
             session = active
             if (!active.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) {
                 release()
+                saveReport("end=unsupported")
                 message = R.string.unsupported
                 return
             }
@@ -100,7 +106,7 @@ class ScanActivity : ComponentActivity() {
                 publish = { runOnUiThread { if (session === active) guide = it } },
                 failure = { runOnUiThread {
                     if (session === active) {
-                        stop()
+                        stop("error")
                         if (library.points == null) message = R.string.failed
                     }
                 } },
@@ -113,21 +119,30 @@ class ScanActivity : ComponentActivity() {
             }
         } catch (e: Exception) {
             release()
+            saveReport("end=startError")
             message = if (e is UnavailableException) R.string.unsupported else R.string.failed
         }
     }
 
     override fun onPause() {
-        if (surface != null) stop()
+        if (surface != null) stop("pause")
         super.onPause()
     }
 
-    private fun stop() {
+    private fun stop(reason: String) {
         val view = surface ?: return
         view.onPause()
         val points = renderer?.result().orEmpty()
+        renderer?.report(reason)?.let { saveReport(it) }
         release()
         if (points.isEmpty()) message = R.string.empty else library.save(points)
+    }
+
+    private fun saveReport(text: String) {
+        lifecycleScope.launch(Dispatchers.IO + NonCancellable) {
+            runCatching { ScanReport.save(filesDir, text) }
+                .onFailure { Log.w("RoomScan", "Could not save diagnostics") }
+        }
     }
 
     private fun release() {

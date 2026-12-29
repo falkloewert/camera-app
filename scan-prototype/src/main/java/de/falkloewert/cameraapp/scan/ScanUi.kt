@@ -102,17 +102,30 @@ internal fun scanDate(entry: SavedScan): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM).format(Date(entry.date))
 
 @Composable
-internal fun Viewfinder(view: GLSurfaceView, guide: Guide, stop: () -> Unit) {
-    BackHandler(onBack = stop)
+internal fun Viewfinder(view: GLSurfaceView, guide: Guide, stop: (String) -> Unit) {
+    BackHandler { stop("back") }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+        ScanOverlay(guide) { stop("stop") }
+    }
+}
+
+@Composable
+internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+        val compact = maxHeight < 420.dp
+        val diameter = if (compact) 104.dp else 136.dp
+        val countWidth = (maxWidth - diameter - 8.dp).coerceAtLeast(64.dp)
+        guide.plan?.let { ScanMap(it, Modifier.size(diameter).align(Alignment.TopStart)) }
         val chip = Modifier.background(CameraChromeColors.overlayContainer, CircleShape)
             .padding(horizontal = 16.dp, vertical = 8.dp)
         Column(
-            Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+            Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(pluralStringResource(R.plurals.count, guide.count, guide.count), chip, style = MaterialTheme.typography.labelLarge)
+            Text(pluralStringResource(R.plurals.count, guide.count, guide.count),
+                Modifier.align(Alignment.End).widthIn(max = countWidth).then(chip),
+                style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.weight(1f))
             var hint by remember { mutableIntStateOf(R.string.starting) }
             LaunchedEffect(guide.hint) { if (guide.hint != 0) hint = guide.hint }

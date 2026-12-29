@@ -15,7 +15,7 @@ internal const val POINT_BUDGET = 18_000
 /** The grid indexes observations. Displayed coordinates never snap to a cell centre or move on revisit. */
 internal class RoomMap(private val budget: Int = POINT_BUDGET) {
     private data class Cell(val x: Int, val y: Int, val z: Int)
-    private data class Candidate(val point: Point, val eye: Point, val timestamp: Long)
+    private data class Candidate(val point: Point, val eye: Point, val forward: Point?, val timestamp: Long)
     data class Mark(val point: Point, val born: Float)
 
     private var spacing = .10f
@@ -25,9 +25,18 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
     private val pending = LinkedHashMap<Cell, Candidate>()
     private val confirmed = LinkedHashMap<Cell, Mark>()
     val marks: Collection<Mark> get() = confirmed.values
+    var totalAdded = 0
+        private set
     private var lastTime = 0L
     private var lastEye: Point? = null
-    private var sampling = false
+    private var translated = false
+    private var lastForward: Point? = null
+    var sample = Sample.NONE
+        private set
+    enum class Sample { NONE, FIRST, PAN, STEP }
+
+    // Squared chord length between unit viewing directions, about five degrees.
+    private fun turned(a: Point?, b: Point?) = a != null && b != null && a.distance2(b) >= .0076f
 
     init { require(budget >= 4) }
 
@@ -35,44 +44,59 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
     private var lastFrame = 0L
 
     fun interrupt() {
-        sampling = false
+        sample = Sample.NONE
         pending.clear()
         recent.clear()
         lastEye = null
+        lastForward = null
     }
 
-    /** Reprojected frames and a stationary camera cannot contribute another observation. */
-    fun begin(timestamp: Long, eye: Point): Boolean {
-        sampling = false
+    // Track motion on camera frames, even when depth is temporarily unavailable.
+    fun track(timestamp: Long, eye: Point) {
+        while (recent.isNotEmpty() && timestamp - recent.first().first > 600_000_000L) recent.removeFirst()
+        if (recent.lastOrNull()?.first != timestamp) recent.addLast(timestamp to eye)
+    }
+
+    /** Rotation can seed candidates. Only displaced views can confirm them. */
+    fun begin(timestamp: Long, eye: Point, forward: Point? = null, frameTime: Long = timestamp): Boolean {
+        sample = Sample.NONE
         if (timestamp <= lastFrame) return false
         lastFrame = timestamp
-        // Both a baseline and recent translation are required. Slow tracking drift over a
-        // long standstill must not eventually add up to a step. Never sum frame-to-frame jitter.
-        while (recent.isNotEmpty() && timestamp - recent.first().first > 600_000_000L) recent.removeFirst()
-        val moving = recent.any { eye.distance2(it.second) >= .025f * .025f }
-        recent.addLast(timestamp to eye)
+        track(frameTime, eye)
         val previous = lastEye
-        sampling = previous == null || (moving && eye.distance2(previous) >= .045f * .045f)
-        if (sampling) {
-            lastTime = timestamp
-            lastEye = eye
+        translated = recent.any { eye.distance2(it.second) >= .025f * .025f }
+        sample = when {
+            previous == null -> Sample.FIRST
+            translated && eye.distance2(previous) >= .045f * .045f -> Sample.STEP
+            turned(forward, lastForward) -> Sample.PAN
+            else -> return false
         }
-        return sampling
+        lastTime = timestamp
+        lastEye = eye
+        lastForward = forward
+        return true
     }
 
-    fun observe(p: Point, seconds: Float, color: () -> Int = { p.rgb }) {
-        if (!sampling) return
-        val eye = lastEye ?: return
+    /** True when this ray agrees with a retained point. */
+    fun observe(p: Point, seconds: Float, color: () -> Int = { p.rgb }): Boolean {
+        if (sample == Sample.NONE) return false
+        val eye = lastEye ?: return false
         val key = cell(p)
-        if (key in confirmed) return
+        confirmed[key]?.let { return p.distance2(it.point) <= .085f * .085f }
         val old = pending[key]
         if (old == null || lastTime - old.timestamp > 4_000_000_000L) {
             if (pending.size >= budget * 2) pending.remove(pending.keys.first())
-            pending[key] = Candidate(p, eye, lastTime)
-            return
+            pending[key] = Candidate(p, eye, lastForward, lastTime)
+            return false
         }
-        if (old.timestamp == lastTime || old.eye.distance2(eye) < .045f * .045f) return
-        if (p.distance2(old.point) > .085f * .085f) return
+        if (!translated || old.timestamp == lastTime) return false
+        val baseline = old.eye.distance2(eye)
+        // A short arm arc needs closer agreement than a full step. Do not accumulate
+        // small tracking errors across a long pan to fake a change in viewpoint.
+        val shortArc = baseline < .045f * .045f
+        if (shortArc && (baseline < .025f * .025f || !turned(old.forward, lastForward))) return false
+        val tolerance = if (shortArc) .05f else .085f
+        if (p.distance2(old.point) > tolerance * tolerance) return false
         val mid = Point((p.x + old.point.x) / 2, (p.y + old.point.y) / 2, (p.z + old.point.z) / 2)
         pending.remove(key)
         // Reject duplicates across voxel boundaries and stop filling a densely sampled patch,
@@ -82,9 +106,10 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
         for (x in -1..1) for (y in -1..1) for (z in -1..1) {
             val near = confirmed[Cell(key.x + x, key.y + y, key.z + z)] ?: continue
             val distance = mid.distance2(near.point)
-            if (distance < .64f * scale2) return
-            if (distance < 2.25f * scale2 && ++neighbours >= 6) return
+            if (distance < .64f * scale2) return false
+            if (distance < 2.25f * scale2 && ++neighbours >= 6) return false
         }
+        totalAdded++
         confirmed[key] = Mark(mid.copy(rgb = color()), seconds)
         if (confirmed.size >= budget) {
             pending.clear()
@@ -95,6 +120,7 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
                 for (mark in previous) confirmed.putIfAbsent(cell(mark.point), mark)
             } while (confirmed.size > budget * 3 / 4)
         }
+        return true
     }
 }
 
