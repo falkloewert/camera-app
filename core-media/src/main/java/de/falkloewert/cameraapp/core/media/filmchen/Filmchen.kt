@@ -12,6 +12,14 @@ internal val filmchenJson = Json {
 }
 
 /**
+ * "Tempo-Bereich" of a video piece (#222): the piece runs at its tempo only from [startMs] until [endMs] (clip time), else
+ * in real time. [realTimeRate] is the playback rate of the file that is real time: 1, or 4 for a slow motion that took 120
+ * frames a second and is saved at 30. Kept as set when the piece is split or trimmed; what lies outside it does not count.
+ */
+@Serializable
+data class SpeedRange(val startMs: Long, val endMs: Long, val realTimeRate: Double = 1.0)
+
+/**
  * One piece ("Stück") of the film: a range of a clip. [uri] is the clip's content URI (MediaStore, or the photo
  * picker's for [imported] gallery videos and photos; [imported] is also set on own recordings an older version moved
  * to the album, "In Galerie" #105, which count as gallery media since); several pieces may share it after a split. [endMs] null = to
@@ -21,6 +29,7 @@ internal val filmchenJson = Json {
  * [rate] = "Tempo": the playback rate of a video piece (1 = normal, below = slower, above = faster, [FilmchenEdit.RATES]);
  * the range stays in clip time, so [filmMs] is what the piece takes in the film. [speed] is the old whole-number
  * slow-down (1, 2, 3 = so many times slower) from manifests before #158; it is only read, [rate] wins when set.
+ * With a [speedRange] the tempo holds only there; null = for the whole piece.
  */
 @Serializable
 data class FilmchenClip(
@@ -38,18 +47,22 @@ data class FilmchenClip(
     val speed: Int = 1,
     val rate: Double? = null,
     val stabilize: Boolean = false, // Motion correction in the film and the editor's preview, never in the cuts.
+    val speedRange: SpeedRange? = null,
 ) {
     val outMs: Long get() = endMs ?: if (photo) FilmchenEdit.DEFAULT_HOLD_MS else durationMs
     val lengthMs: Long get() = (outMs - startMs).coerceAtLeast(0)
 
     /**
-     * The one truth for the tempo: the playback rate in the film (the X in "0.5x"), a photo always 1 (a stored rate on
-     * a photo does nothing). Everything that divides or multiplies by the tempo uses this.
+     * The tempo as set: the playback rate of the file, a photo always 1 (a stored rate on a photo does nothing). Within
+     * a [speedRange] only; everything that turns clip time into film time or back uses [speeds].
      */
     val playbackRate: Double get() = if (photo) 1.0 else FilmchenEdit.effectiveRate(rate, speed)
 
-    /** Time in the film: [lengthMs] divided by the playback rate [playbackRate], rounded to ms. */
-    val filmMs: Long get() = if (lengthMs == 0L) 0L else (lengthMs / playbackRate).roundToLong()
+    /** How fast the piece runs where, and with it every way between clip time and film time. */
+    val speeds: PieceSpeeds get() = PieceSpeeds.of(startMs, outMs, playbackRate, speedRange.takeIf { !photo })
+
+    /** Time in the film, rounded to ms. */
+    val filmMs: Long get() = if (lengthMs == 0L) 0L else speeds.filmMs.roundToLong()
 }
 
 /** A piece taken out of the film; it goes back behind [afterId] if that piece is still there, else to the end. */
@@ -144,7 +157,7 @@ data class Filmchen(
                 append(it.uri).append(' ').append(it.startMs).append(' ').append(it.endMs).append(' ').append(it.muted).append(' ').append(it.fit)
                 if (it.zoom) append(" zoom")
                 if (!it.photo && it.stabilize) append(" stab")
-                val rate = it.playbackRate
+                val rate = it.speeds.rate // real time for a piece beside its range
                 if (rate != 1.0) {
                     when (rate) {
                         FilmchenEdit.LEGACY_RATE_TWICE_SLOWER -> append(" x2")
@@ -152,6 +165,8 @@ data class Filmchen(
                         else -> append(" r").append(rate)
                     }
                 }
+                // Only one that changes something: at real time, or around the whole piece, it does not.
+                if (it.speeds.outside != null) append(" range ").append(it.speeds.from).append(' ').append(it.speeds.to).append(' ').append(it.speeds.outside)
                 append('\n')
             }
         }
