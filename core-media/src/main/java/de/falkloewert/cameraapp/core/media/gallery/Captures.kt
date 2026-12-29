@@ -46,6 +46,10 @@ data class Capture(
     val sphere get() = photo && "SPHERE_" in name
     val panorama get() = photo && "PANO_" in name
 
+    /** How it was recorded, by the camera's name for it; also for an edited copy, whatever speed that has now. */
+    val slowMotion get() = !photo && fromCamera && "SLO_" in name
+    val timeLapse get() = !photo && fromCamera && "TLP_" in name
+
     /** Taken with this camera, not an exported film. */
     val fromCamera get() = takenMsOfName(name) != null
 }

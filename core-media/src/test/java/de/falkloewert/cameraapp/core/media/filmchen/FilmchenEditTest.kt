@@ -221,4 +221,61 @@ class FilmchenEditTest {
         assertEquals(5_000L, FilmchenEdit.setRate(abc, "p1", 2.0).clips[0].filmMs)
     }
 
+    @Test fun aSlowMotionsTemposCountInRealTimeAndEndWhereTheFilesRateDoes() {
+        assertEquals(FilmchenEdit.RATES, FilmchenEdit.tempos(1.0))
+        assertEquals(listOf(0.125, 0.2, 0.25), FilmchenEdit.tempos(4.0).take(3))
+        assertEquals(5.0, FilmchenEdit.tempos(4.0).last(), 0.0)
+        assertEquals(listOf(0.125, 0.2), FilmchenEdit.tempos(8.0).take(2))
+        assertEquals(2.5, FilmchenEdit.tempos(8.0).last(), 0.0)
+        // 480 fps: as recorded is slower than any other.
+        assertEquals(0.0625, FilmchenEdit.tempos(16.0).first(), 0.0)
+        assertEquals(4.0, FilmchenEdit.setRate(abc, "p1", 1.0, realTimeRate = 4.0).clips[0].playbackRate, 0.0)
+        assertEquals(0.5, FilmchenEdit.setRate(abc, "p1", 0.125, realTimeRate = 4.0).clips[0].playbackRate, 0.0)
+        assertEquals(abc, FilmchenEdit.setRate(abc, "p1", 0.25, realTimeRate = 4.0))
+        assertEquals(abc, FilmchenEdit.setRate(abc, "p1", 10.0, realTimeRate = 4.0))
+        assertEquals("only for a slow motion", abc, FilmchenEdit.setRate(abc, "p1", 0.125))
+    }
+
+    @Test fun theHandlesOfTheSpeedRange() {
+        fun ranged(f: Filmchen, from: Long, to: Long) = FilmchenEdit.setSpeedRange(f, "p1", from, to, 4.0)
+        val f = ranged(abc, 2_000, 8_000)
+        assertEquals(SpeedRange(2_000, 8_000, 4.0), f.clips[0].speedRange)
+        assertEquals(7_000L, f.clips[0].filmMs)
+        // Both outside again: no range. The tempo stays.
+        assertEquals(abc, ranged(f, 0, 10_000))
+        assertEquals("too short", f, ranged(f, 5_000, 5_033))
+        assertEquals(f.clips[0].speedRange, FilmchenEdit.setRate(f, "p1", 0.5, 4.0).clips[0].speedRange)
+        val photo = film(FilmchenEdit.photoPiece("content://media/external/images/media/9", 2).copy(id = "p1"))
+        assertEquals(photo, ranged(photo, 1_000, 2_000))
+    }
+
+    @Test fun aHandleAtThePiecesEndStaysThereWhenThePieceGetsLonger() {
+        val cut = FilmchenEdit.trim(abc, "p1", 2_000, 7_000)
+        val f = FilmchenEdit.setSpeedRange(cut, "p1", 4_000, 7_000, 4.0)
+        assertEquals(SpeedRange(4_000, 10_000, 4.0), f.clips[0].speedRange)
+        assertEquals(SpeedRange(0, 6_000, 4.0), FilmchenEdit.setSpeedRange(cut, "p1", 2_000, 6_000, 4.0).clips[0].speedRange)
+        // Cut into the range, a handle that is out of sight keeps its place.
+        val inside = FilmchenEdit.trim(FilmchenEdit.setSpeedRange(abc, "p1", 1_000, 8_000, 4.0), "p1", 3_000, 10_000)
+        assertEquals(SpeedRange(1_000, 6_000, 4.0), FilmchenEdit.setSpeedRange(inside, "p1", 3_000, 6_000, 4.0).clips[0].speedRange)
+    }
+
+    @Test fun aPieceBesideTheRangeStartsAnewInRealTime() {
+        val f = FilmchenEdit.setSpeedRange(abc, "p1", 6_000, 8_000, 4.0)
+        val beside = FilmchenEdit.split(f, "p1", 5_000)!!
+        assertEquals(4.0, beside.clips[0].asSeen.playbackRate, 0.0)
+        assertEquals(beside.clips[1], beside.clips[1].asSeen)
+        assertEquals("already in real time", beside, FilmchenEdit.setRate(beside, "p1", 1.0, 4.0))
+        val slowed = FilmchenEdit.setRate(beside, "p1", 0.25, 4.0).clips[0]
+        assertEquals(1.0, slowed.playbackRate, 0.0)
+        assertEquals(5_000L, slowed.filmMs)
+        // New handles there: nothing gets slower by itself.
+        val again = FilmchenEdit.setSpeedRange(beside, "p1", 1_000, 3_000, 4.0).clips[0]
+        assertEquals(beside.clips[0].filmMs, again.filmMs)
+    }
+
+    @Test fun aBrokenRangeInAManifestReadsAsNormal() {
+        for (odd in listOf(0.0, -4.0, Double.NaN)) {
+            assertEquals(10_000L, piece("p1").copy(speedRange = SpeedRange(2_000, 8_000, odd)).filmMs)
+        }
+    }
 }

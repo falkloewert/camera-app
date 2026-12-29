@@ -46,9 +46,10 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportPlan
 import de.falkloewert.cameraapp.feature.filmchen.message
-import kotlin.math.abs
-import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineScope
+
+/** How fast this piece's file has to run for real time; as chosen with its range while [infos] do not say yet. */
+internal fun FilmchenClip.realTimeRate(infos: Map<String, ClipInfo?>): Double = infos[uri]?.realTimeRate ?: speedRange?.realTimeRate ?: 1.0
 
 /** The toolbar with what each tool does to the [selected] piece. */
 @Composable
@@ -90,7 +91,8 @@ internal fun PieceToolbar(
         selected = selected != null,
         photo = selected?.photo == true,
         muted = selected?.muted == true,
-        rate = selected?.playbackRate ?: 1.0,
+        tempo = selected?.let { it.asSeen.playbackRate / it.realTimeRate(infos) } ?: 1.0,
+        tempoChanged = selected?.asSeen?.let { it.speedRange != null || !Tempos.same(it.playbackRate, 1.0) } == true,
         fit = selected?.fit == true,
         stabilize = selected?.photo == false && selected.stabilize,
         stabilizing = selected?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.pending(p) }?.let { p -> { stabilized.progressOf(p) } },
@@ -108,7 +110,7 @@ internal fun PieceToolbar(
             } else if (span == null) {
                 message(tooClose)
             } else {
-                val atMs = span.piece.startMs + (at.second * span.piece.playbackRate).roundToLong()
+                val atMs = span.piece.startMs + span.positionAt(at.second)
                 val ok = editor.apply { FilmchenEdit.split(it, span.piece.id, atMs) }
                 if (ok) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -167,7 +169,8 @@ private fun Toolbar(
     selected: Boolean,
     photo: Boolean,
     muted: Boolean,
-    rate: Double,
+    tempo: Double,
+    tempoChanged: Boolean, // from what the file has by itself
     fit: Boolean,
     stabilize: Boolean,
     stabilizing: (() -> Float)?,
@@ -186,7 +189,7 @@ private fun Toolbar(
         horizontalArrangement = Arrangement.SpaceAround,
     ) {
         Tool(R.drawable.ic_cut, stringResource(R.string.filmchen_editor_split), enabled = !photo, on = false, onSplit)
-        Tool(R.drawable.ic_speed, stringResource(R.string.filmchen_editor_tempo, FilmchenLabels.tempo(rate)), selected && !photo, on = abs(rate - 1.0) > FilmchenEdit.RATE_TOLERANCE, onTempo)
+        Tool(R.drawable.ic_speed, stringResource(R.string.filmchen_editor_tempo, FilmchenLabels.tempo(tempo)), selected && !photo, on = tempoChanged, onTempo)
         Tool(R.drawable.ic_delete, stringResource(R.string.filmchen_editor_remove), selected && canRemove, on = false, onRemove)
         if (showFit) Tool(R.drawable.ic_fit, stringResource(R.string.filmchen_editor_fit), selected, on = fit, onFit)
         Tool(

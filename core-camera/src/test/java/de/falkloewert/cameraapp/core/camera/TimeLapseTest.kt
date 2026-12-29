@@ -80,6 +80,12 @@ class TimeLapseTest {
     }
 
     @Test
+    fun theCaptureRateSaysTheFactor() {
+        assertEquals(6f, TimeLapse.captureFps(5.0))
+        assertEquals(1f / 60, TimeLapse.captureFps(1800.0))
+    }
+
+    @Test
     fun factorsAsSpecified() {
         assertEquals(TimeLapse.FACTORS.sorted().distinct(), TimeLapse.FACTORS)
         assertTrue(TimeLapse.DEFAULT_FACTOR.toInt() in TimeLapse.FACTORS)

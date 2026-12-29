@@ -1,4 +1,4 @@
-package de.falkloewert.cameraapp.feature.gallery
+package de.falkloewert.cameraapp.core.media
 
 import android.content.Context
 import android.opengl.GLES20
@@ -11,18 +11,21 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 
-/** One history texture per playback or export. Only applied to our SDR slow-motion recordings. */
+/**
+ * One history texture per playback or export. Only applied to our SDR slow-motion recordings. Frames further apart than
+ * [maxGapUs] are not blended: seeks, new clips, dropped sections.
+ */
 @OptIn(UnstableApi::class)
-internal object SlowMotionDenoise : GlEffect {
+class SlowMotionDenoise(private val maxGapUs: Long = 50_000) : GlEffect {
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): BaseGlShaderProgram = try {
-        DenoiseProgram()
+        DenoiseProgram(maxGapUs)
     } catch (e: GlUtil.GlException) {
         throw VideoFrameProcessingException(e)
     }
 }
 
 @OptIn(UnstableApi::class)
-private class DenoiseProgram : BaseGlShaderProgram(false, 1) {
+private class DenoiseProgram(private val maxGapUs: Long) : BaseGlShaderProgram(false, 1) {
     private val program = GlProgram(VERTEX, FRAGMENT).apply {
         setBufferAttribute("position", GlUtil.getNormalizedCoordinateBounds(), 4)
     }
@@ -41,8 +44,7 @@ private class DenoiseProgram : BaseGlShaderProgram(false, 1) {
     }
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
-        // Never blend across seeks, new clips, or dropped sections.
-        val reuse = lastUs?.let { presentationTimeUs - it in 1L..50000L } == true
+        val reuse = lastUs?.let { presentationTimeUs - it in 1L..maxGapUs } == true
         program.use()
         program.setSamplerTexIdUniform("frame", inputTexId, 0)
         program.setSamplerTexIdUniform("history", if (reuse) previous else inputTexId, 1)

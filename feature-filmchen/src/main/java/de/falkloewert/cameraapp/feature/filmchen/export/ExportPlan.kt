@@ -3,8 +3,12 @@ package de.falkloewert.cameraapp.feature.filmchen.export
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.media.filmchen.PieceSpeeds
+import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import de.falkloewert.cameraapp.feature.filmchen.editor.ClipInfo
 import de.falkloewert.cameraapp.feature.filmchen.editor.VideoSource
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -12,8 +16,8 @@ import kotlin.math.roundToLong
 
 /**
  * One piece as it goes into an export: a range of a readable clip. [endMs] null = to the clip's end. A [photo] stands
- * for [lengthMs], with [zoom] slowly zooming in. A video runs at [rate] in the film (1 for the clips for editing apps);
- * [lengthMs] is then its time in the film (clip range divided by [rate]), as the editor shows it.
+ * for [lengthMs], with [zoom] slowly zooming in. A video runs at [rate] in the film, with a [speedRange] only within
+ * it (1 and none for the clips for editing apps); [lengthMs] is then its time in the film, as the editor shows it.
  */
 data class ExportPiece(
     val uri: String,
@@ -27,13 +31,30 @@ data class ExportPiece(
     val rate: Double = 1.0,
     val stabilize: Boolean = false,
     val sourceLengthMs: Long = lengthMs,
-)
+    val speedRange: SpeedRange? = null,
+) {
+    val speeds: PieceSpeeds get() = PieceSpeeds.of(startMs, startMs + sourceLengthMs, rate, speedRange)
+
+    /** Film time from the piece's first frame on, as Media3's effects count it, as clip time. */
+    fun sourceUs(filmUs: Long): Long = ((speeds.clipAt(filmUs / 1000.0) - startMs) * 1000).roundToLong()
+
+    /** Plays as the file does. */
+    val asRecorded: Boolean get() = speeds.run { outside == null && abs(rate - 1.0) < FilmchenEdit.RATE_TOLERANCE }
+}
 
 /**
  * The export of one gallery video (#389): the edited copy, with [replace] also taking the original's place.
- * [width] x [height] is the frame if it has to be re-encoded; [originalFormat] = the video's own aspect.
+ * [width] x [height] is the frame if it has to be re-encoded; [originalFormat] = the video's own aspect. [grainy]: the
+ * gallery smooths the noise of this slow motion while it plays; once it is a finished video, it has to be in the file.
  */
-data class VideoExport(val source: VideoSource, val replace: Boolean, val width: Int, val height: Int, val originalFormat: Boolean) {
+data class VideoExport(
+    val source: VideoSource,
+    val replace: Boolean,
+    val width: Int,
+    val height: Int,
+    val originalFormat: Boolean,
+    val grainy: Boolean = false,
+) {
     /** The name the new file takes over once the original is in the trash. */
     val originalName: String
         get() = if (source.name.endsWith(".mp4", ignoreCase = true)) source.name else source.name.substringBeforeLast('.') + ".mp4"
@@ -73,7 +94,13 @@ data class ExportPlan(
      * the Transformer can.
      */
     val direct: Boolean
-        get() = video?.originalFormat == true && pieces.singleOrNull()?.let { it.rate == 1.0 && !it.stabilize } == true
+        get() = video?.originalFormat == true && pieces.singleOrNull()?.let { it.asRecorded && !it.stabilize } == true
+
+    /**
+     * Whether the file still plays as the camera recorded it. Else its capture rate has to go: galleries would take the
+     * finished video for a slow motion or time lapse and change its speed once more.
+     */
+    val asRecorded: Boolean get() = cuts || video != null && pieces.all { it.asRecorded }
 
     /** 1-based number of the piece being written at [fraction] of the film's time. */
     fun pieceAt(fraction: Float): Int {
@@ -124,13 +151,15 @@ data class ExportPlan(
                 val info = infos[p.uri] ?: return@mapNotNull null
                 if (p.photo) return@mapNotNull ExportPiece(p.uri, 0, null, p.lengthMs, muted = true, fit = p.fit, photo = true, zoom = p.zoom)
                 val duration = if (p.durationMs > 0) p.durationMs else info.durationMs
-                val clipLength = (p.endMs ?: duration) - p.startMs
+                val out = p.endMs ?: duration
+                val clipLength = out - p.startMs
                 // The clips for editing apps keep the clip's own speed; the editing app slows it down or speeds it up itself.
                 val rate = if (cuts) 1.0 else p.playbackRate
-                val length = if (cuts) clipLength else (clipLength / rate).roundToLong()
+                val range = if (cuts) null else p.speedRange
+                val length = if (cuts || clipLength <= 0) clipLength else PieceSpeeds.of(p.startMs, out, rate, range).filmMs.roundToLong()
                 if (clipLength <= 0 || length <= 0) null else ExportPiece(
                     p.uri, p.startMs, p.endMs, length, p.muted, p.fit, rate = rate,
-                    stabilize = !cuts && p.stabilize, sourceLengthMs = clipLength,
+                    stabilize = !cuts && p.stabilize, sourceLengthMs = clipLength, speedRange = range,
                 )
             }
             val format = FilmFormat.of(f.format) ?: FilmFormat.auto(pieces.firstOrNull()?.let { infos[it.uri]?.portrait })
@@ -173,7 +202,10 @@ data class ExportPlan(
                 names = listOf(copyName(source.name)),
                 replaces = emptyList(),
                 shortSide = min(frame.first, frame.second),
-                video = VideoExport(source, replace, frame.first, frame.second, originalFormat = format == null),
+                video = VideoExport(
+                    source, replace, frame.first, frame.second, originalFormat = format == null,
+                    grainy = source.slowMotion && info.realTimeRate > 1.0 && film.pieces.any { !it.asRecorded },
+                ),
             )
         }
 

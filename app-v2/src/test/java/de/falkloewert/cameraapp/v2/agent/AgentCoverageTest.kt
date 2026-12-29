@@ -74,7 +74,6 @@ class AgentCoverageTest {
     fun galleryToolsWithoutACommandHaveAReason() {
         val withoutCommand = mapOf(
             GalleryTool.SLO_RANGE to "noch nicht, der Kamera-Agent kann keine Aufnahme in der Galerie auswählen",
-            GalleryTool.SLO_COPY to "noch nicht, der Kamera-Agent kann keinen Galerie-Export starten",
             GalleryTool.SLO_SHARE_ORIGINAL to "noch nicht, der Kamera-Agent kann keine Aufnahme in der Galerie auswählen",
         )
         assertEquals(GalleryTool.entries.toSet(), withoutCommand.keys)
@@ -84,6 +83,7 @@ class AgentCoverageTest {
     fun editorToolsWithoutACommandHaveAReason() {
         val withoutCommand = mapOf(
             VideoTool.EDITOR_STABILIZE to "noch nicht, der Kamera-Agent kann im Editor kein Stück auswählen",
+            VideoTool.EDITOR_SPEED_RANGE to "noch nicht, der Kamera-Agent kann im Editor kein Stück auswählen",
         )
         assertEquals(VideoTool.entries.toSet(), withoutCommand.keys)
     }

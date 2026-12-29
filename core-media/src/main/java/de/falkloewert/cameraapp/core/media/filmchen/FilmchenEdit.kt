@@ -101,6 +101,24 @@ object FilmchenEdit {
     /** Tolerance for comparing rates picked from [RATES]. */
     const val RATE_TOLERANCE = 1e-6
 
+    /** Half of 0.25x, only for slow motions: there it still has frames to show. */
+    private const val SLOW_MOTION_TEMPO = 0.125
+
+    /**
+     * The tempos to choose for a clip whose file runs at real time at the rate [realTimeRate] (a 120 fps slow motion
+     * saved at 30 fps: 4), as the viewer sees them: 1 is real time. A tempo times [realTimeRate] is the piece's rate. The
+     * one it was recorded at ([recordedTempo]) is always among them.
+     */
+    fun tempos(realTimeRate: Double): List<Double> {
+        if (abs(realTimeRate - 1.0) < RATE_TOLERANCE) return RATES
+        val recorded = recordedTempo(realTimeRate)
+        return (RATES + SLOW_MOTION_TEMPO).filter { abs(it - recorded) > RATE_TOLERANCE }.plus(recorded).sorted()
+            .filter { it * realTimeRate in RATES.first() - RATE_TOLERANCE..RATES.last() + RATE_TOLERANCE }
+    }
+
+    /** The tempo at which the file plays as it is. */
+    fun recordedTempo(realTimeRate: Double): Double = 1.0 / realTimeRate
+
     /** Old manifest `speed` values: 2 = twice slower (0.5x), 3 and above = three times slower (1/3x). */
     const val LEGACY_RATE_TWICE_SLOWER = 0.5
     val LEGACY_RATE_THREE_TIMES_SLOWER = 1.0 / 3.0
@@ -117,17 +135,40 @@ object FilmchenEdit {
     }
 
     /**
-     * Sets the piece's tempo, a rate from [RATES] ([rate] not on the scale = unchanged; photos stay; same effective
-     * rate = unchanged, so an old 0.5x stays as it is). The sound stays as it is at any tempo, however it sounds:
-     * only the Sound button switches it (Falk 2026-12-29).
+     * Sets the piece's tempo, one of [tempos] ([tempo] not among them = unchanged; photos stay; same effective
+     * rate = unchanged, so an old 0.5x stays as it is). With a range only between its handles. The sound stays as it is
+     * at any tempo, however it sounds: only the Sound button switches it (Falk 2026-12-29).
      */
-    fun setRate(f: Filmchen, id: String, rate: Double): Filmchen = update(f, id) { p ->
-        val next = RATES.firstOrNull { abs(it - rate) < RATE_TOLERANCE }
-        if (p.photo || next == null || abs(p.playbackRate - next) < RATE_TOLERANCE) {
+    fun setRate(f: Filmchen, id: String, tempo: Double, realTimeRate: Double = 1.0): Filmchen = update(f, id) { p ->
+        val next = tempos(realTimeRate).firstOrNull { abs(it - tempo) < RATE_TOLERANCE }?.times(realTimeRate)
+        val seen = p.asSeen
+        if (p.photo || next == null || abs(seen.playbackRate - next) < RATE_TOLERANCE) {
             p
         } else {
-            p.copy(rate = next, speed = 1)
+            seen.copy(rate = next, speed = 1)
         }
+    }
+
+    /** Shortest range: one frame at 30 fps, as in the gallery. */
+    const val MIN_RANGE_MS = 34L
+
+    /**
+     * The handles of the piece's speed range at [startMs] and [endMs] of its clip, outside of them it runs at
+     * [realTimeRate]. One at the piece's end stays there when the piece gets longer; both there = no range.
+     */
+    fun setSpeedRange(f: Filmchen, id: String, startMs: Long, endMs: Long, realTimeRate: Double): Filmchen = update(f, id) { p ->
+        if (p.photo || minOf(endMs, p.outMs) - maxOf(startMs, p.startMs) < MIN_RANGE_MS) return@update p
+        val seen = p.asSeen
+        val fromStart = startMs <= p.startMs
+        val toEnd = endMs >= p.outMs
+        val old = seen.speedRange
+        seen.copy(
+            speedRange = if (fromStart && toEnd) null else SpeedRange(
+                startMs = if (fromStart) minOf(old?.startMs ?: 0, p.startMs) else startMs,
+                endMs = if (toEnd) maxOf(old?.endMs ?: p.durationMs, p.outMs) else endMs,
+                realTimeRate = realTimeRate,
+            ),
+        )
     }
 
     fun setStabilize(f: Filmchen, id: String, on: Boolean): Filmchen =

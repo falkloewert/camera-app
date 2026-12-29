@@ -13,9 +13,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.components.StepWheelPill
@@ -33,50 +36,89 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlin.math.abs
 import kotlin.math.ln
-import kotlin.math.roundToLong
 
-/** The tempos in the pill; all of [FilmchenEdit.RATES] are on its wheel, those in [TEMPO_MARKS] with a big stroke. */
-internal val TEMPO_STOPS = listOf(0.25, 0.5, 1.0, 2.0, 5.0, 10.0)
-internal val TEMPO_MARKS = listOf(0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0)
+/**
+ * What there is to choose for one piece, by the rate its file runs in real time at ([FilmchenEdit.tempos]). All tempos are
+ * those the viewer sees. [recorded] is the one the file has by itself: 1x, for a slow motion slower.
+ */
+internal class Tempos(val realTimeRate: Double) {
+    val recorded = FilmchenEdit.recordedTempo(realTimeRate)
 
-/** The wheel's step for [rate]; one that is not on it (old 1/3x) has the nearest by ratio. */
-internal fun tempoStep(rate: Double): Int = nearest(FilmchenEdit.RATES, rate)
+    /** All of the wheel. */
+    val steps = FilmchenEdit.tempos(realTimeRate)
 
-/** The pill's place for [rate], the nearest by ratio. The one of 1x is its own only: it is the way back to normal. */
-internal fun tempoStop(rate: Double): Int {
-    if (abs(rate - 1.0) < FilmchenEdit.RATE_TOLERANCE) return TEMPO_STOPS.indexOf(1.0)
-    return TEMPO_STOPS.indexOf(TEMPO_STOPS.filter { it != 1.0 && (it < 1.0) == (rate < 1.0) }.let { it[nearest(it, rate)] })
+    /** Those in the pill, and those with a big stroke on the wheel. */
+    val stops = pick(0.125, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0).take(MAX_STOPS)
+    val marks = pick(if (same(recorded, 1.0)) 0.2 else recorded, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0)
+
+    private fun pick(vararg some: Double) = steps.filter { step -> same(step, recorded) || some.any { same(it, step) } }
+
+    /** The wheel's step for [tempo]; one that is not on it (old 1/3x) has the nearest by ratio. */
+    fun step(tempo: Double): Int = nearest(steps, tempo)
+
+    /**
+     * The pill's place for [tempo], the nearest by ratio. Those of 1x and [recorded] are their own only: they are the ways
+     * back. So a tempo between them stays between them.
+     */
+    fun stop(tempo: Double): Int {
+        val own = stops.indexOfFirst { same(it, tempo) }
+        if (own >= 0) return own
+        val near = stops.filter { !same(it, 1.0) && !same(it, recorded) && (it < 1.0) == (tempo < 1.0) && (it < recorded) == (tempo < recorded) }
+        return if (near.isEmpty()) nearest(stops, tempo) else stops.indexOf(near[nearest(near, tempo)])
+    }
+
+    private fun nearest(tempos: List<Double>, tempo: Double): Int = tempos.indices.minBy { abs(ln(tempos[it] / tempo)) }
+
+    companion object {
+        /** As wide as the wheel. */
+        private const val MAX_STOPS = 6
+
+        fun same(a: Double, b: Double) = abs(a - b) < FilmchenEdit.RATE_TOLERANCE
+    }
 }
-
-private fun nearest(rates: List<Double>, rate: Double): Int = rates.indices.minBy { abs(ln(rates[it] / rate)) }
 
 internal val BAR_HEIGHT = 84.dp
 private val BUTTON_ROOM = 55.dp // a 411 dp wide phone still has it in the middle
 
 /**
  * The tempo of a piece, like the speed of a time lapse: the common ones in a pill, dragged sideways it is a wheel with
- * all of them, the badge above says how long the piece of [lengthMs] gets. [onRate] comes with a tap or when the finger
- * lets go, so a drag is one undo step and the timeline does not jump along. Left the way back, right the one to 1x.
+ * all of them, the badge above says how long the piece gets. The grey ring is the tempo it was recorded at. Where in
+ * the piece the tempo holds is on the film above, see [SpeedStrip]. [onTempo] comes with a tap or when the finger lets go,
+ * so a drag is one undo step. Left the way back, right the one to the recorded tempo.
  */
 @Composable
-internal fun TempoScale(rate: Double, lengthMs: Long, onRate: (Double) -> Unit, onBack: () -> Unit) {
-    var turned by remember { mutableStateOf<Int?>(null) }
-    val shown = turned?.let(FilmchenEdit.RATES::get) ?: rate
-    val stop = tempoStop(shown)
-    val stops = TEMPO_STOPS.mapIndexed { index, value -> if (index == stop) shown else value }
+internal fun TempoScale(
+    piece: FilmchenClip,
+    realTimeRate: Double,
+    onTempo: (Double) -> Unit,
+    onTurn: (Double?) -> Unit, // the tempo the wheel passes while it turns, null once it is let go
+    onBack: () -> Unit,
+) {
+    val tempos = remember(realTimeRate) { Tempos(realTimeRate) }
+    var turned by remember(tempos) { mutableStateOf<Int?>(null) }
+    val turn by rememberUpdatedState(onTurn)
+    DisposableEffect(Unit) { onDispose { turn(null) } } // an undo closes it in the middle of a turn
+    val tempo = piece.playbackRate / realTimeRate
+    val shown = turned?.let(tempos.steps::get) ?: tempo
+    val stop = tempos.stop(shown)
+    val stops = tempos.stops.mapIndexed { index, value -> if (index == stop) shown else value }
     val description = stringResource(R.string.filmchen_editor_tempo_wheel)
-    // The badge needs the room above the pill.
+    val recordedWord = stringResource(R.string.filmchen_editor_tempo_recorded)
     BoxWithConstraints(Modifier.fillMaxWidth().height(BAR_HEIGHT).padding(bottom = 4.dp), contentAlignment = Alignment.BottomStart) {
         // In the middle, right under the timeline's line; only a narrow screen makes it give way to the back button.
         val start = maxOf((maxWidth - CameraUiMetrics.WheelWidth) / 2, BUTTON_ROOM)
         RoundButton(R.drawable.ic_chevron_left, stringResource(R.string.filmchen_editor_tempo_back), Modifier.padding(start = 6.dp), onClick = onBack)
-        // On a narrow screen there is no room for it, the pill has 1x too.
+        // On a narrow screen there is no room for it, the pill has that tempo too.
         if (maxWidth >= start + CameraUiMetrics.WheelWidth + BUTTON_ROOM) {
             Presence(
-                if (abs(shown - 1.0) < FilmchenEdit.RATE_TOLERANCE) Presence.DIMMED else Presence.SHOWN,
+                if (Tempos.same(shown, tempos.recorded)) Presence.DIMMED else Presence.SHOWN,
                 Modifier.align(Alignment.BottomEnd).padding(end = 6.dp),
             ) {
-                RoundButton(R.drawable.ic_replay, stringResource(R.string.filmchen_editor_tempo_reset), onClick = { onRate(1.0) })
+                RoundButton(
+                    R.drawable.ic_replay,
+                    stringResource(R.string.filmchen_editor_tempo_reset, FilmchenLabels.tempo(tempos.recorded)),
+                    onClick = { onTempo(tempos.recorded) },
+                )
             }
         }
         Box(Modifier.padding(start = start).width(CameraUiMetrics.WheelWidth), contentAlignment = Alignment.Center) {
@@ -84,22 +126,30 @@ internal fun TempoScale(rate: Double, lengthMs: Long, onRate: (Double) -> Unit, 
                 StepWheelPill(
                     description = description,
                     state = FilmchenLabels.tempo(shown),
-                    count = FilmchenEdit.RATES.size,
-                    marks = remember { TEMPO_MARKS.associate { FilmchenEdit.RATES.indexOf(it) to FilmchenLabels.tempo(it) } },
+                    count = tempos.steps.size,
+                    marks = remember(tempos) { tempos.marks.associate { tempos.steps.indexOf(it) to FilmchenLabels.tempo(it) } },
                     badge = { step ->
-                        val next = FilmchenEdit.RATES[step]
-                        "${FilmchenLabels.tempo(next)} = ${FilmchenLabels.length((lengthMs / next).roundToLong())}"
+                        val next = tempos.steps[step]
+                        "${FilmchenLabels.tempo(next)} = ${FilmchenLabels.length(piece.copy(rate = next * realTimeRate, speed = 1).filmMs)}"
                     },
-                    step = tempoStep(shown),
-                    allowed = FilmchenEdit.RATES.indices,
-                    onStep = { turned = it },
-                    cells = stops.map { FilmchenLabels.tempo(it).let { text -> WheelCell(label = text, description = text) } },
+                    step = tempos.step(shown),
+                    allowed = tempos.steps.indices,
+                    onStep = {
+                        turned = it
+                        onTurn(tempos.steps[it])
+                    },
+                    cells = stops.mapIndexed { index, value ->
+                        val text = FilmchenLabels.tempo(value)
+                        val recorded = Tempos.same(tempos.stops[index], tempos.recorded)
+                        WheelCell(label = text, description = if (recorded) "$text, $recordedWord" else text, ringed = recorded)
+                    },
                     selected = stop,
-                    onCell = { onRate(TEMPO_STOPS[it]) },
+                    onCell = { onTempo(tempos.stops[it]) },
                     wayOut = false,
                     onRelease = {
-                        turned?.let { onRate(FilmchenEdit.RATES[it]) }
+                        turned?.let { onTempo(tempos.steps[it]) }
                         turned = null
+                        onTurn(null)
                     },
                 )
             }

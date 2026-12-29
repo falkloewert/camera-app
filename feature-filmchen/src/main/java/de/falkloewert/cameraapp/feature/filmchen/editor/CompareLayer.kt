@@ -68,10 +68,11 @@ internal fun loopDrift(driftMs: Long, lengthMs: Long): Long = when {
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Boolean, playing: Boolean, looping: Boolean, rate: Double, moved: () -> Any, fit: Boolean) {
+internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Boolean, playing: Boolean, looping: Boolean, rateAt: (positionMs: Long) -> Double, moved: () -> Any, fit: Boolean) {
     val context = LocalContext.current
     val failed by rememberUpdatedState(layer.onFailed)
     val visible by rememberUpdatedState(layer.visible)
+    val currentRate by rememberUpdatedState(rateAt)
     var ready by remember { mutableStateOf(false) } // its view really holds a picture
     var view by remember { mutableStateOf<TextureView?>(null) }
     var aspect by remember { mutableStateOf(0f) }
@@ -108,18 +109,28 @@ internal fun CompareLayerView(layer: CompareLayer, main: ExoPlayer, active: Bool
         }
     }
     LaunchedEffect(looping) { player.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
-    LaunchedEffect(active, playing, looping, rate) {
+    LaunchedEffect(active, playing, looping) {
         if (!active) {
             player.pause()
         } else if (playing) {
             player.setScrubbingModeEnabled(false)
-            player.setPlaybackSpeed(rate.toFloat())
+            player.setPlaybackSpeed(currentRate(main.currentPosition).toFloat())
             player.play()
             while (true) {
+                val rate = currentRate(main.currentPosition)
                 val drift = main.currentPosition - player.currentPosition
                 val speed = catchUpSpeed(if (looping) loopDrift(drift, main.duration) else drift, rate)
                 if (speed == null) player.seekTo(main.currentPosition) else if (speed != player.playbackParameters.speed) player.setPlaybackSpeed(speed)
-                delay(if (speed == null) 400 else 100) // a jump needs a moment to land
+                if (speed == null) {
+                    delay(400) // a jump needs a moment to land
+                } else {
+                    // An end of the speed range is felt sooner, else the layer runs on at the old tempo.
+                    var waited = 0
+                    while (waited < 100 && currentRate(main.currentPosition) == rate) {
+                        delay(20)
+                        waited += 20
+                    }
+                }
             }
         } else {
             player.pause()

@@ -119,7 +119,12 @@
     <string name="filmchen_editor_tempo">Speed %1$s</string>
     <string name="filmchen_editor_tempo_wheel">Speed</string>
     <string name="filmchen_editor_tempo_back">Back to tools</string>
-    <string name="filmchen_editor_tempo_reset">Reset to 1×</string>
+    <string name="filmchen_editor_tempo_reset">Reset to %1$s</string>
+    <string name="filmchen_editor_tempo_recorded">as recorded</string>
+    <string name="filmchen_editor_tempo_range_start">Start of the speed range</string>
+    <string name="filmchen_editor_tempo_range_end">End of the speed range</string>
+    <string name="filmchen_editor_slow_motion">Slo-mo</string>
+    <string name="filmchen_editor_time_lapse">Time-lapse</string>
     <string name="filmchen_editor_photo_piece">Photo · %1$s</string>
     <string name="filmchen_editor_hold">Duration</string>
     <string name="filmchen_editor_hold_less">Shorter</string>

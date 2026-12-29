@@ -5,9 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 
-/** Video-only on/off tools of the toolbar, outside the capture screen's mode map. */
-enum class VideoTool(val label: String) {
-    EDITOR_STABILIZE("Stabilisieren"),
+/** Video-only tools of the editor, outside the capture screen's mode map. */
+enum class VideoTool(val label: String, val place: String, val visible: String) {
+    EDITOR_STABILIZE("Stabilisieren", "Werkzeugleiste", "An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl"),
+    EDITOR_SPEED_RANGE("Tempo-Bereich", "Filmstreifen statt Zeitleiste", "Zwei Griffe auf dem Film, solange „Speed“ für das gewählte Video offen ist"),
 }
 
 /**

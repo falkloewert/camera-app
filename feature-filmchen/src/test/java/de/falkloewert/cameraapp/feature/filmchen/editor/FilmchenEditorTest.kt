@@ -3,6 +3,8 @@ package de.falkloewert.cameraapp.feature.filmchen.editor
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.media.filmchen.PieceSpeeds
+import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -131,8 +133,8 @@ class FilmchenEditorTest {
         val layout = TimelineLayout(slowed.clips, missingUris = setOf("up2"), pxPerMs = 0.01f, missingWidthPx = 50f)
         assertEquals(10_000L, layout.totalMs)
         assertEquals(6_000L, layout.spans[1].piece.filmMs)
-        assertEquals(1.0, layout.spans[1].playbackRate, 0.0)
-        assertEquals(1.0, layout.spans[0].playbackRate, 0.0)
+        assertEquals(1.0, layout.spans[1].rateAt(0), 0.0)
+        assertEquals(1.0, layout.spans[0].rateAt(0), 0.0)
     }
 
     @Test fun missingClipWithoutKnownDurationFallsBackToPlaceholderWidth() {
@@ -198,6 +200,18 @@ class FilmchenEditorTest {
         assertEquals(5_500L, undone.timeAfter(before, "b", 3_500)) // a piece before it came back
     }
 
+    @Test fun theLineAndThePlayerAgreeThroughASpeedRange() {
+        // 4 s of a slow motion saved four times slower: real time, 2 s slow, real time.
+        val p = piece("b", len = 4_000).copy(speedRange = SpeedRange(1_000, 3_000, 4.0))
+        val span = layout(piece("a"), p).spans[1]
+        assertEquals(2_500L, p.filmMs)
+        assertEquals(listOf(0L, 1_000L, 2_000L, 3_000L, 4_000L), listOf(0L, 250L, 1_250L, 2_250L, 2_500L).map(span::positionAt))
+        assertEquals(listOf(0L, 250L, 1_250L, 2_250L, 2_500L), listOf(0L, 1_000L, 2_000L, 3_000L, 4_000L).map(span::offsetAt))
+        assertEquals(listOf(4.0, 1.0, 1.0, 4.0), listOf(999L, 1_000L, 2_999L, 3_000L).map(span::rateAt))
+        // Set while the line stood on a picture in the middle: it stays there.
+        assertEquals(3_250L, layout(piece("a"), p).timeAfter(layout(piece("a"), p.copy(speedRange = null)), "b", 4_000))
+    }
+
     @Test fun withoutASelectionTheLineKeepsItsFilmTime() {
         val before = layout(piece("a"), piece("b"))
         val faster = layout(piece("a"), piece("b").copy(rate = 2.0))
@@ -225,32 +239,34 @@ class FilmchenEditorTest {
         assertEquals("a", layout.timed("a")?.piece?.id)
     }
 
+    private fun steady(rate: Double, startMs: Long = 0) = PieceSpeeds.of(startMs, startMs + 10_000, rate, null)
+
     @Test fun steppingBackwardAtUntrimmedPieceStartCrossesIntoPreviousPiece() {
         // Untrimmed clip (pieceStartMs = 0) starting at film time 2000 ms, playhead at exact cut (offset = 0):
         // must step to 1999 ms instead of getting stuck at 2000 ms.
-        assertEquals(1_999L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 3_000, rate = 1.0, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = -1))
+        assertEquals(1_999L, stepFilmTime(spanStartMs = 2_000, speeds = steady(1.0, 0), pieceFilmMs = 3_000, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = -1))
         // At film start (0 ms), clamps to 0.
-        assertEquals(0L, stepFilmTime(spanStartMs = 0, pieceStartMs = 0, pieceFilmMs = 3_000, rate = 1.0, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = -1))
+        assertEquals(0L, stepFilmTime(spanStartMs = 0, speeds = steady(1.0, 0), pieceFilmMs = 3_000, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = -1))
         // 10 ms into untrimmed clip steps to its first frame (2000), then next tap crosses to 1999.
-        val firstFrame = stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 3_000, rate = 1.0, offsetMs = 10, frameMs = DEFAULT_FRAME_MS, step = -1)
+        val firstFrame = stepFilmTime(spanStartMs = 2_000, speeds = steady(1.0, 0), pieceFilmMs = 3_000, offsetMs = 10, frameMs = DEFAULT_FRAME_MS, step = -1)
         assertEquals(2_000L, firstFrame)
-        assertEquals(1_999L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 3_000, rate = 1.0, offsetMs = firstFrame - 2_000, frameMs = DEFAULT_FRAME_MS, step = -1))
+        assertEquals(1_999L, stepFilmTime(spanStartMs = 2_000, speeds = steady(1.0, 0), pieceFilmMs = 3_000, offsetMs = firstFrame - 2_000, frameMs = DEFAULT_FRAME_MS, step = -1))
         // Trimmed clip (pieceStartMs = 500) at offset 0 crosses to 1999.
-        assertEquals(1_999L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 500, pieceFilmMs = 3_000, rate = 1.0, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = -1))
+        assertEquals(1_999L, stepFilmTime(spanStartMs = 2_000, speeds = steady(1.0, 500), pieceFilmMs = 3_000, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = -1))
         // Slow-motion (0.5x) forward step advances by 2x one frame; stepping past end lands on next piece start.
-        assertEquals(2_066L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 6_000, rate = 0.5, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = 1))
-        assertEquals(5_000L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 3_000, rate = 1.0, offsetMs = 2_990, frameMs = DEFAULT_FRAME_MS, step = 1))
+        assertEquals(2_066L, stepFilmTime(spanStartMs = 2_000, speeds = steady(0.5, 0), pieceFilmMs = 6_000, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = 1))
+        assertEquals(5_000L, stepFilmTime(spanStartMs = 2_000, speeds = steady(1.0, 0), pieceFilmMs = 3_000, offsetMs = 2_990, frameMs = DEFAULT_FRAME_MS, step = 1))
         // Faster (2x): one frame of the clip is 1/2 frame of film time, 33 ms clip = 16.5 ms film.
-        assertEquals(2_017L, stepFilmTime(spanStartMs = 2_000, pieceStartMs = 0, pieceFilmMs = 1_500, rate = 2.0, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = 1))
+        assertEquals(2_017L, stepFilmTime(spanStartMs = 2_000, speeds = steady(2.0, 0), pieceFilmMs = 1_500, offsetMs = 0, frameMs = DEFAULT_FRAME_MS, step = 1))
     }
 
     @Test fun fastRatesStepEveryFrameForwardAndBackWithoutSticking() {
         fun walk(rate: Double, filmMs: Long, frames: Int): Pair<List<Long>, List<Long>> {
             val forward = mutableListOf(0L)
-            while (forward.size < frames) forward += stepFilmTime(2_000, 0, filmMs, rate, forward.last(), DEFAULT_FRAME_MS, 1) - 2_000
+            while (forward.size < frames) forward += stepFilmTime(2_000, steady(rate), filmMs, forward.last(), DEFAULT_FRAME_MS, 1) - 2_000
             val backFrom = forward[3]
             val back = mutableListOf(backFrom)
-            while (back.last() > 0L) back += stepFilmTime(2_000, 0, filmMs, rate, back.last(), DEFAULT_FRAME_MS, -1) - 2_000
+            while (back.last() > 0L) back += stepFilmTime(2_000, steady(rate), filmMs, back.last(), DEFAULT_FRAME_MS, -1) - 2_000
             return forward to back
         }
         // 30 fps clip: frame boundaries at film 0, 6.7, 13.3, 20 ... (5x), rounded to whole ms.
@@ -264,6 +280,6 @@ class FilmchenEditorTest {
         assertEquals(listOf(0L, 2L, 3L, 5L, 7L, 8L), f20)
         assertEquals(listOf(5L, 3L, 2L, 0L), b20)
         // At the very start a step back still crosses into the previous piece.
-        assertEquals(1_999L, stepFilmTime(2_000, 0, 600, 5.0, 0L, DEFAULT_FRAME_MS, -1))
+        assertEquals(1_999L, stepFilmTime(2_000, steady(5.0), 600, 0L, DEFAULT_FRAME_MS, -1))
     }
 }
