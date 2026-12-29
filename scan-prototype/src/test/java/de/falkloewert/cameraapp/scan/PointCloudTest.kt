@@ -19,16 +19,14 @@ class PointCloudTest {
         assertThrows(IllegalArgumentException::class.java) { PointCloudFile.write(out, emptyList()) }
     }
 
-    @Test fun extendedPlyCanBePreviewedWithoutLoadingTheModel() {
-        val p = Point(.3f, .9f, -2f, 0x112233)
-        val model = Model(Point(0f, 0f, 0f), Point(0f, 0f, 1f), listOf(Gaussian(p, .014f, .75f)))
+    @Test fun pointsOfAnEarlierSplatExperimentCanStillBeRead() {
+        val points = listOf(Point(.3f, .9f, -2f, 0x112233))
         val out = ByteArrayOutputStream()
-        PointCloudFile.write(out, listOf(p), model)
-        val bytes = out.toByteArray()
-        assertEquals(Scene(listOf(p), model), PointCloudFile.scene(bytes.inputStream()))
-        val cut = bytes.copyOf(bytes.size - 1)
-        assertEquals(listOf(p), PointCloudFile.read(cut.inputStream()))
-        assertThrows(EOFException::class.java) { PointCloudFile.scene(cut.inputStream()) }
+        PointCloudFile.write(out, points)
+        val text = String(out.toByteArray(), Charsets.ISO_8859_1)
+        val later = text.replace("scan v1", "scan v2")
+            .replace("end_header", "element camera 1\nproperty float x\nelement gaussian 7\nproperty float sigma\nend_header") + "rest"
+        assertEquals(points, PointCloudFile.read(later.byteInputStream(Charsets.ISO_8859_1)))
     }
 
     @Test fun yuvUsesCropAndInterleavedChroma() {

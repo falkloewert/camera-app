@@ -89,6 +89,21 @@ class CaptureSetTest {
         assertTrue(selector.frames.any { it.pose.eye.x == 3.0f })
     }
 
+    @Test fun oneMinuteWalkGivesManyOverlappingPhotos() {
+        val selector = CaptureSelector()
+        // Twice around a room looking outward, first a small circle, then a wider one. 60 s, 30 frames per second.
+        for (i in 0..1800) {
+            val turn = i / 1800f * 4 * Math.PI.toFloat()
+            val radius = if (i < 900) .4f else .9f
+            val pose = poseAt(radius * cos(turn), radius * sin(turn), -turn)
+            val time = i * 33_333_333L
+            selector.trackMotion(time, pose)
+            if (selector.wants(time, pose)) selector.evaluate(time, pose, intrinsics, sharp)
+        }
+        assertTrue("${selector.frames.size} photos", selector.frames.size in 80..130)
+        assertEquals(0, selector.evictedRedundant)
+    }
+
     @Test fun lumaMetricsDistinguishesSharpPatternFromFlatSurface() {
         val w = 64
         val h = 48

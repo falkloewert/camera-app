@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicInteger
 
 private const val MAX_PENDING_WRITES = 2
 private const val JPEG_QUALITY = 92
-private const val MAX_RETAINED_PACKAGES = 5
 
 internal data class CapturePackageSummary(
     val dirName: String,
@@ -174,7 +173,6 @@ internal class CaptureRecorder(private val rootDir: File) {
             val finalDir = File(capturesDir, dirName)
             finalDir.deleteRecursively()
             check(stagingDir.renameTo(finalDir)) { "Could not finalize capture dir $dirName" }
-            pruneOldPackages()
             val first = kept.first().intrinsics
             CapturePackageSummary(dirName, kept.size, first.width, first.height)
         }.onFailure {
@@ -199,12 +197,5 @@ internal class CaptureRecorder(private val rootDir: File) {
     @Synchronized
     private fun returnBuffer(buf: ByteArray) {
         if (pool.size < MAX_PENDING_WRITES + 1) pool.addLast(buf)
-    }
-
-    private fun pruneOldPackages() {
-        val dirs = capturesDir.listFiles { f -> f.isDirectory && f.name.startsWith("Room-") }
-            ?.sortedByDescending { it.name }
-            ?: return
-        dirs.drop(MAX_RETAINED_PACKAGES).forEach { it.deleteRecursively() }
     }
 }

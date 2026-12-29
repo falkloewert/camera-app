@@ -12,14 +12,18 @@ internal const val MAX_CAPTURE_FRAMES = 150
 private const val MIN_CAPTURE_INTERVAL_NS = 220_000_000L
 private const val MAX_LINEAR_SPEED_MPS = 0.55f
 private const val MAX_ANGULAR_SPEED_RAD_S = 0.56f // ~32 deg/s
-private const val MIN_SPACING_METERS = 0.14f
-private const val MIN_SPACING_ANGLE_RAD = 0.192f // ~11 deg
-private const val REPLACE_DIST_METERS = 0.12f
-private const val REPLACE_ANGLE_RAD = 0.175f // ~10 deg
+private const val MIN_SPACING_METERS = 0.11f
+private const val MIN_SPACING_ANGLE_RAD = 0.148f // ~8.5 deg
+// Below the spacing, so a frame far enough away is never taken for a duplicate.
+private const val REPLACE_DIST_METERS = 0.09f
+private const val REPLACE_ANGLE_RAD = 0.131f // ~7.5 deg
 private const val REPLACE_SHARPNESS_GAIN = 1.25f
 private const val MIN_LUMA = 8f
 private const val MAX_LUMA = 250f
 private const val MIN_SHARPNESS = 1.0f
+
+/** Rotation columns in the room anchor frame, camera looks along -Z. */
+internal class LensPose(val eye: Point, val right: Point, val up: Point, val back: Point)
 
 internal data class CameraIntrinsicsData(
     val width: Int,

@@ -1,116 +1,86 @@
 package de.falkloewert.cameraapp.scan
 
+import android.content.Context
 import androidx.compose.runtime.*
-import android.os.SystemClock
 import kotlinx.coroutines.*
 
 /** Only the visible scan and the visible thumbnails are decoded. Writes survive leaving the activity. */
-internal class ScanLibrary(private val store: ScanStore, private val scope: CoroutineScope) {
+internal class ScanLibrary(private val context: Context, private val scope: CoroutineScope) {
+    private val store = ScanStore(context.contentResolver, context.filesDir)
     var entries by mutableStateOf(emptyList<SavedScan>())
         private set
+    /** The open scan's point cloud, empty if its file is gone. Null while the gallery is shown. */
     var points by mutableStateOf<List<Point>?>(null)
         private set
-    var model by mutableStateOf<Model?>(null)
-        private set
-    var progress by mutableIntStateOf(-1)
-        private set
-    var notice by mutableIntStateOf(0)
-        private set
-    var captureSummary by mutableStateOf<CapturePackageSummary?>(null)
-        private set
-    @Volatile private var skip = false
+    /** Null until a new scan is saved. */
     var selected by mutableStateOf<SavedScan?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
     var error by mutableIntStateOf(0)
         private set
+    /** The current or last run of [DevelopService]. */
+    var run by mutableStateOf<DevelopRun?>(null)
+        private set
+    private var stamp = ""
     private var refresh: Job? = null
 
     fun refresh() {
         refresh?.cancel()
         refresh = scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { store.list() } }
-            result.onSuccess { entries = it }.onFailure { error = R.string.load_failed }
+            result.onSuccess { found ->
+                entries = found
+                selected = selected?.let { open -> found.firstOrNull { it.stamp == open.stamp } ?: open }
+            }.onFailure { error = R.string.load_failed }
         }
     }
 
-    suspend fun read(entry: SavedScan) = withContext(Dispatchers.IO) {
-        runCatching { store.load(entry.uri) }.getOrNull()
+    /** The service works in its own process, so its progress is a small file that is looked at while the app is visible. */
+    suspend fun watch() {
+        while (true) {
+            val now = withContext(Dispatchers.IO) { DevelopRun.read(context) }
+            val changed = now?.state != run?.state
+            run = now
+            if (changed) refresh()
+            delay(1000)
+        }
+    }
+
+    fun develop(scan: SavedScan, preset: Preset) {
+        if (run?.running == true) return
+        run = DevelopService.start(context, scan.stamp, preset)
+    }
+
+    fun cancelRun() = DevelopService.cancel(context)
+
+    suspend fun read(entry: SavedScan): List<Point> = withContext(Dispatchers.IO) {
+        entry.cloud?.let { runCatching { store.load(it) }.getOrNull() }.orEmpty()
+    }
+
+    suspend fun splats(entry: SavedScan): Result<SplatCloud>? {
+        val uri = entry.splats ?: return null
+        return withContext(Dispatchers.IO) { runCatching { store.open(uri).use(SplatCloud::read) } }
     }
 
     fun open(entry: SavedScan, cloud: List<Point>) {
         if (busy) return
-        busy = true
-        // Mount the preview immediately while reading the larger model.
         points = cloud
         selected = entry
         error = 0
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { store.scene(entry.uri) } }
-            result.onSuccess { model = it.model }.onFailure { error = R.string.load_failed }
-            busy = false
-        }
     }
 
-    fun stopTraining() { skip = true }
-
-    fun build(cloud: List<Point>, views: List<Keyframe>, log: (String) -> Unit) {
-        if (busy) return
-        points = cloud
-        skip = false
-        busy = true
-        progress = 0
-        val started = SystemClock.elapsedRealtime()
-        val trainer = SplatTrainer()
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            withContext(NonCancellable) {
-                val fit = withContext(Dispatchers.Default) {
-                    runCatching {
-                        trainer.train(views) { percent ->
-                            if (progress != percent) progress = percent
-                            !skip && SystemClock.elapsedRealtime() - started < 60_000
-                        }
-                    }
-                }
-                model = fit.getOrNull()
-                progress = -1
-                val elapsed = SystemClock.elapsedRealtime() - started
-                val status = if (fit.isFailure) "error" else trainer.outcome
-                log("views=${views.size} fit=$status trainMs=$elapsed splats=${model?.splats?.size ?: 0} " +
-                    "before=${trainer.before} after=${trainer.after} coverage=${trainer.coverage}\n")
-                if (model == null) notice = when {
-                    skip -> R.string.interrupted
-                    status == "insufficient" -> R.string.need_views
-                    else -> R.string.fallback
-                }
-                persist(cloud)
-            }
-        }
-    }
-
-    fun saveCapture(
-        cloud: List<Point>,
-        recorder: CaptureRecorder?,
-        durationMs: Long,
-        log: (String) -> Unit,
-    ) {
+    fun saveCapture(cloud: List<Point>, recorder: CaptureRecorder?, durationMs: Long, log: (String) -> Unit) {
         if (busy) {
             recorder?.discard()
             return
         }
         points = cloud
-        model = null
-        notice = 0
-        captureSummary = null
         busy = true
-        val stamp = ScanStore.newStamp()
+        stamp = ScanStore.newStamp()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
-                val summary = withContext(Dispatchers.IO) {
-                    recorder?.finish(cloud, durationMs, stamp)
-                }
-                captureSummary = summary
+                val summary = withContext(Dispatchers.IO) { recorder?.finish(cloud, durationMs, stamp) }
                 log(
                     if (summary != null) {
                         "capturePackage=${summary.dirName} savedFrames=${summary.frameCount} " +
@@ -119,7 +89,7 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
                         "capturePackage=none savedFrames=0\n"
                     },
                 )
-                persist(cloud, stamp)
+                persist(cloud)
             }
         }
     }
@@ -131,11 +101,10 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
         scope.launch { persist(cloud) }
     }
 
-    private suspend fun persist(cloud: List<Point>, stamp: String = ScanStore.newStamp()) {
+    /** Same stamp on every try, it ties the point cloud to the photos. */
+    private suspend fun persist(cloud: List<Point>) {
         error = 0
-        val result = withContext(NonCancellable + Dispatchers.IO) {
-            runCatching { store.save(cloud, model, stamp) }
-        }
+        val result = withContext(NonCancellable + Dispatchers.IO) { runCatching { store.save(cloud, stamp) } }
         result.onSuccess {
             selected = it
             refresh()
@@ -156,9 +125,6 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
     fun close() {
         if (busy) return
         selected = null
-        model = null
-        notice = 0
-        captureSummary = null
         points = null
         error = 0
         refresh()

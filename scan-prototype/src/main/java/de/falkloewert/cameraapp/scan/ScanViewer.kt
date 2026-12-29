@@ -19,13 +19,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
-internal class Viewpoint(model: Model? = null) {
-    val vertical = if (model == null) 1 else -1
-    var yaw by mutableFloatStateOf(model?.let { atan2(it.back.x, it.back.z) } ?: .65f)
-    var tilt by mutableFloatStateOf(model?.let { asin(it.back.y.coerceIn(-1f, 1f)) } ?: .45f)
+internal class Viewpoint {
+    var yaw by mutableFloatStateOf(.65f)
+    var tilt by mutableFloatStateOf(.45f)
     var zoom by mutableFloatStateOf(1f)
     var pan by mutableStateOf(Offset.Zero)
 
@@ -37,30 +37,21 @@ internal class Viewpoint(model: Model? = null) {
 }
 
 @Composable
-internal fun Sketch(library: ScanLibrary, points: List<Point>, restart: () -> Unit) {
+internal fun ScanScreen(library: ScanLibrary, points: List<Point>, develop: (SavedScan, Preset) -> Unit, restart: () -> Unit) {
     val entry = library.selected
     val busy = library.busy
-    val model = library.model
-    val progress = library.progress
-    var view by remember(model) { mutableStateOf(Viewpoint(model)) }
+    val running = library.run?.takeIf { it.running && it.stamp == entry?.stamp }
     var confirm by remember { mutableStateOf(false) }
     fun close() {
         if (busy) return
         if (entry == null) confirm = true else library.close()
     }
-    BackHandler { if (progress >= 0) library.stopTraining() else close() }
-    if (progress >= 0) {
-        val host = androidx.compose.ui.platform.LocalView.current
-        DisposableEffect(host) {
-            val original = host.keepScreenOn
-            host.keepScreenOn = true
-            onDispose { host.keepScreenOn = original }
-        }
-    }
+    BackHandler { close() }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(if (entry == null) R.string.discard else R.string.delete_question)) },
+            text = { if (entry != null) Text(stringResource(R.string.delete_detail)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
@@ -76,36 +67,87 @@ internal fun Sketch(library: ScanLibrary, points: List<Point>, restart: () -> Un
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = ::close, enabled = !busy) { Text(stringResource(R.string.gallery)) }
-            if (entry != null) TextButton(onClick = { confirm = true }, enabled = !busy) {
+            // The run still reads the photos.
+            if (entry != null) TextButton(onClick = { confirm = true }, enabled = !busy && running == null) {
                 Text(stringResource(R.string.delete))
             }
         }
         Text(entry?.let(::scanDate) ?: stringResource(R.string.sketch), style = MaterialTheme.typography.titleMedium)
-        if (model == null) {
-            Text(pluralStringResource(R.plurals.count, points.size, points.size))
-            CloudView(points, Modifier.weight(1f).fillMaxWidth(), view)
+        if (entry?.splats != null) {
+            Room(library, entry, Modifier.weight(1f).fillMaxWidth())
         } else {
-            Text(stringResource(R.string.splat_count, model.splats.size))
-            SplatView(model, view, Modifier.weight(1f).fillMaxWidth().navigate(view))
+            Sketch(points, Modifier.weight(1f).fillMaxWidth())
         }
-        if (progress >= 0) {
-            Text(stringResource(R.string.training, progress))
-            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().padding(8.dp))
-            TextButton(onClick = library::stopTraining) { Text(stringResource(R.string.skip)) }
-            return@Column
-        }
-        val problem = library.error
-        val captured = library.captureSummary
         when {
-            problem != 0 -> Text(stringResource(problem), color = MaterialTheme.colorScheme.error)
+            library.error != 0 -> Text(stringResource(library.error), color = MaterialTheme.colorScheme.error)
             busy -> Text(stringResource(if (entry == null) R.string.saving else R.string.loading))
-            captured != null -> Text(
-                pluralStringResource(R.plurals.capture_saved, captured.frameCount, captured.frameCount, captured.width, captured.height),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            library.notice != 0 -> Text(stringResource(library.notice), style = MaterialTheme.typography.bodySmall)
-            else -> Text(stringResource(R.string.gesture), style = MaterialTheme.typography.bodySmall)
         }
+        if (entry == null) {
+            Button(onClick = { library.retry() }, enabled = !busy) { Text(stringResource(R.string.retry)) }
+        } else {
+            DevelopPanel(entry, library.run, library::cancelRun) { develop(entry, it) }
+            TextButton(onClick = restart, enabled = !busy && library.run?.running != true) { Text(stringResource(R.string.new_scan)) }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+internal fun DevelopPanel(entry: SavedScan, run: DevelopRun?, cancel: () -> Unit, develop: (Preset) -> Unit) {
+    var ask by remember(entry.stamp) { mutableStateOf(false) }
+    val mine = run?.takeIf { it.stamp == entry.stamp }
+    if (mine?.running == true) {
+        val stage = when (mine.stage) {
+            RoomDevelop.TRAINING -> pluralStringResource(R.plurals.stage_training, mine.splats, mine.splats)
+            RoomDevelop.SAVING -> stringResource(R.string.saving)
+            RoomDevelop.ALIGNING -> stringResource(R.string.stage_aligning)
+            else -> stringResource(R.string.stage_preparing)
+        }
+        Text(stringResource(R.string.developing, mine.percent), style = MaterialTheme.typography.titleMedium)
+        LinearProgressIndicator(progress = { mine.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(8.dp))
+        Text(stage, style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
+        return
+    }
+    if (entry.photos == 0 || entry.room != null) return
+    if (!RoomDevelop.available) {
+        Text(stringResource(R.string.develop_missing), style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val note = when {
+        run?.running == true -> stringResource(R.string.busy_other)
+        mine?.state == DevelopRun.State.FAILED -> stringResource(R.string.develop_failed)
+        else -> pluralStringResource(R.plurals.state_raw, entry.photos, entry.photos)
+    }
+    Text(note, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+    Button(onClick = { ask = true }, enabled = run?.running != true) { Text(stringResource(R.string.develop)) }
+    if (ask) {
+        AlertDialog(
+            onDismissRequest = { ask = false },
+            title = { Text(stringResource(R.string.develop_question)) },
+            text = { Text(stringResource(R.string.develop_detail)) },
+            confirmButton = {
+                TextButton(onClick = { ask = false; develop(Preset.FULL) }) { Text(stringResource(R.string.develop)) }
+            },
+            dismissButton = {
+                // Nothing to preview twice, and the full room replaces it anyway.
+                if (entry.preview == null) {
+                    TextButton(onClick = { ask = false; develop(Preset.PREVIEW) }) { Text(stringResource(R.string.quick_preview)) }
+                }
+                TextButton(onClick = { ask = false }) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun Sketch(points: List<Point>, modifier: Modifier) {
+    var view by remember { mutableStateOf(Viewpoint()) }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(pluralStringResource(R.plurals.count, points.size, points.size))
+        if (points.isEmpty()) return@Column
+        CloudView(points, Modifier.weight(1f).fillMaxWidth(), view)
+        Text(stringResource(R.string.gesture), style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { view.yaw += PI.toFloat() / 4 }) { Text(stringResource(R.string.rotate)) }
             TextButton(onClick = { view.tilt = if (view.tilt >= 1.4f) -1.4f else view.tilt + .35f }) {
@@ -119,14 +161,8 @@ internal fun Sketch(library: ScanLibrary, points: List<Point>, restart: () -> Un
                 val label = stringResource(R.string.zoom_in)
                 Text("+", Modifier.semantics { contentDescription = label }, style = MaterialTheme.typography.headlineSmall)
             }
-            TextButton(onClick = { view = Viewpoint(model) }) { Text(stringResource(R.string.reset)) }
+            TextButton(onClick = { view = Viewpoint() }) { Text(stringResource(R.string.reset)) }
         }
-        if (entry == null) {
-            Button(onClick = { library.retry() }, enabled = !busy) { Text(stringResource(R.string.retry)) }
-        } else {
-            Button(onClick = restart, enabled = !busy) { Text(stringResource(R.string.new_scan)) }
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -142,7 +178,7 @@ private fun Modifier.navigate(view: Viewpoint) = pointerInput(view) {
                 view.pan += delta
             } else {
                 view.yaw += delta.x * 5 / size.width
-                view.tilt = (view.tilt + view.vertical * delta.y * 4 / size.height).coerceIn(-1.57f, 1.57f)
+                view.tilt = (view.tilt + delta.y * 4 / size.height).coerceIn(-1.57f, 1.57f)
             }
             event.changes.forEach { it.consume() }
         } while (event.changes.any { it.pressed })

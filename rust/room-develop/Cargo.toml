@@ -1,0 +1,33 @@
+[package]
+name = "room-develop"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "JNI library that turns a raw room capture into Gaussian splats on the phone: room-sfm, then Brush (Vulkan)."
+publish = false
+
+[lib]
+name = "room_develop"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Brush's own C interface (apps/brush-c) exposes neither our training preset nor its warnings, so we call the same
+# process API it wraps. Cargo.lock started as a copy of Brush's own at this commit and pins its git dependencies.
+brush-process = { git = "https://github.com/ArthurBrussee/brush", rev = "f0c682ccd370c4d1b7fa6ef60c02531587de82d2" }
+clap = "4.5"
+jni = "0.21"
+log = "0.4"
+room-sfm = { path = "../room-sfm" }
+tokio = { version = "1.42", features = ["rt", "rt-multi-thread"] }
+tokio-stream = "0.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = { version = "0.15", default-features = false }
+
+# Brush's file picker does not compile for Android and a library has no use for it.
+[patch."https://github.com/ArthurBrussee/brush"]
+rrfd = { path = "rrfd" }
+
+[profile.release]
+lto = "thin"
+strip = true

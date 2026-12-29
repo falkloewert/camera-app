@@ -20,13 +20,11 @@ internal class RoomRenderer(
     private val density: Float,
     private val publish: (Guide) -> Unit,
     private val failure: () -> Unit,
-    private val capture: CaptureRecorder? = null,
+    private val capture: CaptureRecorder,
 ) : GLSurfaceView.Renderer {
     private lateinit var preview: CameraPreview
     private lateinit var dots: Dots
     private val map = RoomMap()
-    private val frames = Keyframes()
-    val views get() = frames.views.toList()
     private var anchor: Anchor? = null
     private var failed = false
     private var width = 1
@@ -50,7 +48,7 @@ internal class RoomRenderer(
 
     fun report(reason: String) = report.summary(
         if (lost) "lost" else reason, elapsedMs(), map.marks.size, survey,
-    ) + (capture?.diagnostics() ?: "captureAttempts=${frames.attempts} aligned=${frames.aligned} accepted=${frames.views.size}\n")
+    ) + capture.diagnostics()
 
     fun result() = map.marks.map { it.point }
 
@@ -83,7 +81,7 @@ internal class RoomRenderer(
         val hint = measure(frame, now)
         if (now >= nextUpdate) {
             nextUpdate = now + 200
-            publish(Guide(map.marks.size, hint, survey.snapshot(map.marks), capture?.count ?: frames.views.size))
+            publish(Guide(map.marks.size, hint, survey.snapshot(map.marks), capture.count))
         }
     }
 
@@ -155,8 +153,8 @@ internal class RoomRenderer(
         val lensPose = LensPose(eye, pose.xAxis.vector(), pose.yAxis.vector(), axis.vector())
         survey.aim(eye, forward)
         map.track(frame.timestamp, eye)
-        if (fresh) capture?.trackMotion(frame.timestamp, lensPose)
-        val wantCapture = fresh && capture?.wants(frame.timestamp, lensPose) == true
+        if (fresh) capture.trackMotion(frame.timestamp, lensPose)
+        val wantCapture = fresh && capture.wants(frame.timestamp, lensPose)
         val seconds = (now - start) * .001f
         val depth = try {
             frame.acquireDepthImage16Bits()
@@ -173,11 +171,8 @@ internal class RoomRenderer(
                 val lens = Lens(camera.textureIntrinsics, grid)
                 if (map.begin(depth.timestamp, eye, forward, frame.timestamp)) {
                     val before = map.totalAdded
-                    val snapshot = if (capture == null && fresh && frame.matches(depth.timestamp, 50_000_000L)) {
-                        lensPose.takeIf { frames.wants(frame.timestamp, it) }
-                    } else null
                     val sample = lens.sample(
-                        frame, pose, map, seconds, snapshot, frames,
+                        frame, pose, map, seconds,
                         if (wantCapture) capture else null, lensPose, camera.imageIntrinsics,
                     )
                     capturedThisFrame = wantCapture
@@ -196,24 +191,14 @@ internal class RoomRenderer(
             try {
                 frame.acquireCameraImage().use { cpu ->
                     if (frame.matches(cpu.timestamp, 35_000_000L)) {
-                        capture?.tryCapture(frame.timestamp, lensPose, cpu, camera.imageIntrinsics)
+                        capture.tryCapture(frame.timestamp, lensPose, cpu, camera.imageIntrinsics)
                     }
                 }
             } catch (_: NotYetAvailableException) {
             } catch (_: ResourceExhaustedException) {
             }
         }
-        val hint = survey.hint(now - trackingStart, now - maxOf(lastGrowth, trackingStart), map.marks.isNotEmpty())
-        return if (capture != null) {
-            hint
-        } else when {
-            hint == R.string.level -> hint
-            frames.views.size == MAX_VIEWS -> R.string.finish
-            frames.views.size >= 12 -> R.string.ready
-            frames.views.size < MIN_VIEWS && now - trackingStart > 4500 -> R.string.offset
-            hint == R.string.left_gap || hint == R.string.right_gap || hint == R.string.next_area -> R.string.corner
-            else -> hint
-        }
+        return survey.hint(now - trackingStart, now - maxOf(lastGrowth, trackingStart), map.marks.isNotEmpty())
     }
 
     private inline fun guarded(block: () -> Unit) {
@@ -246,38 +231,16 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
 
     data class Sample(val valid: Boolean, val centralHits: Int)
 
-    private fun capture(colors: CameraColor, pose: LensPose): Keyframe {
-        val w = 288
-        val h = (w * grid.height / grid.width).coerceIn(1, 288)
-        val rgb = IntArray(w * h)
-        val depth = FloatArray(w * h)
-        for (y in 0 until h) for (x in 0 until w) {
-            val u = (x + .5f) / w
-            val v = (y + .5f) / h
-            val i = y * w + x
-            rgb[i] = colors.sample(u, v)
-            val col = (u * grid.width).toInt()
-            val row = (v * grid.height).toInt()
-            if (col in 1 until grid.width - 1 && row in 1 until grid.height - 1) {
-                depth[i] = .001f * grid.surface(col, row)
-            }
-        }
-        return Keyframe(pose, w, h, fx * w / grid.width, fy * h / grid.height,
-            cx * w / grid.width, cy * h / grid.height, rgb, depth)
-    }
-
     fun sample(
         frame: Frame,
         pose: Pose,
         map: RoomMap,
         seconds: Float,
-        snapshot: LensPose?,
-        frames: Keyframes,
         capture: CaptureRecorder? = null,
         capturePose: LensPose? = null,
         imageIntrinsics: CameraIntrinsics? = null,
     ): Sample {
-        // Share one camera image between map colors, keyframe capture and high-res capture, then release it.
+        // Share one camera image between map colors and photo capture, then release it.
         var image: Image? = null
         val cpuImage by lazy(LazyThreadSafetyMode.NONE) {
             try {
@@ -302,9 +265,6 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
                         capture.tryCapture(frame.timestamp, capturePose, cpu, imageIntrinsics)
                     }
                 }
-            }
-            if (snapshot != null) colors?.let {
-                if (frame.matches(checkNotNull(image).timestamp, 35_000_000L)) frames.add(capture(it, snapshot))
             }
             return sampleDepth(pose, map, seconds) { x, y ->
                 colors?.sample((x + .5f) / grid.width, (y + .5f) / grid.height) ?: 0xffffff

@@ -71,12 +71,12 @@ internal fun Welcome(library: ScanLibrary, message: Int, start: () -> Unit, sett
         if (entries.isNotEmpty()) item {
             Text(stringResource(R.string.gallery), Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLarge)
         }
-        items(entries, key = { it.uri.toString() }) { entry ->
-            val cloud by produceState<List<Point>?>(null, entry) { value = library.read(entry).orEmpty() }
+        items(entries, key = { it.stamp }) { entry ->
+            val cloud by produceState<List<Point>?>(null, entry) { value = library.read(entry) }
             val points = cloud
             Card(
-                onClick = { if (!points.isNullOrEmpty()) library.open(entry, points) },
-                enabled = !points.isNullOrEmpty(),
+                onClick = { if (points != null) library.open(entry, points) },
+                enabled = points != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -86,16 +86,22 @@ internal fun Welcome(library: ScanLibrary, message: Int, start: () -> Unit, sett
                     }
                     Column {
                         Text(scanDate(entry), style = MaterialTheme.typography.titleMedium)
-                        when {
-                            points == null -> Text(stringResource(R.string.loading))
-                            points.isEmpty() -> Text(stringResource(R.string.load_failed))
-                            else -> Text(pluralStringResource(R.plurals.count, points.size, points.size))
-                        }
+                        Text(scanState(entry, points, library.run))
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun scanState(entry: SavedScan, points: List<Point>?, run: DevelopRun?): String = when {
+    run?.running == true && run.stamp == entry.stamp -> stringResource(R.string.developing, run.percent)
+    entry.room != null -> stringResource(R.string.state_room)
+    entry.preview != null -> stringResource(R.string.state_preview)
+    entry.photos > 0 -> pluralStringResource(R.plurals.state_raw, entry.photos, entry.photos)
+    points == null -> stringResource(R.string.loading)
+    else -> pluralStringResource(R.plurals.count, points.size, points.size)
 }
 
 internal fun scanDate(entry: SavedScan): String =

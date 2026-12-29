@@ -76,7 +76,7 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 | **1. GPU-Machbarkeit (Brush/Vulkan)** | `brush-cli` für `aarch64-linux-android` auf dem PC bauen, direkt auf dem Pixel 9 Pro (Mali-G715) mit synthetischem/offenem Raumdatensatz laufen lassen. | Läuft ohne Vulkan-Treiberabsturz; gemessene Laufzeit, RAM, Erwärmung und visuelle Schärfe (PSNR + gerenderte Prüfansichten). | **Bestanden** (2026-12-29) |
 | **2. Hochqualitäts-Capture-Paket** | Statt 24 × 288 px: 60–150 scharfe Fotos (höhere Auflösung, Verwacklungsfilter, über alle Richtungen/Bereiche verteilt) + ARCore-Posen + Tiefenkarten als lokales Scan-Paket speichern. | Vollständige 360°-Raumabdeckung; derselbe Scan lokal wiederholt trainier- und vergleichbar. | **Bestanden** (2026-12-29) |
 | **3. Posen-Feinjustierung & Fernpunkte (SfM)** | Lokales Feature-Matching + Posen-Verfeinerung (Bundle Adjustment) auf Basis der ARCore-Startposen; 3D-Startpunkte auch für > 5 m Entfernung. | Keine Doppelkanten durch Drift; Decken/Wände > 5 m erhalten 3D-Geometrie. | **Bestanden** (2026-12-29) |
-| **4. App-Integration („Entwickeln“ & GPU-Viewer)** | Native JNI-Anbindung (`room-sfm` + `brush-c`) als explizit vom Nutzer gestartetes „Entwickeln“ (mit Lastwarnung wegen spürbarem UI-Lag bei GPU-Last); echter anisotroper GPU-Splat-Viewer mit freier Raumbewegung. | Stabile lokale Entwicklung aus Roh-Scan-Paket, flüssige 3D-Ansicht, Falk-Abnahme am Pixel. | **Nächster Schritt** |
+| **4. App-Integration („Entwickeln“ & GPU-Viewer)** | Native JNI-Anbindung (`room-sfm` + Brush) als explizit vom Nutzer gestartetes „Entwickeln“ (mit Lastwarnung wegen spürbarem UI-Lag bei GPU-Last); echter anisotroper GPU-Splat-Viewer mit freier Raumbewegung. | Stabile lokale Entwicklung aus Roh-Scan-Paket, flüssige 3D-Ansicht, Falk-Abnahme am Pixel. | **Gebaut**, wartet auf Falks Abnahme (2026-12-29) |
 
 ### Ergebnis Stufe 1: Brush (Rust + Vulkan) auf dem Pixel 9 Pro (2026-12-29)
 
@@ -171,3 +171,26 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 - **Pixel-9-Pro-Kompatibilitätsprobe (2026-12-29):** `room-sfm` v3.5 lief nativ auf dem Pixel in **5,28 s** (inkl. parallelem JPEG-Belichtungs-Export); Brush mit Sieger-Preset B (`--render-mode mip`, `OPENCV`, `SH3`, 1280 px) lief im 100-Schritte-Smoke auf Mali-G715 fehlerfrei (37 s inkl. Shader-Kompilierung, Exit 0).
 - Optionale Capture-Nachschärfung in Stufe 4: Abstand in `CaptureSet.kt` leicht enger (z. B. `0,11 m` / `8,5°` statt `0,14 m` / `11°`), damit ein 1-Minuten-Rundgang ~80–130 Fotos mit voller Überlappung liefert.
 - Produkt-Hinweis für Stufe 4: Immer in voller 1080p-Qualität roh aufnehmen (keine verwirrenden Qualitäts-Schalter in der Kamera); beim bewussten „Entwickeln“ in der Galerie standardmäßig das Sieger-Preset nutzen (mit Last-/Wärmehinweis; optional „Schnelle Vorschau“ ~1–2 Min zum Lücken-Check).
+
+### Umsetzung Stufe 4: Entwickeln und 3D-Ansicht in der App (2026-12-29)
+
+**Native Bibliothek (`rust/room-develop`):**
+- Eine JNI-Bibliothek `libroom_develop.so` (nur `arm64-v8a`): `room-sfm`, dann Brush, dann Datei fertigstellen.
+- **Nicht über `brush-c`:** Dessen `TrainOptions` kennen weder `render-mode` noch `growth-stop-iter`, `max-splats`, SH-Grad oder `ssim-weight` und verschlucken Warnungen und Fehler. Preset B wäre damit nicht einstellbar. Deshalb ruft das Crate `brush-process` direkt mit denselben Optionen wie die Kommandozeile auf.
+- **Die zwei Build-Hinweise aus Stufe 1:** `rrfd` ist durch einen lokalen Platzhalter ersetzt (`[patch]` in `Cargo.toml`). `map_or_default` braucht keine Änderung mehr, weil `rust-toolchain.toml` Rust 1.100.0 festlegt, die Version aus Brushs eigener CI. `Cargo.lock` stammt von Brush, sonst passen die Vorabversionen von Burn nicht zusammen.
+- Gradle baut die Bibliothek auf dem PC mit (erstes Mal 3,5 min, danach Sekunden). In der GitHub-CI ist sie abgeschaltet, dort zeigt die App „This build cannot develop rooms“. Die APK wächst auf rund 90 MB.
+
+**Roh speichern, bewusst entwickeln:**
+- Jeder Scan behält alle 1080p-Fotos, bis er gelöscht wird. Die frühere Grenze von fünf Paketen ist weg, auch Pause und Tracking-Fehler verwerfen nichts mehr.
+- „Develop“ fragt nach (Wärme, Dauer, Ladekabel) und bietet daneben „Quick preview“ an, solange es noch keinen vollen Raum gibt. Kein Training ohne Tippen.
+- Das Entwickeln läuft als Vordergrunddienst in einem eigenen Prozess. Abbrechen beendet den Prozess, damit wirkt es sofort und gibt den Grafikspeicher frei. Stürzt der Grafiktreiber ab, bleibt die App stehen.
+- Ergebnis: `Room-<Zeit>-3d.ply` (oder `-preview.ply`) in Downloads → Room scans, das übliche Gaussian-Splat-Format, auch in anderen Programmen lesbar. Der CPU-Trainer und sein Betrachter sind entfernt. Alte v2-Dateien öffnen weiter, aber nur als Punktwolke.
+
+**3D-Ansicht (`SplatRenderer.kt`, OpenGL ES 3):**
+- Flache, gedrehte Ellipsen mit blickabhängigen Farben bis SH3, von hinten nach vorn gemischt, mit derselben Mip-Formel wie Brush im Training.
+- **Oben ist oben:** ARCore liefert Y nach oben (Schwerkraft). Brush schätzt die Achse aus den Fotos und liegt bei Hochkant falsch, deshalb schreibt `room-develop` `0 1 0` und den Startblick selbst in die Datei.
+- **Stolperstein:** Lädt man SH-Werte als 32-Bit-Float in eine 16-Bit-Textur, bleiben sie im Emulator ohne Fehlermeldung null, der Raum wird grau. Jetzt rechnet die App selbst in Halb-Floats um.
+- Umsehen mit einem Finger, gehen mit Joystick, ↑/↓ für die Höhe, zwei Finger zum Ziehen, Reset. Solange sich das Bild bewegt, zeichnet die App gröber, im Stand wieder scharf.
+
+**Aufnahme:** Abstand 0,11 m / 8,5°, weiter höchstens 150 Fotos. Im JVM-Modell eines einminütigen Rundgangs entstehen 80 bis 130 Fotos. Am Pixel noch nicht nachgemessen.
+

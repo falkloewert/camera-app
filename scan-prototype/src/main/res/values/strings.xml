@@ -1,20 +1,7 @@
 <resources>
     <string name="app_name">Room scan</string>
-    <string name="intro">Walk slowly through the room and sweep every wall and corner. Sharp high-resolution photos are collected across the whole space for local 3D reconstruction.</string>
+    <string name="intro">Walk slowly through the room and sweep every wall and corner. The app collects sharp photos, you develop them into a 3D room later.</string>
     <string name="photos_count">Photos %1$d</string>
-    <plurals name="capture_saved">
-        <item quantity="one">Saved %1$d sharp photo (%2$d×%3$d) for local 3D GPU build</item>
-        <item quantity="other">Saved %1$d sharp photos (%2$d×%3$d) for local 3D GPU build</item>
-    </plurals>
-    <string name="ready">Stop to build your scene or keep moving sideways</string>
-    <string name="finish">Views complete · Stop to build your scene</string>
-    <string name="corner">Keep the corner in view and move sideways</string>
-    <string name="training">Building your 3D scene on this phone · %1$d%%</string>
-    <string name="skip">Keep point cloud only</string>
-    <string name="interrupted">Processing stopped · Point cloud only</string>
-    <string name="need_views">Point cloud only · Try more overlapping views from different positions</string>
-    <string name="fallback">Point cloud only · Could not fit a reliable scene</string>
-    <string name="splat_count">Gaussian splats · %1$d</string>
     <string name="services">Uses Google Play Services for AR (ARCore), provided by Google under its privacy policy.</string>
     <string name="privacy">Google Privacy Policy</string>
     <string name="start">Start room scan</string>
@@ -41,17 +28,17 @@
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="storage">The last 5 capture photo sets stay privately in app storage for local 3D processing. Point clouds in Downloads → Room scans may reveal private details. The last 20 test reports stay on this phone.</string>
+    <string name="storage">Photos stay in the app until you delete the scan. Point clouds and 3D rooms in Downloads → Room scans may reveal private details.</string>
     <string name="gallery">Saved scans</string>
     <string name="next_area">Move to a new part of the room</string>
     <string name="loading">Opening scan…</string>
-    <string name="saving">Saving scene…</string>
+    <string name="saving">Saving…</string>
     <string name="save_failed">Could not save this scan. Check free space and try again.</string>
     <string name="load_failed">Could not open saved scans.</string>
     <string name="delete_failed">Could not delete the file.</string>
     <string name="retry">Try saving again</string>
     <string name="delete">Delete</string>
-    <string name="delete_question">Permanently delete this scan from Downloads?</string>
+    <string name="delete_question">Delete this scan?</string>
     <string name="discard">Leave without saving this scan?</string>
     <string name="leave">Discard</string>
     <string name="cancel">Cancel</string>
@@ -61,4 +48,31 @@
     <string name="zoom_out">Zoom out</string>
     <string name="zoom_in">Zoom in</string>
     <string name="reset">Reset</string>
+    <string name="delete_detail">Removes its photos, the point cloud and the 3D room from this phone.</string>
+    <string name="state_room">3D room</string>
+    <string name="state_preview">Quick preview · Not developed</string>
+    <plurals name="state_raw">
+        <item quantity="one">%1$d photo · Not developed</item>
+        <item quantity="other">%1$d photos · Not developed</item>
+    </plurals>
+    <string name="develop">Develop</string>
+    <string name="quick_preview">Quick preview</string>
+    <string name="develop_question">Develop this room?</string>
+    <string name="develop_detail">Your phone turns the photos into a 3D room. It gets warm and slow while it works, so plug it in. You can leave the app or turn off the screen.\n\nDevelop takes about 30 minutes. Quick preview takes about 2 minutes, stays blurry and shows where photos are missing.</string>
+    <string name="developing">Developing · %1$d%%</string>
+    <string name="stage_aligning">Aligning photos</string>
+    <string name="stage_preparing">Preparing</string>
+    <plurals name="stage_training">
+        <item quantity="one">%1$d splat</item>
+        <item quantity="other">%1$d splats</item>
+    </plurals>
+    <string name="develop_channel">Developing rooms</string>
+    <string name="develop_done">3D room ready</string>
+    <string name="develop_failed">Could not develop this room. The photos are safe, try again.</string>
+    <string name="develop_missing">This build cannot develop rooms.</string>
+    <string name="busy_developing">A room is developing. Start a new scan when it is done.</string>
+    <string name="busy_other">Another room is developing.</string>
+    <string name="walk">Walk</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
 </resources>
