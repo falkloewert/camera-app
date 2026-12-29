@@ -1,19 +1,19 @@
 package de.falkloewert.cameraapp.scan
 
 import android.opengl.GLSurfaceView
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import java.text.DateFormat
+import java.util.Date
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import de.falkloewert.cameraapp.core.ui.components.*
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
-import kotlin.math.*
 
 @Composable
 private fun CaptureButton(running: Boolean, action: () -> Unit) {
@@ -42,32 +41,69 @@ private fun CaptureButton(running: Boolean, action: () -> Unit) {
 }
 
 @Composable
-internal fun Welcome(message: Int, start: () -> Unit, settings: () -> Unit) {
+internal fun Welcome(library: ScanLibrary, message: Int, start: () -> Unit, settings: () -> Unit) {
     val links = LocalUriHandler.current
-    Column(
-        Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()
-            .verticalScroll(rememberScrollState()).padding(24.dp),
+    val entries = library.entries
+    LazyColumn(
+        Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(),
+        contentPadding = PaddingValues(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
-        Image(painterResource(R.drawable.ic_room), null, Modifier.size(160.dp))
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
-        Text(stringResource(R.string.intro), textAlign = TextAlign.Center)
-        if (message != 0) Text(stringResource(message), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-        if (message == R.string.permission) {
-            TextButton(onClick = settings) { Text(stringResource(R.string.settings)) }
+        item {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (entries.isEmpty()) Image(painterResource(R.drawable.ic_room), null, Modifier.size(128.dp))
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
+                Text(stringResource(R.string.intro), textAlign = TextAlign.Center)
+                val problem = if (message != 0) message else library.error
+                if (problem != 0) Text(stringResource(problem), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                if (message == R.string.permission) {
+                    TextButton(onClick = settings) { Text(stringResource(R.string.settings)) }
+                }
+                CaptureButton(false, start)
+                Text(stringResource(R.string.storage), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.services), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { links.openUri("https://policies.google.com/privacy") }) {
+                    Text(stringResource(R.string.privacy))
+                }
+            }
         }
-        CaptureButton(false, start)
-        Text(stringResource(R.string.temporary), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-        Text(stringResource(R.string.services), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { links.openUri("https://policies.google.com/privacy") }) {
-            Text(stringResource(R.string.privacy))
+        if (entries.isNotEmpty()) item {
+            Text(stringResource(R.string.gallery), Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLarge)
+        }
+        items(entries, key = { it.uri.toString() }) { entry ->
+            val cloud by produceState<List<Point>?>(null, entry) { value = library.read(entry).orEmpty() }
+            val points = cloud
+            Card(
+                onClick = { if (!points.isNullOrEmpty()) library.open(entry, points) },
+                enabled = !points.isNullOrEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.size(88.dp).background(Color.Black, MaterialTheme.shapes.medium)) {
+                        if (!points.isNullOrEmpty()) CloudView(points, Modifier.fillMaxSize())
+                    }
+                    Column {
+                        Text(scanDate(entry), style = MaterialTheme.typography.titleMedium)
+                        when {
+                            points == null -> Text(stringResource(R.string.loading))
+                            points.isEmpty() -> Text(stringResource(R.string.load_failed))
+                            else -> Text(pluralStringResource(R.plurals.count, points.size, points.size))
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
+internal fun scanDate(entry: SavedScan): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM).format(Date(entry.date))
+
 @Composable
 internal fun Viewfinder(view: GLSurfaceView, guide: Guide, stop: () -> Unit) {
+    BackHandler(onBack = stop)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
         val chip = Modifier.background(CameraChromeColors.overlayContainer, CircleShape)
@@ -85,44 +121,6 @@ internal fun Viewfinder(view: GLSurfaceView, guide: Guide, stop: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             CaptureButton(true, stop)
-        }
-    }
-}
-
-@Composable
-internal fun Sketch(points: List<Point>, restart: () -> Unit) {
-    var turns by remember { mutableIntStateOf(0) }
-    val angle by animateFloatAsState(.65f + turns * (PI / 4).toFloat(), label = "viewpoint")
-    val center = remember(points) {
-        Point((points.minOf { it.x } + points.maxOf { it.x }) / 2,
-            (points.minOf { it.y } + points.maxOf { it.y }) / 2,
-            (points.minOf { it.z } + points.maxOf { it.z }) / 2)
-    }
-    val radius = remember(points) { sqrt(points.maxOf { it.distance2(center) }).coerceAtLeast(.1f) }
-    Column(
-        Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(stringResource(R.string.sketch), style = MaterialTheme.typography.titleLarge)
-        Text(pluralStringResource(R.plurals.count, points.size, points.size))
-        Canvas(Modifier.weight(1f).fillMaxWidth()) {
-            val scale = size.minDimension * .46f / radius
-            val c = cos(angle)
-            val s = sin(angle)
-            for (p in points) {
-                val x = p.x - center.x
-                val y = p.y - center.y
-                val z = p.z - center.z
-                val back = s * x + c * z
-                val screen = Offset(c * x - s * z, .6f * back - .8f * y)
-                val alpha = .65f + .35f * (.8f * back + .6f * y) / radius
-                drawCircle(Color.White, 1.5.dp.toPx(), this.center + screen * scale, alpha)
-            }
-        }
-        Text(stringResource(R.string.discard), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            TextButton(onClick = { turns++ }) { Text(stringResource(R.string.rotate)) }
-            Button(onClick = restart) { Text(stringResource(R.string.new_scan)) }
         }
     }
 }

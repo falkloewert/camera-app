@@ -205,4 +205,6 @@ Nur für den Prototyp `:scan-prototype` gilt `scripts/testapp bereit <pr> --room
 
 - Ohne ARCore oder Tiefenunterstützung muss Start einen verständlichen Hinweis geben. Kamerarecht ablehnen und den Weg in die App-Einstellungen prüfen.
 - Pixel, helle Ecke mit Details, langsam seitwärts gehen. Im Stand fünf Sekunden lang keine neue Punktwand. Zur Ecke zurückkehren, Punkte mit sichtbaren Kanten vergleichen. Auch vor einer kahlen Wand testen.
-- Linse abdecken, kein Fortschritt bei Positionsverlust. Stopp zeigt die drehbare Skizze oder erklärt fehlende Punkte. Neuer Versuch beginnt bei null. App verlassen und prüfen, dass die Kamera frei ist.
+- Linse abdecken, kein Fortschritt bei Positionsverlust. Stopp zeigt die farbige Skizze oder erklärt fehlende Punkte. Drehen und Neigen mit einem Finger, Zoomen und Verschieben mit zwei Fingern, Reset. Nach Neustart unter „Saved scans“ öffnen. Nur eigens erzeugte Testdaten löschen. Neuer Versuch beginnt bei null. App verlassen und prüfen, dass die Kamera frei ist.
+
+- Stufe 2 speichert farbige PLY-Punktwolken in Downloads → Room scans. Keine Fotos. Im Emulator prüft `ScanStoreTest` Speichern, Auflisten, Lesen und Entfernen einer synthetischen Wand mit 1.024 Punkten. APK und Test-APK auf dem PC bauen.

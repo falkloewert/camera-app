@@ -34,6 +34,7 @@ internal class RoomRenderer(
     private var direct = false
     private var nextUpdate = 0L
     private var lastDepth = 0L
+    private var lastGrowth = 0L
     private var previous: Point? = null
     private var lost = false
 
@@ -141,14 +142,17 @@ internal class RoomRenderer(
             val grid = DepthGrid(depth.width, depth.height, plane.buffer, plane.rowStride, plane.pixelStride)
             val lens = Lens(camera.textureIntrinsics, grid)
             if (map.begin(depth.timestamp, eye)) {
-                if (lens.sample(pose, map, seconds)) lastDepth = now
+                val before = map.marks.size
+                if (lens.sample(frame, pose, map, seconds)) lastDepth = now
+                if (before != map.marks.size) lastGrowth = now
             }
             dots.draw(map, camera, displayPose, seconds, lens, pose.inverse())
         }
         return when {
             map.marks.isEmpty() && lastDepth == 0L -> R.string.move
             map.marks.isEmpty() -> R.string.confirm
-            now - lastDepth > 3500 -> R.string.move
+            now - lastDepth > 2000 -> R.string.move
+            now - lastGrowth > 1800 -> R.string.next_area
             else -> 0
         }
     }
@@ -174,9 +178,34 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
     private val cx = centre[0] * grid.width / size[0]
     private val cy = centre[1] * grid.height / size[1]
 
-    fun sample(pose: Pose, map: RoomMap, seconds: Float): Boolean {
+    fun sample(frame: Frame, pose: Pose, map: RoomMap, seconds: Float): Boolean {
+        // Acquire a CPU image only if this depth sample actually adds a point. It never leaves this frame.
+        var image: Image? = null
+        val colors by lazy(LazyThreadSafetyMode.NONE) {
+            try {
+                val cpu = frame.acquireCameraImage()
+                image = cpu
+                val axes = FloatArray(6)
+                frame.transformCoordinates2d(
+                    Coordinates2d.TEXTURE_NORMALIZED, floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f),
+                    Coordinates2d.IMAGE_PIXELS, axes,
+                )
+                val (y, u, v) = cpu.planes.map { Channel(it.buffer, it.rowStride, it.pixelStride) }
+                CameraColor(cpu.width, cpu.height, axes, y, u, v)
+            } catch (_: NotYetAvailableException) { null }
+        }
+        try {
+            return sampleDepth(pose, map, seconds) { x, y ->
+                colors?.sample((x + .5f) / grid.width, (y + .5f) / grid.height) ?: 0xffffff
+            }
+        } finally {
+            image?.close()
+        }
+    }
+
+    private inline fun sampleDepth(pose: Pose, map: RoomMap, seconds: Float, color: (Int, Int) -> Int): Boolean {
         var found = false
-        val stride = maxOf(2, grid.width / 32)
+        val stride = maxOf(2, grid.width / 52)
         val ray = FloatArray(3)
         val world = FloatArray(3)
         for (y in 1 until grid.height - 1 step stride) for (x in 1 until grid.width - 1 step stride) {
@@ -187,7 +216,7 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
             ray[1] = (cy - y - .5f) * z / fy
             ray[2] = -z
             pose.transformPoint(ray, 0, world, 0)
-            map.observe(Point(world[0], world[1], world[2]), seconds)
+            map.observe(Point(world[0], world[1], world[2]), seconds) { color(x, y) }
             found = true
         }
         return found
@@ -214,7 +243,7 @@ private class Dots(private val density: Float) {
         void main() {
             gl_Position = vp * vec4(point.xyz, 1.);
             gl_PointSize = diameter;
-            alpha = .78 * smoothstep(0., .45, now - point.w);
+            alpha = .74 * smoothstep(0., .22, now - point.w);
         }
     """, """
         precision mediump float;
@@ -257,7 +286,7 @@ private class Dots(private val density: Float) {
         glEnableVertexAttribArray(0)
         glUniformMatrix4fv(glGetUniformLocation(program, "vp"), 1, false, vp, 0)
         glUniform1f(glGetUniformLocation(program, "now"), seconds)
-        glUniform1f(glGetUniformLocation(program, "diameter"), 4f * density)
+        glUniform1f(glGetUniformLocation(program, "diameter"), 3.5f * density)
         glVertexAttribPointer(0, 4, GL_FLOAT, false, 0, vertices)
         glDrawArrays(GL_POINTS, 0, count)
         glDisable(GL_BLEND)

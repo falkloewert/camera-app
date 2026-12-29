@@ -7,7 +7,7 @@ import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,7 +24,7 @@ class ScanActivity : ComponentActivity() {
     private var surface by mutableStateOf<GLSurfaceView?>(null)
     private var guide by mutableStateOf(Guide())
     private var message by mutableIntStateOf(0)
-    private var sketch by mutableStateOf<List<Point>?>(null)
+    private val library by lazy { ScanLibrary(ScanStore(contentResolver), lifecycleScope) }
     private var session: Session? = null
     private var renderer: RoomRenderer? = null
     private var installing = false
@@ -39,14 +39,11 @@ class ScanActivity : ComponentActivity() {
             CameraAppTheme {
                 Surface {
                     val view = surface
-                    val points = sketch
-                    BackHandler(view != null || points != null) {
-                        if (view != null) stop() else sketch = null
-                    }
+                    val points = library.points
                     when {
                         view != null -> Viewfinder(view, guide, ::stop)
-                        points != null -> Sketch(points) { sketch = null; start() }
-                        else -> Welcome(message, { start() }) {
+                        points != null -> Sketch(library, points) { library.close(); start() }
+                        else -> Welcome(library, message, { start() }) {
                             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
                         }
                     }
@@ -57,6 +54,7 @@ class ScanActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (library.points == null) library.refresh()
         if (installing) {
             installing = false
             start(false)
@@ -103,7 +101,7 @@ class ScanActivity : ComponentActivity() {
                 failure = { runOnUiThread {
                     if (session === active) {
                         stop()
-                        if (sketch == null) message = R.string.failed
+                        if (library.points == null) message = R.string.failed
                     }
                 } },
             )
@@ -125,10 +123,11 @@ class ScanActivity : ComponentActivity() {
     }
 
     private fun stop() {
-        surface?.onPause()
-        sketch = renderer?.result()?.takeIf { it.isNotEmpty() }
-        message = if (sketch == null) R.string.empty else 0
+        val view = surface ?: return
+        view.onPause()
+        val points = renderer?.result().orEmpty()
         release()
+        if (points.isEmpty()) message = R.string.empty else library.save(points)
     }
 
     private fun release() {

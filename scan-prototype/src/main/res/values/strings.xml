@@ -1,7 +1,6 @@
 <resources>
     <string name="app_name">Room scan</string>
     <string name="intro">Aim at a corner and step slowly sideways. White dots appear where two views agree.</string>
-    <string name="temporary">This test keeps a temporary sketch only. No photos are saved.</string>
     <string name="services">Uses Google Play Services for AR (ARCore), provided by Google under its privacy policy.</string>
     <string name="privacy">Google Privacy Policy</string>
     <string name="start">Start room scan</string>
@@ -24,6 +23,24 @@
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="rotate">Rotate sketch</string>
-    <string name="discard">This sketch clears when you start a new scan or leave this screen.</string>
+    <string name="storage">Color points are saved in Downloads → Room scans. No photos or videos are saved.</string>
+    <string name="gallery">Saved scans</string>
+    <string name="next_area">Move to a new part of the room</string>
+    <string name="loading">Opening scan…</string>
+    <string name="saving">Saving points…</string>
+    <string name="save_failed">Could not save this scan. Check free space and try again.</string>
+    <string name="load_failed">Could not open saved scans.</string>
+    <string name="delete_failed">Could not delete the file.</string>
+    <string name="retry">Try saving again</string>
+    <string name="delete">Delete</string>
+    <string name="delete_question">Permanently delete this scan from Downloads?</string>
+    <string name="discard">Leave without saving this scan?</string>
+    <string name="leave">Discard</string>
+    <string name="cancel">Cancel</string>
+    <string name="gesture">Drag to rotate · Pinch to zoom · Two fingers to pan</string>
+    <string name="rotate">Rotate</string>
+    <string name="tilt">Tilt</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="zoom_in">Zoom in</string>
+    <string name="reset">Reset</string>
 </resources>
