@@ -13,9 +13,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,10 +91,13 @@ internal fun TempoScale(
     piece: FilmchenClip,
     realTimeRate: Double,
     onTempo: (Double) -> Unit,
+    onTurn: (Double?) -> Unit, // the tempo the wheel passes while it turns, null once it is let go
     onBack: () -> Unit,
 ) {
     val tempos = remember(realTimeRate) { Tempos(realTimeRate) }
     var turned by remember(tempos) { mutableStateOf<Int?>(null) }
+    val turn by rememberUpdatedState(onTurn)
+    DisposableEffect(Unit) { onDispose { turn(null) } } // an undo closes it in the middle of a turn
     val tempo = piece.playbackRate / realTimeRate
     val shown = turned?.let(tempos.steps::get) ?: tempo
     val stop = tempos.stop(shown)
@@ -129,7 +134,10 @@ internal fun TempoScale(
                     },
                     step = tempos.step(shown),
                     allowed = tempos.steps.indices,
-                    onStep = { turned = it },
+                    onStep = {
+                        turned = it
+                        onTurn(tempos.steps[it])
+                    },
                     cells = stops.mapIndexed { index, value ->
                         val text = FilmchenLabels.tempo(value)
                         val recorded = Tempos.same(tempos.stops[index], tempos.recorded)
@@ -141,6 +149,7 @@ internal fun TempoScale(
                     onRelease = {
                         turned?.let { onTempo(tempos.steps[it]) }
                         turned = null
+                        onTurn(null)
                     },
                 )
             }

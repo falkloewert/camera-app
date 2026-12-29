@@ -69,12 +69,12 @@ internal interface SpeedStripActions {
 /**
  * The whole chosen piece across the view while its tempo is open (#222), in the timeline's place: here the film stands and
  * the line runs over it, so the handles are at the frames they are about. Between them the piece runs at its tempo,
- * outside, darker, in real time; both are written above. [lineMs] is the clip time of the line.
+ * outside, darker, in real time; both are written above, its own as [tempo], also while the wheel turns. [lineMs] is the clip time of the line.
  */
 @Composable
 internal fun SpeedStrip(
     piece: FilmchenClip,
-    realTimeRate: Double,
+    tempo: Double,
     lineMs: Long,
     media: EditorMedia,
     actions: SpeedStripActions,
@@ -109,7 +109,7 @@ internal fun SpeedStrip(
         fun Modifier.at(x: Float, y: Dp) = offset { IntOffset((side + x).roundToInt(), y.roundToPx()) }
 
         TempoLabels(
-            inside = FilmchenLabels.tempo(piece.playbackRate / realTimeRate),
+            inside = FilmchenLabels.tempo(tempo),
             outside = FilmchenLabels.tempo(1.0),
             left = left,
             right = right,

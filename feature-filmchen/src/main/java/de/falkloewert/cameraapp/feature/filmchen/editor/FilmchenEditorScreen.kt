@@ -441,6 +441,7 @@ fun FilmchenEditorScreen(
     var sheet by remember { mutableStateOf(if (startAdding) Sheet.ADD else null) }
     var makingProject by remember { mutableStateOf(false) }
     var tempoOpen by remember { mutableStateOf(false) }
+    var turnedTempo by remember { mutableStateOf<Double?>(null) } // while its wheel turns
     // A sign on the picture for a few seconds, not a snackbar: that would cover the tool with its ring.
     var stabilizeNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(stabilizeNote) {
@@ -615,7 +616,7 @@ fun FilmchenEditorScreen(
                             } else {
                                 SpeedStrip(
                                     piece = span.piece.asSeen,
-                                    realTimeRate = span.piece.realTimeRate(infos),
+                                    tempo = turnedTempo ?: (span.piece.asSeen.playbackRate / span.piece.realTimeRate(infos)),
                                     lineMs = span.speeds.clipAt((timeMs - span.startMs).toDouble().coerceIn(0.0, span.piece.filmMs.toDouble())).toLong(),
                                     media = media,
                                     actions = stripActions(span),
@@ -740,6 +741,7 @@ fun FilmchenEditorScreen(
                                 refitting { editor.apply { FilmchenEdit.setRate(it, shownBar.piece.id, next, shownBar.piece.realTimeRate(infos)) } }
                             }
                         },
+                        onTurn = { turnedTempo = it },
                         onBack = { tempoOpen = false },
                     )
                     is EditorBar.Tools -> PieceToolbar(
