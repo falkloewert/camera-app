@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import de.falkloewert.cameraapp.core.media.gallery.Capture
+import de.falkloewert.cameraapp.core.ui.components.Locked
 import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
@@ -111,14 +112,16 @@ internal fun Viewer(
     val capture = captures[pager.currentPage.coerceIn(captures.indices)]
     val settled = captures.getOrNull(pager.settledPage)
     val video = remember { VideoState(context) }
+    val stripCache = remember { FilmstripCache(context) }
     DisposableEffect(video) { onDispose(video::release) }
+    DisposableEffect(stripCache) { onDispose(stripCache::close) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { video.pause() }
 
     var controls by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var hdr by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
-    var scrubGear by remember { mutableStateOf(ScrubGear.NORMAL) }
+    var stripZoomed by remember { mutableStateOf(false) }
     var preciseTime by remember { mutableStateOf(false) }
     // Every touch of the controls keeps them a while longer over a playing video.
     var touches by remember { mutableIntStateOf(0) }
@@ -143,7 +146,7 @@ internal fun Viewer(
         zoomed = false
         hdr = false
         dragging = false
-        scrubGear = ScrubGear.NORMAL
+        stripZoomed = false
         preciseTime = false
         settled?.let(onSeen)
         video.pause()
@@ -271,14 +274,17 @@ internal fun Viewer(
                 ) {
                     if (!capture.photo) {
                         if (range != null) {
-                            SlowMotionRow(range, onChange = { next, position ->
-                                touches++
-                                video.pause()
-                                video.setRange(next)
-                                video.seek(position)
-                            }, onFinish = {
-                                if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
-                            })
+                            // Dim and lock while the filmstrip is scrubbing or zoomed (scales no longer match).
+                            Locked(video.scrubbing || stripZoomed) {
+                                SlowMotionRow(range, onChange = { next, position ->
+                                    touches++
+                                    video.pause()
+                                    video.setRange(next)
+                                    video.seek(position)
+                                }, onFinish = {
+                                    if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
+                                })
+                            }
                         }
                         key(capture.uri) {
                             val mine = video.uri == capture.uri
@@ -291,12 +297,14 @@ internal fun Viewer(
                                 uri = capture.uri,
                                 positionMs = position,
                                 durationMs = effectiveDuration,
+                                ready = mine && video.ready,
                                 enabled = active,
                                 alignWithRange = range != null,
                                 preciseTime = preciseTime && mine,
-                                gear = if (mine) scrubGear else ScrubGear.NORMAL,
                                 canStepBack = index?.canStep(position, -1, video.afterPlayback) == true,
                                 canStepForward = index?.canStep(position, 1, video.afterPlayback) == true,
+                                stripCache = stripCache,
+                                fallbackStill = tiles.cached(capture.uri),
                                 onScrubStart = {
                                     touches++
                                     preciseTime = true
@@ -308,7 +316,7 @@ internal fun Viewer(
                                     video.scrubEnd(capture.uri, capture.durationMs)
                                 },
                                 onDragChange = { dragging = it },
-                                onGearChange = { scrubGear = it },
+                                onZoomedChange = { stripZoomed = it },
                                 onTalkBackSeek = {
                                     touches++
                                     preciseTime = true
