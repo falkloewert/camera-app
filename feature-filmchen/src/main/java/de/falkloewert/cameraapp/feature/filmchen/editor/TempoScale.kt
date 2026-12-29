@@ -50,7 +50,7 @@ internal fun tempoStop(rate: Double): Int {
 private fun nearest(rates: List<Double>, rate: Double): Int = rates.indices.minBy { abs(ln(rates[it] / rate)) }
 
 internal val BAR_HEIGHT = 84.dp
-private val BACK_ROOM = 58.dp
+private val BACK_ROOM = 55.dp // a 411 dp wide phone still has it in the middle
 
 /**
  * The tempo of a piece, like the speed of a time lapse: the common ones in a pill, dragged sideways it is a wheel with
