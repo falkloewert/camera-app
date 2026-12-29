@@ -43,6 +43,8 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 | eine Einstellung, 2 bis 5 Werte | **Zeile** mit runden Knöpfen | Auflösung, Seitenverhältnis |
 | **viele Möglichkeiten** oder Auswahl plus Stärke (z. B. Filter, #229) | gibt es noch nicht: **Falk fragen** | – |
 
+- **Grauer Ring** um eine Stufe (`WheelCell.ringed`, Falk 2026-12-29) = der Wert, den die Datei von sich aus hat (Tempo wie aufgenommen). Er bleibt stehen, egal was gewählt ist. Kein Warntext, keine gesperrten Stufen daneben.
+- **Bereich innerhalb eines Videos** = zwei Griffe auf festem Punktraster (`RangeRow`), in Galerie und Editor gleich.
 - Pille, Maßband und Rad stehen immer **am Platz der Zoom-Pille** und ersetzen sie, solange das Blatt offen ist.
 - Keine weiteren Schieberegler auf der Kamera-Seite (die zwei am Fokus-Ring sind die Ausnahme), keine Aufklapp-Menüs, keine Häkchen.
 - Panorama und 360° sind Aufnahmearten, keine Werte: Sie werden im Regler-Blatt über Kacheln gewählt.
