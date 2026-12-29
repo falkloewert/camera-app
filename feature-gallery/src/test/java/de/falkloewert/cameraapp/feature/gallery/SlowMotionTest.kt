@@ -46,6 +46,12 @@ class SlowMotionTest {
         assertEquals(short, short.move(12, 12))
     }
 
+    @Test fun everyRangeIsSharedUnderItsOwnName() {
+        val range = SlowMotion(12000, 4f)
+        assertEquals("FK_SLO_20261228_141700_1000-9000.mp4", sharedName(source.name, range.restore("1000,9000")))
+        assertTrue(sharedName(source.name, range.restore("1000,9000")) != sharedName(source.name, range.restore("1000,9001")))
+    }
+
     @Test fun draggingAHandleNeverMovesADotOrLeavesAHole() {
         val grid = rangeDots(270f, 0f, 0f, 7f).map { it.x }
         assertEquals(0f, grid.first())

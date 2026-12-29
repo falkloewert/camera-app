@@ -123,9 +123,14 @@ internal fun SavingCopy(source: Capture, range: SlowMotion, onCancel: () -> Unit
         }
         onDone(uri)
     }
+    Working(stringResource(R.string.gallery_saving_copy), onCancel)
+}
+
+@Composable
+internal fun Working(title: String, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.gallery_saving_copy)) },
+        title = { Text(title) },
         text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
         confirmButton = { TextButton(onClick = onCancel) { Text(stringResource(android.R.string.cancel)) } },
     )

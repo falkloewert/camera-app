@@ -61,6 +61,10 @@ internal suspend fun Capture.readSlowMotion(context: Context): SlowMotion? {
     }
 }
 
+/** The range chosen in the viewer; null without one, then the file itself plays as intended. */
+internal suspend fun Capture.readChosenRange(context: Context): SlowMotion? =
+    if (rangeKey in context.ranges()) readSlowMotion(context)?.takeIf { it.edited } else null
+
 internal fun Capture.rememberRange(context: Context, range: SlowMotion) {
     context.ranges().edit {
         if (range.edited) putString(rangeKey, "${range.startMs},${range.endMs}") else remove(rangeKey)

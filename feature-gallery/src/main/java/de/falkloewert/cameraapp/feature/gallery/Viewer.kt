@@ -158,11 +158,19 @@ internal fun Viewer(
     HdrWindow(hdr)
 
     val noApp = stringResource(R.string.gallery_no_app)
-    fun hand(opened: Boolean) {
-        if (!opened) scope.launch {
+    fun say(text: String) {
+        scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(noApp)
+            snackbar.showSnackbar(text)
         }
+    }
+    fun hand(opened: Boolean) {
+        if (!opened) say(noApp)
+    }
+    var sharing by remember { mutableStateOf(emptyList<Capture>()) }
+    if (sharing.isNotEmpty()) Sharing(sharing) { error ->
+        sharing = emptyList()
+        error?.let(::say)
     }
 
     var down by remember { mutableFloatStateOf(0f) }
@@ -236,6 +244,7 @@ internal fun Viewer(
                         saving = capture to selected
                     }
                 },
+                onShareOriginal = { hand(share(context, listOf(capture))) }.takeIf { range?.edited == true },
             )
         }
         Presence(presence, Modifier.align(Alignment.BottomCenter)) {
@@ -267,9 +276,11 @@ internal fun Viewer(
                         return@Row
                     }
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                    val shareLabel = stringResource(if (showOriginal) R.string.gallery_share_original else R.string.gallery_share)
                     val editLabel = stringResource(if (showOriginal) R.string.gallery_edit_original else R.string.gallery_edit)
-                    Action(R.drawable.ic_gallery_share, shareLabel) { hand(share(context, listOf(capture))) }
+                    Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) {
+                        video.pause()
+                        sharing = listOf(capture)
+                    }
                     Action(R.drawable.ic_gallery_edit, editLabel) { hand(edit(context, capture)) }
                     // A clip in a Filmchen's folder is the Filmchen's to delete.
                     if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
@@ -280,7 +291,13 @@ internal fun Viewer(
 }
 
 @Composable
-private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?, onSave: (() -> Unit)?) {
+private fun TopControls(
+    capture: Capture,
+    onBack: () -> Unit,
+    onOpenWith: (() -> Unit)?,
+    onSave: (() -> Unit)?,
+    onShareOriginal: (() -> Unit)?,
+) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -314,6 +331,14 @@ private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() ->
                     onClick = {
                         menu = false
                         onSave()
+                    },
+                )
+                if (onShareOriginal != null) DropdownMenuItem(
+                    text = { Text(stringResource(R.string.gallery_share_original)) },
+                    modifier = Modifier.testTag(GalleryTool.SLO_SHARE_ORIGINAL.name),
+                    onClick = {
+                        menu = false
+                        onShareOriginal()
                     },
                 )
                 DropdownMenuItem(text = {
