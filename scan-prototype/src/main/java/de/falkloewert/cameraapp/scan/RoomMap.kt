@@ -10,8 +10,10 @@ internal data class Point(val x: Float, val y: Float, val z: Float) {
         (x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) + (z - p.z) * (z - p.z)
 }
 
+internal const val POINT_BUDGET = 3600
+
 /** The grid indexes observations. Displayed coordinates never snap to a cell centre or move on revisit. */
-internal class RoomMap(private val budget: Int = 3600) {
+internal class RoomMap(private val budget: Int = POINT_BUDGET) {
     private data class Cell(val x: Int, val y: Int, val z: Int)
     private data class Candidate(val point: Point, val eye: Point, val timestamp: Long)
     data class Mark(val point: Point, val born: Float)

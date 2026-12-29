@@ -20,7 +20,10 @@
     <string name="restart">Position lost · Stop and start a new scan</string>
     <string name="empty">No points confirmed. Try a brighter corner and take two slow steps sideways.</string>
     <string name="sketch">Room sketch</string>
-    <string name="count">%1$d points</string>
+    <plurals name="count">
+        <item quantity="one">%1$d point</item>
+        <item quantity="other">%1$d points</item>
+    </plurals>
     <string name="rotate">Rotate sketch</string>
     <string name="discard">This sketch clears when you start a new scan or leave this screen.</string>
 </resources>

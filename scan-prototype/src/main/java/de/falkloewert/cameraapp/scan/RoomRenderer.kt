@@ -79,7 +79,7 @@ internal class RoomRenderer(
             frame.acquireCameraImage()
         } catch (_: NotYetAvailableException) { null } else null
         image.use {
-            if (direct && image == null) return
+            if (direct && image == null) return preview.draw()
             preview.prepare(frame, image, direct)
             if (probe && image != null) {
                 nextProbe = now + 700
@@ -227,9 +227,9 @@ private class Dots(private val density: Float) {
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val vp = FloatArray(16)
-    private val vertices = floats(3600 * 4)
+    private val vertices = floats(POINT_BUDGET * 4)
     private val ray = FloatArray(3)
-    private val point = FloatArray(3)
+    private val nativeView = FloatArray(16)
 
     fun draw(map: RoomMap, camera: Camera, eye: Pose, seconds: Float, lens: Lens? = null, inverse: Pose? = null) {
         if (map.marks.isEmpty()) return
@@ -237,12 +237,13 @@ private class Dots(private val density: Float) {
         eye.inverse().toMatrix(view, 0)
         Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
         vertices.clear()
+        inverse?.toMatrix(nativeView, 0)
         for ((p, born) in map.marks) {
             if (lens != null && inverse != null) {
-                point[0] = p.x
-                point[1] = p.y
-                point[2] = p.z
-                inverse.transformPoint(point, 0, ray, 0)
+                for (i in 0..2) {
+                    ray[i] = nativeView[i] * p.x + nativeView[i + 4] * p.y +
+                        nativeView[i + 8] * p.z + nativeView[i + 12]
+                }
                 if (!lens.visible(ray)) continue
             }
             vertices.put(p.x).put(p.y).put(p.z).put(born)

@@ -3,6 +3,7 @@ package de.falkloewert.cameraapp.scan
 import android.opengl.GLSurfaceView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,7 @@ internal fun Welcome(message: Int, start: () -> Unit, settings: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
+        Image(painterResource(R.drawable.ic_room), null, Modifier.size(160.dp))
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
         Text(stringResource(R.string.intro), textAlign = TextAlign.Center)
         if (message != 0) Text(stringResource(message), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
@@ -72,7 +76,7 @@ internal fun Viewfinder(view: GLSurfaceView, guide: Guide, stop: () -> Unit) {
             Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(stringResource(R.string.count, guide.count), chip, style = MaterialTheme.typography.labelLarge)
+            Text(pluralStringResource(R.plurals.count, guide.count, guide.count), chip, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.weight(1f))
             var hint by remember { mutableIntStateOf(R.string.starting) }
             LaunchedEffect(guide.hint) { if (guide.hint != 0) hint = guide.hint }
@@ -100,7 +104,7 @@ internal fun Sketch(points: List<Point>, restart: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(stringResource(R.string.sketch), style = MaterialTheme.typography.titleLarge)
-        Text(stringResource(R.string.count, points.size))
+        Text(pluralStringResource(R.plurals.count, points.size, points.size))
         Canvas(Modifier.weight(1f).fillMaxWidth()) {
             val scale = size.minDimension * .46f / radius
             val c = cos(angle)

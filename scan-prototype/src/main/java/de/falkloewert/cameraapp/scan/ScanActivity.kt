@@ -3,7 +3,6 @@ package de.falkloewert.cameraapp.scan
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.provider.Settings
@@ -12,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import com.google.ar.core.ArCoreApk
@@ -47,7 +47,7 @@ class ScanActivity : ComponentActivity() {
                         view != null -> Viewfinder(view, guide, ::stop)
                         points != null -> Sketch(points) { sketch = null; start() }
                         else -> Welcome(message, { start() }) {
-                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
                         }
                     }
                 }
@@ -72,11 +72,18 @@ class ScanActivity : ComponentActivity() {
             return
         }
         message = 0
+        val status = try {
+            ArCoreApk.getInstance().requestInstall(this, offerInstall)
+        } catch (_: Exception) {
+            // The installer can also throw a runtime exception on devices without the Play Store.
+            message = R.string.unsupported
+            return
+        }
+        if (status == ArCoreApk.InstallStatus.INSTALL_REQUESTED) {
+            installing = true
+            return
+        }
         try {
-            if (ArCoreApk.getInstance().requestInstall(this, offerInstall) == ArCoreApk.InstallStatus.INSTALL_REQUESTED) {
-                installing = true
-                return
-            }
             val active = Session(this)
             session = active
             if (!active.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) {
