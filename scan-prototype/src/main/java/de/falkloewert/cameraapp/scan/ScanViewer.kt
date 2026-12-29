@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
 internal class Viewpoint(model: Model? = null) {
+    val vertical = if (model == null) 1 else -1
     var yaw by mutableFloatStateOf(model?.let { atan2(it.back.x, it.back.z) } ?: .65f)
     var tilt by mutableFloatStateOf(model?.let { asin(it.back.y.coerceIn(-1f, 1f)) } ?: .45f)
     var zoom by mutableFloatStateOf(1f)
@@ -136,7 +137,7 @@ private fun Modifier.navigate(view: Viewpoint) = pointerInput(view) {
                 view.pan += delta
             } else {
                 view.yaw += delta.x * 5 / size.width
-                view.tilt = (view.tilt + delta.y * 4 / size.height).coerceIn(-1.57f, 1.57f)
+                view.tilt = (view.tilt + view.vertical * delta.y * 4 / size.height).coerceIn(-1.57f, 1.57f)
             }
             event.changes.forEach { it.consume() }
         } while (event.changes.any { it.pressed })

@@ -46,7 +46,7 @@ internal class RoomRenderer(
 
     fun report(reason: String) = report.summary(
         if (lost) "lost" else reason, SystemClock.elapsedRealtime() - start, map.marks.size, survey,
-    )
+    ) + "captureAttempts=${frames.attempts} aligned=${frames.aligned} accepted=${frames.views.size}\n"
 
     fun result() = map.marks.map { it.point }
 
@@ -185,6 +185,7 @@ internal class RoomRenderer(
         return when {
             hint == R.string.level -> hint
             frames.views.size == MAX_VIEWS -> R.string.finish
+            frames.views.size >= 12 -> R.string.ready
             frames.views.size < MIN_VIEWS && now - trackingStart > 4500 -> R.string.offset
             hint == R.string.left_gap || hint == R.string.right_gap || hint == R.string.next_area -> R.string.corner
             else -> hint

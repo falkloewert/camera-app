@@ -54,17 +54,23 @@ internal class Keyframe(
 
 internal class Keyframes {
     val views = mutableListOf<Keyframe>()
+    var attempts = 0
+        private set
+    var aligned = 0
+        private set
     private var lastAttempt = -1_000_000_000L
 
     fun wants(time: Long, pose: LensPose): Boolean {
         if (views.size >= MAX_VIEWS || time - lastAttempt < 300_000_000L) return false
         if (views.any { it.pose.eye.distance2(pose.eye) < .09f * .09f &&
                 it.pose.back.distance2(pose.back) < .15f * .15f }) return false
+        attempts++
         lastAttempt = time
         return true
     }
 
     fun add(view: Keyframe) {
+        aligned++
         if (views.size < MAX_VIEWS && view.usable()) views.add(view)
     }
 }

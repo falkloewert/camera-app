@@ -26,6 +26,8 @@ internal class Kernel(val center: Point, val base: Float) {
  * The two passes replay front-to-back compositing without keeping a per-pixel list of hits.
  */
 internal class SplatFit(private val kernels: List<Kernel>, pixels: Int) {
+    var coverage = 0f
+        private set
     private val order = LongArray(kernels.size)
     private val canvas = FloatArray(pixels * 3)
     private val remaining = FloatArray(pixels * 3)
@@ -51,6 +53,7 @@ internal class SplatFit(private val kernels: List<Kernel>, pixels: Int) {
         canvas.copyInto(remaining)
         var loss = 0f
         var valid = 0
+        var covered = 0
         for (i in view.rgb.indices) {
             val color = view.rgb[i]
             for (j in 0..2) {
@@ -59,8 +62,12 @@ internal class SplatFit(private val kernels: List<Kernel>, pixels: Int) {
                 canvas[idx] = error
                 loss += error * error
             }
-            if (view.depth[i] > 0) valid++
+            if (view.depth[i] > 0) {
+                valid++
+                if (transmission[i] < .6f) covered++
+            }
         }
+        coverage = covered.toFloat() / max(1, valid)
         if (rate > 0) pass(view, count, rate)
         return loss / max(1, valid * 3)
     }
@@ -132,6 +139,7 @@ internal class SplatTrainer {
     var before = 0f
     var after = 0f
     var outcome = "insufficient"
+    var coverage = 0f
 
     fun train(views: List<Keyframe>, advance: (Int) -> Boolean): Model? {
         if (views.size < MIN_VIEWS) return null
@@ -141,32 +149,36 @@ internal class SplatTrainer {
         val kernels = ArrayList<Kernel>()
         val used = HashSet<Long>()
         // Interleave all views so the first wall cannot consume the entire budget.
-        val stride = max(1, sqrt(training.sumOf { it.rgb.size }.toFloat() / (MAX_SPLATS * 4)).toInt())
+        val stride = max(1, ceil(sqrt(training.sumOf { it.rgb.size }.toFloat() / (MAX_SPLATS * 4))).toInt())
+        val random = kotlin.random.Random(42)
+        val neighbors = training.map { frame ->
+            training.filter { it.pose.eye.distance2(frame.pose.eye) >= .055f * .055f }
+        }
         for (row in 0 until training.maxOf { it.h } step stride) {
             if (!advance(0)) { outcome = "cancelled"; return null }
             for ((index, frame) in training.withIndex()) {
                 val y = row + index % stride
                 if (y >= frame.h) continue
-                val neighbors = training.filter { it.pose.eye.distance2(frame.pose.eye) >= .055f * .055f }
-                for (x in (index * 3 % stride) until frame.w step stride) {
+                for (x in (index * 5 % stride) until frame.w step stride) {
                     val i = y * frame.w + x
                     val z = frame.depth[i]
                     if (z <= 0f) continue
                     val p = frame.unproject(x, y, z)
                     fun cell(v: Float) = (v * 60).roundToLong() and 0x1fffffL
                     val key = (cell(p.x) shl 42) or (cell(p.y) shl 21) or cell(p.z)
-                    if (key in used || neighbors.none { it.supports(p) }) continue
+                    if (key in used || neighbors[index].none { it.supports(p) }) continue
                     used.add(key)
                     val sigma = (z * 1.55f / frame.fx).coerceIn(.012f, .05f)
-                    kernels.add(Kernel(p.copy(rgb = frame.rgb[i]), sigma))
+                    // Uniform reservoir, even for long sweeps with many distinct surfaces.
+                    val slot = if (kernels.size < MAX_SPLATS) kernels.size else random.nextInt(used.size)
+                    if (slot < MAX_SPLATS) {
+                        val k = Kernel(p.copy(rgb = frame.rgb[i]), sigma)
+                        if (slot == kernels.size) kernels.add(k) else kernels[slot] = k
+                    }
                 }
             }
         }
         if (kernels.size < 256) return null
-        if (kernels.size > MAX_SPLATS) {
-            kernels.shuffle(kotlin.random.Random(42))
-            kernels.subList(MAX_SPLATS, kernels.size).clear()
-        }
         val fit = SplatFit(kernels, views.maxOf { it.rgb.size })
         before = fit.step(check, 0f)
         val steps = training.size * 3
@@ -176,7 +188,8 @@ internal class SplatTrainer {
             fit.step(training[index], .46f - .28f * i / steps)
         }
         after = fit.step(check, 0f)
-        if (!after.isFinite() || after > before * 1.05f) { outcome = "validation"; return null }
+        coverage = fit.coverage
+        if (coverage < .25f || !after.isFinite() || after > before * 1.05f) { outcome = "validation"; return null }
         val start = training[training.size / 2].pose
         outcome = "trained"
         return Model(start.eye, start.back, kernels.map { it.freeze() })

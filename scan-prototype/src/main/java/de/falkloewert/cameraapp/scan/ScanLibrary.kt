@@ -76,7 +76,7 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
                 val elapsed = SystemClock.elapsedRealtime() - started
                 val status = if (fit.isFailure) "error" else trainer.outcome
                 log("views=${views.size} fit=$status trainMs=$elapsed splats=${model?.splats?.size ?: 0} " +
-                    "before=${trainer.before} after=${trainer.after}\n")
+                    "before=${trainer.before} after=${trainer.after} coverage=${trainer.coverage}\n")
                 if (model == null) notice = when {
                     skip -> R.string.interrupted
                     status == "insufficient" -> R.string.need_views

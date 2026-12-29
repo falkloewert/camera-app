@@ -2,6 +2,7 @@
     <string name="app_name">Room scan</string>
     <string name="intro">Keep one detailed corner in view. Move slowly sideways for at least 5 different views, then stop to build a 3D scene.</string>
     <string name="views">Views %1$d / %2$d</string>
+    <string name="ready">Stop to build your scene or keep moving sideways</string>
     <string name="finish">Views complete · Stop to build your scene</string>
     <string name="corner">Keep the corner in view and move sideways</string>
     <string name="training">Building your 3D scene on this phone · %1$d%%</string>
