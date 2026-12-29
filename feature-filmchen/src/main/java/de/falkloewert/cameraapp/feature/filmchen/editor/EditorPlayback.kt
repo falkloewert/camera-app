@@ -156,7 +156,9 @@ internal fun PreviewState.syncPlayer(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val rateBefore = currentRates[currentId] ?: 1.0
                 currentId = mediaItem?.mediaId
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && ranOver(player.currentPosition, rateBefore, currentRates[currentId] ?: 1.0)) player.seekTo(0)
                 val span = currentCommitted.timed.firstOrNull { it.piece.id == mediaItem?.mediaId }
                 if (span?.missing == true) {
                     still = null
@@ -328,6 +330,12 @@ internal fun PreviewState.stillScale(
 }
 
 /**
+ * Whether a piece already ran on to [positionMs] at the tempo [before] of the last one, a faster one: at 10x a change
+ * that takes half a second eats five, a photo was gone at once. A little is less visible than starting it again.
+ */
+internal fun ranOver(positionMs: Long, before: Double, rate: Double): Boolean = before > rate && positionMs / rate > MAX_RUN_OVER_MS
+
+/**
  * Tempo in the preview: the piece's playback rate, pitch kept, as the export does it, so picture and sound of an
  * unmuted piece are the same in both.
  * ponytail: the rate switches on the app thread when the player reaches the next piece, a frame late at most.
@@ -371,4 +379,5 @@ internal fun videoItem(p: FilmchenClip, copy: StabilizedPreviews.Copy?): MediaIt
 internal const val PLAYLIST_SETTLE_MS = 250L
 private const val PRELOAD_PIECES = 4 // the piece at the line and the next three
 private const val DELIVERED_FRESH_NANOS = 200_000_000L
+private const val MAX_RUN_OVER_MS = 400
 private const val MAX_PLAYBACK_WITH_AUDIO = 8.0
