@@ -41,7 +41,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.image.ImageOutput
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.feature.filmchen.R
@@ -54,11 +53,12 @@ internal fun Preview(
     player: ExoPlayer,
     layers: @Composable () -> Unit,
     stillOutput: ImageOutput,
-    format: FilmFormat,
+    ratio: Float, // width to height of the frame
     fit: Boolean,
     still: Bitmap?,
     stillFit: Boolean,
     stillScale: Float,
+    stepped: Bitmap?,
     peek: Bitmap?,
     stabilizing: (() -> Float)?,
     note: String?,
@@ -72,7 +72,7 @@ internal fun Preview(
         Box(
             Modifier
                 .padding(8.dp)
-                .aspectRatio(format.ratio)
+                .aspectRatio(ratio)
                 .clipToBounds()
                 .border(1.dp, Color.White.copy(alpha = 0.16f)),
         ) {
@@ -98,6 +98,9 @@ internal fun Preview(
                     contentScale = if (stillFit) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground).graphicsLayer { scaleX = stillScale; scaleY = stillScale },
                 )
+            }
+            stepped?.let {
+                Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground))
             }
             if (missing && peek == null) {
                 Column(

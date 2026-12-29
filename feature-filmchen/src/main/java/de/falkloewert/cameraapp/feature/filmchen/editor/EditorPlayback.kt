@@ -27,6 +27,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.RawResourceDataSource
@@ -60,6 +61,11 @@ internal class PreviewState {
     val stills = mutableStateMapOf<String, Bitmap>()
     // The player's own picture, for a photo not decoded ahead yet; it may come a little before its piece starts.
     var delivered by mutableStateOf<Pair<Bitmap, Long>?>(null)
+    // The film time ‹ › went to: its frame comes from [FrameWindow] at once, the player follows once the steps rest
+    // ([stepSought]) and shows it itself a moment later ([stepArrived]).
+    var steppedTo by mutableStateOf<Long?>(null)
+    var stepSought by mutableStateOf(false)
+    var stepArrived by mutableStateOf(false)
 }
 
 /** The preview player: every timed piece (playable or missing placeholder) as a 1:1 playlist. */
@@ -70,6 +76,9 @@ internal fun previewPlayer(context: Context): ExoPlayer =
         // because ImageRenderer finishes early while the next video's renderers wait in STATE_ENABLED,
         // freezing player.currentPosition in 1 s jumps (androidx/media #3286).
         .experimentalSetDynamicSchedulingEnabled(false)
+        // Sound goes on into the next piece without waiting for the picture. Else a piece shorter than the sound's
+        // buffer never starts: the sound waits for more, that for the picture to be done, that for the sound's clock.
+        .enablePerStreamMediaProgression(true)
         .build()
         .apply {
             setSeekParameters(SeekParameters.EXACT)
@@ -109,6 +118,8 @@ internal fun PreviewState.syncPlayer(
     val rates = committed.timed.associate { it.piece.id to it.playbackRate }
     val currentRates by rememberUpdatedState(rates)
     val currentCommitted by rememberUpdatedState(committed)
+    // The fastest the preview has sound at, less if the device refuses that.
+    var soundUpTo by remember { mutableStateOf(MAX_PLAYBACK_WITH_AUDIO) }
     val stillOutput = remember {
         val main = Handler(Looper.getMainLooper())
         object : ImageOutput {
@@ -130,6 +141,7 @@ internal fun PreviewState.syncPlayer(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
+                if (isPlaying) steppedTo = null
                 // The zoom runs on its own clock while playing: start it where the player is now.
                 if (isPlaying) still = still?.copy(offsetMs = player.currentPosition, shownAtNanos = System.nanoTime())
             }
@@ -144,7 +156,9 @@ internal fun PreviewState.syncPlayer(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val rateBefore = currentRates[currentId] ?: 1.0
                 currentId = mediaItem?.mediaId
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && ranOver(player.currentPosition, rateBefore, currentRates[currentId] ?: 1.0)) player.seekTo(0)
                 val span = currentCommitted.timed.firstOrNull { it.piece.id == mediaItem?.mediaId }
                 if (span?.missing == true) {
                     still = null
@@ -163,6 +177,17 @@ internal fun PreviewState.syncPlayer(
                 // in the preview; the export (#90) mutes exactly. Per-piece audio processing if it bothers.
                 player.volume = if (mediaItem?.mediaId in currentMuted) 0f else 1f
                 player.setPlaybackRate(currentRates[mediaItem?.mediaId] ?: 1.0)
+            }
+
+            override fun onPlaybackParametersChanged(parameters: PlaybackParameters) {
+                // Android refused this speed for the sound, and the picture follows the sound's clock: go on without it.
+                val rate = currentRates[currentId] ?: 1.0
+                if (rate > 1.0 && parameters.speed < rate * 0.99) soundUpTo = minOf(soundUpTo, rate * 0.99)
+            }
+
+            // The sound was just switched off for a fast piece (or on again): its clock may have left the speed at 1x.
+            override fun onTracksChanged(tracks: Tracks) {
+                if (currentCommitted.timed.firstOrNull { it.piece.id == currentId }?.missing != true) player.setPlaybackRate(currentRates[currentId] ?: 1.0)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -240,11 +265,11 @@ internal fun PreviewState.syncPlayer(
         player.volume = if (isMissing || currentId in mutedIds) 0f else 1f
     }
     LaunchedEffect(rates, currentId) { player.setPlaybackRate(rates[currentId] ?: 1.0) }
-    // ExoPlayer's audio sink caps the speed at 8x (DefaultAudioSink.MAX_PLAYBACK_SPEED). Faster pieces tenfold and
-    // more (10x/20x are muted anyway) run video-only in the preview, else the audio clock held picture and line at 8x.
+    // ExoPlayer's sound goes up to 8x (DefaultAudioSink.MAX_PLAYBACK_SPEED), on some devices less. Faster pieces run
+    // video-only in the preview, else the audio clock held picture and line back; the saved file has their sound.
     var audioDisabled by remember { mutableStateOf(false) }
-    LaunchedEffect(rates, currentId) {
-        val off = (rates[currentId] ?: 1.0) > MAX_PLAYBACK_WITH_AUDIO
+    LaunchedEffect(rates, currentId, soundUpTo) {
+        val off = (rates[currentId] ?: 1.0) > soundUpTo
         if (off != audioDisabled) {
             audioDisabled = off
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -305,10 +330,15 @@ internal fun PreviewState.stillScale(
 }
 
 /**
+ * Whether a piece already ran on to [positionMs] at the tempo [before] of the last one, a faster one: at 10x a change
+ * that takes half a second eats five, a photo was gone at once. A little is less visible than starting it again.
+ */
+internal fun ranOver(positionMs: Long, before: Double, rate: Double): Boolean = before > rate && positionMs / rate > MAX_RUN_OVER_MS
+
+/**
  * Tempo in the preview: the piece's playback rate, pitch kept, as the export does it, so picture and sound of an
  * unmuted piece are the same in both.
- * ponytail: the rate switches when the player reaches the next piece, the first frames of a piece may still run at the
- * old rate; per-piece speed in the player (or a preview built by the Transformer) if that is visible.
+ * ponytail: the rate switches on the app thread when the player reaches the next piece, a frame late at most.
  */
 private fun ExoPlayer.setPlaybackRate(rate: Double) {
     playbackParameters = PlaybackParameters(rate.toFloat())
@@ -349,4 +379,5 @@ internal fun videoItem(p: FilmchenClip, copy: StabilizedPreviews.Copy?): MediaIt
 internal const val PLAYLIST_SETTLE_MS = 250L
 private const val PRELOAD_PIECES = 4 // the piece at the line and the next three
 private const val DELIVERED_FRESH_NANOS = 200_000_000L
+private const val MAX_RUN_OVER_MS = 400
 private const val MAX_PLAYBACK_WITH_AUDIO = 8.0

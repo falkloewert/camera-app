@@ -88,6 +88,7 @@ fun ExportSheet(
     exporter: FilmchenExporter,
     clipsNotTrashed: Set<String> = emptySet(),
     onTrashClips: (String) -> Unit = {},
+    onTrashOriginal: (uri: String) -> Unit = {},
 ) {
     val running = job is ExportJob.Running
     val isRunning by rememberUpdatedState(running)
@@ -117,6 +118,7 @@ fun ExportSheet(
                     clipsTrashed = filmchen?.clipsTrashed == true,
                     clipsNotTrashed = job.folder in clipsNotTrashed && filmchen != null && all.canFreeClips(filmchen),
                     onTrashClips = { onTrashClips(job.folder) },
+                    onTrashOriginal = onTrashOriginal,
                     onDone = exporter::dismiss,
                 )
                 is ExportJob.Failed -> Failed(job, exporter::dismiss)
@@ -162,19 +164,7 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     val keepOld = !cuts && !replaceOld && replaced.isNotEmpty()
     val plan = plans?.get(cuts)?.let { p -> p.copy(deleteClips = deleteClips && canDeleteClips, replaces = if (keepOld) emptyList() else p.replaces) }
 
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        // With or without: the export runs, the notification only shows if allowed.
-        plan?.let(exporter::start)
-    }
-    fun start(plan: ExportPlan) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            exporter.start(plan)
-        }
-    }
+    val start = rememberAskingForNotifications { plan?.let(exporter::start) }
 
     Title(stringResource(R.string.filmchen_export))
     val film = plans?.get(false)
@@ -255,8 +245,27 @@ private fun Choose(filmchen: Filmchen, all: List<Filmchen>, albumName: String, e
     }
     Buttons {
         TextButton(onClick = exporter::dismiss) { Text(stringResource(R.string.filmchen_cancel)) }
-        Button(onClick = { plan?.let(::start) }, enabled = plan != null && plan.pieces.isNotEmpty() && plan.skipped == 0) {
+        Button(onClick = start, enabled = plan != null && plan.pieces.isNotEmpty() && plan.skipped == 0) {
             Text(stringResource(R.string.filmchen_export))
+        }
+    }
+}
+
+/**
+ * Runs [start] of an export after asking for the permission of its notification, where that is still missing. With or
+ * without it: the export runs, the notification only shows if allowed.
+ */
+@Composable
+internal fun rememberAskingForNotifications(start: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { start() }
+    return {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            start()
         }
     }
 }
@@ -310,11 +319,13 @@ private fun Result(
     clipsTrashed: Boolean,
     clipsNotTrashed: Boolean,
     onTrashClips: () -> Unit,
+    onTrashOriginal: (String) -> Unit,
     onDone: () -> Unit,
 ) {
     val context = LocalContext.current
     val plan = job.plan
-    Title(stringResource(if (plan.cuts) R.string.filmchen_export_done_cuts else R.string.filmchen_export_done_film))
+    val original = plan.video?.source?.uri.takeIf { job.originalKept }
+    Title(stringResource(job.titleRes))
     Text(
         if (plan.cuts) {
             stringResource(R.string.filmchen_export_done_cuts_detail, job.names.first(), job.names.last(), plan.subfolder.orEmpty())
@@ -325,6 +336,12 @@ private fun Result(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
     )
+    if (original != null) {
+        Note(
+            stringResource(if (job.originalTrashed) R.string.filmchen_video_original_trashed else R.string.filmchen_video_original_kept),
+            warning = !job.originalTrashed,
+        )
+    }
     if (plan.deleteClips && clipsTrashed) {
         Note(stringResource(R.string.filmchen_export_done_clips_deleted), warning = false)
     } else if (plan.deleteClips && clipsNotTrashed) {
@@ -344,6 +361,9 @@ private fun Result(
         }
     }
     Buttons {
+        if (original != null && !job.originalTrashed) {
+            FilledTonalButton(onClick = { onTrashOriginal(original) }) { Text(stringResource(R.string.filmchen_video_trash_original)) }
+        }
         if (plan.deleteClips && clipsNotTrashed) {
             FilledTonalButton(onClick = onTrashClips) { Text(stringResource(R.string.filmchen_export_delete_clips_now)) }
         }
@@ -353,7 +373,7 @@ private fun Result(
 
 @Composable
 private fun Failed(job: ExportJob.Failed, onDone: () -> Unit) {
-    Title(stringResource(R.string.filmchen_export_failed))
+    Title(stringResource(if (job.video) R.string.filmchen_video_failed else R.string.filmchen_export_failed))
     val reason = when {
         job.noSpace -> R.string.filmchen_export_failed_space
         job.analysisFailed -> R.string.filmchen_export_failed_analysis

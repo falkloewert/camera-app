@@ -4,6 +4,16 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import kotlin.math.roundToLong
 
 /**
+ * Px per ms at which a film of [totalMs] fills [roomPx], within [range]: a long one keeps running out of the view. The
+ * piece [pieceMs] just changed is at least [minPiecePx] wide, so it can still be seen and tapped.
+ */
+internal fun fittingScale(totalMs: Long, roomPx: Float, range: ClosedFloatingPointRange<Float>, pieceMs: Long = 0, minPiecePx: Float = 0f): Float {
+    if (totalMs <= 0L) return range.start
+    val piece = if (pieceMs > 0L) minPiecePx / pieceMs else 0f
+    return maxOf(roomPx / totalMs, piece).coerceIn(range)
+}
+
+/**
  * Where the pieces sit on the timeline: as wide as they are long ([pxPerMs]), one after the other. A missing piece
  * ([missingUris]) keeps its exact cut length ([FilmchenClip.filmMs]) so playback never skips it and nothing shifts
  * once it is restored (#113).

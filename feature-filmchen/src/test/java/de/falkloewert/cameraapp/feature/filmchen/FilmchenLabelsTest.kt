@@ -8,16 +8,15 @@ import java.util.Locale
 class FilmchenLabelsTest {
     private fun de(rate: Double) = FilmchenLabels.tempo(rate, Locale.GERMANY)
 
-    // Moved from FilmchenEditTest with the text itself: the same values, now with the locale's separator and "×".
-    @Test fun tempoShowsTheScaleExactInGermanAndEnglish() {
+    @Test fun everyTempoOfTheWheelShowsExact() {
         assertEquals(
-            listOf("0,2×", "0,5×", "0,75×", "1×", "1,5×", "2×", "3×", "5×", "10×", "20×"),
-            FilmchenEdit.RATES.map(::de),
-        )
-        assertEquals(
-            listOf("0.2×", "0.5×", "0.75×", "1×", "1.5×", "2×", "3×", "5×", "10×", "20×"),
+            listOf(
+                "0.2×", "0.25×", "0.3×", "0.4×", "0.5×", "0.6×", "0.75×", "0.9×", "1×", "1.1×", "1.25×", "1.5×",
+                "1.75×", "2×", "2.5×", "3×", "4×", "5×", "6×", "8×", "10×", "12×", "15×", "20×",
+            ),
             FilmchenEdit.RATES.map { FilmchenLabels.tempo(it, Locale.US) },
         )
+        assertEquals("1,25×", de(1.25))
     }
 
     @Test fun tempoBesideTheScaleKeepsTwoDecimalsBelowOne() {
@@ -30,17 +29,15 @@ class FilmchenLabelsTest {
     @Test fun tempoRoundsAcrossTheLimitsWithoutLooseZeros() {
         assertEquals("0,99×", de(0.994))
         assertEquals("1×", de(0.996))
-        assertEquals("1,3×", de(1.25))
-        assertEquals("9,9×", de(9.94))
-        assertEquals("10×", de(9.96))
+        assertEquals("1,33×", de(4.0 / 3))
+        assertEquals("9,94×", de(9.94))
+        assertEquals("10×", de(9.996))
         assertEquals("10×", de(10.49))
         assertEquals("17×", de(17.3))
     }
 
-    @Test fun ticksShowTheNumberWithoutTheSign() {
-        assertEquals("0,75", FilmchenLabels.tempoNumber(0.75, Locale.GERMANY))
-        assertEquals("0.75", FilmchenLabels.tempoNumber(0.75, Locale.US))
-        assertEquals("1", FilmchenLabels.tempoNumber(1.0, Locale.GERMANY))
-        assertEquals("20", FilmchenLabels.tempoNumber(20.0, Locale.GERMANY))
+    @Test fun aPieceIsMeasuredInTenthsBelowAMinute() {
+        assertEquals("4.4 s", FilmchenLabels.length(4_400))
+        assertEquals("1:20", FilmchenLabels.length(80_000))
     }
 }

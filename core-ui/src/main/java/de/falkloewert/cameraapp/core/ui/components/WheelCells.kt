@@ -135,6 +135,7 @@ private fun Cell(cell: WheelCell, selected: Boolean, glyphAngle: State<Float>?, 
  * steps with a big stroke and what stands under it, the others only show in the [badge]. [step] is the one that counts
  * or the nearest to it, [onStep] gets every new one of the [allowed] while the finger moves. A cell need not have a step
  * of its own ([selected], [onCell] are up to the caller); without a selected one the first move already sets the step.
+ * [wayOut]: step 0 is no number, see [StepScale]. [onRelease] comes after the last [onStep] of a drag.
  * [description] and [state] are for TalkBack. Brings no surface, it lives in a [MorphPill].
  */
 @Composable
@@ -151,6 +152,8 @@ fun StepWheelPill(
     selected: Int,
     onCell: (Int) -> Unit,
     glyphAngle: State<Float>? = null,
+    wayOut: Boolean = true,
+    onRelease: () -> Unit = {},
 ) {
     // The last one reported, not the last one composed: a finger may go there and back within one frame.
     var reported by remember { mutableIntStateOf(-1) }
@@ -163,7 +166,7 @@ fun StepWheelPill(
     }
     val range = allowed.first.toFloat()..allowed.last.toFloat()
     WheelPill(
-        scale = remember(count, marks.keys) { StepScale(count, marks.keys) },
+        scale = remember(count, marks.keys, wayOut) { StepScale(count, marks.keys, wayOut) },
         value = step.toFloat(),
         range = range,
         onValue = ::turnTo,
@@ -176,10 +179,11 @@ fun StepWheelPill(
             contentDescription = description
             stateDescription = state
             progressBarRangeInfo = ProgressBarRangeInfo(step.toFloat(), range, (allowed.last - allowed.first - 1).coerceAtLeast(0))
-            setProgress { turnTo(it); true }
+            setProgress { turnTo(it); onRelease(); true }
         },
         glyphAngle = glyphAngle,
         badgeAngle = null,
+        onRelease = onRelease,
     ) { adjusting, hidden ->
         // Like the zoom stops: standing still while they fade out under the opening wheel.
         var still by remember { mutableStateOf(cells to selected) }

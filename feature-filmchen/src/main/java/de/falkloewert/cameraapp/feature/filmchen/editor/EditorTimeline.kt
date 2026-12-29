@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -124,7 +125,7 @@ internal fun EditorTimeline(
     media: EditorMedia,
     gestures: TimelineGestures,
     fling: Fling,
-    onAdd: () -> Unit,
+    onAdd: (() -> Unit)?, // null = nothing can be added
     readOnly: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -171,7 +172,7 @@ internal fun EditorTimeline(
                 PieceView(span, index + 1, layout.spans.size, left, viewWidth, margin, span.piece.id == selectedId, readOnly, layout.pxPerMs, media, handler, fingers)
             }
         }
-        if (!readOnly) {
+        if (!readOnly && onAdd != null) {
             val addSize = with(density) { ADD_SIZE.toPx() }
             val addGap = with(density) { 8.dp.toPx() }
             val addX = minOf(layout.widthPx - left + addGap, viewWidth - addSize - addGap)
@@ -329,6 +330,8 @@ private fun PieceView(
     Box(
         Modifier
             .offset { IntOffset(x0.roundToInt(), top) }
+            // Wider than the view by the margins: held to its width, a long piece seemed to end before the right edge.
+            .wrapContentWidth(Alignment.Start, unbounded = true)
             .size(with(density) { width.toDp() }, PIECE_HEIGHT)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)

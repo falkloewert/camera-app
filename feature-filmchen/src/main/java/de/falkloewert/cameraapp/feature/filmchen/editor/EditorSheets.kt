@@ -55,21 +55,25 @@ internal fun AddSheet(onGallery: () -> Unit, onCamera: () -> Unit) {
 }
 
 @Composable
-internal fun FormatSheet(current: FilmFormat?, auto: FilmFormat, onPick: (FilmFormat?) -> Unit) {
+internal fun FormatSheet(current: FilmFormat?, auto: FilmFormat, onPick: (FilmFormat?) -> Unit, single: Boolean = false) {
     val names = mapOf(
         FilmFormat.PORTRAIT to stringResource(R.string.filmchen_format_portrait),
         FilmFormat.LANDSCAPE to stringResource(R.string.filmchen_format_landscape),
         FilmFormat.SQUARE to stringResource(R.string.filmchen_format_square),
     )
     Column(Modifier.padding(bottom = 24.dp)) {
-        Text(stringResource(R.string.filmchen_editor_format_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
+        Text(stringResource(if (single) R.string.filmchen_video_format_title else R.string.filmchen_editor_format_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
         Text(
-            stringResource(R.string.filmchen_editor_format_text),
+            stringResource(if (single) R.string.filmchen_video_format_text else R.string.filmchen_editor_format_text),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
         )
-        Option(stringResource(R.string.filmchen_editor_format_auto_option), stringResource(R.string.filmchen_editor_format_auto_supporting, names.getValue(auto)), current == null) { onPick(null) }
+        if (single) {
+            Option(stringResource(R.string.filmchen_video_format_original), null, current == null) { onPick(null) }
+        } else {
+            Option(stringResource(R.string.filmchen_editor_format_auto_option), stringResource(R.string.filmchen_editor_format_auto_supporting, names.getValue(auto)), current == null) { onPick(null) }
+        }
         FilmFormat.entries.forEach { Option(names.getValue(it), null, current == it) { onPick(it) } }
     }
 }

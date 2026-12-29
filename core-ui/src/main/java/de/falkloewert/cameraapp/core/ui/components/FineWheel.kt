@@ -112,7 +112,7 @@ private val StepSpring = spring<Float>(stiffness = 3_000f)
  * A [pill] of buttons that grows into the [FineWheel] while a finger drags it sideways or while [pinching], with the
  * exact value in a badge above, and folds back when let go (`docs/DESIGN-SYSTEM.md` §6.3). The badge lies outside the
  * layout, so nothing moves; a long one should not turn with the phone ([badgeAngle]). [pill] learns whether the wheel is wanted and whether it covers the pill completely. The surface is the [MorphPill] around it, neither this nor [pill] brings one. [haptics] off
- * (recording): no tick per stroke.
+ * (recording): no tick per stroke. [onRelease]: the finger let go of the wheel.
  */
 @Composable
 fun WheelPill(
@@ -127,6 +127,7 @@ fun WheelPill(
     modifier: Modifier = Modifier,
     glyphAngle: State<Float>? = null,
     badgeAngle: State<Float>? = glyphAngle,
+    onRelease: () -> Unit = {},
     pill: @Composable (adjusting: Boolean, hidden: Boolean) -> Unit,
 ) {
     val view = LocalView.current
@@ -152,6 +153,11 @@ fun WheelPill(
     val latestValue by rememberUpdatedState(value)
     val latestRange by rememberUpdatedState(range)
     val latestOnValue by rememberUpdatedState(onValue)
+    val latestOnRelease by rememberUpdatedState(onRelease)
+    fun release() {
+        dragged = null
+        latestOnRelease()
+    }
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(
             Modifier
@@ -162,8 +168,8 @@ fun WheelPill(
                             position = scale.position(latestValue)
                             dragged = latestValue
                         },
-                        onDragEnd = { dragged = null },
-                        onDragCancel = { dragged = null },
+                        onDragEnd = ::release,
+                        onDragCancel = ::release,
                     ) { change, dx ->
                         // [dx] is a difference, so the pill growing under the finger does not count as a move.
                         change.consume()

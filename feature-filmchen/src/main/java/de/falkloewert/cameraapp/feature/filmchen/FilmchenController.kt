@@ -7,6 +7,7 @@ import de.falkloewert.cameraapp.core.camera.CaptureMode
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenBackup
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenNaming
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenReconciler
@@ -463,9 +464,7 @@ class FilmchenController(
         var made: String? = null
         mutate(done = { ok -> onDone(made.takeIf { ok }) }) {
             val original = all.firstOrNull { it.folder == folder && it.deletedAt == null && !it.clipsTrashed } ?: return@mutate this
-            // Not the folder of a recording or a new Filmchen on its way, nor one on disk without a manifest.
-            val taken = all.map { it.folder } + scanOrEmpty().map { it.folder } + listOfNotNull(_state.value.pendingFolder, _state.value.recordingInto)
-            val (free, dayIndex) = FilmchenNaming.newFolder(Instant.ofEpochMilli(now()).atZone(zone).toLocalDate(), taken.toSet())
+            val (free, dayIndex) = freeFolder()
             val duplicate = original.copy(
                 folder = free,
                 createdAt = now(),
@@ -479,6 +478,58 @@ class FilmchenController(
             made = duplicate.customName
             copy(all = merge(all, listOf(duplicate)))
         }
+    }
+
+    /**
+     * "Add to project" of a single video (#389): the pieces of its [draft] go to the end of [folder], or into a new
+     * Filmchen (null). The video is only linked, it stays in the gallery. [onDone] gets on [scope] the folder, null if
+     * it did not work.
+     */
+    fun addToProject(folder: String?, draft: Filmchen, onDone: (String?) -> Unit) {
+        var into: String? = null
+        mutate(done = { ok -> onDone(into.takeIf { ok }) }) {
+            val pieces = draft.clips.map { it.copy(addedAt = now()) }
+            val changed = if (folder == null) {
+                val (free, dayIndex) = freeFolder()
+                draft.copy(folder = free, createdAt = now(), dayIndex = dayIndex, clips = pieces, updatedAt = now())
+            } else {
+                val target = all.firstOrNull { it.folder == folder && it.deletedAt == null && !it.clipsTrashed } ?: return@mutate this
+                FilmchenEdit.add(target, pieces).copy(updatedAt = now())
+            }
+            store.save(changed)
+            into = changed.folder
+            copy(all = merge(all, listOf(changed)))
+        }
+    }
+
+    /**
+     * Back right after a single video became a new project by [addToProject] (#389): one that is still just the video as
+     * in [draft] goes again without a trace. [onKept] runs on [scope] if it is more by now, or could not go.
+     */
+    fun undoProject(folder: String, draft: Filmchen, onKept: () -> Unit) {
+        var kept = false
+        mutate(done = { ok -> if (kept || !ok) onKept() }) {
+            val made = all.firstOrNull { it.folder == folder } ?: return@mutate this
+            kept = made.exportKey() != draft.exportKey() || made.customName != null || made.removed != draft.removed ||
+                made.film != null || made.cuts != null || made.deletedAt != null || target.folder == folder
+            if (kept) return@mutate this
+            store.remove(folder)
+            copy(all = all - made)
+        }
+    }
+
+    /** Name and day index of a new Filmchen: not the folder of a recording or a new one on its way, nor one on disk without a manifest. */
+    private suspend fun Snapshot.freeFolder(): Pair<String, Int> {
+        val taken = all.map { it.folder } + scanOrEmpty().map { it.folder } + listOfNotNull(_state.value.pendingFolder, _state.value.recordingInto)
+        return FilmchenNaming.newFolder(Instant.ofEpochMilli(now()).atZone(zone).toLocalDate(), taken.toSet())
+    }
+
+    /**
+     * Whether any Filmchen needs [uri] of the gallery, so it must not be replaced: in the film or removed, also of a
+     * deleted one, or as an export of its own.
+     */
+    fun needs(uri: String): Boolean = _state.value.all.any { f ->
+        f.allUris.any { isSameMedium(it, uri) } || listOfNotNull(f.film, f.cuts).any { r -> r.uris.any { isSameMedium(it, uri) } }
     }
 
     /**

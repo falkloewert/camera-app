@@ -1,5 +1,8 @@
 package de.falkloewert.cameraapp.feature.filmchen
 
+import de.falkloewert.cameraapp.feature.filmchen.editor.VideoSource
+import de.falkloewert.cameraapp.feature.filmchen.editor.VideoDraft
+import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.camera.BindingStatus
 import de.falkloewert.cameraapp.core.camera.CameraAction
 import de.falkloewert.cameraapp.core.camera.CameraResult
@@ -1866,5 +1869,126 @@ class FilmchenControllerTest {
         assertNull(unlocked?.clipsTrashedAt)
         assertFalse(m.controller.state.value.all.single().clipsTrashed)
         assertTrue(media.trashed.isEmpty())
+    }
+
+    // One gallery video (#389).
+
+    private val galleryVideo = "content://media/external/video/media/42"
+
+    private fun draft() = VideoDraft.of(VideoSource(galleryVideo, "FK_VID_20261201_090000.mp4", takenMs = 1), 4_000).original
+
+    @Test
+    fun addToProjectStartsANewOneWithTheDraftsCutAndKeepsTheVideoOutOfItsFolder() = runTest {
+        val filmchen = controller()
+        val edited = FilmchenEdit.setFormat(FilmchenEdit.trim(draft(), "p1", 500, 3_000), FilmFormat.SQUARE)
+        var into: String? = null
+
+        filmchen.addToProject(null, edited) { into = it }
+        runCurrent()
+
+        val made = filmchen.state.value.all.single()
+        assertEquals(made.folder, into)
+        assertEquals("2026-12-07", made.folder)
+        assertEquals(FilmFormat.SQUARE.key, made.format)
+        assertEquals(500L to 3_000L, made.clips.single().startMs to made.clips.single().endMs)
+        assertTrue(made.clips.single().imported)
+        assertTrue(made.ownRecordings.isEmpty())
+        assertEquals(listOf("2026-12-07"), FilmchenStore(dir.root).loadAll().map { it.folder })
+    }
+
+    @Test
+    fun addToProjectAppendsToAnExistingOneAndSaysWhenThatIsGone() = runTest {
+        val filmchen = controller()
+        filmchen.addToProject(null, draft()) {}
+        runCurrent()
+        val folder = filmchen.state.value.all.single().folder
+        var into: String? = "unset"
+
+        filmchen.addToProject(folder, draft()) { into = it }
+        runCurrent()
+
+        assertEquals(folder, into)
+        val pieces = filmchen.state.value.all.single().clips
+        assertEquals(2, pieces.size)
+        assertEquals(2, pieces.map { it.id }.distinct().size)
+
+        filmchen.addToProject("2025-01-01", draft()) { into = it }
+        runCurrent()
+        assertNull(into)
+        assertEquals(1, filmchen.state.value.all.size)
+    }
+
+    @Test
+    fun aProjectJustMadeFromAVideoGoesWithoutATraceUnlessThereIsMoreInIt() = runTest {
+        val filmchen = controller()
+        val cut = FilmchenEdit.trim(draft(), "p1", 500, 3_000)
+        var folder = ""
+        var kept = false
+        filmchen.addToProject(null, cut) { folder = it!! }
+        runCurrent()
+
+        filmchen.undoProject(folder, cut) { kept = true }
+        runCurrent()
+        assertFalse(kept)
+        assertTrue(filmchen.state.value.all.isEmpty())
+        assertTrue(FilmchenStore(dir.root).loadAll().isEmpty())
+        assertTrue("the video stays", media.trashed.isEmpty())
+
+        filmchen.addToProject(null, cut) { folder = it!! }
+        runCurrent()
+        val made = filmchen.state.value.all.single()
+        // An edit still on its way to the store counts too.
+        filmchen.replace(made, FilmchenEdit.setMuted(made, "p1", true)) {}
+        filmchen.undoProject(folder, cut) { kept = true }
+        runCurrent()
+        assertTrue(kept)
+        assertTrue(filmchen.state.value.all.single().clips.single().muted)
+
+        filmchen.addToProject(null, cut) { folder = it!! }
+        runCurrent()
+        filmchen.rename(folder, "Trip")
+        kept = false
+        filmchen.undoProject(folder, cut) { kept = true }
+        runCurrent()
+        assertTrue("it has a name", kept)
+        assertEquals(2, filmchen.state.value.all.size)
+    }
+
+    @Test
+    fun aDraftIsNeverSavedByTheStore() = runTest {
+        val filmchen = controller()
+        var conflict = false
+
+        filmchen.replace(draft(), FilmchenEdit.setMuted(draft(), "p1", true)) { conflict = true }
+        runCurrent()
+
+        assertTrue(conflict)
+        assertTrue(filmchen.state.value.all.isEmpty())
+        assertTrue(FilmchenStore(dir.root).loadAll().isEmpty())
+    }
+
+    @Test
+    fun aVideoIsNeededByAnyProjectThatHasItAlsoRemovedDeletedOrAsItsFilm() = runTest {
+        val filmchen = controller()
+        assertFalse(filmchen.needs(galleryVideo))
+        var folder = ""
+        filmchen.addToProject(null, draft()) { folder = it!! }
+        runCurrent()
+        assertTrue("in the film", filmchen.needs(galleryVideo))
+
+        val project = filmchen.state.value.all.single()
+        filmchen.replace(project, FilmchenEdit.remove(project, "p1")) {}
+        runCurrent()
+        assertTrue("removed", filmchen.needs(galleryVideo))
+
+        val film = "content://media/external/video/media/77"
+        filmchen.recordExport(folder, cuts = false, ExportRecord(now, "key", listOf(film)))
+        runCurrent()
+        assertTrue("as its film", filmchen.needs(film))
+
+        filmchen.delete(folder)
+        runCurrent()
+        assertTrue("deleted project", filmchen.needs(galleryVideo))
+        assertFalse(filmchen.needs("content://media/external/video/media/43"))
     }
 }

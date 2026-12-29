@@ -57,24 +57,16 @@ object FilmchenLabels {
     /** `3.0 s`, tenths, for a photo's hold time. */
     fun seconds(ms: Long): String = "%d.%d s".format(ms / 1000, ms % 1000 / 100)
 
-    /** Tempo with its sign: `0.5×`, `1×`, old 1/3 as `0.33×` (decimal separator of [locale]). */
-    fun tempo(rate: Double, locale: Locale = Locale.ENGLISH): String =
-        tempoNumber(rate, locale) + ZoomFormatter.MULTIPLICATION_SIGN
+    /** `4.4 s`, from a minute on `1:20`: how long a piece gets. */
+    fun length(ms: Long): String = if (ms < 60_000) seconds(ms) else duration(ms)
 
     /**
-     * Tempo without the sign, for the ticks of the scale (`docs/DESIGN-SYSTEM.md` §3): below 1 up to two decimals
-     * (`0.75`, which the zoom format would round to `0.8`), below 10 at most one, from 10 on whole numbers.
+     * Tempo with its sign (`docs/DESIGN-SYSTEM.md` §3): below 10 up to two decimals (`0.75×`, `1.25×`, old 1/3 as
+     * `0.33×`, which the zoom format would round), from 10 on whole numbers (decimal separator of [locale]).
      */
-    fun tempoNumber(rate: Double, locale: Locale = Locale.ENGLISH): String {
-        val exact = BigDecimal.valueOf(rate)
-        val decimals = when {
-            rate < 1.0 -> 2
-            rate < 10.0 -> 1
-            else -> 0
-        }
-        return exact.setScale(decimals, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
-            .replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
-    }
+    fun tempo(rate: Double, locale: Locale = Locale.ENGLISH): String =
+        BigDecimal.valueOf(rate).setScale(if (rate < 10.0) 2 else 0, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+            .replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator) + ZoomFormatter.MULTIPLICATION_SIGN
 
     /** "1.2 GB" from 1 GB on (decimal units as the system's storage page), "340 MB" below, "0 GB" for nothing. */
     fun size(bytes: Long, locale: Locale = Locale.ENGLISH): String = when {

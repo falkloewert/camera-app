@@ -154,8 +154,8 @@ fun <T : Any> MorphPill(
 
 private const val FAR = 10_000f
 
-/** The pill's surface; the content is cut off at it, only upwards it may leave. */
-private fun Modifier.pillSurface(color: Color) = drawWithCache {
+/** A pill's surface in [color], also for a wheel pill that stands alone; the content is cut off at it, only upwards it may leave. */
+fun Modifier.pillSurface(color: Color) = drawWithCache {
     val radius = CornerRadius(size.minDimension / 2)
     val open = Path().apply {
         addRoundRect(RoundRect(size.toRect(), radius))

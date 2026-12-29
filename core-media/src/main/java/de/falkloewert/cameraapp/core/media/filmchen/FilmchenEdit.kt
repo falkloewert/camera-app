@@ -93,13 +93,13 @@ object FilmchenEdit {
     fun setHold(f: Filmchen, id: String, holdMs: Long): Filmchen = update(f, id) { if (it.photo) it.held(holdMs) else it }
 
     /** Tempo scale of a video piece: the playback rate in the film (below 1 = slower, above 1 = faster). */
-    val RATES = listOf(0.2, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 20.0)
+    val RATES = listOf(
+        0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0,
+        1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 20.0,
+    )
 
     /** Tolerance for comparing rates picked from [RATES]. */
     const val RATE_TOLERANCE = 1e-6
-
-    /** From this rate on the sound turns off automatically (10x, 20x). */
-    const val MUTE_FROM_RATE = 10.0
 
     /** Old manifest `speed` values: 2 = twice slower (0.5x), 3 and above = three times slower (1/3x). */
     const val LEGACY_RATE_TWICE_SLOWER = 0.5
@@ -116,24 +116,17 @@ object FilmchenEdit {
         else -> LEGACY_RATE_THREE_TIMES_SLOWER
     }
 
-    private fun crossedIntoSilentRegion(from: Double, to: Double): Boolean {
-        val intoSlow = from >= 1.0 - RATE_TOLERANCE && to < 1.0 - RATE_TOLERANCE
-        val intoHigh = from < MUTE_FROM_RATE - RATE_TOLERANCE && to >= MUTE_FROM_RATE - RATE_TOLERANCE
-        return intoSlow || intoHigh
-    }
-
     /**
      * Sets the piece's tempo, a rate from [RATES] ([rate] not on the scale = unchanged; photos stay; same effective
-     * rate = unchanged, so an old 0.5x stays as it is). Entering the slow region (from 1x or faster) or reaching
-     * [MUTE_FROM_RATE] turns the sound off (it would sound wrong); from there the Sound button decides and a later
-     * change of tempo leaves it as it is, so nobody's own choice is overwritten.
+     * rate = unchanged, so an old 0.5x stays as it is). The sound stays as it is at any tempo, however it sounds:
+     * only the Sound button switches it (Falk 2026-12-29).
      */
     fun setRate(f: Filmchen, id: String, rate: Double): Filmchen = update(f, id) { p ->
         val next = RATES.firstOrNull { abs(it - rate) < RATE_TOLERANCE }
         if (p.photo || next == null || abs(p.playbackRate - next) < RATE_TOLERANCE) {
             p
         } else {
-            p.copy(rate = next, speed = 1, muted = p.muted || crossedIntoSilentRegion(p.playbackRate, next))
+            p.copy(rate = next, speed = 1)
         }
     }
 

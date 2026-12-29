@@ -32,10 +32,12 @@ interface Wheel {
 /**
  * [count] fixed steps, the value is the step's index (#217, #377). The scale stands still on a step and jumps to the next,
  * all of them equally far apart whatever they stand for. The ones in [marks] have a big stroke, the others a small one.
- * Step 0 is the way out of the numbers (no limit, automatic) and stands [APART] strokes away, so a quick pull to the
+ * With [wayOut] step 0 leaves the numbers (no limit, automatic) and stands [APART] strokes away, so a quick pull to the
  * lowest number does not end up there.
  */
-class StepScale(private val count: Int, private val marks: Set<Int>) : Wheel {
+class StepScale(private val count: Int, private val marks: Set<Int>, wayOut: Boolean = true) : Wheel {
+    private val apart = if (wayOut) APART else 1
+
     init {
         require(count >= 2)
     }
@@ -45,7 +47,7 @@ class StepScale(private val count: Int, private val marks: Set<Int>) : Wheel {
     override fun position(value: Float) = stroke(value.roundToInt()).toFloat()
 
     override fun value(position: Float): Float =
-        if (position < APART / 2f) 0f else step(position.roundToInt()).coerceIn(1, count - 1).toFloat()
+        if (position < apart / 2f) 0f else step(position.roundToInt()).coerceIn(1, count - 1).toFloat()
 
     override fun markAt(stroke: Int): Float? = (if (stroke == 0) 0 else step(stroke)).takeIf { it in marks }?.toFloat()
 
@@ -54,8 +56,8 @@ class StepScale(private val count: Int, private val marks: Set<Int>) : Wheel {
 
     override fun crossesStroke(from: Float, to: Float) = from.roundToInt() != to.roundToInt()
 
-    private fun stroke(step: Int) = if (step <= 0) 0 else step - 1 + APART
-    private fun step(stroke: Int) = stroke - APART + 1
+    private fun stroke(step: Int) = if (step <= 0) 0 else step - 1 + apart
+    private fun step(stroke: Int) = stroke - apart + 1
 
     private companion object {
         const val APART = 4

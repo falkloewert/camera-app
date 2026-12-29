@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
@@ -66,10 +69,13 @@ import de.falkloewert.cameraapp.feature.filmchen.MissingRestoreResult
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.RenameFilmchenDialog
 import de.falkloewert.cameraapp.feature.filmchen.export.ExportJob
+import de.falkloewert.cameraapp.feature.filmchen.export.ExportPlan
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
+import de.falkloewert.cameraapp.feature.filmchen.export.rememberAskingForNotifications
 import de.falkloewert.cameraapp.feature.filmchen.message
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -77,6 +83,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 /**
  * The mini editor of one Filmchen (#89): preview of the whole film at the playhead, the timeline below, tools at
@@ -84,7 +91,11 @@ import kotlinx.coroutines.sync.withPermit
  * [filmchen] is the controller's latest state of it, read when a save conflicts. "Hinzufügen" takes clips from the
  * gallery or goes filming into this Filmchen ([onContinueFilming]); the menu saves the chosen piece's clip as a copy
  * into the gallery ([onSaveToGallery], see FilmchenController.saveToGallery). A tap on the name renames it with the
- * list's dialog ([onRename], #124). It opens with the line at the clip [startAt], if the film has it.
+ * list's dialog ([onRename], #124). It opens with the line at the clip [startAt], if the film has it,
+ * and with [startAdding] asks right away what to add.
+ *
+ * With [single] it edits one gallery video (#389): [filmchen] is its draft, nothing is renamed, the plus offers to make it a project, leaving with
+ * changes asks first, and it is saved as a copy (or in the original's place) instead of exported.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class) // the preview player and its image output
@@ -96,6 +107,7 @@ fun FilmchenEditorScreen(
     onSaveToGallery: (uri: String, onDone: (saved: Int, of: Int) -> Unit) -> Unit,
     onBack: () -> Unit,
     startAt: String? = null,
+    startAdding: Boolean = false,
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
     onRename: (folder: String, name: String) -> Unit,
@@ -105,6 +117,7 @@ fun FilmchenEditorScreen(
     onRestoreTrashedClips: (onFailed: () -> Unit, onRestored: (Filmchen) -> Unit) -> Unit = { onFailed, _ -> onFailed() },
     onMediaAccessGranted: () -> Unit = {},
     now: () -> Long = System::currentTimeMillis,
+    single: SingleVideo? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -124,7 +137,11 @@ fun FilmchenEditorScreen(
                 self.reload(current ?: latest)
                 scope.launch { snackbar.showSnackbar(changedText) }
             }
-        }.also { self = it }
+        }.also {
+            self = it
+            // There is only the one piece to work on.
+            if (single != null) it.selectedId = filmchen.clips.firstOrNull()?.id
+        }
     }
     fun message(text: String, duration: SnackbarDuration = SnackbarDuration.Short) = snackbar.message(scope, text, duration)
 
@@ -198,20 +215,46 @@ fun FilmchenEditorScreen(
 
     // Timeline scale and position.
     val missingWidth = with(density) { 56.dp.toPx() }
+    val halfView = LocalConfiguration.current.screenWidthDp.dp / 2
+    // Half the view: the line stands in the middle, so the whole film shows wherever it is (Falk 2026-12-29).
+    fun scaleOf(g: Filmchen, pieceId: String? = null): Float = with(density) {
+        val room = halfView - FIT_MARGIN
+        val least = if (single != null) FIT_LEAST else FIT_LEAST_PROJECT
+        fittingScale(
+            g.clips.sumOf { it.filmMs }, room.toPx(), least.toPx() / 1000f..FIT_MOST.toPx() / 1000f,
+            g.clips.firstOrNull { it.id == pieceId }?.filmMs ?: 0, FIT_PIECE.toPx(),
+        )
+    }
     val timeline = remember {
-        EditorTimelineState(with(density) { 24.dp.toPx() } / 1000f).apply {
+        EditorTimelineState(scaleOf(filmchen)).apply {
             if (startAt != null) timeMs = TimelineLayout(filmchen.clips, emptySet(), pxPerMs, 0f).startOf(startAt)
         }
+    }
+    val lengthsKnown = f.clips.none { it.filmMs == 0L }
+    val knownAtFirst = remember { lengthsKnown }
+    LaunchedEffect(lengthsKnown) { if (lengthsKnown && !knownAtFirst) timeline.pxPerMs = scaleOf(f) }
+
+    /** Runs [change]; if it gave a piece another tempo the timeline fits again, in the same frame as the new lengths. */
+    fun refitting(change: () -> Unit) {
+        val rates = editor.filmchen.clips.associate { it.id to it.playbackRate }
+        change()
+        val changed = editor.filmchen.clips.firstOrNull { it.playbackRate != (rates[it.id] ?: it.playbackRate) } ?: return
+        timeline.pxPerMs = scaleOf(editor.filmchen, changed.id)
     }
 
     val committed = remember(f.clips, missing) { TimelineLayout(f.clips, missing, 1f, missingWidth) }
     val shown = remember(timeline.draft?.clips ?: f.clips, missing, timeline.pxPerMs) { TimelineLayout(timeline.draft?.clips ?: f.clips, missing, timeline.pxPerMs, missingWidth) }
-    val viewX = timeline.dragX ?: shown.xOf(timeline.timeMs)
     var before by remember { mutableStateOf(committed) }
-    LaunchedEffect(committed) {
-        // The one place for every edit, also undo and lengths filled in later: the line stays in the selected piece.
+    // The one place for every edit, also undo and lengths filled in later: the line stays in the selected piece. Known
+    // while composing: written a frame later, the timeline flashed at the old time in the new lengths.
+    val timeMs = if (before === committed) timeline.timeMs else {
         val pending = timeline.pendingTime
-        timeline.timeMs = committed.timeAfter(if (pending != null) committed else before, editor.selectedId, pending ?: timeline.timeMs)
+        committed.timeAfter(if (pending != null) committed else before, editor.selectedId, pending ?: timeline.timeMs)
+    }
+    val viewX = timeline.dragX ?: shown.xOf(timeMs)
+    LaunchedEffect(committed) {
+        if (before === committed) return@LaunchedEffect
+        timeline.timeMs = timeMs
         timeline.pendingTime = null
         before = committed
     }
@@ -254,9 +297,82 @@ fun FilmchenEditorScreen(
     val comparable = editor.selected?.takeIf { !readOnly && !it.photo && it.uri !in missing && exportJob !is ExportJob.Running }?.id
     val (compared, layers) = preview.compareLayers(comparable, f, missing, stabilized, scope)
 
+    fun seekPlayer(t: Long) {
+        preview.steppedTo = null
+        player.seekFilm(committed, t)
+    }
+
     fun setTime(t: Long) {
         timeline.timeMs = t.coerceIn(0, committed.totalMs)
-        player.seekFilm(committed, timeline.timeMs)
+        seekPlayer(timeline.timeMs)
+    }
+
+    // The frames around the line, for ‹ › without a wait.
+    val window = remember { FrameWindow(context.applicationContext) }
+    LaunchedEffect(window) { window.run() }
+    fun placeAt(t: Long): FramePlace? = committed.timedAt(t)?.takeIf { (span, _) -> !span.missing && !span.piece.photo }?.let { (span, offset) ->
+        FramePlace.of(span.piece, offset, if (span.piece.stabilize) stabilized.of(span.piece) else null)
+    }
+    val place = placeAt(timeMs)
+    val windowRests = preview.playWanted || exportJob is ExportJob.Running
+    LaunchedEffect(place, windowRests) {
+        if (place == null || windowRests) return@LaunchedEffect window.rest()
+        if (preview.steppedTo != timeMs) {
+            // While the line moves the player needs the processor, and every place would be the wrong one a moment later.
+            window.rest()
+            media.awaitPlayer()
+            delay(FRAMES_REST_MS)
+        }
+        window.follow(place.uri, place.us, committed.timedAt(timeMs)?.first?.let { infos[it.piece.uri]?.frameMs } ?: DEFAULT_FRAME_MS)
+    }
+    val steppedHere = preview.steppedTo == timeMs && !preview.playing && (!preview.stepArrived || layers.any { it.visible })
+    // Past the decoded frames the last one stays until the player has the next.
+    val lastStep = remember(place?.uri, steppedHere) { arrayOfNulls<Bitmap>(1) }
+    val stepped = if (!steppedHere || place == null) null else {
+        window.frames?.takeIf { it.uri == place.uri }?.at(place.us, place.endUs)?.also { lastStep[0] = it } ?: lastStep[0]
+    }
+    LaunchedEffect(preview.steppedTo) {
+        val t = preview.steppedTo ?: return@LaunchedEffect
+        if (!preview.stepSought) {
+            delay(STEP_REST_MS)
+            player.seekFilm(committed, t)
+            preview.stepSought = true
+        }
+        // It buffers from the seek on until it has this very frame; "first frame rendered" may still be about the seek before.
+        while (player.playbackState == Player.STATE_BUFFERING) delay(STEP_POLL_MS)
+        delay(STEP_POLL_MS * 3) // until its view shows it too
+        preview.stepArrived = true
+    }
+
+    /** One frame of the clip at the line, at its own rate (30 or 60 fps); missing placeholders and photos step by [FRAME_MS]. */
+    fun stepFrame(step: Int) {
+        player.pause()
+        val now = timeline.timeMs
+        val (span, offset) = committed.timedAt(now) ?: return
+        if (span.missing) return setTime(now + step * FRAME_MS)
+        val byGrid = stepFilmTime(
+            spanStartMs = span.startMs,
+            pieceStartMs = span.piece.startMs,
+            pieceFilmMs = span.piece.filmMs,
+            rate = span.piece.playbackRate,
+            offsetMs = offset,
+            frameMs = infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS,
+            step = step,
+        )
+        val byFrames = placeAt(now)?.let { window.frames?.stepFrom(it, span.piece.playbackRate, span.piece.filmMs, step) }
+            ?.let { span.startMs + it }?.takeIf { if (step > 0) it > now else it < now }
+        val next = (byFrames ?: byGrid).coerceIn(0, committed.totalMs)
+        val there = placeAt(next)
+        if (there == null) return setTime(next)
+        if (window.frames?.takeIf { it.uri == there.uri }?.at(there.us, there.endUs) != null) {
+            timeline.timeMs = next
+            preview.stepSought = false
+        } else {
+            setTime(next)
+            preview.stepSought = true
+        }
+        preview.stepArrived = false
+        preview.steppedTo = next
     }
 
     // The exact frame under a moving trim handle.
@@ -266,6 +382,25 @@ fun FilmchenEditorScreen(
     }
 
     val importFailed = stringResource(R.string.filmchen_editor_import_failed)
+    // One gallery video (#389): changed is what an export would write differently, not a length filled in later.
+    val opened = single?.draft?.original
+    val changed = remember(f, opened) { opened != null && f.exportKey() != opened.exportKey() }
+    var discarding by remember { mutableStateOf(false) }
+    BackHandler(enabled = changed) { discarding = true }
+    val videoInfo = single?.let { infos[it.draft.source.uri] }
+    var saving by remember { mutableStateOf<ExportPlan?>(null) }
+    val startSaving = rememberAskingForNotifications { saving?.let { FilmchenExporter.current?.start(it) } }
+    fun save(replace: Boolean) {
+        val source = single?.draft?.source ?: return
+        player.pause()
+        val video = editor.filmchen
+        val known = infos.toMap()
+        scope.launch {
+            saving = withContext(Dispatchers.Default) { ExportPlan.ofVideo(video, known, source, replace, FilmchenExporter::encoderSupports) }
+            if (saving != null) startSaving()
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { picked ->
         if (picked.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
@@ -282,7 +417,7 @@ fun FilmchenEditorScreen(
 
     val gestures = timeline.gestures(
         editor, player, f, shown, viewX, missing, missingWidth, density, haptic,
-        seekPlayer = { player.seekFilm(committed, it) }, setTime = ::setTime,
+        seekPlayer = ::seekPlayer, setTime = ::setTime,
         slide = { from, to -> timeline.slide(scope, from, to) },
     )
     ReorderAutoScroll(timeline.reorder)
@@ -293,7 +428,8 @@ fun FilmchenEditorScreen(
         Fling(scope, decay, with(density) { FLING_FROM.toPx() }, glide = { currentGestures.glide(it) }, end = { currentGestures.panEnd() })
     }
 
-    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var sheet by remember { mutableStateOf(if (startAdding) Sheet.ADD else null) }
+    var makingProject by remember { mutableStateOf(false) }
     var tempoOpen by remember { mutableStateOf(false) }
     // A sign on the picture for a few seconds, not a snackbar: that would cover the tool with its ring.
     var stabilizeNote by remember { mutableStateOf<String?>(null) }
@@ -301,15 +437,17 @@ fun FilmchenEditorScreen(
         if (stabilizeNote != null) delay(STABILIZE_NOTE_MS)
         stabilizeNote = null
     }
+    val keepOne = stringResource(R.string.filmchen_video_keep_one)
+    val addFailed = stringResource(R.string.filmchen_editor_import_failed)
     val restoredOne = stringResource(R.string.filmchen_editor_missing_restored_one)
     val restoreCancelled = stringResource(R.string.filmchen_editor_missing_cancelled)
     val missingGoneText = stringResource(R.string.filmchen_editor_missing_gone)
     val clipsRestoreFailed = stringResource(R.string.filmchen_clips_restore_failed)
     val resources = context.resources
     var renaming by remember { mutableStateOf(false) }
-    val shownSpan = committed.timedAt(timeline.timeMs)
+    val shownSpan = committed.timedAt(timeMs)
     val stillSpan = committed.timed.firstOrNull { !it.missing && it.piece.id == preview.stillId }
-    val stillScale = preview.stillScale(committed, timeline.timeMs, shownSpan, stillSpan, media)
+    val stillScale = preview.stillScale(committed, timeMs, shownSpan, stillSpan, media)
 
     fun restoreUris(targets: List<String>) {
         if (restoring || targets.isEmpty()) return
@@ -333,6 +471,9 @@ fun FilmchenEditorScreen(
         }
     }
 
+    // A video is only its file: nothing to save while that one cannot be read.
+    val savable = changed && videoInfo != null
+
     Scaffold(
         // Before any button or handle sees the touch: they work on a timeline that stands.
         modifier = Modifier.pointerInput(fling) {
@@ -346,7 +487,7 @@ fun FilmchenEditorScreen(
         },
         topBar = {
             EditorTopBar(
-                name = name,
+                name = if (single != null) stringResource(R.string.filmchen_video_title) else name,
                 format = format,
                 readOnly = readOnly,
                 editor = editor,
@@ -354,13 +495,26 @@ fun FilmchenEditorScreen(
                 snackbar = snackbar,
                 scope = scope,
                 onRenameClick = { renaming = true },
-                onBack = onBack,
+                onBack = { if (changed) discarding = true else onBack() },
                 onFormat = { sheet = Sheet.FORMAT },
                 onExport = {
                     player.pause()
-                    onExport()
+                    if (single != null) save(replace = false) else onExport()
                 },
                 onSaveToGallery = onSaveToGallery,
+                single = single?.let {
+                    SingleBar(
+                        changed = savable,
+                        canReplace = !it.draft.source.inProjectFolder,
+                        usedByProject = it.usedByProject,
+                        originalFormat = f.format == null,
+                        onReplace = { save(replace = true) },
+                        onAddToProject = {
+                            player.pause()
+                            sheet = Sheet.PROJECT
+                        },
+                    )
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -374,17 +528,20 @@ fun FilmchenEditorScreen(
                         key(layer.on) {
                             CompareLayerView(
                                 layer, player, active = span != null && preview.currentId == span.piece.id, playing = preview.playing, looping = span != null && looping?.piece?.id == span.piece.id,
-                                rate = span?.playbackRate ?: 1.0, moved = { timeline.timeMs to preview.playlistNo }, fit = compared?.fit == true,
+                                rate = span?.playbackRate ?: 1.0, moved = { Triple(timeline.timeMs, preview.playlistNo, preview.stepSought) }, fit = compared?.fit == true,
                             )
                         }
                     }
                 },
                 stillOutput = stillOutput,
-                format = format,
+                // "Original" is the video's own shape, also 4:3 or 1:1.
+                ratio = videoInfo?.takeIf { f.format == null && it.width > 0 && it.height > 0 }
+                    ?.let { it.width.toFloat() / it.height } ?: format.ratio,
                 fit = shownSpan?.first?.piece?.fit == true,
                 stillFit = stillSpan?.piece?.fit == true,
                 still = preview.still?.bitmap,
                 stillScale = stillScale,
+                stepped = stepped,
                 peek = peek,
                 stabilizing = shownSpan?.first?.piece?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.of(p) == null && stabilized.pending(p) }
                     ?.let { p -> { stabilized.progressOf(p) } },
@@ -392,7 +549,7 @@ fun FilmchenEditorScreen(
                 missing = shownSpan?.first?.missing == true,
                 trashedDaysLeft = if (readOnly) FilmchenLabels.daysLeft(f.clipsTrashedAt ?: 0L, now()).takeIf { it > 0 } else null,
                 trashEndsOn = f.clipsTrashedAt?.let(FilmchenLabels::trashEndsOn),
-                progress = if (committed.totalMs > 0) timeline.timeMs.toFloat() / committed.totalMs else 0f,
+                progress = if (committed.totalMs > 0) timeMs.toFloat() / committed.totalMs else 0f,
                 modifier = Modifier.weight(1f),
             )
             // The control row lies on the timeline's top band, the second marks are below the pieces.
@@ -403,11 +560,15 @@ fun FilmchenEditorScreen(
                         if (!readOnly) AddButton(onClick = { sheet = Sheet.ADD })
                     }
                 } else {
-                    EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, fling, onAdd = { sheet = Sheet.ADD }, readOnly = readOnly)
+                    val add = {
+                        player.pause()
+                        if (single != null) makingProject = true else sheet = Sheet.ADD
+                    }
+                    EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, fling, onAdd = add, readOnly = readOnly)
                 }
                 if (timeline.reorder == null) {
                     TimeRow(
-                        timeMs = timeline.timeMs,
+                        timeMs = timeMs,
                         totalMs = committed.totalMs,
                         playing = preview.playWanted,
                         looping = looping != null,
@@ -421,37 +582,20 @@ fun FilmchenEditorScreen(
                                 val from = looping?.startMs ?: 0
                                 val to = looping?.endMs ?: committed.totalMs
                                 if (timeline.timeMs < from || timeline.timeMs >= to - 50) setTime(from)
+                                else if (preview.steppedTo != null && !preview.stepSought) seekPlayer(timeline.timeMs)
                                 player.play()
                             }
                         },
                         onUndo = {
                             tempoOpen = false
-                            editor.undo()
+                            refitting { editor.undo() }
                         },
                         onRedo = {
                             tempoOpen = false
-                            editor.redo()
+                            refitting { editor.redo() }
                         },
                         onFrame = { step ->
-                            player.pause()
-                            // One frame of the clip at the line, at its own rate (30 or 60 fps); missing placeholders step by FRAME_MS.
-                            val at = committed.timedAt(timeline.timeMs)
-                            if (at == null || at.first.missing) {
-                                setTime(timeline.timeMs + step * FRAME_MS)
-                            } else {
-                                val (span, offset) = at
-                                setTime(
-                                    stepFilmTime(
-                                        spanStartMs = span.startMs,
-                                        pieceStartMs = span.piece.startMs,
-                                        pieceFilmMs = span.piece.filmMs,
-                                        rate = span.piece.playbackRate,
-                                        offsetMs = offset,
-                                        frameMs = infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS,
-                                        step = step,
-                                    ),
-                                )
-                            }
+                            stepFrame(step)
                             editor.followLine(committed, timeline.timeMs)
                         },
                     )
@@ -524,13 +668,17 @@ fun FilmchenEditorScreen(
                                 forReading.launch(mediaReadPermissions())
                             }
                         },
-                        onRemove = { editor.apply { FilmchenEdit.remove(it, shownBar.piece.id) } },
+                        onRemove = {
+                            if (single != null && f.clips.size == 1) message(keepOne)
+                            else editor.apply { FilmchenEdit.remove(it, shownBar.piece.id) }
+                        },
                     )
                     is EditorBar.Tempo -> TempoScale(
                         rate = shownBar.piece.playbackRate,
-                        // Fading out, a scale still settling must not write over an undo.
+                        lengthMs = shownBar.piece.lengthMs,
+                        // Fading out, a wheel still held must not write over an undo.
                         onRate = { next ->
-                            if (tempoOpen && editor.selectedId == shownBar.piece.id) editor.apply { FilmchenEdit.setRate(it, shownBar.piece.id, next) }
+                            if (tempoOpen && editor.selectedId == shownBar.piece.id) refitting { editor.apply { FilmchenEdit.setRate(it, shownBar.piece.id, next) } }
                         },
                         onBack = { tempoOpen = false },
                     )
@@ -549,6 +697,7 @@ fun FilmchenEditorScreen(
                         onTempoOpen = { tempoOpen = true },
                         onStabilizeNote = { stabilizeNote = it },
                         onRemoved = { sheet = Sheet.REMOVED },
+                        single = single != null,
                     )
                 }
             }
@@ -557,6 +706,24 @@ fun FilmchenEditorScreen(
 
     // The latest state, not the editor's: the dialog shows the name the controller has.
     if (renaming) RenameFilmchenDialog(filmchen, rememberDateText(), onRename, onDismiss = { renaming = false })
+    if (discarding) {
+        DiscardDialog(
+            onDiscard = {
+                discarding = false
+                onBack()
+            },
+            onKeep = { discarding = false },
+        )
+    }
+    if (makingProject) {
+        MakeProjectDialog(
+            onMake = {
+                makingProject = false
+                single?.onAddToProject?.invoke(null, editor.filmchen, true) { message(addFailed) }
+            },
+            onDismiss = { makingProject = false },
+        )
+    }
     when (sheet) {
         Sheet.FORMAT -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             FormatSheet(
@@ -566,7 +733,14 @@ fun FilmchenEditorScreen(
                     editor.apply { g -> FilmchenEdit.setFormat(g, it) }
                     sheet = null
                 },
+                single = single != null,
             )
+        }
+        Sheet.PROJECT -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
+            AddToProjectSheet(single?.projects.orEmpty()) { folder ->
+                sheet = null
+                single?.onAddToProject?.invoke(folder, editor.filmchen, false) { message(addFailed) }
+            }
         }
         Sheet.ADD -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             AddSheet(
@@ -592,10 +766,20 @@ fun FilmchenEditorScreen(
     }
 }
 
-private enum class Sheet { FORMAT, ADD, REMOVED }
+private enum class Sheet { FORMAT, ADD, REMOVED, PROJECT }
+
+// The timeline's scale when it opens and after a new tempo: the film fills the way from the line to the view's edge.
+private val FIT_MARGIN = 56.dp // with the plus behind the last piece
+private val FIT_LEAST = 8.dp // per second: a minute is about a view wide, longer ones run on
+private val FIT_LEAST_PROJECT = 24.dp // many pieces, each to be told apart
+private val FIT_MOST = 240.dp
+private val FIT_PIECE = 48.dp
 
 private const val PEEK_STEP_MS = 40L
 private const val PROBES_AT_ONCE = 4
+private const val FRAMES_REST_MS = 200L // the line stands: decode the frames around it
+private const val STEP_POLL_MS = 30L
+private const val STEP_REST_MS = 250L // no further tap on ‹ ›: the player follows
 private val FLING_FROM = 1000.dp // per second; placing the line by hand stays well below
 private val FLING_UNTIL = 20.dp // per second
 private const val FLING_FRICTION = 1.5f

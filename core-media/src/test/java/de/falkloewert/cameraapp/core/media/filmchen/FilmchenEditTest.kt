@@ -139,13 +139,12 @@ class FilmchenEditTest {
         assertEquals(FilmchenEdit.ZOOM_END_SCALE, FilmchenEdit.zoomAt(2f), 0f)
     }
 
-    @Test fun slowMotionLengthensOnlyThatPieceAndTurnsItsSoundOff() {
+    @Test fun slowMotionLengthensOnlyThatPiece() {
         val f = FilmchenEdit.setRate(abc, "p2", 0.5)
         assertEquals(listOf(1.0, 0.5, 1.0), f.clips.map { it.playbackRate })
         assertEquals(10_000L, f.clips[1].lengthMs) // the range stays in clip time
         assertEquals(20_000L, f.clips[1].filmMs)
         assertEquals(40_000L, f.totalDurationMs)
-        assertEquals(listOf(false, true, false), f.clips.map { it.muted })
         // Fractions and faster rates: 0.2x is five times longer, 0.75x four thirds, 2x half, 20x a twentieth.
         assertEquals(50_000L, FilmchenEdit.setRate(abc, "p2", 0.2).clips[1].filmMs)
         assertEquals(13_333L, FilmchenEdit.setRate(abc, "p2", 0.75).clips[1].filmMs)
@@ -155,30 +154,15 @@ class FilmchenEditTest {
         assertEquals(1.0, FilmchenEdit.setRate(f, "p2", 1.0).clips[1].playbackRate, 0.0)
     }
 
-    @Test fun enteringAnUnsoundRegionTurnsTheSoundOffOnlyOnceAndUnknownRatesAreRefused() {
-        val slow = FilmchenEdit.setRate(abc, "p2", 0.5)
-        // The user's own choice stays: sound turned on again in the slow region is not turned off by 0.5x -> 0.2x,
-        // nor on or off by 1x.
-        val unmuted = FilmchenEdit.setMuted(slow, "p2", false)
-        assertEquals(false, FilmchenEdit.setRate(unmuted, "p2", 0.2).clips[1].muted)
-        assertEquals(false, FilmchenEdit.setRate(unmuted, "p2", 1.0).clips[1].muted)
-        assertEquals(true, FilmchenEdit.setRate(slow, "p2", 1.0).clips[1].muted)
-        val mutedBefore = FilmchenEdit.setMuted(abc, "p2", true)
-        assertEquals(true, FilmchenEdit.setRate(FilmchenEdit.setRate(mutedBefore, "p2", 0.5), "p2", 1.0).clips[1].muted)
-        // Faster rates keep their sound; entering the slow region from faster than 1x turns it off.
-        val fast = FilmchenEdit.setRate(abc, "p2", 2.0)
-        assertEquals(false, fast.clips[1].muted)
-        assertEquals(true, FilmchenEdit.setRate(fast, "p2", 0.75).clips[1].muted)
-        // 10x and 20x turn the sound off when reached from below; a later change leaves the user's choice alone.
-        assertEquals(true, FilmchenEdit.setRate(abc, "p2", 10.0).clips[1].muted)
-        assertEquals(true, FilmchenEdit.setRate(abc, "p2", 20.0).clips[1].muted)
-        val unmutedFast = FilmchenEdit.setMuted(FilmchenEdit.setRate(abc, "p2", 10.0), "p2", false)
-        assertEquals(false, FilmchenEdit.setRate(unmutedFast, "p2", 20.0).clips[1].muted)
-        assertEquals(false, FilmchenEdit.setRate(unmutedFast, "p2", 5.0).clips[1].muted)
-        assertEquals(true, FilmchenEdit.setRate(unmutedFast, "p2", 1.0).let { FilmchenEdit.setRate(it, "p2", 10.0) }.clips[1].muted)
+    @Test fun theTempoLeavesTheSoundAloneAndUnknownRatesAreRefused() {
+        val muted = FilmchenEdit.setMuted(abc, "p2", true)
+        for (rate in FilmchenEdit.RATES) {
+            assertEquals(false, FilmchenEdit.setRate(abc, "p2", rate).clips[1].muted)
+            assertEquals(true, FilmchenEdit.setRate(muted, "p2", rate).clips[1].muted)
+        }
         // Unknown or non-scale rates, negatives and 0 leave the piece unchanged; same rate is no change.
         assertEquals(abc, FilmchenEdit.setRate(abc, "p2", 1.0))
-        assertEquals(abc, FilmchenEdit.setRate(abc, "p2", 4.0))
+        assertEquals(abc, FilmchenEdit.setRate(abc, "p2", 4.2))
         assertEquals(abc, FilmchenEdit.setRate(abc, "p2", 0.33))
         assertEquals(abc, FilmchenEdit.setRate(abc, "p2", 0.0))
         assertEquals(abc, FilmchenEdit.setRate(abc, "p2", -1.0))
@@ -186,10 +170,6 @@ class FilmchenEditTest {
         // An old 2x slower piece already is 0.5x: same rate, no change (keeps the old field).
         val legacy = film(piece("p1").copy(speed = 2))
         assertEquals(legacy, FilmchenEdit.setRate(legacy, "p1", 0.5))
-        // The Sound button can turn the sound on again at 0.5x and at 20x.
-        assertEquals(false, FilmchenEdit.setMuted(slow, "p2", false).clips[1].muted)
-        val high = FilmchenEdit.setRate(abc, "p2", 20.0)
-        assertEquals(false, FilmchenEdit.setMuted(high, "p2", false).clips[1].muted)
     }
 
     @Test fun tempoIsOneTruthEvenForOddManifests() {

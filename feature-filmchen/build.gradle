@@ -61,6 +61,8 @@ dependencies {
     // Export (#90): film and clips for editing apps; Presentation (crop/letterbox) comes from media3-effect.
     implementation 'androidx.media3:media3-transformer:1.11.1'
     implementation 'androidx.media3:media3-effect:1.11.1'
+    // Mp4TimestampData (recording time of a saved single video, #389); already in the APK through the transformer.
+    implementation 'androidx.media3:media3-container:1.11.1'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'

@@ -17,6 +17,7 @@
     <string name="gallery_share">Share</string>
     <string name="gallery_edit">Edit</string>
     <string name="gallery_open_with">Open in another app</string>
+    <string name="gallery_edit_with">Edit in another app</string>
     <string name="gallery_view_sphere">View 360°</string>
     <string name="gallery_view_panorama">Look around</string>
     <string name="gallery_play">Play</string>
