@@ -1,11 +1,13 @@
+use crate::ba::Track3D;
+use crate::exposure::{apply_exposure_gain, ExposureGain};
+use crate::features::ImageFeatures;
 use glam::{DMat3, DVec3};
+use image::codecs::jpeg::JpegEncoder;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
-
-use crate::ba::Track3D;
-use crate::features::ImageFeatures;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NerfstudioScene {
@@ -16,6 +18,14 @@ pub struct NerfstudioScene {
     pub fl_y: Option<f64>,
     pub cx: Option<f64>,
     pub cy: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub k1: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub k2: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p1: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p2: Option<f64>,
     pub ply_file_path: Option<String>,
     pub frames: Vec<NerfstudioFrame>,
 }
@@ -29,6 +39,14 @@ pub struct NerfstudioFrame {
     pub fl_y: Option<f64>,
     pub cx: Option<f64>,
     pub cy: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub k1: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub k2: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p1: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub p2: Option<f64>,
     pub sharpness: Option<f64>,
     pub transform_matrix: Vec<Vec<f64>>,
 }
@@ -42,6 +60,9 @@ pub struct Camera {
     pub fy: f64,
     pub cx: f64,
     pub cy: f64,
+    /// OpenCV radial distortion coefficients (k1, k2).
+    pub k1: f64,
+    pub k2: f64,
     /// OpenCV world-to-camera rotation (+X right, +Y down, +Z forward).
     pub r: DMat3,
     /// OpenCV world-to-camera translation: p_cam = r * X_world + t.
@@ -63,9 +84,13 @@ impl Camera {
         if p.z <= 1e-4 {
             return None;
         }
+        let xn = p.x / p.z;
+        let yn = p.y / p.z;
+        let r2 = xn * xn + yn * yn;
+        let radial = 1.0 + self.k1 * r2 + self.k2 * r2 * r2;
         Some((
-            self.fx * p.x / p.z + self.cx,
-            self.fy * p.y / p.z + self.cy,
+            self.fx * radial * xn + self.cx,
+            self.fy * radial * yn + self.cy,
             p.z,
         ))
     }
@@ -119,6 +144,8 @@ pub fn load_dataset(dir: &Path) -> Result<(NerfstudioScene, Vec<Camera>), String
             fy,
             cx,
             cy,
+            k1: fr.k1.or(scene.k1).unwrap_or(0.0),
+            k2: fr.k2.or(scene.k2).unwrap_or(0.0),
             r,
             t,
         });
@@ -169,6 +196,7 @@ fn read_ply(path: &Path) -> Vec<PlyPoint> {
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn write_refined_dataset(
     in_dir: &Path,
     out_dir: &Path,
@@ -177,15 +205,32 @@ pub fn write_refined_dataset(
     orig_poses: &[(DMat3, DVec3)],
     feats: &[ImageFeatures],
     tracks: &[Track3D],
+    gains: &[ExposureGain],
 ) -> Result<(), String> {
     fs::create_dir_all(out_dir.join("images")).map_err(|e| e.to_string())?;
-    for cam in cameras {
-        let src = in_dir.join(&cam.file_path);
-        let dst = out_dir.join(&cam.file_path);
-        if !dst.exists() {
-            fs::copy(&src, &dst).map_err(|e| format!("copy {}: {e}", cam.file_path))?;
-        }
-    }
+    cameras.par_iter().zip(gains.par_iter()).try_for_each(
+        |(cam, &gain)| -> Result<(), String> {
+            let src = in_dir.join(&cam.file_path);
+            let dst = out_dir.join(&cam.file_path);
+            let needs_gain = (gain.r - 1.0).abs() >= 0.015
+                || (gain.g - 1.0).abs() >= 0.015
+                || (gain.b - 1.0).abs() >= 0.015;
+            if !needs_gain {
+                fs::copy(&src, &dst).map_err(|e| format!("copy {}: {e}", cam.file_path))?;
+            } else {
+                let mut rgb = image::open(&src)
+                    .map_err(|e| format!("open {}: {e}", cam.file_path))?
+                    .to_rgb8();
+                apply_exposure_gain(&mut rgb, gain);
+                let out_f =
+                    File::create(&dst).map_err(|e| format!("create {}: {e}", cam.file_path))?;
+                let mut enc = JpegEncoder::new_with_quality(BufWriter::new(out_f), 94);
+                enc.encode_image(&rgb)
+                    .map_err(|e| format!("encode {}: {e}", cam.file_path))?;
+            }
+            Ok(())
+        },
+    )?;
 
     // Build merged points3d.ply:
     // 1) All triangulated SfM landmarks (high precision, includes >5m far geometry!), colored from their observing images.
@@ -265,7 +310,40 @@ pub fn write_refined_dataset(
 
     let mut out_scene = orig_scene.clone();
     out_scene.ply_file_path = Some("points3d.ply".to_string());
+    let has_distortion = cameras
+        .first()
+        .is_some_and(|c| c.k1.abs() > 1e-5 || c.k2.abs() > 1e-5);
+    if let Some(first) = cameras.first() {
+        out_scene.fl_x = Some(first.fx);
+        out_scene.fl_y = Some(first.fy);
+        if has_distortion {
+            out_scene.camera_model = Some("OPENCV".to_string());
+            out_scene.k1 = Some(first.k1);
+            out_scene.k2 = Some(first.k2);
+            out_scene.p1 = Some(0.0);
+            out_scene.p2 = Some(0.0);
+        } else {
+            out_scene.camera_model = Some("PERSPECTIVE".to_string());
+            out_scene.k1 = None;
+            out_scene.k2 = None;
+            out_scene.p1 = None;
+            out_scene.p2 = None;
+        }
+    }
     for (fr, cam) in out_scene.frames.iter_mut().zip(cameras.iter()) {
+        fr.fl_x = Some(cam.fx);
+        fr.fl_y = Some(cam.fy);
+        if has_distortion {
+            fr.k1 = Some(cam.k1);
+            fr.k2 = Some(cam.k2);
+            fr.p1 = Some(0.0);
+            fr.p2 = Some(0.0);
+        } else {
+            fr.k1 = None;
+            fr.k2 = None;
+            fr.p1 = None;
+            fr.p2 = None;
+        }
         fr.transform_matrix = cam.to_opengl_c2w();
     }
     let json = serde_json::to_string_pretty(&out_scene).map_err(|e| e.to_string())?;

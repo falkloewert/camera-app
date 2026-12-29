@@ -27,11 +27,19 @@ fn main() {
                 r.before_median_px, r.before_mean_px, r.after_median_px, r.after_mean_px
             );
             println!(
-                "[room-sfm] pose delta: pos med={:.2}cm max={:.2}cm | rot med={:.2}deg max={:.2}deg | {:.2}s",
+                "[room-sfm] pose delta: pos med={:.2}cm max={:.2}cm | rot med={:.2}deg max={:.2}deg",
                 r.pos_correction_median_cm,
                 r.pos_correction_max_cm,
                 r.rot_correction_median_deg,
                 r.rot_correction_max_deg,
+            );
+            println!(
+                "[room-sfm] intrinsics: focal={:+.2}% k1={:.4} k2={:.4} | exposure gain=[{:.2}, {:.2}] | {:.2}s",
+                r.focal_scale_pct,
+                r.k1,
+                r.k2,
+                r.exposure_gain_min,
+                r.exposure_gain_max,
                 r.elapsed_secs
             );
         }

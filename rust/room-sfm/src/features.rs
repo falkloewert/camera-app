@@ -1,3 +1,4 @@
+use crate::exposure::srgb_to_linear;
 use image::imageops::FilterType;
 use std::f32::consts::{PI, SQRT_2};
 use std::path::Path;
@@ -8,6 +9,8 @@ pub struct Keypoint {
     pub x: f64,
     pub y: f64,
     pub rgb: [u8; 3],
+    /// Mean 5x5 linear RGB patch around the keypoint for cross-view exposure equalization.
+    pub patch_rgb: [f32; 3],
     pub desc: [f32; 128],
 }
 
@@ -279,10 +282,24 @@ pub fn extract_features(
         let px = (ox.round() as i64).clamp(0, orig_w as i64 - 1) as u32;
         let py = (oy.round() as i64).clamp(0, orig_h as i64 - 1) as u32;
         let p = img.get_pixel(px, py);
+        let mut lin = [0.0f32; 3];
+        let mut pn = 0.0f32;
+        for dy in -2i64..=2 {
+            let sy = (py as i64 + dy).clamp(0, orig_h as i64 - 1) as u32;
+            for dx in -2i64..=2 {
+                let sx = (px as i64 + dx).clamp(0, orig_w as i64 - 1) as u32;
+                let sp = img.get_pixel(sx, sy);
+                lin[0] += srgb_to_linear(sp[0]);
+                lin[1] += srgb_to_linear(sp[1]);
+                lin[2] += srgb_to_linear(sp[2]);
+                pn += 1.0;
+            }
+        }
         keypoints.push(Keypoint {
             x: ox,
             y: oy,
             rgb: [p[0], p[1], p[2]],
+            patch_rgb: [lin[0] / pn, lin[1] / pn, lin[2] / pn],
             desc,
         });
     }

@@ -148,3 +148,26 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
   - **Stufe 2 (rohes ARCore):** 70.781 Splats, **SSIM 0,848**, PSNR 21,97 dB (518 s).
   - **Stufe 3 (+5,14 s `room-sfm`):** 90.248 Splats, **SSIM 0,871 (+0,023!)**, PSNR 21,91 dB gesamt (507 s, Akku 37,5 °C → 38,4 °C).
   - **Per-Ansicht-PSNR auf den 6 ungesehenen Ansichten:** Strukturierte Ansichten sprangen um **+1,28 dB (auf 26,01 dB)**, **+1,75 dB** und **+1,90 dB** nach oben; visuell wurden feine Details, dünne Strukturen und Lichtpunkte scharf statt verwaschen. Auf 2 weitgehend strukturlosen, kaum überlappten Wand-/Deckenansichten fiel der PSNR leicht (-2,2 dB), was bestätigt, dass für makellose Vollräume 80–150 gut überlappte Fotos nötig sind.
+
+### Ergebnis Stufe 3.5: Qualitäts-Optimierung (`room-sfm` v3.5 + Brush High-Quality-Presets, 2026-12-29)
+
+**Erweiterungen an `rust/room-sfm` (3 Unit-Tests grün, `clippy -D warnings` ohne Befund):**
+1. **Belichtungs- & Weißabgleich-Normalisierung (`exposure.rs`):** Misst 5×5-Patch-Helligkeiten im linearen Licht an allen verifizierten Feature-Matches und löst ein globales Log-Gain-System (Mittelwert 0, sanfte Highlight-Kompression ab 0,85, paralleler JPEG-Export Qualität 94). Auf dem realen 46-Foto-Scan glich dies reale Auto-Exposure-Sprünge um den Faktor **2,4×** (`gain` 0,65 bis 1,55) aus und entfernte die grauen Nebelwolken vor glatten weißen Wänden/Decken sichtbar.
+2. **Gemeinsame Brennweiten- & Linsenverzeichnungs-Optimierung (`ba.rs`, `io_fmt.rs`):** Pass 2 optimiert zusätzlich globale `(focal_scale, k1, k2)` mit sanftem Prior und exportiert `camera_model: "OPENCV"` direkt für Brush. Am Realscan: `focal = -0,31 %`, `k1 = +0,0255`, `k2 = -0,0368`; Reprojektionsfehler sank weiter auf **Median 0,67 px / Mittel 0,77 px** (1.872 Landmarks, 5.316 Beobachtungen, 6 Punkte > 5 m).
+
+**Kontrollierte Brush-Ablation auf denselben 46 echten Fotos (40 Train / 6 ungesehene Eval, gemessen auf Zorin-PC AMD Vulkan GPU zur schnellen Abstimmung):**
+
+| Lauf | Parameter | Splats | PSNR (Eval) | SSIM (Eval) | PC-Zeit | Befund |
+|---|---|---:|---:|---:|---:|---|
+| Stufe 2 (Pixel) | Rohes ARCore, 960 px, 2.000 Schr., SH2 | 70.781 | 21,97 dB | 0,848 | (518 s Pixel) | Deutlich unscharf an Kanten/Details |
+| Stufe 3 (Pixel) | `room-sfm` (nur Posen), 960 px, 2.000 Schr., SH2 | 90.248 | 21,91 dB | 0,871 | (507 s Pixel) | Feine Details scharf, aber Nebel auf weißer Decke |
+| **3.5 A** | `room-sfm` v3.5 (Belichtung + `k1/k2`), 960 px, 2.000 Schr., SH2 | 90.787 | 21,22 dB | 0,870 | 17 s | Basis-Referenz für v3.5 |
+| **3.5 B (Sieger)** | `room-sfm` v3.5 + **`--render-mode mip`, 1280 px, 4.500 Schr., `growth-stop 3400`, max 250k Splats, SH3, `ssim-weight 0.25`** | ~250k (57 MB PLY) | **23,54 dB** | **0,897** | 29 s | **Klarer Sieger:** fotonahe Schärfe, sauber weiße Decke ohne Nebel, beste Generalisierung auf ungesehene Winkel |
+| **3.5 C** | `room-sfm` v3.5 + `mip`, 1600 px, 7.000 Schr., max 400k Splats, SH3 | 346.789 (79 MB PLY) | 21,55 dB | 0,892 | 59 s | Overfitting bei nur 40 Trainingsfotos (schlechter auf ungesehenen Winkeln als B) |
+
+**Empfohlene Standard-Einstellung („Sieger-Preset B“) für Stufe 4:**
+- Vorverarbeitung: `room-sfm` v3.5 (Belichtungs-Abgleich + Posen + `OPENCV` `k1, k2` + gemergte Start-Punktwolke).
+- Brush-Parameter: `--render-mode mip --max-resolution 1280 --total-train-iters 4500 --growth-stop-iter 3400 --max-splats 250000 --refine-every 100 --sh-degree 3 --ssim-weight 0.25 --max-scene-batch-cache-size 512MiB`.
+- **Pixel-9-Pro-Kompatibilitätsprobe (2026-12-29):** `room-sfm` v3.5 lief nativ auf dem Pixel in **5,28 s** (inkl. parallelem JPEG-Belichtungs-Export); Brush mit Sieger-Preset B (`--render-mode mip`, `OPENCV`, `SH3`, 1280 px) lief im 100-Schritte-Smoke auf Mali-G715 fehlerfrei (37 s inkl. Shader-Kompilierung, Exit 0).
+- Optionale Capture-Nachschärfung in Stufe 4: Abstand in `CaptureSet.kt` leicht enger (z. B. `0,11 m` / `8,5°` statt `0,14 m` / `11°`), damit ein 1-Minuten-Rundgang ~80–130 Fotos mit voller Überlappung liefert.
+- Produkt-Hinweis für Stufe 4: Immer in voller 1080p-Qualität roh aufnehmen (keine verwirrenden Qualitäts-Schalter in der Kamera); beim bewussten „Entwickeln“ in der Galerie standardmäßig das Sieger-Preset nutzen (mit Last-/Wärmehinweis; optional „Schnelle Vorschau“ ~1–2 Min zum Lücken-Check).

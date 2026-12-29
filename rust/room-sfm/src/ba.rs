@@ -2,10 +2,44 @@ use crate::features::ImageFeatures;
 use crate::io_fmt::Camera;
 use glam::{DMat3, DVec3};
 
+type ObsBlock = (usize, usize, [[f64; 3]; 6]);
+
 #[derive(Debug, Clone)]
 pub struct Track3D {
     pub xyz: DVec3,
     pub obs: Vec<(usize, usize)>,
+}
+
+/// Computes `(u, v, du_dp, dv_dp, xd, yd, xn, yn, r2)` under the OpenCV radial distortion model.
+#[inline]
+fn project_and_deriv(cam: &Camera, p: DVec3) -> (f64, f64, DVec3, DVec3, f64, f64, f64, f64, f64) {
+    let inv_z = 1.0 / p.z;
+    let xn = p.x * inv_z;
+    let yn = p.y * inv_z;
+    let r2 = xn * xn + yn * yn;
+    let rad = 1.0 + cam.k1 * r2 + cam.k2 * r2 * r2;
+    let drad_dr2 = cam.k1 + 2.0 * cam.k2 * r2;
+    let xd = rad * xn;
+    let yd = rad * yn;
+    let u = cam.fx * xd + cam.cx;
+    let v = cam.fy * yd + cam.cy;
+
+    let dxd_dxn = rad + 2.0 * xn * xn * drad_dr2;
+    let dxd_dyn = 2.0 * xn * yn * drad_dr2;
+    let dyd_dxn = dxd_dyn;
+    let dyd_dyn = rad + 2.0 * yn * yn * drad_dr2;
+
+    let du_dp = DVec3::new(
+        cam.fx * dxd_dxn * inv_z,
+        cam.fx * dxd_dyn * inv_z,
+        -cam.fx * (dxd_dxn * xn + dxd_dyn * yn) * inv_z,
+    );
+    let dv_dp = DVec3::new(
+        cam.fy * dyd_dxn * inv_z,
+        cam.fy * dyd_dyn * inv_z,
+        -cam.fy * (dyd_dxn * xn + dyd_dyn * yn) * inv_z,
+    );
+    (u, v, du_dp, dv_dp, xd, yd, xn, yn, r2)
 }
 
 /// Multi-view linear triangulation (normal equations) + 4 Gauss-Newton steps per track.
@@ -22,7 +56,6 @@ pub fn triangulate_tracks(
         let Some(mut xyz) = linear_triangulate(cams, feats, obs) else {
             continue;
         };
-        // Refine 3D point with 4 Gauss-Newton iterations.
         for _ in 0..4 {
             let mut h = DMat3::ZERO;
             let mut g = DVec3::ZERO;
@@ -35,16 +68,11 @@ pub fn triangulate_tracks(
                     ok = false;
                     break;
                 }
-                let inv_z = 1.0 / p.z;
-                let u = cam.fx * p.x * inv_z + cam.cx;
-                let v = cam.fy * p.y * inv_z + cam.cy;
+                let (u, v, du_dp, dv_dp, ..) = project_and_deriv(cam, p);
                 let rx = u - kp.x;
                 let ry = v - kp.y;
-                let r0 = DVec3::new(cam.r.x_axis.x, cam.r.y_axis.x, cam.r.z_axis.x);
-                let r1 = DVec3::new(cam.r.x_axis.y, cam.r.y_axis.y, cam.r.z_axis.y);
-                let r2 = DVec3::new(cam.r.x_axis.z, cam.r.y_axis.z, cam.r.z_axis.z);
-                let ju = (cam.fx * inv_z) * r0 - (cam.fx * p.x * inv_z * inv_z) * r2;
-                let jv = (cam.fy * inv_z) * r1 - (cam.fy * p.y * inv_z * inv_z) * r2;
+                let ju = cam.r.transpose() * du_dp;
+                let jv = cam.r.transpose() * dv_dp;
                 h += outer3(ju, ju) + outer3(jv, jv);
                 g += ju * rx + jv * ry;
             }
@@ -62,7 +90,6 @@ pub fn triangulate_tracks(
             }
         }
 
-        // Check positive depth, max range (45m for huge churches!), parallax, and reprojection error.
         let mut valid = true;
         let mut rays = Vec::with_capacity(obs.len());
         for &(ci, ki) in obs {
@@ -110,9 +137,6 @@ fn linear_triangulate(
     feats: &[ImageFeatures],
     obs: &[(usize, usize)],
 ) -> Option<DVec3> {
-    // Each observation gives 2 linear equations in world X:
-    // (r0 - xn*r2) . X = xn*tz - tx
-    // (r1 - yn*r2) . X = yn*tz - ty
     let mut ata = DMat3::ZERO;
     let mut atb = DVec3::ZERO;
     for &(ci, ki) in obs {
@@ -153,7 +177,7 @@ pub fn reprojection_stats(
     if errs.is_empty() {
         return (0.0, 0.0, 0);
     }
-    errs.sort_by(|a, b| a.total_cmp(b));
+    errs.sort_by(f64::total_cmp);
     let mean = errs.iter().sum::<f64>() / errs.len() as f64;
     (errs[errs.len() / 2], mean, errs.len())
 }
@@ -179,54 +203,65 @@ pub fn filter_track_outliers(
 }
 
 /// Schur-Complement Levenberg-Marquardt Sparse Bundle Adjustment.
-/// Jointly optimizes all 6-DoF camera poses and 3D landmarks with Huber robust loss
-/// and a soft metric ARCore prior (keeping metric scale & Y-up gravity anchored).
+/// Jointly optimizes all 6-DoF camera poses, 3D landmarks, and optionally shared lens intrinsics
+/// `(focal_scale, k1, k2)` with Huber robust loss and a soft metric ARCore prior.
+#[allow(clippy::too_many_arguments)]
 pub fn bundle_adjust(
     cams: &mut [Camera],
     orig_poses: &[(DMat3, DVec3)],
+    orig_fx: f64,
     feats: &[ImageFeatures],
     tracks: &mut [Track3D],
     max_iters: usize,
     huber_delta: f64,
     arcore_prior_sigma_m: f64,
+    optimize_intrinsics: bool,
 ) {
     let nc = cams.len();
-    let dim = nc * 6;
+    let intr_off = nc * 6;
+    let dim = if optimize_intrinsics {
+        intr_off + 3
+    } else {
+        intr_off
+    };
     let orig_eyes: Vec<DVec3> = orig_poses
         .iter()
         .map(|(r, t)| -(r.transpose() * *t))
         .collect();
-    let prior_w_pos = 1.0 / (arcore_prior_sigma_m * arcore_prior_sigma_m); // soft metric anchor
-    let prior_w_rot = 1.0 / (0.08 * 0.08); // ~4.5 deg soft gravity/orientation anchor
+    let prior_w_pos = 1.0 / (arcore_prior_sigma_m * arcore_prior_sigma_m);
+    let prior_w_rot = 1.0 / (0.08 * 0.08);
+    // Gentle priors on shared intrinsics: focal +/-3%, k1 +/-0.25, k2 +/-0.20
+    let prior_w_f = 1.0 / (0.03 * 0.03);
+    let prior_w_k1 = 1.0 / (0.25 * 0.25);
+    let prior_w_k2 = 1.0 / (0.20 * 0.20);
 
     let mut lambda = 1e-2f64;
     let mut prev_cost = total_cost(
         cams,
         &orig_eyes,
         orig_poses,
+        orig_fx,
         feats,
         tracks,
         huber_delta,
         prior_w_pos,
         prior_w_rot,
+        optimize_intrinsics,
+        (prior_w_f, prior_w_k1, prior_w_k2),
     );
 
     for _iter in 0..max_iters {
-        // Normal equation blocks:
-        // S (dim x dim) = U - W * V^-1 * W^T
-        // rhs (dim)     = g_c - W * V^-1 * g_p
         let mut s_mat = vec![0.0f64; dim * dim];
         let mut rhs = vec![0.0f64; dim];
 
-        // Per-point cached inverse & right-hand sides for back-substitution.
         let mut v_inv_list = Vec::with_capacity(tracks.len());
         let mut gp_list = Vec::with_capacity(tracks.len());
-        let mut w_list: Vec<Vec<(usize, [[f64; 3]; 6])>> = Vec::with_capacity(tracks.len());
+        // Each observation entry holds (var_offset, block_len, W_block_rows)
+        let mut w_list: Vec<Vec<ObsBlock>> = Vec::with_capacity(tracks.len());
 
-        // Soft ARCore metric prior on camera poses (fixes gauge freedom & metric scale).
+        // Soft ARCore metric prior on camera poses
         for ci in 0..nc {
-            let p_err = cams[ci].r * orig_eyes[ci] + cams[ci].t; // = R * (orig_eye - eye)
-                                                                 // dp_err / d(omega) = -[R * orig_eye]_x, dp_err / d(dt) = I
+            let p_err = cams[ci].r * orig_eyes[ci] + cams[ci].t;
             let re = cams[ci].r * orig_eyes[ci];
             let j_pos = [
                 [0.0, re.z, -re.y, 1.0, 0.0, 0.0],
@@ -244,7 +279,6 @@ pub fn bundle_adjust(
                     }
                 }
             }
-            // Rotation prior: log(R * R0^T)
             let dr = cams[ci].r * orig_poses[ci].0.transpose();
             let w_err = so3_log(dr);
             for a in 0..3 {
@@ -253,11 +287,25 @@ pub fn bundle_adjust(
             }
         }
 
-        // Accumulate observations & form Schur complement per 3D landmark.
+        // Soft priors on shared intrinsics
+        if optimize_intrinsics && !cams.is_empty() {
+            let f_err = (cams[0].fx / orig_fx) - 1.0;
+            let k1_err = cams[0].k1;
+            let k2_err = cams[0].k2;
+            rhs[intr_off] -= prior_w_f * f_err;
+            s_mat[intr_off * dim + intr_off] += prior_w_f;
+            rhs[intr_off + 1] -= prior_w_k1 * k1_err;
+            s_mat[(intr_off + 1) * dim + (intr_off + 1)] += prior_w_k1;
+            rhs[intr_off + 2] -= prior_w_k2 * k2_err;
+            s_mat[(intr_off + 2) * dim + (intr_off + 2)] += prior_w_k2;
+        }
+
+        // Accumulate observations & form Schur complement per 3D landmark
         for tr in tracks.iter() {
             let mut v_mat = DMat3::ZERO;
             let mut g_p = DVec3::ZERO;
-            let mut w_obs: Vec<(usize, [[f64; 3]; 6])> = Vec::with_capacity(tr.obs.len());
+            let mut w_obs: Vec<ObsBlock> =
+                Vec::with_capacity(tr.obs.len() * if optimize_intrinsics { 2 } else { 1 });
 
             for &(ci, ki) in &tr.obs {
                 let cam = &cams[ci];
@@ -266,11 +314,9 @@ pub fn bundle_adjust(
                 if p.z < 0.15 {
                     continue;
                 }
-                let inv_z = 1.0 / p.z;
-                let xn = p.x * inv_z;
-                let yn = p.y * inv_z;
-                let rx = cam.fx * xn + cam.cx - kp.x;
-                let ry = cam.fy * yn + cam.cy - kp.y;
+                let (u, v, du_dp, dv_dp, xd, yd, xn, yn, r2) = project_and_deriv(cam, p);
+                let rx = u - kp.x;
+                let ry = v - kp.y;
                 let err = (rx * rx + ry * ry).sqrt();
                 let w = if err <= huber_delta {
                     1.0
@@ -278,16 +324,9 @@ pub fn bundle_adjust(
                     huber_delta / err
                 };
 
-                // d(u,v)/dp:
-                let du_dp = DVec3::new(cam.fx * inv_z, 0.0, -cam.fx * xn * inv_z);
-                let dv_dp = DVec3::new(0.0, cam.fy * inv_z, -cam.fy * yn * inv_z);
-
-                // J_p = d(u,v)/dp * R (rows of R^T)
                 let ju_p = cam.r.transpose() * du_dp;
                 let jv_p = cam.r.transpose() * dv_dp;
 
-                // J_c (2x6): dp/d(omega) = -[p]_x, dp/d(dt) = I
-                // Row 0 of -[p]_x is [0, p.z, -p.y]; Row 1 is [-p.z, 0, p.x]; Row 2 is [p.y, -p.x, 0]
                 let ju_c = [
                     du_dp.y * (-p.z) + du_dp.z * p.y,
                     du_dp.x * p.z + du_dp.z * (-p.x),
@@ -305,7 +344,7 @@ pub fn bundle_adjust(
                     dv_dp.z,
                 ];
 
-                // Accumulate U_i and g_c_i into s_mat and rhs
+                // Camera block U_i
                 let off = ci * 6;
                 for a in 0..6 {
                     rhs[off + a] -= w * (ju_c[a] * rx + jv_c[a] * ry);
@@ -315,25 +354,50 @@ pub fn bundle_adjust(
                     }
                 }
 
-                // Accumulate V_j and g_p_j
+                // Point block V_j
                 v_mat += (outer3(ju_p, ju_p) + outer3(jv_p, jv_p)) * w;
                 g_p += (ju_p * rx + jv_p * ry) * w;
 
-                // W_ij = J_c^T * W * J_p (6x3)
-                let mut wij = [[0.0f64; 3]; 6];
                 let jup_a = [ju_p.x, ju_p.y, ju_p.z];
                 let jvp_a = [jv_p.x, jv_p.y, jv_p.z];
+                let mut wij = [[0.0f64; 3]; 6];
                 for a in 0..6 {
                     for b in 0..3 {
                         wij[a][b] = w * (ju_c[a] * jup_a[b] + jv_c[a] * jvp_a[b]);
                     }
                 }
-                w_obs.push((ci, wij));
+                w_obs.push((off, 6, wij));
+
+                if optimize_intrinsics {
+                    let ju_i = [cam.fx * xd, cam.fx * xn * r2, cam.fx * xn * r2 * r2];
+                    let jv_i = [cam.fy * yd, cam.fy * yn * r2, cam.fy * yn * r2 * r2];
+
+                    // Intrinsics diagonal & cross camera-intrinsics terms
+                    for a in 0..3 {
+                        rhs[intr_off + a] -= w * (ju_i[a] * rx + jv_i[a] * ry);
+                        for b in 0..3 {
+                            s_mat[(intr_off + a) * dim + (intr_off + b)] +=
+                                w * (ju_i[a] * ju_i[b] + jv_i[a] * jv_i[b]);
+                        }
+                        for b in 0..6 {
+                            let val = w * (ju_i[a] * ju_c[b] + jv_i[a] * jv_c[b]);
+                            s_mat[(intr_off + a) * dim + (off + b)] += val;
+                            s_mat[(off + b) * dim + (intr_off + a)] += val;
+                        }
+                    }
+
+                    // Intrinsics-point cross term W_intr_j (3x3 packed in top 3 rows)
+                    let mut w_intr = [[0.0f64; 3]; 6];
+                    for a in 0..3 {
+                        for b in 0..3 {
+                            w_intr[a][b] = w * (ju_i[a] * jup_a[b] + jv_i[a] * jvp_a[b]);
+                        }
+                    }
+                    w_obs.push((intr_off, 3, w_intr));
+                }
             }
 
-            // Damped V_j
-            v_mat +=
-                DMat3::IDENTITY * (lambda * (v_mat.x_axis.x.abs().max(1.0) * 0.0 + 1.0) + 1e-4);
+            v_mat += DMat3::IDENTITY * (lambda + 1e-4);
             let det = v_mat.determinant();
             let v_inv = if det.abs() > 1e-12 {
                 v_mat.inverse()
@@ -341,14 +405,12 @@ pub fn bundle_adjust(
                 DMat3::ZERO
             };
 
-            // Schur complement subtraction: S -= W * V^-1 * W^T, rhs += W * V^-1 * g_p
             let vinv_gp = v_inv * g_p;
             let vinv_gp_a = [vinv_gp.x, vinv_gp.y, vinv_gp.z];
-            let mut w_vinv: Vec<(usize, [[f64; 3]; 6])> = Vec::with_capacity(w_obs.len());
-            for &(ci, wij) in &w_obs {
-                let off = ci * 6;
+            let mut w_vinv: Vec<ObsBlock> = Vec::with_capacity(w_obs.len());
+            for &(off, len, wij) in &w_obs {
                 let mut y = [[0.0f64; 3]; 6];
-                for a in 0..6 {
+                for a in 0..len {
                     let row_v = DVec3::new(wij[a][0], wij[a][1], wij[a][2]);
                     let prod = v_inv * row_v;
                     y[a] = [prod.x, prod.y, prod.z];
@@ -356,16 +418,14 @@ pub fn bundle_adjust(
                         + wij[a][1] * vinv_gp_a[1]
                         + wij[a][2] * vinv_gp_a[2];
                 }
-                w_vinv.push((ci, y));
+                w_vinv.push((off, len, y));
             }
             for idx_a in 0..w_obs.len() {
-                let (ci, y_a) = w_vinv[idx_a];
-                let off_i = ci * 6;
+                let (off_i, len_i, y_a) = w_vinv[idx_a];
                 for idx_b in 0..w_obs.len() {
-                    let (cj, w_b) = w_obs[idx_b];
-                    let off_j = cj * 6;
-                    for a in 0..6 {
-                        for b in 0..6 {
+                    let (off_j, len_j, w_b) = w_obs[idx_b];
+                    for a in 0..len_i {
+                        for b in 0..len_j {
                             let dot = y_a[a][0] * w_b[b][0]
                                 + y_a[a][1] * w_b[b][1]
                                 + y_a[a][2] * w_b[b][2];
@@ -380,7 +440,6 @@ pub fn bundle_adjust(
             w_list.push(w_obs);
         }
 
-        // LM damping on camera diagonal blocks
         for d in 0..dim {
             let diag = s_mat[d * dim + d];
             s_mat[d * dim + d] = diag + lambda * diag.abs().max(1.0) + 1e-4;
@@ -391,8 +450,16 @@ pub fn bundle_adjust(
             continue;
         };
 
-        // Trial camera & point update
         let mut trial_cams = cams.to_vec();
+        let (df_scale, dk1, dk2) = if optimize_intrinsics {
+            (
+                delta_c[intr_off].clamp(-0.04, 0.04),
+                delta_c[intr_off + 1].clamp(-0.15, 0.15),
+                delta_c[intr_off + 2].clamp(-0.15, 0.15),
+            )
+        } else {
+            (0.0, 0.0, 0.0)
+        };
         for ci in 0..nc {
             let off = ci * 6;
             let omega = DVec3::new(delta_c[off], delta_c[off + 1], delta_c[off + 2]);
@@ -400,14 +467,19 @@ pub fn bundle_adjust(
             let dr = so3_exp(omega);
             trial_cams[ci].r = dr * trial_cams[ci].r;
             trial_cams[ci].t += dt;
+            if optimize_intrinsics {
+                trial_cams[ci].fx *= 1.0 + df_scale;
+                trial_cams[ci].fy *= 1.0 + df_scale;
+                trial_cams[ci].k1 = (trial_cams[ci].k1 + dk1).clamp(-0.45, 0.45);
+                trial_cams[ci].k2 = (trial_cams[ci].k2 + dk2).clamp(-0.35, 0.35);
+            }
         }
         let mut trial_tracks = tracks.to_vec();
         for (ti, tr) in trial_tracks.iter_mut().enumerate() {
             let mut wt_dc = DVec3::ZERO;
-            for &(ci, wij) in &w_list[ti] {
-                let off = ci * 6;
+            for &(off, len, wij) in &w_list[ti] {
                 let mut v = [0.0f64; 3];
-                for a in 0..6 {
+                for a in 0..len {
                     let dca = delta_c[off + a];
                     v[0] += wij[a][0] * dca;
                     v[1] += wij[a][1] * dca;
@@ -423,11 +495,14 @@ pub fn bundle_adjust(
             &trial_cams,
             &orig_eyes,
             orig_poses,
+            orig_fx,
             feats,
             &trial_tracks,
             huber_delta,
             prior_w_pos,
             prior_w_rot,
+            optimize_intrinsics,
+            (prior_w_f, prior_w_k1, prior_w_k2),
         );
 
         if new_cost < prev_cost {
@@ -450,11 +525,14 @@ fn total_cost(
     cams: &[Camera],
     orig_eyes: &[DVec3],
     orig_poses: &[(DMat3, DVec3)],
+    orig_fx: f64,
     feats: &[ImageFeatures],
     tracks: &[Track3D],
     huber_delta: f64,
     prior_w_pos: f64,
     prior_w_rot: f64,
+    optimize_intrinsics: bool,
+    intr_priors: (f64, f64, f64),
 ) -> f64 {
     let mut cost = 0.0;
     for (ci, cam) in cams.iter().enumerate() {
@@ -463,17 +541,27 @@ fn total_cost(
         let w_err = so3_log(cam.r * orig_poses[ci].0.transpose());
         cost += 0.5 * prior_w_rot * w_err.length_squared();
     }
+    if optimize_intrinsics && !cams.is_empty() {
+        let (wf, wk1, wk2) = intr_priors;
+        let f_err = (cams[0].fx / orig_fx) - 1.0;
+        cost += 0.5 * wf * f_err * f_err
+            + 0.5 * wk1 * cams[0].k1 * cams[0].k1
+            + 0.5 * wk2 * cams[0].k2 * cams[0].k2;
+    }
     for tr in tracks {
         for &(ci, ki) in &tr.obs {
             let cam = &cams[ci];
-            let p = cam.r * tr.xyz + cam.t;
-            if p.z < 0.15 {
+            let Some((u, v, z)) = cam.project(tr.xyz) else {
+                cost += 500.0;
+                continue;
+            };
+            if z < 0.15 {
                 cost += 500.0;
                 continue;
             }
             let kp = &feats[ci].keypoints[ki];
-            let rx = cam.fx * p.x / p.z + cam.cx - kp.x;
-            let ry = cam.fy * p.y / p.z + cam.cy - kp.y;
+            let rx = u - kp.x;
+            let ry = v - kp.y;
             let e = (rx * rx + ry * ry).sqrt();
             if e <= huber_delta {
                 cost += 0.5 * e * e;
@@ -521,7 +609,7 @@ fn so3_log(r: DMat3) -> DVec3 {
 }
 
 /// In-place dense Cholesky solver A * x = b for symmetric positive definite A (n x n).
-fn solve_cholesky(a: &mut [f64], b: &[f64], n: usize) -> Option<Vec<f64>> {
+pub(crate) fn solve_cholesky(a: &mut [f64], b: &[f64], n: usize) -> Option<Vec<f64>> {
     for i in 0..n {
         for j in 0..=i {
             let mut sum = a[i * n + j];
