@@ -203,7 +203,7 @@ internal class ClipRecorder(
                     }
                     if (interrupted === started) interrupted = null
                     val resolution = RecordingOutcome.resolve(error, uri, mode, event.cause?.message, folder)
-                    if (timeLapseFile != null) return@start finishTimeLapse(timeLapseFile, resolution.result, values)
+                    if (timeLapseFile != null) return@start finishTimeLapse(timeLapseFile, resolution.result, values, factor)
                     if (resolution.deleteFile && uri != null) {
                         // CameraX leaves a failed recording's file to the app.
                         runCatching { context.contentResolver.delete(uri.toUri(), null, null) }
@@ -230,7 +230,7 @@ internal class ClipRecorder(
      * Saves the retimed clip of a time-lapse [recorded] into MediaStore. The recording stays running in the
      * state until then, so the stop cue comes with the finished file.
      */
-    private fun finishTimeLapse(file: File, recorded: CameraResult, values: ContentValues) {
+    private fun finishTimeLapse(file: File, recorded: CameraResult, values: ContentValues, factor: Double) {
         if (recorded !is CameraResult.Saved) {
             file.delete()
             return emit(CameraEvent.Finished(recorded))
@@ -238,7 +238,7 @@ internal class ClipRecorder(
         fileScope.launch {
             val kept = TimeLapseClip.keep(file, context.noBackupFilesDir)
             val result = try {
-                val uri = TimeLapseClip.save(context, kept, values)
+                val uri = TimeLapseClip.save(context, kept, values, factor)
                 kept.delete()
                 CameraResult.Saved(uri.toString(), CaptureMode.TIME_LAPSE, recorded.endReason, recorded.subfolder)
             } catch (t: Throwable) {

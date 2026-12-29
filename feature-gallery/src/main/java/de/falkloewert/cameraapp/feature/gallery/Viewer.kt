@@ -48,9 +48,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -308,6 +310,13 @@ private fun TopControls(
     onShareOriginal: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val kind = when {
+        capture.slowMotion -> stringResource(R.string.gallery_slow_motion)
+        capture.timeLapse -> stringResource(R.string.gallery_time_lapse)
+        else -> null
+    }
+    val rate by key(capture.uri) { produceState<String?>(null) { if (kind != null) value = capture.captureRateText(capture.readCaptureRate(context)) } }
     Row(
         Modifier
             .fillMaxWidth()
@@ -322,7 +331,7 @@ private fun TopControls(
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Text(dayText(capture.day()), style = MaterialTheme.typography.titleMedium, color = CameraChromeColors.primaryGlyph)
             Text(
-                timeText(capture),
+                listOfNotNull(timeText(capture), kind?.let { listOfNotNull(it, rate).joinToString(" ") }).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = CameraChromeColors.primaryGlyph,
                 maxLines = 1,

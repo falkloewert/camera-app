@@ -37,6 +37,20 @@ class SlowMotionTest {
         }
     }
 
+    @Test fun theCaptureRateReadsAsFramesOrAsSpeedUp() {
+        val lapse = source.copy(name = "FK_TLP_20261228_141700.mp4")
+        assertEquals("120 fps", source.captureRateText(120f))
+        assertEquals("239 fps", source.captureRateText(239.4f))
+        assertEquals("30×", lapse.captureRateText(1f))
+        assertEquals("1800×", lapse.captureRateText(1f / 60))
+        assertEquals("12.5×", lapse.captureRateText(2.4f))
+        for (fps in listOf(null, 0f, -1f, 30f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertNull(source.captureRateText(fps))
+            assertNull(lapse.captureRateText(fps))
+        }
+        assertNull(source.copy(name = "FK_VID_20261228_141700.mp4").captureRateText(120f))
+    }
+
     @Test fun theClockCountsWhatPlaysNotTheFile() {
         val full = SlowMotion(12000, 4f)
         assertEquals(12000L, full.playedMs(12000))

@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-29 (Zeitlupe und Zeitraffer erkennen, #406)** Die Übersicht zeigt bei Zeitlupe und Zeitraffer das Symbol vom Auslöser, der Betrachter neben der Uhrzeit „Slo-mo 120 fps“ bzw. „Time-lapse 30×“. Neue Zeitraffer speichern ihr Tempo als Aufnahmerate in der Datei, alte zeigen nur „Time-lapse“. Kopien mit geändertem Tempo und Projektfilme tragen die Aufnahmerate nicht mehr, sonst spielte die Galerie sie noch einmal als Zeitlupe.
 - **2026-12-29 (Übersicht zeigt die Spielzeit einer Zeitlupe, #402)** Die Kachel einer Zeitlupe mit eingestelltem Bereich zeigt jetzt dieselbe Länge wie der Betrachter (z. B. 0:14 statt 0:20).
 - **2026-12-29 (Projekte aus Test-Apps bleiben)** `scripts/testapp aufraeumen` legt Projekte einer erledigten Test-App nach „Falks Kamera Dev“ (Name der Test-App, eigene Namen bleiben), prüft die Ankunft und löscht erst dann die App. Falk wird nicht mehr gefragt.
 - **2026-12-28 (Videos in der App bearbeiten, #389)** „Edit“ bei einem Video öffnet den Projekt-Editor für nur dieses Video. „Save copy“ schreibt `<Name>_edit.mp4` mit der Aufnahmezeit des Originals, nur gekürzt oder stumm möglichst ohne Neuberechnen. „Replace original“ legt das Original in den Papierkorb (gesperrt, wenn ein Projekt es braucht), „Add to project“ macht daraus ein Projekt. „Edit in another app“ liegt im ⋮ der Galerie.

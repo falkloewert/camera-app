@@ -75,6 +75,12 @@ data class ExportPlan(
     val direct: Boolean
         get() = video?.originalFormat == true && pieces.singleOrNull()?.let { it.rate == 1.0 && !it.stabilize } == true
 
+    /**
+     * Whether the file still plays as the camera recorded it. Else its capture rate has to go: galleries would take the
+     * finished video for a slow motion or time lapse and change its speed once more.
+     */
+    val asRecorded: Boolean get() = cuts || video != null && pieces.all { it.rate == 1.0 }
+
     /** 1-based number of the piece being written at [fraction] of the film's time. */
     fun pieceAt(fraction: Float): Int {
         val at = (fraction.coerceIn(0f, 1f) * totalMs).toLong()

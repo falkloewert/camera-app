@@ -192,7 +192,7 @@ class CameraXEngine(
     private fun saveLeftTimeLapses() {
         TimeLapseClip.unsaved(context.noBackupFilesDir).forEach { file ->
             try {
-                TimeLapseClip.save(context, file, contentValues(CaptureMode.TIME_LAPSE, Environment.DIRECTORY_MOVIES, null))
+                TimeLapseClip.save(context, file, contentValues(CaptureMode.TIME_LAPSE, Environment.DIRECTORY_MOVIES, null), factor = null)
                 file.delete()
             } catch (t: Throwable) {
                 Log.w(TAG, "Time-lapse clip still cannot be saved", t)

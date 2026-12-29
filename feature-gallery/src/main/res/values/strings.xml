@@ -9,6 +9,8 @@
     <string name="gallery_yesterday">Yesterday</string>
     <string name="gallery_photo">Photo, %1$s</string>
     <string name="gallery_video">Video, %1$s</string>
+    <string name="gallery_slow_motion_video">Slo-mo, %1$s</string>
+    <string name="gallery_time_lapse_video">Time-lapse, %1$s</string>
     <string name="gallery_panorama">Panorama, %1$s</string>
     <string name="gallery_sphere">360° picture, %1$s</string>
     <string name="gallery_open">Open</string>
@@ -76,6 +78,7 @@
         <item quantity="other">%d of them will be missing in a project for good.</item>
     </plurals>
     <string name="gallery_slow_motion">Slo-mo</string>
+    <string name="gallery_time_lapse">Time-lapse</string>
     <string name="gallery_slow_rate">1/%1$s×</string>
     <string name="gallery_slow_range">Slo-mo start and end</string>
     <string name="gallery_save_copy">Save a copy</string>

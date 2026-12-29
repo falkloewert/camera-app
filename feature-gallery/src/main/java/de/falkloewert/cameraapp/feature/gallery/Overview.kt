@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.gallery.Capture
+import de.falkloewert.cameraapp.core.ui.R as CoreUiR
 import de.falkloewert.cameraapp.core.ui.components.FADE_MS
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
 import de.falkloewert.cameraapp.core.ui.components.LOCKED_ALPHA
@@ -322,6 +323,8 @@ private fun Tile(
         }
         if (marked) SelectionMark(selected, Modifier.align(Alignment.TopStart).padding(6.dp).graphicsLayer { alpha = marks.value })
         val badge = when {
+            capture.slowMotion -> CoreUiR.drawable.ic_shutter_slow_motion
+            capture.timeLapse -> CoreUiR.drawable.ic_shutter_time_lapse
             !capture.photo -> R.drawable.ic_gallery_play
             capture.sphere -> R.drawable.ic_gallery_sphere
             capture.panorama -> R.drawable.ic_gallery_panorama
@@ -350,6 +353,8 @@ private fun Tile(
 @Composable
 internal fun Capture.description(): String = stringResource(
     when {
+        slowMotion -> R.string.gallery_slow_motion_video
+        timeLapse -> R.string.gallery_time_lapse_video
         !photo -> R.string.gallery_video
         sphere -> R.string.gallery_sphere
         panorama -> R.string.gallery_panorama

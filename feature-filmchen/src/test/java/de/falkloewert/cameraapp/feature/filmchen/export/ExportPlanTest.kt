@@ -257,6 +257,16 @@ class ExportPlanTest {
         assertFalse(ExportPlan.of(f, false, mapOf("content://media/p1" to portrait), listOf(f)).direct)
     }
 
+    @Test fun onlyAnUnchangedSpeedKeepsTheCaptureRate() {
+        assertTrue(saved().asRecorded)
+        assertTrue(saved { FilmchenEdit.setStabilize(it, "p1", true) }.asRecorded)
+        assertFalse(saved { FilmchenEdit.setRate(checkNotNull(FilmchenEdit.split(it, "p1", 5_000)), "p1", 2.0) }.asRecorded)
+        val f = film(piece("p1"))
+        val infos = mapOf<String, ClipInfo?>("content://media/p1" to portrait)
+        assertFalse(ExportPlan.of(f, false, infos, listOf(f)).asRecorded)
+        assertTrue(ExportPlan.of(f, true, infos, listOf(f)).asRecorded)
+    }
+
     @Test fun theSavedVideoKeepsItsShapeAndIsNeverScaledUp() {
         assertEquals(720 to 1280, size(saved(720, 1280)))
         assertEquals(1080 to 1080, size(saved(1080, 1080)))

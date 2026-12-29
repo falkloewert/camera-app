@@ -5,6 +5,8 @@ import android.media.MediaMetadataRetriever
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.gallery.Capture
+import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -42,13 +44,12 @@ internal data class SlowMotion(val durationMs: Long, val factor: Float, val star
     companion object {
         fun from(capture: Capture, fps: Float?): SlowMotion? {
             if (!capture.isSlowMotionCandidate || fps == null || !fps.isFinite() || fps < 60f) return null
-            return SlowMotion(capture.durationMs, fps / 30f)
+            return SlowMotion(capture.durationMs, fps / FILE_FPS)
         }
     }
 }
 
-private val Capture.isSlowMotionCandidate get() = !photo && durationMs > 0 && filmchen == null && expiresMs == null &&
-    fromCamera && Regex("""(?:^|_)SLO_\d{8}_\d{6}""").containsMatchIn(name)
+private val Capture.isSlowMotionCandidate get() = slowMotion && durationMs > 0 && filmchen == null && expiresMs == null
 
 private val Capture.rangeKey get() = "$uri/$name/$durationMs"
 private fun Context.ranges() = getSharedPreferences("slo-mo-ranges", Context.MODE_PRIVATE)
@@ -56,16 +57,30 @@ private fun Context.ranges() = getSharedPreferences("slo-mo-ranges", Context.MOD
 /** The capture rate belongs to this file, independent of the current lens and speed choice. */
 internal suspend fun Capture.readSlowMotion(context: Context): SlowMotion? {
     if (!isSlowMotionCandidate) return null
-    return withContext(Dispatchers.IO) {
-        val fps = runCatching {
-            MediaMetadataRetriever().use {
-                it.setDataSource(context, uri.toUri())
-                it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
-            }
-        }.getOrNull()
-        SlowMotion.from(this@readSlowMotion, fps)?.restore(context.ranges().getString(rangeKey, null))
-    }
+    val fps = readCaptureRate(context)
+    return withContext(Dispatchers.IO) { SlowMotion.from(this@readSlowMotion, fps)?.restore(context.ranges().getString(rangeKey, null)) }
 }
+
+/** Frames per second the camera took, null if the file does not say. */
+internal suspend fun Capture.readCaptureRate(context: Context): Float? = withContext(Dispatchers.IO) {
+    runCatching {
+        MediaMetadataRetriever().use {
+            it.setDataSource(context, uri.toUri())
+            it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
+        }
+    }.getOrNull()
+}
+
+/** "120 fps" for a slow motion, "30×" for a time lapse; null if [fps] is neither. */
+internal fun Capture.captureRateText(fps: Float?): String? = when {
+    fps == null || !fps.isFinite() || fps <= 0f -> null
+    slowMotion && fps >= 60f -> "${fps.roundToInt()} fps"
+    timeLapse && fps < FILE_FPS -> "${"%.1f".format(Locale.US, FILE_FPS / fps).removeSuffix(".0")}×"
+    else -> null
+}
+
+/** Slow motions and time lapses are both saved at this rate. */
+private const val FILE_FPS = 30f
 
 /** The range chosen in the viewer; null without one, then the file itself plays as intended. */
 internal suspend fun Capture.readChosenRange(context: Context): SlowMotion? =
