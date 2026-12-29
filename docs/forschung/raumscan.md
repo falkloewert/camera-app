@@ -194,7 +194,7 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 
 **Aufnahme:** Abstand 0,11 m / 8,5°, weiter höchstens 150 Fotos. Im JVM-Modell eines einminütigen Rundgangs entstehen 80 bis 130 Fotos. Am Pixel noch nicht nachgemessen.
 
-**Gemessen am Pixel 9 Pro (46-Foto-Realscan aus Stufe 2, am Ladekabel):**
+**Gemessen am Pixel 9 Pro (46-Foto-Realscan aus Stufe 2):**
 
 | Lauf | Dauer | Splats | Akku-Temperatur | Datei |
 |---|---:|---:|---|---:|
@@ -202,11 +202,12 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 | Develop (Preset B, 4.500 Schritte) | 2.163 s (36 min), App im Hintergrund | 250.000 | 35,9 bis 38,4 °C | 59 MB |
 
 - `room-sfm` braucht davon 8,4 s und senkt den Reprojektionsfehler von 2,77 auf 0,67 px.
-- Tempo: anfangs rund 200 Schritte pro Minute, ab 250.000 Splats konstant 105. Kein Einbruch durch Wärme. Der Akku stand nach 36 min am Ladekabel bei 24 statt 19 %, zwischendurch sank er. Ohne Kabel leert sich ein schwacher Akku.
+- Tempo: anfangs rund 200 Schritte pro Minute, ab 250.000 Splats konstant 105. Kein Einbruch durch Wärme.
+- **Akku:** Das Kabel war während des Laufs 12,5 min abgezogen (21:48 bis 22:00 Uhr). In dieser Zeit sank die Ladung um rund 183 mAh, das sind etwa 880 mA im Schnitt. Hochgerechnet auf 36 min rund 530 mAh oder **etwa 12 %** des Akkus (4.290 mAh gelernte Kapazität), Display teils an. Die Schnellvorschau zog ohne Kabel rund 17 mAh, unter 1 %. Ein kompletter Lauf ohne Kabel ist nicht gemessen.
 - Dieselbe Rechnung dauert auf dem PC 29 s.
 - Quick preview des 27-Foto-Scans lief bei ausgeschaltetem Bildschirm und ohne Ladekabel bis zum Ende. Ein volles Develop mit ausgeschaltetem Bildschirm ist nicht geprüft.
 - Abbrechen nach 35 Schritten: Prozess sofort weg, keine Reste, alle 46 Fotos noch da.
 - 3D-Ansicht, 250.000 Splats, 900 × 1760, ohne Fenster gemessen, vier Blickrichtungen: 11 bis 53 ms pro Bild im Stand, **8 bis 20 ms in Bewegung**. Laden der Datei 2,7 s.
 - Sichtprüfung: Pflanze, Lichterkette, Lampe und Türrahmen vom Startpunkt aus fast wie ein Foto. Richtungen mit wenigen Fotos und Stellen weit weg vom Laufweg sind Nebel. Mehr Rechenzeit hilft dort nicht, nur mehr Fotos.
 
-**Offen:** PSNR/SSIM der App-Läufe (sie nutzen alle Fotos, es bleibt keine Prüfansicht übrig), neue Aufnahmedichte an einem echten Rundgang, Dauer mit 80 bis 150 Fotos, Räume größer als ein Zimmer. Die Rohfotos liegen nur im App-Speicher und gehen beim Entfernen der Test-App verloren, die fertigen 3D-Dateien nicht. Die GitHub-CI baut und prüft `room-sfm` und `room-develop` nicht.
+**Offen:** PSNR/SSIM der App-Läufe (sie nutzen alle Fotos, es bleibt keine Prüfansicht übrig), neue Aufnahmedichte an einem echten Rundgang, Dauer mit 80 bis 150 Fotos, Räume größer als ein Zimmer. Die Rohfotos liegen im App-Speicher und gehen beim Entfernen der Test-App verloren, die fertigen 3D-Dateien nicht. Falk will sie behalten: vor `scripts/testapp aufraeumen` sichern (Befehl in `.agents/skills/test-camera-app.md`, „Separater Raumtest“). Die GitHub-CI baut und prüft `room-sfm` und `room-develop` nicht.
