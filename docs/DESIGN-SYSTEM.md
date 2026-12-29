@@ -267,11 +267,11 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Filmchen-Editor | Ort | Sichtbar |
 |---|---|---|
 | Stabilisieren `EDITOR_STABILIZE` | Werkzeugleiste | An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl |
+| Tempo-Bereich `EDITOR_SPEED_RANGE` | Über der Tempo-Pille | Zwei Griffe, solange „Speed“ für das gewählte Video offen ist |
 
 | Galerie-Betrachter | Ort | Sichtbar |
 |---|---|---|
 | Zeitlupen-Bereich `SLO_RANGE` | Über der Zeitleiste | Eigene Zeitlupe außerhalb von Projekten und Papierkorb |
-| Kopie speichern `SLO_COPY` | ⋮ | Bei eigener Zeitlupe mit Bereichsgriffen |
 | Original teilen `SLO_SHARE_ORIGINAL` | ⋮ | Bei eigener Zeitlupe mit eingestelltem Bereich |
 <!-- control-map:end -->
 

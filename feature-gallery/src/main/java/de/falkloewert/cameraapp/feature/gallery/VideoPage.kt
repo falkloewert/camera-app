@@ -29,6 +29,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import de.falkloewert.cameraapp.core.media.SlowMotionDenoise
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import kotlinx.coroutines.delay
 
@@ -91,7 +92,7 @@ internal class VideoState(private val context: Context) : Player.Listener {
             replacePlayer()
             filtered = range != null
         }
-        if (filtered) player.setVideoEffects(listOf(SlowMotionDenoise))
+        if (filtered) player.setVideoEffects(listOf(SlowMotionDenoise()))
         setRange(range)
         player.setMediaItem(MediaItem.fromUri(uri.toUri()))
         player.prepare()

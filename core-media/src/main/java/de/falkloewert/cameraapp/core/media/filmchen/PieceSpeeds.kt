@@ -17,6 +17,7 @@ data class PieceSpeeds(val startMs: Long, val endMs: Long, val rate: Double, val
 
     /** Fastest of all, for what a device can still play. */
     val fastest: Double get() = maxOf(rate, around)
+    val slowest: Double get() = minOf(rate, around)
 
     /** The rate at a clip time; a change belongs to what follows it. */
     fun rateAt(clipMs: Double): Double = if (clipMs >= from && clipMs < to) rate else around
@@ -48,13 +49,14 @@ data class PieceSpeeds(val startMs: Long, val endMs: Long, val rate: Double, val
         fun of(startMs: Long, outMs: Long, rate: Double, range: SpeedRange?): PieceSpeeds {
             val end = maxOf(startMs, outMs)
             val whole = PieceSpeeds(startMs, end, rate, startMs, end, null)
-            if (range == null || abs(range.realTimeRate - rate) < FilmchenEdit.RATE_TOLERANCE) return whole
+            val outside = range?.let { FilmchenEdit.effectiveRate(it.realTimeRate, speed = 1) } ?: return whole
+            if (abs(outside - rate) < FilmchenEdit.RATE_TOLERANCE) return whole
             val from = range.startMs.coerceIn(startMs, end)
             val to = range.endMs.coerceIn(from, end)
             return when {
                 from == startMs && to == end -> whole
-                from == to -> whole.copy(rate = range.realTimeRate)
-                else -> PieceSpeeds(startMs, end, rate, from, to, range.realTimeRate)
+                from == to -> whole.copy(rate = outside)
+                else -> PieceSpeeds(startMs, end, rate, from, to, outside)
             }
         }
     }

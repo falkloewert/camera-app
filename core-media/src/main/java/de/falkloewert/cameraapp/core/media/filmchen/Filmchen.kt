@@ -61,6 +61,10 @@ data class FilmchenClip(
     /** How fast the piece runs where, and with it every way between clip time and film time. */
     val speeds: PieceSpeeds get() = PieceSpeeds.of(startMs, outMs, playbackRate, speedRange.takeIf { !photo })
 
+    /** A piece cut off wholly beside its range just runs in real time: without the range, which has no handle left in it. */
+    val asSeen: FilmchenClip
+        get() = speedRange?.takeIf { !photo && (it.endMs <= startMs || it.startMs >= outMs) }?.let { copy(rate = speeds.rate, speed = 1, speedRange = null) } ?: this
+
     /** Time in the film, rounded to ms. */
     val filmMs: Long get() = if (lengthMs == 0L) 0L else speeds.filmMs.roundToLong()
 }

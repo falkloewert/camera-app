@@ -12,6 +12,7 @@ import android.util.Size
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.media.filmchen.PieceSpeeds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ import kotlin.math.roundToLong
  * What the editor needs to know about a clip file; [portrait] after the rotation tag, [shortSide] in pixels (0 =
  * unknown), [width] and [height] too. A [photo] has no duration (0), its piece holds the time it stands; [mimeType] tells the player its kind,
  * a content URI has no file extension. [frameMs] is one frame's length (average over the clip, 30 fps if unknown).
+ * [realTimeRate]: how fast the file has to run for real time, see [realTimeRateOf].
  */
 data class ClipInfo(
     val durationMs: Long,
@@ -37,6 +39,7 @@ data class ClipInfo(
     val frameMs: Double = DEFAULT_FRAME_MS,
     val width: Int = 0,
     val height: Int = 0,
+    val realTimeRate: Double = 1.0,
 )
 
 internal const val DEFAULT_FRAME_MS = 1000.0 / 30
@@ -46,17 +49,28 @@ internal fun frameMsOf(durationMs: Long, frameCount: Int?): Double =
     if (frameCount != null && frameCount > 0 && durationMs > 0) durationMs.toDouble() / frameCount else DEFAULT_FRAME_MS
 
 /**
- * The next film time [step] frames from [offsetMs] within a piece starting at [spanStartMs] on the timeline (source
- * start [pieceStartMs], timeline length [pieceFilmMs], playback rate [rate]). Stepping past the start lands 1 ms
+ * How much slower than life a file plays: 4 for a slow motion taken at [captureFps] 120 and saved with 30 frames a second
+ * ([frameMs]), 1 for all that is not slowed down, time lapses too. Snapped, as the average frame length is a little off.
+ */
+internal fun realTimeRateOf(captureFps: Float?, frameMs: Double): Double {
+    val rate = (captureFps ?: return 1.0) * frameMs / 1000
+    if (!rate.isFinite() || rate < 1.5 || rate > FilmchenEdit.RATES.last()) return 1.0
+    return SLOW_MOTIONS.firstOrNull { kotlin.math.abs(rate / it - 1) < 0.12 } ?: rate
+}
+
+private val SLOW_MOTIONS = listOf(2.0, 4.0, 8.0, 16.0)
+
+/**
+ * The next film time [step] frames from [offsetMs] within a piece starting at [spanStartMs] on the timeline (with
+ * its [speeds], timeline length [pieceFilmMs]). Stepping past the start lands 1 ms
  * inside the previous piece (or 0). Stepping past the end lands at the next piece's first frame.
  * Snap to the clip's frame grid before rounding down to milliseconds to avoid drift across repeated steps.
  * The grid uses the average frame length, so variable frame rates can still skip a frame.
  */
 internal fun stepFilmTime(
     spanStartMs: Long,
-    pieceStartMs: Long,
+    speeds: PieceSpeeds,
     pieceFilmMs: Long,
-    rate: Double,
     offsetMs: Long,
     frameMs: Double,
     step: Int,
@@ -64,11 +78,11 @@ internal fun stepFilmTime(
     if (step < 0 && offsetMs <= 0L) return (spanStartMs - 1).coerceAtLeast(0)
     // Film time is whole ms while a frame boundary lies between: at rate r the rounding of offsetMs moves the
     // clip time by up to r/2 ms, so the 1 ms tolerance of the 1x case grows with the rate.
-    val source = pieceStartMs + offsetMs * rate
-    val tolerance = maxOf(1.0, rate)
+    val source = speeds.clipAt(offsetMs.toDouble())
+    val tolerance = maxOf(1.0, speeds.rateAt(source))
     val rawNext = ((kotlin.math.ceil((source - tolerance) / frameMs) + step) * frameMs).toLong()
-    if (rawNext < pieceStartMs) return (spanStartMs - 1).coerceAtLeast(0)
-    val target = ((rawNext - pieceStartMs) / rate).roundToLong()
+    if (rawNext < speeds.startMs) return (spanStartMs - 1).coerceAtLeast(0)
+    val target = speeds.filmAt(rawNext.toDouble()).roundToLong()
     return when {
         target < 0 -> (spanStartMs - 1).coerceAtLeast(0)
         target >= pieceFilmMs -> spanStartMs + pieceFilmMs
@@ -84,9 +98,11 @@ internal fun MediaMetadataRetriever.clipInfo(): ClipInfo? {
     val rotation = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
     val turned = rotation % 180 != 0
     val frames = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull()
+    val frameMs = frameMsOf(duration, frames)
+    val captureFps = extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
     return ClipInfo(
-        duration, if (turned) w > h else h > w, minOf(w, h), frameMs = frameMsOf(duration, frames),
-        width = if (turned) h else w, height = if (turned) w else h,
+        duration, if (turned) w > h else h > w, minOf(w, h), frameMs = frameMs,
+        width = if (turned) h else w, height = if (turned) w else h, realTimeRate = realTimeRateOf(captureFps, frameMs),
     )
 }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -13,6 +14,9 @@ import kotlinx.coroutines.withContext
 /** Positions are on the saved 30 fps timeline. The end is exclusive. */
 internal data class SlowMotion(val durationMs: Long, val factor: Float, val startMs: Long = 0, val endMs: Long = durationMs) {
     val edited get() = startMs != 0L || endMs != durationMs
+
+    /** The same range for the editor. */
+    val speedRange get() = SpeedRange(startMs, endMs, realTimeRate = factor.toDouble())
 
     fun speedAt(us: Long): Float = if (us in startMs * 1000 until endMs * 1000) 1f else factor
 

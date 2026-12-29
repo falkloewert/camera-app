@@ -62,10 +62,10 @@ object FilmchenLabels {
 
     /**
      * Tempo with its sign (`docs/DESIGN-SYSTEM.md` §3): below 10 up to two decimals (`0.75×`, `1.25×`, old 1/3 as
-     * `0.33×`, which the zoom format would round), from 10 on whole numbers (decimal separator of [locale]).
+     * `0.33×`, which the zoom format would round), three below 0.2 (`0.125×`, 240 fps as recorded), from 10 on whole numbers (decimal separator of [locale]).
      */
     fun tempo(rate: Double, locale: Locale = Locale.ENGLISH): String =
-        BigDecimal.valueOf(rate).setScale(if (rate < 10.0) 2 else 0, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+        BigDecimal.valueOf(rate).setScale(if (rate >= 10.0) 0 else if (rate < 0.2) 3 else 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
             .replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator) + ZoomFormatter.MULTIPLICATION_SIGN
 
     /** "1.2 GB" from 1 GB on (decimal units as the system's storage page), "340 MB" below, "0 GB" for nothing. */

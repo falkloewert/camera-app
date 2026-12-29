@@ -1,10 +1,12 @@
 package de.falkloewert.cameraapp.feature.filmchen.export
 
+import androidx.media3.common.C
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import de.falkloewert.cameraapp.feature.filmchen.editor.ClipInfo
 import de.falkloewert.cameraapp.feature.filmchen.editor.VideoDraft
 import de.falkloewert.cameraapp.feature.filmchen.editor.VideoSource
@@ -265,6 +267,41 @@ class ExportPlanTest {
         val infos = mapOf<String, ClipInfo?>("content://media/p1" to portrait)
         assertFalse(ExportPlan.of(f, false, infos, listOf(f)).asRecorded)
         assertTrue(ExportPlan.of(f, true, infos, listOf(f)).asRecorded)
+    }
+
+    @Test fun aSpeedRangeIsWrittenAsTheEditorPlaysIt() {
+        val range = SpeedRange(2_000, 6_000, 4.0)
+        fun ranged(f: Filmchen) = FilmchenEdit.setSpeedRange(f, "p1", range.startMs, range.endMs, range.realTimeRate)
+        val plan = saved(change = ::ranged)
+        assertFalse(plan.direct)
+        assertFalse(plan.asRecorded)
+        assertEquals(5_500L, plan.totalMs)
+        val f = ranged(film(piece("p1")))
+        val infos = mapOf<String, ClipInfo?>("content://media/p1" to portrait)
+        assertEquals(f.totalDurationMs, ExportPlan.of(f, false, infos, listOf(f)).totalMs)
+        assertEquals("editing apps get the clip itself", null, ExportPlan.of(f, true, infos, listOf(f)).pieces.single().speedRange)
+    }
+
+    @Test fun theExporterChangesTheTempoAtTheEndsOfTheRange() {
+        val piece = ExportPiece("u", 1_000, 9_000, 5_000, false, false, rate = 1.0, sourceLengthMs = 8_000, speedRange = SpeedRange(3_000, 7_000, 4.0))
+        val provider = PieceSpeedProvider(piece.speeds)
+        // Counted from where the piece begins, not the clip.
+        assertEquals(listOf(4f, 1f, 1f, 4f), listOf(0L, 2_000_000L, 5_999_999L, 6_000_000L).map(provider::getSpeed))
+        assertEquals(listOf(2_000_000L, 6_000_000L, C.TIME_UNSET), listOf(0L, 2_000_000L, 6_000_000L).map(provider::getNextSpeedChangeTimeUs))
+        // And back, for the stabilizing correction of a frame.
+        assertEquals(listOf(0L, 1_000_000L, 2_000_000L, 4_000_000L, 6_000_000L, 8_000_000L), listOf(0L, 250_000L, 500_000L, 2_500_000L, 4_500_000L, 5_000_000L).map(piece::sourceUs))
+        val fast = ExportPiece("u", 1_000, 9_000, 4_000, false, false, rate = 2.0, sourceLengthMs = 8_000)
+        assertEquals(80_000L, fast.sourceUs(40_000))
+    }
+
+    @Test fun onlyAFinishedSlowMotionGetsItsNoiseSmoothed() {
+        val slow = video(1080, 1920).mapValues { it.value?.copy(realTimeRate = 4.0) }
+        fun grainy(own: Boolean = true, change: (Filmchen) -> Filmchen) =
+            ExportPlan.ofVideo(change(VideoDraft.of(source, 10_000).original), slow, source.copy(slowMotion = own), false) { _, _ -> true }?.video?.grainy
+        assertEquals(true, grainy { FilmchenEdit.setRate(it, "p1", 0.5, 4.0) })
+        // The gallery still smooths it while playing.
+        assertEquals(false, grainy { FilmchenEdit.setMuted(it, "p1", true) })
+        assertEquals(false, grainy(own = false) { FilmchenEdit.setRate(it, "p1", 0.5, 4.0) })
     }
 
     @Test fun theSavedVideoKeepsItsShapeAndIsNeverScaledUp() {

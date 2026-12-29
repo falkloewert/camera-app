@@ -78,8 +78,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import de.falkloewert.cameraapp.core.ui.components.Presence
+import de.falkloewert.cameraapp.core.ui.components.RANGE_LABEL_WIDTH
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlinx.coroutines.delay
@@ -104,7 +106,7 @@ internal fun Viewer(
     onSphere: (uri: String) -> Unit,
     onTrash: (Capture) -> Unit,
     trash: TrashActions?,
-    onEditVideo: (Capture) -> Unit,
+    onEditVideo: (Capture, SpeedRange?) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -122,23 +124,6 @@ internal fun Viewer(
     var hdr by remember { mutableStateOf(false) }
     // Every touch of the controls keeps them a while longer over a playing video.
     var touches by remember { mutableIntStateOf(0) }
-    var saving by remember { mutableStateOf<Pair<Capture, SlowMotion>?>(null) }
-    var savedUri by remember { mutableStateOf<String?>(null) }
-    val saveError = stringResource(R.string.gallery_save_failed)
-    saving?.let { (source, range) ->
-        SavingCopy(source, range, onCancel = { saving = null }) { uri ->
-            saving = null
-            if (uri != null) savedUri = uri else scope.launch { snackbar.showSnackbar(saveError) }
-        }
-    }
-    LaunchedEffect(savedUri, captures) {
-        val uri = savedUri ?: return@LaunchedEffect
-        val index = captures.indexOfFirst { it.uri == uri }
-        if (index >= 0) {
-            pager.scrollToPage(index)
-            savedUri = null
-        }
-    }
     LaunchedEffect(settled?.uri, settled?.durationMs) {
         zoomed = false
         hdr = false
@@ -238,7 +223,6 @@ internal fun Viewer(
         }
 
         val range = video.slowMotion?.takeIf { video.uri == capture.uri && !video.failed && trash == null }
-        val showOriginal = range != null
         val presence = if (controls) Presence.SHOWN else Presence.GONE
         Presence(presence, Modifier.align(Alignment.TopCenter)) {
             TopControls(
@@ -246,12 +230,7 @@ internal fun Viewer(
                 onOpenWith = { hand(openWith(context, capture)) }.takeIf { trash == null },
                 // A photo's "Edit" goes to another app anyway.
                 onEditWith = { hand(edit(context, capture)) }.takeIf { !capture.photo },
-                onSave = range?.let { selected ->
-                    {
-                        video.pause()
-                        saving = capture to selected
-                    }
-                },
+                playsOwnWay = range != null,
                 onShareOriginal = { hand(share(context, listOf(capture))) }.takeIf { range?.edited == true },
             )
         }
@@ -284,13 +263,13 @@ internal fun Viewer(
                         return@Row
                     }
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                    val editLabel = stringResource(if (showOriginal) R.string.gallery_edit_original else R.string.gallery_edit)
                     Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) {
                         video.pause()
                         sharing = listOf(capture)
                     }
-                    Action(R.drawable.ic_gallery_edit, editLabel) {
-                        if (capture.photo) hand(edit(context, capture)) else onEditVideo(capture)
+                    Action(R.drawable.ic_gallery_edit, stringResource(R.string.gallery_edit)) {
+                        // The chosen range comes along, it stays as it is here.
+                        if (capture.photo) hand(edit(context, capture)) else onEditVideo(capture, range?.takeIf { it.edited }?.speedRange)
                     }
                     // A clip in a Filmchen's folder is the Filmchen's to delete.
                     if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
@@ -306,7 +285,7 @@ private fun TopControls(
     onBack: () -> Unit,
     onOpenWith: (() -> Unit)?,
     onEditWith: (() -> Unit)?,
-    onSave: (() -> Unit)?,
+    playsOwnWay: Boolean, // the gallery plays it otherwise than another app would
     onShareOriginal: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -343,14 +322,6 @@ private fun TopControls(
                 Icon(painterResource(R.drawable.ic_gallery_more), stringResource(R.string.gallery_more), tint = CameraChromeColors.primaryGlyph)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (onSave != null) DropdownMenuItem(
-                    text = { Text(stringResource(R.string.gallery_save_copy)) },
-                    modifier = Modifier.testTag(GalleryTool.SLO_COPY.name),
-                    onClick = {
-                        menu = false
-                        onSave()
-                    },
-                )
                 if (onShareOriginal != null) DropdownMenuItem(
                     text = { Text(stringResource(R.string.gallery_share_original)) },
                     modifier = Modifier.testTag(GalleryTool.SLO_SHARE_ORIGINAL.name),
@@ -360,7 +331,7 @@ private fun TopControls(
                     },
                 )
                 DropdownMenuItem(text = {
-                    Text(stringResource(if (onSave != null) R.string.gallery_open_original else R.string.gallery_open_with))
+                    Text(stringResource(if (playsOwnWay) R.string.gallery_open_original else R.string.gallery_open_with))
                 }, onClick = {
                     menu = false
                     onOpenWith()
@@ -396,7 +367,7 @@ internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = tr
 private fun SeekRow(positionMs: Long, durationMs: Long, range: SlowMotion?, onSeek: (Long) -> Unit) {
     // At high playback speed the player's clock can briefly run ahead of the final sample.
     val position = positionMs.coerceIn(0, durationMs)
-    val side = if (range != null) Modifier.widthIn(min = SLOW_LABEL_WIDTH) else Modifier
+    val side = if (range != null) Modifier.widthIn(min = RANGE_LABEL_WIDTH) else Modifier
     val label = stringResource(R.string.gallery_position)
     // The slider follows the file like the handles above it, the clock what the viewer sees.
     fun clock(ms: Long) = durationText(range?.playedMs(ms) ?: ms)

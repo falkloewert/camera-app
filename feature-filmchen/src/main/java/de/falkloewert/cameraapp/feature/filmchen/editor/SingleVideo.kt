@@ -20,12 +20,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 
-/** The gallery video being edited (#389). [inProjectFolder]: a clip of a project, which its original stays for. */
-data class VideoSource(val uri: String, val name: String, val takenMs: Long, val inProjectFolder: Boolean = false)
+/**
+ * The gallery video being edited (#389). [inProjectFolder]: a clip of a project, which its original stays for.
+ * [slowMotion]: one of our own.
+ */
+data class VideoSource(
+    val uri: String,
+    val name: String,
+    val takenMs: Long,
+    val inProjectFolder: Boolean = false,
+    val slowMotion: Boolean = false,
+)
 
 /**
  * One gallery video opened in the editor: a Filmchen with one piece that lives in memory only, never in the store.
@@ -33,8 +43,9 @@ data class VideoSource(val uri: String, val name: String, val takenMs: Long, val
  */
 data class VideoDraft(val source: VideoSource, val original: Filmchen, val current: Filmchen = original) {
     companion object {
-        fun of(source: VideoSource, durationMs: Long): VideoDraft {
-            val piece = FilmchenClip(source.uri, addedAt = source.takenMs, durationMs = durationMs, id = "p1", imported = true)
+        /** [range] as chosen in the gallery; the gallery keeps its own. */
+        fun of(source: VideoSource, durationMs: Long, range: SpeedRange? = null): VideoDraft {
+            val piece = FilmchenClip(source.uri, addedAt = source.takenMs, durationMs = durationMs, id = "p1", imported = true, speedRange = range)
             return VideoDraft(source, Filmchen(folder = "", createdAt = source.takenMs, clips = listOf(piece), updatedAt = 0))
         }
     }

@@ -30,6 +30,7 @@ import de.falkloewert.cameraapp.feature.filmchen.FilmchenController
 import de.falkloewert.cameraapp.feature.filmchen.editor.VideoDraft
 import de.falkloewert.cameraapp.feature.filmchen.editor.VideoSource
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import de.falkloewert.cameraapp.feature.filmchen.export.FilmchenExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -902,10 +903,12 @@ class CameraViewModel(
     /** Deletes captures in the system's trash for good, also if the gallery closes meanwhile. Returns the ones that are gone. */
     suspend fun deleteForGood(uris: List<String>): List<String> = viewModelScope.async { captures?.delete(uris).orEmpty() }.await()
 
-    /** "Edit" of a video in the gallery (#389). */
-    fun openVideoEditor(capture: Capture) {
-        val source = VideoSource(capture.uri, capture.name, capture.takenMs, inProjectFolder = capture.filmchen != null)
-        _filmchenEditor.value = EditorRequest("", video = VideoDraft.of(source, capture.durationMs))
+    /** "Edit" of a video in the gallery (#389), with the [range] chosen there (#222). */
+    fun openVideoEditor(capture: Capture, range: SpeedRange? = null) {
+        val source = VideoSource(
+            capture.uri, capture.name, capture.takenMs, inProjectFolder = capture.filmchen != null, slowMotion = capture.slowMotion,
+        )
+        _filmchenEditor.value = EditorRequest("", video = VideoDraft.of(source, capture.durationMs, range))
     }
 
     /** The editor's save of a single video: it stays in memory, here. */

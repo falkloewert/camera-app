@@ -320,7 +320,7 @@ object ControlMap {
         appendLine()
         appendLine("| Filmchen-Editor | Ort | Sichtbar |")
         appendLine("|---|---|---|")
-        VideoTool.entries.forEach { appendLine("| ${it.label} `${it.name}` | Werkzeugleiste | An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl |") }
+        VideoTool.entries.forEach { appendLine("| ${it.label} `${it.name}` | ${it.place} | ${it.visible} |") }
         appendLine()
         appendLine("| Galerie-Betrachter | Ort | Sichtbar |")
         appendLine("|---|---|---|")

@@ -6,7 +6,6 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
-import kotlin.math.roundToLong
 import kotlin.math.sin
 
 /**
@@ -200,9 +199,8 @@ private class Smoothing(private val aspect: Double, private val calmUs: Long, pr
 internal data class Correction(val us: Long, val shift: Shift, val angle: Float, val zoom: Float)
 
 internal class CorrectionTrack(private val samples: List<Correction>, private val scale: Float, private val aspect: Float) {
-    /** Media3 delivers speed-adjusted times. Anchor to this item's first visible frame, just like analysis. */
-    fun warp(elapsedUs: Long, rate: Double): Warp {
-        val sourceUs = (elapsedUs * rate).roundToLong()
+    /** The correction [sourceUs] of clip time after the item's first visible frame, which analysis starts at too. */
+    fun warp(sourceUs: Long): Warp {
         val index = samples.binarySearchBy(sourceUs) { it.us }
         val next = if (index >= 0) index else -index - 1
         val b = samples[next.coerceAtMost(samples.lastIndex)]

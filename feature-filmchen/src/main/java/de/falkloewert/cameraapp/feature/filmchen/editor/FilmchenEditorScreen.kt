@@ -236,9 +236,9 @@ fun FilmchenEditorScreen(
 
     /** Runs [change]; if it gave a piece another tempo the timeline fits again, in the same frame as the new lengths. */
     fun refitting(change: () -> Unit) {
-        val rates = editor.filmchen.clips.associate { it.id to it.playbackRate }
+        val before = editor.filmchen.clips.associateBy { it.id }
         change()
-        val changed = editor.filmchen.clips.firstOrNull { it.playbackRate != (rates[it.id] ?: it.playbackRate) } ?: return
+        val changed = editor.filmchen.clips.firstOrNull { p -> before[p.id]?.let { it.playbackRate != p.playbackRate || it.speedRange != p.speedRange } == true } ?: return
         timeline.pxPerMs = scaleOf(editor.filmchen, changed.id)
     }
 
@@ -352,14 +352,13 @@ fun FilmchenEditorScreen(
         if (span.missing) return setTime(now + step * FRAME_MS)
         val byGrid = stepFilmTime(
             spanStartMs = span.startMs,
-            pieceStartMs = span.piece.startMs,
+            speeds = span.speeds,
             pieceFilmMs = span.piece.filmMs,
-            rate = span.piece.playbackRate,
             offsetMs = offset,
             frameMs = infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS,
             step = step,
         )
-        val byFrames = placeAt(now)?.let { window.frames?.stepFrom(it, span.piece.playbackRate, span.piece.filmMs, step) }
+        val byFrames = placeAt(now)?.let { window.frames?.stepFrom(it, span.speeds, span.piece.filmMs, step) }
             ?.let { span.startMs + it }?.takeIf { if (step > 0) it > now else it < now }
         val next = (byFrames ?: byGrid).coerceIn(0, committed.totalMs)
         val there = placeAt(next)
@@ -375,10 +374,11 @@ fun FilmchenEditorScreen(
         preview.steppedTo = next
     }
 
-    // The exact frame under a moving trim handle.
-    val peek by produceState<Bitmap?>(null, timeline.trim?.peekUri, timeline.trim?.peekMs?.div(PEEK_STEP_MS)) {
-        val t = timeline.trim
-        value = if (t == null) null else media.exact(t.peekUri, t.peekMs, with(density) { 360.dp.roundToPx() })
+    // The exact frame under a moving handle: a trim handle, or one of the speed range.
+    var rangePeekMs by remember { mutableStateOf<Long?>(null) }
+    val peekAt = timeline.trim?.let { it.peekUri to it.peekMs } ?: rangePeekMs?.let { ms -> editor.selected?.uri?.to(ms) }
+    val peek by produceState<Bitmap?>(null, peekAt?.first, peekAt?.second?.div(PEEK_STEP_MS)) {
+        value = peekAt?.let { (uri, ms) -> media.exact(uri, ms, with(density) { 360.dp.roundToPx() }) }
     }
 
     val importFailed = stringResource(R.string.filmchen_editor_import_failed)
@@ -472,7 +472,8 @@ fun FilmchenEditorScreen(
     }
 
     // A video is only its file: nothing to save while that one cannot be read.
-    val savable = changed && videoInfo != null
+    // A range that came along from the gallery already is an edit to save, though nothing to discard.
+    val savable = (changed || f.clips.any { it.speeds.outside != null }) && videoInfo != null
 
     Scaffold(
         // Before any button or handle sees the touch: they work on a timeline that stands.
@@ -528,7 +529,7 @@ fun FilmchenEditorScreen(
                         key(layer.on) {
                             CompareLayerView(
                                 layer, player, active = span != null && preview.currentId == span.piece.id, playing = preview.playing, looping = span != null && looping?.piece?.id == span.piece.id,
-                                rate = span?.playbackRate ?: 1.0, moved = { Triple(timeline.timeMs, preview.playlistNo, preview.stepSought) }, fit = compared?.fit == true,
+                                rateAt = { span?.rateAt(it) ?: 1.0 }, moved = { Triple(timeline.timeMs, preview.playlistNo, preview.stepSought) }, fit = compared?.fit == true,
                             )
                         }
                     }
@@ -674,11 +675,22 @@ fun FilmchenEditorScreen(
                         },
                     )
                     is EditorBar.Tempo -> TempoScale(
-                        rate = shownBar.piece.playbackRate,
-                        lengthMs = shownBar.piece.lengthMs,
-                        // Fading out, a wheel still held must not write over an undo.
-                        onRate = { next ->
-                            if (tempoOpen && editor.selectedId == shownBar.piece.id) refitting { editor.apply { FilmchenEdit.setRate(it, shownBar.piece.id, next) } }
+                        piece = shownBar.piece.asSeen,
+                        realTimeRate = shownBar.piece.realTimeRate(infos),
+                        // Fading out, a wheel or handle still held must not write over an undo.
+                        onTempo = { next ->
+                            if (tempoOpen && editor.selectedId == shownBar.piece.id) {
+                                refitting { editor.apply { FilmchenEdit.setRate(it, shownBar.piece.id, next, shownBar.piece.realTimeRate(infos)) } }
+                            }
+                        },
+                        onRange = { range ->
+                            if (tempoOpen && editor.selectedId == shownBar.piece.id) {
+                                refitting { editor.apply { FilmchenEdit.setSpeedRange(it, shownBar.piece.id, range.first, range.last, shownBar.piece.realTimeRate(infos)) } }
+                            }
+                        },
+                        onPeek = {
+                            if (it != null) player.pause()
+                            rangePeekMs = it
                         },
                         onBack = { tempoOpen = false },
                     )
