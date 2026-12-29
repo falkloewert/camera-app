@@ -146,7 +146,6 @@ internal fun PreviewState.syncPlayer(
 
             override fun onRenderedFirstFrame() {
                 still = null // a video frame is on screen
-                if (stepSought) stepArrived = true
                 compare?.leftAt?.let { if (playlistNo > it) compare = null } // the player shows the chosen level itself
             }
 

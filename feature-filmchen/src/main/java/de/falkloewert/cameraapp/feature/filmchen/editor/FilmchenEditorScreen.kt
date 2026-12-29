@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import de.falkloewert.cameraapp.core.media.filmchen.FilmFormat
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
@@ -332,10 +333,15 @@ fun FilmchenEditorScreen(
     }
     LaunchedEffect(preview.steppedTo) {
         val t = preview.steppedTo ?: return@LaunchedEffect
-        if (preview.stepSought) return@LaunchedEffect
-        delay(STEP_REST_MS)
-        player.seekFilm(committed, t)
-        preview.stepSought = true
+        if (!preview.stepSought) {
+            delay(STEP_REST_MS)
+            player.seekFilm(committed, t)
+            preview.stepSought = true
+        }
+        // It buffers from the seek on until it has this very frame; "first frame rendered" may still be about the seek before.
+        while (player.playbackState == Player.STATE_BUFFERING) delay(STEP_POLL_MS)
+        delay(STEP_POLL_MS * 3) // until its view shows it too
+        preview.stepArrived = true
     }
 
     /** One frame of the clip at the line, at its own rate (30 or 60 fps); missing placeholders and photos step by [FRAME_MS]. */
@@ -772,6 +778,7 @@ private val FIT_PIECE = 48.dp
 private const val PEEK_STEP_MS = 40L
 private const val PROBES_AT_ONCE = 4
 private const val FRAMES_REST_MS = 200L // the line stands: decode the frames around it
+private const val STEP_POLL_MS = 30L
 private const val STEP_REST_MS = 250L // no further tap on ‹ ›: the player follows
 private val FLING_FROM = 1000.dp // per second; placing the line by hand stays well below
 private val FLING_UNTIL = 20.dp // per second
