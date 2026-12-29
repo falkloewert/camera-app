@@ -204,6 +204,7 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 - `room-sfm` braucht davon 8,4 s und senkt den Reprojektionsfehler von 2,77 auf 0,67 px.
 - Tempo: anfangs rund 200 Schritte pro Minute, ab 250.000 Splats konstant 105. Kein Einbruch durch Wärme. Der Akku stand nach 36 min am Ladekabel bei 24 statt 19 %, zwischendurch sank er. Ohne Kabel leert sich ein schwacher Akku.
 - Dieselbe Rechnung dauert auf dem PC 29 s.
+- Quick preview des 27-Foto-Scans lief bei ausgeschaltetem Bildschirm und ohne Ladekabel bis zum Ende. Ein volles Develop mit ausgeschaltetem Bildschirm ist nicht geprüft.
 - Abbrechen nach 35 Schritten: Prozess sofort weg, keine Reste, alle 46 Fotos noch da.
 - 3D-Ansicht, 250.000 Splats, 900 × 1760, ohne Fenster gemessen, vier Blickrichtungen: 11 bis 53 ms pro Bild im Stand, **8 bis 20 ms in Bewegung**. Laden der Datei 2,7 s.
 - Sichtprüfung: Pflanze, Lichterkette, Lampe und Türrahmen vom Startpunkt aus fast wie ein Foto. Richtungen mit wenigen Fotos und Stellen weit weg vom Laufweg sind Nebel. Mehr Rechenzeit hilft dort nicht, nur mehr Fotos.
