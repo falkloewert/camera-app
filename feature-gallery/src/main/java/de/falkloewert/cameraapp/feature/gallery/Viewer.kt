@@ -265,7 +265,7 @@ internal fun Viewer(
                             if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
                         })
                     }
-                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs, range != null) {
+                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs, range) {
                         touches++
                         video.seek(it)
                     }
@@ -371,22 +371,24 @@ internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = tr
 }
 
 @Composable
-private fun SeekRow(positionMs: Long, durationMs: Long, alignWithRange: Boolean, onSeek: (Long) -> Unit) {
+private fun SeekRow(positionMs: Long, durationMs: Long, range: SlowMotion?, onSeek: (Long) -> Unit) {
     // At high playback speed the player's clock can briefly run ahead of the final sample.
     val position = positionMs.coerceIn(0, durationMs)
-    val side = if (alignWithRange) Modifier.widthIn(min = SLOW_LABEL_WIDTH) else Modifier
+    val side = if (range != null) Modifier.widthIn(min = SLOW_LABEL_WIDTH) else Modifier
     val label = stringResource(R.string.gallery_position)
+    // The slider follows the file like the handles above it, the clock what the viewer sees.
+    fun clock(ms: Long) = durationText(range?.playedMs(ms) ?: ms)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(durationText(position), modifier = side, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+        Text(clock(position), modifier = side, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
         Slider(
             value = position.toFloat(),
             onValueChange = { onSeek(it.toLong()) },
             valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
             // The default dark gray would vanish in the darker scrim.
-            colors = if (alignWithRange) SliderDefaults.colors(inactiveTrackColor = CameraChromeColors.primaryGlyph.copy(alpha = 0.3f)) else SliderDefaults.colors(),
+            colors = if (range != null) SliderDefaults.colors(inactiveTrackColor = CameraChromeColors.primaryGlyph.copy(alpha = 0.3f)) else SliderDefaults.colors(),
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = label },
         )
-        Text(durationText(durationMs), modifier = side, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+        Text(clock(durationMs), modifier = side, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
     }
 }
 

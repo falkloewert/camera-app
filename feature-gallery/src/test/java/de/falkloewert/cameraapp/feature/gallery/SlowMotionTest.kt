@@ -37,6 +37,13 @@ class SlowMotionTest {
         }
     }
 
+    @Test fun theClockCountsWhatPlaysNotTheFile() {
+        val full = SlowMotion(12000, 4f)
+        assertEquals(12000L, full.playedMs(12000))
+        val range = full.restore("1000,9000")
+        assertEquals(listOf(0L, 250L, 4250L, 8250L, 9000L), listOf(0L, 1000L, 5000L, 9000L, 12000L).map(range::playedMs))
+    }
+
     @Test fun handlesNeverCrossOrLoseTheLastFrameAndInvalidDataIsIgnored() {
         val full = SlowMotion(12000, 4f)
         for (bad in listOf(null, "bad", "20,10", "0,12001", "-1,1", "3,3")) assertEquals(full, full.restore(bad))

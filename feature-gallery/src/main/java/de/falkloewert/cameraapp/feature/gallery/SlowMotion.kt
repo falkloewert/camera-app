@@ -14,6 +14,12 @@ internal data class SlowMotion(val durationMs: Long, val factor: Float, val star
 
     fun speedAt(us: Long): Float = if (us in startMs * 1000 until endMs * 1000) 1f else factor
 
+    /** How long it plays from the start of the file to here. */
+    fun playedMs(ms: Long): Long {
+        val slow = ms.coerceIn(startMs, endMs) - startMs
+        return slow + ((ms - slow) / factor).toLong()
+    }
+
     fun nextChangeUs(us: Long): Long? = when {
         us < startMs * 1000 -> startMs * 1000
         us < endMs * 1000 && endMs < durationMs -> endMs * 1000
