@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.media.filmchen.PieceSpeeds
 import kotlin.math.roundToLong
 
 /**
@@ -34,8 +35,16 @@ class TimelineLayout(
         /** [timeMs] or the nearest time inside this piece; its end belongs to the next one. */
         fun inside(timeMs: Long): Long = timeMs.coerceIn(startMs, maxOf(startMs, endMs - 1))
 
-        /** Playback rate in the preview player: a missing placeholder already has [FilmchenClip.filmMs] as its item duration. */
-        val playbackRate: Double get() = if (missing) 1.0 else piece.playbackRate
+        /** The piece's tempo in the preview player: a missing placeholder already has [FilmchenClip.filmMs] as its item duration. */
+        val speeds: PieceSpeeds = if (missing) PieceSpeeds.of(piece.startMs, piece.startMs + piece.filmMs, 1.0, null) else piece.speeds
+
+        /** Where the player, which counts from the piece's start, is [offsetMs] of film into the piece, and back. */
+        fun positionAt(offsetMs: Long): Long = (speeds.clipAt(offsetMs.toDouble()) - speeds.startMs).roundToLong()
+
+        fun offsetAt(positionMs: Long): Long = speeds.filmAt((speeds.startMs + positionMs).toDouble()).roundToLong().coerceIn(0, piece.filmMs)
+
+        /** How fast it runs at the player's [positionMs]. */
+        fun rateAt(positionMs: Long): Double = speeds.rateAt((speeds.startMs + positionMs).toDouble())
     }
 
     val spans: List<Span>
@@ -95,8 +104,8 @@ class TimelineLayout(
     fun timeAfter(before: TimelineLayout, selectedId: String?, timeMs: Long): Long {
         val now = timed(selectedId) ?: return timeMs.coerceAtMost(totalMs)
         val old = before.timed(selectedId)?.takeIf { timeMs in it.startMs until it.endMs } ?: return now.inside(timeMs)
-        val clipMs = old.piece.startMs + (timeMs - old.startMs) * old.playbackRate
-        return now.inside(now.startMs + ((clipMs - now.piece.startMs) / now.playbackRate).roundToLong())
+        val clipMs = old.speeds.clipAt((timeMs - old.startMs).toDouble())
+        return now.inside(now.startMs + now.speeds.filmAt(clipMs).roundToLong())
     }
 
     /** Piece boundaries in px, for snapping. */

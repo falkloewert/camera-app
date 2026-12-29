@@ -20,6 +20,9 @@ object TimeLapse {
     /** Real time between two kept frames: 5x keeps 6 frames per second, 1800x one a minute. */
     fun frameIntervalNanos(factor: Double): Long = (factor * 1_000_000_000L / PLAYBACK_FPS).toLong()
 
+    /** Frames per second the camera kept, below 1 for the slow ones. */
+    fun captureFps(factor: Double): Float = (PLAYBACK_FPS / factor).toFloat()
+
     /** Expected clip length of a recording that ran [recordingMs]. */
     fun clipDurationMs(recordingMs: Long, factor: Double): Long = (recordingMs.coerceAtLeast(0) / factor).toLong()
 

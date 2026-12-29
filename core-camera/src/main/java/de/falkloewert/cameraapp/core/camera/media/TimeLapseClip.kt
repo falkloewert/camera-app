@@ -23,6 +23,9 @@ internal object TimeLapseClip {
 
     private const val UNSAVED_PREFIX = "unsaved-"
 
+    /** No constant in the SDK: the muxer writes it as com.android.capture.fps, like Android's own time lapses. */
+    private const val KEY_CAPTURE_FPS = "time-lapse-fps"
+
     /**
      * Moves the recording out of the cache, where the next start deletes leftovers: until it is saved, it exists only
      * here. Returns where it is now.
@@ -35,16 +38,19 @@ internal object TimeLapseClip {
     /** Recordings an earlier run could not save, e.g. on a full disk. */
     fun unsaved(dir: File): List<File> = dir.listFiles { f -> f.name.startsWith(UNSAVED_PREFIX) }.orEmpty().toList()
 
-    /** Writes the clip of [source] to a new MediaStore video described by [values]; blocking, call off the main thread. */
-    fun save(context: Context, source: File, values: ContentValues): Uri {
+    /**
+     * Writes the clip of [source] to a new MediaStore video described by [values]; blocking, call off the main thread.
+     * [factor], the speed-up, goes into the file as its capture rate; null if it is no longer known.
+     */
+    fun save(context: Context, source: File, values: ContentValues, factor: Double?): Uri {
         val resolver = context.contentResolver
         return resolver.writePending(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) { uri ->
             val target = resolver.openFileDescriptor(uri, "rw") ?: error("cannot open $uri")
-            target.use { retime(source, it.fileDescriptor) }
+            target.use { retime(source, it.fileDescriptor, factor) }
         }
     }
 
-    private fun retime(source: File, target: FileDescriptor) {
+    private fun retime(source: File, target: FileDescriptor, factor: Double?) {
         val times = withVideoTrack(source) { extractor, _ ->
             buildList {
                 while (extractor.sampleTime >= 0) {
@@ -63,6 +69,7 @@ internal object TimeLapseClip {
             val muxer = MediaMuxer(target, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             try {
                 muxer.setOrientationHint(rotation)
+                if (factor != null) format.setFloat(KEY_CAPTURE_FPS, TimeLapse.captureFps(factor))
                 val track = muxer.addTrack(format)
                 muxer.start()
                 var buffer = ByteBuffer.allocate(0)

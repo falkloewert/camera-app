@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
+import de.falkloewert.cameraapp.core.media.filmchen.PieceSpeeds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -50,7 +51,7 @@ internal data class FramePlace(val uri: String, val us: Long, val startUs: Long,
         fun of(p: FilmchenClip, offsetMs: Long, copy: StabilizedPreviews.Copy?): FramePlace {
             val start = p.startMs - (copy?.startMs ?: 0)
             val end = if (copy == null) p.endMs else p.outMs - copy.startMs
-            return FramePlace(copy?.file?.toUri()?.toString() ?: p.uri, (start + (offsetMs * p.playbackRate).roundToLong()) * 1000, start * 1000, end?.times(1000) ?: Long.MAX_VALUE)
+            return FramePlace(copy?.file?.toUri()?.toString() ?: p.uri, (start + (p.speeds.clipAt(offsetMs.toDouble()) - p.startMs).roundToLong()) * 1000, start * 1000, end?.times(1000) ?: Long.MAX_VALUE)
         }
     }
 }
@@ -59,14 +60,14 @@ internal data class FramePlace(val uri: String, val us: Long, val startUs: Long,
  * The film time, from the piece's start on, of the frame [step] after the one at [place]: by the real times of the frames,
  * a phone's are not even. Behind the piece's last frame it is [filmMs], before the first -1; null = not known.
  */
-internal fun FrameRun<*>.stepFrom(place: FramePlace, rate: Double, filmMs: Long, step: Int): Long? {
+internal fun FrameRun<*>.stepFrom(place: FramePlace, speeds: PieceSpeeds, filmMs: Long, step: Int): Long? {
     if (uri != place.uri) return null
     val next = timeOf(place.us, place.endUs, step)
     if (next == null) return filmMs.takeIf { step > 0 && toUs >= place.endUs && at(place.us, place.endUs) != null }
     if (next < place.startUs) return -1
     if (next >= place.endUs) return filmMs
     // Down to whole ms: the seek goes to the first frame from there on.
-    return ((next - place.startUs) / 1000 / rate).toLong()
+    return speeds.filmAt((speeds.startMs + (next - place.startUs) / 1000).toDouble()).toLong()
 }
 
 /**

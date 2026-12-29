@@ -57,7 +57,7 @@ class StabilizationTest {
         val motion = MotionPath()
         path.forEachIndexed { i, x -> motion.add(i * frameUs, if (i == 0) null else sideways(x - path[i - 1])) }
         val track = motion.smooth(0)
-        val seen = path.indices.map { i -> track.warp(i * frameUs, 1.0).let { path[i] + it.x / (2.0 * it.scale) } }
+        val seen = path.indices.map { i -> track.warp(i * frameUs).let { path[i] + it.x / (2.0 * it.scale) } }
         fun rms(p: List<Double>) = sqrt(p.zipWithNext { a, b -> (b - a) * (b - a) }.average())
         return rms(path) to rms(seen)
     }
@@ -71,7 +71,7 @@ class StabilizationTest {
 
     @Test fun aSteadyPanStaysAsItIsFromTheFirstToTheLastFrame() {
         val pan = MotionPath().apply { for (i in 0..90) add(i * 33_333L, sideways(0.005)) }.smooth(0)
-        for (i in 0..90) assertEquals(0f, pan.warp(i * 33_333L, 1.0).x, 0.0001f)
+        for (i in 0..90) assertEquals(0f, pan.warp(i * 33_333L).x, 0.0001f)
     }
 
     @Test fun aFastTurnNeitherJumpsNorLeavesTheFrame() {
@@ -79,7 +79,7 @@ class StabilizationTest {
         val path = List(150) { (it - 60).coerceIn(0, 30) * 0.05 }
         val motion = MotionPath().apply { path.forEachIndexed { i, x -> add(i * 33_333L, if (i == 0) null else sideways(x - path[i - 1])) } }
         val track = motion.smooth(0)
-        val warps = path.indices.map { track.warp(it * 33_333L, 1.0) }
+        val warps = path.indices.map { track.warp(it * 33_333L) }
         warps.forEach {
             assertTrue(it.scale <= 1f / 0.84f)
             assertTrue(abs(it.x) + 1 <= it.scale && abs(it.y) + 1 <= it.scale)
@@ -88,7 +88,7 @@ class StabilizationTest {
         assertTrue(warps.zipWithNext { a, b -> abs(b.x - a.x) / (2 * a.scale) }.max() < 0.05f)
     }
 
-    @Test fun speedAndRotationUseTheFirstVisibleFrameAndCutsResetTheCorrection() {
+    @Test fun rotationUsesTheFirstVisibleFrameAndCutsResetTheCorrection() {
         val path = MotionPath().apply {
             add(5_020_000, null)
             add(5_060_000, sideways(0.03))
@@ -96,16 +96,14 @@ class StabilizationTest {
             add(5_160_000, null)
         }
         val track = path.smooth(0)
-        val second = track.warp(40_000, 1.0)
+        val second = track.warp(40_000)
         assertTrue(second.x < 0)
-        assertEquals(second, track.warp(80_000, 0.5))
-        assertEquals(second, track.warp(20_000, 2.0))
-        assertEquals(0f, track.warp(140_000, 1.0).x, 0f)
-        assertEquals(-second.x, path.smooth(90).warp(40_000, 1.0).y, 0f)
-        assertEquals(-second.x, path.smooth(180).warp(40_000, 1.0).x, 0f)
-        assertEquals(second.x, path.smooth(270).warp(40_000, 1.0).y, 0f)
+        assertEquals(0f, track.warp(140_000).x, 0f)
+        assertEquals(-second.x, path.smooth(90).warp(40_000).y, 0f)
+        assertEquals(-second.x, path.smooth(180).warp(40_000).x, 0f)
+        assertEquals(second.x, path.smooth(270).warp(40_000).y, 0f)
         val still = MotionPath().apply { add(0, null) }.smooth(0)
-        assertEquals(Warp(1f, 0f, -0f, aspect = 16f / 9), still.warp(1_000, 1.0))
+        assertEquals(Warp(1f, 0f, -0f, aspect = 16f / 9), still.warp(1_000))
     }
 
     /** A texture seen by a camera shifted by [dx], [dy] grid pixels and turned by [angle], in a frame of [aspect]. */
@@ -170,7 +168,7 @@ class StabilizationTest {
         }
         for (rotation in listOf(0, 90, 180, 270)) {
             val track = motion.smooth(rotation)
-            val warps = sway.indices.map { track.warp(it * 33_333L, 1.0) }
+            val warps = sway.indices.map { track.warp(it * 33_333L) }
             assertTrue(warps.all { it.showsOnlyPicture() })
             assertTrue(warps.first().scale <= 1f / 0.84f)
             val left = roll.indices.maxOf { abs(roll[it] + warps[it].angle) }
@@ -184,7 +182,7 @@ class StabilizationTest {
         val motion = MotionPath()
         sizes.forEachIndexed { i, z -> motion.add(i * 33_333L, if (i == 0) null else Move(Shift(0f, 0f), zoom = (z / sizes[i - 1] - 1).toFloat())) }
         val track = motion.smooth(0)
-        val warps = sizes.indices.map { track.warp(it * 33_333L, 1.0) }
+        val warps = sizes.indices.map { track.warp(it * 33_333L) }
         assertTrue(warps.all { it.showsOnlyPicture() })
         val seen = sizes.indices.map { ln(sizes[it] * warps[it].scale) }
         val growth = seen.windowed(2) { (a, b) -> b - a }.drop(20).dropLast(20)
@@ -199,7 +197,7 @@ class StabilizationTest {
             motion.add(i * 33_333L, if (i == 0) null else Move(Shift(wild(0.05).toFloat(), wild(0.08).toFloat()), wild(0.04).toFloat(), wild(0.04).toFloat()))
         }
         val track = motion.smooth(0)
-        assertTrue((0 until 300).all { track.warp(it * 33_333L, 1.0).showsOnlyPicture() })
+        assertTrue((0 until 300).all { track.warp(it * 33_333L).showsOnlyPicture() })
     }
 
     /** Shaking far beyond the margin: the calm path swings along in wide curves, and what is cut away is really used. */
@@ -209,7 +207,7 @@ class StabilizationTest {
         val motion = MotionPath()
         shake.forEachIndexed { i, x -> motion.add(i * 33_333L, if (i == 0) null else sideways(x - shake[i - 1])) }
         val track = motion.smooth(0)
-        val warps = shake.indices.map { track.warp(it * 33_333L, 1.0) }
+        val warps = shake.indices.map { track.warp(it * 33_333L) }
         assertTrue(warps.all { it.showsOnlyPicture() })
         val used = warps.map { abs(it.x) / (2.0 * it.scale) }
         assertTrue("${used.max()}", used.max() > 0.07)

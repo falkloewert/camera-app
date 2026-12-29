@@ -71,6 +71,18 @@ class CapturesTest {
     }
 
     @Test
+    fun slowMotionsAndTimeLapsesByTheirNameAlsoOnceEdited() {
+        fun video(name: String) = Capture("u", photo = false, takenMs = 0, durationMs = 0, name = name)
+        for (name in listOf("FK_SLO_20261224_101500.mp4", "SLO_20261224_101500.mp4", "FK_SLO_20261224_101500_edit.mp4")) {
+            assertTrue(name, video(name).run { slowMotion && !timeLapse })
+        }
+        assertTrue(video("FK_TLP_20261224_101500.mp4").run { timeLapse && !slowMotion })
+        for (name in listOf("FK_VID_20261224_101500.mp4", "Slo-mo-1798546413878.mp4", "Winterurlaub SLO_.mp4")) {
+            assertFalse(name, video(name).run { slowMotion || timeLapse })
+        }
+    }
+
+    @Test
     fun theTrashGoesByTheDayItIsEmptied() {
         val berlin = ZoneId.of("Europe/Berlin")
         fun deleted(id: Int, until: String) = row(album, id = id, name = "$id.mp4", taken = id * 1000L)!!

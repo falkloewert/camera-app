@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import de.falkloewert.cameraapp.core.media.gallery.lastDay
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
@@ -56,7 +57,7 @@ fun GalleryScreen(
     onTrash: suspend (uris: List<String>, trashed: Boolean) -> List<String>,
     onDelete: suspend (uris: List<String>) -> List<String>,
     inFilmchen: (uri: String) -> Boolean,
-    onEditVideo: (Capture) -> Unit,
+    onEditVideo: (Capture, SpeedRange?) -> Unit,
     show: String? = null, // the viewer turns to this new file, then [onShown]
     onShown: () -> Unit = {},
 ) {

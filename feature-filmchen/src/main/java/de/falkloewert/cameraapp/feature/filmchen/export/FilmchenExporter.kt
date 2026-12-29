@@ -32,6 +32,7 @@ import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.MdtaMetadataEntry
 import androidx.media3.container.Mp4TimestampData
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.Presentation
@@ -47,15 +48,17 @@ import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import de.falkloewert.cameraapp.core.media.SlowMotionDenoise
 import de.falkloewert.cameraapp.core.media.filmchen.ExportRecord
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenMedia
+import de.falkloewert.cameraapp.core.media.filmchen.PieceSpeeds
 import de.falkloewert.cameraapp.core.media.filmchen.writeAtomically
 import de.falkloewert.cameraapp.feature.filmchen.R
-import de.falkloewert.cameraapp.feature.filmchen.editor.VideoSource
 import de.falkloewert.cameraapp.feature.filmchen.editor.mimeTypeOf
 import de.falkloewert.cameraapp.feature.filmchen.editor.probeClip
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -283,7 +286,9 @@ class FilmchenExporter private constructor(
             val layout = if (p.fit) Presentation.LAYOUT_SCALE_TO_FIT else Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
             // Correct inside the source frame, then fit/crop that frame. Letterbox bars must stay put.
             val video = listOfNotNull(
-                tracks[i]?.effect(p.rate),
+                // Below the recorded tempo the frames lie further apart, still next to each other.
+                if (plan.video?.grainy == true) SlowMotionDenoise((50_000 / p.speeds.slowest.coerceAtMost(1.0)).toLong()) else null,
+                tracks[i]?.effect(p),
                 Presentation.createForWidthAndHeight(plan.width, plan.height, layout),
                 p.zoomEffect(),
             )
@@ -294,12 +299,12 @@ class FilmchenExporter private constructor(
                 EditedMediaItem.Builder(p.mediaItem(end))
                     .setRemoveAudio(p.muted)
                     .setEffects(Effects(listOf(stereo()), video))
-                    .withRate(p.rate)
+                    .withSpeeds(p.speeds)
                     .build()
             }
         }
         val out = File(dir, "film.mp4")
-        transformSdr(items, out, plan.video?.source) { progress(plan, work.renderProgress(it), plan.pieceAt(it)) }
+        transformSdr(items, out, plan) { progress(plan, work.renderProgress(it), plan.pieceAt(it)) }
         return out
     }
 
@@ -328,16 +333,16 @@ class FilmchenExporter private constructor(
         val track = withContext(Dispatchers.Default) {
             correction(piece, end) { us -> scope.launch { onProgress((us / 2000f / piece.lengthMs).coerceIn(0f, 0.5f)) } }
         }
-        val effects = listOf(track.effect(rate = 1.0), Presentation.createForShortSide(side.coerceIn(2, PREVIEW_SHORT_SIDE) / 2 * 2))
+        val effects = listOf(track.effect(piece), Presentation.createForShortSide(side.coerceIn(2, PREVIEW_SHORT_SIDE) / 2 * 2))
         val item = EditedMediaItem.Builder(piece.mediaItem(end)).setEffects(Effects(listOf(stereo()), effects)).build()
         transformSdr(listOf(item), out) { onProgress(0.5f + it / 2) }
     }
 
-    private fun CorrectionTrack.effect(rate: Double): MatrixTransformation {
+    private fun CorrectionTrack.effect(p: ExportPiece): MatrixTransformation {
         var firstUs: Long? = null
         return MatrixTransformation { us ->
             val start = firstUs ?: us.also { firstUs = it }
-            val warp = warp(us - start, rate)
+            val warp = warp(p.sourceUs(us - start))
             Matrix().apply { setValues(warp.matrix()) }
         }
     }
@@ -386,7 +391,7 @@ class FilmchenExporter private constructor(
             }
             val out = File(dir, "cut$i.mp4")
             val builder = if (p.photo) Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264) else Transformer.Builder(app).experimentalSetTrimOptimizationEnabled(true)
-            transform(builder.like(plan.video?.source), out, { it.start(item, out.path) }) {
+            transform(builder.like(plan), out, { it.start(item, out.path) }) {
                 progress(plan, (doneMs + it * p.lengthMs) / plan.totalMs)
             }
             doneMs += p.lengthMs
@@ -433,19 +438,13 @@ class FilmchenExporter private constructor(
     }
 
     /**
-     * Tempo: picture and sound of the piece run at [rate] (slower below 1, faster above), the sound keeps its pitch
-     * (as in the preview). Faster than real time caps the output frame rate, else 5x of 30 fps would export 150 fps.
+     * Tempo: picture and sound of the piece run at [speeds] (slower below 1, faster above), the sound keeps its pitch
+     * (as in the preview). Faster than the file caps the output frame rate, else 5x of 30 fps would export 150 fps.
      */
-    private fun EditedMediaItem.Builder.withRate(rate: Double): EditedMediaItem.Builder {
-        if (kotlin.math.abs(rate - 1.0) < FilmchenEdit.RATE_TOLERANCE) return this
-        val builder = setSpeed(SpeedParameters(ConstantRate(rate.toFloat()), /* shouldMaintainPitch= */ true))
-        return if (rate > 1.0) builder.setFrameRate(FAST_MAX_FPS) else builder
-    }
-
-    private class ConstantRate(private val rate: Float) : SpeedProvider {
-        override fun getSpeed(timeUs: Long) = rate
-
-        override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
+    private fun EditedMediaItem.Builder.withSpeeds(speeds: PieceSpeeds): EditedMediaItem.Builder {
+        if (speeds.outside == null && abs(speeds.rate - 1.0) < FilmchenEdit.RATE_TOLERANCE) return this
+        val builder = setSpeed(SpeedParameters(PieceSpeedProvider(speeds), /* shouldMaintainPitch= */ true))
+        return if (speeds.fastest > 1.0) builder.setFrameRate(FAST_MAX_FPS) else builder
     }
 
     private fun ExportPiece.mediaItem(end: Long? = endMs): MediaItem {
@@ -458,22 +457,23 @@ class FilmchenExporter private constructor(
      * [items] in a row as one file, for the film and the editor's preview: H.264 for messengers and older players,
      * whatever the clips were, and SDR, as gallery videos may be HDR (own clips are not).
      */
-    private suspend fun transformSdr(items: List<EditedMediaItem>, out: File, like: VideoSource? = null, onProgress: (Float) -> Unit) {
+    private suspend fun transformSdr(items: List<EditedMediaItem>, out: File, plan: ExportPlan? = null, onProgress: (Float) -> Unit) {
         val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(items))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
-        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264).like(like), out, { it.start(composition, out.path) }, onProgress)
+        transform(Transformer.Builder(app).setVideoMimeType(MimeTypes.VIDEO_H264).like(plan), out, { it.start(composition, out.path) }, onProgress)
     }
 
     /**
-     * A single video stays like its [original]. Its recording time goes inside the file too, else the media store and
+     * A single video stays like its original. Its recording time goes inside the file too, else the media store and
      * Immich sort it under today; the muxer is the Transformer's own default one, so trim optimization stays. Where
      * the picture is encoded anew it gets the original's bitrate: the Transformer guesses one from the size, which
-     * halved it (#389).
+     * halved it (#389). For the capture rate see [ExportPlan.asRecorded].
      */
-    private suspend fun Transformer.Builder.like(original: VideoSource?): Transformer.Builder {
-        if (original == null) return this
-        withContext(Dispatchers.IO) { bitrateOf(original.uri) }?.let { bitrate ->
+    private suspend fun Transformer.Builder.like(plan: ExportPlan?): Transformer.Builder {
+        if (plan == null) return this
+        val original = plan.video?.source
+        if (original != null) withContext(Dispatchers.IO) { bitrateOf(original.uri) }?.let { bitrate ->
             setEncoderFactory(
                 OnlyIfNeeded(
                     DefaultEncoderFactory.Builder(app)
@@ -482,12 +482,15 @@ class FilmchenExporter private constructor(
                 ),
             )
         }
-        if (original.takenMs <= 0) return this
-        val seconds = Mp4TimestampData.unixTimeToMp4TimeSeconds(original.takenMs)
+        val seconds = original?.takenMs?.takeIf { it > 0 }?.let(Mp4TimestampData::unixTimeToMp4TimeSeconds)
+        if (seconds == null && plan.asRecorded) return this
         return setMuxerFactory(
             InAppMp4Muxer.Factory { entries ->
-                entries.removeAll { it is Mp4TimestampData }
-                entries.add(Mp4TimestampData(seconds, seconds))
+                if (!plan.asRecorded) entries.removeAll { it is MdtaMetadataEntry && it.key == MdtaMetadataEntry.KEY_ANDROID_CAPTURE_FPS }
+                if (seconds != null) {
+                    entries.removeAll { it is Mp4TimestampData }
+                    entries.add(Mp4TimestampData(seconds, seconds))
+                }
             },
         )
     }
@@ -709,6 +712,17 @@ class FilmchenExporter private constructor(
         fun get(context: Context, media: FilmchenMedia, albumPath: String): FilmchenExporter =
             current ?: synchronized(this) { current ?: FilmchenExporter(context, media, albumPath).also { current = it } }
     }
+}
+
+/** [speeds] for Media3, whose times count from the start of the clipped item. */
+@OptIn(UnstableApi::class)
+internal class PieceSpeedProvider(private val speeds: PieceSpeeds) : SpeedProvider {
+    private fun clipMs(timeUs: Long) = speeds.startMs + timeUs / 1000.0
+
+    override fun getSpeed(timeUs: Long): Float = speeds.rateAt(clipMs(timeUs)).toFloat()
+
+    override fun getNextSpeedChangeTimeUs(timeUs: Long): Long =
+        speeds.nextChange(clipMs(timeUs))?.let { (it - speeds.startMs) * 1000 } ?: C.TIME_UNSET
 }
 
 /**

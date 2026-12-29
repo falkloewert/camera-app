@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import de.falkloewert.cameraapp.core.media.filmchen.PieceSpeeds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -26,13 +27,15 @@ class FrameWindowTest {
         assertNull(FrameRun("clip", 50_000, 60_000, emptyList<Pair<Long, Long>>()).at(55_000, Long.MAX_VALUE))
     }
 
+    private fun steady(rate: Double) = PieceSpeeds.of(0, 10_000, rate, null)
+
     private fun walk(rate: Double, step: Int, from: Long, filmMs: Long, startUs: Long = 0, endUs: Long = Long.MAX_VALUE): List<Long> {
         val seen = mutableListOf<Long>()
         var film = from
         while (true) {
             val place = FramePlace("clip", startUs + Math.round(film * rate) * 1000, startUs, endUs)
             seen += run.until(Long.MAX_VALUE).at(place.us, endUs)!!
-            film = run.until(Long.MAX_VALUE).stepFrom(place, rate, filmMs, step) ?: return seen
+            film = run.until(Long.MAX_VALUE).stepFrom(place, steady(rate), filmMs, step) ?: return seen
             if (film !in 0 until filmMs) return seen
         }
     }
@@ -47,9 +50,9 @@ class FrameWindowTest {
 
     @Test fun aStepOverTheCutLeavesThePiece() {
         val last = FramePlace("clip", 100_000, 33_000, 120_000)
-        assertEquals(87L, run.stepFrom(last, 1.0, 87, 1))
-        assertEquals(-1L, run.stepFrom(FramePlace("clip", 33_000, 33_000, 120_000), 1.0, 87, -1))
-        assertNull(run.stepFrom(last.copy(uri = "other"), 1.0, 87, 1))
+        assertEquals(87L, run.stepFrom(last, steady(1.0), 87, 1))
+        assertEquals(-1L, run.stepFrom(FramePlace("clip", 33_000, 33_000, 120_000), steady(1.0), 87, -1))
+        assertNull(run.stepFrom(last.copy(uri = "other"), steady(1.0), 87, 1))
     }
 
     @Test fun decodesAroundTheLineAndGoesOnBeforeItRunsOut() {

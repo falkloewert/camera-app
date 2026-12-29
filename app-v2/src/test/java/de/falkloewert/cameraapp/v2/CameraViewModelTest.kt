@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.v2
 
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import android.content.SharedPreferences
 import android.view.Surface
 import androidx.camera.core.Preview
@@ -1113,6 +1114,17 @@ class CameraViewModelTest {
         vm.closeFilmchenEditor()
         assertNull(vm.filmchenEditor.value)
         assertEquals(before, vm.gallery.value)
+    }
+
+    @Test
+    fun theRangeChosenInTheGalleryComesAlongAndIsNoChangeYet() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(galleryVideo(1))))
+        startSession()
+        vm.openVideoEditor(galleryVideo(1), SpeedRange(1_000, 3_000, 4.0))
+
+        val draft = checkNotNull(vm.filmchenEditor.value?.video)
+        assertEquals(SpeedRange(1_000, 3_000, 4.0), draft.current.clips.single().speedRange)
+        assertEquals(draft.original, draft.current)
     }
 
     @Test

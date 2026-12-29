@@ -37,6 +37,20 @@ class SlowMotionTest {
         }
     }
 
+    @Test fun theCaptureRateReadsAsFramesOrAsSpeedUp() {
+        val lapse = source.copy(name = "FK_TLP_20261228_141700.mp4")
+        assertEquals("120 fps", source.captureRateText(120f))
+        assertEquals("239 fps", source.captureRateText(239.4f))
+        assertEquals("30×", lapse.captureRateText(1f))
+        assertEquals("1800×", lapse.captureRateText(1f / 60))
+        assertEquals("12.5×", lapse.captureRateText(2.4f))
+        for (fps in listOf(null, 0f, -1f, 30f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertNull(source.captureRateText(fps))
+            assertNull(lapse.captureRateText(fps))
+        }
+        assertNull(source.copy(name = "FK_VID_20261228_141700.mp4").captureRateText(120f))
+    }
+
     @Test fun theClockCountsWhatPlaysNotTheFile() {
         val full = SlowMotion(12000, 4f)
         assertEquals(12000L, full.playedMs(12000))
@@ -57,18 +71,5 @@ class SlowMotionTest {
         val range = SlowMotion(12000, 4f)
         assertEquals("FK_SLO_20261228_141700_1000-9000.mp4", sharedName(source.name, range.restore("1000,9000")))
         assertTrue(sharedName(source.name, range.restore("1000,9000")) != sharedName(source.name, range.restore("1000,9001")))
-    }
-
-    @Test fun draggingAHandleNeverMovesADotOrLeavesAHole() {
-        val grid = rangeDots(270f, 0f, 0f, 7f).map { it.x }
-        assertEquals(0f, grid.first())
-        assertEquals(270f, grid.last())
-        for (left in 0..200) {
-            val dots = rangeDots(270f, left.toFloat(), 210f, 7f)
-            assertTrue(grid.containsAll(dots.map { it.x }))
-            // Same dots right of the left handle, wherever it stands.
-            assertEquals(rangeDots(270f, 0f, 210f, 7f).filter { it.x >= left }, dots.filter { it.x >= left })
-            assertTrue(dots.zipWithNext().all { (a, b) -> b.x - a.x < 15f })
-        }
     }
 }

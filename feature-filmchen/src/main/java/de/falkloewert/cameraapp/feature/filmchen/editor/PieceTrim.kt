@@ -11,8 +11,9 @@ import kotlin.math.roundToLong
 /** How far one TalkBack step moves a piece's end, in film time. */
 internal const val TRIM_STEP_MS = 500L
 
-/** [TRIM_STEP_MS] in the clip's own time. */
-internal val FilmchenClip.trimStepMs: Long get() = (TRIM_STEP_MS * playbackRate).roundToLong().coerceAtLeast(1)
+/** [TRIM_STEP_MS] in the clip's own time, at the tempo the piece's start ([left]) or end runs at. */
+internal fun FilmchenClip.trimStepMs(left: Boolean): Long =
+    (TRIM_STEP_MS * speeds.rateAt((if (left) startMs else outMs - 1).toDouble())).roundToLong().coerceAtLeast(1)
 
 /**
  * Where a piece's start ([left]) or end may lie in its clip; null if it cannot be trimmed there: the clip's length is
@@ -42,7 +43,7 @@ internal enum class TrimStep(val left: Boolean, private val sign: Int, @param:St
 
     /** Where this step puts the end of [piece] in its clip; null if there is nothing left to move. */
     fun target(piece: FilmchenClip): Long? {
-        val to = (if (left) piece.startMs else piece.outMs) + sign * piece.trimStepMs
+        val to = (if (left) piece.startMs else piece.outMs) + sign * piece.trimStepMs(left)
         return piece.trimmedTo(left, to)?.let { if (left) it.first else it.last }
     }
 }

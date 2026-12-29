@@ -29,6 +29,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import de.falkloewert.cameraapp.core.media.SlowMotionDenoise
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import kotlinx.coroutines.delay
 
@@ -39,6 +40,10 @@ internal class VideoState(private val context: Context) : Player.Listener {
 
     /** The picture shows another moment than [positionMs]; see [preview]. */
     private var previewing = false
+
+    /** A finger holds the position, see [scrub]; [resume]: it played before and goes on after. */
+    private var scrubbing = false
+    private var resume = false
     private var player by mutableStateOf(newPlayer())
 
     private fun newPlayer(): ExoPlayer = ExoPlayer.Builder(context)
@@ -79,8 +84,9 @@ internal class VideoState(private val context: Context) : Player.Listener {
         this.uri = uri
         ready = false
         failed = false
-        player.pause()
+        pause()
         leavePreview()
+        leaveScrub()
         positionMs = 0
         if (uri == null) {
             setRange(null)
@@ -91,7 +97,7 @@ internal class VideoState(private val context: Context) : Player.Listener {
             replacePlayer()
             filtered = range != null
         }
-        if (filtered) player.setVideoEffects(listOf(SlowMotionDenoise))
+        if (filtered) player.setVideoEffects(listOf(SlowMotionDenoise()))
         setRange(range)
         player.setMediaItem(MediaItem.fromUri(uri.toUri()))
         player.prepare()
@@ -105,16 +111,21 @@ internal class VideoState(private val context: Context) : Player.Listener {
 
     fun toggle() {
         endPreview()
+        leaveScrub()
         if (player.playbackState == Player.STATE_ENDED) seek(0)
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause() else player.play()
     }
 
-    fun pause() = player.pause()
+    fun pause() {
+        resume = false
+        player.pause()
+    }
 
     /** Pauses and shows the picture at [ms] while the playhead stays, until [endPreview]. */
     @androidx.annotation.OptIn(UnstableApi::class)
     fun preview(ms: Long) {
         if (!previewing) {
+            leaveScrub()
             player.pause()
             previewing = true
             // Else each seek of the drag cancels the one before and no picture appears until the finger rests.
@@ -134,7 +145,35 @@ internal class VideoState(private val context: Context) : Player.Listener {
         player.setScrubbingModeEnabled(false)
     }
 
-    fun seek(ms: Long) {
+    /** Goes to [ms] and holds the video there until [endScrub], else it would run on under a resting finger. */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    fun scrub(ms: Long) {
+        leavePreview()
+        if (!scrubbing) {
+            scrubbing = true
+            resume = player.playWhenReady
+            player.pause()
+            player.setScrubbingModeEnabled(true)
+        }
+        seek(ms)
+    }
+
+    fun endScrub() {
+        if (!scrubbing) return
+        val goOn = resume
+        leaveScrub()
+        if (goOn && player.playbackState != Player.STATE_ENDED) player.play()
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun leaveScrub() {
+        if (!scrubbing) return
+        scrubbing = false
+        resume = false
+        player.setScrubbingModeEnabled(false)
+    }
+
+    private fun seek(ms: Long) {
         leavePreview()
         positionMs = ms
         updateSpeed(ms)
@@ -179,12 +218,12 @@ internal class VideoState(private val context: Context) : Player.Listener {
         if (filtered && source != null) {
             // A GPU that rejects the effect must still be able to play the original.
             filtered = false
-            val resume = player.playWhenReady
+            val goOn = player.playWhenReady
             replacePlayer()
             updateSpeed(positionMs)
             player.setMediaItem(MediaItem.fromUri(source.toUri()), positionMs)
             player.prepare()
-            if (resume) player.play()
+            if (goOn) player.play()
         } else failed = true
     }
 

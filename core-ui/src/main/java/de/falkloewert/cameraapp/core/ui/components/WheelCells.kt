@@ -4,14 +4,17 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -43,7 +46,8 @@ import kotlin.math.roundToInt
 
 /**
  * One button of the pill a wheel grows out of: [label] beside the white circle, [activeLabel] in it. [locked] says why
- * it is grey; it still takes the tap, so the caller can say it.
+ * it is grey; it still takes the tap, so the caller can say it. [ringed]: a grey ring that stays wherever the white
+ * circle goes, for the value something has by itself.
  */
 @Immutable
 data class WheelCell(
@@ -52,6 +56,7 @@ data class WheelCell(
     val description: String,
     val locked: String? = null,
     val tag: String? = null,
+    val ringed: Boolean = false,
 )
 
 /** The buttons of zoom and step wheels (`docs/DESIGN-SYSTEM.md` §6.3); [selected] -1: none, the circle shrinks away. */
@@ -96,7 +101,8 @@ private fun Cell(cell: WheelCell, selected: Boolean, glyphAngle: State<Float>?, 
                 contentDescription = cell.description
                 cell.locked?.let { stateDescription = it }
             }
-            .alpha(if (cell.locked != null) LOCKED_ALPHA else 1f),
+            .alpha(if (cell.locked != null) LOCKED_ALPHA else 1f)
+            .then(if (cell.ringed) Modifier.padding(RING_INSET).border(1.5.dp, CameraChromeColors.primaryGlyph.copy(alpha = 0.5f), CircleShape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(selected, animationSpec = tween(CELL_MS), label = "cellLabel") { active ->
@@ -191,6 +197,9 @@ fun StepWheelPill(
         WheelCells(still.first, still.second, onCell, glyphAngle, adjusting)
     }
 }
+
+/** As wide as the white circle. */
+private val RING_INSET = (CameraUiMetrics.ZoomCellSize - CameraUiMetrics.ZoomActiveCircleDiameter) / 2
 
 /** A number changing to the active look and back, a little ahead of the gliding circle. */
 private const val CELL_MS = 120

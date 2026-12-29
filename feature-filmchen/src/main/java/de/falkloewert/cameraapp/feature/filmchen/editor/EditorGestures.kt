@@ -19,7 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import de.falkloewert.cameraapp.core.media.filmchen.Filmchen
+import de.falkloewert.cameraapp.core.media.filmchen.FilmchenClip
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.media.filmchen.PieceSpeeds
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -180,18 +182,19 @@ internal fun EditorTimelineState.gestures(
         override fun handleDrag(dx: Float) {
             val t = trim ?: return
             val accumPx = t.accumPx + dx
+            val way = (f.clips.firstOrNull { it.id == t.id } ?: return).wayOfTheHandles()
             // The way on screen is film time; the piece's range is clip time.
-            val deltaMs = (accumPx / pxPerMs * (f.clips.firstOrNull { it.id == t.id }?.playbackRate ?: 1.0)).toLong()
+            val to = way.clipAt(way.filmAt((if (t.left) t.start0 else t.end0).toDouble()) + accumPx / pxPerMs).toLong()
             // Each handle moves only its own end; the other stays put.
             val next = if (t.left) {
-                FilmchenEdit.trim(f, t.id, minOf(t.start0 + deltaMs, t.end0 - FilmchenEdit.MIN_PIECE_MS), t.end0)
+                FilmchenEdit.trim(f, t.id, minOf(to, t.end0 - FilmchenEdit.MIN_PIECE_MS), t.end0)
             } else {
-                FilmchenEdit.trim(f, t.id, t.start0, maxOf(t.end0 + deltaMs, t.start0 + FilmchenEdit.MIN_PIECE_MS))
+                FilmchenEdit.trim(f, t.id, t.start0, maxOf(to, t.start0 + FilmchenEdit.MIN_PIECE_MS))
             }
             val p = next.clips.first { it.id == t.id }
             // The left handle moves the piece's start (a photo's: shortens its hold): keep its right end where it is on screen.
-            val leftShiftMs = if (p.photo) t.end0 - p.outMs else p.startMs - t.start0
-            dragX = if (t.left) t.viewX0 - (leftShiftMs / p.playbackRate * pxPerMs).toFloat() else t.viewX0
+            val leftShiftMs = if (p.photo) (t.end0 - p.outMs).toDouble() else way.filmAt(p.startMs.toDouble()) - way.filmAt(t.start0.toDouble())
+            dragX = if (t.left) t.viewX0 - (leftShiftMs * pxPerMs).toFloat() else t.viewX0
             draft = next
             trim = t.copy(accumPx = accumPx, peekMs = if (t.left) p.startMs else (p.outMs - FRAME_MS).coerceAtLeast(p.startMs))
         }
@@ -218,6 +221,9 @@ internal fun EditorTimelineState.gestures(
         }
     }
 }
+
+/** The tempo along the whole clip, where a handle may come by the piece's speed range. */
+private fun FilmchenClip.wayOfTheHandles() = PieceSpeeds.of(0, durationMs, playbackRate, speedRange.takeIf { !photo })
 
 /** With a piece selected the selection goes along to the one at the line; without one nothing gets selected (#342). */
 internal fun FilmchenEditorState.followLine(layout: TimelineLayout, timeMs: Long) {
