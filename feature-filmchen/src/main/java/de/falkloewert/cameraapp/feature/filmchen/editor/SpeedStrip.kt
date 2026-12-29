@@ -248,8 +248,9 @@ private fun StripHandle(
     ) {
         Box(
             Modifier
-                .offset(x = if (start) SIDE - HANDLE_WIDTH else reach)
-                .size(HANDLE_WIDTH, STRIP_HEIGHT + EDGE * 2)
+                // A touch over the film: rounded to pixels there was a gap.
+                .offset(x = if (start) SIDE - HANDLE_WIDTH else reach - 1.dp)
+                .size(HANDLE_WIDTH + 1.dp, STRIP_HEIGHT + EDGE * 2)
                 .background(MaterialTheme.colorScheme.primary, shape),
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.width(2.dp).height(22.dp).background(HANDLE_GRIP)) }
