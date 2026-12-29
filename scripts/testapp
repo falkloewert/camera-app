@@ -5,7 +5,8 @@
         baut den gepushten Branch auf dem PC, installiert ihn als eigene App „<pr> <name>“ neben allen
         anderen und legt die Karte an (oder erneuert sie). Räumt danach erledigte Test-Apps weg.
   scripts/testapp nacharbeit <pr>   Falk hat im Chat Änderungen gewünscht: Karte nach „Wird nachgebessert“
-  scripts/testapp aufraeumen        Apps und Karten gemergter oder geschlossener PRs entfernen
+  scripts/testapp aufraeumen        Apps und Karten gemergter oder geschlossener PRs entfernen,
+                                    Projekte darin wandern vorher nach „Falks Kamera Dev“
   scripts/testapp liste             offene Karten
 
 Läuft auf docker01. Nicht warten, bis Falk getestet hat: Er meldet sich im Chat, die Karte verlinkt ihn.
@@ -18,6 +19,7 @@ import json
 import netrc
 import os
 import re
+import shlex
 import subprocess
 import sys
 import urllib.parse
@@ -27,6 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "falkloewert/camera-app"
 PHONE = os.environ.get("TESTAPP_SERIAL", "100.106.47.27:5555")
 FALK = os.environ.get("NC_FALK", "Falk")
+DEV = "de.falkloewert.cameraapp.v2.debug"
 BOARD, READY, REWORK = "Kamera testen", "Jetzt testen", "Wird nachgebessert"
 
 
@@ -38,7 +41,7 @@ def run(*cmd, check=True, **kw):
 
 
 def package(pr):
-    return f"de.falkloewert.cameraapp.v2.debug.pr{pr}"
+    return f"{DEV}.pr{pr}"
 
 
 def pull_request(pr):
@@ -144,15 +147,70 @@ def build(pr, branch, name):
     return target, re.search(r"^== .* @ (\w+)", log.stdout, re.M)[1]
 
 
-def remove_app(pr):
-    """Uninstalls the test app; False if it stays because it holds projects or could not be checked (#111)."""
+def app_files(app, script, **kw):
+    """Runs [script] as [app] in its files folder; None if that did not work."""
+    result = run("adb", "-s", PHONE, "shell", f"run-as {app} sh -c {shlex.quote(script)}", check=False, **kw)
+    return None if result.returncode else result.stdout
+
+
+def for_dev(project, folder, name):
+    """The project as Falks Kamera Dev can open it: own folder and name, gallery media by their media store address."""
+    def readable(piece):
+        # The photo picker's address only opens in the app that picked; the last part is the media store's own id.
+        local = re.fullmatch(r"content://media/picker[^?#]*/com\.android\.providers\.media\.photopicker/media/(\d+)", piece["uri"])
+        kind = "images" if piece.get("photo") else "video"
+        return {**piece, "uri": f"content://media/external/{kind}/media/{local[1]}"} if local else piece
+
+    return {**project, "folder": folder, "customName": project.get("customName") or name,
+            "clips": [readable(p) for p in project["clips"]],
+            "removed": [{**r, "piece": readable(r["piece"])} for r in project.get("removed") or []]}
+
+
+def move_projects(pr, name):
+    """Moves the test app's projects into Falks Kamera Dev; False if one could not be read or did not arrive."""
+    listing = app_files(package(pr), "ls files/filmchen 2>/dev/null; echo ok")
+    # "ok" marks a check that really ran inside the app's folder.
+    if listing is None or listing.split()[-1:] != ["ok"]:
+        return False
+    files = [f for f in listing.splitlines()[:-1] if f != "target.json"]
+    projects = []
+    for file in files:
+        try:
+            project = json.loads(app_files(package(pr), f"cat {shlex.quote('files/filmchen/' + file)}") or "")
+            # Deleted or empty ones are not worth keeping.
+            if not project.get("deletedAt") and project["clips"]:
+                projects.append((file, project))
+        except (ValueError, KeyError):
+            return False
+    if not projects:
+        return True
+    there = app_files(DEV, "mkdir -p files/filmchen && ls files/filmchen")
+    if there is None:
+        return False
+    unnamed = 0
+    for file, project in projects:
+        unnamed += not project.get("customName")
+        # A name the app never gives itself: a running Dev app cannot take it for a project of its own meanwhile.
+        folder = f"{project['folder']} pr{pr}"
+        while f"{folder}.json" in there.splitlines():
+            folder += "+"
+        text = json.dumps(for_dev(project, folder, name if unnamed < 2 else f"{name} {unnamed}"), ensure_ascii=False)
+        path = shlex.quote(f"files/filmchen/{folder}.json")
+        app_files(DEV, f"cat > {path}.tmp && mv {path}.tmp {path}", input=text)
+        if app_files(DEV, f"cat {path}") != text:
+            return False
+        # Gone from here, so another run after a failure does not bring it twice.
+        app_files(package(pr), f"rm {shlex.quote('files/filmchen/' + file)}")
+        print(f"Projekt nach Falks Kamera Dev: {project.get('customName') or project['folder']}")
+    return True
+
+
+def remove_app(pr, name):
+    """Uninstalls the test app after moving its projects; False if it stays because that did not work (#111)."""
     # The listing must come from the phone itself: an unreachable phone must not look like "not installed".
     if f"package:{package(pr)}\n" not in adb("shell", "pm", "list", "packages").stdout.replace("\r", "") + "\n":
         return True
-    # "ok" marks a check that really ran inside the app's folder.
-    look = adb("shell", f"run-as {package(pr)} sh -c 'ls files/filmchen 2>/dev/null; echo ok'", check=False)
-    lines = look.stdout.split()
-    if look.returncode or lines != ["ok"]:
+    if not move_projects(pr, name):
         return False
     adb("uninstall", package(pr))
     return True
@@ -165,11 +223,11 @@ def clean_up():
         return
     with Phone("Alte Test-Apps entfernen"):
         for pr, (stack_id, card) in done.items():
-            if remove_app(pr):
+            if remove_app(pr, card["title"]):
                 deck("PUT", f"/boards/{board_id}/stacks/{stack_id}/cards/{card['id']}/archive")
                 print(f"Entfernt: {card['title']}")
             else:
-                print(f"BLEIBT: {card['title']}: Projekte darin oder nicht prüfbar, Falk im Chat fragen.")
+                print(f"BLEIBT: {card['title']}: Projekte ließen sich nicht nach Falks Kamera Dev übernehmen. Ursache suchen, App nicht von Hand löschen.")
 
 
 def ready(args):
