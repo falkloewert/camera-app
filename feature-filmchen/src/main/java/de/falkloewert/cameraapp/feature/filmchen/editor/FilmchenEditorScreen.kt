@@ -90,9 +90,10 @@ import kotlinx.coroutines.withContext
  * [filmchen] is the controller's latest state of it, read when a save conflicts. "Hinzufügen" takes clips from the
  * gallery or goes filming into this Filmchen ([onContinueFilming]); the menu saves the chosen piece's clip as a copy
  * into the gallery ([onSaveToGallery], see FilmchenController.saveToGallery). A tap on the name renames it with the
- * list's dialog ([onRename], #124). It opens with the line at the clip [startAt], if the film has it.
+ * list's dialog ([onRename], #124). It opens with the line at the clip [startAt], if the film has it,
+ * and with [startAdding] asks right away what to add.
  *
- * With [single] it edits one gallery video (#389): [filmchen] is its draft, nothing is added or renamed, leaving with
+ * With [single] it edits one gallery video (#389): [filmchen] is its draft, nothing is renamed, the plus offers to make it a project, leaving with
  * changes asks first, and it is saved as a copy (or in the original's place) instead of exported.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,6 +106,7 @@ fun FilmchenEditorScreen(
     onSaveToGallery: (uri: String, onDone: (saved: Int, of: Int) -> Unit) -> Unit,
     onBack: () -> Unit,
     startAt: String? = null,
+    startAdding: Boolean = false,
     onContinueFilming: () -> Unit,
     onExport: () -> Unit,
     onRename: (folder: String, name: String) -> Unit,
@@ -215,7 +217,7 @@ fun FilmchenEditorScreen(
     val halfView = LocalConfiguration.current.screenWidthDp.dp / 2
     // Half the view: the line stands in the middle, so the whole film shows wherever it is (Falk 2026-12-29).
     fun scaleOf(g: Filmchen, pieceId: String? = null): Float = with(density) {
-        val room = halfView - if (single != null) FIT_MARGIN else FIT_MARGIN_ADD
+        val room = halfView - FIT_MARGIN
         val least = if (single != null) FIT_LEAST else FIT_LEAST_PROJECT
         fittingScale(
             g.clips.sumOf { it.filmMs }, room.toPx(), least.toPx() / 1000f..FIT_MOST.toPx() / 1000f,
@@ -352,7 +354,8 @@ fun FilmchenEditorScreen(
         Fling(scope, decay, with(density) { FLING_FROM.toPx() }, glide = { currentGestures.glide(it) }, end = { currentGestures.panEnd() })
     }
 
-    var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var sheet by remember { mutableStateOf(if (startAdding) Sheet.ADD else null) }
+    var makingProject by remember { mutableStateOf(false) }
     var tempoOpen by remember { mutableStateOf(false) }
     // A sign on the picture for a few seconds, not a snackbar: that would cover the tool with its ring.
     var stabilizeNote by remember { mutableStateOf<String?>(null) }
@@ -482,8 +485,11 @@ fun FilmchenEditorScreen(
                         if (!readOnly) AddButton(onClick = { sheet = Sheet.ADD })
                     }
                 } else {
-                    val add: () -> Unit = { sheet = Sheet.ADD }
-                    EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, fling, onAdd = add.takeIf { single == null }, readOnly = readOnly)
+                    val add = {
+                        player.pause()
+                        if (single != null) makingProject = true else sheet = Sheet.ADD
+                    }
+                    EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, fling, onAdd = add, readOnly = readOnly)
                 }
                 if (timeline.reorder == null) {
                     TimeRow(
@@ -651,6 +657,15 @@ fun FilmchenEditorScreen(
             onKeep = { discarding = false },
         )
     }
+    if (makingProject) {
+        MakeProjectDialog(
+            onMake = {
+                makingProject = false
+                single?.onAddToProject?.invoke(null, editor.filmchen, true) { message(addFailed) }
+            },
+            onDismiss = { makingProject = false },
+        )
+    }
     when (sheet) {
         Sheet.FORMAT -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             FormatSheet(
@@ -666,7 +681,7 @@ fun FilmchenEditorScreen(
         Sheet.PROJECT -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
             AddToProjectSheet(single?.projects.orEmpty()) { folder ->
                 sheet = null
-                single?.onAddToProject?.invoke(folder, editor.filmchen) { message(addFailed) }
+                single?.onAddToProject?.invoke(folder, editor.filmchen, false) { message(addFailed) }
             }
         }
         Sheet.ADD -> ModalBottomSheet(onDismissRequest = { sheet = null }) {
@@ -696,8 +711,7 @@ fun FilmchenEditorScreen(
 private enum class Sheet { FORMAT, ADD, REMOVED, PROJECT }
 
 // The timeline's scale when it opens and after a new tempo: the film fills the way from the line to the view's edge.
-private val FIT_MARGIN = 16.dp
-private val FIT_MARGIN_ADD = 56.dp // with the plus behind the last piece
+private val FIT_MARGIN = 56.dp // with the plus behind the last piece
 private val FIT_LEAST = 8.dp // per second: a minute is about a view wide, longer ones run on
 private val FIT_LEAST_PROJECT = 24.dp // many pieces, each to be told apart
 private val FIT_MOST = 240.dp

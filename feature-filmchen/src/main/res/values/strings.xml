@@ -145,6 +145,9 @@
     <string name="filmchen_video_save_copy">Save copy</string>
     <string name="filmchen_video_replace">Replace original</string>
     <string name="filmchen_video_add_to_project">Add to project</string>
+    <string name="filmchen_video_make_project_title">Make this a project?</string>
+    <string name="filmchen_video_make_project_text">Then you can add more videos and photos. The original stays in your gallery.</string>
+    <string name="filmchen_video_make_project">Make project</string>
     <string name="filmchen_video_unchanged">Change something first</string>
     <string name="filmchen_video_used">A project uses this video</string>
     <string name="filmchen_video_keep_one">A video needs at least one piece</string>

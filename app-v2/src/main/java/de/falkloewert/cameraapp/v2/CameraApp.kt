@@ -261,8 +261,8 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                         draft = video,
                         usedByProject = controller.needs(video.source.uri),
                         projects = filmchen.open.filterNot { it.clipsTrashed },
-                        onAddToProject = { into, edited, onFailed ->
-                            controller.addToProject(into, edited) { done -> if (done != null) viewModel.addedToProject(done) else onFailed() }
+                        onAddToProject = { into, edited, adding, onFailed ->
+                            controller.addToProject(into, edited) { done -> if (done != null) viewModel.addedToProject(done, adding) else onFailed() }
                         },
                     ),
                 )
@@ -274,6 +274,7 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     onSaveToGallery = { uri, onDone -> controller.saveToGallery(editing.folder, uri, onDone) },
                     onBack = viewModel::closeFilmchenEditor,
                     startAt = filmchenEditor?.at,
+                    startAdding = filmchenEditor?.adding == true,
                     onContinueFilming = {
                         controller.choose(editing.folder)
                         viewModel.backToCamera()

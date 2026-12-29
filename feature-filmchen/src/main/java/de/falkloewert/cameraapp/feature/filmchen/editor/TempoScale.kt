@@ -2,11 +2,12 @@ package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,6 +27,7 @@ import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.ui.components.StepWheelPill
 import de.falkloewert.cameraapp.core.ui.components.WheelCell
 import de.falkloewert.cameraapp.core.ui.components.pillSurface
+import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlin.math.abs
@@ -48,6 +50,7 @@ internal fun tempoStop(rate: Double): Int {
 private fun nearest(rates: List<Double>, rate: Double): Int = rates.indices.minBy { abs(ln(rates[it] / rate)) }
 
 internal val BAR_HEIGHT = 84.dp
+private val BACK_ROOM = 58.dp
 
 /**
  * The tempo of a piece, like the speed of a time lapse: the common ones in a pill, dragged sideways it is a wheel with
@@ -61,18 +64,17 @@ internal fun TempoScale(rate: Double, lengthMs: Long, onRate: (Double) -> Unit, 
     val stop = tempoStop(shown)
     val stops = TEMPO_STOPS.mapIndexed { index, value -> if (index == stop) shown else value }
     val description = stringResource(R.string.filmchen_editor_tempo_wheel)
-    Row(
-        // The badge needs the room above the pill.
-        Modifier.fillMaxWidth().height(BAR_HEIGHT).padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
+    // The badge needs the room above the pill.
+    BoxWithConstraints(Modifier.fillMaxWidth().height(BAR_HEIGHT).padding(bottom = 4.dp), contentAlignment = Alignment.BottomStart) {
+        // In the middle, right under the timeline's line; only a narrow screen makes it give way to the back button.
+        val start = maxOf((maxWidth - CameraUiMetrics.WheelWidth) / 2, BACK_ROOM)
         IconButton(
             onClick = onBack,
-            modifier = Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier.padding(start = 6.dp).size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
         ) {
             Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.filmchen_editor_tempo_back))
         }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(start = start).width(CameraUiMetrics.WheelWidth), contentAlignment = Alignment.Center) {
             Box(Modifier.pillSurface(MaterialTheme.colorScheme.surfaceContainerHigh)) {
                 StepWheelPill(
                     description = description,
@@ -81,7 +83,7 @@ internal fun TempoScale(rate: Double, lengthMs: Long, onRate: (Double) -> Unit, 
                     marks = remember { TEMPO_MARKS.associate { FilmchenEdit.RATES.indexOf(it) to FilmchenLabels.tempo(it) } },
                     badge = { step ->
                         val next = FilmchenEdit.RATES[step]
-                        "${FilmchenLabels.tempo(next)} · ${FilmchenLabels.length((lengthMs / next).roundToLong())}"
+                        "${FilmchenLabels.tempo(next)} = ${FilmchenLabels.length((lengthMs / next).roundToLong())}"
                     },
                     step = tempoStep(shown),
                     allowed = FilmchenEdit.RATES.indices,

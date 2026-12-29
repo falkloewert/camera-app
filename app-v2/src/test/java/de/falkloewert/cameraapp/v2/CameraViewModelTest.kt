@@ -1158,6 +1158,17 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun aVideoMadeAProjectByThePlusAsksRightAwayWhatToAdd() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(galleryVideo(1))))
+        startSession()
+        vm.openVideoEditor(galleryVideo(1))
+
+        vm.addedToProject("2026-12-07", adding = true)
+
+        assertEquals(EditorRequest("2026-12-07", "content://stored/1", adding = true), vm.filmchenEditor.value)
+    }
+
+    @Test
     fun theGalleryWaitsForThePhotoBeingSaved() {
         val camera = PendingPhotos()
         vm = CameraViewModel(camera, captures = FakeCaptures(listOf(stored(1))))

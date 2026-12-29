@@ -42,13 +42,14 @@ data class VideoDraft(val source: VideoSource, val original: Filmchen, val curre
 
 /**
  * What differs when the editor shows one gallery video instead of a project. [usedByProject]: a project needs the file,
- * so it cannot be replaced. [projects] are offered by "Add to project"; [onAddToProject] gets null for a new one.
+ * so it cannot be replaced. [projects] are offered by "Add to project"; [onAddToProject] gets null for a new one,
+ * with adding the project opens to choose what comes next.
  */
 class SingleVideo(
     val draft: VideoDraft,
     val usedByProject: Boolean,
     val projects: List<Filmchen>,
-    val onAddToProject: (folder: String?, edited: Filmchen, onFailed: () -> Unit) -> Unit,
+    val onAddToProject: (folder: String?, edited: Filmchen, adding: Boolean, onFailed: () -> Unit) -> Unit,
 )
 
 /** "Add to project": a new one first, then the open ones. */
@@ -77,6 +78,18 @@ internal fun AddToProjectSheet(projects: List<Filmchen>, onPick: (folder: String
             }
         }
     }
+}
+
+/** The plus behind a single video: more than one clip is a project. */
+@Composable
+internal fun MakeProjectDialog(onMake: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.filmchen_video_make_project_title)) },
+        text = { Text(stringResource(R.string.filmchen_video_make_project_text)) },
+        confirmButton = { TextButton(onClick = onMake) { Text(stringResource(R.string.filmchen_video_make_project)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.filmchen_cancel)) } },
+    )
 }
 
 @Composable
