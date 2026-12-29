@@ -22,4 +22,20 @@ class ScanStoreTest {
         }
         assertFalse(store.list().any { it.uri == scan.uri })
     }
+
+    /** Opt-in emulator fixture for checking the viewer without an AR camera. Delete through the UI. */
+    @Test fun createViewerFixtureWhenRequested() {
+        if (InstrumentationRegistry.getArguments().getString("roomFixture") != "true") return
+        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val corner = buildList {
+            for (i in 0..40) for (j in 0..30) {
+                val x = i * .1f
+                val y = j * .1f
+                add(Point(x, y, -4f, if (i in 10..25 && j in 11..24) 0x80bddd else 0xffdcad))
+                add(Point(0f, y, x - 4f, 0x84b6a2))
+                add(Point(x, 0f, -4f + j * .1f, 0xb48461))
+            }
+        }
+        ScanStore(resolver).save(corner)
+    }
 }

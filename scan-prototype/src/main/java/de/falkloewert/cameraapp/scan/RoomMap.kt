@@ -60,7 +60,7 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
         return sampling
     }
 
-    inline fun observe(p: Point, seconds: Float, color: () -> Int = { p.rgb }) {
+    fun observe(p: Point, seconds: Float, color: () -> Int = { p.rgb }) {
         if (!sampling) return
         val eye = lastEye ?: return
         val key = cell(p)

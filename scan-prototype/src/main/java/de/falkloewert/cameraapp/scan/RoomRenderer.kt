@@ -203,7 +203,7 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
         }
     }
 
-    private inline fun sampleDepth(pose: Pose, map: RoomMap, seconds: Float, color: (Int, Int) -> Int): Boolean {
+    private fun sampleDepth(pose: Pose, map: RoomMap, seconds: Float, color: (Int, Int) -> Int): Boolean {
         var found = false
         val stride = maxOf(2, grid.width / 52)
         val ray = FloatArray(3)
