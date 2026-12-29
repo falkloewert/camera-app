@@ -252,9 +252,9 @@ internal fun Viewer(
                             if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
                         })
                     }
-                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs, range) {
+                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs, range, onDone = video::endScrub) {
                         touches++
-                        video.seek(it)
+                        video.scrub(it)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -364,7 +364,7 @@ internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = tr
 }
 
 @Composable
-private fun SeekRow(positionMs: Long, durationMs: Long, range: SlowMotion?, onSeek: (Long) -> Unit) {
+private fun SeekRow(positionMs: Long, durationMs: Long, range: SlowMotion?, onDone: () -> Unit, onSeek: (Long) -> Unit) {
     // At high playback speed the player's clock can briefly run ahead of the final sample.
     val position = positionMs.coerceIn(0, durationMs)
     val side = if (range != null) Modifier.widthIn(min = RANGE_LABEL_WIDTH) else Modifier
@@ -376,6 +376,7 @@ private fun SeekRow(positionMs: Long, durationMs: Long, range: SlowMotion?, onSe
         Slider(
             value = position.toFloat(),
             onValueChange = { onSeek(it.toLong()) },
+            onValueChangeFinished = onDone,
             valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
             // The default dark gray would vanish in the darker scrim.
             colors = if (range != null) SliderDefaults.colors(inactiveTrackColor = CameraChromeColors.primaryGlyph.copy(alpha = 0.3f)) else SliderDefaults.colors(),
