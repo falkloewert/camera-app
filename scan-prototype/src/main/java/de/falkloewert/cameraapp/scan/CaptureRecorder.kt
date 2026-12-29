@@ -43,6 +43,8 @@ internal class CaptureRecorder(private val rootDir: File) {
         private set
     var imageHeight = 0
         private set
+    private var maxLumaSeen = 0f
+    private var maxSharpSeen = 0f
 
     init {
         stagingDir.deleteRecursively()
@@ -73,7 +75,11 @@ internal class CaptureRecorder(private val rootDir: File) {
         val planes = image.planes
         if (planes.size < 3) return
         val yPlane = planes[0]
+        imageWidth = w
+        imageHeight = h
         val metrics = computeLumaMetrics(w, h, yPlane.buffer, yPlane.rowStride, yPlane.pixelStride)
+        if (metrics.meanLuma > maxLumaSeen) maxLumaSeen = metrics.meanLuma
+        if (metrics.sharpness > maxSharpSeen) maxSharpSeen = metrics.sharpness
         val dims = cameraIntrinsics.imageDimensions
         val scaleX = if (dims[0] > 0) w.toFloat() / dims[0] else 1f
         val scaleY = if (dims[1] > 0) h.toFloat() / dims[1] else 1f
@@ -132,6 +138,8 @@ internal class CaptureRecorder(private val rootDir: File) {
 
     fun diagnostics(): String =
         "captureFrames=${selector.frames.size} captureRes=${imageWidth}x${imageHeight} " +
+            "maxLuma=${"%.1f".format(java.util.Locale.ROOT, maxLumaSeen)} " +
+            "maxSharp=${"%.2f".format(java.util.Locale.ROOT, maxSharpSeen)} " +
             "captureAttempts=${selector.attempts} rejectedFast=${selector.rejectedFast} " +
             "rejectedBlurry=${selector.rejectedBlurry} rejectedRedundant=${selector.rejectedRedundant} " +
             "replacedSharper=${selector.replacedSharper} evictedRedundant=${selector.evictedRedundant}\n"

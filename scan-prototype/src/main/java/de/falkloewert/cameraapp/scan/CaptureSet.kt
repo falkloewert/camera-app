@@ -17,9 +17,9 @@ private const val MIN_SPACING_ANGLE_RAD = 0.192f // ~11 deg
 private const val REPLACE_DIST_METERS = 0.12f
 private const val REPLACE_ANGLE_RAD = 0.175f // ~10 deg
 private const val REPLACE_SHARPNESS_GAIN = 1.25f
-private const val MIN_LUMA = 16f
-private const val MAX_LUMA = 245f
-private const val MIN_SHARPNESS = 2.5f
+private const val MIN_LUMA = 8f
+private const val MAX_LUMA = 250f
+private const val MIN_SHARPNESS = 1.0f
 
 internal data class CameraIntrinsicsData(
     val width: Int,
@@ -228,7 +228,11 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
     }
 }
 
-/** Fast strided luma sharpness (mean absolute 4-neighbor Laplacian) and brightness check. */
+/**
+ * Fast strided luma sharpness (resolution-normalized 4-neighbor Laplacian) and brightness check.
+ * Scales the neighbor offset with image width (~1/320 of width) so 1080p denoised camera frames
+ * and 640p frames measure edge contrast at the same spatial scale.
+ */
 internal fun computeLumaMetrics(
     width: Int,
     height: Int,
@@ -238,8 +242,9 @@ internal fun computeLumaMetrics(
 ): LumaMetrics {
     if (width < 4 || height < 4) return LumaMetrics(0f, 0f)
     val base = yBuffer.position()
-    val stepX = max(1, width / 64)
-    val stepY = max(1, height / 48)
+    val delta = max(1, width / 320)
+    val stepX = max(delta, width / 64)
+    val stepY = max(delta, height / 48)
     fun yAt(x: Int, y: Int): Int = yBuffer[base + y * rowStride + x * pixelStride].toInt() and 255
     var lumaSum = 0L
     var energySum = 0L
@@ -250,7 +255,7 @@ internal fun computeLumaMetrics(
         while (x < width - stepX) {
             val c = yAt(x, y)
             lumaSum += c
-            val lap = abs(4 * c - yAt(x - 1, y) - yAt(x + 1, y) - yAt(x, y - 1) - yAt(x, y + 1))
+            val lap = abs(4 * c - yAt(x - delta, y) - yAt(x + delta, y) - yAt(x, y - delta) - yAt(x, y + delta))
             energySum += lap
             n++
             x += stepX

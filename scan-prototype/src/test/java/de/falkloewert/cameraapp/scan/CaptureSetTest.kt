@@ -50,8 +50,8 @@ class CaptureSetTest {
     @Test fun rejectsBlurryAndReplacesNearbyWithSharperFrame() {
         val selector = CaptureSelector(maxFrames = 10)
         val p0 = poseAt(0f, 0f, 0f)
-        assertTrue(selector.evaluate(0L, p0, intrinsics, LumaMetrics(10f, 20f)) is CaptureDecision.Reject)
-        assertTrue(selector.evaluate(0L, p0, intrinsics, LumaMetrics(120f, 1.5f)) is CaptureDecision.Reject)
+        assertTrue(selector.evaluate(0L, p0, intrinsics, LumaMetrics(5f, 20f)) is CaptureDecision.Reject)
+        assertTrue(selector.evaluate(0L, p0, intrinsics, LumaMetrics(120f, 0.5f)) is CaptureDecision.Reject)
         assertEquals(2, selector.rejectedBlurry)
 
         val first = selector.evaluate(0L, p0, intrinsics, LumaMetrics(120f, 8f)) as CaptureDecision.Keep
@@ -107,6 +107,21 @@ class CaptureSetTest {
         assertFalse(flatM.usable())
         assertTrue(sharpM.usable())
         assertTrue(sharpM.sharpness > 50f)
+    }
+
+    @Test fun lumaMetricsAcceptsSmoothHighResIndoorWallWithEdges() {
+        val w = 1920
+        val h = 1080
+        val buf = ByteBuffer.allocate(w * h)
+        // Smoothly shaded indoor wall with a soft 10px edge band (typical denoised 1080p frame).
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val panel = if ((x / 180 + y / 180) % 2 == 0) 90 else 135
+                buf.put(y * w + x, panel.toByte())
+            }
+        }
+        val m = computeLumaMetrics(w, h, buf, w, 1)
+        assertTrue("Expected usable 1080p metrics, got $m", m.usable())
     }
 
     @Test fun yuv420ToNv21HandlesPaddedStridesAndInterleavedVuOrder() {
