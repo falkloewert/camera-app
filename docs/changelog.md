@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-29 (CI: ffmpeg wirklich aus dem Zwischenspeicher)** Der Zwischenspeicher wurde geladen, aber `apt` holte dieselben 66 MB trotzdem vom Paketserver; bei langsamem Server brach der Oberflächentest ab, bevor die App startete (roter Lauf in #409). Jetzt kennt `apt` dabei nur die gespeicherten Dateien. Fehlt eine, lädt es wie bisher alles neu.
 - **2026-12-29 (Übersicht zeigt die Spielzeit einer Zeitlupe, #402)** Die Kachel einer Zeitlupe mit eingestelltem Bereich zeigt jetzt dieselbe Länge wie der Betrachter (z. B. 0:14 statt 0:20).
 - **2026-12-29 (Projekte aus Test-Apps bleiben)** `scripts/testapp aufraeumen` legt Projekte einer erledigten Test-App nach „Falks Kamera Dev“ (Name der Test-App, eigene Namen bleiben), prüft die Ankunft und löscht erst dann die App. Falk wird nicht mehr gefragt.
 - **2026-12-28 (Videos in der App bearbeiten, #389)** „Edit“ bei einem Video öffnet den Projekt-Editor für nur dieses Video. „Save copy“ schreibt `<Name>_edit.mp4` mit der Aufnahmezeit des Originals, nur gekürzt oder stumm möglichst ohne Neuberechnen. „Replace original“ legt das Original in den Papierkorb (gesperrt, wenn ein Projekt es braucht), „Add to project“ macht daraus ein Projekt. „Edit in another app“ liegt im ⋮ der Galerie.
