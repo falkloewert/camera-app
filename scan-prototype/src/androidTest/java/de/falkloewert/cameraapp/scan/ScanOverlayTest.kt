@@ -22,7 +22,7 @@ class ScanOverlayTest {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent { CameraAppTheme { ScanOverlay(guide) { stopped = true } } }
         }
-        compose.onNodeWithContentDescription("Room map · 2 directions viewed, 1 with confirmed points").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Room map · Directions viewed 2 · With confirmed points 1").assertIsDisplayed()
         compose.onNodeWithText("48 points").assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.offset)).assertIsDisplayed()
         compose.onNodeWithContentDescription("Stop room scan").assertIsDisplayed().performClick()

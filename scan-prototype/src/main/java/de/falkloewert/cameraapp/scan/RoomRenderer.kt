@@ -37,12 +37,13 @@ internal class RoomRenderer(
     private val report = ScanReport()
     private var lastDepth = 0L
     private var lastFrame = 0L
+    private var firstTracked: Long? = null
     private var lastGrowth = 0L
     private var previous: Point? = null
     private var lost = false
 
     fun report(reason: String) = report.summary(
-        if (lost) "lost" else reason, SystemClock.elapsedRealtime() - start, map.marks.size, survey.furthest,
+        if (lost) "lost" else reason, SystemClock.elapsedRealtime() - start, map.marks.size, survey,
     )
 
     fun result() = map.marks.map { it.point }
@@ -142,6 +143,7 @@ internal class RoomRenderer(
         }
         previous = eye
         if (fresh) report.tracked++
+        val trackingStart = firstTracked ?: now.also { firstTracked = it }
         val axis = pose.zAxis
         val forward = Point(-axis[0], -axis[1], -axis[2])
         survey.aim(eye, forward)
@@ -173,7 +175,7 @@ internal class RoomRenderer(
                 dots.draw(map, camera, displayPose, seconds, lens, pose.inverse())
             }
         }
-        return survey.hint(now - start, now - maxOf(lastGrowth, start), map.marks.isNotEmpty())
+        return survey.hint(now - trackingStart, now - maxOf(lastGrowth, trackingStart), map.marks.isNotEmpty())
     }
 
     private inline fun guarded(block: () -> Unit) {

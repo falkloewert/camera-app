@@ -25,6 +25,10 @@ internal class Survey {
     private var heading: Float? = null
     private var sector = 0
     private var direction = 1
+    var maxSeen = 0
+        private set
+    var maxMeasured = 0
+        private set
     var furthest = 0f
         private set
 
@@ -67,11 +71,17 @@ internal class Survey {
         if (heading != null && next != sector) direction = if ((next - sector).mod(SECTORS) <= SECTORS / 2) 1 else -1
         heading = angle
         sector = next
-        station?.apply { seen = seen or (1 shl sector) }
+        station?.apply {
+            seen = seen or (1 shl sector)
+            maxSeen = max(maxSeen, seen.countOneBits())
+        }
     }
 
     fun confirmDirection() {
-        if (heading != null) station?.apply { measured = measured or (1 shl sector) }
+        if (heading != null) station?.apply {
+            measured = measured or (1 shl sector)
+            maxMeasured = max(maxMeasured, measured.countOneBits())
+        }
     }
 
     private fun gapOffset(): Int? {

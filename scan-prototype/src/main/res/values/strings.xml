@@ -16,7 +16,7 @@
     <string name="offset">Shift your phone sideways, keeping the same corner in view</string>
     <string name="right_gap">Pan right to the yellow segment</string>
     <string name="left_gap">Pan left to the yellow segment</string>
-    <string name="coverage">Room map · %1$d directions viewed, %2$d with confirmed points</string>
+    <string name="coverage">Room map · Directions viewed %1$d · With confirmed points %2$d</string>
     <string name="find_corner">Finding position · Aim at a detailed corner</string>
     <string name="light">More light needed · Try a brighter corner</string>
     <string name="slow">Slow down and hold the corner in view</string>

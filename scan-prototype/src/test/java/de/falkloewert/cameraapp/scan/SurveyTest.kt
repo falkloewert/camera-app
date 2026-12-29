@@ -89,10 +89,15 @@ class SurveyTest {
 
     @Test fun aggregateReportsIncludeEmptyScansAndFirstConfirmation() {
         val report = ScanReport()
-        assertTrue(report.summary("pause", 340, 0, 0f).contains("points=0 firstPointMs=-1"))
+        val survey = Survey()
+        assertTrue(report.summary("pause", 340, 0, survey).contains("points=0 firstPointMs=-1"))
         report.sample(RoomMap.Sample.PAN, 900, true, 12)
         report.sample(RoomMap.Sample.STEP, 1400, true, 30)
-        val text = report.summary("stop", 1800, 42, .5f)
+        survey.aim(origin, view(0))
+        survey.aim(origin.copy(x = .5f), view(30))
+        survey.confirmDirection()
+        val text = report.summary("stop", 1800, 42, survey)
+        assertTrue(text.contains("maxSeen=2 maxMeasured=1"))
         assertTrue(text.contains("firstPointMs=900 maxOffsetCm=50"))
         assertTrue(text.contains("panPoints=12 stepPoints=30"))
     }
