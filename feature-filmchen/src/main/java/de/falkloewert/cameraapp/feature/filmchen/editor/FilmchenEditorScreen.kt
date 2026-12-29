@@ -611,7 +611,7 @@ fun FilmchenEditorScreen(
                     ) { span ->
                         Locked(transition.targetState == EnterExitState.PostExit) {
                             if (span == null) {
-                                EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, fling, onAdd = add, readOnly = readOnly, kindOf = ::kindOf)
+                                EditorTimeline(shown, viewX, editor.selectedId, timeline.reorder, media, gestures, fling, onAdd = add, readOnly = readOnly, kindOf = { kindOf(it) })
                             } else {
                                 SpeedStrip(
                                     piece = span.piece.asSeen,

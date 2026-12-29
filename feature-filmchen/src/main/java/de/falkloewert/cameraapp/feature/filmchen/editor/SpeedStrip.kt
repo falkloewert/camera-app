@@ -83,7 +83,7 @@ internal fun SpeedStrip(
     val density = LocalDensity.current
     val handler by rememberUpdatedState(actions)
     DisposableEffect(Unit) { onDispose { handler.peek(null) } }
-    var dragged by remember(piece) { mutableStateOf<LongRange?>(null) }
+    var dragged by remember { mutableStateOf<LongRange?>(null) }
     val handles = dragged ?: piece.handles
     val currentPiece by rememberUpdatedState(piece)
     val currentHandles by rememberUpdatedState(handles)
@@ -157,7 +157,8 @@ internal fun SpeedStrip(
                 piece = piece,
                 onMove = { ms -> if (start) move(ms, currentHandles.last) else move(currentHandles.first, ms) },
                 pxToMs = { currentScale.msOf(it) },
-                onRelease = ::release,
+                // No ::release: two references to a local function are equal, whatever they captured, and the first would stay.
+                onRelease = { release() },
                 modifier = Modifier.at(if (start) left else right, STRIP_TOP - EDGE),
             )
         }
