@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.scan
 
+import android.annotation.SuppressLint
 import android.opengl.GLSurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
@@ -111,6 +112,7 @@ private fun SplatView(cloud: SplatCloud, pose: RoomPose, modifier: Modifier) {
     }
 }
 
+@SuppressLint("ViewConstructor") // Never comes from a layout file.
 private class SplatSurface(context: android.content.Context, cloud: SplatCloud, start: RoomPose) : GLSurfaceView(context) {
     private val renderer = SplatRenderer(cloud, start) { requestRender() }
 

@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.scan
 
+import android.annotation.SuppressLint
 import android.opengl.GLES30.*
 import android.opengl.GLSurfaceView
 import android.util.Half
@@ -183,6 +184,7 @@ internal class SplatRenderer(private val cloud: SplatCloud, start: RoomPose, pri
     }
 
     /** Half the memory traffic. Left to the driver, the conversion silently fails on the emulator. */
+    @SuppressLint("HalfFloat") // The buffer holds the bits, nothing calculates with them.
     private fun halves(data: FloatBuffer): Buffer {
         val out = ByteBuffer.allocateDirect(data.capacity() * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
         for (i in 0 until data.capacity()) out.put(i, Half.toHalf(data.get(i)))
