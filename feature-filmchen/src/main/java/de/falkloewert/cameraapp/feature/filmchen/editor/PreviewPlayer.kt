@@ -37,7 +37,7 @@ internal class PreviewRenderersFactory(context: Context) : DefaultRenderersFacto
             .setEnableAudioOutputPlaybackParameters(true)
             .setAudioTrackBufferSizeProvider { min, encoding, mode, frameSize, sampleRate, bitrate, maxSpeed ->
                 // Android plays only once the buffer is full, and media3 makes it 8 times as long for a speed of 8.
-                AudioTrackBufferSizeProvider.DEFAULT.getBufferSizeInBytes(min, encoding, mode, frameSize, sampleRate, bitrate, minOf(maxSpeed, 2.0))
+                AudioTrackBufferSizeProvider.DEFAULT.getBufferSizeInBytes(min, encoding, mode, frameSize, sampleRate, bitrate, minOf(maxSpeed, 4.0))
             }
             .build()
 
