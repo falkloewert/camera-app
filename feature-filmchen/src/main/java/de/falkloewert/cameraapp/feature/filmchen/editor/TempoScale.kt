@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.ui.components.StepWheelPill
 import de.falkloewert.cameraapp.core.ui.components.WheelCell
+import de.falkloewert.cameraapp.core.ui.components.pillSurface
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
 import kotlin.math.abs
@@ -72,7 +73,7 @@ internal fun TempoScale(rate: Double, lengthMs: Long, onRate: (Double) -> Unit, 
             Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.filmchen_editor_tempo_back))
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)) {
+            Box(Modifier.pillSurface(MaterialTheme.colorScheme.surfaceContainerHigh)) {
                 StepWheelPill(
                     description = description,
                     state = FilmchenLabels.tempo(shown),
