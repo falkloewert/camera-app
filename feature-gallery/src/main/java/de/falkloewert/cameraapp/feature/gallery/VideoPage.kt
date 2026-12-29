@@ -80,7 +80,7 @@ internal class VideoState(private val context: Context) : Player.Listener {
         ready = false
         failed = false
         player.pause()
-        previewing = false
+        leavePreview()
         positionMs = 0
         if (uri == null) {
             setRange(null)
@@ -112,9 +112,14 @@ internal class VideoState(private val context: Context) : Player.Listener {
     fun pause() = player.pause()
 
     /** Pauses and shows the picture at [ms] while the playhead stays, until [endPreview]. */
+    @androidx.annotation.OptIn(UnstableApi::class)
     fun preview(ms: Long) {
-        player.pause()
-        previewing = true
+        if (!previewing) {
+            player.pause()
+            previewing = true
+            // Else each seek of the drag cancels the one before and no picture appears until the finger rests.
+            player.setScrubbingModeEnabled(true)
+        }
         player.seekTo(ms)
     }
 
@@ -122,8 +127,15 @@ internal class VideoState(private val context: Context) : Player.Listener {
         if (previewing) seek(positionMs)
     }
 
-    fun seek(ms: Long) {
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun leavePreview() {
+        if (!previewing) return
         previewing = false
+        player.setScrubbingModeEnabled(false)
+    }
+
+    fun seek(ms: Long) {
+        leavePreview()
         positionMs = ms
         updateSpeed(ms)
         player.seekTo(ms)
