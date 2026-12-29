@@ -1,0 +1,97 @@
+package de.falkloewert.cameraapp.scan
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+internal data class Point(val x: Float, val y: Float, val z: Float) {
+    fun distance2(p: Point) =
+        (x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) + (z - p.z) * (z - p.z)
+}
+
+/** The grid indexes observations. Displayed coordinates never snap to a cell centre or move on revisit. */
+internal class RoomMap(private val budget: Int = 3600) {
+    private data class Cell(val x: Int, val y: Int, val z: Int)
+    private data class Candidate(val point: Point, val eye: Point, val timestamp: Long)
+    data class Mark(val point: Point, val born: Float)
+
+    private var spacing = .22f
+    private fun cell(p: Point) = Cell(
+        (p.x / spacing).roundToInt(), (p.y / spacing).roundToInt(), (p.z / spacing).roundToInt(),
+    )
+    private val pending = LinkedHashMap<Cell, Candidate>()
+    private val confirmed = LinkedHashMap<Cell, Mark>()
+    val marks: Collection<Mark> get() = confirmed.values
+    private var lastTime = 0L
+    private var lastEye: Point? = null
+    private var sampling = false
+
+    init { require(budget >= 4) }
+
+    fun moved(eye: Point) = lastEye?.let { eye.distance2(it) >= .06f * .06f } ?: true
+
+    fun interrupt() {
+        sampling = false
+        pending.clear()
+    }
+
+    /** Reprojected frames and a stationary camera cannot contribute another observation. */
+    fun begin(timestamp: Long, eye: Point): Boolean {
+        sampling = timestamp > lastTime && moved(eye)
+        if (sampling) {
+            lastTime = timestamp
+            lastEye = eye
+        }
+        return sampling
+    }
+
+    fun observe(p: Point, seconds: Float) {
+        if (!sampling) return
+        val eye = lastEye ?: return
+        val key = cell(p)
+        if (key in confirmed) return
+        val old = pending[key]
+        if (old == null || lastTime - old.timestamp > 4_000_000_000L) {
+            if (pending.size >= budget * 2) pending.remove(pending.keys.first())
+            pending[key] = Candidate(p, eye, lastTime)
+            return
+        }
+        if (old.timestamp == lastTime || old.eye.distance2(eye) < .08f * .08f) return
+        if (p.distance2(old.point) > .12f * .12f) return
+        val mid = Point((p.x + old.point.x) / 2, (p.y + old.point.y) / 2, (p.z + old.point.z) / 2)
+        pending.remove(key)
+        // Reject pairs straddling a grid boundary that would look like one cluster of dots.
+        for (x in -1..1) for (y in -1..1) for (z in -1..1) {
+            val near = confirmed[Cell(key.x + x, key.y + y, key.z + z)] ?: continue
+            if (mid.distance2(near.point) < .11f * .11f) return
+        }
+        confirmed[key] = Mark(mid, seconds)
+        if (confirmed.size >= budget) {
+            pending.clear()
+            do {
+                spacing *= 1.4f
+                val previous = confirmed.values.toList()
+                confirmed.clear()
+                for (mark in previous) confirmed.putIfAbsent(cell(mark.point), mark)
+            } while (confirmed.size > budget * 3 / 4)
+        }
+    }
+}
+
+/** Little-endian millimetres. Reject holes and discontinuities before projecting into the room. */
+internal class DepthGrid(
+    val width: Int, val height: Int, data: ByteBuffer, private val row: Int, private val pixel: Int,
+) {
+    private val buffer = data.slice().order(ByteOrder.LITTLE_ENDIAN)
+    fun mm(x: Int, y: Int) = buffer.getShort(y * row + x * pixel).toInt() and 0xffff
+
+    fun surface(x: Int, y: Int): Int {
+        val depth = mm(x, y)
+        if (depth !in 300..6000) return 0
+        val limit = maxOf(75, depth / 25)
+        if (abs(mm(x - 1, y) - depth) > limit || abs(mm(x + 1, y) - depth) > limit ||
+            abs(mm(x, y - 1) - depth) > limit || abs(mm(x, y + 1) - depth) > limit) return 0
+        return depth
+    }
+}

@@ -198,3 +198,11 @@ scripts/acceptance/run-acceptance.sh 100.106.47.27:5555 <out-dir> <CI-APK app-v2
 - **Danach:** Bildschirmfotos und `report.md` an einen unabhängigen Prüfer (Opus, `evaluator`) geben: Layout, Überlappungen, Lesbarkeit, ob die Bedienung pro Modus stimmig ist. Rote Punkte als Issues, beheben, Abnahme wiederholen.
 - **Voraussetzungen:** Handy entsperrt und **aufrecht**, Rückkamera frei mit mindestens 2 m Sicht (sonst bleibt das Pixel bei 5× auf dem Hauptsensor, das Tele stellt nah nicht scharf; flach liegend ist die Rückkamera schwarz, der Bericht meldet den Lauf dann ungültig), kein anderer Thread nutzt das Handy, Kamera-App geschlossen (das Skript beendet sie), docker01-Benutzer in Gruppe `kvm`, Android-SDK in `~/android-sdk` (einmalig über `sdkmanager` aus dem Builder-Image: `emulator`, `platform-tools`, `system-images;android-35;google_apis;x86_64`).
 - **Grenzen:** Emulator kennt kein Tele, keine Zeitlupe, keinen Nachtmodus, keinen manuellen Weißabgleich und keinen Astro-Modus (kein manueller Sensor); das deckt nur die Hardware-Matrix am Pixel ab. Das Pixel wechselt das Objektiv erst nach etwa 2 s, und bei wenig Licht bleibt es oft auf dem Hauptsensor (dann 🟡, nicht 🔴).
+
+## Separater Raumtest (#411)
+
+Nur für den Prototyp `:scan-prototype` gilt `scripts/testapp bereit <pr> --room-scan --name "Room scan" --pruefen "…"`. Keine Änderung an der Bedien-Landkarte der Kamera. Der normale Kamera-Rundgang prüft diesen Prototyp nicht.
+
+- Ohne ARCore oder Tiefenunterstützung muss Start einen verständlichen Hinweis geben. Kamerarecht ablehnen und den Weg in die App-Einstellungen prüfen.
+- Pixel, helle Ecke mit Details, langsam seitwärts gehen. Im Stand fünf Sekunden lang keine neue Punktwand. Zur Ecke zurückkehren, Punkte mit sichtbaren Kanten vergleichen. Auch vor einer kahlen Wand testen.
+- Linse abdecken, kein Fortschritt bei Positionsverlust. Stopp zeigt die drehbare Skizze oder erklärt fehlende Punkte. Neuer Versuch beginnt bei null. App verlassen und prüfen, dass die Kamera frei ist.

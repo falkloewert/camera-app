@@ -1,0 +1,135 @@
+package de.falkloewert.cameraapp.scan
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.opengl.GLSurfaceView
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
+import com.google.ar.core.ArCoreApk
+import com.google.ar.core.Config
+import com.google.ar.core.Session
+import com.google.ar.core.exceptions.UnavailableException
+import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
+
+class ScanActivity : ComponentActivity() {
+    private var surface by mutableStateOf<GLSurfaceView?>(null)
+    private var guide by mutableStateOf(Guide())
+    private var message by mutableIntStateOf(0)
+    private var sketch by mutableStateOf<List<Point>?>(null)
+    private var session: Session? = null
+    private var renderer: RoomRenderer? = null
+    private var installing = false
+    private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) start() else message = R.string.permission
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            CameraAppTheme {
+                Surface {
+                    val view = surface
+                    val points = sketch
+                    BackHandler(view != null || points != null) {
+                        if (view != null) stop() else sketch = null
+                    }
+                    when {
+                        view != null -> Viewfinder(view, guide, ::stop)
+                        points != null -> Sketch(points) { sketch = null; start() }
+                        else -> Welcome(message, { start() }) {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (installing) {
+            installing = false
+            start(false)
+        } else if (message == R.string.permission && hasPermission()) message = 0
+    }
+
+    private fun hasPermission() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun start(offerInstall: Boolean = true) {
+        if (session != null || installing) return
+        if (!hasPermission()) {
+            requestCamera.launch(Manifest.permission.CAMERA)
+            return
+        }
+        message = 0
+        try {
+            if (ArCoreApk.getInstance().requestInstall(this, offerInstall) == ArCoreApk.InstallStatus.INSTALL_REQUESTED) {
+                installing = true
+                return
+            }
+            val active = Session(this)
+            session = active
+            if (!active.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) {
+                release()
+                message = R.string.unsupported
+                return
+            }
+            active.configure(active.config.apply {
+                depthMode = Config.DepthMode.AUTOMATIC
+                planeFindingMode = Config.PlaneFindingMode.DISABLED
+            })
+            active.resume()
+            guide = Guide()
+            val probe = RoomRenderer(
+                active, { display?.rotation ?: 0 }, resources.displayMetrics.density,
+                publish = { runOnUiThread { if (session === active) guide = it } },
+                failure = { runOnUiThread {
+                    if (session === active) {
+                        stop()
+                        if (sketch == null) message = R.string.failed
+                    }
+                } },
+            )
+            renderer = probe
+            surface = GLSurfaceView(this).apply {
+                keepScreenOn = true
+                setEGLContextClientVersion(2)
+                setRenderer(probe)
+            }
+        } catch (e: Exception) {
+            release()
+            message = if (e is UnavailableException) R.string.unsupported else R.string.failed
+        }
+    }
+
+    override fun onPause() {
+        if (surface != null) stop()
+        super.onPause()
+    }
+
+    private fun stop() {
+        surface?.onPause()
+        sketch = renderer?.result()?.takeIf { it.isNotEmpty() }
+        message = if (sketch == null) R.string.empty else 0
+        release()
+    }
+
+    private fun release() {
+        surface = null
+        renderer = null
+        val active = session ?: return
+        session = null
+        active.pause()
+        Thread { active.close() }.start()
+    }
+}

@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">Room scan</string>
+    <string name="intro">Aim at a corner and step slowly sideways. White dots appear where two views agree.</string>
+    <string name="temporary">This test keeps a temporary sketch only. No photos are saved.</string>
+    <string name="services">Uses Google Play Services for AR (ARCore), provided by Google under its privacy policy.</string>
+    <string name="privacy">Google Privacy Policy</string>
+    <string name="start">Start room scan</string>
+    <string name="stop">Stop room scan</string>
+    <string name="new_scan">New scan</string>
+    <string name="settings">Open app settings</string>
+    <string name="permission">Allow camera access to scan a room.</string>
+    <string name="unsupported">This test needs Google Play Services for AR and a camera with depth support.</string>
+    <string name="failed">Could not start or keep the camera running. Close other camera apps and try again.</string>
+    <string name="starting">Starting camera…</string>
+    <string name="move">Move slowly sideways</string>
+    <string name="confirm">Keep the same corner in view as you move</string>
+    <string name="find_corner">Finding position · Aim at a detailed corner</string>
+    <string name="light">More light needed · Try a brighter corner</string>
+    <string name="slow">Slow down and hold the corner in view</string>
+    <string name="restart">Position lost · Stop and start a new scan</string>
+    <string name="empty">No points confirmed. Try a brighter corner and take two slow steps sideways.</string>
+    <string name="sketch">Room sketch</string>
+    <string name="count">%1$d points</string>
+    <string name="rotate">Rotate sketch</string>
+    <string name="discard">This sketch clears when you start a new scan or leave this screen.</string>
+</resources>
