@@ -58,7 +58,7 @@
     <string name="develop">Develop</string>
     <string name="quick_preview">Quick preview</string>
     <string name="develop_question">Develop this room?</string>
-    <string name="develop_detail">Your phone turns the photos into a 3D room. It gets warm and slow while it works, so plug it in. You can leave the app or turn off the screen.\n\nDevelop takes about 30 minutes. Quick preview takes about 2 minutes, stays blurry and shows where photos are missing.</string>
+    <string name="develop_detail">Your phone turns the photos into a 3D room. It gets warm and slow while it works, so plug it in. You can leave the app or turn off the screen.\n\nDevelop takes about 40 minutes. Quick preview takes about 2 minutes, stays blurry and shows where photos are missing.</string>
     <string name="developing">Developing · %1$d%%</string>
     <string name="stage_aligning">Aligning photos</string>
     <string name="stage_preparing">Preparing</string>

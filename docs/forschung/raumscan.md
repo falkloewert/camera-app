@@ -194,3 +194,18 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 
 **Aufnahme:** Abstand 0,11 m / 8,5°, weiter höchstens 150 Fotos. Im JVM-Modell eines einminütigen Rundgangs entstehen 80 bis 130 Fotos. Am Pixel noch nicht nachgemessen.
 
+**Gemessen am Pixel 9 Pro (46-Foto-Realscan aus Stufe 2, am Ladekabel):**
+
+| Lauf | Dauer | Splats | Akku-Temperatur | Datei |
+|---|---:|---:|---|---:|
+| Quick preview (500 Schritte, 640 px, SH0) | 93 s, mit einmaliger GPU-Einrichtung | 27.628 | bis 36,4 °C | rund 2 MB (errechnet) |
+| Develop (Preset B, 4.500 Schritte) | 2.163 s (36 min), App im Hintergrund | 250.000 | 35,9 bis 38,4 °C | 59 MB |
+
+- `room-sfm` braucht davon 8,4 s und senkt den Reprojektionsfehler von 2,77 auf 0,67 px.
+- Tempo: anfangs rund 200 Schritte pro Minute, ab 250.000 Splats konstant 105. Kein Einbruch durch Wärme. Der Akku stand nach 36 min am Ladekabel bei 24 statt 19 %, zwischendurch sank er. Ohne Kabel leert sich ein schwacher Akku.
+- Dieselbe Rechnung dauert auf dem PC 29 s.
+- Abbrechen nach 35 Schritten: Prozess sofort weg, keine Reste, alle 46 Fotos noch da.
+- 3D-Ansicht, 250.000 Splats, 900 × 1760, ohne Fenster gemessen, vier Blickrichtungen: 11 bis 53 ms pro Bild im Stand, **8 bis 20 ms in Bewegung**. Laden der Datei 2,7 s.
+- Sichtprüfung: Pflanze, Lichterkette, Lampe und Türrahmen vom Startpunkt aus fast wie ein Foto. Richtungen mit wenigen Fotos und Stellen weit weg vom Laufweg sind Nebel. Mehr Rechenzeit hilft dort nicht, nur mehr Fotos.
+
+**Offen:** PSNR/SSIM der App-Läufe (sie nutzen alle Fotos, es bleibt keine Prüfansicht übrig), neue Aufnahmedichte an einem echten Rundgang, Dauer mit 80 bis 150 Fotos, Räume größer als ein Zimmer. Die Rohfotos liegen nur im App-Speicher und gehen beim Entfernen der Test-App verloren, die fertigen 3D-Dateien nicht. Die GitHub-CI baut und prüft `room-sfm` und `room-develop` nicht.
