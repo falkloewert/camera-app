@@ -10,7 +10,7 @@ import com.google.ar.core.exceptions.NotYetAvailableException
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
-internal data class Guide(val count: Int = 0, val hint: Int = R.string.starting, val plan: FloorPlan? = null)
+internal data class Guide(val count: Int = 0, val hint: Int = R.string.starting, val plan: FloorPlan? = null, val views: Int = 0)
 
 /** All AR and map operations run on the GL thread. The activity reads the result only after onPause. */
 internal class RoomRenderer(
@@ -23,6 +23,8 @@ internal class RoomRenderer(
     private lateinit var preview: CameraPreview
     private lateinit var dots: Dots
     private val map = RoomMap()
+    private val frames = Keyframes()
+    val views get() = frames.views.toList()
     private var anchor: Anchor? = null
     private var failed = false
     private var width = 1
@@ -77,7 +79,7 @@ internal class RoomRenderer(
         val hint = measure(frame, now)
         if (now >= nextUpdate) {
             nextUpdate = now + 200
-            publish(Guide(map.marks.size, hint, survey.snapshot(map.marks)))
+            publish(Guide(map.marks.size, hint, survey.snapshot(map.marks), frames.views.size))
         }
     }
 
@@ -163,7 +165,11 @@ internal class RoomRenderer(
                 val lens = Lens(camera.textureIntrinsics, grid)
                 if (map.begin(depth.timestamp, eye, forward, frame.timestamp)) {
                     val before = map.totalAdded
-                    val sample = lens.sample(frame, pose, map, seconds)
+                    val snapshot = if (fresh && kotlin.math.abs(depth.timestamp - frame.timestamp) <= 50_000_000L) {
+                        val lensPose = LensPose(eye, pose.xAxis.vector(), pose.yAxis.vector(), axis.vector())
+                        lensPose.takeIf { frames.wants(frame.timestamp, it) }
+                    } else null
+                    val sample = lens.sample(frame, pose, map, seconds, snapshot, frames)
                     if (sample.centralHits >= 3) survey.confirmDirection()
                     val added = map.totalAdded - before
                     if (added > 0) lastGrowth = now
@@ -175,7 +181,14 @@ internal class RoomRenderer(
                 dots.draw(map, camera, displayPose, seconds, lens, pose.inverse())
             }
         }
-        return survey.hint(now - trackingStart, now - maxOf(lastGrowth, trackingStart), map.marks.isNotEmpty())
+        val hint = survey.hint(now - trackingStart, now - maxOf(lastGrowth, trackingStart), map.marks.isNotEmpty())
+        return when {
+            hint == R.string.level -> hint
+            frames.views.size == MAX_VIEWS -> R.string.finish
+            frames.views.size < MIN_VIEWS && now - trackingStart > 4500 -> R.string.offset
+            hint == R.string.left_gap || hint == R.string.right_gap || hint == R.string.next_area -> R.string.corner
+            else -> hint
+        }
     }
 
     private inline fun guarded(block: () -> Unit) {
@@ -189,6 +202,8 @@ internal class RoomRenderer(
     }
 }
 
+private fun FloatArray.vector() = Point(this[0], this[1], this[2])
+
 /** Depth uses the native texture axes. Only drawing uses the display rotation. */
 private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
     private val size = intrinsics.imageDimensions
@@ -201,8 +216,28 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
 
     data class Sample(val valid: Boolean, val centralHits: Int)
 
-    fun sample(frame: Frame, pose: Pose, map: RoomMap, seconds: Float): Sample {
-        // Acquire a CPU image only if this depth sample actually adds a point. It never leaves this frame.
+    private fun capture(colors: CameraColor, pose: LensPose): Keyframe {
+        val w = 288
+        val h = (w * grid.height / grid.width).coerceIn(1, 288)
+        val rgb = IntArray(w * h)
+        val depth = FloatArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val u = (x + .5f) / w
+            val v = (y + .5f) / h
+            val i = y * w + x
+            rgb[i] = colors.sample(u, v)
+            val col = (u * grid.width).toInt()
+            val row = (v * grid.height).toInt()
+            if (col in 1 until grid.width - 1 && row in 1 until grid.height - 1) {
+                depth[i] = .001f * grid.surface(col, row)
+            }
+        }
+        return Keyframe(pose, w, h, fx * w / grid.width, fy * h / grid.height,
+            cx * w / grid.width, cy * h / grid.height, rgb, depth)
+    }
+
+    fun sample(frame: Frame, pose: Pose, map: RoomMap, seconds: Float, snapshot: LensPose?, frames: Keyframes): Sample {
+        // Share one camera image between map colors and keyframe capture, then release it.
         var image: Image? = null
         val colors by lazy(LazyThreadSafetyMode.NONE) {
             try {
@@ -218,6 +253,9 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
             } catch (_: NotYetAvailableException) { null }
         }
         try {
+            if (snapshot != null) colors?.let {
+                if (kotlin.math.abs(checkNotNull(image).timestamp - frame.timestamp) <= 35_000_000L) frames.add(capture(it, snapshot))
+            }
             return sampleDepth(pose, map, seconds) { x, y ->
                 colors?.sample((x + .5f) / grid.width, (y + .5f) / grid.height) ?: 0xffffff
             }

@@ -1,6 +1,7 @@
 package de.falkloewert.cameraapp.scan
 
 import androidx.compose.runtime.*
+import android.os.SystemClock
 import kotlinx.coroutines.*
 
 /** Only the visible scan and the visible thumbnails are decoded. Writes survive leaving the activity. */
@@ -9,6 +10,13 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
         private set
     var points by mutableStateOf<List<Point>?>(null)
         private set
+    var model by mutableStateOf<Model?>(null)
+        private set
+    var progress by mutableIntStateOf(-1)
+        private set
+    var notice by mutableIntStateOf(0)
+        private set
+    @Volatile private var skip = false
     var selected by mutableStateOf<SavedScan?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -31,25 +39,69 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
 
     fun open(entry: SavedScan, cloud: List<Point>) {
         if (busy) return
-        selected = entry
-        points = cloud
-        error = 0
-    }
-
-    fun save(cloud: List<Point>) {
-        if (busy || cloud.isEmpty()) return
-        points = cloud
-        selected = null
-        error = 0
         busy = true
+        // Mount the preview immediately while reading the larger model.
+        points = cloud
+        selected = entry
+        error = 0
         scope.launch {
-            val result = withContext(NonCancellable + Dispatchers.IO) { runCatching { store.save(cloud) } }
-            result.onSuccess {
-                selected = it
-                refresh()
-            }.onFailure { error = R.string.save_failed }
+            val result = withContext(Dispatchers.IO) { runCatching { store.scene(entry.uri) } }
+            result.onSuccess { model = it.model }.onFailure { error = R.string.load_failed }
             busy = false
         }
+    }
+
+    fun stopTraining() { skip = true }
+
+    fun build(cloud: List<Point>, views: List<Keyframe>, log: (String) -> Unit) {
+        if (busy) return
+        points = cloud
+        skip = false
+        busy = true
+        progress = 0
+        val started = SystemClock.elapsedRealtime()
+        val trainer = SplatTrainer()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
+                val fit = withContext(Dispatchers.Default) {
+                    runCatching {
+                        trainer.train(views) { percent ->
+                            if (progress != percent) progress = percent
+                            !skip && SystemClock.elapsedRealtime() - started < 60_000
+                        }
+                    }
+                }
+                model = fit.getOrNull()
+                progress = -1
+                val elapsed = SystemClock.elapsedRealtime() - started
+                val status = if (fit.isFailure) "error" else trainer.outcome
+                log("views=${views.size} fit=$status trainMs=$elapsed splats=${model?.splats?.size ?: 0} " +
+                    "before=${trainer.before} after=${trainer.after}\n")
+                if (model == null) notice = when {
+                    skip -> R.string.interrupted
+                    status == "insufficient" -> R.string.need_views
+                    else -> R.string.fallback
+                }
+                persist(cloud)
+            }
+        }
+    }
+
+    fun retry() {
+        val cloud = points ?: return
+        if (busy) return
+        busy = true
+        scope.launch { persist(cloud) }
+    }
+
+    private suspend fun persist(cloud: List<Point>) {
+        error = 0
+        val result = withContext(NonCancellable + Dispatchers.IO) { runCatching { store.save(cloud, model) } }
+        result.onSuccess {
+            selected = it
+            refresh()
+        }.onFailure { error = R.string.save_failed }
+        busy = false
     }
 
     fun delete(entry: SavedScan) {
@@ -65,6 +117,8 @@ internal class ScanLibrary(private val store: ScanStore, private val scope: Coro
     fun close() {
         if (busy) return
         selected = null
+        model = null
+        notice = 0
         points = null
         error = 0
         refresh()

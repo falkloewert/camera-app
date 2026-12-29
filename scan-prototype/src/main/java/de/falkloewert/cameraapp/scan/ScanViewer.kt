@@ -22,9 +22,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
-private class Viewpoint {
-    var yaw by mutableFloatStateOf(.65f)
-    var tilt by mutableFloatStateOf(.45f)
+internal class Viewpoint(model: Model? = null) {
+    var yaw by mutableFloatStateOf(model?.let { atan2(it.back.x, it.back.z) } ?: .65f)
+    var tilt by mutableFloatStateOf(model?.let { asin(it.back.y.coerceIn(-1f, 1f)) } ?: .45f)
     var zoom by mutableFloatStateOf(1f)
     var pan by mutableStateOf(Offset.Zero)
 
@@ -39,13 +39,23 @@ private class Viewpoint {
 internal fun Sketch(library: ScanLibrary, points: List<Point>, restart: () -> Unit) {
     val entry = library.selected
     val busy = library.busy
-    var view by remember { mutableStateOf(Viewpoint()) }
+    val model = library.model
+    val progress = library.progress
+    var view by remember(model) { mutableStateOf(Viewpoint(model)) }
     var confirm by remember { mutableStateOf(false) }
     fun close() {
         if (busy) return
         if (entry == null) confirm = true else library.close()
     }
-    BackHandler { close() }
+    BackHandler { if (progress >= 0) library.stopTraining() else close() }
+    if (progress >= 0) {
+        val host = androidx.compose.ui.platform.LocalView.current
+        DisposableEffect(host) {
+            val original = host.keepScreenOn
+            host.keepScreenOn = true
+            onDispose { host.keepScreenOn = original }
+        }
+    }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
@@ -70,11 +80,26 @@ internal fun Sketch(library: ScanLibrary, points: List<Point>, restart: () -> Un
             }
         }
         Text(entry?.let(::scanDate) ?: stringResource(R.string.sketch), style = MaterialTheme.typography.titleMedium)
-        Text(pluralStringResource(R.plurals.count, points.size, points.size))
-        CloudView(points, Modifier.weight(1f).fillMaxWidth(), view)
+        if (model == null) {
+            Text(pluralStringResource(R.plurals.count, points.size, points.size))
+            CloudView(points, Modifier.weight(1f).fillMaxWidth(), view)
+        } else {
+            Text(stringResource(R.string.splat_count, model.splats.size))
+            SplatView(model, view, Modifier.weight(1f).fillMaxWidth().navigate(view))
+        }
+        if (progress >= 0) {
+            Text(stringResource(R.string.training, progress))
+            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().padding(8.dp))
+            TextButton(onClick = library::stopTraining) { Text(stringResource(R.string.skip)) }
+            return@Column
+        }
         val problem = library.error
-        if (problem != 0) Text(stringResource(problem), color = MaterialTheme.colorScheme.error)
-        else Text(stringResource(if (busy) R.string.saving else R.string.gesture), style = MaterialTheme.typography.bodySmall)
+        when {
+            problem != 0 -> Text(stringResource(problem), color = MaterialTheme.colorScheme.error)
+            busy -> Text(stringResource(if (entry == null) R.string.saving else R.string.loading))
+            library.notice != 0 -> Text(stringResource(library.notice), style = MaterialTheme.typography.bodySmall)
+            else -> Text(stringResource(R.string.gesture), style = MaterialTheme.typography.bodySmall)
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { view.yaw += PI.toFloat() / 4 }) { Text(stringResource(R.string.rotate)) }
             TextButton(onClick = { view.tilt = if (view.tilt >= 1.4f) -1.4f else view.tilt + .35f }) {
@@ -88,10 +113,10 @@ internal fun Sketch(library: ScanLibrary, points: List<Point>, restart: () -> Un
                 val label = stringResource(R.string.zoom_in)
                 Text("+", Modifier.semantics { contentDescription = label }, style = MaterialTheme.typography.headlineSmall)
             }
-            TextButton(onClick = { view = Viewpoint() }) { Text(stringResource(R.string.reset)) }
+            TextButton(onClick = { view = Viewpoint(model) }) { Text(stringResource(R.string.reset)) }
         }
         if (entry == null) {
-            Button(onClick = { library.save(points) }, enabled = !busy) { Text(stringResource(R.string.retry)) }
+            Button(onClick = { library.retry() }, enabled = !busy) { Text(stringResource(R.string.retry)) }
         } else {
             Button(onClick = restart, enabled = !busy) { Text(stringResource(R.string.new_scan)) }
         }

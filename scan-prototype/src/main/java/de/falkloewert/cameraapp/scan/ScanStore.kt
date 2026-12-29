@@ -19,7 +19,7 @@ internal class ScanStore(private val resolver: ContentResolver) {
     private val collection = Downloads.EXTERNAL_CONTENT_URI
     private val folder = "${Environment.DIRECTORY_DOWNLOADS}/Room scans/"
 
-    fun save(points: List<Point>): SavedScan {
+    fun save(points: List<Point>, model: Model? = null): SavedScan {
         require(points.isNotEmpty())
         val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS", Locale.ROOT))
         val values = ContentValues().apply {
@@ -30,7 +30,7 @@ internal class ScanStore(private val resolver: ContentResolver) {
         }
         val uri = checkNotNull(resolver.insert(collection, values))
         try {
-            checkNotNull(resolver.openOutputStream(uri)).use { PointCloudFile.write(it, points) }
+            checkNotNull(resolver.openOutputStream(uri)).use { PointCloudFile.write(it, points, model) }
             check(resolver.update(uri, ContentValues().apply { put(IS_PENDING, 0) }, null, null) == 1)
             return SavedScan(uri, System.currentTimeMillis())
         } catch (e: Exception) {
@@ -50,5 +50,6 @@ internal class ScanStore(private val resolver: ContentResolver) {
     }
 
     fun load(uri: Uri) = checkNotNull(resolver.openInputStream(uri)).use(PointCloudFile::read)
+    fun scene(uri: Uri) = checkNotNull(resolver.openInputStream(uri)).use { PointCloudFile.scene(it) }
     fun delete(scan: SavedScan) = check(resolver.delete(scan.uri, null, null) == 1)
 }

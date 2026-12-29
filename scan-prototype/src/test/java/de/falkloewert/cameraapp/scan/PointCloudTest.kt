@@ -19,6 +19,18 @@ class PointCloudTest {
         assertThrows(IllegalArgumentException::class.java) { PointCloudFile.write(out, emptyList()) }
     }
 
+    @Test fun extendedPlyCanBePreviewedWithoutLoadingTheModel() {
+        val p = Point(.3f, .9f, -2f, 0x112233)
+        val model = Model(Point(0f, 0f, 0f), Point(0f, 0f, 1f), listOf(Gaussian(p, .014f, .75f)))
+        val out = ByteArrayOutputStream()
+        PointCloudFile.write(out, listOf(p), model)
+        val bytes = out.toByteArray()
+        assertEquals(Scene(listOf(p), model), PointCloudFile.scene(bytes.inputStream()))
+        val cut = bytes.copyOf(bytes.size - 1)
+        assertEquals(listOf(p), PointCloudFile.read(cut.inputStream()))
+        assertThrows(EOFException::class.java) { PointCloudFile.scene(cut.inputStream()) }
+    }
+
     @Test fun yuvUsesCropAndInterleavedChroma() {
         val luma = ByteBuffer.wrap(byteArrayOf(16, 16, 82, 82, 0, 0, 16, 16, 82, 82))
         val chroma = byteArrayOf(-128, -128, 90, -16)

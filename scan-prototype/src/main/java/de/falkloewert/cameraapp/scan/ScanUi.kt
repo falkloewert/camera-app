@@ -123,9 +123,11 @@ internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(pluralStringResource(R.plurals.count, guide.count, guide.count),
-                Modifier.align(Alignment.End).widthIn(max = countWidth).then(chip),
-                style = MaterialTheme.typography.labelLarge)
+            Column(Modifier.align(Alignment.End).widthIn(max = countWidth).then(chip),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(pluralStringResource(R.plurals.count, guide.count, guide.count), style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.views, guide.views, MAX_VIEWS), style = MaterialTheme.typography.labelMedium)
+            }
             Spacer(Modifier.weight(1f))
             var hint by remember { mutableIntStateOf(R.string.starting) }
             LaunchedEffect(guide.hint) { if (guide.hint != 0) hint = guide.hint }

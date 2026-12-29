@@ -126,6 +126,7 @@ class ScanActivity : ComponentActivity() {
 
     override fun onPause() {
         if (surface != null) stop("pause")
+        library.stopTraining()
         super.onPause()
     }
 
@@ -133,9 +134,15 @@ class ScanActivity : ComponentActivity() {
         val view = surface ?: return
         view.onPause()
         val points = renderer?.result().orEmpty()
-        renderer?.report(reason)?.let { saveReport(it) }
+        val summary = renderer?.report(reason).orEmpty()
+        val views = if (reason == "stop" || reason == "back") renderer?.views.orEmpty() else emptyList()
         release()
-        if (points.isEmpty()) message = R.string.empty else library.save(points)
+        if (points.isEmpty()) {
+            saveReport(summary + "views=${views.size} fit=empty")
+            message = R.string.empty
+        } else {
+            library.build(points, views) { saveReport(summary + it) }
+        }
     }
 
     private fun saveReport(text: String) {
