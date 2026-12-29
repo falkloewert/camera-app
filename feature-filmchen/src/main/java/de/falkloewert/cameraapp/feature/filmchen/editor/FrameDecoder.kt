@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
@@ -119,6 +120,7 @@ private class FrameCatcher(private val width: Int, private val height: Int) : Au
     }
 
     /** The frame just sent to [surface]. */
+    @SuppressLint("WrongConstant") // the data space of a video is one of those with colors
     fun take(): Bitmap {
         check(arrived.tryAcquire(2, TimeUnit.SECONDS)) { "frame lost" }
         val texture = checkNotNull(texture)
