@@ -240,8 +240,8 @@ internal fun PreviewState.syncPlayer(
         player.volume = if (isMissing || currentId in mutedIds) 0f else 1f
     }
     LaunchedEffect(rates, currentId) { player.setPlaybackRate(rates[currentId] ?: 1.0) }
-    // ExoPlayer's audio sink caps the speed at 8x (DefaultAudioSink.MAX_PLAYBACK_SPEED). Faster pieces tenfold and
-    // more (10x/20x are muted anyway) run video-only in the preview, else the audio clock held picture and line at 8x.
+    // ExoPlayer's audio sink caps the speed at 8x (DefaultAudioSink.MAX_PLAYBACK_SPEED). Faster pieces run
+    // video-only in the preview, else the audio clock held picture and line at 8x; the saved file has their sound.
     var audioDisabled by remember { mutableStateOf(false) }
     LaunchedEffect(rates, currentId) {
         val off = (rates[currentId] ?: 1.0) > MAX_PLAYBACK_WITH_AUDIO

@@ -159,6 +159,17 @@ class FilmchenEditorTest {
         assertEquals(2_000L to 3_000L, layout.spans[1].let { it.startMs to it.endMs })
     }
 
+    @Test fun theTimelineFitsTheFilmWithinItsLimits() {
+        val range = 0.01f..0.5f
+        assertEquals(0.25f, fittingScale(2_000, 500f, range), 1e-6f) // 2 s fill the room
+        assertEquals(0.5f, fittingScale(100, 500f, range), 0f)
+        assertEquals(0.01f, fittingScale(600_000, 500f, range), 0f)
+        assertEquals(0.01f, fittingScale(0, 500f, range), 0f) // no length known yet
+        // The piece just made faster stays wide enough to see.
+        assertEquals(0.4f, fittingScale(50_000, 500f, range, pieceMs = 250, minPiecePx = 100f), 1e-6f)
+        assertEquals(0.25f, fittingScale(2_000, 500f, range, pieceMs = 2_000, minPiecePx = 100f), 1e-6f)
+    }
+
     @Test fun aSlowedPieceIsLongerOnTheTimelineAndOthersStay() {
         val slow = FilmchenEdit.setRate(film, "p1", 0.5)
         val layout = TimelineLayout(slow.clips, emptySet(), pxPerMs = 0.01f, missingWidthPx = 50f)

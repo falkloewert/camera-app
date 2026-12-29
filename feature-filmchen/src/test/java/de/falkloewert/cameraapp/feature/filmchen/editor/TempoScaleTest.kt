@@ -1,36 +1,26 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
-import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Locale
 
 class TempoScaleTest {
-    @Test fun scaleValuesSitOnTheirOwnTickAndOldOneThirdSitsBetweenItsNeighbours() {
-        FilmchenEdit.RATES.forEachIndexed { i, rate -> assertEquals(i.toDouble(), tempoPosition(rate), 0.0) }
-        val third = FilmchenEdit.LEGACY_RATE_THREE_TIMES_SLOWER
-        val between = tempoPosition(third)
-        assertTrue(between > 0.0 && between < 1.0)
-        assertEquals((third - 0.2) / (0.5 - 0.2), between, 1e-9)
-        // The shown value of an old 1/3x stays exact (0,33×) until the user moves the scale.
-        assertEquals("0,33×", FilmchenLabels.tempo(third, Locale.GERMANY))
+    @Test fun everyRateHasItsStepAndPillAndMarksAreOnTheWheel() {
+        assertEquals(FilmchenEdit.RATES.sorted().distinct(), FilmchenEdit.RATES)
+        FilmchenEdit.RATES.forEachIndexed { step, rate -> assertEquals(step, tempoStep(rate)) }
+        assertTrue(FilmchenEdit.RATES.containsAll(TEMPO_STOPS + TEMPO_MARKS))
+        // The old 1/3x is not on it: the wheel starts at the nearest.
+        assertEquals(0.3, FilmchenEdit.RATES[tempoStep(FilmchenEdit.LEGACY_RATE_THREE_TIMES_SLOWER)], 0.0)
     }
 
-    @Test fun nearestSnapsToTheClosestTickAndStaysInRange() {
-        assertEquals(0, tempoNearest(-2.0))
-        assertEquals(0, tempoNearest(0.44))
-        assertEquals(1, tempoNearest(0.6))
-        assertEquals(3, tempoNearest(3.0))
-        assertEquals(9, tempoNearest(42.0))
-    }
-
-    @Test fun kindsSplitAtOne() {
-        assertEquals(TempoKind.SLOW, tempoKind(0.2))
-        assertEquals(TempoKind.SLOW, tempoKind(FilmchenEdit.LEGACY_RATE_THREE_TIMES_SLOWER))
-        assertEquals(TempoKind.NORMAL, tempoKind(1.0))
-        assertEquals(TempoKind.FAST, tempoKind(1.5))
-        assertEquals(TempoKind.FAST, tempoKind(20.0))
+    @Test fun aRateFromTheWheelStandsInTheNearestPlaceButNeverInThatOfNormal() {
+        TEMPO_STOPS.forEachIndexed { stop, rate -> assertEquals(stop, tempoStop(rate)) }
+        fun place(rate: Double) = TEMPO_STOPS[tempoStop(rate)]
+        assertEquals(0.25, place(0.2), 0.0)
+        assertEquals(0.5, place(0.9), 0.0)
+        assertEquals(2.0, place(1.1), 0.0)
+        assertEquals(5.0, place(6.0), 0.0)
+        assertEquals(10.0, place(20.0), 0.0)
     }
 }

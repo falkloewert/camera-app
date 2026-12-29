@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -211,20 +212,46 @@ fun FilmchenEditorScreen(
 
     // Timeline scale and position.
     val missingWidth = with(density) { 56.dp.toPx() }
+    val halfView = LocalConfiguration.current.screenWidthDp.dp / 2
+    // Half the view: the line stands in the middle, so the whole film shows wherever it is (Falk 2026-12-29).
+    fun scaleOf(g: Filmchen, pieceId: String? = null): Float = with(density) {
+        val room = halfView - if (single != null) FIT_MARGIN else FIT_MARGIN_ADD
+        val least = if (single != null) FIT_LEAST else FIT_LEAST_PROJECT
+        fittingScale(
+            g.clips.sumOf { it.filmMs }, room.toPx(), least.toPx() / 1000f..FIT_MOST.toPx() / 1000f,
+            g.clips.firstOrNull { it.id == pieceId }?.filmMs ?: 0, FIT_PIECE.toPx(),
+        )
+    }
     val timeline = remember {
-        EditorTimelineState(with(density) { 24.dp.toPx() } / 1000f).apply {
+        EditorTimelineState(scaleOf(filmchen)).apply {
             if (startAt != null) timeMs = TimelineLayout(filmchen.clips, emptySet(), pxPerMs, 0f).startOf(startAt)
         }
+    }
+    val lengthsKnown = f.clips.none { it.filmMs == 0L }
+    val knownAtFirst = remember { lengthsKnown }
+    LaunchedEffect(lengthsKnown) { if (lengthsKnown && !knownAtFirst) timeline.pxPerMs = scaleOf(f) }
+
+    /** Runs [change]; if it gave a piece another tempo the timeline fits again, in the same frame as the new lengths. */
+    fun refitting(change: () -> Unit) {
+        val rates = editor.filmchen.clips.associate { it.id to it.playbackRate }
+        change()
+        val changed = editor.filmchen.clips.firstOrNull { it.playbackRate != (rates[it.id] ?: it.playbackRate) } ?: return
+        timeline.pxPerMs = scaleOf(editor.filmchen, changed.id)
     }
 
     val committed = remember(f.clips, missing) { TimelineLayout(f.clips, missing, 1f, missingWidth) }
     val shown = remember(timeline.draft?.clips ?: f.clips, missing, timeline.pxPerMs) { TimelineLayout(timeline.draft?.clips ?: f.clips, missing, timeline.pxPerMs, missingWidth) }
-    val viewX = timeline.dragX ?: shown.xOf(timeline.timeMs)
     var before by remember { mutableStateOf(committed) }
-    LaunchedEffect(committed) {
-        // The one place for every edit, also undo and lengths filled in later: the line stays in the selected piece.
+    // The one place for every edit, also undo and lengths filled in later: the line stays in the selected piece. Known
+    // while composing: written a frame later, the timeline flashed at the old time in the new lengths.
+    val timeMs = if (before === committed) timeline.timeMs else {
         val pending = timeline.pendingTime
-        timeline.timeMs = committed.timeAfter(if (pending != null) committed else before, editor.selectedId, pending ?: timeline.timeMs)
+        committed.timeAfter(if (pending != null) committed else before, editor.selectedId, pending ?: timeline.timeMs)
+    }
+    val viewX = timeline.dragX ?: shown.xOf(timeMs)
+    LaunchedEffect(committed) {
+        if (before === committed) return@LaunchedEffect
+        timeline.timeMs = timeMs
         timeline.pendingTime = null
         before = committed
     }
@@ -341,9 +368,9 @@ fun FilmchenEditorScreen(
     val clipsRestoreFailed = stringResource(R.string.filmchen_clips_restore_failed)
     val resources = context.resources
     var renaming by remember { mutableStateOf(false) }
-    val shownSpan = committed.timedAt(timeline.timeMs)
+    val shownSpan = committed.timedAt(timeMs)
     val stillSpan = committed.timed.firstOrNull { !it.missing && it.piece.id == preview.stillId }
-    val stillScale = preview.stillScale(committed, timeline.timeMs, shownSpan, stillSpan, media)
+    val stillScale = preview.stillScale(committed, timeMs, shownSpan, stillSpan, media)
 
     fun restoreUris(targets: List<String>) {
         if (restoring || targets.isEmpty()) return
@@ -444,7 +471,7 @@ fun FilmchenEditorScreen(
                 missing = shownSpan?.first?.missing == true,
                 trashedDaysLeft = if (readOnly) FilmchenLabels.daysLeft(f.clipsTrashedAt ?: 0L, now()).takeIf { it > 0 } else null,
                 trashEndsOn = f.clipsTrashedAt?.let(FilmchenLabels::trashEndsOn),
-                progress = if (committed.totalMs > 0) timeline.timeMs.toFloat() / committed.totalMs else 0f,
+                progress = if (committed.totalMs > 0) timeMs.toFloat() / committed.totalMs else 0f,
                 modifier = Modifier.weight(1f),
             )
             // The control row lies on the timeline's top band, the second marks are below the pieces.
@@ -460,7 +487,7 @@ fun FilmchenEditorScreen(
                 }
                 if (timeline.reorder == null) {
                     TimeRow(
-                        timeMs = timeline.timeMs,
+                        timeMs = timeMs,
                         totalMs = committed.totalMs,
                         playing = preview.playWanted,
                         looping = looping != null,
@@ -479,11 +506,11 @@ fun FilmchenEditorScreen(
                         },
                         onUndo = {
                             tempoOpen = false
-                            editor.undo()
+                            refitting { editor.undo() }
                         },
                         onRedo = {
                             tempoOpen = false
-                            editor.redo()
+                            refitting { editor.redo() }
                         },
                         onFrame = { step ->
                             player.pause()
@@ -584,9 +611,10 @@ fun FilmchenEditorScreen(
                     )
                     is EditorBar.Tempo -> TempoScale(
                         rate = shownBar.piece.playbackRate,
-                        // Fading out, a scale still settling must not write over an undo.
+                        lengthMs = shownBar.piece.lengthMs,
+                        // Fading out, a wheel still held must not write over an undo.
                         onRate = { next ->
-                            if (tempoOpen && editor.selectedId == shownBar.piece.id) editor.apply { FilmchenEdit.setRate(it, shownBar.piece.id, next) }
+                            if (tempoOpen && editor.selectedId == shownBar.piece.id) refitting { editor.apply { FilmchenEdit.setRate(it, shownBar.piece.id, next) } }
                         },
                         onBack = { tempoOpen = false },
                     )
@@ -666,6 +694,14 @@ fun FilmchenEditorScreen(
 }
 
 private enum class Sheet { FORMAT, ADD, REMOVED, PROJECT }
+
+// The timeline's scale when it opens and after a new tempo: the film fills the way from the line to the view's edge.
+private val FIT_MARGIN = 16.dp
+private val FIT_MARGIN_ADD = 56.dp // with the plus behind the last piece
+private val FIT_LEAST = 8.dp // per second: a minute is about a view wide, longer ones run on
+private val FIT_LEAST_PROJECT = 24.dp // many pieces, each to be told apart
+private val FIT_MOST = 240.dp
+private val FIT_PIECE = 48.dp
 
 private const val PEEK_STEP_MS = 40L
 private const val PROBES_AT_ONCE = 4

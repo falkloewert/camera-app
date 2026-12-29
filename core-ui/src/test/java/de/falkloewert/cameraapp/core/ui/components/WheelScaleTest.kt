@@ -77,4 +77,12 @@ class WheelScaleTest {
         assertTrue(steps.crossesStroke(3f, 4f))
         assertFalse(steps.crossesStroke(3f, 3f))
     }
+
+    @Test fun withoutAWayOutTheFirstStepStandsRightBesideTheSecond() {
+        val steps = StepScale(5, marks = setOf(0, 4), wayOut = false)
+        assertEquals((0..4).map(Int::toFloat), (0..4).map { steps.position(it.toFloat()) })
+        assertEquals(listOf(0f, 0f, 1f, 1f, 4f), listOf(-1f, 0.4f, 0.6f, 1.4f, 9f).map(steps::value))
+        assertEquals((0..4).toList(), steps.strokesIn(0f..4f).toList())
+        assertEquals(listOf(0f, 4f), steps.strokesIn(0f..4f).mapNotNull(steps::markAt))
+    }
 }

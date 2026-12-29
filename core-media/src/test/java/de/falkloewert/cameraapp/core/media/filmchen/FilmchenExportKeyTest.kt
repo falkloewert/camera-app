@@ -57,9 +57,8 @@ class FilmchenExportKeyTest {
         assertFalse(FilmchenEdit.setRate(done, "p1", 0.5).finished)
         assertNotEquals(FilmchenEdit.setRate(done, "p1", 0.5).exportKey(), FilmchenEdit.setRate(done, "p1", 0.2).exportKey())
         assertNotEquals(FilmchenEdit.setRate(done, "p1", 2.0).exportKey(), FilmchenEdit.setRate(done, "p1", 0.5).exportKey())
-        // The automatic mute stays after going back to 1x (the user decides), so the key is the old one once sound is on again.
         val back = FilmchenEdit.setRate(FilmchenEdit.setRate(done, "p1", 0.5), "p1", 1.0)
-        assertTrue(FilmchenEdit.setMuted(back, "p1", false).finished)
+        assertTrue(back.finished)
     }
 
     @Test fun oldSlowTemposKeepTheirExportKeysAndNewRatesGetTheirOwn() {
@@ -72,10 +71,10 @@ class FilmchenExportKeyTest {
         assertEquals(legacyKeyWithTempo("x2"), old2.exportKey())
         assertEquals(legacyKeyWithTempo("x3"), old3.exportKey())
         // The same rate picked on the new scale has the same key as the old 0.5x, so nothing looks changed (same sound too).
-        val newHalf = FilmchenEdit.setMuted(FilmchenEdit.setRate(film, "p1", 0.5), "p1", false)
+        val newHalf = FilmchenEdit.setRate(film, "p1", 0.5)
         assertEquals(old2.exportKey(), newHalf.exportKey())
         // Faster 2x must not collide with the old slow 2x token.
-        val newFast = FilmchenEdit.setMuted(FilmchenEdit.setRate(film, "p1", 2.0), "p1", false)
+        val newFast = FilmchenEdit.setRate(film, "p1", 2.0)
         assertNotEquals(old2.exportKey(), newFast.exportKey())
         assertNotEquals(legacyKeyWithTempo("x2"), newFast.exportKey())
     }
