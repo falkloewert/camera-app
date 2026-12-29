@@ -2,7 +2,10 @@
     <string name="app_name">Room scan</string>
     <string name="intro">Walk slowly through the room and sweep every wall and corner. Sharp high-resolution photos are collected across the whole space for local 3D reconstruction.</string>
     <string name="photos_count">Photos %1$d</string>
-    <string name="capture_saved">Saved %1$d sharp photos (%2$d×%3$d) for local 3D GPU build</string>
+    <plurals name="capture_saved">
+        <item quantity="one">Saved %1$d sharp photo (%2$d×%3$d) for local 3D GPU build</item>
+        <item quantity="other">Saved %1$d sharp photos (%2$d×%3$d) for local 3D GPU build</item>
+    </plurals>
     <string name="ready">Stop to build your scene or keep moving sideways</string>
     <string name="finish">Views complete · Stop to build your scene</string>
     <string name="corner">Keep the corner in view and move sideways</string>

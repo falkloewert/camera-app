@@ -100,7 +100,7 @@ internal fun Sketch(library: ScanLibrary, points: List<Point>, restart: () -> Un
             problem != 0 -> Text(stringResource(problem), color = MaterialTheme.colorScheme.error)
             busy -> Text(stringResource(if (entry == null) R.string.saving else R.string.loading))
             captured != null -> Text(
-                stringResource(R.string.capture_saved, captured.frameCount, captured.width, captured.height),
+                pluralStringResource(R.plurals.capture_saved, captured.frameCount, captured.frameCount, captured.width, captured.height),
                 style = MaterialTheme.typography.bodySmall,
             )
             library.notice != 0 -> Text(stringResource(library.notice), style = MaterialTheme.typography.bodySmall)
