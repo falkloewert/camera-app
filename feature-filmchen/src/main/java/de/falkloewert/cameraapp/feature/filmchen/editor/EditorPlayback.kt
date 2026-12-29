@@ -60,6 +60,11 @@ internal class PreviewState {
     val stills = mutableStateMapOf<String, Bitmap>()
     // The player's own picture, for a photo not decoded ahead yet; it may come a little before its piece starts.
     var delivered by mutableStateOf<Pair<Bitmap, Long>?>(null)
+    // The film time ‹ › went to: its frame comes from [FrameWindow] at once, the player follows once the steps rest
+    // ([stepSought]) and shows it itself a moment later ([stepArrived]).
+    var steppedTo by mutableStateOf<Long?>(null)
+    var stepSought by mutableStateOf(false)
+    var stepArrived by mutableStateOf(false)
 }
 
 /** The preview player: every timed piece (playable or missing placeholder) as a 1:1 playlist. */
@@ -130,6 +135,7 @@ internal fun PreviewState.syncPlayer(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
+                if (isPlaying) steppedTo = null
                 // The zoom runs on its own clock while playing: start it where the player is now.
                 if (isPlaying) still = still?.copy(offsetMs = player.currentPosition, shownAtNanos = System.nanoTime())
             }
@@ -140,6 +146,7 @@ internal fun PreviewState.syncPlayer(
 
             override fun onRenderedFirstFrame() {
                 still = null // a video frame is on screen
+                if (stepSought) stepArrived = true
                 compare?.leftAt?.let { if (playlistNo > it) compare = null } // the player shows the chosen level itself
             }
 
@@ -307,8 +314,7 @@ internal fun PreviewState.stillScale(
 /**
  * Tempo in the preview: the piece's playback rate, pitch kept, as the export does it, so picture and sound of an
  * unmuted piece are the same in both.
- * ponytail: the rate switches when the player reaches the next piece, the first frames of a piece may still run at the
- * old rate; per-piece speed in the player (or a preview built by the Transformer) if that is visible.
+ * ponytail: the rate switches on the app thread when the player reaches the next piece, a frame late at most.
  */
 private fun ExoPlayer.setPlaybackRate(rate: Double) {
     playbackParameters = PlaybackParameters(rate.toFloat())

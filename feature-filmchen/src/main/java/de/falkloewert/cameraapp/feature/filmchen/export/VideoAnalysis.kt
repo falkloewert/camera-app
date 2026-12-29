@@ -67,14 +67,19 @@ internal suspend fun analyzeVideo(
 private const val MIN_INTERVAL_US = 12_000L
 private const val POLL_US = 5_000L
 
-private fun decode(
+/**
+ * Hands out the decoded frames from [startUs] until [endUs]; true = the video ended before. [toSurface]: each is on the
+ * codec's surface by then, otherwise it is still in its slot.
+ */
+internal fun decode(
     source: MediaExtractor,
     codec: MediaCodec,
     startUs: Long,
     endUs: Long,
     checkActive: () -> Unit,
+    toSurface: Boolean = false,
     frame: (slot: Int, us: Long) -> Unit,
-) {
+): Boolean {
     val info = MediaCodec.BufferInfo()
     var inputDone = false
     var lastActivity = SystemClock.elapsedRealtime()
@@ -100,16 +105,20 @@ private fun decode(
         }
         val slot = codec.dequeueOutputBuffer(info, if (fed) 0 else POLL_US)
         if (slot < 0) continue
+        val us = info.presentationTimeUs
+        val last = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+        val picture = info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0
+        // Stop on decoded PTS, not input PTS: a B frame before the cut may follow a reference beyond it.
+        val past = picture && us >= endUs
+        val wanted = picture && !past && us >= startUs
+        if (toSurface) codec.releaseOutputBuffer(slot, wanted)
         try {
-            // Stop on decoded PTS, not input PTS: a B frame before the cut may follow a reference beyond it.
-            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                if (info.presentationTimeUs >= endUs) return
-                if (info.presentationTimeUs >= startUs) frame(slot, info.presentationTimeUs)
-            }
-            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+            if (wanted) frame(slot, us)
         } finally {
-            codec.releaseOutputBuffer(slot, false)
+            if (!toSurface) codec.releaseOutputBuffer(slot, false)
         }
+        if (past) return false
+        if (last) return true
         lastActivity = SystemClock.elapsedRealtime()
     }
 }

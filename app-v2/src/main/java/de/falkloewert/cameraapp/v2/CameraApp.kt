@@ -240,7 +240,16 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
             val folder = filmchenEditor?.folder
             val video = filmchenEditor?.video
             val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null }
-            BackHandler(onBack = viewModel::closeFilmchenEditor)
+            val madeFrom = filmchenEditor?.madeFrom
+            val leave = {
+                if (madeFrom != null && editing != null) {
+                    // Untouched it goes away again, and with it this editor (below).
+                    controller.undoProject(editing.folder, madeFrom.current, onKept = viewModel::closeFilmchenEditor)
+                } else {
+                    viewModel.closeFilmchenEditor()
+                }
+            }
+            BackHandler(onBack = leave)
             when {
                 // Waits for the start's reconcile, so the editor never saves over a stale manifest.
                 !filmchen.scanned -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
@@ -266,13 +275,13 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                         },
                     ),
                 )
-                editing == null -> LaunchedEffect(folder) { viewModel.closeFilmchenEditor() }
+                editing == null -> LaunchedEffect(folder) { viewModel.backToVideo() }
                 else -> FilmchenEditorScreen(
                     filmchen = editing,
                     name = FilmchenLabels.name(editing, rememberDateText()),
                     onSave = controller::replace,
                     onSaveToGallery = { uri, onDone -> controller.saveToGallery(editing.folder, uri, onDone) },
-                    onBack = viewModel::closeFilmchenEditor,
+                    onBack = leave,
                     startAt = filmchenEditor?.at,
                     startAdding = filmchenEditor?.adding == true,
                     onContinueFilming = {

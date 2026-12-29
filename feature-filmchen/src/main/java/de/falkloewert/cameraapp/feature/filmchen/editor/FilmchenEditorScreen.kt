@@ -296,9 +296,77 @@ fun FilmchenEditorScreen(
     val comparable = editor.selected?.takeIf { !readOnly && !it.photo && it.uri !in missing && exportJob !is ExportJob.Running }?.id
     val (compared, layers) = preview.compareLayers(comparable, f, missing, stabilized, scope)
 
+    fun seekPlayer(t: Long) {
+        preview.steppedTo = null
+        player.seekFilm(committed, t)
+    }
+
     fun setTime(t: Long) {
         timeline.timeMs = t.coerceIn(0, committed.totalMs)
-        player.seekFilm(committed, timeline.timeMs)
+        seekPlayer(timeline.timeMs)
+    }
+
+    // The frames around the line, for ‹ › without a wait.
+    val window = remember { FrameWindow(context.applicationContext) }
+    LaunchedEffect(window) { window.run() }
+    fun placeAt(t: Long): FramePlace? = committed.timedAt(t)?.takeIf { (span, _) -> !span.missing && !span.piece.photo }?.let { (span, offset) ->
+        FramePlace.of(span.piece, offset, if (span.piece.stabilize) stabilized.of(span.piece) else null)
+    }
+    val place = placeAt(timeMs)
+    val windowRests = preview.playWanted || exportJob is ExportJob.Running
+    LaunchedEffect(place, windowRests) {
+        if (place == null || windowRests) return@LaunchedEffect window.rest()
+        if (preview.steppedTo != timeMs) {
+            // While the line moves the player needs the processor, and every place would be the wrong one a moment later.
+            window.rest()
+            media.awaitPlayer()
+            delay(FRAMES_REST_MS)
+        }
+        window.follow(place.uri, place.us, committed.timedAt(timeMs)?.first?.let { infos[it.piece.uri]?.frameMs } ?: DEFAULT_FRAME_MS)
+    }
+    val steppedHere = preview.steppedTo == timeMs && !preview.playing && (!preview.stepArrived || layers.any { it.visible })
+    // Past the decoded frames the last one stays until the player has the next.
+    val lastStep = remember(place?.uri, steppedHere) { arrayOfNulls<Bitmap>(1) }
+    val stepped = if (!steppedHere || place == null) null else {
+        window.frames?.takeIf { it.uri == place.uri }?.at(place.us, place.endUs)?.also { lastStep[0] = it } ?: lastStep[0]
+    }
+    LaunchedEffect(preview.steppedTo) {
+        val t = preview.steppedTo ?: return@LaunchedEffect
+        if (preview.stepSought) return@LaunchedEffect
+        delay(STEP_REST_MS)
+        player.seekFilm(committed, t)
+        preview.stepSought = true
+    }
+
+    /** One frame of the clip at the line, at its own rate (30 or 60 fps); missing placeholders and photos step by [FRAME_MS]. */
+    fun stepFrame(step: Int) {
+        player.pause()
+        val now = timeline.timeMs
+        val (span, offset) = committed.timedAt(now) ?: return
+        if (span.missing) return setTime(now + step * FRAME_MS)
+        val byGrid = stepFilmTime(
+            spanStartMs = span.startMs,
+            pieceStartMs = span.piece.startMs,
+            pieceFilmMs = span.piece.filmMs,
+            rate = span.piece.playbackRate,
+            offsetMs = offset,
+            frameMs = infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS,
+            step = step,
+        )
+        val byFrames = placeAt(now)?.let { window.frames?.stepFrom(it, span.piece.playbackRate, span.piece.filmMs, step) }
+            ?.let { span.startMs + it }?.takeIf { if (step > 0) it > now else it < now }
+        val next = (byFrames ?: byGrid).coerceIn(0, committed.totalMs)
+        val there = placeAt(next)
+        if (there == null) return setTime(next)
+        if (window.frames?.takeIf { it.uri == there.uri }?.at(there.us, there.endUs) != null) {
+            timeline.timeMs = next
+            preview.stepSought = false
+        } else {
+            setTime(next)
+            preview.stepSought = true
+        }
+        preview.stepArrived = false
+        preview.steppedTo = next
     }
 
     // The exact frame under a moving trim handle.
@@ -343,7 +411,7 @@ fun FilmchenEditorScreen(
 
     val gestures = timeline.gestures(
         editor, player, f, shown, viewX, missing, missingWidth, density, haptic,
-        seekPlayer = { player.seekFilm(committed, it) }, setTime = ::setTime,
+        seekPlayer = ::seekPlayer, setTime = ::setTime,
         slide = { from, to -> timeline.slide(scope, from, to) },
     )
     ReorderAutoScroll(timeline.reorder)
@@ -454,7 +522,7 @@ fun FilmchenEditorScreen(
                         key(layer.on) {
                             CompareLayerView(
                                 layer, player, active = span != null && preview.currentId == span.piece.id, playing = preview.playing, looping = span != null && looping?.piece?.id == span.piece.id,
-                                rate = span?.playbackRate ?: 1.0, moved = { timeline.timeMs to preview.playlistNo }, fit = compared?.fit == true,
+                                rate = span?.playbackRate ?: 1.0, moved = { Triple(timeline.timeMs, preview.playlistNo, preview.stepSought) }, fit = compared?.fit == true,
                             )
                         }
                     }
@@ -467,6 +535,7 @@ fun FilmchenEditorScreen(
                 stillFit = stillSpan?.piece?.fit == true,
                 still = preview.still?.bitmap,
                 stillScale = stillScale,
+                stepped = stepped,
                 peek = peek,
                 stabilizing = shownSpan?.first?.piece?.takeIf { p -> wanted.any { it.id == p.id } && stabilized.of(p) == null && stabilized.pending(p) }
                     ?.let { p -> { stabilized.progressOf(p) } },
@@ -507,6 +576,7 @@ fun FilmchenEditorScreen(
                                 val from = looping?.startMs ?: 0
                                 val to = looping?.endMs ?: committed.totalMs
                                 if (timeline.timeMs < from || timeline.timeMs >= to - 50) setTime(from)
+                                else if (preview.steppedTo != null && !preview.stepSought) seekPlayer(timeline.timeMs)
                                 player.play()
                             }
                         },
@@ -519,25 +589,7 @@ fun FilmchenEditorScreen(
                             refitting { editor.redo() }
                         },
                         onFrame = { step ->
-                            player.pause()
-                            // One frame of the clip at the line, at its own rate (30 or 60 fps); missing placeholders step by FRAME_MS.
-                            val at = committed.timedAt(timeline.timeMs)
-                            if (at == null || at.first.missing) {
-                                setTime(timeline.timeMs + step * FRAME_MS)
-                            } else {
-                                val (span, offset) = at
-                                setTime(
-                                    stepFilmTime(
-                                        spanStartMs = span.startMs,
-                                        pieceStartMs = span.piece.startMs,
-                                        pieceFilmMs = span.piece.filmMs,
-                                        rate = span.piece.playbackRate,
-                                        offsetMs = offset,
-                                        frameMs = infos[span.piece.uri]?.frameMs ?: DEFAULT_FRAME_MS,
-                                        step = step,
-                                    ),
-                                )
-                            }
+                            stepFrame(step)
                             editor.followLine(committed, timeline.timeMs)
                         },
                     )
@@ -719,6 +771,8 @@ private val FIT_PIECE = 48.dp
 
 private const val PEEK_STEP_MS = 40L
 private const val PROBES_AT_ONCE = 4
+private const val FRAMES_REST_MS = 200L // the line stands: decode the frames around it
+private const val STEP_REST_MS = 250L // no further tap on ‹ ›: the player follows
 private val FLING_FROM = 1000.dp // per second; placing the line by hand stays well below
 private val FLING_UNTIL = 20.dp // per second
 private const val FLING_FRICTION = 1.5f

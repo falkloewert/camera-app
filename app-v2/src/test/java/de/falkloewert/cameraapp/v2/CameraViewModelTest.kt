@@ -1165,7 +1165,28 @@ class CameraViewModelTest {
 
         vm.addedToProject("2026-12-07", adding = true)
 
-        assertEquals(EditorRequest("2026-12-07", "content://stored/1", adding = true), vm.filmchenEditor.value)
+        val made = vm.filmchenEditor.value!!
+        assertEquals(EditorRequest("2026-12-07", "content://stored/1", adding = true, madeFrom = made.madeFrom), made)
+    }
+
+    @Test
+    fun backFromAProjectJustMadeByThePlusLeadsToTheVideoWithItsCut() {
+        vm = CameraViewModel(engine, captures = FakeCaptures(listOf(galleryVideo(1))))
+        startSession()
+        vm.openVideoEditor(galleryVideo(1))
+        val draft = vm.filmchenEditor.value!!.video!!
+        vm.updateDraft(draft.current.copy(format = "1:1"))
+
+        vm.addedToProject("2026-12-07", adding = true)
+        vm.backToVideo()
+        assertEquals("1:1", vm.filmchenEditor.value!!.video!!.current.format)
+        assertEquals(draft.original, vm.filmchenEditor.value!!.video!!.original)
+
+        // Chosen in "Add to project" it is where the video should go: back leads to the gallery.
+        vm.addedToProject("2026-12-07")
+        vm.backToVideo()
+        assertNull(vm.filmchenEditor.value)
+        assertNotNull(vm.gallery.value)
     }
 
     @Test

@@ -1919,6 +1919,42 @@ class FilmchenControllerTest {
     }
 
     @Test
+    fun aProjectJustMadeFromAVideoGoesWithoutATraceUnlessThereIsMoreInIt() = runTest {
+        val filmchen = controller()
+        val cut = FilmchenEdit.trim(draft(), "p1", 500, 3_000)
+        var folder = ""
+        var kept = false
+        filmchen.addToProject(null, cut) { folder = it!! }
+        runCurrent()
+
+        filmchen.undoProject(folder, cut) { kept = true }
+        runCurrent()
+        assertFalse(kept)
+        assertTrue(filmchen.state.value.all.isEmpty())
+        assertTrue(FilmchenStore(dir.root).loadAll().isEmpty())
+        assertTrue("the video stays", media.trashed.isEmpty())
+
+        filmchen.addToProject(null, cut) { folder = it!! }
+        runCurrent()
+        val made = filmchen.state.value.all.single()
+        // An edit still on its way to the store counts too.
+        filmchen.replace(made, FilmchenEdit.setMuted(made, "p1", true)) {}
+        filmchen.undoProject(folder, cut) { kept = true }
+        runCurrent()
+        assertTrue(kept)
+        assertTrue(filmchen.state.value.all.single().clips.single().muted)
+
+        filmchen.addToProject(null, cut) { folder = it!! }
+        runCurrent()
+        filmchen.rename(folder, "Trip")
+        kept = false
+        filmchen.undoProject(folder, cut) { kept = true }
+        runCurrent()
+        assertTrue("it has a name", kept)
+        assertEquals(2, filmchen.state.value.all.size)
+    }
+
+    @Test
     fun aDraftIsNeverSavedByTheStore() = runTest {
         val filmchen = controller()
         var conflict = false

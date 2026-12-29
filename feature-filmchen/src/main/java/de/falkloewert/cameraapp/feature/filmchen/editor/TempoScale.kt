@@ -24,6 +24,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
+import de.falkloewert.cameraapp.core.ui.components.Presence
 import de.falkloewert.cameraapp.core.ui.components.StepWheelPill
 import de.falkloewert.cameraapp.core.ui.components.WheelCell
 import de.falkloewert.cameraapp.core.ui.components.pillSurface
@@ -50,12 +51,12 @@ internal fun tempoStop(rate: Double): Int {
 private fun nearest(rates: List<Double>, rate: Double): Int = rates.indices.minBy { abs(ln(rates[it] / rate)) }
 
 internal val BAR_HEIGHT = 84.dp
-private val BACK_ROOM = 55.dp // a 411 dp wide phone still has it in the middle
+private val BUTTON_ROOM = 55.dp // a 411 dp wide phone still has it in the middle
 
 /**
  * The tempo of a piece, like the speed of a time lapse: the common ones in a pill, dragged sideways it is a wheel with
  * all of them, the badge above says how long the piece of [lengthMs] gets. [onRate] comes with a tap or when the finger
- * lets go, so a drag is one undo step and the timeline does not jump along.
+ * lets go, so a drag is one undo step and the timeline does not jump along. Left the way back, right the one to 1x.
  */
 @Composable
 internal fun TempoScale(rate: Double, lengthMs: Long, onRate: (Double) -> Unit, onBack: () -> Unit) {
@@ -67,12 +68,16 @@ internal fun TempoScale(rate: Double, lengthMs: Long, onRate: (Double) -> Unit, 
     // The badge needs the room above the pill.
     BoxWithConstraints(Modifier.fillMaxWidth().height(BAR_HEIGHT).padding(bottom = 4.dp), contentAlignment = Alignment.BottomStart) {
         // In the middle, right under the timeline's line; only a narrow screen makes it give way to the back button.
-        val start = maxOf((maxWidth - CameraUiMetrics.WheelWidth) / 2, BACK_ROOM)
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.padding(start = 6.dp).size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        ) {
-            Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = stringResource(R.string.filmchen_editor_tempo_back))
+        val start = maxOf((maxWidth - CameraUiMetrics.WheelWidth) / 2, BUTTON_ROOM)
+        RoundButton(R.drawable.ic_chevron_left, stringResource(R.string.filmchen_editor_tempo_back), Modifier.padding(start = 6.dp), onClick = onBack)
+        // On a narrow screen there is no room for it, the pill has 1x too.
+        if (maxWidth >= start + CameraUiMetrics.WheelWidth + BUTTON_ROOM) {
+            Presence(
+                if (abs(shown - 1.0) < FilmchenEdit.RATE_TOLERANCE) Presence.DIMMED else Presence.SHOWN,
+                Modifier.align(Alignment.BottomEnd).padding(end = 6.dp),
+            ) {
+                RoundButton(R.drawable.ic_replay, stringResource(R.string.filmchen_editor_tempo_reset), onClick = { onRate(1.0) })
+            }
         }
         Box(Modifier.padding(start = start).width(CameraUiMetrics.WheelWidth), contentAlignment = Alignment.Center) {
             Box(Modifier.pillSurface(MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -99,5 +104,12 @@ internal fun TempoScale(rate: Double, lengthMs: Long, onRate: (Double) -> Unit, 
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RoundButton(icon: Int, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Icon(painterResource(icon), contentDescription = description)
     }
 }

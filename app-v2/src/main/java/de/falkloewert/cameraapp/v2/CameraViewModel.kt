@@ -915,11 +915,17 @@ class CameraViewModel(
 
     /**
      * "Add to project" worked: the project's editor takes the video's place, at its piece, unless that one was closed meanwhile.
-     * [adding]: it asks right away what comes next.
+     * [adding]: it was made only to add more, so it asks right away what comes next, and [backToVideo] can undo it.
      */
     fun addedToProject(folder: String, adding: Boolean = false) {
         val video = _filmchenEditor.value?.video ?: return
-        openFilmchenEditor(folder, video.source.uri, adding)
+        afterPhotos { _filmchenEditor.value = EditorRequest(folder, video.source.uri, adding = adding, madeFrom = video.takeIf { adding }) }
+    }
+
+    /** The open project is gone again: back to the video it was made from, else to the gallery. */
+    fun backToVideo() {
+        val video = _filmchenEditor.value?.madeFrom ?: return closeFilmchenEditor()
+        _filmchenEditor.value = EditorRequest("", video = video)
     }
 
     /**
@@ -951,8 +957,7 @@ class CameraViewModel(
     }
 
     /** [at]: the clip to begin at. */
-    fun openFilmchenEditor(folder: String, at: String? = null, adding: Boolean = false) =
-        afterPhotos { _filmchenEditor.value = EditorRequest(folder, at, adding = adding) }
+    fun openFilmchenEditor(folder: String, at: String? = null) = afterPhotos { _filmchenEditor.value = EditorRequest(folder, at) }
 
     /** Back leads to the gallery: as it was left, or to all captures if the editor was opened from the camera. */
     fun closeFilmchenEditor() {
@@ -1024,9 +1029,16 @@ class CameraViewModel(
 
 /**
  * The editor of the Filmchen [folder] is open, first at the clip [at]; [adding]: with the choice of what to add. With
- * [video] it edits that single gallery video instead ([folder] is empty then).
+ * [video] it edits that single gallery video instead ([folder] is empty then). [madeFrom]: the video the project was just
+ * made from to add more, back leads there as long as nothing was.
  */
-data class EditorRequest(val folder: String, val at: String? = null, val video: VideoDraft? = null, val adding: Boolean = false)
+data class EditorRequest(
+    val folder: String,
+    val at: String? = null,
+    val video: VideoDraft? = null,
+    val adding: Boolean = false,
+    val madeFrom: VideoDraft? = null,
+)
 
 /**
  * The gallery is open, first at the capture [start]; null = at the overview. [filmchenTab]: its tab with the Filmchen.

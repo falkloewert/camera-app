@@ -2,6 +2,7 @@ package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -17,9 +18,17 @@ import androidx.media3.exoplayer.image.ImageDecoder
  */
 internal fun photoDecodeLimitPx(displayWidthPx: Int, displayHeightPx: Int): Int = minOf(displayWidthPx, displayHeightPx) * 2 - 1
 
-/** ExoPlayer's renderers with photos decoded only as large as the preview needs. */
-@OptIn(UnstableApi::class)
+/** ExoPlayer's renderers with photos decoded only as large as the preview needs, and no gap between two pieces (#389). */
+@OptIn(UnstableApi::class, ExperimentalApi::class)
 internal class PreviewRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+    init {
+        // A second decoder has the next piece's first frame ready. With one, a cut that is no key frame stopped picture
+        // and sound for 0.2 to 0.5 s while it decoded up to there.
+        experimentalSetEnableMediaCodecVideoRendererPrewarming(true)
+        // The speed counts from now on, not only once the sound buffered at the old speed (half a second) is played.
+        setEnableAudioOutputPlaybackParameters(true)
+    }
+
     override fun getImageDecoderFactory(context: Context): ImageDecoder.Factory {
         // The physical display, not the window: the player outlives split screen and unfolding.
         val display = Util.getCurrentDisplayModeSize(context)

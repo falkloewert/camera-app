@@ -502,6 +502,22 @@ class FilmchenController(
         }
     }
 
+    /**
+     * Back right after a single video became a new project by [addToProject] (#389): one that is still just the video as
+     * in [draft] goes again without a trace. [onKept] runs on [scope] if it is more by now, or could not go.
+     */
+    fun undoProject(folder: String, draft: Filmchen, onKept: () -> Unit) {
+        var kept = false
+        mutate(done = { ok -> if (kept || !ok) onKept() }) {
+            val made = all.firstOrNull { it.folder == folder } ?: return@mutate this
+            kept = made.exportKey() != draft.exportKey() || made.customName != null || made.removed != draft.removed ||
+                made.film != null || made.cuts != null || made.deletedAt != null || target.folder == folder
+            if (kept) return@mutate this
+            store.remove(folder)
+            copy(all = all - made)
+        }
+    }
+
     /** Name and day index of a new Filmchen: not the folder of a recording or a new one on its way, nor one on disk without a manifest. */
     private suspend fun Snapshot.freeFolder(): Pair<String, Int> {
         val taken = all.map { it.folder } + scanOrEmpty().map { it.folder } + listOfNotNull(_state.value.pendingFolder, _state.value.recordingInto)

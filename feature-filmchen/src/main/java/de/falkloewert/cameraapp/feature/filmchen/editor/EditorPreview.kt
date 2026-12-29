@@ -58,6 +58,7 @@ internal fun Preview(
     still: Bitmap?,
     stillFit: Boolean,
     stillScale: Float,
+    stepped: Bitmap?,
     peek: Bitmap?,
     stabilizing: (() -> Float)?,
     note: String?,
@@ -97,6 +98,9 @@ internal fun Preview(
                     contentScale = if (stillFit) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground).graphicsLayer { scaleX = stillScale; scaleY = stillScale },
                 )
+            }
+            stepped?.let {
+                Image(it.asImageBitmap(), contentDescription = null, contentScale = if (fit) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize().background(CameraChromeColors.cameraChromeBackground))
             }
             if (missing && peek == null) {
                 Column(

@@ -155,6 +155,11 @@ class EditorMedia(context: Context) {
         playerReady.complete(Unit)
     }
 
+    /** Until [playerStarted], but not forever. */
+    suspend fun awaitPlayer() {
+        withTimeoutOrNull(PLAYER_FIRST_MS) { playerReady.await() }
+    }
+
     /** Null = the clip is gone or unreadable ("Clip fehlt"). Does not queue behind the timeline's frames (#336). */
     suspend fun info(uri: String): ClipInfo? = probeClip(appContext, uri)
 
@@ -172,7 +177,7 @@ class EditorMedia(context: Context) {
             still(uri, sizePx)
         } else {
             // The film first: decoding the frames beside it held up its start (#336).
-            withTimeoutOrNull(PLAYER_FIRST_MS) { playerReady.await() }
+            awaitPlayer()
             read(uri) { r -> r.getScaledFrameAtTime(timeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, sizePx, sizePx) }
         }
         return frame?.also { frames.put(key, it) }
