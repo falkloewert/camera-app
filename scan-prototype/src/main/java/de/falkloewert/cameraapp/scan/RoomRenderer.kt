@@ -7,6 +7,7 @@ import android.opengl.Matrix
 import android.os.SystemClock
 import com.google.ar.core.*
 import com.google.ar.core.exceptions.NotYetAvailableException
+import com.google.ar.core.exceptions.ResourceExhaustedException
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -165,7 +166,7 @@ internal class RoomRenderer(
                 val lens = Lens(camera.textureIntrinsics, grid)
                 if (map.begin(depth.timestamp, eye, forward, frame.timestamp)) {
                     val before = map.totalAdded
-                    val snapshot = if (fresh && kotlin.math.abs(depth.timestamp - frame.timestamp) <= 50_000_000L) {
+                    val snapshot = if (fresh && frame.matches(depth.timestamp, 50_000_000L)) {
                         val lensPose = LensPose(eye, pose.xAxis.vector(), pose.yAxis.vector(), axis.vector())
                         lensPose.takeIf { frames.wants(frame.timestamp, it) }
                     } else null
@@ -202,6 +203,11 @@ internal class RoomRenderer(
         }
     }
 }
+
+// Android camera and AR frame timestamps need not share a time base.
+private fun Frame.matches(time: Long, tolerance: Long): Boolean =
+    time > 0L && (kotlin.math.abs(time - timestamp) <= tolerance ||
+        kotlin.math.abs(time - androidCameraTimestamp) <= tolerance)
 
 private fun FloatArray.vector() = Point(this[0], this[1], this[2])
 
@@ -252,10 +258,11 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
                 val (y, u, v) = cpu.planes.map { Channel(it.buffer, it.rowStride, it.pixelStride) }
                 CameraColor(cpu.width, cpu.height, axes, y, u, v)
             } catch (_: NotYetAvailableException) { null }
+            catch (_: ResourceExhaustedException) { null }
         }
         try {
             if (snapshot != null) colors?.let {
-                if (kotlin.math.abs(checkNotNull(image).timestamp - frame.timestamp) <= 35_000_000L) frames.add(capture(it, snapshot))
+                if (frame.matches(checkNotNull(image).timestamp, 35_000_000L)) frames.add(capture(it, snapshot))
             }
             return sampleDepth(pose, map, seconds) { x, y ->
                 colors?.sample((x + .5f) / grid.width, (y + .5f) / grid.height) ?: 0xffffff
