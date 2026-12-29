@@ -75,6 +75,9 @@ internal fun previewPlayer(context: Context): ExoPlayer =
         // because ImageRenderer finishes early while the next video's renderers wait in STATE_ENABLED,
         // freezing player.currentPosition in 1 s jumps (androidx/media #3286).
         .experimentalSetDynamicSchedulingEnabled(false)
+        // Sound goes on into the next piece without waiting for the picture. Else a piece shorter than the sound's
+        // buffer never starts: the sound waits for more, that for the picture to be done, that for the sound's clock.
+        .enablePerStreamMediaProgression(true)
         .build()
         .apply {
             setSeekParameters(SeekParameters.EXACT)

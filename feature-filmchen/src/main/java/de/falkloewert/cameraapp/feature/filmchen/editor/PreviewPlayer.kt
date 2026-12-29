@@ -6,6 +6,9 @@ import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink.AudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.image.BitmapFactoryImageDecoder
 import androidx.media3.exoplayer.image.ImageDecoder
 
@@ -25,9 +28,18 @@ internal class PreviewRenderersFactory(context: Context) : DefaultRenderersFacto
         // A second decoder has the next piece's first frame ready. With one, a cut that is no key frame stopped picture
         // and sound for 0.2 to 0.5 s while it decoded up to there.
         experimentalSetEnableMediaCodecVideoRendererPrewarming(true)
-        // The speed counts from now on, not only once the sound buffered at the old speed (half a second) is played.
-        setEnableAudioOutputPlaybackParameters(true)
     }
+
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+        DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            // The speed counts from now on, not only once the sound buffered at the old speed (half a second) is played.
+            .setEnableAudioOutputPlaybackParameters(true)
+            .setAudioTrackBufferSizeProvider { min, encoding, mode, frameSize, sampleRate, bitrate, maxSpeed ->
+                // Android plays only once the buffer is full, and media3 makes it 8 times as long for a speed of 8.
+                AudioTrackBufferSizeProvider.DEFAULT.getBufferSizeInBytes(min, encoding, mode, frameSize, sampleRate, bitrate, minOf(maxSpeed, 2.0))
+            }
+            .build()
 
     override fun getImageDecoderFactory(context: Context): ImageDecoder.Factory {
         // The physical display, not the window: the player outlives split screen and unfolding.
