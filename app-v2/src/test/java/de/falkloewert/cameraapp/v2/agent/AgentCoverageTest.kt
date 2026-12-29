@@ -75,6 +75,7 @@ class AgentCoverageTest {
         val withoutCommand = mapOf(
             GalleryTool.SLO_RANGE to "noch nicht, der Kamera-Agent kann keine Aufnahme in der Galerie auswählen",
             GalleryTool.SLO_COPY to "noch nicht, der Kamera-Agent kann keinen Galerie-Export starten",
+            GalleryTool.SLO_SHARE_ORIGINAL to "noch nicht, der Kamera-Agent kann keine Aufnahme in der Galerie auswählen",
         )
         assertEquals(GalleryTool.entries.toSet(), withoutCommand.keys)
     }

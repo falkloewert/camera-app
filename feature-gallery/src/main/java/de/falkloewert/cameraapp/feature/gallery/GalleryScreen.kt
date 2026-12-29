@@ -92,6 +92,7 @@ fun GalleryScreen(
     val bin = remember(allTrash, leaving) { allTrash?.filter { it.uri !in leaving } }
     val binGrid = rememberLazyGridState()
     var asking by remember { mutableStateOf(emptyList<Capture>()) }
+    var sharing by remember { mutableStateOf(emptyList<Capture>()) }
     var trashing by remember { mutableStateOf(false) }
     // Brought back: the viewer turns to it, the overview scrolls there.
     var goTo by remember { mutableStateOf<String?>(null) }
@@ -172,6 +173,11 @@ fun GalleryScreen(
         }
     }
 
+    if (sharing.isNotEmpty()) Sharing(sharing) { error ->
+        sharing = emptyList()
+        error?.let(::say)
+    }
+
     BackHandler {
         when {
             selecting -> chosen = emptySet()
@@ -233,8 +239,8 @@ fun GalleryScreen(
                         Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) {
                             if (marked.size > SHARE_LIMIT) {
                                 say(resources.getString(R.string.gallery_share_limit, SHARE_LIMIT))
-                            } else if (!share(context, marked)) {
-                                say(resources.getString(R.string.gallery_no_app))
+                            } else {
+                                sharing = marked
                             }
                         }
                         Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete), enabled = !trashing) { moveToTrash(marked.map { it.uri }) }

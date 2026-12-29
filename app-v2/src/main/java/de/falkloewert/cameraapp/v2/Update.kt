@@ -6,6 +6,8 @@ import android.content.pm.ApplicationInfo
 import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
+import de.falkloewert.cameraapp.core.media.SHARED_DIR
+import de.falkloewert.cameraapp.core.media.fileAuthority
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -121,11 +123,6 @@ class Updater(context: Context) {
         const val TIMEOUT_MS = 15_000
     }
 }
-
-/** Cache folder the FileProvider serves (res/xml/file_paths.xml): the update APK and shared Protokoll files. */
-const val SHARED_DIR = "shared"
-
-fun fileAuthority(context: Context) = "${context.packageName}.files"
 
 /** Where „Update“ on Info & Hilfe stands; [Available] also puts a dot on the „?“. */
 sealed interface UpdateStatus {
