@@ -158,11 +158,19 @@ internal fun Viewer(
     HdrWindow(hdr)
 
     val noApp = stringResource(R.string.gallery_no_app)
-    fun hand(opened: Boolean) {
-        if (!opened) scope.launch {
+    fun say(text: String) {
+        scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(noApp)
+            snackbar.showSnackbar(text)
         }
+    }
+    fun hand(opened: Boolean) {
+        if (!opened) say(noApp)
+    }
+    var sharing by remember { mutableStateOf(emptyList<Capture>()) }
+    if (sharing.isNotEmpty()) Sharing(sharing) { error ->
+        sharing = emptyList()
+        error?.let(::say)
     }
 
     var down by remember { mutableFloatStateOf(0f) }
@@ -236,6 +244,7 @@ internal fun Viewer(
                         saving = capture to selected
                     }
                 },
+                onShareOriginal = { hand(share(context, listOf(capture))) }.takeIf { range?.edited == true },
             )
         }
         Presence(presence, Modifier.align(Alignment.BottomCenter)) {
@@ -256,7 +265,7 @@ internal fun Viewer(
                             if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
                         })
                     }
-                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs, range != null) {
+                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs, range) {
                         touches++
                         video.seek(it)
                     }
@@ -267,9 +276,11 @@ internal fun Viewer(
                         return@Row
                     }
                     Action(R.drawable.ic_gallery_overview, stringResource(R.string.gallery_overview)) { onOverview() }
-                    val shareLabel = stringResource(if (showOriginal) R.string.gallery_share_original else R.string.gallery_share)
                     val editLabel = stringResource(if (showOriginal) R.string.gallery_edit_original else R.string.gallery_edit)
-                    Action(R.drawable.ic_gallery_share, shareLabel) { hand(share(context, listOf(capture))) }
+                    Action(R.drawable.ic_gallery_share, stringResource(R.string.gallery_share)) {
+                        video.pause()
+                        sharing = listOf(capture)
+                    }
                     Action(R.drawable.ic_gallery_edit, editLabel) { hand(edit(context, capture)) }
                     // A clip in a Filmchen's folder is the Filmchen's to delete.
                     if (capture.filmchen == null) Action(R.drawable.ic_gallery_delete, stringResource(R.string.gallery_delete)) { onTrash(capture) }
@@ -280,7 +291,13 @@ internal fun Viewer(
 }
 
 @Composable
-private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() -> Unit)?, onSave: (() -> Unit)?) {
+private fun TopControls(
+    capture: Capture,
+    onBack: () -> Unit,
+    onOpenWith: (() -> Unit)?,
+    onSave: (() -> Unit)?,
+    onShareOriginal: (() -> Unit)?,
+) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -316,6 +333,14 @@ private fun TopControls(capture: Capture, onBack: () -> Unit, onOpenWith: (() ->
                         onSave()
                     },
                 )
+                if (onShareOriginal != null) DropdownMenuItem(
+                    text = { Text(stringResource(R.string.gallery_share_original)) },
+                    modifier = Modifier.testTag(GalleryTool.SLO_SHARE_ORIGINAL.name),
+                    onClick = {
+                        menu = false
+                        onShareOriginal()
+                    },
+                )
                 DropdownMenuItem(text = {
                     Text(stringResource(if (onSave != null) R.string.gallery_open_original else R.string.gallery_open_with))
                 }, onClick = {
@@ -346,22 +371,24 @@ internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = tr
 }
 
 @Composable
-private fun SeekRow(positionMs: Long, durationMs: Long, alignWithRange: Boolean, onSeek: (Long) -> Unit) {
+private fun SeekRow(positionMs: Long, durationMs: Long, range: SlowMotion?, onSeek: (Long) -> Unit) {
     // At high playback speed the player's clock can briefly run ahead of the final sample.
     val position = positionMs.coerceIn(0, durationMs)
-    val side = if (alignWithRange) Modifier.widthIn(min = SLOW_LABEL_WIDTH) else Modifier
+    val side = if (range != null) Modifier.widthIn(min = SLOW_LABEL_WIDTH) else Modifier
     val label = stringResource(R.string.gallery_position)
+    // The slider follows the file like the handles above it, the clock what the viewer sees.
+    fun clock(ms: Long) = durationText(range?.playedMs(ms) ?: ms)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(durationText(position), modifier = side, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+        Text(clock(position), modifier = side, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
         Slider(
             value = position.toFloat(),
             onValueChange = { onSeek(it.toLong()) },
             valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
             // The default dark gray would vanish in the darker scrim.
-            colors = if (alignWithRange) SliderDefaults.colors(inactiveTrackColor = CameraChromeColors.primaryGlyph.copy(alpha = 0.3f)) else SliderDefaults.colors(),
+            colors = if (range != null) SliderDefaults.colors(inactiveTrackColor = CameraChromeColors.primaryGlyph.copy(alpha = 0.3f)) else SliderDefaults.colors(),
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = label },
         )
-        Text(durationText(durationMs), modifier = side, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
+        Text(clock(durationMs), modifier = side, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
     }
 }
 

@@ -12,11 +12,13 @@ import androidx.media3.common.SpeedParameters
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.MdtaMetadataEntry
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.Transformer
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import java.io.File
@@ -25,12 +27,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** Encode a regular video, capping real-time sections at 30 fps. Called from the viewer on Main. */
+/** Encodes a regular video into [out], capping real-time sections at 30 fps. Called on Main. */
 @OptIn(UnstableApi::class, ExperimentalApi::class)
-internal suspend fun saveSlowMotionCopy(context: Context, source: Capture, range: SlowMotion): String {
+internal suspend fun renderSlowMotion(context: Context, source: Capture, range: SlowMotion, out: File) {
     val result = CompletableDeferred<Unit>()
     val transformer = Transformer.Builder(context)
         .setVideoMimeType(MimeTypes.VIDEO_H264)
+        // The capture rate marks a slow motion, other apps might slow the finished clip down once more.
+        .setMuxerFactory(InAppMp4Muxer.Factory { entries ->
+            entries.removeIf { it is MdtaMetadataEntry && it.key == MdtaMetadataEntry.KEY_ANDROID_CAPTURE_FPS }
+        })
         .addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 result.complete(Unit)
@@ -49,13 +55,20 @@ internal suspend fun saveSlowMotionCopy(context: Context, source: Capture, range
         .setSpeed(SpeedParameters(speeds, true))
         .setFrameRate(30)
         .build()
-    val out = File.createTempFile("slo-copy-", ".mp4", context.cacheDir)
     try {
         transformer.start(item, out.path)
         result.await()
-        return withContext(Dispatchers.IO) { publishCopy(context, source, out) }
     } finally {
         if (!result.isCompleted) transformer.cancel()
+    }
+}
+
+internal suspend fun saveSlowMotionCopy(context: Context, source: Capture, range: SlowMotion): String {
+    val out = File.createTempFile("slo-copy-", ".mp4", context.cacheDir)
+    try {
+        renderSlowMotion(context, source, range, out)
+        return withContext(Dispatchers.IO) { publishCopy(context, source, out) }
+    } finally {
         out.delete()
     }
 }

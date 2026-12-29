@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import de.falkloewert.cameraapp.core.media.SHARED_DIR
+import de.falkloewert.cameraapp.core.media.fileAuthority
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
