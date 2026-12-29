@@ -2,7 +2,6 @@ package de.falkloewert.cameraapp.feature.gallery
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
-import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -17,20 +16,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Serial thumbnail decoder and LRU cache for the gallery video filmstrip.
+ * Serial thumbnail decoder and single-map access-ordered LRU cache for the *active* video's floating filmstrip.
  *
- * Mirrors [DetailReader] and `EditorMedia`:
- * - One [MediaMetadataRetriever] at a time on a single-threaded IO dispatcher; [close] dispatches `release()` onto the
- *   same dispatcher so an in-flight decode never loses its retriever underneath it.
- * - Target decode size scales from the video's upright aspect ratio so the *short* side fills the strip height cleanly.
- * - [nearest] returns the temporally closest already-decoded frame for the same URI so tiles stay filled and never
- *   stretch or flicker while sharper frames decode.
+ * - Keyed by fixed video-time tile index `k` (`tile k` covers `[k * tileDurationMs, (k + 1) * tileDurationMs]`) so
+ *   tiles glide smoothly with the video instead of swapping content in place.
+ * - One single `LinkedHashMap` in access order (evicts oldest-used, cleared on URI or tile-duration change) so cache
+ *   and lookup can never diverge or retain stale videos.
+ * - [nearest] only falls back to neighbors within [MAX_NEAREST_MS] so wrong distant frames never appear.
+ * - [close] dispatches `retriever.release()` onto the same serial IO dispatcher (mirroring [DetailReader]).
  */
 internal class FilmstripCache(context: Context) {
     private val appContext = context.applicationContext
     private val decoding = Dispatchers.IO.limitedParallelism(1)
-    private val cache = LruCache<FrameKey, ImageBitmap>(MAX_FRAMES)
-    private val byUri = HashMap<String, MutableMap<Long, ImageBitmap>>()
+
+    private val lock = Any()
+    private var cachedUri: String? = null
+    private var cachedTileMs: Long = 0L
+    private val tiles = object : LinkedHashMap<Int, CachedTile>(MAX_TILES + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, CachedTile>): Boolean = size > MAX_TILES
+    }
 
     @Volatile
     private var closed = false
@@ -39,21 +43,37 @@ internal class FilmstripCache(context: Context) {
     private var videoWidth: Int = 0
     private var videoHeight: Int = 0
 
-    /** Incremented on the main thread each time a new thumbnail lands in [cache], triggering a Canvas redraw. */
+    /** Incremented on the main thread when a new frame arrives, triggering a Canvas redraw. */
     var version by mutableIntStateOf(0)
         private set
 
-    /** Temporally closest decoded frame already cached for [uri], or null if none exist yet. */
-    fun nearest(uri: String, timeMs: Long): ImageBitmap? {
-        synchronized(byUri) {
-            val map = byUri[uri] ?: return null
+    /** Switches cache scope to `(uri, tileDurationMs)`, discarding tiles of any previous video or tile grid. */
+    fun bind(uri: String, tileDurationMs: Long) {
+        synchronized(lock) {
+            if (cachedUri == uri && cachedTileMs == tileDurationMs) return
+            cachedUri = uri
+            cachedTileMs = tileDurationMs
+            tiles.clear()
+        }
+    }
+
+    /**
+     * Returns the decoded frame for [tileIndex] or the temporally closest cached neighbor within [MAX_NEAREST_MS],
+     * or null if none exist nearby (tile stays dark rather than showing a distant frame).
+     */
+    fun nearest(uri: String, tileDurationMs: Long, tileIndex: Int): ImageBitmap? {
+        if (tileDurationMs <= 0L) return null
+        val maxStep = (MAX_NEAREST_MS / tileDurationMs).toInt().coerceAtLeast(1)
+        synchronized(lock) {
+            if (cachedUri != uri || cachedTileMs != tileDurationMs) return null
+            tiles[tileIndex]?.let { return it.image }
             var best: ImageBitmap? = null
-            var bestDist = Long.MAX_VALUE
-            for ((t, bmp) in map) {
-                val dist = abs(t - timeMs)
-                if (dist < bestDist) {
+            var bestDist = Int.MAX_VALUE
+            for ((k, entry) in tiles) {
+                val dist = abs(k - tileIndex)
+                if (dist <= maxStep && dist < bestDist) {
                     bestDist = dist
-                    best = bmp
+                    best = entry.image
                 }
             }
             return best
@@ -61,13 +81,23 @@ internal class FilmstripCache(context: Context) {
     }
 
     /**
-     * Decodes a thumbnail near [timeMs] (keyframe when [precise] is false, exact frame when true) sized so its shorter
-     * upright edge covers [stripHeightPx]. Returns immediately if already cached.
+     * Decodes tile [tileIndex] centered at [timeMs] (keyframe when [precise] is false, exact frame when true) sized so
+     * its shorter upright side covers [stripHeightPx].
      */
-    suspend fun load(uri: String, timeMs: Long, stripHeightPx: Int, precise: Boolean): ImageBitmap? {
-        val key = FrameKey(uri, timeMs, precise)
-        cache[key]?.let { return it }
-        if (!precise) cache[FrameKey(uri, timeMs, precise = true)]?.let { return it }
+    suspend fun load(
+        uri: String,
+        tileDurationMs: Long,
+        tileIndex: Int,
+        timeMs: Long,
+        stripHeightPx: Int,
+        precise: Boolean,
+    ): ImageBitmap? {
+        synchronized(lock) {
+            if (cachedUri == uri && cachedTileMs == tileDurationMs) {
+                val existing = tiles[tileIndex]
+                if (existing != null && (!precise || existing.precise)) return existing.image
+            }
+        }
         val decoded = try {
             withContext(decoding) {
                 if (closed) return@withContext null
@@ -82,16 +112,14 @@ internal class FilmstripCache(context: Context) {
             null
         } ?: return null
 
-        cache.put(key, decoded)
-        synchronized(byUri) {
-            val map = byUri.getOrPut(uri) { LinkedHashMap() }
-            map[timeMs] = decoded
-            while (map.size > MAX_FRAMES) {
-                val firstKey = map.keys.firstOrNull() ?: break
-                map.remove(firstKey)
-            }
+        val stored = synchronized(lock) {
+            if (cachedUri != uri || cachedTileMs != tileDurationMs) return@synchronized false
+            val current = tiles[tileIndex]
+            if (current != null && current.precise && !precise) return@synchronized false
+            tiles[tileIndex] = CachedTile(decoded, precise)
+            true
         }
-        version++
+        if (stored) version++
         return decoded
     }
 
@@ -103,8 +131,11 @@ internal class FilmstripCache(context: Context) {
             retriever = null
             openUri = null
         }
-        cache.evictAll()
-        synchronized(byUri) { byUri.clear() }
+        synchronized(lock) {
+            tiles.clear()
+            cachedUri = null
+            cachedTileMs = 0L
+        }
     }
 
     private fun open(uri: String): MediaMetadataRetriever? {
@@ -130,10 +161,11 @@ internal class FilmstripCache(context: Context) {
         }
     }
 
-    private data class FrameKey(val uri: String, val timeMs: Long, val precise: Boolean)
+    private class CachedTile(val image: ImageBitmap, val precise: Boolean)
 
     private companion object {
-        const val MAX_FRAMES = 96
+        const val MAX_TILES = 96
+        const val MAX_NEAREST_MS = 1_500L
     }
 }
 

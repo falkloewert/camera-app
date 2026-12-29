@@ -121,7 +121,7 @@ internal fun Viewer(
     var zoomed by remember { mutableStateOf(false) }
     var hdr by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
-    var stripZoomed by remember { mutableStateOf(false) }
+    var stripOpen by remember { mutableStateOf(false) }
     var preciseTime by remember { mutableStateOf(false) }
     // Every touch of the controls keeps them a while longer over a playing video.
     var touches by remember { mutableIntStateOf(0) }
@@ -146,7 +146,7 @@ internal fun Viewer(
         zoomed = false
         hdr = false
         dragging = false
-        stripZoomed = false
+        stripOpen = false
         preciseTime = false
         settled?.let(onSeen)
         video.pause()
@@ -274,16 +274,18 @@ internal fun Viewer(
                 ) {
                     if (!capture.photo) {
                         if (range != null) {
-                            // Dim and lock while the filmstrip is scrubbing or zoomed (scales no longer match).
-                            Locked(video.scrubbing || stripZoomed) {
-                                SlowMotionRow(range, onChange = { next, position ->
-                                    touches++
-                                    video.pause()
-                                    video.setRange(next)
-                                    video.seek(position)
-                                }, onFinish = {
-                                    if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
-                                })
+                            // Hide while the floating filmstrip occupies this band; lock while scrubbing on the slider.
+                            Presence(if (stripOpen) Presence.GONE else Presence.SHOWN) {
+                                Locked(video.scrubbing) {
+                                    SlowMotionRow(range, onChange = { next, position ->
+                                        touches++
+                                        video.pause()
+                                        video.setRange(next)
+                                        video.seek(position)
+                                    }, onFinish = {
+                                        if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
+                                    })
+                                }
                             }
                         }
                         key(capture.uri) {
@@ -297,14 +299,12 @@ internal fun Viewer(
                                 uri = capture.uri,
                                 positionMs = position,
                                 durationMs = effectiveDuration,
-                                ready = mine && video.ready,
                                 enabled = active,
                                 alignWithRange = range != null,
                                 preciseTime = preciseTime && mine,
                                 canStepBack = index?.canStep(position, -1, video.afterPlayback) == true,
                                 canStepForward = index?.canStep(position, 1, video.afterPlayback) == true,
                                 stripCache = stripCache,
-                                fallbackStill = tiles.cached(capture.uri),
                                 onScrubStart = {
                                     touches++
                                     preciseTime = true
@@ -316,7 +316,7 @@ internal fun Viewer(
                                     video.scrubEnd(capture.uri, capture.durationMs)
                                 },
                                 onDragChange = { dragging = it },
-                                onZoomedChange = { stripZoomed = it },
+                                onStripOpenChange = { stripOpen = it },
                                 onTalkBackSeek = {
                                     touches++
                                     preciseTime = true

@@ -3,303 +3,290 @@ package de.falkloewert.cameraapp.feature.gallery
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.roundToLong
 
-/** Result of one frame tick in [FilmstripZoom]. */
-internal data class ZoomTick(
-    val zoomEntered: Boolean = false,
+/** Result of a move or idle tick inside [FineScrubSession]. */
+internal data class ScrubStep(
+    val positionMs: Long,
+    val stripOpen: Boolean,
+    val stripToggled: Boolean = false,
+    val preloadDue: Boolean = false,
     val positionChanged: Boolean = false,
-    val positionMs: Long = 0L,
 )
 
 /**
- * Pure state machine for the Apple-Photos-style expanding video filmstrip:
- * - At rest (`zoomProgress == 0`) the strip covers `[0, durationMs]`.
- * - Keeping the finger within [DWELL_RADIUS_DP] for [DWELL_TRIGGER_MS] zooms the strip smoothly into a finer window
- *   around the cursor while keeping the time under the cursor fixed (no lag, cursor always 1:1 with the finger).
- * - Touching inside [THUMB_DEAD_ZONE_DP] of the cursor preserves the exact frame via a grab offset; touching farther
- *   away jumps inside the *currently visible* window (also when re-grabbing mid-zoom-out).
- * - Pushing past the strip's left or right end (into the `‹`/`›` margin) pans the zoomed window smoothly while keeping
- *   [cursorFrac] clamped to `0..1`.
- * - Releasing zooms smoothly back out to `[0, durationMs]` along nested windows so [cursorFrac] stays in `0..1` at
- *   every intermediate frame.
+ * Pure state machine for one gallery video scrub gesture combining:
+ * - Normal mode: 1:1 Material 3 slider scrubbing via piecewise-linear anchor mapping ([mapAnchoredSlider]) so the thumb
+ *   never jumps, never runs backward against the finger, and always reaches 0 and [durationMs].
+ * - Fine filmstrip mode: opens after dwelling [DWELL_TRIGGER_MS] within [DWELL_RADIUS_DP] (for videos >=
+ *   [MIN_STRIP_DURATION_MS]); moving right advances time at fine scale (`fineVisibleMs / stripWidthDp`), pushing past
+ *   the slider ends auto-scrolls continuously, and a deliberate brisk swipe ([EXIT_SWIPE_DP] net within
+ *   [EXIT_WINDOW_MS]) exits back to the normal slider without lifting the finger.
  */
-internal class FilmstripZoom {
-    var durationMs: Long = 0L
+internal class FineScrubSession(
+    val durationMs: Long,
+    val sliderWidthDp: Float,
+    val stripWidthDp: Float,
+    startPositionMs: Long,
+    downXDp: Float,
+    startTimeMs: Long,
+) {
+    /** Visible time span of the floating filmstrip when open. */
+    val fineVisibleMs: Double =
+        if (durationMs < MIN_STRIP_DURATION_MS) durationMs.toDouble()
+        else min(durationMs / MIN_ZOOM_FACTOR, MAX_FINE_WINDOW_MS)
+
+    val canOpenStrip: Boolean = durationMs >= MIN_STRIP_DURATION_MS && stripWidthDp > 0f && sliderWidthDp > 0f
+
+    var stripOpen: Boolean = false
         private set
-    var zoomProgress: Double = 0.0
-        private set
-    var windowStartMs: Double = 0.0
-        private set
-    var visibleMs: Double = 0.0
-        private set
-    var positionDoubleMs: Double = 0.0
-        private set
-    var active: Boolean = false
-        private set
-    var zoomed: Boolean = false
+
+    var positionDoubleMs: Double
         private set
 
     val positionMs: Long
         get() = positionDoubleMs.roundToLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
 
-    /** Visual cursor position on the strip, strictly inside `[0f, 1f]`. */
-    val cursorFrac: Float
-        get() = if (visibleMs <= 0.0) 0f else ((positionDoubleMs - windowStartMs) / visibleMs).toFloat().coerceIn(0f, 1f)
+    /** True if the initial touch landed outside [THUMB_DEAD_ZONE_DP] and jumped immediately. */
+    val jumpedOnDown: Boolean
 
-    /** True while a frame loop needs to advance dwell detection, zoom animation or edge scrolling. */
-    val needsTick: Boolean
-        get() = active || zoomProgress > 0.0
+    /** True once the dwell pre-warm point ([PRELOAD_DWELL_MS]) has been reached so frames decode ahead of opening. */
+    var preloadStarted: Boolean = false
+        private set
 
-    /** True while the strip is zoomed in enough to fetch high-resolution zoomed frames and lock SlowMotionRow. */
-    val isZoomedIn: Boolean
-        get() = zoomProgress > 0.01
+    private var anchorFingerDp: Float = downXDp.coerceIn(0f, sliderWidthDp.coerceAtLeast(0f))
+    private var anchorThumbDp: Float = 0f
+    private var anchorLocked: Boolean = false
+    private var fingerXDp: Float = downXDp
+    private var dwellXDp: Float = downXDp
+    private var dwellStartMs: Long = startTimeMs
+    private var lastTickMs: Long = startTimeMs
 
-    /** True when zoom animation has finished and no edge scroll is running (safe to decode exact zoomed frames). */
-    val settledZoom: Boolean
-        get() = active && zoomed && zoomProgress >= 0.999 && edgeOvershootDp() == 0f
+    // Sliding window of recent samples for brisk-swipe exit detection inside the open filmstrip.
+    private val recent = ArrayDeque<Sample>()
 
-    private var trackWidthDp: Float = 0f
-    private var fingerXDp: Float = 0f
-    private var grabOffsetFrac: Float = 0f
-    private var grabEstablished: Boolean = false
-    private var dwellXDp: Float = 0f
-    private var dwellMs: Long = 0L
-    private var panOutRatio: Double = 0.0
-
-    /** Syncs idle playback/step position from the player when the user is not touching the strip. */
-    fun syncFromPlayer(positionMs: Long, durationMs: Long) {
-        if (active) return
-        val safeDur = durationMs.coerceAtLeast(0L)
-        if (safeDur != this.durationMs) {
-            this.durationMs = safeDur
-            if (zoomProgress <= 0.0) {
-                windowStartMs = 0.0
-                visibleMs = safeDur.toDouble()
-            } else {
-                visibleMs = computeVisibleMs(zoomProgress).coerceAtLeast(0.0)
-                windowStartMs = windowStartMs.coerceIn(0.0, max(0.0, safeDur - visibleMs))
-            }
-        }
-        positionDoubleMs = positionMs.coerceIn(0L, safeDur).toDouble()
-    }
-
-    /** Resets everything when switching to a different video or cancelling on rotation. */
-    fun reset(positionMs: Long = 0L, durationMs: Long = 0L) {
-        val safeDur = durationMs.coerceAtLeast(0L)
-        this.durationMs = safeDur
-        zoomProgress = 0.0
-        windowStartMs = 0.0
-        visibleMs = safeDur.toDouble()
-        positionDoubleMs = positionMs.coerceIn(0L, safeDur).toDouble()
-        active = false
-        zoomed = false
-        grabOffsetFrac = 0f
-        grabEstablished = false
-        dwellMs = 0L
-        panOutRatio = 0.0
-    }
-
-    /**
-     * Finger landed on the strip at [downXDp] (relative to strip's left edge, width [trackWidthDp]).
-     * Returns true if the touch landed outside [THUMB_DEAD_ZONE_DP] and immediately jumped to a new position.
-     */
-    fun down(downXDp: Float, trackWidthDp: Float, livePositionMs: Long, liveDurationMs: Long): Boolean {
-        val safeDur = liveDurationMs.coerceAtLeast(0L)
-        this.trackWidthDp = trackWidthDp
-        if (this.durationMs != safeDur) {
-            this.durationMs = safeDur
-            if (zoomProgress <= 0.0) {
-                windowStartMs = 0.0
-                visibleMs = safeDur.toDouble()
-            } else {
-                visibleMs = computeVisibleMs(zoomProgress)
-                windowStartMs = windowStartMs.coerceIn(0.0, max(0.0, safeDur - visibleMs))
-            }
-        } else if (zoomProgress <= 0.0) {
-            windowStartMs = 0.0
-            visibleMs = safeDur.toDouble()
-        }
-        positionDoubleMs = livePositionMs.coerceIn(0L, safeDur).toDouble()
-        fingerXDp = downXDp
-        dwellXDp = downXDp
-        dwellMs = 0L
-        active = true
-        // Re-grabbing while zooming back out stays in zoom seamlessly.
-        zoomed = zoomProgress > 0.0 && canZoom()
-
-        if (safeDur <= 0L || trackWidthDp <= 0f || visibleMs <= 0.0) {
-            grabOffsetFrac = 0f
-            grabEstablished = true
-            return false
-        }
-
-        val currentThumbXDp = cursorFrac * trackWidthDp
-        return if (abs(downXDp - currentThumbXDp) > THUMB_DEAD_ZONE_DP) {
-            grabOffsetFrac = 0f
-            grabEstablished = true
-            val frac = (downXDp / trackWidthDp).coerceIn(0f, 1f)
-            positionDoubleMs = (windowStartMs + frac * visibleMs).coerceIn(0.0, safeDur.toDouble())
-            true
+    init {
+        val clamped = startPositionMs.coerceIn(0L, durationMs.coerceAtLeast(0L))
+        if (durationMs <= 0L || sliderWidthDp <= 0f) {
+            positionDoubleMs = clamped.toDouble()
+            jumpedOnDown = false
+            anchorLocked = true
         } else {
-            // Inside dead zone: defer grab offset until drag actually begins or dwell-zoom triggers,
-            // because a playing video keeps advancing the cursor while the finger rests.
-            grabOffsetFrac = 0f
-            grabEstablished = false
-            false
+            val thumbDp = thumbDpOf(clamped.toDouble())
+            if (abs(downXDp - thumbDp) > THUMB_DEAD_ZONE_DP) {
+                val clampedX = downXDp.coerceIn(0f, sliderWidthDp)
+                positionDoubleMs = (clampedX / sliderWidthDp).toDouble() * durationMs
+                anchorFingerDp = clampedX
+                anchorThumbDp = clampedX
+                anchorLocked = true
+                jumpedOnDown = true
+            } else {
+                positionDoubleMs = clamped.toDouble()
+                anchorLocked = false
+                jumpedOnDown = false
+            }
         }
+    }
+
+    /** Locks the slider anchor once dragging crosses touch slop after a dead-zone touch. */
+    fun beginDrag(livePositionMs: Long) {
+        if (!anchorLocked) lockSliderAnchor(livePositionMs)
+    }
+
+    /** Processes a horizontal pointer move at [nextFingerXDp] and monotonic [uptimeMs]. */
+    fun moveTo(nextFingerXDp: Float, uptimeMs: Long, livePositionMs: Long): ScrubStep {
+        if (durationMs <= 0L || sliderWidthDp <= 0f) return ScrubStep(0L, stripOpen)
+        val beforeMs = positionMs
+        val dxDp = nextFingerXDp - fingerXDp
+        fingerXDp = nextFingerXDp
+        lastTickMs = max(lastTickMs, uptimeMs)
+
+        if (!stripOpen) {
+            if (!anchorLocked) lockSliderAnchor(livePositionMs)
+            val thumbDp = mapAnchoredSlider(nextFingerXDp, anchorFingerDp, anchorThumbDp, sliderWidthDp)
+            positionDoubleMs = (thumbDp / sliderWidthDp).toDouble() * durationMs
+            if (abs(nextFingerXDp - dwellXDp) > DWELL_RADIUS_DP) {
+                dwellXDp = nextFingerXDp
+                dwellStartMs = uptimeMs
+                preloadStarted = false
+                return ScrubStep(positionMs, stripOpen = false, positionChanged = positionMs != beforeMs)
+            }
+            if (!canOpenStrip) return ScrubStep(positionMs, stripOpen = false, positionChanged = positionMs != beforeMs)
+            val heldMs = (uptimeMs - dwellStartMs).coerceAtLeast(0L)
+            var preloadDue = false
+            if (!preloadStarted && heldMs >= PRELOAD_DWELL_MS) {
+                preloadStarted = true
+                preloadDue = true
+            }
+            if (heldMs >= DWELL_TRIGGER_MS) {
+                stripOpen = true
+                recent.clear()
+                recent.addLast(Sample(uptimeMs, nextFingerXDp))
+                return ScrubStep(
+                    positionMs = positionMs,
+                    stripOpen = true,
+                    stripToggled = true,
+                    preloadDue = preloadDue,
+                    positionChanged = positionMs != beforeMs,
+                )
+            }
+            return ScrubStep(positionMs, stripOpen = false, preloadDue = preloadDue, positionChanged = positionMs != beforeMs)
+        }
+
+        // Filmstrip open: advance time 1:1 with the fine strip scale (right = forward, same direction as slider).
+        val msPerDp = if (stripWidthDp > 0f) fineVisibleMs / stripWidthDp else 0.0
+        positionDoubleMs = (positionDoubleMs + dxDp * msPerDp).coerceIn(0.0, durationMs.toDouble())
+
+        // Record sliding 100 ms displacement window to detect a deliberate brisk swipe out of the filmstrip.
+        recent.addLast(Sample(uptimeMs, nextFingerXDp))
+        val cutoff = uptimeMs - EXIT_WINDOW_MS
+        while (recent.size > 1 && recent.first().timeMs < cutoff) recent.removeFirst()
+
+        if (shouldExitBySwipe()) {
+            stripOpen = false
+            recent.clear()
+            // Re-anchor smoothly at current finger & thumb position with zero jump, reset dwell timer.
+            anchorFingerDp = nextFingerXDp.coerceIn(0f, sliderWidthDp)
+            anchorThumbDp = thumbDpOf(positionDoubleMs)
+            anchorLocked = true
+            dwellXDp = nextFingerXDp
+            dwellStartMs = uptimeMs
+            preloadStarted = false
+            return ScrubStep(
+                positionMs = positionMs,
+                stripOpen = false,
+                stripToggled = true,
+                positionChanged = positionMs != beforeMs,
+            )
+        }
+
+        return ScrubStep(positionMs, stripOpen = true, positionChanged = positionMs != beforeMs)
     }
 
     /**
-     * Called once dragging crosses touch slop (after a dead-zone touch) so the grab offset locks to the live cursor
-     * position without any jump.
+     * Advances time-based logic when no pointer move arrived (called on ~16 ms timeout):
+     * - Pre-warm keyframes after [PRELOAD_DWELL_MS]
+     * - Open filmstrip after [DWELL_TRIGGER_MS]
+     * - Edge auto-scroll when the finger is pushed outside `[0, sliderWidthDp]` while the filmstrip is open.
      */
-    fun beginDrag(livePositionMs: Long) {
-        if (!active || grabEstablished) return
-        lockGrabOffset(livePositionMs)
-    }
-
-    /** Updates finger X position during drag. Returns the new seek position in ms. */
-    fun moveTo(nextFingerXDp: Float, livePositionMs: Long): Long {
-        if (!active || durationMs <= 0L || trackWidthDp <= 0f) return positionMs
-        fingerXDp = nextFingerXDp
-        if (!grabEstablished) lockGrabOffset(livePositionMs)
-        if (abs(nextFingerXDp - dwellXDp) > DWELL_RADIUS_DP) {
-            dwellXDp = nextFingerXDp
-            dwellMs = 0L
-        }
-        val frac = fingerToCursorFrac(nextFingerXDp)
-        positionDoubleMs = (windowStartMs + frac * visibleMs).coerceIn(0.0, durationMs.toDouble())
-        return positionMs
-    }
-
-    /** Advances dwell detection, zoom animation and past-edge auto-scroll by [dtMs]. */
-    fun tick(dtMs: Long, livePositionMs: Long = positionMs): ZoomTick {
-        if (dtMs <= 0L || durationMs <= 0L) return ZoomTick()
-        var zoomEntered = false
-        var positionChanged = false
+    fun tick(uptimeMs: Long, livePositionMs: Long): ScrubStep {
+        if (durationMs <= 0L || sliderWidthDp <= 0f) return ScrubStep(0L, stripOpen)
+        val dtMs = (uptimeMs - lastTickMs).coerceIn(0L, MAX_TICK_DT_MS)
+        lastTickMs = max(lastTickMs, uptimeMs)
         val beforeMs = positionMs
 
-        if (active) {
-            // 1. Dwell-to-zoom trigger (covers both holding still and slow dragging).
-            if (!zoomed && canZoom()) {
-                dwellMs += dtMs
-                if (dwellMs >= DWELL_TRIGGER_MS) {
-                    if (!grabEstablished) lockGrabOffset(livePositionMs)
-                    zoomed = true
-                    zoomEntered = true
-                }
+        if (!stripOpen) {
+            if (!canOpenStrip) return ScrubStep(positionMs, stripOpen = false)
+            val heldMs = (uptimeMs - dwellStartMs).coerceAtLeast(0L)
+            var preloadDue = false
+            if (!preloadStarted && heldMs >= PRELOAD_DWELL_MS) {
+                preloadStarted = true
+                preloadDue = true
             }
-
-            // 2. Smooth zoom-in: keep exact time under the cursor fixed across every frame.
-            if (zoomed && zoomProgress < 1.0) {
-                val oldVisible = visibleMs
-                val anchorFrac = cursorFrac.toDouble()
-                zoomProgress = (zoomProgress + dtMs / ZOOM_DURATION_MS).coerceAtMost(1.0)
-                val newVisible = computeVisibleMs(zoomProgress)
-                val maxStart = max(0.0, durationMs - newVisible)
-                windowStartMs = (windowStartMs + anchorFrac * (oldVisible - newVisible)).coerceIn(0.0, maxStart)
-                visibleMs = newVisible
-                // Re-pin position inside the new window without drifting.
-                positionDoubleMs = (windowStartMs + anchorFrac * visibleMs).coerceIn(0.0, durationMs.toDouble())
+            if (heldMs >= DWELL_TRIGGER_MS) {
+                if (!anchorLocked) lockSliderAnchor(livePositionMs)
+                stripOpen = true
+                recent.clear()
+                recent.addLast(Sample(uptimeMs, fingerXDp))
+                return ScrubStep(
+                    positionMs = positionMs,
+                    stripOpen = true,
+                    stripToggled = true,
+                    preloadDue = preloadDue,
+                    positionChanged = positionMs != beforeMs,
+                )
             }
-
-            // 3. Edge auto-scroll only when the finger is pushed past the strip's left/right end.
-            val overshoot = edgeOvershootDp()
-            if (zoomed && overshoot != 0f) {
-                val rate = (abs(overshoot) / EDGE_RAMP_DP).coerceIn(0f, 1f)
-                val dir = if (overshoot < 0f) -1.0 else 1.0
-                val panMs = dir * rate * (visibleMs * EDGE_WINDOWS_PER_SEC) * (dtMs / 1000.0)
-                val maxStart = max(0.0, durationMs - visibleMs)
-                val nextStart = (windowStartMs + panMs).coerceIn(0.0, maxStart)
-                if (nextStart != windowStartMs) {
-                    windowStartMs = nextStart
-                    val edgeFrac = if (overshoot < 0f) 0.0 else 1.0
-                    positionDoubleMs = (windowStartMs + edgeFrac * visibleMs).coerceIn(0.0, durationMs.toDouble())
-                    positionChanged = positionMs != beforeMs
-                }
-            }
-        } else if (zoomProgress > 0.0) {
-            // Smooth zoom-out along nested windows: cursor stays strictly inside 0..1 on every frame.
-            zoomProgress = (zoomProgress - dtMs / ZOOM_DURATION_MS).coerceAtLeast(0.0)
-            visibleMs = computeVisibleMs(zoomProgress)
-            val slack = max(0.0, durationMs - visibleMs)
-            windowStartMs = (panOutRatio * slack).coerceIn(0.0, slack)
+            return ScrubStep(positionMs, stripOpen = false, preloadDue = preloadDue)
         }
 
-        return ZoomTick(zoomEntered = zoomEntered, positionChanged = positionChanged || positionMs != beforeMs, positionMs = positionMs)
+        // Filmstrip open: auto-scroll if finger is pushed past the slider's left or right end.
+        val overshoot = edgeOvershootDp()
+        if (overshoot != 0f && dtMs > 0L) {
+            val rate = (abs(overshoot) / EDGE_RAMP_DP).coerceIn(0f, 1f)
+            val dir = if (overshoot < 0f) -1.0 else 1.0
+            val panMs = dir * rate * (fineVisibleMs * EDGE_WINDOWS_PER_SEC) * (dtMs / 1000.0)
+            positionDoubleMs = (positionDoubleMs + panMs).coerceIn(0.0, durationMs.toDouble())
+        }
+        return ScrubStep(positionMs, stripOpen = true, positionChanged = positionMs != beforeMs)
     }
 
-    /** Finger lifted or gesture cancelled: starts nested zoom-out back to `[0, durationMs]`. */
-    fun up() {
-        if (!active) return
-        active = false
-        zoomed = false
-        dwellMs = 0L
-        val slack = durationMs - visibleMs
-        panOutRatio = if (slack > 1e-6) (windowStartMs / slack).coerceIn(0.0, 1.0) else 0.0
+    private fun shouldExitBySwipe(): Boolean {
+        if (recent.size < 2) return false
+        val first = recent.first()
+        val last = recent.last()
+        val spanMs = last.timeMs - first.timeMs
+        if (spanMs <= 0L) return false
+        val netDx = last.xDp - first.xDp
+        if (abs(netDx) < EXIT_SWIPE_DP) return false
+        // Require consistent direction: total reversal must not dominate net displacement.
+        var path = 0f
+        var prev = first.xDp
+        for (i in 1 until recent.size) {
+            val cur = recent[i].xDp
+            path += abs(cur - prev)
+            prev = cur
+        }
+        return path <= abs(netDx) * 1.25f
     }
 
-    private fun lockGrabOffset(livePositionMs: Long) {
+    private fun lockSliderAnchor(livePositionMs: Long) {
         positionDoubleMs = livePositionMs.coerceIn(0L, durationMs).toDouble()
-        val fingerFrac = if (trackWidthDp > 0f) (fingerXDp / trackWidthDp).coerceIn(0f, 1f) else 0f
-        grabOffsetFrac = cursorFrac - fingerFrac
-        grabEstablished = true
+        anchorFingerDp = fingerXDp.coerceIn(0f, sliderWidthDp)
+        anchorThumbDp = thumbDpOf(positionDoubleMs)
+        anchorLocked = true
     }
 
-    private fun fingerToCursorFrac(xDp: Float): Float {
-        if (trackWidthDp <= 0f) return 0f
-        return (xDp / trackWidthDp + grabOffsetFrac).coerceIn(0f, 1f)
+    private fun thumbDpOf(ms: Double): Float =
+        if (durationMs <= 0L) 0f else ((ms / durationMs) * sliderWidthDp).toFloat().coerceIn(0f, sliderWidthDp)
+
+    private fun edgeOvershootDp(): Float = when {
+        fingerXDp < 0f -> fingerXDp
+        fingerXDp > sliderWidthDp -> fingerXDp - sliderWidthDp
+        else -> 0f
     }
 
-    /** Negative when effective cursor X is left of 0, positive when right of [trackWidthDp], 0 inside the strip. */
-    private fun edgeOvershootDp(): Float {
-        if (trackWidthDp <= 0f) return 0f
-        val effectiveX = fingerXDp + grabOffsetFrac * trackWidthDp
-        return when {
-            effectiveX < 0f -> effectiveX
-            effectiveX > trackWidthDp -> effectiveX - trackWidthDp
-            else -> 0f
-        }
-    }
-
-    private fun canZoom(): Boolean = durationMs >= MIN_ZOOM_DURATION_MS
-
-    internal fun targetZoomedWindowMs(): Double =
-        if (durationMs < MIN_ZOOM_DURATION_MS) durationMs.toDouble()
-        else min(durationMs / MIN_ZOOM_FACTOR, MAX_ZOOMED_WINDOW_MS)
-
-    private fun computeVisibleMs(progress: Double): Double {
-        if (durationMs <= 0L) return 0.0
-        val p = progress.coerceIn(0.0, 1.0)
-        if (p <= 0.0) return durationMs.toDouble()
-        val eased = 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p) // cubic ease-out
-        val target = targetZoomedWindowMs().coerceIn(1.0, durationMs.toDouble())
-        return durationMs.toDouble() * (target / durationMs.toDouble()).pow(eased)
-    }
+    private data class Sample(val timeMs: Long, val xDp: Float)
 
     companion object {
         const val THUMB_DEAD_ZONE_DP = 24f
         const val DWELL_RADIUS_DP = 14f
+        const val PRELOAD_DWELL_MS = 120L
         const val DWELL_TRIGGER_MS = 380L
-        const val ZOOM_DURATION_MS = 250.0 // matches Presence.FADE_MS
-        const val MIN_ZOOM_DURATION_MS = 1_500L
+        const val MIN_STRIP_DURATION_MS = 1_500L
         const val MIN_ZOOM_FACTOR = 3.0
-        const val MAX_ZOOMED_WINDOW_MS = 4_000.0
+        const val MAX_FINE_WINDOW_MS = 5_000.0
+        const val EXIT_WINDOW_MS = 100L
+        const val EXIT_SWIPE_DP = 48f
         const val EDGE_RAMP_DP = 48f
         const val EDGE_WINDOWS_PER_SEC = 0.85
+        private const val MAX_TICK_DT_MS = 64L
     }
 }
 
 /**
- * Picks a clean time step for overview/zoomed thumbnail quantization so minor duration updates (MediaStore -> player)
- * reuse the same cached frame buckets.
+ * Stateless piecewise-linear mapping from finger X to thumb X on `[0, width]` anchored at `(anchorFinger, anchorThumb)`:
+ * - No jump at `x == anchorFinger` (`result == anchorThumb`).
+ * - Strictly monotonic (positive slope everywhere, never moves backward against the finger).
+ * - Always reaches `0` and `width` (even when `anchorFinger` is near an edge, guarded by 24 dp denominator floor).
  */
-internal fun frameBucketMs(visibleMs: Double, tileCount: Int): Long {
-    if (visibleMs <= 0.0 || tileCount <= 0) return 500L
-    val raw = visibleMs / (tileCount * 2.0)
-    return BUCKETS_MS.firstOrNull { it >= raw } ?: BUCKETS_MS.last()
+internal fun mapAnchoredSlider(x: Float, anchorFinger: Float, anchorThumb: Float, width: Float): Float {
+    if (width <= 0f) return 0f
+    val raw = if (x >= anchorFinger) {
+        anchorThumb + (x - anchorFinger) * (width - anchorThumb) / max(width - anchorFinger, ANCHOR_EDGE_FLOOR_DP)
+    } else {
+        anchorThumb - (anchorFinger - x) * anchorThumb / max(anchorFinger, ANCHOR_EDGE_FLOOR_DP)
+    }
+    return raw.coerceIn(0f, width)
 }
 
-private val BUCKETS_MS = longArrayOf(50L, 100L, 200L, 250L, 500L, 1_000L, 2_000L, 5_000L, 10_000L, 30_000L, 60_000L)
+/**
+ * Alpha-fade strength (`0f..1f`) on one end of the floating filmstrip based on how many dp of video continue past that
+ * edge: `0f` as soon as the true start/end of the video is inside or flush with the strip, ramping smoothly over 40 dp.
+ */
+internal fun edgeFadeStrength(overflowMs: Double, msPerDp: Double, fadeDp: Float = EDGE_FADE_DP): Float {
+    if (overflowMs <= 0.0 || msPerDp <= 0.0 || fadeDp <= 0f) return 0f
+    return ((overflowMs / msPerDp) / fadeDp).toFloat().coerceIn(0f, 1f)
+}
+
+internal const val ANCHOR_EDGE_FLOOR_DP = 24f
+internal const val EDGE_FADE_DP = 40f
