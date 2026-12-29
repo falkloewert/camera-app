@@ -12,11 +12,13 @@ import androidx.media3.common.SpeedParameters
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.MdtaMetadataEntry
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.Transformer
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import java.io.File
@@ -31,6 +33,10 @@ internal suspend fun renderSlowMotion(context: Context, source: Capture, range: 
     val result = CompletableDeferred<Unit>()
     val transformer = Transformer.Builder(context)
         .setVideoMimeType(MimeTypes.VIDEO_H264)
+        // The capture rate marks a slow motion, other apps might slow the finished clip down once more.
+        .setMuxerFactory(InAppMp4Muxer.Factory { entries ->
+            entries.removeIf { it is MdtaMetadataEntry && it.key == MdtaMetadataEntry.KEY_ANDROID_CAPTURE_FPS }
+        })
         .addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 result.complete(Unit)
