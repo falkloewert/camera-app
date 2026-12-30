@@ -205,7 +205,11 @@ fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> 
 }
 
 /// Computes which vertices in a Brush binary little-endian PLY to keep.
-pub(crate) fn keep_mask(header: &str, body: &[u8], cameras: &[Camera]) -> Result<PrunePlan, String> {
+pub(crate) fn keep_mask(
+    header: &str,
+    body: &[u8],
+    cameras: &[Camera],
+) -> Result<PrunePlan, String> {
     let layout = Layout::parse(header, body.len())?;
     let mut keep = vec![true; layout.count];
     if layout.count == 0 || cameras.is_empty() {
@@ -344,15 +348,40 @@ mod tests {
         let small = 0.05_f32.ln();
         let splats = vec![
             // 0: visible wall splat (large & dense, seen) -> keep
-            TestSplat { pos: [0.0, 0.0, 2.0], scale: [big, small, small], opacity: 2.0, tag: 1.0 },
+            TestSplat {
+                pos: [0.0, 0.0, 2.0],
+                scale: [big, small, small],
+                opacity: 2.0,
+                tag: 1.0,
+            },
             // 1: large & dense behind the wall -> remove
-            TestSplat { pos: [0.0, 0.0, 4.0], scale: [big, big, big], opacity: 2.0, tag: 2.0 },
+            TestSplat {
+                pos: [0.0, 0.0, 4.0],
+                scale: [big, big, big],
+                opacity: 2.0,
+                tag: 2.0,
+            },
             // 2: large & dense outside frustum -> remove
-            TestSplat { pos: [5.0, 0.0, 2.0], scale: [big, small, small], opacity: 1.0, tag: 3.0 },
+            TestSplat {
+                pos: [5.0, 0.0, 2.0],
+                scale: [big, small, small],
+                opacity: 1.0,
+                tag: 3.0,
+            },
             // 3: small unseen behind wall -> keep
-            TestSplat { pos: [0.0, 0.0, 4.0], scale: [small, small, small], opacity: 2.0, tag: 4.0 },
+            TestSplat {
+                pos: [0.0, 0.0, 4.0],
+                scale: [small, small, small],
+                opacity: 2.0,
+                tag: 4.0,
+            },
             // 4: large semi-transparent unseen -> keep
-            TestSplat { pos: [5.0, 0.0, 2.0], scale: [big, big, big], opacity: -0.2, tag: 5.0 },
+            TestSplat {
+                pos: [5.0, 0.0, 2.0],
+                scale: [big, big, big],
+                opacity: -0.2,
+                tag: 5.0,
+            },
         ];
         let (header, body) = make_ply(&splats, true);
         let plan = keep_mask(&header, &body, &[cam]).unwrap();
@@ -385,8 +414,18 @@ mod tests {
         let cam = camera_looking_plus_z(0.0, 0.0);
         let big = 0.30_f32.ln();
         let splats = vec![
-            TestSplat { pos: [0.0, 0.0, 2.0], scale: [big, big, big], opacity: 1.5, tag: 11.0 },
-            TestSplat { pos: [0.0, 0.0, -2.0], scale: [big, big, big], opacity: 1.5, tag: 22.0 },
+            TestSplat {
+                pos: [0.0, 0.0, 2.0],
+                scale: [big, big, big],
+                opacity: 1.5,
+                tag: 11.0,
+            },
+            TestSplat {
+                pos: [0.0, 0.0, -2.0],
+                scale: [big, big, big],
+                opacity: 1.5,
+                tag: 22.0,
+            },
         ];
         let (header, body) = make_ply(&splats, false);
         let plan = keep_mask(&header, &body, &[cam]).unwrap();
@@ -397,11 +436,17 @@ mod tests {
     #[test]
     fn unexpected_ply_layout_returns_error() {
         let cam = camera_looking_plus_z(0.0, 0.0);
-        let bad_header = "ply\nformat binary_little_endian 1.0\nelement vertex 1\nproperty uchar red\n";
-        assert!(keep_mask(bad_header, &[0u8; 1], &[cam.clone()]).is_err());
+        let bad_header =
+            "ply\nformat binary_little_endian 1.0\nelement vertex 1\nproperty uchar red\n";
+        assert!(keep_mask(bad_header, &[0u8; 1], std::slice::from_ref(&cam)).is_err());
 
         let (header, mut body) = make_ply(
-            &[TestSplat { pos: [0.0, 0.0, 2.0], scale: [0.0, 0.0, 0.0], opacity: 1.0, tag: 1.0 }],
+            &[TestSplat {
+                pos: [0.0, 0.0, 2.0],
+                scale: [0.0, 0.0, 0.0],
+                opacity: 1.0,
+                tag: 1.0,
+            }],
             false,
         );
         body.pop();

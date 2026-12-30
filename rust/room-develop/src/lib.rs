@@ -94,7 +94,7 @@ pub fn develop(
         ["brush"]
             .into_iter()
             .map(String::from)
-            .chain(resolved.into_iter()),
+            .chain(resolved),
     )
     .map_err(|e| e.to_string())?;
     train(&refined, &export, config)?;
@@ -261,11 +261,8 @@ mod tests {
     }
 
     fn temp_path(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "room-develop-test-{}-{}",
-            std::process::id(),
-            name
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("room-develop-test-{}-{}", std::process::id(), name));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -295,7 +292,13 @@ mod tests {
         raw.extend_from_slice(&pruned_row);
         fs::write(&src, &raw).unwrap();
 
-        let report = publish(&src, &dst, &[0.0, 1.0, 2.0, 0.0, 0.0, 1.0], &[test_camera()]).unwrap();
+        let report = publish(
+            &src,
+            &dst,
+            &[0.0, 1.0, 2.0, 0.0, 0.0, 1.0],
+            &[test_camera()],
+        )
+        .unwrap();
         assert_eq!(report.kept_splats, Some(1));
         assert_eq!(report.pruned, Some(1));
 
@@ -304,7 +307,11 @@ mod tests {
         let split = out.windows(marker.len()).position(|w| w == marker).unwrap();
         let out_header = String::from_utf8_lossy(&out[..split]);
         assert!(out_header.contains("comment Vertical axis: 0 1 0"));
-        assert!(out_header.contains("comment Room scan start 0.00000 1.00000 2.00000 0.00000 0.00000 1.00000"));
+        assert!(
+            out_header.contains(
+                "comment Room scan start 0.00000 1.00000 2.00000 0.00000 0.00000 1.00000"
+            )
+        );
         assert!(out_header.contains("element vertex 1"));
         assert_eq!(&out[split + marker.len()..], kept_row.as_slice());
         let _ = fs::remove_dir_all(&dir);
