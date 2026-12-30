@@ -36,8 +36,8 @@ internal class LiveMesh {
             gl_Position = vp * vec4(position, 1.);
             float level = mix(light.x, light.y, progress);
             // Clearest while more photos are needed, bright for a moment when light arrives, calm when done.
-            float ink = level < .5 ? mix(.16, .34, level * 2.) : mix(.34, .15, level * 2. - 1.);
-            ink += 1.1 * max(0., light.y - light.x);
+            float ink = level < .5 ? mix(.13, .22, level * 2.) : mix(.22, .11, level * 2. - 1.);
+            ink += .9 * max(0., light.y - light.x);
             // Far away the lines move together.
             alpha = min(.85, ink) * clamp(2.2 / gl_Position.w, .35, 1.);
         }

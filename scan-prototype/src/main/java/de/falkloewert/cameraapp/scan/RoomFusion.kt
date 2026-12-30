@@ -432,6 +432,7 @@ internal class RoomFusion {
 
     private var parent = IntArray(0)
     private var size = IntArray(0)
+    private var used = BooleanArray(0)
 
     private fun root(i: Int): Int {
         var r = i
@@ -459,10 +460,12 @@ internal class RoomFusion {
         if (parent.size < total) {
             parent = IntArray(total * 5 / 4)
             size = IntArray(parent.size)
+            used = BooleanArray(parent.size)
         }
         for (i in 0 until total) {
             parent[i] = i
             size[i] = 0
+            used[i] = false
         }
         out.reserve(total, quads * 6, total * 6)
         for (block in all) for (v in 0 until block.count) for (face in 1..5 step 2) {
@@ -475,14 +478,8 @@ internal class RoomFusion {
         for (block in all) {
             val p = block.position[2]
             for (v in 0 until block.count) {
-                val id = block.base + v
                 val light = light(block, block.cellOf[v].toInt())
                 out.vertices.putFloat(p[3 * v]).putFloat(p[3 * v + 1]).putFloat(p[3 * v + 2]).putInt(light)
-                if (size[root(id)] < MIN_PATCH) continue
-                for (face in 1..5 step 2) {
-                    val other = linked(block, v, face)
-                    if (other >= 0) out.lines.put(id).put(other)
-                }
             }
             for (q in block.quads.indices step 4) {
                 val a = vertex(block, block.quads[q])
@@ -491,6 +488,19 @@ internal class RoomFusion {
                 val d = vertex(block, block.quads[q + 3])
                 if (a < 0 || b < 0 || c < 0 || d < 0 || size[root(a)] < MIN_PATCH) continue
                 out.triangles.put(a).put(b).put(c).put(a).put(c).put(d)
+                used[a] = true
+                used[b] = true
+                used[c] = true
+                used[d] = true
+            }
+        }
+        // No loose threads beyond the last closed face.
+        for (block in all) for (v in 0 until block.count) {
+            val id = block.base + v
+            if (!used[id]) continue
+            for (face in 1..5 step 2) {
+                val other = linked(block, v, face)
+                if (other >= 0 && used[other]) out.lines.put(id).put(other)
             }
         }
         out.vertices.flip()
