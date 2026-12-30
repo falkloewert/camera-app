@@ -63,6 +63,13 @@
     </plurals>
     <string name="develop">Develop</string>
     <string name="develop_again">Develop again</string>
+    <string name="quality_waiting">Waiting</string>
+    <string name="minutes_left">About %1$d min %2$d s left</string>
+    <string name="seconds_left">About %1$d s left</string>
+    <string name="quality_finishing">Finishing…</string>
+    <string name="quality_fast">Fast</string>
+    <string name="quality_balanced">Balanced</string>
+    <string name="quality_slow">Slow, best detail</string>
     <string name="quality">Quality</string>
     <string name="quality_detail">More time gives sharper details. You can leave the app meanwhile.</string>
     <string name="quality_detail_again">More time gives sharper details. The new 3D room replaces this one when it is ready.</string>
@@ -83,7 +90,7 @@
     <string name="develop_channel">Developing rooms</string>
     <string name="develop_done">3D room ready</string>
     <string name="develop_failed">Could not develop this room. The photos are safe, try again.</string>
-    <string name="develop_missing">This build cannot develop rooms.</string>
+    <string name="develop_missing">Pair a computer to develop rooms.</string>
     <string name="busy_developing">A room is developing. Start a new scan when it is done.</string>
     <string name="busy_other">Another room is developing.</string>
     <string name="walk">Walk</string>

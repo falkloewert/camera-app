@@ -173,12 +173,19 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
             Err(JobError::Internal(e)) => send_error(out, "500 Internal Server Error", &e),
             Err(_) => send_error(out, "404 Not Found", "room not found"),
         },
+        ("POST", ["api", "jobs", stamp, "cancel"]) => match jobs.cancel_scan(stamp) {
+            Ok(status) => send_json(out, &json!(status)),
+            Err(_) => send_error(out, "404 Not Found", "not developing"),
+        },
         ("POST", ["api", "pair"]) => match pairing(ctx) {
             Ok(body) => send_json(out, &body),
             Err(e) => send_error(out, "500 Internal Server Error", &e),
         },
         ("DELETE", ["api", "devices", id]) => match ctx.server.auth.revoke_device(id) {
-            Ok(true) => send_json(out, &json!({ "ok": true })),
+            Ok(true) => {
+                jobs.forget(id);
+                send_json(out, &json!({ "ok": true }))
+            }
             Ok(false) => send_error(out, "404 Not Found", "device not found"),
             Err(e) => send_error(out, "500 Internal Server Error", &e),
         },
@@ -254,11 +261,13 @@ fn state(ctx: &WebContext) -> serde_json::Value {
             "received_bytes": u.received_bytes.load(Ordering::Relaxed),
         })
     });
+    let queue = server.jobs.queue();
     json!({
         "name": server.display_name,
         "devices": devices,
         "upload": upload,
-        "current": server.jobs.current(),
+        "current": queue.first(),
+        "queue":queue,
         "free_bytes": free_bytes(server.jobs.rooms().root()),
         "rooms": rooms,
     })

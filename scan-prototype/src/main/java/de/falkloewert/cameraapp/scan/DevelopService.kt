@@ -89,7 +89,7 @@ class DevelopService : Service() {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "roomscan:develop")
             .acquire(TimeUnit.HOURS.toMillis(3))
         thread(name = "develop") {
-            if (host != null) workRemote(next, host) else workLocal(next)
+            if (host != null) workRemote(next, host, intent.getBooleanExtra("queue", false), intent.getBooleanExtra("download", false)) else workLocal(next)
         }
         return START_NOT_STICKY
     }
@@ -121,7 +121,7 @@ class DevelopService : Service() {
         finish(if (result.startsWith("ok")) DevelopRun.State.DONE else DevelopRun.State.FAILED, null)
     }
 
-    private fun workRemote(first: DevelopRun, host: String) {
+    private fun workRemote(first: DevelopRun, host: String, queue: Boolean, download: Boolean) {
         val started = SystemClock.elapsedRealtime()
         var failureMessage: String? = null
         val result = try {
@@ -137,13 +137,22 @@ class DevelopService : Service() {
             val store = ScanStore(contentResolver, filesDir)
             val captureDir = store.photos(first.stamp)
 
-            updateProgress(RoomDevelop.UPLOADING, 0, 0)
-            val zipFile = File(work, "capture.zip")
-            CompanionClient.packCaptureZip(captureDir, zipFile)
-            val initial = try {
-                CompanionClient.startOrAttach(pc, host, first.stamp, first.preset, zipFile)
-            } finally {
-                zipFile.delete()
+            val initial = if (download) {
+                CompanionClient.pollJob(pc, host, first.stamp)
+            } else {
+                updateProgress(RoomDevelop.UPLOADING, 0, 0)
+                val zipFile = File(work, "capture.zip")
+                CompanionClient.packCaptureZip(captureDir, zipFile)
+                try {
+                    CompanionClient.startOrAttach(pc, host, first.stamp, first.preset, zipFile)
+                } finally {
+                    zipFile.delete()
+                }
+            }
+            if (queue && !download) {
+                // The computer owns this run now. No wake lock while waiting.
+                finish(DevelopRun.State.SENT, null)
+                return
             }
             // A run that was already going keeps its quality.
             synchronized(this) { run = run?.copy(preset = initial.preset) }
@@ -238,7 +247,7 @@ class DevelopService : Service() {
             val done = last.copy(state = state, error = error)
             run = done
             done.write(this)
-            if (state != DevelopRun.State.CANCELLED) {
+            if (state == DevelopRun.State.DONE || state == DevelopRun.State.FAILED) {
                 val text = if (state == DevelopRun.State.DONE) R.string.develop_done else R.string.develop_failed
                 getSystemService(NotificationManager::class.java).notify(
                     RESULT_ID, builder(getString(text)).setAutoCancel(true).build(),
@@ -281,11 +290,13 @@ class DevelopService : Service() {
             preset: Preset,
             remoteHost: String? = null,
             remoteName: String? = null,
+            queue: Boolean = false,
+            download: Boolean = false,
         ): DevelopRun {
             val run = DevelopRun(
                 stamp = stamp,
                 preset = preset,
-                stage = if (remoteHost != null) RoomDevelop.UPLOADING else RoomDevelop.ALIGNING,
+                stage = if (download) RoomDevelop.DOWNLOADING else if (remoteHost != null) RoomDevelop.UPLOADING else RoomDevelop.ALIGNING,
                 remote = remoteHost != null,
                 remoteName = remoteName,
             )
@@ -293,6 +304,8 @@ class DevelopService : Service() {
             val intent = Intent(context, DevelopService::class.java)
                 .putExtra("stamp", stamp)
                 .putExtra("preset", preset.name)
+                .putExtra("queue", queue)
+                .putExtra("download", download)
             if (remoteHost != null) intent.putExtra("remoteHost", remoteHost)
             if (remoteName != null) intent.putExtra("remoteName", remoteName)
             context.startForegroundService(intent)

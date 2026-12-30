@@ -117,6 +117,16 @@ class CompanionClientTest {
     }
 
     @Test
+    fun queuedJobsCarryTheComputersEstimateOnlyWhenKnown() {
+        val waiting = CompanionClient.parseStatus(
+            """{"stamp":"20261230-140000-001","preset":"MEDIUM","state":"queued","eta_seconds":213}""",
+        )
+        assertEquals(213, waiting.etaSeconds)
+        assertEquals("queued", waiting.state)
+        assertNull(CompanionClient.parseStatus("""{"stamp":"20261230-140000-001","state":"running"}""").etaSeconds)
+    }
+
+    @Test
     fun onlyARunOnThePhoneBlocksANewScan() {
         val run = DevelopRun("20261230-140000-001", Preset.FULL)
         assertTrue(run.occupiesPhone)

@@ -98,6 +98,7 @@ dialog section{display:grid;gap:8px}
     <div class="track"><i id="now-bar"></i></div>
     <ol id="now-steps"></ol>
     <p class="soft num" id="now-load"></p>
+    <div id="queue"></div>
   </section>
   <section style="display:grid;gap:16px">
     <div class="bar"><h2>Scans</h2><p class="soft num" id="storage"></p></div>
@@ -156,14 +157,19 @@ function drawPhones(devices){
 }
 const removePhone=d=>attempt(async()=>{await call('DELETE','/api/devices/'+d.id);await refresh();toast(d.name+' removed. Pair it again to develop here.')},'Could not remove the phone.');
 
-function drawNow(job,upload){
+function drawNow(job,upload,queue){
+  const rows=queue.map(({status:s})=>[s.stamp,s.preset,s.state,s.eta_seconds==null?'':s.eta_seconds<10?' · Finishing…':s.eta_seconds<60?' · About '+s.eta_seconds+' s left':' · About '+span(s.eta_seconds)+' left']);
+  if(changed('queue',[rows,!!upload]))$('queue').replaceChildren(...rows.map(([stamp,preset,state,eta])=>
+    el('div',{className:'bar'},el('span',{textContent:(state==='queued'?'Waiting':'Developing')+' · '+taken(stamp)+' · '+QUALITY[preset]+eta}),
+      el('button',{className:'quiet',textContent:'Cancel',onclick:()=>attempt(async()=>{await call('POST','/api/jobs/'+stamp+'/cancel');await refresh()},'Could not cancel.')}))),
+    job&&upload?el('p',{className:'soft',textContent:'Receiving photos · '+upload.device_name}):'');
   $('now').hidden=!job&&!upload;
   if($('now').hidden)return;
   let title,done,step,facts;
   if(job){
     // Same numbers as on the phone, see DevelopRun.percent.
     const s=job.status,l=job.latest;
-    title='Developing';step=s.stage;done=[6,9,10+82*s.step/s.total_steps,94][s.stage-1];
+    title='Developing';step=s.stage;done=[6,9,10+82*s.step/(s.total_steps||1),94][s.stage-1];
     facts=[l?.gpu!=null&&'Graphics card '+l.gpu+' %',l?.temp!=null&&l.temp+' °C',l?.cpu!=null&&'Processor '+l.cpu+' %'];
   }else{
     title='Receiving photos';step=0;done=100*upload.received_bytes/upload.total_bytes;
@@ -300,7 +306,7 @@ let state=null;
 async function refresh(){
   state=await call('GET','/api/state');
   $('computer').textContent=state.name;
-  drawPhones(state.devices);drawNow(state.current,state.upload);drawRooms(state.rooms,state.free_bytes);checkPaired(state.devices);
+  drawPhones(state.devices);drawNow(state.current,state.upload,state.queue);drawRooms(state.rooms,state.free_bytes);checkPaired(state.devices);
 }
 async function loop(){
   if(!document.hidden){
