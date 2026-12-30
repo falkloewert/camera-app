@@ -347,3 +347,21 @@ Falk sah in den vier Räumen im Browser „Wolken“, bei „länger“ und „M
 - **Farben:** Die Seite nutzt nur die Grundfarbe (`f_dc`). Ohne die 45 `f_rest`-Werte landen alle Qualitäten bei rund 23 dB und sehen fast gleich aus. Machbar ohne Ruckeln: ein eigener Durchgang rechnet je Splat eine Farbe aus, nur wenn sich der Standort ändert (60 Bilder/s bei zusammen 1,3 Mio. Splats, RX 9070 XT).
 - Echte Wolken bleiben, wo Fotos fehlen. Abseits der Fotostellen ist deshalb jede Qualität schwächer.
 - Zum Urteilen läuft am PC übergangsweise eine Vergleichsseite mit Schieber (`~/raumscan-vergleich`, Dienst `raumscan-vergleich`, Port 7422, nur lokal). Sie rechnet „länger“ und „Maximum“ für den jeweils neuesten Scan selbst. Falk hat sich am 30.12. für drei Stufen entschieden (#434). Mit der Abnahme von #421 samt Dienst und Testräumen `20261230-1701…` bis `1704…` entfernen.
+
+### Wolken an Stellen ohne Fotos entfernen (#444, 30.12.)
+
+Fester Nachbearbeitungsschritt in `rust/room-develop` (`prune.rs`, nach Brush-Export). Jeder Splat mit `max(exp(scale)) > 20 cm` und `opacity > 0` (Deckkraft > 50 %) wird weggelassen, wenn sein Zentrum in keiner der ausgerichteten Kameras frei sichtbar ist (64×36-Tiefenkarte je Foto aus allen dichten Splats, Toleranz `1,1 × Tiefe + 15 cm`, Lochkamera ohne `k1/k2`, weil das Verzeichnungspolynom ab ~58°–67° umklappt).
+
+Geprüft an zwei echten Scans (150 und 300 Fotos, jedes achte Foto zurückgehalten) in allen drei Stufen (640 × 360, nur Splats sowie Mesh aus den bereinigten Splats):
+
+| Scan / Stufe | entfernt | Splats PSNR-Mittel (schlechtestes Foto) | Mesh PSNR-Mittel | abseits der Fotos (> 3 % geänderte Pixel, max.) |
+|---|---:|---:|---:|---:|
+| 150 / Light | 8 / 250k | −0,0001 (−0,0007) dB | −0,0001 dB | 0,4 % |
+| 150 / Medium | 30 / 250k | −0,0018 (−0,0111) dB | +0,0006 dB | 0,8 % |
+| **150 / Maximum** | **8.250 / 1M** | −0,0031 (−0,0223) dB | +0,0006 dB | **10,8 %** |
+| 300 / Light | 0 / 250k | 0,0000 (0,0000) dB | 0,0000 dB | 0,0 % |
+| 300 / Medium | 4 / 250k | +0,0009 (−0,0284) dB | −0,0071 dB | **14,7 %** |
+| **300 / Maximum** | **500 / 1M** | −0,0009 (−0,0522) dB | +0,0003 dB | **23,4 %** |
+
+- **Sichtprüfung abseits der Fotostellen (65 cm seitlich, ±26° gekippt, 110° FOV, nur Splats):** Große farbige Wolken und Schleier verschwinden sichtbar; weder auf zurückgehaltenen Fotos noch an Wänden oder Decken entstehen neue Löcher.
+- **Grenzen:** Wolken, die von mindestens einem Foto frei gesehen werden, bleiben. Ein einzelner dichter Schwebesplat kann im 64×36-Raster eine Wand dahinter verdecken, falls sie in keinem anderen Foto frei liegt. Bereits entwickelte Räume bleiben unverändert, bis sie neu entwickelt werden.
