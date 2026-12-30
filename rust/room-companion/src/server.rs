@@ -9,7 +9,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -23,6 +23,44 @@ pub struct ServerContext {
     pub tmp_dir: PathBuf,
     /// When each paired phone last asked for something, by token id. Starts empty with the server.
     pub last_seen: Mutex<HashMap<String, u64>>,
+    /// Scans being received right now, for the browser page.
+    pub uploads: Mutex<Vec<Arc<Upload>>>,
+}
+
+/// A scan on its way from the phone. It turns into a job once all photos are here.
+pub struct Upload {
+    pub device_name: String,
+    pub started_at: u64,
+    pub total_bytes: u64,
+    pub received_bytes: AtomicU64,
+}
+
+/// Lists an upload for as long as it lives, whatever way the request ends.
+struct ListedUpload<'a> {
+    list: &'a Mutex<Vec<Arc<Upload>>>,
+    upload: Arc<Upload>,
+}
+
+impl<'a> ListedUpload<'a> {
+    fn new(list: &'a Mutex<Vec<Arc<Upload>>>, device_name: &str, total_bytes: u64) -> Self {
+        let upload = Arc::new(Upload {
+            device_name: device_name.to_string(),
+            started_at: now_unix(),
+            total_bytes,
+            received_bytes: AtomicU64::new(0),
+        });
+        list.lock().unwrap().push(Arc::clone(&upload));
+        Self { list, upload }
+    }
+}
+
+impl Drop for ListedUpload<'_> {
+    fn drop(&mut self) {
+        self.list
+            .lock()
+            .unwrap()
+            .retain(|u| !Arc::ptr_eq(u, &self.upload));
+    }
 }
 
 pub struct ServerHandle {
@@ -189,6 +227,7 @@ fn stream_body_to_file<R: Read>(
     leftover: &[u8],
     content_length: u64,
     dest: &Path,
+    received: &AtomicU64,
 ) -> io::Result<()> {
     let mut file = File::create(dest)?;
     let mut remaining = content_length;
@@ -196,6 +235,7 @@ fn stream_body_to_file<R: Read>(
         let take = (leftover.len() as u64).min(remaining) as usize;
         file.write_all(&leftover[..take])?;
         remaining -= take as u64;
+        received.store(content_length - remaining, Ordering::Relaxed);
     }
     let mut buf = [0u8; 32 * 1024];
     while remaining > 0 {
@@ -206,6 +246,7 @@ fn stream_body_to_file<R: Read>(
         }
         file.write_all(&buf[..n])?;
         remaining -= n as u64;
+        received.store(content_length - remaining, Ordering::Relaxed);
     }
     file.flush()
 }
@@ -351,11 +392,18 @@ fn handle_connection(
                 if content_len == 0 || content_len > MAX_ZIP_BYTES {
                     return write_error(&mut tls, "413 Payload Too Large", "invalid upload size");
                 }
+                // Listed until the job has started, so the page never shows a gap in between.
+                let listed = ListedUpload::new(&ctx.uploads, &device.device_name, content_len);
                 let tmp_zip = ctx
                     .tmp_dir
                     .join(format!("upload-{}-{}.zip", device.token_id, stamp));
-                let upload_res =
-                    stream_body_to_file(&mut tls, &req.leftover, content_len, &tmp_zip);
+                let upload_res = stream_body_to_file(
+                    &mut tls,
+                    &req.leftover,
+                    content_len,
+                    &tmp_zip,
+                    &listed.upload.received_bytes,
+                );
                 if let Err(e) = upload_res {
                     let _ = fs::remove_file(&tmp_zip);
                     return write_error(&mut tls, "400 Bad Request", &e.to_string());
@@ -367,6 +415,7 @@ fn handle_connection(
                     &tmp_zip,
                 );
                 let _ = fs::remove_file(&tmp_zip);
+                drop(listed);
                 return match start_res {
                     Ok(StartOutcome::Started(st)) => write_json(&mut tls, "202 Accepted", &st),
                     Ok(StartOutcome::Attached(st)) => write_json(&mut tls, "200 OK", &st),

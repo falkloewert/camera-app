@@ -90,14 +90,10 @@ mod tests {
         }
     }
 
-    fn tls_request(
+    fn tls_connect(
         addr: SocketAddr,
         expected_fp: &str,
-        method: &str,
-        path: &str,
-        token: Option<&str>,
-        body: &[u8],
-    ) -> Result<(u16, Vec<u8>), String> {
+    ) -> Result<StreamOwned<ClientConnection, TcpStream>, String> {
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let cfg = ClientConfig::builder_with_provider(provider)
@@ -114,7 +110,18 @@ mod tests {
             ServerName::try_from("room-companion.local").unwrap(),
         )
         .map_err(|e| e.to_string())?;
-        let mut tls = StreamOwned::new(conn, tcp);
+        Ok(StreamOwned::new(conn, tcp))
+    }
+
+    fn tls_request(
+        addr: SocketAddr,
+        expected_fp: &str,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), String> {
+        let mut tls = tls_connect(addr, expected_fp)?;
         let auth_hdr = token
             .map(|t| format!("Authorization: Bearer {t}\r\n"))
             .unwrap_or_default();
@@ -201,6 +208,7 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
             jobs,
             tmp_dir: root.join("tmp"),
             last_seen: Default::default(),
+            uploads: Default::default(),
         });
         let (code, _) = ctx.auth.create_pair_code().unwrap();
         let mut srv = start_server("127.0.0.1:0", tls, Arc::clone(&ctx)).unwrap();
@@ -407,6 +415,7 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
             jobs,
             tmp_dir: root.join("tmp"),
             last_seen: Default::default(),
+            uploads: Default::default(),
         });
         let (code, _) = ctx.auth.create_pair_code().unwrap();
         let (token, _) = ctx.auth.redeem_pair_code(&code, "Pixel").unwrap();
@@ -569,6 +578,67 @@ printf "$MODE" > "$3"
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn page_shows_a_scan_while_its_photos_arrive() {
+        let root = temp_dir("upload");
+        let worker = write_fake_worker(&root, "sleep 5");
+        let tls = load_or_create_tls(&root).unwrap();
+        let ctx = Arc::new(ServerContext {
+            display_name: "UploadPC".into(),
+            auth: AuthStore::new(root.clone()),
+            jobs: JobManager::new(&root, worker, vec![], 1, Duration::from_secs(30)).unwrap(),
+            tmp_dir: root.join("tmp"),
+            last_seen: Default::default(),
+            uploads: Default::default(),
+        });
+        let (code, _) = ctx.auth.create_pair_code().unwrap();
+        let (token, _) = ctx.auth.redeem_pair_code(&code, "Pixel").unwrap();
+        let srv = start_server("127.0.0.1:0", tls, Arc::clone(&ctx)).unwrap();
+        let zip = valid_capture_zip();
+        let half = zip.len() / 2;
+        let begin = || {
+            let mut phone = tls_connect(srv.local_addr, &srv.cert_fingerprint_hex).unwrap();
+            write!(phone, "PUT /v1/jobs/20261230-161207-308 HTTP/1.1\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n", zip.len()).unwrap();
+            phone.write_all(&zip[..half]).unwrap();
+            phone.flush().unwrap();
+            phone
+        };
+        let received = || {
+            let list = ctx.uploads.lock().unwrap();
+            list.first()
+                .map(|u| u.received_bytes.load(std::sync::atomic::Ordering::Relaxed))
+        };
+        let wait_for = |expected: Option<u64>| {
+            for _ in 0..100 {
+                if received() == expected {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            panic!("expected {expected:?}, got {:?}", received());
+        };
+
+        // A lost connection leaves nothing behind.
+        let lost = begin();
+        wait_for(Some(half as u64));
+        assert!(ctx.jobs.current().is_none());
+        drop(lost);
+        wait_for(None);
+
+        // A complete one hands over to the job without a gap.
+        let mut phone = begin();
+        wait_for(Some(half as u64));
+        phone.write_all(&zip[half..]).unwrap();
+        phone.flush().unwrap();
+        while received().is_some() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(ctx.jobs.current().unwrap().device_name, "Pixel");
+        drop(srv);
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn page_answers_only_itself() {
         let root = temp_dir("web");
@@ -579,6 +649,7 @@ printf "$MODE" > "$3"
             jobs: JobManager::new(&root, "none".into(), vec![], 1, Duration::from_secs(1)).unwrap(),
             tmp_dir: root.join("tmp"),
             last_seen: Default::default(),
+            uploads: Default::default(),
         });
         let phones = start_server("127.0.0.1:0", tls, Arc::clone(&ctx)).unwrap();
         let web = start_web(

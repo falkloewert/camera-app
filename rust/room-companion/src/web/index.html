@@ -39,6 +39,10 @@ button:hover,.button:hover{background:var(--line)}
 #now{display:grid;gap:16px;padding:24px}
 .track{height:4px;border-radius:2px;background:var(--line);overflow:hidden}
 .track i{display:block;height:100%;border-radius:2px;background:#fff;transition:width 250ms}
+#now-steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 24px;font-size:14px;line-height:20px;color:#919191}
+#now-steps .past{color:var(--soft)}
+#now-steps .past::before{content:"✓ "/""}
+#now-steps .here{color:#fff;font-weight:600}
 #rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,248px),1fr));gap:16px}
 .room{background:var(--card);border-radius:16px;overflow:hidden;position:relative;display:grid;grid-template-rows:auto 1fr}
 .open{display:block;width:100%;min-height:0;padding:0;border-radius:16px 16px 0 0;background:var(--high);aspect-ratio:1;overflow:hidden;position:relative;color:var(--soft)}
@@ -87,6 +91,7 @@ dialog section{display:grid;gap:8px}
   <section class="card" id="now" hidden>
     <div class="bar"><h2 id="now-title"></h2><span class="soft num" id="now-side"></span></div>
     <div class="track"><i id="now-bar"></i></div>
+    <ol id="now-steps"></ol>
     <p class="soft num" id="now-load"></p>
   </section>
   <section style="display:grid;gap:16px">
@@ -146,15 +151,29 @@ function drawPhones(devices){
 }
 const removePhone=d=>attempt(async()=>{await call('DELETE','/api/devices/'+d.id);await refresh();toast(d.name+' removed. Pair it again to develop here.')},'Could not remove the phone.');
 
-function drawNow(job){
-  $('now').hidden=!job;
-  if(!job)return;
-  // Same numbers as on the phone, see DevelopRun.percent.
-  const s=job.status,done=[6,9,10+82*s.step/s.total_steps,94][s.stage-1],l=job.latest;
-  $('now-title').textContent='Developing · '+Math.floor(done)+'%';
-  $('now-side').textContent=STAGES[s.stage-1]+' · '+span(Math.max(0,Date.now()/1e3-job.started_at));
+function drawNow(job,upload){
+  $('now').hidden=!job&&!upload;
+  if($('now').hidden)return;
+  let title,done,step,facts;
+  if(job){
+    // Same numbers as on the phone, see DevelopRun.percent.
+    const s=job.status,l=job.latest;
+    title='Developing';step=s.stage;done=[6,9,10+82*s.step/s.total_steps,94][s.stage-1];
+    facts=[l?.gpu!=null&&'Graphics card '+l.gpu+' %',l?.temp!=null&&l.temp+' °C',l?.cpu!=null&&'Processor '+l.cpu+' %'];
+  }else{
+    title='Receiving photos';step=0;done=100*upload.received_bytes/upload.total_bytes;
+    facts=[(upload.received_bytes/1e6).toFixed(0)+' of '+size(upload.total_bytes)];
+  }
+  const from=job||upload;
+  $('now-title').textContent=title+' · '+Math.floor(done)+'%';
+  $('now-side').textContent=span(Math.max(0,Date.now()/1e3-from.started_at));
   $('now-bar').style.width=done+'%';
-  $('now-load').textContent=['From '+job.device_name,l?.gpu!=null&&'Graphics card '+l.gpu+' %',l?.temp!=null&&l.temp+' °C',l?.cpu!=null&&'Processor '+l.cpu+' %'].filter(Boolean).join(' · ');
+  if(changed('steps',step))$('now-steps').replaceChildren(...['Receiving photos',...STAGES].map((name,i)=>{
+    const li=el('li',{className:i<step?'past':i===step?'here':'',textContent:name});
+    if(i===step)li.setAttribute('aria-current','step');
+    return li;
+  }));
+  $('now-load').textContent=['From '+from.device_name,...facts].filter(Boolean).join(' · ');
 }
 
 function photo(room){
@@ -261,14 +280,14 @@ let state=null;
 async function refresh(){
   state=await call('GET','/api/state');
   $('computer').textContent=state.name;
-  drawPhones(state.devices);drawNow(state.current);drawRooms(state.rooms,state.free_bytes);checkPaired(state.devices);
+  drawPhones(state.devices);drawNow(state.current,state.upload);drawRooms(state.rooms,state.free_bytes);checkPaired(state.devices);
 }
 async function loop(){
   if(!document.hidden){
     try{await refresh()}catch{$('computer').textContent='Not running. Start room-companion on this computer.';$('now').hidden=true}
     tickPairing();
   }
-  setTimeout(loop,state?.current||pairing?1000:3000);
+  setTimeout(loop,1000);
 }
 loop();
 </script>
