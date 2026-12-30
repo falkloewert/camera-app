@@ -64,7 +64,7 @@ kbd{font:inherit;font-size:12px;line-height:16px;color:#e2e2e2;background:#35353
   <button id="in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>Inside</button>
   <button id="out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16.5c0 .38-.21.71-.53.88l-7.9 4.44c-.16.12-.36.18-.57.18s-.41-.06-.57-.18l-7.9-4.44A.99.99 0 0 1 3 16.5v-9c0-.38.21-.71.53-.88l7.9-4.44c.16-.12.36-.18.57-.18s.41.06.57.18l7.9 4.44c.32.17.53.5.53.88v9zM12 4.15 6.04 7.5 12 10.85l5.96-3.35L12 4.15zM5 15.91l6 3.38v-6.71L5 9.21v6.7zm14 0v-6.7l-6 3.37v6.71l6-3.38z"/></svg>Outside</button>
  </div>
- <label id="field" class="slider"><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20 2.500 6.500 4.100 5.300 12 16.500 19.900 5.300 21.500 6.500zM12 4c2 0 3.900.45 5.600 1.250l-1.150 1.650A10.500 10.500 0 0 0 12 6c-1.600 0-3.100.32-4.450.9L6.400 5.250A13 13 0 0 1 12 4z"/></svg>Field of view<output></output></div><input type="range" min="50" max="110"></label>
+ <label id="field" class="slider"><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20 2.500 6.500 4.100 5.300 12 16.500 19.900 5.300 21.500 6.500zM12 4c2 0 3.900.45 5.600 1.250l-1.150 1.650A10.500 10.500 0 0 0 12 6c-1.600 0-3.100.32-4.450.9L6.400 5.250A13 13 0 0 1 12 4z"/></svg>Field of view<output></output></div><input type="range" min="90" max="120"></label>
  <label id="cut" class="slider" hidden><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm0 12c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm6-7.5c-.28 0-.5-.22-.5-.5s.22-.5.5-.5.5.22.5.5-.22.5-.5.5zM19 3l-6 6 2 2 7-7V3z"/></svg>Cut height<output></output></div><input type="range" step=".01"></label>
  <div id="layers" role="group" aria-label="Layers">
   <button data-layer="mesh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 2 19.500h20L12 2zm0 4 2.900 5.100H9.100L12 6zm-4 7.100h2.300L8.400 17.500H5.500L8 13.100zm4.100.6 1.700 3.800h-3.400l1.700-3.800zm3.500 3.800-1.900-4.400H16l2.500 4.400h-2.900z"/></svg>Mesh</button><button data-layer="splats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a5 5 0 1 0 0 10A5 5 0 0 0 9 4zm8.500 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM13 15.500a2.750 2.750 0 1 0 0 5.500 2.750 2.750 0 0 0 0-5.500z"/></svg>Splats</button>
@@ -89,7 +89,7 @@ kbd{font:inherit;font-size:12px;line-height:16px;color:#e2e2e2;background:#35353
 </dialog>
 <script id="data" type="text/plain"></script>
 <script>
-const $=i=>document.getElementById(i),canvas=$('c'),COLS=512,FAR=1e6,FIELD=90;
+const $=i=>document.getElementById(i),canvas=$('c'),COLS=512,FAR=1e6,FIELD=110;
 // Viewpoints from 0 to 4 or more, from dark to bright so that it also reads without color.
 const HEAT=[[.23,.06,.44],[.55,.16,.51],[.87,.29,.41],[1,.62,.43],[.99,.99,.75]];
 const PAINT=`uniform bool heat;uniform vec3 steps[5];
