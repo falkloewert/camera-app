@@ -97,13 +97,13 @@ mod tests {
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let cfg = ClientConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .unwrap()
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(PinnedCertVerifier {
-                    expected_sha256: expected_fp.to_string(),
-                }))
-                .with_no_client_auth();
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(PinnedCertVerifier {
+                expected_sha256: expected_fp.to_string(),
+            }))
+            .with_no_client_auth();
         let tcp = TcpStream::connect(addr).map_err(|e| e.to_string())?;
         let conn = ClientConnection::new(
             Arc::new(cfg),
