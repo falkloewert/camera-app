@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const PAIR_CODE_TTL_SECS: u64 = 300;
@@ -132,11 +132,16 @@ struct PairedStoreFile {
 
 pub struct AuthStore {
     data_dir: PathBuf,
+    /// Phones and the browser page both change the list of devices.
+    changing: Mutex<()>,
 }
 
 impl AuthStore {
     pub fn new(data_dir: PathBuf) -> Self {
-        Self { data_dir }
+        Self {
+            data_dir,
+            changing: Mutex::new(()),
+        }
     }
 
     fn pair_code_path(&self) -> PathBuf {
@@ -200,6 +205,7 @@ impl AuthStore {
             },
             created_at: now_unix(),
         };
+        let _guard = self.changing.lock().unwrap();
         let mut store = self.load_paired();
         store.devices.push(device.clone());
         self.save_paired(&store)?;
@@ -217,16 +223,27 @@ impl AuthStore {
 
     pub fn revoke_token(&self, bearer: &str) -> Result<bool, String> {
         let hash = sha256_hex(bearer.trim().as_bytes());
+        self.remove_where(|d| constant_time_eq(d.token_sha256.as_bytes(), hash.as_bytes()))
+    }
+
+    pub fn revoke_device(&self, token_id: &str) -> Result<bool, String> {
+        self.remove_where(|d| d.token_id == token_id)
+    }
+
+    fn remove_where(&self, gone: impl Fn(&PairedDevice) -> bool) -> Result<bool, String> {
+        let _guard = self.changing.lock().unwrap();
         let mut store = self.load_paired();
         let before = store.devices.len();
-        store
-            .devices
-            .retain(|d| !constant_time_eq(d.token_sha256.as_bytes(), hash.as_bytes()));
-        if store.devices.len() != before {
-            self.save_paired(&store)?;
-            return Ok(true);
+        store.devices.retain(|d| !gone(d));
+        if store.devices.len() == before {
+            return Ok(false);
         }
-        Ok(false)
+        self.save_paired(&store)?;
+        Ok(true)
+    }
+
+    pub fn devices(&self) -> Vec<PairedDevice> {
+        self.load_paired().devices
     }
 
     pub fn forget_all(&self) -> Result<usize, String> {
@@ -238,7 +255,7 @@ impl AuthStore {
     }
 
     pub fn paired_count(&self) -> usize {
-        self.load_paired().devices.len()
+        self.devices().len()
     }
 
     fn load_paired(&self) -> PairedStoreFile {

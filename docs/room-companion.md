@@ -21,25 +21,31 @@ Beide Binaries zusammen in einen Ordner legen (z. B. `~/.local/bin/`), dann find
 ## Starten & Koppeln
 
 ```bash
-# Server starten (Standard-Port 7420, erlaubt nur privates Netz & Tailscale 100.64.0.0/10)
+# Handy-Port 7420 (nur privates Netz & Tailscale 100.64.0.0/10), Browser-Seite auf 7421
 room-companion serve
-
-# In zweitem Terminal: Einmal-QR-Code + Link anzeigen (5 min gültig, Einmal-Nutzung)
-room-companion pair
 ```
 
-In der App **Room scan** auf **Computer → Pair** tippen und den QR-Code scannen (oder den kompletten `roomscan://pair?…`-Link einfügen). Beim Koppeln pinnt die App den SHA-256-Fingerprint des selbstsignierten TLS-Zertifikats – es gibt kein „Trust All“.
+Danach am selben Computer **http://127.0.0.1:7421** öffnen und als Lesezeichen ablegen (#422):
 
-### Gekoppelte Geräte zurücksetzen
-```bash
-room-companion forget
-```
+- **Pair phone** zeigt den QR-Code (5 Minuten gültig, einmal nutzbar). In der App **Room scan** auf **Pair computer** tippen und scannen. Beim Koppeln pinnt die App den SHA-256-Fingerprint des selbstsignierten TLS-Zertifikats, es gibt kein „Trust All“.
+- **Remove** entkoppelt ein Handy. „Seen“ zeigt, wann es sich zuletzt gemeldet hat, seit das Programm läuft.
+- **Laufende Entwicklung** mit Fortschritt, Last und Temperatur.
+- **Rooms:** Klick aufs Bild öffnet den 3D-Raum. Das „i“ zeigt Größen, Dauer je Schritt, Last und Temperatur während des Laufs, bei Fehlern den Grund, und löscht den Raum.
 
-### Fertige `.ply` direkt am PC im Browser ansehen
-```bash
-room-companion view Room-20261229-195613-604-3d.ply
-```
-Startet einen lokalen Viewer strikt auf `127.0.0.1` mit `Host`-Prüfung und Zufallstoken in der URL gegen DNS-Rebinding.
+Ohne Browser: `room-companion pair` druckt QR-Code und Link im Terminal, `room-companion forget` entkoppelt alle Handys, `room-companion view <datei.ply>` zeigt eine einzelne Datei.
+
+## Was auf dem Computer bleibt
+
+Fotos und 3D-Räume bleiben, bis man sie auf der Seite löscht (Falks Entscheidung, 2026-12-30). Das gilt auch für Läufe mit Fehler, nicht für abgebrochene. Löschen auf der Seite ändert nichts am Handy und umgekehrt.
+
+- Ablage: `~/.local/share/room-companion/rooms/<Zeitstempel>/` mit `capture/` (Fotos, `transforms.json`, `points3d.ply`), `room.ply` und `room.json` (alle Läufe mit Messwerten). Mit `--data-dir` oder `ROOM_COMPANION_DIR` liegt alles dort.
+- Erneutes Entwickeln ersetzt `room.ply` erst, wenn der neue Raum fertig ist.
+- Ein Scan braucht etwa 65 bis 90 MB. Unter 1,5 GB freiem Platz nimmt der Computer keine neuen Scans an.
+- Last und Temperatur der Grafikkarte gibt es bisher nur unter Linux mit AMD (`amdgpu`), die Prozessorlast nur unter Linux. Fehlt ein Wert, zeigt die Seite ihn nicht.
+
+## Schutz der Browser-Seite
+
+Sie lauscht nur auf `127.0.0.1` und hat bewusst keine Anmeldung, damit die Adresse fest bleibt. Fremde Webseiten sperrt sie über `Host`, `Origin` und `Sec-Fetch-Site` aus. **Grenze:** Jedes Programm und jeder andere Benutzer auf demselben Computer kann sie öffnen, also Räume sehen, löschen und Handys koppeln. Vor einer Veröffentlichung für geteilte Computer braucht sie eine Anmeldung.
 
 ## Autostart unter Linux (systemd-User-Unit)
 

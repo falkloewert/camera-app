@@ -5,13 +5,16 @@ use room_companion::jobs::{JobManager, DEFAULT_JOB_TIMEOUT_SECS, DEFAULT_MIN_FRE
 use room_companion::net::{build_pairing_uri, discover_local_hosts, host_display_name};
 use room_companion::server::{start_server, ServerContext};
 use room_companion::viewer::start_viewer;
+use room_companion::web::{start_web, WebContext};
+use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 const DEFAULT_PORT: u16 = 7420;
+const DEFAULT_WEB_PORT: u16 = 7421;
 
 fn default_data_dir() -> PathBuf {
     if let Ok(d) = env::var("ROOM_COMPANION_DIR") {
@@ -25,6 +28,21 @@ fn default_data_dir() -> PathBuf {
     }
     let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
     PathBuf::from(home).join(".config").join("room-companion")
+}
+
+/// Rooms and running jobs take gigabytes, so they stay out of the configuration folder unless one is chosen.
+fn default_storage_dir() -> PathBuf {
+    if let Ok(d) = env::var("ROOM_COMPANION_DIR") {
+        return PathBuf::from(d);
+    }
+    if let Ok(xdg) = env::var("XDG_DATA_HOME") {
+        return PathBuf::from(xdg).join("room-companion");
+    }
+    if let Ok(local) = env::var("LOCALAPPDATA") {
+        return PathBuf::from(local).join("room-companion");
+    }
+    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    PathBuf::from(home).join(".local/share/room-companion")
 }
 
 fn default_worker_bin() -> PathBuf {
@@ -62,7 +80,7 @@ fn print_usage() {
     eprintln!(
         "room-companion — develop and view 3D room scans on your computer\n\n\
          Commands:\n  \
-           serve  [--port 7420] [--bind 0.0.0.0] [--worker <path>] [--data-dir <dir>]\n  \
+           serve  [--port 7420] [--web-port 7421] [--bind 0.0.0.0] [--worker <path>] [--data-dir <dir>]\n  \
            pair   [--port 7420] [--host <ip> ...] [--data-dir <dir>]\n  \
            forget [--data-dir <dir>]\n  \
            view   <Room-...-3d.ply>"
@@ -111,8 +129,11 @@ fn run_serve(data_dir: &Path, port: u16, rest: &[String]) {
         std::process::exit(1);
     });
     let auth = AuthStore::new(data_dir.to_path_buf());
+    let storage_dir = parse_flag(rest, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(default_storage_dir);
     let jobs = JobManager::new(
-        data_dir,
+        &storage_dir,
         worker.clone(),
         vec![],
         DEFAULT_MIN_FREE_BYTES,
@@ -129,9 +150,10 @@ fn run_serve(data_dir: &Path, port: u16, rest: &[String]) {
         auth,
         jobs,
         tmp_dir: data_dir.join("tmp"),
+        last_seen: Mutex::new(HashMap::new()),
     });
     let bind_addr = format!("{bind_ip}:{port}");
-    let handle = start_server(&bind_addr, tls, ctx).unwrap_or_else(|e| {
+    let handle = start_server(&bind_addr, tls, Arc::clone(&ctx)).unwrap_or_else(|e| {
         eprintln!("Server failed to start: {e}");
         std::process::exit(1);
     });
@@ -143,8 +165,22 @@ fn run_serve(data_dir: &Path, port: u16, rest: &[String]) {
         paired_count
     );
     println!("TLS SHA-256: {}", handle.cert_fingerprint_hex);
-    if paired_count == 0 {
-        println!("No phone paired yet. Run `room-companion pair` in another terminal.");
+    println!("Rooms are kept in {}", storage_dir.join("rooms").display());
+    let web_port: u16 = parse_flag(rest, "--web-port")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(DEFAULT_WEB_PORT);
+    // Phones can still develop when the page cannot start, for example because its port is taken.
+    let web = start_web(
+        web_port,
+        WebContext {
+            server: ctx,
+            phone_port: handle.local_addr.port(),
+            cert_fingerprint_hex: handle.cert_fingerprint_hex.clone(),
+        },
+    );
+    match &web {
+        Ok(w) => println!("Pair phones and view rooms: {}", w.url()),
+        Err(e) => eprintln!("Browser page not available: {e}"),
     }
     loop {
         thread::sleep(Duration::from_secs(3600));

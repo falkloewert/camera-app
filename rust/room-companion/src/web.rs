@@ -1,0 +1,288 @@
+//! The page for pairing phones and looking at developed rooms. Reachable from this computer only.
+//!
+//! It has a fixed address and no login: any program running on this computer can use it. Other websites open in the
+//! same browser cannot, see [`refused`].
+
+use crate::archive::free_bytes;
+use crate::jobs::JobError;
+use crate::net::{build_pairing_uri, discover_local_hosts};
+use crate::rooms::{Cover, Room, Run};
+use crate::server::{read_request_head, RequestHead, ServerContext};
+use crate::viewer::{valid_host, viewer_page};
+use qrcode::render::svg;
+use qrcode::{EcLevel, QrCode};
+use serde::Serialize;
+use serde_json::json;
+use std::fs::File;
+use std::io::{self, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+const PAGE: &str = include_str!("web/index.html");
+/// Roboto Flex, SIL Open Font License, see `roboto_flex_OFL.txt` in the repository.
+const FONT: &[u8] = include_bytes!("../../../core-ui/src/main/res/font/roboto_flex.ttf");
+
+pub struct WebContext {
+    pub server: Arc<ServerContext>,
+    /// Port and certificate that phones connect to, both part of the QR code.
+    pub phone_port: u16,
+    pub cert_fingerprint_hex: String,
+}
+
+pub struct WebHandle {
+    pub local_addr: SocketAddr,
+    shutdown: Arc<AtomicBool>,
+    join: Option<thread::JoinHandle<()>>,
+}
+
+impl WebHandle {
+    pub fn url(&self) -> String {
+        format!("http://{}/", self.local_addr)
+    }
+}
+
+impl Drop for WebHandle {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        // Unblock accept()
+        let _ = TcpStream::connect(self.local_addr);
+        if let Some(j) = self.join.take() {
+            let _ = j.join();
+        }
+    }
+}
+
+pub fn start_web(port: u16, ctx: WebContext) -> Result<WebHandle, String> {
+    let listener =
+        TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("port {port}: {e}"))?;
+    let local_addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown_bg = Arc::clone(&shutdown);
+    let ctx = Arc::new(ctx);
+    let join = thread::spawn(move || {
+        for incoming in listener.incoming() {
+            if shutdown_bg.load(Ordering::SeqCst) {
+                break;
+            }
+            let Ok(stream) = incoming else { continue };
+            let ctx = Arc::clone(&ctx);
+            thread::spawn(move || {
+                let _ = handle(stream, &ctx, local_addr.port());
+            });
+        }
+    });
+    Ok(WebHandle {
+        local_addr,
+        shutdown,
+        join: Some(join),
+    })
+}
+
+/// Keeps other websites out: they can send requests to 127.0.0.1, but not with our own address in `Host` and `Origin`.
+fn refused(req: &RequestHead, port: u16) -> Option<&'static str> {
+    let header = |name: &str| req.headers.get(name).map(String::as_str);
+    let host = header("host").unwrap_or("");
+    if !valid_host(host, port) {
+        return Some("invalid host");
+    }
+    if req.method != "GET" {
+        let own = format!("http://{host}");
+        return (header("origin") != Some(&own)).then_some("invalid origin");
+    }
+    // A link to the page may come from anywhere. Everything else is loaded by the page itself. Other local servers
+    // count as "same-site", so that is not enough.
+    let opened = header("sec-fetch-mode") == Some("navigate")
+        && header("sec-fetch-dest") == Some("document");
+    match header("sec-fetch-site") {
+        None | Some("same-origin" | "none") => None,
+        Some(_) if opened => None,
+        Some(_) => Some("cross-site request"),
+    }
+}
+
+fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(20)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(60)))?;
+    let Some(req) = read_request_head(&mut stream)? else {
+        return Ok(());
+    };
+    let out = &mut stream;
+    if let Some(reason) = refused(&req, port) {
+        return send_error(out, "403 Forbidden", reason);
+    }
+    let jobs = &ctx.server.jobs;
+    let segments: Vec<&str> = req.path.trim_matches('/').split('/').collect();
+    match (req.method.as_str(), segments.as_slice()) {
+        ("GET", [""]) => send(out, "text/html; charset=utf-8", "no-store", PAGE.as_bytes()),
+        ("GET", ["font.ttf"]) => send(out, "font/ttf", "max-age=604800", FONT),
+        ("GET", ["room", stamp]) if jobs.rooms().ply(stamp).is_some() => {
+            let page = viewer_page(&format!("/rooms/{stamp}/room.ply"), Some("/"));
+            send(out, "text/html; charset=utf-8", "no-store", page.as_bytes())
+        }
+        ("GET", ["rooms", stamp, "room.ply"]) => {
+            send_file(out, "application/octet-stream", jobs.rooms().ply(stamp))
+        }
+        ("GET", ["rooms", stamp, "cover"]) => {
+            let photo = jobs.rooms().cover(stamp);
+            let png = photo
+                .as_ref()
+                .is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")));
+            send_file(out, if png { "image/png" } else { "image/jpeg" }, photo)
+        }
+        ("GET", ["api", "state"]) => send_json(out, &state(ctx)),
+        ("GET", ["api", "rooms", stamp]) => match jobs.rooms().get(stamp) {
+            Some(room) => send_json(out, &room),
+            None => send_error(out, "404 Not Found", "room not found"),
+        },
+        ("DELETE", ["api", "rooms", stamp]) => match jobs.delete_room(stamp) {
+            Ok(()) => send_json(out, &json!({ "ok": true })),
+            Err(JobError::Busy) => send_error(out, "409 Conflict", "room is developing"),
+            Err(JobError::Internal(e)) => send_error(out, "500 Internal Server Error", &e),
+            Err(_) => send_error(out, "404 Not Found", "room not found"),
+        },
+        ("POST", ["api", "pair"]) => match pairing(ctx) {
+            Ok(body) => send_json(out, &body),
+            Err(e) => send_error(out, "500 Internal Server Error", &e),
+        },
+        ("DELETE", ["api", "devices", id]) => match ctx.server.auth.revoke_device(id) {
+            Ok(true) => send_json(out, &json!({ "ok": true })),
+            Ok(false) => send_error(out, "404 Not Found", "device not found"),
+            Err(e) => send_error(out, "500 Internal Server Error", &e),
+        },
+        _ => send_error(out, "404 Not Found", "not found"),
+    }
+}
+
+#[derive(Serialize)]
+struct RoomSummary {
+    stamp: String,
+    photos: u32,
+    photo_bytes: u64,
+    room_bytes: u64,
+    cover: Option<Cover>,
+    /// The newest attempt, without its readings.
+    last_run: Option<Run>,
+}
+
+impl From<Room> for RoomSummary {
+    fn from(mut room: Room) -> Self {
+        let mut last_run = room.runs.pop();
+        if let Some(run) = last_run.as_mut() {
+            run.samples.clear();
+        }
+        Self {
+            stamp: room.stamp,
+            photos: room.photos,
+            photo_bytes: room.photo_bytes,
+            room_bytes: room.room_bytes,
+            cover: room.cover,
+            last_run,
+        }
+    }
+}
+
+fn state(ctx: &WebContext) -> serde_json::Value {
+    let server = &ctx.server;
+    let seen = server.last_seen.lock().unwrap().clone();
+    let devices: Vec<_> = server
+        .auth
+        .devices()
+        .into_iter()
+        .map(|d| {
+            json!({
+                "id": d.token_id,
+                "name": d.device_name,
+                "paired_at": d.created_at,
+                "last_seen": seen.get(&d.token_id),
+            })
+        })
+        .collect();
+    let rooms: Vec<RoomSummary> = server
+        .jobs
+        .rooms()
+        .list()
+        .into_iter()
+        .map(RoomSummary::from)
+        .collect();
+    json!({
+        "name": server.display_name,
+        "devices": devices,
+        "current": server.jobs.current(),
+        "free_bytes": free_bytes(server.jobs.rooms().root()),
+        "rooms": rooms,
+    })
+}
+
+fn pairing(ctx: &WebContext) -> Result<serde_json::Value, String> {
+    let (code, expires_at) = ctx.server.auth.create_pair_code()?;
+    let uri = build_pairing_uri(
+        &discover_local_hosts(),
+        ctx.phone_port,
+        &ctx.cert_fingerprint_hex,
+        &code,
+        &ctx.server.display_name,
+    );
+    let qr = QrCode::with_error_correction_level(uri.as_bytes(), EcLevel::L)
+        .map_err(|e| e.to_string())?
+        .render::<svg::Color>()
+        .min_dimensions(320, 320)
+        .build();
+    Ok(json!({ "qr": qr, "uri": uri, "expires_at": expires_at }))
+}
+
+fn send_head(
+    out: &mut TcpStream,
+    status: &str,
+    kind: &str,
+    cache: &str,
+    len: u64,
+) -> io::Result<()> {
+    write!(
+        out,
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {len}\r\nCache-Control: {cache}\r\n\
+         Connection: close\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\n\
+         Referrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; \
+         script-src 'self' 'unsafe-inline'; worker-src blob:; style-src 'self' 'unsafe-inline'; \
+         img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n"
+    )
+}
+
+fn send(out: &mut TcpStream, kind: &str, cache: &str, body: &[u8]) -> io::Result<()> {
+    send_head(out, "200 OK", kind, cache, body.len() as u64)?;
+    out.write_all(body)
+}
+
+fn send_json<T: Serialize>(out: &mut TcpStream, body: &T) -> io::Result<()> {
+    send(
+        out,
+        "application/json",
+        "no-store",
+        &serde_json::to_vec(body)?,
+    )
+}
+
+fn send_error(out: &mut TcpStream, status: &str, message: &str) -> io::Result<()> {
+    let body = json!({ "error": message }).to_string();
+    send_head(
+        out,
+        status,
+        "application/json",
+        "no-store",
+        body.len() as u64,
+    )?;
+    out.write_all(body.as_bytes())
+}
+
+fn send_file(out: &mut TcpStream, kind: &str, path: Option<impl AsRef<Path>>) -> io::Result<()> {
+    let Some(mut file) = path.and_then(|p| File::open(p).ok()) else {
+        return send_error(out, "404 Not Found", "not found");
+    };
+    let len = file.metadata()?.len();
+    send_head(out, "200 OK", kind, "no-store", len)?;
+    io::copy(&mut file, out)?;
+    Ok(())
+}
