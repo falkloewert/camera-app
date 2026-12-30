@@ -83,7 +83,7 @@ internal fun ScanScreen(
         if (entry?.splats != null) {
             Room(library, entry, Modifier.weight(1f).fillMaxWidth())
         } else {
-            Sketch(points, Modifier.weight(1f).fillMaxWidth())
+            Sketch(points, library.coverage, Modifier.weight(1f).fillMaxWidth())
         }
         when {
             library.error != 0 -> Text(stringResource(library.error), color = MaterialTheme.colorScheme.error)
@@ -197,12 +197,13 @@ internal fun DevelopPanel(
 }
 
 @Composable
-private fun Sketch(points: List<Point>, modifier: Modifier) {
+private fun Sketch(points: List<Point>, coverage: ByteArray?, modifier: Modifier) {
     var view by remember { mutableStateOf(Viewpoint()) }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(pluralStringResource(R.plurals.count, points.size, points.size))
+        if (coverage == null) Text(pluralStringResource(R.plurals.count, points.size, points.size))
+        else Text(stringResource(R.string.coverage_key), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         if (points.isEmpty()) return@Column
-        CloudView(points, Modifier.weight(1f).fillMaxWidth(), view)
+        CloudView(points, Modifier.weight(1f).fillMaxWidth(), view, coverage)
         Text(stringResource(R.string.gesture), style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { view.yaw += PI.toFloat() / 4 }) { Text(stringResource(R.string.rotate)) }
@@ -245,7 +246,7 @@ private fun Modifier.navigate(view: Viewpoint) = pointerInput(view) {
 internal fun CloudView(points: List<Point>, modifier: Modifier) = CloudView(points, modifier, null)
 
 @Composable
-private fun CloudView(points: List<Point>, modifier: Modifier, controls: Viewpoint?) {
+private fun CloudView(points: List<Point>, modifier: Modifier, controls: Viewpoint?, coverage: ByteArray? = null) {
     val view = controls ?: remember { Viewpoint() }
     val origin = remember(points) {
         Point((points.minOf { it.x } + points.maxOf { it.x }) / 2,
@@ -262,7 +263,7 @@ private fun CloudView(points: List<Point>, modifier: Modifier, controls: Viewpoi
         val forward = sin(view.tilt)
         val focus = center + view.pan
         val dot = if (controls == null) .85.dp.toPx() else 1.6.dp.toPx() * sqrt(view.zoom)
-        for (p in points) {
+        for ((index, p) in points.withIndex()) {
             val x = p.x - origin.x
             val y = p.y - origin.y
             val z = p.z - origin.z
@@ -270,7 +271,13 @@ private fun CloudView(points: List<Point>, modifier: Modifier, controls: Viewpoi
             val screen = focus + Offset(c * x - s * z, forward * back - up * y) * scale
             if (screen.x < -dot || screen.x > size.width + dot || screen.y < -dot || screen.y > size.height + dot) continue
             val depth = (up * back + forward * y) / radius
-            drawCircle(Color(p.rgb or 0xff000000.toInt()), dot * (1f + .2f * depth), screen, .82f + .18f * depth)
+            val size = dot * (1f + .2f * depth)
+            when (coverage?.get(index)) {
+                CoverageLevel.MISSING.byteValue -> drawCircle(Color.DarkGray, size, screen)
+                CoverageLevel.FEW.byteValue -> drawCircle(Color.LightGray, size, screen,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(size * .45f))
+                else -> drawCircle(Color(p.rgb or 0xff000000.toInt()), size, screen, .82f + .18f * depth)
+            }
         }
     }
 }

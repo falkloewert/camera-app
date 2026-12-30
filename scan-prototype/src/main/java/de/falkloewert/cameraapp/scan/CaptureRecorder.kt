@@ -10,9 +10,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.Future
 
-private const val MAX_PENDING_WRITES = 2
 private const val JPEG_QUALITY = 92
 
 internal data class CapturePackageSummary(
@@ -34,9 +33,13 @@ internal class CaptureRecorder(private val rootDir: File) {
     private val writer = Executors.newSingleThreadExecutor { r ->
         Thread(r, "room-scan-jpeg").apply { priority = Thread.NORM_PRIORITY - 1 }
     }
-    private val pendingWrites = AtomicInteger(0)
-    private val writtenFiles = HashSet<String>()
-    private val pool = ArrayDeque<ByteArray>()
+    val map = RoomMap()
+    private class Pending(val decision: CaptureDecision.Keep, val depth: MiniDepth?, val written: Future<Boolean>)
+    private var pending: Pending? = null
+    private var buffer = ByteArray(0)
+    private var nextAttempt = 0L
+    var writeFailed = false
+        private set
     private var closed = false
     var imageWidth = 0
         private set
@@ -50,15 +53,29 @@ internal class CaptureRecorder(private val rootDir: File) {
         imagesDir.mkdirs()
     }
 
-    val count: Int get() = selector.frames.size
+    val count get() = map.coverage.count
+    val movingFast get() = selector.isMovingTooFast()
+
+    // Called on the GL thread or, after pausing GL, on the saving thread.
+    fun collect() {
+        val job = pending ?: return
+        if (!job.written.isDone) return
+        pending = null
+        val written = runCatching { job.written.get() }.getOrDefault(false)
+        writeFailed = !written
+        val kept = selector.complete(job.decision, job.depth, written, map)
+        val obsolete = if (kept) job.decision.evicted else job.decision.frame
+        if (obsolete != null) writer.execute { File(imagesDir, obsolete.fileName).delete() }
+    }
 
     fun trackMotion(timestampNs: Long, pose: LensPose) {
         if (!closed) selector.trackMotion(timestampNs, pose)
     }
 
     fun wants(timestampNs: Long, pose: LensPose): Boolean {
-        if (closed || pendingWrites.get() >= MAX_PENDING_WRITES) return false
-        return selector.wants(timestampNs, pose)
+        if (closed || pending != null || timestampNs < nextAttempt || !selector.wants(timestampNs, pose)) return false
+        nextAttempt = timestampNs + if (count == MAX_CAPTURE_FRAMES) 250_000_000L else 80_000_000L
+        return true
     }
 
     fun tryCapture(
@@ -66,8 +83,9 @@ internal class CaptureRecorder(private val rootDir: File) {
         pose: LensPose,
         image: Image,
         cameraIntrinsics: CameraIntrinsics,
+        depth: () -> MiniDepth?,
     ) {
-        if (closed || pendingWrites.get() >= MAX_PENDING_WRITES) return
+        if (closed || pending != null) return
         val w = image.width
         val h = image.height
         if (w < 4 || h < 4 || w % 2 != 0 || h % 2 != 0) return
@@ -92,13 +110,14 @@ internal class CaptureRecorder(private val rootDir: File) {
             cx = principal[0] * scaleX,
             cy = principal[1] * scaleY,
         )
-        when (val decision = selector.evaluate(timestampNs, pose, intrinsics, metrics)) {
+        when (val decision = selector.evaluate(timestampNs, pose, intrinsics, metrics) { map.coverage.canEvict(it.id, map.marks) }) {
             is CaptureDecision.Reject -> return
             is CaptureDecision.Keep -> {
                 imageWidth = w
                 imageHeight = h
                 val needed = w * h * 3 / 2
-                val nv21 = borrowBuffer(needed)
+                if (buffer.size != needed) buffer = ByteArray(needed)
+                val nv21 = buffer
                 val uPlane = planes[1]
                 val vPlane = planes[2]
                 yuv420ToNv21(
@@ -109,34 +128,23 @@ internal class CaptureRecorder(private val rootDir: File) {
                     nv21,
                 )
                 val targetFile = File(imagesDir, decision.frame.fileName)
-                val evictedFile = decision.evicted?.let { File(imagesDir, it.fileName) }
-                pendingWrites.incrementAndGet()
-                writer.execute {
+                pending = Pending(decision, depth(), writer.submit<Boolean> {
                     try {
                         FileOutputStream(targetFile).buffered().use { out ->
                             YuvImage(nv21, ImageFormat.NV21, w, h, null)
                                 .compressToJpeg(Rect(0, 0, w, h), JPEG_QUALITY, out)
-                        }
-                        synchronized(writtenFiles) {
-                            writtenFiles.add(decision.frame.fileName)
-                        }
-                        if (evictedFile != null && evictedFile.exists()) {
-                            evictedFile.delete()
-                            synchronized(writtenFiles) { writtenFiles.remove(evictedFile.name) }
-                        }
+                        } && targetFile.length() > 0
                     } catch (e: Exception) {
-                        Log.w("RoomScan", "Failed to encode capture frame ${decision.frame.fileName}", e)
-                    } finally {
-                        returnBuffer(nv21)
-                        pendingWrites.decrementAndGet()
+                        Log.w("RoomScan", "Failed to write capture", e)
+                        false
                     }
-                }
+                })
             }
         }
     }
 
     fun diagnostics(): String =
-        "captureFrames=${selector.frames.size} captureRes=${imageWidth}x${imageHeight} " +
+        "captureFrames=$count captureRes=${imageWidth}x${imageHeight} " +
             "maxLuma=${"%.1f".format(java.util.Locale.ROOT, maxLumaSeen)} " +
             "maxSharp=${"%.2f".format(java.util.Locale.ROOT, maxSharpSeen)} " +
             "captureAttempts=${selector.attempts} rejectedFast=${selector.rejectedFast} " +
@@ -146,12 +154,11 @@ internal class CaptureRecorder(private val rootDir: File) {
     /** Flushes pending JPEG writes and finalizes staging into captures/Room-<stamp>. */
     fun finish(points: List<Point>, durationMs: Long, stamp: String): CapturePackageSummary? {
         closed = true
+        pending?.let { runCatching { it.written.get() } }
+        collect()
         writer.shutdown()
-        runCatching { writer.awaitTermination(8, TimeUnit.SECONDS) }
-        val kept = selector.frames.filter { frame ->
-            synchronized(writtenFiles) { frame.fileName in writtenFiles } &&
-                File(imagesDir, frame.fileName).length() > 0L
-        }
+        writer.awaitTermination(8, TimeUnit.SECONDS)
+        val kept = selector.frames
         if (kept.isEmpty()) {
             stagingDir.deleteRecursively()
             return null
@@ -169,6 +176,11 @@ internal class CaptureRecorder(private val rootDir: File) {
             FileOutputStream(File(stagingDir, "meta.json")).buffered().use {
                 NerfstudioWriter.writeMetaJson(it, kept, points, durationMs)
             }
+            // A sidecar failure must never cost a scan.
+            val levels = File(stagingDir, "coverage.bin")
+            runCatching {
+                levels.outputStream().buffered().use { CoverageModel.writeCoverageBin(it, map.marks) }
+            }.onFailure { levels.delete() }
             val dirName = "Room-$stamp"
             val finalDir = File(capturesDir, dirName)
             finalDir.deleteRecursively()
@@ -186,16 +198,5 @@ internal class CaptureRecorder(private val rootDir: File) {
         writer.shutdownNow()
         runCatching { writer.awaitTermination(2, TimeUnit.SECONDS) }
         stagingDir.deleteRecursively()
-    }
-
-    @Synchronized
-    private fun borrowBuffer(size: Int): ByteArray {
-        val reused = pool.removeFirstOrNull()
-        return if (reused != null && reused.size == size) reused else ByteArray(size)
-    }
-
-    @Synchronized
-    private fun returnBuffer(buf: ByteArray) {
-        if (pool.size < MAX_PENDING_WRITES + 1) pool.addLast(buf)
     }
 }

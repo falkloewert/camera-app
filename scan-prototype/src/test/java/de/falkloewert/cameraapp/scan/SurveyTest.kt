@@ -22,12 +22,12 @@ class SurveyTest {
             assertFalse(map.observe(wall, 0f))
         }
         val plan = survey.snapshot(map.marks)!!
-        assertEquals(24, plan.seen.countOneBits())
-        assertNull(plan.gap)
-        assertEquals(0, plan.measured)
-        assertEquals(1, plan.path.size)
+        assertEquals(24, survey.maxSeen)
+        assertEquals(0, plan.partial)
+        assertNotNull(plan.gap)
+        assertEquals(0, plan.enough)
         assertTrue(map.marks.isEmpty())
-        assertEquals(R.string.offset, survey.hint(5000, 5000, false))
+        assertEquals(R.string.offset, survey.hint(5000, 5000, CoverageLevel.MISSING, plan))
     }
 
     @Test fun shortArcConfirmsOnlyCloseMatchesAndDoesNotGrowAtRest() {
@@ -55,27 +55,25 @@ class SurveyTest {
         assertTrue(map.observe(wall, 1f))
     }
 
-    @Test fun ringIsLocalAndPathHasNoBridgeAcrossTrackingLoss() {
+    @Test fun ringTracksCurrentPositionAndDropsHeadingOnTrackingLoss() {
         val survey = Survey()
         survey.aim(origin, view(90))
         survey.confirmDirection()
         survey.aim(origin, view(75))
         val first = survey.snapshot(emptyList())!!
         assertEquals(22, first.gap)
-        assertEquals(R.string.left_gap, survey.hint(4500, 1500, true))
+        assertEquals(R.string.left_gap, survey.hint(4500, 1500, CoverageLevel.ENOUGH, first))
         survey.aim(origin.copy(x = 1.1f), view(90))
         val next = survey.snapshot(listOf(RoomMap.Mark(wall, 0f), RoomMap.Mark(wall.copy(y = -1.6f), 0f)))!!
-        assertEquals(0, next.measured)
+        assertEquals(0, next.enough)
         assertEquals(-1.1f, next.eye.z, .001f)
         assertEquals(-2f, next.walls.single().x, .08f)
         survey.interrupt()
         assertNull(survey.snapshot(emptyList())!!.heading)
         survey.aim(origin, view(90))
         val back = survey.snapshot(emptyList())!!
-        assertEquals(1, back.measured)
-        assertTrue(back.path.contains(null))
+        assertEquals(0, back.enough)
         assertEquals(1, back.gap)
-        assertEquals(1, first.path.size)
     }
 
     @Test fun verticalViewCannotFillTheRing() {
@@ -83,8 +81,8 @@ class SurveyTest {
         survey.aim(origin, view(0))
         survey.aim(origin, Point(0f, 1f, 0f))
         survey.confirmDirection()
-        assertEquals(0, survey.snapshot(emptyList())!!.measured)
-        assertEquals(R.string.level, survey.hint(6000, 6000, false))
+        assertEquals(0, survey.snapshot(emptyList())!!.enough)
+        assertEquals(0, survey.hint(6000, 6000, CoverageLevel.ENOUGH, survey.snapshot(emptyList())))
     }
 
     @Test fun aggregateReportsIncludeEmptyScansAndFirstConfirmation() {

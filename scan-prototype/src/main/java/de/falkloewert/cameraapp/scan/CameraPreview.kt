@@ -50,7 +50,8 @@ internal class CameraPreview {
         precision mediump float;
         varying mediump vec2 uv;
         uniform samplerExternalOES feed;
-        void main() { gl_FragColor = texture2D(feed, uv); }
+        uniform float gain;
+        void main() { gl_FragColor = vec4(texture2D(feed, uv).rgb * gain, 1.); }
     """)
     private val feed = glGetUniformLocation(external, "feed")
     val texture = texture(GL_TEXTURE_EXTERNAL_OES)
@@ -72,18 +73,19 @@ internal class CameraPreview {
         )
     }
 
-    fun draw() {
+    fun draw(gain: Float = 1f) {
         // Session.update() can change GL state. Never rely on the startup binding.
         glDisable(GL_DEPTH_TEST)
         glDisable(GL_BLEND)
         glBindBuffer(GL_ARRAY_BUFFER, 0)
         if (direct) {
-            checkNotNull(yuv).bind()
+            checkNotNull(yuv).bind(gain)
         } else {
             glUseProgram(external)
             glActiveTexture(GL_TEXTURE0)
             glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture)
             glUniform1i(feed, 0)
+            glUniform1f(glGetUniformLocation(external, "gain"), gain)
         }
         glEnableVertexAttribArray(0)
         glEnableVertexAttribArray(1)
@@ -129,6 +131,7 @@ private class YuvPreview(vertex: String) {
     private val program = glProgram(vertex, """
         precision mediump float;
         varying mediump vec2 uv;
+        uniform float gain;
         uniform sampler2D planeY;
         uniform sampler2D planeU;
         uniform sampler2D planeV;
@@ -136,7 +139,7 @@ private class YuvPreview(vertex: String) {
             float y = (texture2D(planeY, uv).r - 16./255.) * 1.164;
             float u = texture2D(planeU, uv).r - 128./255.;
             float v = texture2D(planeV, uv).r - 128./255.;
-            gl_FragColor = vec4(y + 1.596*v, y - .392*u - .813*v, y + 2.017*u, 1.);
+            gl_FragColor = vec4(gain * vec3(y + 1.596*v, y - .392*u - .813*v, y + 2.017*u), 1.);
         }
     """)
     private val ids = IntArray(3) { texture(GL_TEXTURE_2D) }
@@ -167,8 +170,9 @@ private class YuvPreview(vertex: String) {
         glActiveTexture(GL_TEXTURE0)
     }
 
-    fun bind() {
+    fun bind(gain: Float) {
         glUseProgram(program)
+        glUniform1f(glGetUniformLocation(program, "gain"), gain)
         ids.forEachIndexed { i, id ->
             glActiveTexture(GL_TEXTURE0 + i)
             glBindTexture(GL_TEXTURE_2D, id)

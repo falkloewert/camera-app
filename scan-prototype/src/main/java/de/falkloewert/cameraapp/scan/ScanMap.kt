@@ -22,35 +22,28 @@ internal fun ScanMap(plan: FloorPlan, modifier: Modifier) {
     val signal = CameraChromeColors.levelerFocusSignal
     Canvas(
         modifier.background(CameraChromeColors.overlayContainer, CircleShape).padding(6.dp),
-        contentDescription = stringResource(R.string.coverage, plan.seen.countOneBits(), plan.measured.countOneBits()),
+        contentDescription = stringResource(R.string.coverage, plan.partial.countOneBits(), plan.enough.countOneBits()),
     ) {
         val radius = size.minDimension / 2
-        val reach = max(4f, ceil(plan.path.maxOfOrNull { it?.distance(plan.eye) ?: 0f } ?: 0f) + 1f)
+        val reach = 6f
         val scale = (radius - 9.dp.toPx()) / reach
         fun place(p: PlanPoint) = center + Offset(p.x - plan.eye.x, p.z - plan.eye.z) * scale
         val wallPixels = plan.walls.filter { it.distance(plan.eye) <= reach }.map { place(it) }
         drawPoints(wallPixels, PointMode.Points, Color.White.copy(alpha = .55f), 2.dp.toPx(), StrokeCap.Round)
-        var previous: Offset? = null
-        for (p in plan.path) {
-            val current = p?.let { place(it) }
-            if (current != null) previous?.let { drawLine(Color.White, it, current, 2.dp.toPx()) }
-            previous = current
-        }
-        previous?.let { drawLine(Color.White, it, center, 2.dp.toPx()) }
-        if (hypot(plan.eye.x, plan.eye.z) < reach) {
-            drawCircle(Color.White, 3.dp.toPx(), place(PlanPoint(0f, 0f)), style = Stroke(1.5.dp.toPx()))
-        }
         val step = 360f / SECTORS
         for (i in 0 until SECTORS) {
-            val measured = plan.measured and (1 shl i) != 0
-            val seen = plan.seen and (1 shl i) != 0
+            val measured = plan.enough and (1 shl i) != 0
+            val seen = plan.partial and (1 shl i) != 0
             val color = when {
-                i == plan.gap -> signal
                 measured -> Color.White
                 seen -> Color.White.copy(alpha = .52f)
                 else -> Color.White.copy(alpha = .22f)
             }
-            val stroke = if (seen || i == plan.gap) 4.dp else 1.dp
+            val stroke = if (seen) 4.dp else 1.dp
+            if (i == plan.gap) {
+                val angle = (i * 2 * PI / SECTORS).toFloat()
+                drawCircle(signal, 2.dp.toPx(), center + Offset(sin(angle), -cos(angle)) * (radius - 5.dp.toPx()))
+            }
             drawArc(color, i * step - 90 - step / 2 + 2, step - 4, false, style = Stroke(stroke.toPx()))
         }
         val angle = plan.heading ?: return@Canvas

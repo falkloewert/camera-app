@@ -14,6 +14,9 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
     /** The open scan's point cloud, empty if its file is gone. Null while the gallery is shown. */
     var points by mutableStateOf<List<Point>?>(null)
         private set
+    /** Per-point coverage levels from coverage.bin, or null for older scans without it. */
+    var coverage by mutableStateOf<ByteArray?>(null)
+        private set
     /** Null until a new scan is saved. */
     var selected by mutableStateOf<SavedScan?>(null)
         private set
@@ -138,9 +141,14 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
     fun open(entry: SavedScan, cloud: List<Point>) {
         if (busy) return
         points = cloud
+        coverage = null
         selected = entry
         error = 0
         probeComputer()
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { store.loadCoverage(entry.stamp, cloud.size) }
+            if (selected?.stamp == entry.stamp) coverage = loaded
+        }
     }
 
     fun saveCapture(cloud: List<Point>, recorder: CaptureRecorder?, durationMs: Long, log: (String) -> Unit) {
@@ -149,11 +157,14 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
             return
         }
         points = cloud
+        coverage = null
         busy = true
         stamp = ScanStore.newStamp()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
                 val summary = withContext(Dispatchers.IO) { recorder?.finish(cloud, durationMs, stamp) }
+                val loadedCoverage = withContext(Dispatchers.IO) { store.loadCoverage(stamp, cloud.size) }
+                coverage = loadedCoverage
                 log(
                     if (summary != null) {
                         "capturePackage=${summary.dirName} savedFrames=${summary.frameCount} " +
@@ -199,6 +210,7 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
         if (busy) return
         selected = null
         points = null
+        coverage = null
         error = 0
         refresh()
     }

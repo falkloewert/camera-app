@@ -167,8 +167,7 @@ internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
         ) {
             Column(Modifier.align(Alignment.End).widthIn(max = countWidth).then(chip),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(pluralStringResource(R.plurals.count, guide.count, guide.count), style = MaterialTheme.typography.labelLarge)
-                Text(stringResource(R.string.photos_count, guide.views), style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.photos_count, guide.views), style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.weight(1f))
             var hint by remember { mutableIntStateOf(R.string.starting) }

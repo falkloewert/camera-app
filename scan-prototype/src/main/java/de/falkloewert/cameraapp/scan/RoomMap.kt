@@ -16,9 +16,15 @@ internal const val POINT_BUDGET = 18_000
 internal class RoomMap(private val budget: Int = POINT_BUDGET) {
     private data class Cell(val x: Int, val y: Int, val z: Int)
     private data class Candidate(val point: Point, val eye: Point, val forward: Point?, val timestamp: Long)
-    data class Mark(val point: Point, val born: Float)
+    class Mark(val point: Point, val born: Float, val normal: Point = Point(0f, 0f, 1f)) {
+        val visibility = Visibility()
+        val level get() = visibility.level
+    }
 
-    private var spacing = .10f
+    val coverage = CoverageTracker()
+
+    var spacing = .10f
+        private set
     private fun cell(p: Point) = Cell(
         (p.x / spacing).roundToInt(), (p.y / spacing).roundToInt(), (p.z / spacing).roundToInt(),
     )
@@ -78,7 +84,7 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
     }
 
     /** True when this ray agrees with a retained point. */
-    fun observe(p: Point, seconds: Float, color: () -> Int = { p.rgb }): Boolean {
+    fun observe(p: Point, seconds: Float, normal: () -> Point = { Point(0f, 0f, 1f) }, color: () -> Int = { p.rgb }): Boolean {
         if (sample == Sample.NONE) return false
         val eye = lastEye ?: return false
         val key = cell(p)
@@ -110,7 +116,7 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
             if (distance < 2.25f * scale2 && ++neighbours >= 6) return false
         }
         totalAdded++
-        confirmed[key] = Mark(mid.copy(rgb = color()), seconds)
+        confirmed[key] = Mark(mid.copy(rgb = color()), seconds, normal()).also(coverage::onPointAdded)
         if (confirmed.size >= budget) {
             pending.clear()
             do {
@@ -130,6 +136,38 @@ internal class DepthGrid(
 ) {
     private val buffer = data.slice().order(ByteOrder.LITTLE_ENDIAN)
     fun mm(x: Int, y: Int) = buffer.getShort(y * row + x * pixel).toInt() and 0xffff
+
+    fun packed(scratch: ByteBuffer): ByteBuffer {
+        if (buffer.isDirect && pixel == 2 && row == width * 2) return buffer
+        scratch.clear()
+        for (y in 0 until height) for (x in 0 until width) scratch.putShort(mm(x, y).toShort())
+        scratch.flip()
+        return scratch
+    }
+
+    // Cross the two central differences in native camera axes, then rotate into the anchor.
+    fun normal(x: Int, y: Int, k: CameraIntrinsicsData, pose: LensPose): Point {
+        val l = mm(x - 1, y)
+        val r = mm(x + 1, y)
+        val t = mm(x, y - 1)
+        val b = mm(x, y + 1)
+        val u = x + .5f - k.cx
+        val v = k.cy - y - .5f
+        val ax = (r + l + u * (r - l)) / k.fx
+        val ay = v * (r - l) / k.fy
+        val az = (l - r).toFloat()
+        val bx = u * (t - b) / k.fx
+        val by = (t + b + v * (t - b)) / k.fy
+        val bz = (b - t).toFloat()
+        val nx = ay * bz - az * by
+        val ny = az * bx - ax * bz
+        val nz = ax * by - ay * bx
+        val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+        if (length < 1e-5f) return pose.back
+        fun component(a: Float, b: Float, c: Float) = (a * nx + b * ny + c * nz) / length
+        return Point(component(pose.right.x, pose.up.x, pose.back.x),
+            component(pose.right.y, pose.up.y, pose.back.y), component(pose.right.z, pose.up.z, pose.back.z))
+    }
 
     fun surface(x: Int, y: Int): Int {
         val depth = mm(x, y)

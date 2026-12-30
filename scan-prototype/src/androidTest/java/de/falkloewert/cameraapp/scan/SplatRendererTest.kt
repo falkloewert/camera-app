@@ -37,17 +37,83 @@ class SplatRendererTest {
             rgb.map { (it - .5f) / .2820948f } + floatArrayOf(0f, 0f, slope, 0f, 0f, 0f, 0f, 0f, 0f)
 
     private fun <T> offscreen(width: Int, height: Int, cloud: SplatCloud, start: RoomPose, block: SplatRenderer.(draw: (RoomPose) -> IntArray) -> T): T {
+        return withGl(width, height) {
+            renderSplats(width, height, cloud, start, block)
+        }
+    }
+
+    private fun <T> withGl(width: Int, height: Int, block: () -> T): T {
         val display = eglGetDisplay(EGL_DEFAULT_DISPLAY)
         check(eglInitialize(display, IntArray(2), 0, IntArray(2), 1))
         val configs = arrayOfNulls<EGLConfig>(1)
         val attributes = intArrayOf(
-            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_DEPTH_SIZE, 16,
             EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL_NONE,
         )
         check(eglChooseConfig(display, attributes, 0, configs, 0, 1, IntArray(1), 0))
         val context = eglCreateContext(display, configs[0], EGL_NO_CONTEXT, intArrayOf(EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE), 0)
         val surface = eglCreatePbufferSurface(display, configs[0], intArrayOf(EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE), 0)
         check(eglMakeCurrent(display, surface, surface, context))
+        try {
+            return block()
+        } finally {
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
+            eglDestroySurface(display, surface)
+            eglDestroyContext(display, context)
+        }
+    }
+
+    @Test fun liveTilesFollowCameraAndRespectDepthAndPhotoFrames() = withGl(256, 256) {
+        val map = RoomMap()
+        val mesh = LiveMesh()
+        val k = CameraIntrinsicsData(32, 18, 24f, 24f, 16f, 9f)
+        val depth = MiniDepth(1, 1, shortArrayOf(2000), k)
+        val origin = Point(0f, 0f, 0f)
+        val wall = Point(0f, 0f, -2f, 0xff0000)
+        fun add(id: Int, x: Float, z: Float = 0f) {
+            val pose = LensPose(Point(x, 0f, z), Point(1f, 0f, 0f), Point(0f, 1f, 0f), Point(0f, 0f, 1f))
+            map.coverage.onPhotoKept(CoveragePhoto(id, pose, k, depth), null, map.marks)
+        }
+        map.begin(1, origin)
+        map.observe(wall, 0f) { wall.rgb }
+        map.begin(2, origin.copy(x = .08f))
+        map.observe(wall, 0f) { wall.rgb }
+        val projection = FloatArray(16)
+        android.opengl.Matrix.frustumM(projection, 0, -.05f, .05f, -.05f, .05f, .1f, 10f)
+        fun draw(shift: Float = 0f, mm: Int = 2000): IntArray {
+            val view = FloatArray(16)
+            android.opengl.Matrix.setIdentityM(view, 0)
+            android.opengl.Matrix.translateM(view, 0, -shift, 0f, 0f)
+            val vp = FloatArray(16)
+            android.opengl.Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
+            val data = ByteBuffer.allocateDirect(2).order(ByteOrder.nativeOrder())
+            data.putShort(0, mm.toShort())
+            glViewport(0, 0, 256, 256)
+            glClearColor(0f, 0f, 0f, 1f)
+            glClear(GL_COLOR_BUFFER_BIT)
+            mesh.draw(map, vp, view, 1f, DepthGrid(1, 1, data, 2, 2), k)
+            assertEquals(GL_NO_ERROR, glGetError())
+            val row = ByteBuffer.allocateDirect(256 * 4).order(ByteOrder.BIG_ENDIAN)
+            glReadPixels(0, 128, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, row)
+            return IntArray(256).also { row.asIntBuffer().get(it) }
+        }
+        assertColor(0f, 0f, 0f, draw()[128])
+        add(0, 0f)
+        val pale = draw()[128]
+        assertTrue((pale ushr 16 and 255) in 10..120)
+        add(1, -.4f)
+        add(2, .4f)
+        assertColor(1f, 0f, 0f, draw()[128])
+        val moved = draw(.25f)
+        assertColor(1f, 0f, 0f, moved[96])
+        assertColor(0f, 0f, 0f, moved[128])
+        assertColor(0f, 0f, 0f, draw(mm = 1000)[128])
+        add(3, .25f, -1f)
+        assertTrue(draw().slice(177..207).any { (it ushr 16 and 255) > 30 })
+        assertTrue(draw(mm = 500).all { it ushr 8 == 0 })
+    }
+
+    private fun <T> renderSplats(width: Int, height: Int, cloud: SplatCloud, start: RoomPose, block: SplatRenderer.(draw: (RoomPose) -> IntArray) -> T): T {
         val sorted = Semaphore(0)
         val renderer = SplatRenderer(cloud, start) { sorted.release() }
         try {
@@ -65,9 +131,6 @@ class SplatRendererTest {
             }
         } finally {
             renderer.close()
-            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
-            eglDestroySurface(display, surface)
-            eglDestroyContext(display, context)
         }
     }
 

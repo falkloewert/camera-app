@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Room scan</string>
-    <string name="intro">Walk slowly through the room and sweep every wall and corner. The app collects sharp photos, you develop them into a 3D room later.</string>
+    <string name="intro">Walk slowly sideways. Dark areas are unconfirmed. Keep pale tiles in view until they fill with color. Frames show where photos were taken.</string>
     <string name="photos_count">Photos %1$d</string>
     <string name="services">Uses Google Play Services for AR (ARCore), provided by Google under its privacy policy.</string>
     <string name="privacy">Google Privacy Policy</string>
@@ -13,11 +13,13 @@
     <string name="failed">Could not start or keep the camera running. Close other camera apps and try again.</string>
     <string name="starting">Starting camera…</string>
     <string name="arc">Extend your arm and sweep slowly in an arc</string>
-    <string name="level">Aim across the room</string>
+    <string name="no_depth">Depth unavailable · Move closer or try a detailed area</string>
+    <string name="photo_limit">150 photos · Only spare views can be replaced</string>
+    <string name="coverage_key">Dark · Unconfirmed　 Outline · More views needed　 Color · Enough views</string>
     <string name="offset">Shift your phone sideways, keeping the same corner in view</string>
-    <string name="right_gap">Pan right to the yellow segment</string>
-    <string name="left_gap">Pan left to the yellow segment</string>
-    <string name="coverage">Room map · Directions viewed %1$d · With confirmed points %2$d</string>
+    <string name="right_gap">Pan right to the yellow dot</string>
+    <string name="left_gap">Pan left to the yellow dot</string>
+    <string name="coverage">Room map · Directions with photos %1$d · Enough views %2$d</string>
     <string name="find_corner">Finding position · Aim at a detailed corner</string>
     <string name="light">More light needed · Try a brighter corner</string>
     <string name="slow">Slow down and hold the corner in view</string>
