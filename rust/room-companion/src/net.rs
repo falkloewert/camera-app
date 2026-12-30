@@ -32,18 +32,45 @@ fn is_allowed_v6(ip: Ipv6Addr) -> bool {
         || (seg0 & 0xffc0) == 0xfe80
 }
 
-/// Discovers usable local IPv4 addresses (LAN + Tailscale) so the pairing QR works on both.
+pub fn is_virtual_interface(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n == "lo"
+        || n.starts_with("docker")
+        || n.starts_with("br-")
+        || n.starts_with("veth")
+        || n.starts_with("virbr")
+        || n.starts_with("podman")
+        || n.starts_with("cni")
+        || n.starts_with("flannel")
+        || n.starts_with("lxc")
+        || n.starts_with("incus")
+        || n.starts_with("vboxnet")
+        || n.starts_with("vmnet")
+}
+
+/// Discovers usable local IPv4 addresses (at most 1 LAN + 1 Tailscale) so the pairing QR stays compact.
 pub fn discover_local_hosts() -> Vec<String> {
-    let mut hosts = Vec::new();
+    let mut lan = Vec::new();
+    let mut tailscale = Vec::new();
+    let mut push = |ip: Ipv4Addr| {
+        if ip.is_loopback() || !is_allowed_v4(ip) {
+            return;
+        }
+        let s = ip.to_string();
+        let [a, b, _, _] = ip.octets();
+        let target = if a == 100 && (64..=127).contains(&b) {
+            &mut tailscale
+        } else {
+            &mut lan
+        };
+        if !target.contains(&s) {
+            target.push(s);
+        }
+    };
     #[cfg(unix)]
     {
         for ip in unix_ipv4_addrs() {
-            if !ip.is_loopback() && is_allowed_v4(ip) {
-                let s = ip.to_string();
-                if !hosts.contains(&s) {
-                    hosts.push(s);
-                }
-            }
+            push(ip);
         }
     }
     // Fallback / cross-platform default-route probe (no packet leaves the machine for UDP connect).
@@ -52,28 +79,21 @@ pub fn discover_local_hosts() -> Vec<String> {
             if sock.connect(target).is_ok() {
                 if let Ok(addr) = sock.local_addr() {
                     if let IpAddr::V4(v4) = addr.ip() {
-                        if !v4.is_loopback() && is_allowed_v4(v4) {
-                            let s = v4.to_string();
-                            if !hosts.contains(&s) {
-                                hosts.push(s);
-                            }
-                        }
+                        push(v4);
                     }
                 }
             }
         }
     }
-    // Prefer RFC1918 LAN addresses before Tailscale CGNAT so home Wi-Fi is tried first.
-    hosts.sort_by_key(|h| {
-        let is_ts = h
-            .parse::<Ipv4Addr>()
-            .map(|ip| {
-                let [a, b, _, _] = ip.octets();
-                a == 100 && (64..=127).contains(&b)
-            })
-            .unwrap_or(false);
-        (is_ts, h.clone())
-    });
+    lan.sort();
+    tailscale.sort();
+    let mut hosts = Vec::new();
+    if let Some(h) = lan.into_iter().next() {
+        hosts.push(h);
+    }
+    if let Some(h) = tailscale.into_iter().next() {
+        hosts.push(h);
+    }
     if hosts.is_empty() {
         hosts.push("127.0.0.1".to_string());
     }
@@ -91,7 +111,16 @@ fn unix_ipv4_addrs() -> Vec<Ipv4Addr> {
         let mut cur = addrs;
         while !cur.is_null() {
             let ifa = &*cur;
-            if !ifa.ifa_addr.is_null()
+            let skip = if ifa.ifa_name.is_null() {
+                false
+            } else {
+                std::ffi::CStr::from_ptr(ifa.ifa_name)
+                    .to_str()
+                    .map(is_virtual_interface)
+                    .unwrap_or(false)
+            };
+            if !skip
+                && !ifa.ifa_addr.is_null()
                 && i32::from((*ifa.ifa_addr).sa_family) == libc::AF_INET
                 && (ifa.ifa_flags & (libc::IFF_UP as u32)) != 0
             {
@@ -186,5 +215,17 @@ mod tests {
         assert!(!is_allowed_peer("100.128.0.1".parse().unwrap()));
         assert!(!is_allowed_peer("2001:4860:4860::8888".parse().unwrap()));
         assert!(!is_allowed_peer("::ffff:8.8.8.8".parse().unwrap()));
+    }
+
+    #[test]
+    fn skips_virtual_bridge_interfaces() {
+        assert!(is_virtual_interface("docker0"));
+        assert!(is_virtual_interface("br-7c735dd67e29"));
+        assert!(is_virtual_interface("virbr0"));
+        assert!(is_virtual_interface("veth1234"));
+        assert!(is_virtual_interface("lo"));
+        assert!(!is_virtual_interface("eno1"));
+        assert!(!is_virtual_interface("wlan0"));
+        assert!(!is_virtual_interface("tailscale0"));
     }
 }

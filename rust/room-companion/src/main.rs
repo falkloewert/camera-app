@@ -170,11 +170,11 @@ fn run_pair(data_dir: &Path, port: u16, rest: &[String]) {
     let name = host_display_name();
     let uri = build_pairing_uri(&hosts, port, &tls.cert_fingerprint_hex, &code, &name);
 
-    if let Ok(qr) = QrCode::new(uri.as_bytes()) {
+    if let Ok(qr) = QrCode::with_error_correction_level(uri.as_bytes(), qrcode::EcLevel::L) {
         let rendered = qr
             .render::<unicode::Dense1x2>()
-            .dark_color(unicode::Dense1x2::Light)
-            .light_color(unicode::Dense1x2::Dark)
+            .dark_color(unicode::Dense1x2::Dark)
+            .light_color(unicode::Dense1x2::Light)
             .quiet_zone(true)
             .build();
         println!("{rendered}");
