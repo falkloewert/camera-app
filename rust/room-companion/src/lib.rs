@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod auth;
 pub mod cover;
+mod estimate;
 pub mod jobs;
 pub mod mesh;
 pub mod metrics;
@@ -545,12 +546,61 @@ printf "$MODE" > "$3"
         assert!(room.runs[3].stage_secs[0] >= 0.15);
 
         // Deleting also drops the finished job, so the next Develop really runs again.
+        assert_eq!(
+            fs::read(jobs.result_path("phone", STAMP).unwrap()).unwrap(),
+            b"second"
+        );
+        jobs.delete("phone", STAMP).unwrap();
         develop(&jobs, "third");
         jobs.delete_room(STAMP).unwrap();
         assert!(jobs.rooms().list().is_empty());
         develop(&jobs, "third");
         assert_eq!(fs::read(&ply).unwrap(), b"third");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn queue_recovers_in_order_and_skips_cancelled_jobs() {
+        let root = temp_dir("fifo");
+        let worker = write_fake_worker(&root, r#"sleep 0.3; printf "$4" > "$3""#);
+        let manager =
+            || JobManager::new(&root, worker.clone(), vec![], 1, Duration::from_secs(30)).unwrap();
+        let jobs = manager();
+        let zip = capture_zip_on_disk(&root);
+        let stamps = [
+            "20261230-100003-001",
+            "20261230-100001-001",
+            "20261230-100002-001",
+            "20261230-100004-001",
+        ];
+        for stamp in stamps {
+            jobs.submit("phone", "Phone", stamp, "FULL", &zip, true)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+        }
+        assert!(jobs.estimates(100).is_empty());
+        assert_eq!(jobs.queue()[1].status.state, JobState::Queued);
+        assert!(jobs.list("other").is_empty());
+        assert!(matches!(jobs.delete_room(stamps[1]), Err(JobError::Busy)));
+        jobs.cancel("phone", stamps[3]).unwrap();
+        // Simulate process loss: stop the child, leaving exactly the on-disk queue.
+        jobs.stop_for_test();
+        drop(jobs);
+        let jobs = manager();
+        assert_eq!(
+            jobs.queue()
+                .iter()
+                .map(|j| j.status.stamp.as_str())
+                .collect::<Vec<_>>(),
+            stamps[..3]
+        );
+        wait_until_idle(&jobs);
+        for stamp in &stamps[..3] {
+            assert_eq!(jobs.status("phone", stamp).unwrap().state, JobState::Done);
+            assert_eq!(jobs.rooms().get(stamp).unwrap().runs.len(), 1);
+        }
+        assert!(jobs.rooms().get(stamps[3]).is_none());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[cfg(unix)]

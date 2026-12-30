@@ -28,10 +28,16 @@ Die App fragt beim Entwickeln nach der Stufe. Die Einstellungen stehen nur in `p
 | Medium | `MEDIUM` | rund 3 min |
 | Maximum | `MAXIMUM` | rund 8 min |
 
-- Die Stufe kommt im Header `X-Preset` von `PUT /v1/jobs/<Zeitstempel>`. Fehlt er (ältere App), gilt `FULL`, ein unbekannter Name ergibt 400. `health` meldet dafür `version: 2`, erst dann bietet die App die Auswahl an.
+- Die Stufe kommt im Header `X-Preset` von `PUT /v1/jobs/<Zeitstempel>`. Fehlt er (ältere App), gilt `FULL`, ein unbekannter Name ergibt 400. `health` meldet dafür mindestens `version: 2`, erst dann bietet die App die Auswahl an.
 - Nach dem Training entfernt `room-develop` große, dichte Splats (> 20 cm, Deckkraft > 50 %), die kein ausgerichtetes Foto frei sieht (#444, Ergebnis im Lauf-Summary als `pruned=N` bzw. `pruned=skipped`). Wolken, die mindestens ein Foto frei sieht, bleiben; bereits entwickelte Räume müssen neu entwickelt werden.
 - Läuft der Scan schon, hängt sich die App an und bekommt dessen Stufe (`preset` im Status). Ein fertiger, nicht abgeholter Lauf in einer anderen Stufe wird verworfen.
 - Nach 90 Minuten bricht ein Lauf ab.
+
+## Warteschlange (#451)
+
+Ab Version 3 meldet sich das Handy mit `X-Queue: 1` beim Hochladen an. Ohne diesen Header bekommt es bei belegtem PC weiter 409. Nach dem Hochladen kann das Handy offline gehen. Der PC legt den Auftrag mit den Fotos ab und entwickelt in Eingangsreihenfolge. Nach einem Neustart beginnt der unterbrochene Lauf von vorn. Die übrigen behalten ihren Platz. Abbrechen geht im Browser oder am Handy. Die App fragt beim Öffnen über `GET /v1/jobs` nur die Aufträge ihrer Kopplung ab und holt fertige Räume ab. Sie bleiben bis zur Abholung verfügbar.
+
+`GET /v1/estimates/<Fotozahl>` und `eta_seconds` im Status enthalten die Wartezeit. Grundlage sind bis zu fünf erfolgreiche Läufe derselben Stufe in den vorhandenen `room.json`. Fehlt sie, zählt die Zeit je Schritt der anderen Stufen. Ganz ohne erfolgreiche Läufe gibt es keine Zahl. Das Ausrichten hängt von der Zahl der Fotopaare ab. Ab der Trainingsmitte zählt das Tempo der letzten 14 Sekunden.
 
 ## Starten & Koppeln
 

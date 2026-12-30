@@ -121,7 +121,7 @@ internal fun Welcome(
                     }
                     Column {
                         Text(scanDate(entry), style = MaterialTheme.typography.titleMedium)
-                        Text(scanState(entry, points, library.run))
+                        Text(scanState(entry, points, library.runFor(entry.stamp)))
                     }
                 }
             }
@@ -160,7 +160,7 @@ private fun ComputerRow(
 
 @Composable
 private fun scanState(entry: SavedScan, points: List<Point>?, run: DevelopRun?): String = when {
-    run?.running == true && run.stamp == entry.stamp -> stringResource(R.string.developing, run.percent)
+    run?.running == true && run.stamp == entry.stamp -> run.progressLabel()
     entry.room != null -> stringResource(R.string.state_room)
     entry.preview != null -> stringResource(R.string.state_preview)
     entry.photos > 0 -> pluralStringResource(R.plurals.state_raw, entry.photos, entry.photos)

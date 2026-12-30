@@ -17,10 +17,11 @@ internal data class DevelopRun(
     val remote: Boolean = false,
     val remoteName: String? = null,
     val error: String? = null,
+    val etaSeconds: Int? = null,
 ) {
-    enum class State { RUNNING, DONE, FAILED, CANCELLED }
+    enum class State { QUEUED, SENT, RUNNING, DONE, FAILED, CANCELLED }
 
-    val running get() = state == State.RUNNING
+    val running get() = state == State.RUNNING || state == State.QUEUED
 
     /** This phone needs its graphics chip for the run. A computer works on its own, so one can scan meanwhile. */
     val occupiesPhone get() = running && !remote

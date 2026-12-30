@@ -47,7 +47,7 @@ internal fun ScanScreen(
 ) {
     val entry = library.selected
     val busy = library.busy
-    val running = library.run?.takeIf { it.running && it.stamp == entry?.stamp }
+    val running = entry?.let { library.runFor(it.stamp) }?.takeIf { it.running && it.stamp == entry?.stamp }
     var confirm by remember { mutableStateOf(false) }
     fun close() {
         if (busy) return
@@ -94,7 +94,7 @@ internal fun ScanScreen(
         } else {
             DevelopPanel(
                 entry = entry,
-                run = library.run,
+                run = library.runFor(entry.stamp),
                 companion = library.companion,
                 pcOnline = library.pcOnline,
                 cancel = library::cancelRun,
@@ -109,6 +109,21 @@ internal fun ScanScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+internal fun DevelopRun.progressLabel(): String {
+    val label = when {
+        state == DevelopRun.State.QUEUED -> stringResource(R.string.quality_waiting)
+        stage == RoomDevelop.DOWNLOADING -> stringResource(R.string.stage_downloading)
+        else -> stringResource(R.string.developing, percent)
+    }
+    if (etaSeconds == null) return label
+    return label + " · " + when {
+        etaSeconds < 10 -> stringResource(R.string.quality_finishing)
+        etaSeconds < 60 -> stringResource(R.string.seconds_left, etaSeconds)
+        else -> stringResource(R.string.minutes_left, etaSeconds / 60, etaSeconds % 60)
     }
 }
 
@@ -132,24 +147,21 @@ internal fun DevelopPanel(
             RoomDevelop.ALIGNING -> stringResource(R.string.stage_aligning)
             else -> stringResource(R.string.stage_preparing)
         }
-        val title = if (mine.remote && !mine.remoteName.isNullOrBlank()) {
-            stringResource(R.string.developing_on, mine.remoteName, mine.percent)
-        } else {
-            stringResource(R.string.developing, mine.percent)
+        Text(mine.progressLabel(), style = MaterialTheme.typography.titleMedium)
+        if (mine.state != DevelopRun.State.QUEUED) {
+            LinearProgressIndicator(progress = { mine.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(8.dp))
+            if (mine.stage != RoomDevelop.DOWNLOADING) Text(stage, style = MaterialTheme.typography.bodySmall)
         }
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        LinearProgressIndicator(progress = { mine.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(8.dp))
-        Text(stage, style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
         return
     }
     if (entry.photos == 0) return
     val again = entry.room != null
-    if (!again && !RoomDevelop.available && companion == null) {
+    if (!again && companion == null) {
         Text(stringResource(R.string.develop_missing), style = MaterialTheme.typography.bodySmall)
         return
     }
-    val pcReady = pcOnline?.takeIf { !it.busy || it.busyJob == entry.stamp }
+    val pcReady = pcOnline?.takeIf { it.queue || !it.busy || it.busyJob == entry.stamp }
     // The phone would need 40 minutes for a lesser room.
     if (again && pcReady?.offersPresets != true) return
     val pcBusyOther = pcOnline?.takeIf { it.busy && it.busyJob != entry.stamp }
@@ -158,11 +170,10 @@ internal fun DevelopPanel(
         mine?.state == DevelopRun.State.FAILED -> mine.error ?: stringResource(R.string.develop_failed)
         pcReady != null -> stringResource(R.string.ready_on_computer, pcReady.computer.name)
         pcBusyOther != null -> stringResource(R.string.computer_busy, pcBusyOther.computer.name)
-        companion != null && RoomDevelop.available -> stringResource(R.string.computer_offline_local, companion.name)
         companion != null -> stringResource(R.string.computer_offline_only, companion.name)
         else -> pluralStringResource(R.plurals.state_raw, entry.photos, entry.photos)
     }
-    val canStart = run?.running != true && (pcReady != null || (pcBusyOther == null && RoomDevelop.available))
+    val canStart = run?.running != true && pcReady != null
     if (!again || mine?.state == DevelopRun.State.FAILED) {
         Text(note, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
     }
@@ -176,35 +187,19 @@ internal fun DevelopPanel(
         Button(onClick = start, enabled = canStart) { Text(stringResource(R.string.develop)) }
     }
     if (ask && pcReady != null) {
-        QualityDialog(again, close = { ask = false }) { ask = false; develop(it, pcReady) }
-    } else if (ask) {
-        AlertDialog(
-            onDismissRequest = { ask = false },
-            title = { Text(stringResource(R.string.develop_question)) },
-            text = {
-                val detail = if (companion != null) {
-                    stringResource(R.string.develop_detail_offline, companion.name)
-                } else {
-                    stringResource(R.string.develop_detail)
-                }
-                Text(detail)
-            },
-            confirmButton = {
-                TextButton(onClick = { ask = false; develop(Preset.FULL, null) }) { Text(stringResource(R.string.develop)) }
-            },
-            dismissButton = {
-                if (entry.preview == null) {
-                    TextButton(onClick = { ask = false; develop(Preset.PREVIEW, null) }) { Text(stringResource(R.string.quick_preview)) }
-                }
-                TextButton(onClick = { ask = false }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
+        var estimates by remember { mutableStateOf(emptyMap<Preset, Int>()) }
+        LaunchedEffect(pcReady, entry.photos) {
+            if (pcReady.queue) estimates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { CompanionClient.estimates(pcReady, entry.photos) }.getOrDefault(emptyMap())
+            }
+        }
+        QualityDialog(again, estimates, close = { ask = false }) { ask = false; develop(it, pcReady) }
     }
 }
 
 /** A tap on a quality starts at once. */
 @Composable
-internal fun QualityDialog(again: Boolean, close: () -> Unit, choose: (Preset) -> Unit) {
+internal fun QualityDialog(again: Boolean, estimates: Map<Preset, Int>, close: () -> Unit, choose: (Preset) -> Unit) {
     AlertDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.quality)) },
@@ -212,13 +207,15 @@ internal fun QualityDialog(again: Boolean, close: () -> Unit, choose: (Preset) -
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(if (again) R.string.quality_detail_again else R.string.quality_detail))
                 listOf(
-                    Triple(Preset.FULL, R.string.quality_light, 1),
-                    Triple(Preset.MEDIUM, R.string.quality_medium, 3),
-                    Triple(Preset.MAXIMUM, R.string.quality_maximum, 8),
-                ).forEach { (preset, name, minutes) ->
+                    Triple(Preset.FULL, R.string.quality_light, R.string.quality_fast),
+                    Triple(Preset.MEDIUM, R.string.quality_medium, R.string.quality_balanced),
+                    Triple(Preset.MAXIMUM, R.string.quality_maximum, R.string.quality_slow),
+                ).forEach { (preset, name, description) ->
                     FilledTonalButton(onClick = { choose(preset) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                         Text(stringResource(name), Modifier.weight(1f))
-                        Text(stringResource(R.string.about_minutes, minutes), style = MaterialTheme.typography.bodyMedium)
+                        val seconds = estimates[preset]
+                        Text(if (seconds == null) stringResource(description) else
+                            stringResource(R.string.about_minutes, ((seconds + 30) / 60).coerceAtLeast(1)), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

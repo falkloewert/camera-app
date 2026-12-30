@@ -27,6 +27,10 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
     /** The current or last run of [DevelopService]. */
     var run by mutableStateOf<DevelopRun?>(null)
         private set
+    private var jobs by mutableStateOf(emptyMap<String, DevelopRun>())
+    fun runFor(stamp: String): DevelopRun? = run?.takeIf { it.running && it.stamp == stamp }
+        ?: jobs[stamp] ?: run
+
     var companion by mutableStateOf(companionStore.load())
         private set
     var pcOnline by mutableStateOf<ReachableComputer?>(null)
@@ -97,6 +101,7 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
 
     fun removeComputer() {
         val old = companion ?: return
+        jobs = emptyMap()
         companion = null
         pcOnline = null
         scope.launch(Dispatchers.IO) {
@@ -107,27 +112,71 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
 
     /** The service works in its own process, so its progress is a small file that is looked at while the app is visible. */
     suspend fun watch() {
+        var ticks = 0
+        val retryAfter = mutableMapOf<String, Long>()
         while (true) {
             val now = withContext(Dispatchers.IO) { DevelopRun.read(context) }
-            val changed = now?.state != run?.state
+            if (now?.state != run?.state) refresh()
             run = now
-            if (changed) refresh()
+            val remote = pcOnline
+            if (remote?.queue == true) {
+                val list = withContext(Dispatchers.IO) { runCatching { CompanionClient.jobs(remote) }.getOrNull() }
+                if (list == null) {
+                    probeComputer()
+                } else if (remote == pcOnline) {
+                    jobs = list.filter { it.state != "cancelled" }.associate { job ->
+                        job.stamp to DevelopRun(
+                            stamp = job.stamp, preset = job.preset,
+                            state = when (job.state) {
+                                "queued" -> DevelopRun.State.QUEUED
+                                "failed" -> DevelopRun.State.FAILED
+                                else -> DevelopRun.State.RUNNING
+                            },
+                            stage = if (job.state == "done") RoomDevelop.DOWNLOADING else job.stage,
+                            step = job.step, totalSteps = job.totalSteps, splats = job.splats,
+                            remote = true, remoteName = remote.computer.name, error = job.error,
+                            etaSeconds = job.etaSeconds,
+                        )
+                    }
+                    val time = android.os.SystemClock.elapsedRealtime()
+                    val ready = list.firstOrNull { job ->
+                        job.state == "done" && entries.any { it.stamp == job.stamp } &&
+                            time >= (retryAfter[job.stamp] ?: 0L)
+                    }
+                    if (ready != null && !busy && run?.running != true) {
+                        retryAfter[ready.stamp] = time + 60_000
+                        transfer(ready.stamp, ready.preset, remote, download = true)
+                    }
+                }
+            } else if (remote == null && ++ticks % 5 == 0) {
+                probeComputer()
+            }
             delay(1000)
         }
     }
 
     fun develop(scan: SavedScan, preset: Preset, remote: ReachableComputer? = null) {
+        if (remote != null && runFor(scan.stamp)?.running != true) transfer(scan.stamp, preset, remote, false)
+    }
+
+    private fun transfer(stamp: String, preset: Preset, remote: ReachableComputer, download: Boolean) {
         if (run?.running == true) return
         run = DevelopService.start(
-            context = context,
-            stamp = scan.stamp,
-            preset = preset,
-            remoteHost = remote?.host,
-            remoteName = remote?.computer?.name,
+            context, stamp, preset, remote.host, remote.computer.name, remote.queue, download,
         )
     }
 
-    fun cancelRun() = DevelopService.cancel(context)
+    fun cancelRun() {
+        val stamp = selected?.stamp ?: return
+        if (run?.stamp == stamp && run?.running == true) {
+            DevelopService.cancel(context)
+        } else {
+            val remote = pcOnline ?: return
+            scope.launch(Dispatchers.IO) {
+                runCatching { CompanionClient.cancelJob(remote.computer, remote.host, stamp) }
+            }
+        }
+    }
 
     suspend fun read(entry: SavedScan): List<Point> = withContext(Dispatchers.IO) {
         entry.cloud?.let { runCatching { store.load(it) }.getOrNull() }.orEmpty()

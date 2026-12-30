@@ -84,6 +84,7 @@ internal data class ReachableComputer(
     val busyJob: String?,
     /** Older versions know one quality only. */
     val offersPresets: Boolean,
+    val queue: Boolean = false,
 )
 
 internal data class RemoteJobStatus(
@@ -96,6 +97,7 @@ internal data class RemoteJobStatus(
     val splats: Int,
     val summary: String? = null,
     val error: String? = null,
+    val etaSeconds: Int? = null,
 )
 
 internal class CompanionHttpException(val code: Int, message: String) : IOException(message)
@@ -294,7 +296,7 @@ internal object CompanionClient {
                     val name = json.optString("name", pc.name).ifBlank { pc.name }
                     val busy = json.optString("status") == "busy"
                     val busyJob = json.optString("busy_job").ifBlank { null }
-                    return ReachableComputer(pc.copy(name = name), host, busy, busyJob, json.optInt("version") >= 2)
+                    return ReachableComputer(pc.copy(name = name), host, busy, busyJob, json.optInt("version") >= 2, json.optInt("version") >= 3)
                 }
             } catch (_: Exception) {
                 // Try next host (e.g. Tailscale if LAN is unreachable).
@@ -362,6 +364,7 @@ internal object CompanionClient {
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/zip")
         conn.setRequestProperty("X-Preset", preset.name)
+        conn.setRequestProperty("X-Queue", "1")
         conn.setFixedLengthStreamingMode(zipFile.length())
         try {
             FileInputStream(zipFile).use { input ->
@@ -376,6 +379,28 @@ internal object CompanionClient {
         } finally {
             conn.disconnect()
         }
+    }
+
+    internal fun get(remote: ReachableComputer, path: String): String {
+        val pc = remote.computer
+        val conn = openConnection(remote.host, pc.port, pc.fingerprintSha256, path, "GET", pc.token, 2500, 5000)
+        try {
+            val (code, body) = readBody(conn)
+            if (code != 200) throw CompanionHttpException(code, "HTTP $code")
+            return body
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun jobs(remote: ReachableComputer): List<RemoteJobStatus> {
+        val jobs = JSONArray(get(remote, "/v1/jobs"))
+        return List(jobs.length()) { parseStatus(jobs.getJSONObject(it).toString()) }
+    }
+
+    fun estimates(remote: ReachableComputer, photos: Int): Map<Preset, Int> {
+        val estimates = JSONObject(get(remote, "/v1/estimates/$photos"))
+        return Preset.entries.associateWith { estimates.optInt(it.name) }.filterValues { it > 0 }
     }
 
     fun pollJob(pc: PairedComputer, host: String, stamp: String): RemoteJobStatus {
@@ -484,6 +509,7 @@ internal object CompanionClient {
             totalSteps = json.optInt("total_steps"),
             splats = json.optInt("splats", 0),
             summary = json.optString("summary").ifBlank { null },
+            etaSeconds = json.optInt("eta_seconds").takeIf { it > 0 },
             error = json.optString("error").ifBlank { null },
         )
     }
