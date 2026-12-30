@@ -36,7 +36,7 @@ def inventory():
         results = shell(source("test ! -d scans || find scans -type f -exec sha256sum {} +"))
     lines = sorted((raw + "\n" + results).strip().splitlines())
     stamp = r"Room-\d{8}-\d{6}-\d{3}"
-    files = rf"(?:captures/{stamp}/(?:images/frame_\d+\.jpg|meta\.json|transforms\.json|points3d\.ply|coverage\.bin|depth\.bin\.gz)|scans/{stamp}(?:-3d)?\.ply)"
+    files = rf"(?:captures/{stamp}/(?:images/frame_\d+\.jpg|meta\.json|transforms\.json|points3d\.ply|coverage\.bin|depth\.bin\.gz)|scans/{stamp}(?:-3d(?:-(?:FULL|MEDIUM|MAXIMUM))?)?\.ply)"
     if not lines or not all(re.fullmatch(r"[a-f0-9]{64}  " + files, line) for line in lines):
         sys.exit("Unexpected or unfinished scan. No files replaced.")
     return "\n".join(lines) + "\n"

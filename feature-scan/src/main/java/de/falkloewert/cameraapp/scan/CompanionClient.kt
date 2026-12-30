@@ -85,6 +85,7 @@ internal data class ReachableComputer(
     /** Older versions know one quality only. */
     val offersPresets: Boolean,
     val queue: Boolean = false,
+    val variants: Boolean = false,
 )
 
 internal data class RemoteJobStatus(
@@ -296,7 +297,7 @@ internal object CompanionClient {
                     val name = json.optString("name", pc.name).ifBlank { pc.name }
                     val busy = json.optString("status") == "busy"
                     val busyJob = json.optString("busy_job").ifBlank { null }
-                    return ReachableComputer(pc.copy(name = name), host, busy, busyJob, json.optInt("version") >= 2, json.optInt("version") >= 3)
+                    return ReachableComputer(pc.copy(name = name), host, busy, busyJob, json.optInt("version") >= 2, json.optInt("version") >= 3, json.optInt("version") >= 4)
                 }
             } catch (_: Exception) {
                 // Try next host (e.g. Tailscale if LAN is unreachable).
@@ -381,9 +382,10 @@ internal object CompanionClient {
         }
     }
 
-    internal fun get(remote: ReachableComputer, path: String): String {
+    private fun get(remote: ReachableComputer, path: String, proof: String? = null): String {
         val pc = remote.computer
         val conn = openConnection(remote.host, pc.port, pc.fingerprintSha256, path, "GET", pc.token, 2500, 5000)
+        if (proof != null) conn.setRequestProperty("X-Capture", proof)
         try {
             val (code, body) = readBody(conn)
             if (code != 200) throw CompanionHttpException(code, "HTTP $code")
@@ -396,6 +398,19 @@ internal object CompanionClient {
     fun jobs(remote: ReachableComputer): List<RemoteJobStatus> {
         val jobs = JSONArray(get(remote, "/v1/jobs"))
         return List(jobs.length()) { parseStatus(jobs.getJSONObject(it).toString()) }
+    }
+
+    fun captureProof(dir: File): String = PinnedTls.sha256Hex(File(dir, "transforms.json").readBytes())
+
+    fun variants(remote: ReachableComputer, stamp: String, dir: File): Set<Preset> {
+        val list = try {
+            JSONArray(get(remote, "/v1/rooms/$stamp", captureProof(dir)))
+        } catch (e: CompanionHttpException) {
+            if (e.code == 404) return emptySet()
+            throw e
+        }
+        return List(list.length()) { list.getJSONObject(it).getString("preset") }
+            .mapNotNull { name -> Preset.entries.find { it.name == name } }.toSet()
     }
 
     fun estimates(remote: ReachableComputer, photos: Int): Map<Preset, Int> {
@@ -444,17 +459,21 @@ internal object CompanionClient {
         }
     }
 
-    fun downloadResult(pc: PairedComputer, host: String, stamp: String, dest: File) {
+    fun downloadResult(
+        pc: PairedComputer, host: String, stamp: String, dest: File,
+        variant: Preset? = null, proof: String? = null,
+    ) {
         val conn = openConnection(
             host = host,
             port = pc.port,
             fingerprintSha256 = pc.fingerprintSha256,
-            path = "/v1/jobs/$stamp/result",
+            path = if (variant == null) "/v1/jobs/$stamp/result" else "/v1/rooms/$stamp/${variant.name}",
             method = "GET",
             token = pc.token,
             connectTimeoutMs = 5000,
             readTimeoutMs = 60_000,
         )
+        if (proof != null) conn.setRequestProperty("X-Capture", proof)
         try {
             val code = conn.responseCode
             if (code != 200) throw CompanionHttpException(code, "Download failed (HTTP $code)")

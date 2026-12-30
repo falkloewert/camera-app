@@ -15,13 +15,14 @@ internal data class SavedScan(
     val cloud: Uri? = null,
     val room: Uri? = null,
     val photos: Int = 0,
+    val quality: Preset? = null,
 ) {
     val date: Long get() = LocalDateTime.parse(stamp, STAMP).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }
 
 private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS", Locale.ROOT)
 private val STAMP_TEXT = Regex("\\d{8}-\\d{6}-\\d{3}")
-private val FILE_NAME = Regex("Room-(${STAMP_TEXT.pattern})(-3d)?\\.ply")
+private val FILE_NAME = Regex("Room-(${STAMP_TEXT.pattern})(?:(-3d)(?:-(FULL|MEDIUM|MAXIMUM))?)?\\.ply")
 
 /** The gallery indexes private files only. Share grants access to one finished PLY at a time. */
 internal class ScanStore(private val files: File) {
@@ -36,11 +37,15 @@ internal class ScanStore(private val files: File) {
     }
 
     /** Replaces an earlier 3D file of this scan once the new one is completely written. */
-    fun saveSplats(stamp: String, file: File) {
-        publish("Room-$stamp-3d.ply") { out ->
+    fun saveSplats(stamp: String, file: File, quality: Preset? = null) {
+        val name = "Room-$stamp-3d${quality?.let { "-$it" }.orEmpty()}.ply"
+        publish(name) { out ->
             file.inputStream().use { it.copyTo(out, 1 shl 18) }
         }
+        rooms(stamp).filter { it.name != name }.forEach { it.delete() }
     }
+
+    private fun rooms(stamp: String) = folder.listFiles().orEmpty().filter { it.name.startsWith("Room-$stamp-3d") }
 
     private fun publish(name: String, write: (OutputStream) -> Unit) {
         require(FILE_NAME.matches(name))
@@ -65,11 +70,13 @@ internal class ScanStore(private val files: File) {
                 scans[stamp] = SavedScan(stamp, photos = File(dir, "images").list().orEmpty().size)
             }
         }
-        folder.listFiles().orEmpty().forEach { file ->
-            val (stamp, kind) = FILE_NAME.matchEntire(file.name)?.destructured ?: return@forEach
+        // Oldest first: after an interrupted replacement the newer 3D file wins.
+        folder.listFiles().orEmpty().sortedBy { it.lastModified() }.forEach { file ->
+            val (stamp, kind, preset) = FILE_NAME.matchEntire(file.name)?.destructured ?: return@forEach
             val scan = scans[stamp] ?: SavedScan(stamp)
             val uri = Uri.fromFile(file)
-            scans[stamp] = if (kind == "-3d") scan.copy(room = uri) else scan.copy(cloud = uri)
+            scans[stamp] = if (kind == "-3d") scan.copy(room = uri, quality = Preset.entries.find { it.name == preset })
+                else scan.copy(cloud = uri)
         }
         return scans.values.sortedByDescending { it.stamp }
     }
@@ -88,7 +95,7 @@ internal class ScanStore(private val files: File) {
     fun delete(scan: SavedScan) {
         val photos = photos(scan.stamp)
         check(!photos.exists() || photos.deleteRecursively())
-        listOfNotNull(scan.room, scan.cloud).forEach { check(File(checkNotNull(it.path)).delete()) }
+        (rooms(scan.stamp) + listOfNotNull(scan.cloud).map { File(checkNotNull(it.path)) }).forEach { check(it.delete()) }
         check(find(scan.stamp) == null)
     }
 

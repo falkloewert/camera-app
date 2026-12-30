@@ -74,4 +74,11 @@ class DevelopPanelTest {
         compose.onNodeWithText("Develop").performClick()
         compose.runOnIdle { assertEquals(listOf(Preset.FULL), chosen) }
     }
+
+    @Test fun qualityOnTheComputerIsOfferedAsDownload() {
+        compose.setContent { MaterialTheme { QualityDialog(true, emptyMap(), setOf(Preset.MEDIUM), false, {}, chosen::add) } }
+        compose.onAllNodesWithText("Download").assertCountEquals(1)
+        compose.onNodeWithText("Medium").performClick()
+        compose.runOnIdle { assertEquals(listOf(Preset.MEDIUM), chosen) }
+    }
 }

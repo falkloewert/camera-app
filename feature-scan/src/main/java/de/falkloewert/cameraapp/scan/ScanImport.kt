@@ -7,7 +7,7 @@ import java.security.MessageDigest
 internal object ScanImport {
     private const val STAMP = """Room-\d{8}-\d{6}-\d{3}"""
     private val raw = Regex("""captures/$STAMP/(images/frame_\d+\.jpg|meta\.json|transforms\.json|coverage\.bin|depth\.bin\.gz|points3d\.ply)""")
-    private val result = Regex("""scans/$STAMP(-3d)?\.ply""")
+    private val result = Regex("""scans/$STAMP(-3d(-(FULL|MEDIUM|MAXIMUM))?)?\.ply""")
     private val batch = Regex("""[a-f0-9]{64}\.ready""")
 
     @Synchronized
