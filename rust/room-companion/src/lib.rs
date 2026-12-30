@@ -1,16 +1,20 @@
 pub mod archive;
 pub mod auth;
 pub mod jobs;
+pub mod metrics;
 pub mod net;
+pub mod rooms;
 pub mod server;
 pub mod viewer;
+pub mod web;
 
 #[cfg(test)]
 mod tests {
     use crate::auth::{load_or_create_tls, sha256_hex, AuthStore};
-    use crate::jobs::{JobManager, JobState, JobStatus};
+    use crate::jobs::{JobError, JobManager, JobState, JobStatus};
     use crate::server::{start_server, ServerContext};
     use crate::viewer::start_viewer;
+    use crate::web::{start_web, WebContext};
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
     use rustls::{
@@ -86,14 +90,10 @@ mod tests {
         }
     }
 
-    fn tls_request(
+    fn tls_connect(
         addr: SocketAddr,
         expected_fp: &str,
-        method: &str,
-        path: &str,
-        token: Option<&str>,
-        body: &[u8],
-    ) -> Result<(u16, Vec<u8>), String> {
+    ) -> Result<StreamOwned<ClientConnection, TcpStream>, String> {
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let cfg = ClientConfig::builder_with_provider(provider)
@@ -110,7 +110,18 @@ mod tests {
             ServerName::try_from("room-companion.local").unwrap(),
         )
         .map_err(|e| e.to_string())?;
-        let mut tls = StreamOwned::new(conn, tcp);
+        Ok(StreamOwned::new(conn, tcp))
+    }
+
+    fn tls_request(
+        addr: SocketAddr,
+        expected_fp: &str,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), String> {
+        let mut tls = tls_connect(addr, expected_fp)?;
         let auth_hdr = token
             .map(|t| format!("Authorization: Bearer {t}\r\n"))
             .unwrap_or_default();
@@ -196,6 +207,8 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
             auth,
             jobs,
             tmp_dir: root.join("tmp"),
+            last_seen: Default::default(),
+            uploads: Default::default(),
         });
         let (code, _) = ctx.auth.create_pair_code().unwrap();
         let mut srv = start_server("127.0.0.1:0", tls, Arc::clone(&ctx)).unwrap();
@@ -401,6 +414,8 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
             auth,
             jobs,
             tmp_dir: root.join("tmp"),
+            last_seen: Default::default(),
+            uploads: Default::default(),
         });
         let (code, _) = ctx.auth.create_pair_code().unwrap();
         let (token, _) = ctx.auth.redeem_pair_code(&code, "Pixel").unwrap();
@@ -444,6 +459,275 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
         assert_eq!(v["status"], "idle");
 
         srv.stop();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn capture_zip_on_disk(root: &Path) -> PathBuf {
+        let zip = root.join("capture.zip");
+        fs::write(&zip, valid_capture_zip()).unwrap();
+        zip
+    }
+
+    #[cfg(unix)]
+    fn wait_until_idle(jobs: &JobManager) {
+        for _ in 0..100 {
+            if jobs.current().is_none() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+        panic!("job did not finish");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rooms_survive_phone_cleanup_failed_runs_and_restart() {
+        const STAMP: &str = "20261230-161207-308";
+        let root = temp_dir("rooms");
+        let mode = root.join("mode");
+        let worker = write_fake_worker(
+            &root,
+            &format!(
+                r#"
+echo '{{"stage":1,"step":0,"splats":0}}'
+sleep 0.2
+echo '{{"stage":3,"step":9,"splats":77}}'
+MODE=$(cat {})
+if [ "$MODE" = fail ]; then echo '{{"done":false,"error":"too few photos"}}'; exit 1; fi
+printf "$MODE" > "$3"
+"#,
+                mode.display()
+            ),
+        );
+        let manager =
+            || JobManager::new(&root, worker.clone(), vec![], 1, Duration::from_secs(30)).unwrap();
+        let zip = capture_zip_on_disk(&root);
+        let develop = |jobs: &JobManager, outcome: &str| {
+            fs::write(&mode, outcome).unwrap();
+            jobs.start_or_attach("phone", "Pixel", STAMP, &zip)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+            assert!(matches!(jobs.delete_room(STAMP), Err(JobError::Busy)));
+            wait_until_idle(jobs);
+        };
+        let jobs = manager();
+
+        // A first attempt that fails keeps the photos and says why.
+        develop(&jobs, "fail");
+        let room = jobs.rooms().get(STAMP).unwrap();
+        assert_eq!((room.photos, room.room_bytes), (1, 0));
+        assert_eq!(room.runs[0].error.as_deref(), Some("too few photos"));
+        assert!(jobs.rooms().ply(STAMP).is_none());
+        assert!(jobs.rooms().cover(STAMP).is_some());
+
+        // The room outlives the phone's DELETE after its download.
+        develop(&jobs, "first");
+        jobs.delete("phone", STAMP).unwrap();
+        let ply = jobs.rooms().ply(STAMP).unwrap();
+        assert_eq!(fs::read(&ply).unwrap(), b"first");
+
+        // A failing repeat leaves the good room alone, a working one replaces it.
+        develop(&jobs, "fail");
+        assert_eq!(fs::read(&ply).unwrap(), b"first");
+        develop(&jobs, "second");
+        assert_eq!(fs::read(&ply).unwrap(), b"second");
+
+        // Everything is still there after a restart.
+        drop(jobs);
+        let jobs = manager();
+        let room = jobs.rooms().list().pop().unwrap();
+        assert_eq!(room.runs.len(), 4);
+        assert_eq!(room.room_bytes, 6);
+        assert!(room.photo_bytes > 0);
+        assert!(room.runs[3].stage_secs[0] >= 0.15);
+
+        // Deleting also drops the finished job, so the next Develop really runs again.
+        develop(&jobs, "third");
+        jobs.delete_room(STAMP).unwrap();
+        assert!(jobs.rooms().list().is_empty());
+        develop(&jobs, "third");
+        assert_eq!(fs::read(&ply).unwrap(), b"third");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelled_run_leaves_its_successor_alone() {
+        const STAMP: &str = "20261230-161207-308";
+        let root = temp_dir("successor");
+        let worker = write_fake_worker(
+            &root,
+            "echo '{\"stage\":3,\"step\":1,\"splats\":1}'\nsleep 0.3\nls \"$1/images\" >/dev/null || exit 1\nprintf ok > \"$3\"",
+        );
+        let jobs = JobManager::new(&root, worker, vec![], 1, Duration::from_secs(30)).unwrap();
+        let zip = capture_zip_on_disk(&root);
+        for _ in 0..5 {
+            jobs.start_or_attach("phone", "Pixel", STAMP, &zip)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+            jobs.cancel("phone", STAMP).unwrap();
+        }
+        assert!(
+            jobs.rooms().list().is_empty(),
+            "cancelled runs are not kept"
+        );
+        jobs.start_or_attach("phone", "Pixel", STAMP, &zip)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        wait_until_idle(&jobs);
+        let room = jobs.rooms().get(STAMP).unwrap();
+        assert_eq!(room.runs.len(), 1);
+        assert_eq!(room.runs[0].state, JobState::Done);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn page_shows_a_scan_while_its_photos_arrive() {
+        let root = temp_dir("upload");
+        let worker = write_fake_worker(&root, "sleep 5");
+        let tls = load_or_create_tls(&root).unwrap();
+        let ctx = Arc::new(ServerContext {
+            display_name: "UploadPC".into(),
+            auth: AuthStore::new(root.clone()),
+            jobs: JobManager::new(&root, worker, vec![], 1, Duration::from_secs(30)).unwrap(),
+            tmp_dir: root.join("tmp"),
+            last_seen: Default::default(),
+            uploads: Default::default(),
+        });
+        let (code, _) = ctx.auth.create_pair_code().unwrap();
+        let (token, _) = ctx.auth.redeem_pair_code(&code, "Pixel").unwrap();
+        let srv = start_server("127.0.0.1:0", tls, Arc::clone(&ctx)).unwrap();
+        let zip = valid_capture_zip();
+        let half = zip.len() / 2;
+        let begin = || {
+            let mut phone = tls_connect(srv.local_addr, &srv.cert_fingerprint_hex).unwrap();
+            write!(phone, "PUT /v1/jobs/20261230-161207-308 HTTP/1.1\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n", zip.len()).unwrap();
+            phone.write_all(&zip[..half]).unwrap();
+            phone.flush().unwrap();
+            phone
+        };
+        let received = || {
+            let list = ctx.uploads.lock().unwrap();
+            list.first()
+                .map(|u| u.received_bytes.load(std::sync::atomic::Ordering::Relaxed))
+        };
+        let wait_for = |expected: Option<u64>| {
+            for _ in 0..100 {
+                if received() == expected {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            panic!("expected {expected:?}, got {:?}", received());
+        };
+
+        // A lost connection leaves nothing behind.
+        let lost = begin();
+        wait_for(Some(half as u64));
+        assert!(ctx.jobs.current().is_none());
+        drop(lost);
+        wait_for(None);
+
+        // A complete one hands over to the job without a gap.
+        let mut phone = begin();
+        wait_for(Some(half as u64));
+        phone.write_all(&zip[half..]).unwrap();
+        phone.flush().unwrap();
+        while received().is_some() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(ctx.jobs.current().unwrap().device_name, "Pixel");
+        drop(srv);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn page_answers_only_itself() {
+        let root = temp_dir("web");
+        let tls = load_or_create_tls(&root).unwrap();
+        let ctx = Arc::new(ServerContext {
+            display_name: "WebPC".into(),
+            auth: AuthStore::new(root.clone()),
+            jobs: JobManager::new(&root, "none".into(), vec![], 1, Duration::from_secs(1)).unwrap(),
+            tmp_dir: root.join("tmp"),
+            last_seen: Default::default(),
+            uploads: Default::default(),
+        });
+        let phones = start_server("127.0.0.1:0", tls, Arc::clone(&ctx)).unwrap();
+        let web = start_web(
+            0,
+            WebContext {
+                server: Arc::clone(&ctx),
+                phone_port: phones.local_addr.port(),
+                cert_fingerprint_hex: phones.cert_fingerprint_hex.clone(),
+            },
+        )
+        .unwrap();
+        assert!(web.local_addr.ip().is_loopback());
+        let host = format!("127.0.0.1:{}", web.local_addr.port());
+        let send = |method: &str, path: &str, headers: &str| -> (u16, String) {
+            let mut s = TcpStream::connect(web.local_addr).unwrap();
+            write!(s, "{method} {path} HTTP/1.1\r\n{headers}\r\n").unwrap();
+            let mut raw = Vec::new();
+            let _ = s.read_to_end(&mut raw);
+            let text = String::from_utf8_lossy(&raw).into_owned();
+            let status = text.split(' ').nth(1).unwrap().parse().unwrap();
+            (status, text.split_once("\r\n\r\n").unwrap().1.to_string())
+        };
+        let own = format!("Host: {host}\r\nOrigin: http://{host}\r\n");
+
+        // Reading: only our own address, and other sites may link here but not embed or fetch.
+        assert_eq!(send("GET", "/", &format!("Host: {host}\r\n")).0, 200);
+        assert_eq!(send("GET", "/", "Host: evil.example\r\n").0, 403);
+        assert_eq!(send("GET", "/", "").0, 403);
+        for (site, mode, dest, status) in [
+            ("same-origin", "cors", "empty", 200),
+            ("same-site", "cors", "empty", 403),
+            ("cross-site", "no-cors", "image", 403),
+            ("cross-site", "navigate", "iframe", 403),
+            ("cross-site", "navigate", "document", 200),
+        ] {
+            let headers = format!("Host: {host}\r\nSec-Fetch-Site: {site}\r\nSec-Fetch-Mode: {mode}\r\nSec-Fetch-Dest: {dest}\r\n");
+            assert_eq!(
+                send("GET", "/api/state", &headers).0,
+                status,
+                "{site} {dest}"
+            );
+        }
+
+        // Changing something needs our own origin.
+        for origin in ["", "Origin: http://127.0.0.1:3000\r\n", "Origin: null\r\n"] {
+            let headers = format!("Host: {host}\r\n{origin}");
+            assert_eq!(send("POST", "/api/pair", &headers).0, 403, "{origin}");
+        }
+
+        // The code from the page pairs a phone, which then shows up and can be removed.
+        let (status, body) = send("POST", "/api/pair", &own);
+        assert_eq!(status, 200);
+        let pair: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let uri = pair["uri"].as_str().unwrap();
+        assert!(uri.contains(&format!("&port={}&", phones.local_addr.port())));
+        assert!(uri.contains(&phones.cert_fingerprint_hex));
+        assert!(pair["qr"].as_str().unwrap().contains("<svg"));
+        let code = uri
+            .split("code=")
+            .nth(1)
+            .unwrap()
+            .split('&')
+            .next()
+            .unwrap();
+        let (_, device) = ctx.auth.redeem_pair_code(code, "Pixel 9 Pro").unwrap();
+        let (_, body) = send("GET", "/api/state", &own);
+        assert!(body.contains("Pixel 9 Pro") && !body.contains(&device.token_sha256));
+        let path = format!("/api/devices/{}", device.token_id);
+        assert_eq!(send("DELETE", &path, &own).0, 200);
+        assert_eq!(ctx.auth.paired_count(), 0);
+
+        // Paths never leave the rooms folder.
+        for path in ["/rooms/../room.ply", "/rooms/%2e%2e/cover", "/room/x"] {
+            assert_eq!(send("GET", path, &own).0, 404, "{path}");
+        }
+        assert_eq!(send("DELETE", "/api/rooms/..", &own).0, 404);
+        drop(web);
+        drop(phones);
         let _ = fs::remove_dir_all(&root);
     }
 

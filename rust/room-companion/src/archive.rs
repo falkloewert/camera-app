@@ -134,31 +134,33 @@ pub fn extract_capture_zip(zip_path: &Path, dest_dir: &Path) -> Result<usize, St
     Ok(image_count)
 }
 
-pub fn check_free_disk_space(dir: &Path, min_bytes: u64) -> Result<(), io::Error> {
+/// Free space for this user on the disk holding `dir`, `None` where it cannot be read.
+pub fn free_bytes(dir: &Path) -> Option<u64> {
     #[cfg(unix)]
     {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
-        let cpath = CString::new(dir.as_os_str().as_bytes())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "nul in path"))?;
+        let cpath = CString::new(dir.as_os_str().as_bytes()).ok()?;
         let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
         let rc = unsafe { libc::statvfs(cpath.as_ptr(), &mut st) };
-        if rc == 0 {
-            #[allow(clippy::unnecessary_cast)]
-            let avail = (st.f_bavail as u64).saturating_mul(st.f_frsize as u64);
-            if avail < min_bytes {
-                return Err(io::Error::new(
-                    io::ErrorKind::StorageFull,
-                    format!("only {} MiB free", avail / (1024 * 1024)),
-                ));
-            }
-        }
+        #[allow(clippy::unnecessary_cast)]
+        (rc == 0).then(|| (st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
     }
     #[cfg(not(unix))]
     {
-        let _ = (dir, min_bytes);
+        let _ = dir;
+        None
     }
-    Ok(())
+}
+
+pub fn check_free_disk_space(dir: &Path, min_bytes: u64) -> Result<(), io::Error> {
+    match free_bytes(dir) {
+        Some(avail) if avail < min_bytes => Err(io::Error::new(
+            io::ErrorKind::StorageFull,
+            format!("only {} MiB free", avail / (1024 * 1024)),
+        )),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]

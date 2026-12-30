@@ -1,5 +1,7 @@
 use crate::archive::{check_free_disk_space, extract_capture_zip};
 use crate::auth::now_unix;
+use crate::metrics::{Meter, Sample};
+use crate::rooms::{RoomStore, Run};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -49,8 +51,19 @@ pub struct JobStatus {
     pub error: Option<String>,
 }
 
+/// What is developing right now, for the browser page.
+#[derive(Debug, Clone, Serialize)]
+pub struct CurrentJob {
+    pub device_name: String,
+    pub started_at: u64,
+    pub status: JobStatus,
+    pub latest: Option<Sample>,
+}
+
 struct JobRecord {
     owner_token_id: String,
+    device_name: String,
+    started_at: u64,
     status: JobStatus,
     dir: PathBuf,
     updated_at: u64,
@@ -61,6 +74,7 @@ struct ActiveWorker {
     child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
     inhibitor: Option<Child>,
+    samples: Arc<Mutex<Vec<Sample>>>,
 }
 
 impl ActiveWorker {
@@ -100,6 +114,7 @@ pub struct JobManager {
 
 struct JobManagerInner {
     jobs_root: PathBuf,
+    rooms: RoomStore,
     worker_bin: PathBuf,
     worker_extra_args: Vec<String>,
     min_free_bytes: u64,
@@ -133,13 +148,13 @@ struct WorkerMessage {
 
 impl JobManager {
     pub fn new(
-        data_dir: &Path,
+        storage_dir: &Path,
         worker_bin: PathBuf,
         worker_extra_args: Vec<String>,
         min_free_bytes: u64,
         job_timeout: Duration,
     ) -> Result<Self, String> {
-        let jobs_root = data_dir.join("jobs");
+        let jobs_root = storage_dir.join("jobs");
         fs::create_dir_all(&jobs_root).map_err(|e| e.to_string())?;
         // Clean up any orphaned directories left over from an earlier crash or old runs.
         if let Ok(entries) = fs::read_dir(&jobs_root) {
@@ -147,9 +162,11 @@ impl JobManager {
                 let _ = fs::remove_dir_all(entry.path());
             }
         }
+        let rooms = RoomStore::new(storage_dir).map_err(|e| e.to_string())?;
         Ok(Self {
             inner: Arc::new(JobManagerInner {
                 jobs_root,
+                rooms,
                 worker_bin,
                 worker_extra_args,
                 min_free_bytes,
@@ -160,6 +177,55 @@ impl JobManager {
                 }),
             }),
         })
+    }
+
+    pub fn rooms(&self) -> &RoomStore {
+        &self.inner.rooms
+    }
+
+    pub fn current(&self) -> Option<CurrentJob> {
+        let st = self.inner.state.lock().unwrap();
+        let active = st.active.as_ref()?;
+        let rec = st.jobs.get(&active.key)?;
+        let latest = active.samples.lock().unwrap().last().copied();
+        Some(CurrentJob {
+            device_name: rec.device_name.clone(),
+            started_at: rec.started_at,
+            status: rec.status.clone(),
+            latest,
+        })
+    }
+
+    /// Deletes a kept room with its photos. A finished job for the same scan goes too, otherwise its result would
+    /// keep occupying the disk and a new Develop would attach to it instead of bringing the room back.
+    pub fn delete_room(&self, stamp: &str) -> Result<(), JobError> {
+        if !is_valid_stamp(stamp) {
+            return Err(JobError::BadStamp);
+        }
+        let mut st = self.inner.state.lock().unwrap();
+        let of_scan: Vec<String> = st
+            .jobs
+            .iter()
+            .filter(|(_, r)| r.status.stamp == stamp)
+            .map(|(k, _)| k.clone())
+            .collect();
+        if of_scan
+            .iter()
+            .any(|k| st.jobs[k].status.state == JobState::Running)
+        {
+            return Err(JobError::Busy);
+        }
+        match self.inner.rooms.delete(stamp) {
+            Ok(true) => {}
+            Ok(false) => return Err(JobError::NotFound),
+            Err(e) => return Err(JobError::Internal(e.to_string())),
+        }
+        for key in of_scan {
+            if let Some(rec) = st.jobs.remove(&key) {
+                let _ = fs::remove_dir_all(&rec.dir);
+            }
+        }
+        Ok(())
     }
 
     pub fn health(&self, owner_token_id: &str) -> (bool, Option<String>) {
@@ -192,6 +258,7 @@ impl JobManager {
     pub fn start_or_attach(
         &self,
         owner_token_id: &str,
+        device_name: &str,
         stamp: &str,
         zip_path: &Path,
     ) -> Result<StartOutcome, JobError> {
@@ -271,6 +338,7 @@ impl JobManager {
         let stdin = child.stdin.take();
         let stdout = child.stdout.take();
         let child_arc = Arc::new(Mutex::new(child));
+        let samples = Arc::new(Mutex::new(Vec::new()));
         let inhibitor = spawn_standby_inhibitor(self.inner.job_timeout.as_secs().max(60));
 
         let initial = JobStatus {
@@ -287,6 +355,8 @@ impl JobManager {
             key.clone(),
             JobRecord {
                 owner_token_id: owner_token_id.to_string(),
+                device_name: device_name.to_string(),
+                started_at: now_unix(),
                 status: initial.clone(),
                 dir: job_dir.clone(),
                 updated_at: now_unix(),
@@ -297,13 +367,16 @@ impl JobManager {
             child: Arc::clone(&child_arc),
             stdin,
             inhibitor,
+            samples: Arc::clone(&samples),
         });
         drop(st);
 
         let inner = Arc::clone(&self.inner);
         let key_bg = key;
         thread::spawn(move || {
-            monitor_worker(inner, key_bg, child_arc, stdout, job_dir, output_ply);
+            monitor_worker(
+                inner, key_bg, child_arc, samples, stdout, job_dir, output_ply,
+            );
         });
 
         Ok(StartOutcome::Started(initial))
@@ -324,11 +397,9 @@ impl JobManager {
         let rec = st.jobs.get_mut(&key).ok_or(JobError::NotFound)?;
         rec.status.state = JobState::Cancelled;
         rec.updated_at = now_unix();
-        let dir = rec.dir.clone();
-        let status = rec.status.clone();
-        drop(st);
-        let _ = fs::remove_dir_all(&dir);
-        Ok(status)
+        // Still locked: a restart of the same scan uses the same folder.
+        let _ = fs::remove_dir_all(&rec.dir);
+        Ok(rec.status.clone())
     }
 
     pub fn result_path(&self, owner_token_id: &str, stamp: &str) -> Result<PathBuf, JobError> {
@@ -362,7 +433,6 @@ impl JobManager {
             }
         }
         let rec = st.jobs.remove(&key).ok_or(JobError::NotFound)?;
-        drop(st);
         let _ = fs::remove_dir_all(&rec.dir);
         Ok(())
     }
@@ -415,10 +485,18 @@ fn spawn_standby_inhibitor(seconds: u64) -> Option<Child> {
     }
 }
 
+/// True while `child` is the running worker. A cancelled run must not touch the files of its successor.
+fn is_active(st: &ManagerState, child: &Arc<Mutex<Child>>) -> bool {
+    st.active
+        .as_ref()
+        .is_some_and(|a| Arc::ptr_eq(&a.child, child))
+}
+
 fn monitor_worker(
     inner: Arc<JobManagerInner>,
     key: String,
     child_arc: Arc<Mutex<Child>>,
+    samples: Arc<Mutex<Vec<Sample>>>,
     stdout: Option<std::process::ChildStdout>,
     job_dir: PathBuf,
     output_ply: PathBuf,
@@ -426,31 +504,37 @@ fn monitor_worker(
     let started = Instant::now();
     let timeout = inner.job_timeout;
     let child_for_watchdog = Arc::clone(&child_arc);
+    let samples_for_watchdog = Arc::clone(&samples);
     let inner_for_watchdog = Arc::clone(&inner);
-    let key_for_watchdog = key.clone();
 
     // Watchdog thread enforces max runtime so a hung GPU driver cannot hold the slot forever.
-    thread::spawn(move || loop {
-        thread::sleep(Duration::from_secs(1));
-        let still_mine = {
-            let st = inner_for_watchdog.state.lock().unwrap();
-            st.active
-                .as_ref()
-                .is_some_and(|a| a.key == key_for_watchdog)
-        };
-        if !still_mine {
-            return;
-        }
-        if started.elapsed() >= timeout {
-            if let Ok(mut c) = child_for_watchdog.lock() {
-                let _ = c.kill();
+    // It ticks once a second, which is also the rate for load and temperature.
+    thread::spawn(move || {
+        let mut meter = Meter::new();
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            if !is_active(
+                &inner_for_watchdog.state.lock().unwrap(),
+                &child_for_watchdog,
+            ) {
+                return;
             }
-            return;
+            let sample = meter.sample(started.elapsed().as_secs() as u32);
+            samples_for_watchdog.lock().unwrap().push(sample);
+            if started.elapsed() >= timeout {
+                if let Ok(mut c) = child_for_watchdog.lock() {
+                    let _ = c.kill();
+                }
+                return;
+            }
         }
     });
 
     let mut summary: Option<String> = None;
     let mut worker_error: Option<String> = None;
+    let mut stage_secs = [0f32; 4];
+    let mut stage = 1u32;
+    let mut stage_since = Instant::now();
     if let Some(out) = stdout {
         let reader = BufReader::new(out);
         for line in reader.lines().map_while(Result::ok) {
@@ -461,24 +545,29 @@ fn monitor_worker(
                 if let Some(e) = msg.error {
                     worker_error = Some(e);
                 }
+                if let Some(next) = msg.stage.filter(|s| (1..=4).contains(s) && *s != stage) {
+                    stage_secs[stage as usize - 1] += stage_since.elapsed().as_secs_f32();
+                    stage = next;
+                    stage_since = Instant::now();
+                }
                 let mut st = inner.state.lock().unwrap();
+                if !is_active(&st, &child_arc) {
+                    continue;
+                }
                 if let Some(rec) = st.jobs.get_mut(&key) {
-                    if rec.status.state == JobState::Running {
-                        if let Some(stage) = msg.stage {
-                            rec.status.stage = stage;
-                        }
-                        if let Some(step) = msg.step {
-                            rec.status.step = step;
-                        }
-                        if let Some(splats) = msg.splats {
-                            rec.status.splats = splats;
-                        }
-                        rec.updated_at = now_unix();
+                    rec.status.stage = stage;
+                    if let Some(step) = msg.step {
+                        rec.status.step = step;
                     }
+                    if let Some(splats) = msg.splats {
+                        rec.status.splats = splats;
+                    }
+                    rec.updated_at = now_unix();
                 }
             }
         }
     }
+    stage_secs[stage as usize - 1] += stage_since.elapsed().as_secs_f32();
 
     let exit_ok = child_arc
         .lock()
@@ -487,38 +576,59 @@ fn monitor_worker(
         .is_some_and(|s| s.success());
     let timed_out = started.elapsed() >= timeout;
 
-    // Delete raw photos and intermediate files immediately once worker finishes.
-    let _ = fs::remove_dir_all(job_dir.join("capture"));
-    let _ = fs::remove_dir_all(job_dir.join("work"));
-
     let mut st = inner.state.lock().unwrap();
-    if let Some(mut active) = st.active.take() {
-        if active.key == key {
-            if let Some(mut inh) = active.inhibitor.take() {
-                let _ = inh.kill();
-                let _ = inh.wait();
-            }
-        } else {
-            st.active = Some(active);
-        }
+    if !is_active(&st, &child_arc) {
+        return; // Cancelled or deleted, which already removed the files.
     }
-    if let Some(rec) = st.jobs.get_mut(&key) {
-        if rec.status.state == JobState::Running {
-            if exit_ok && output_ply.exists() && !timed_out {
-                rec.status.state = JobState::Done;
-                rec.status.stage = 4;
-                rec.status.step = FULL_STEPS;
-                rec.status.summary = summary;
-            } else {
-                rec.status.state = JobState::Failed;
-                rec.status.error = Some(if timed_out {
-                    "job timed out".to_string()
-                } else {
-                    worker_error.unwrap_or_else(|| "worker exited with error".to_string())
-                });
-                let _ = fs::remove_file(&output_ply);
-            }
-            rec.updated_at = now_unix();
-        }
+    if let Some(mut inh) = st.active.take().and_then(|a| a.inhibitor) {
+        let _ = inh.kill();
+        let _ = inh.wait();
     }
+    let _ = fs::remove_dir_all(job_dir.join("work"));
+    let Some(rec) = st.jobs.get_mut(&key) else {
+        return;
+    };
+    let error = if timed_out {
+        Some("job timed out".to_string())
+    } else if exit_ok && output_ply.exists() {
+        None
+    } else {
+        Some(worker_error.unwrap_or_else(|| "worker exited with error".to_string()))
+    };
+    let state = if error.is_none() {
+        JobState::Done
+    } else {
+        let _ = fs::remove_file(&output_ply);
+        JobState::Failed
+    };
+    // Keep before reporting the end: the phone deletes the job right after downloading it.
+    let run = Run {
+        started_at: rec.started_at,
+        finished_at: now_unix(),
+        state,
+        stage_secs,
+        splats: rec.status.splats,
+        summary: summary.clone(),
+        error: error.clone(),
+        samples: std::mem::take(&mut *samples.lock().unwrap()),
+    };
+    let capture = job_dir.join("capture");
+    if let Err(e) = inner.rooms.keep(
+        &rec.status.stamp,
+        &rec.device_name,
+        run,
+        &capture,
+        &output_ply,
+    ) {
+        eprintln!("Could not keep room {}: {e}", rec.status.stamp);
+    }
+    let _ = fs::remove_dir_all(&capture);
+    rec.status.state = state;
+    if state == JobState::Done {
+        rec.status.stage = 4;
+        rec.status.step = FULL_STEPS;
+        rec.status.summary = summary;
+    }
+    rec.status.error = error;
+    rec.updated_at = now_unix();
 }
