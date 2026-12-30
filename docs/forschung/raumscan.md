@@ -310,5 +310,5 @@ Zorin-PC, jedes achte Foto (19) zurückgehalten und danach verglichen, PSNR und 
 
 - **Die Fotos entscheiden zuerst.** Gut doppelt so viele Fotos bringen 2,3 dB, die schlechtesten Ansichten sogar rund 4 dB.
 - **Längeres Rechnen bringt noch 1,6 dB** bei gleicher Dateigröße (59 MB). Preset B war auf 40 Trainingsfotos abgestimmt, dort schadeten mehr Schritte. Danach ist Schluss: mehr Splats, Pixel oder Schritte ändern fast nichts mehr.
-- Was dann noch fehlt, liegt an den Aufnahmen: Stellen mit wenigen Blickwinkeln, kahle Wände, bei Dunkelheit weiche Fotos, wechselnde Belichtung und Weißabgleich.
+- Was dann noch fehlt, liegt an den Aufnahmen: Gut fotografierter Boden wird fast so scharf wie das Foto, eine Tür mit wenigen Fotos bleibt in jedem Lauf verschwommen. Vermutlich bremsen außerdem kahle Wände, weiche Fotos bei wenig Licht und wechselnder Weißabgleich, das ist nicht einzeln gemessen.
 - **Vorschlag, nicht umgesetzt:** am PC 15.000 statt 4.500 Schritte (Entwickeln rund 3 statt 1 Minute). Am Handy bleibt Preset B, dort würden aus 36 Minuten etwa 2 Stunden. Nur an diesem einen Raum gemessen.
