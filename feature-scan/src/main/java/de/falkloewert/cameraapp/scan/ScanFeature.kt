@@ -56,6 +56,11 @@ fun rememberScans(activity: Activity, available: (Boolean) -> Unit): ScanFeature
     return scans
 }
 
+/** The camera app has no Surface around it: without this, text and icons on the black screens are black. */
+@Composable
+private fun OnBlack(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
+
 /** One library for the camera, the gallery and the transfer service's progress. */
 class ScanFeature internal constructor(private val activity: Activity, private val scope: CoroutineScope) {
     private val library = ScanLibrary(activity.applicationContext, scope)
@@ -75,9 +80,9 @@ class ScanFeature internal constructor(private val activity: Activity, private v
     }
 
     @Composable
-    fun Viewer() {
+    fun Viewer() = OnBlack {
         val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-        val points = library.points ?: return
+        val points = library.points ?: return@OnBlack
         ScanScreen(library, points, develop = { entry, preset, computer ->
             library.develop(entry, preset, computer)
             if (Build.VERSION.SDK_INT >= 33) request.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -108,7 +113,7 @@ class ScanFeature internal constructor(private val activity: Activity, private v
     fun Preview(
         onBack: () -> Unit,
         controls: @Composable (ready: Boolean, start: () -> Unit, settings: () -> Unit) -> Unit,
-    ) {
+    ) = OnBlack {
         var settings by remember { mutableStateOf(false) }
         var pairing by remember { mutableStateOf(false) }
         var ready by remember { mutableStateOf(false) }
@@ -117,7 +122,7 @@ class ScanFeature internal constructor(private val activity: Activity, private v
             PairComputerScreen(true, library.pairingBusy, library.pairingError,
                 onPair = { library.pairComputer(it) { pairing = false } },
                 onClose = { library.clearPairingError(); pairing = false })
-            return
+            return@OnBlack
         }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             ScanPreview(onReady = { ready = it }, onFailure = { message = R.string.failed })
@@ -156,7 +161,7 @@ class ScanFeature internal constructor(private val activity: Activity, private v
 
     /** This screen replaces every CameraX owner until the session has closed, including on Back or Home. */
     @Composable
-    fun Capture(shutterBottom: Dp, onSaved: () -> Unit) {
+    fun Capture(shutterBottom: Dp, onSaved: () -> Unit) = OnBlack {
         val end = remember { CompletableDeferred<String>() }
         var view by remember { mutableStateOf<GLSurfaceView?>(null) }
         var guide by remember { mutableStateOf(Guide()) }

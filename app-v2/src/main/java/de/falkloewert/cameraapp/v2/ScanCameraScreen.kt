@@ -39,7 +39,7 @@ internal fun ScanCameraScreen(vm: CameraViewModel, state: CameraScreenState, sca
         return
     }
     val shown = state.toward(ScreenMode.SCAN, lens, caps.supportsDual).copy(
-        series = null, canOpenSettings = true, showHelp = true, nightPill = null, canOpenPro = false,
+        series = null, canOpenSettings = true, showHelp = true, nightPill = null, canOpenPro = false, photoDockBinding = false,
     )
     val footer = scanFooter()
     val band = with(LocalDensity.current) { cameraTopInsets.getTop(this).toDp() }
