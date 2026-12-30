@@ -12,6 +12,7 @@ internal data class DevelopRun(
     val state: State = State.RUNNING,
     val stage: Int = 0,
     val step: Int = 0,
+    val totalSteps: Int = preset.steps,
     val splats: Int = 0,
     val remote: Boolean = false,
     val remoteName: String? = null,
@@ -26,7 +27,7 @@ internal data class DevelopRun(
         RoomDevelop.UPLOADING -> if (remote) 3 else 1
         RoomDevelop.ALIGNING -> 6
         RoomDevelop.PREPARING -> 9
-        RoomDevelop.TRAINING -> 10 + 82 * step / preset.steps
+        RoomDevelop.TRAINING -> 10 + 82 * step / totalSteps.coerceAtLeast(1)
         RoomDevelop.SAVING -> 94
         RoomDevelop.DOWNLOADING -> 97
         else -> 1
@@ -39,6 +40,7 @@ internal data class DevelopRun(
             .put("state", state.name)
             .put("stage", stage)
             .put("step", step)
+            .put("totalSteps", totalSteps)
             .put("splats", splats)
             .put("remote", remote)
         if (!remoteName.isNullOrBlank()) json.put("remoteName", remoteName)
@@ -66,6 +68,7 @@ internal data class DevelopRun(
                     state = State.valueOf(json.getString("state")),
                     stage = json.getInt("stage"),
                     step = json.getInt("step"),
+                    totalSteps = json.getInt("totalSteps"),
                     splats = json.getInt("splats"),
                     remote = json.optBoolean("remote", false),
                     remoteName = json.optString("remoteName").ifBlank { null },

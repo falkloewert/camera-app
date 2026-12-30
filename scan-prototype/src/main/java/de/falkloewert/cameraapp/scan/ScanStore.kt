@@ -106,6 +106,13 @@ internal class ScanStore(private val resolver: ContentResolver, private val file
     fun load(cloud: Uri) = open(cloud).use(PointCloudFile::read)
     fun open(uri: Uri): InputStream = checkNotNull(resolver.openInputStream(uri))
 
+    /** Reads per-point coverage written at scan finish, or null for older/corrupt scans. */
+    fun loadCoverage(stamp: String, expectedPoints: Int): ByteArray? {
+        val file = File(photos(stamp), "coverage.bin")
+        if (!file.isFile) return null
+        return runCatching { file.inputStream().use { CoverageModel.readCoverageBin(it, expectedPoints) } }.getOrNull()
+    }
+
     /** The point cloud goes last: if something fails, the scan is still listed and can be deleted again. */
     fun delete(scan: SavedScan) {
         val photos = photos(scan.stamp)

@@ -17,6 +17,16 @@ class ScanStoreTest {
             val found = ScanStore(context.contentResolver, context.filesDir).list().single { it.stamp == scan.stamp }
             assertEquals(wall, store.load(checkNotNull(found.cloud)))
             assertNull(found.splats)
+            assertNull(store.loadCoverage(scan.stamp, wall.size))
+            val folder = store.photos(scan.stamp).apply { mkdirs() }
+            val marks = wall.map { RoomMap.Mark(it) }
+            marks.first().visibility.slots.set(0)
+            folder.resolve("coverage.bin").outputStream().use { CoverageModel.writeCoverageBin(it, marks) }
+            val reopened = ScanStore(context.contentResolver, context.filesDir)
+            val levels = checkNotNull(reopened.loadCoverage(scan.stamp, wall.size))
+            assertEquals(CoverageLevel.FEW.byteValue, levels.first())
+            assertEquals(CoverageLevel.MISSING.byteValue, levels.last())
+            assertEquals(wall, reopened.load(checkNotNull(found.cloud)))
         } finally {
             store.delete(scan)
         }

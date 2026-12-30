@@ -5,6 +5,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.ShortBuffer
 import kotlin.math.exp
 
 /** A row of the data textures. Each splat is one texel at the same place in every layer. */
@@ -16,14 +17,14 @@ internal const val MAX_SPLATS = 1_000_000
 /**
  * Trained splats in Brush's PLY layout (the usual one for Gaussian splats), rearranged for the GPU. Metres, Y up.
  * [shape] and [harmonics] are texture arrays: layer by layer, four values per splat. The fourth one of a color stays
- * empty.
+ * empty. Colors are half floats, a room of [MAX_SPLATS] would not fit in memory otherwise.
  */
 internal class SplatCloud(
     val count: Int,
     val harmonicLayers: Int,
     val centers: FloatArray,
     val shape: FloatBuffer,
-    val harmonics: FloatBuffer,
+    val harmonics: ShortBuffer,
     val start: RoomPose?,
 ) {
     val rows get() = (count + SPLAT_COLUMNS - 1) / SPLAT_COLUMNS
@@ -92,7 +93,7 @@ internal class SplatCloud(
             val layer = (count + SPLAT_COLUMNS - 1) / SPLAT_COLUMNS * SPLAT_COLUMNS
             val centers = FloatArray(count * 3)
             val shape = floats(layer * 4 * SHAPE_LAYERS)
-            val harmonics = floats(layer * 4 * (rest + 1))
+            val harmonics = ByteBuffer.allocateDirect(layer * 4 * (rest + 1) * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
             val row = ByteBuffer.allocate(names.size * 4).order(ByteOrder.LITTLE_ENDIAN)
             val values = FloatArray(names.size)
             val m = FloatArray(9)
@@ -110,7 +111,7 @@ internal class SplatCloud(
                 shape.put(second, m[0]).put(second + 1, m[1]).put(second + 2, m[2]).put(second + 3, m[4])
                 val third = 4 * (2 * layer + i)
                 shape.put(third, m[5]).put(third + 1, m[8])
-                for (c in color.indices) harmonics.put(4 * (c / 3 * layer + i) + c % 3, values[color[c]])
+                for (c in color.indices) harmonics.put(4 * (c / 3 * layer + i) + c % 3, half(values[color[c]]))
             }
             return SplatCloud(count, rest + 1, centers, shape, harmonics, start)
         }
@@ -134,6 +135,18 @@ internal class SplatCloud(
             }
         }
     }
+}
+
+/** Bits of the nearest half float. What is too small becomes zero, what is too large the largest value. */
+internal fun half(value: Float): Short {
+    val bits = value.toRawBits()
+    val magnitude = (bits and Int.MAX_VALUE) + 0x1000
+    val half = when {
+        magnitude < 0x38800000 -> 0
+        magnitude >= 0x47800000 -> 0x7bff
+        else -> (magnitude - 0x38000000) ushr 13
+    }
+    return (bits ushr 16 and 0x8000 or half).toShort()
 }
 
 /** Draw order for a view: farthest first. Splats behind the eye are included, the shader drops them. */

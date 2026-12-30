@@ -1,7 +1,7 @@
 package de.falkloewert.cameraapp.scan
 
 import android.media.Image
-import android.opengl.GLES20.*
+import android.opengl.GLES20.glViewport
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.os.SystemClock
@@ -11,20 +11,32 @@ import com.google.ar.core.exceptions.ResourceExhaustedException
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
-internal data class Guide(val count: Int = 0, val hint: Int = R.string.starting, val plan: FloorPlan? = null, val views: Int = 0)
+internal data class Guide(val hint: Int = R.string.starting, val plan: FloorPlan? = null, val views: Int = 0)
 
 /** All AR and map operations run on the GL thread. The activity reads the result only after onPause. */
 internal class RoomRenderer(
     private val session: Session,
     private val rotation: () -> Int,
-    private val density: Float,
     private val publish: (Guide) -> Unit,
     private val failure: () -> Unit,
     private val capture: CaptureRecorder,
 ) : GLSurfaceView.Renderer {
     private lateinit var preview: CameraPreview
-    private lateinit var dots: Dots
-    private val map = RoomMap()
+    private lateinit var mesh: LiveMesh
+    private val map = capture.map
+    private val fusion = FusionWorker()
+    private val projection = FloatArray(16)
+    private val view = FloatArray(16)
+    private val vp = FloatArray(16)
+    /** No photos, and yellow over everything that needs some. Position and mesh go on. */
+    @Volatile private var paused = false
+    private var gain = .5f
+    private var gaps = 0f
+    private var lastDraw = 0L
+    private var draws = 0
+    private var centerSince = 0L
+    private var centerLevel: CoverageLevel? = null
+    private var plan: FloorPlan? = null
     private var anchor: Anchor? = null
     private var failed = false
     private var width = 1
@@ -40,7 +52,6 @@ internal class RoomRenderer(
     private var lastDepth = 0L
     private var lastFrame = 0L
     private var firstTracked: Long? = null
-    private var lastGrowth = 0L
     private var previous: Point? = null
     private var lost = false
 
@@ -48,18 +59,26 @@ internal class RoomRenderer(
 
     fun report(reason: String) = report.summary(
         if (lost) "lost" else reason, elapsedMs(), map.marks.size, survey,
-    ) + capture.diagnostics()
+    ) + "renderFrames=$draws\n" + capture.diagnostics() + fusion.diagnostics()
 
     fun result() = map.marks.map { it.point }
+
+    fun pause(value: Boolean) {
+        paused = value
+    }
+
+    /** Only while the GL thread is paused. */
+    fun close() = fusion.close()
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) = guarded {
         preview = CameraPreview()
         session.setCameraTextureName(preview.texture)
-        dots = Dots(density)
+        mesh = LiveMesh()
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) = guarded {
         glViewport(0, 0, w, h)
+        mesh.resize(w, h)
         width = w
         height = h
         lastRotation = -1
@@ -77,12 +96,43 @@ internal class RoomRenderer(
             if (now - start > 6000) error("No camera frames")
             return@guarded
         }
+        if (capture.collect()) {
+            relight()
+            nextUpdate = 0 // Show the photo at once.
+        }
+        draws++
+        val tracking = frame.camera.trackingState == TrackingState.TRACKING &&
+            (anchor == null || anchor?.trackingState == TrackingState.TRACKING) && !lost
+        val target = when {
+            !tracking || paused -> 1f
+            mesh.visible -> DARK
+            else -> .5f
+        }
+        val step = (now - lastDraw).coerceIn(0, 50) / 300f
+        gain += (target - gain).coerceIn(-step, step)
+        gaps += ((if (paused) 1f else 0f) - gaps).coerceIn(-step, step)
+        lastDraw = now
         cameraFeed(frame, now)
-        val hint = measure(frame, now)
+        val hint = measure(frame, now, paused)
         if (now >= nextUpdate) {
             nextUpdate = now + 200
-            publish(Guide(map.marks.size, hint, survey.snapshot(map.marks), capture.count))
+            publish(Guide(hint, plan, capture.count))
         }
+    }
+
+    private fun relight() {
+        for ((key, mark) in map.entries) fusion.light(key, mark.level.light)
+    }
+
+    private fun updateSurface(seconds: Float) {
+        fusion.tick()
+        fusion.drain { change ->
+            fusion.light(change.key, map.apply(change)?.level?.light)
+        }
+        report.points(map.marks.size, elapsedMs())
+        val snapshot = fusion.take() ?: return
+        mesh.upload(snapshot, seconds)
+        fusion.recycle(snapshot)
     }
 
     // Some devices provide a black external texture despite a bright camera image (probe #248).
@@ -115,11 +165,13 @@ internal class RoomRenderer(
         return sum / 144
     }
 
-    private fun measure(frame: Frame, now: Long): Int {
+    private fun measure(frame: Frame, now: Long, paused: Boolean): Int {
         val fresh = frame.timestamp != lastFrame
         lastFrame = frame.timestamp
         val camera = frame.camera
         if (lost || anchor?.trackingState == TrackingState.STOPPED) {
+            plan = null
+            centerSince = now
             survey.interrupt()
             lost = true
             return R.string.restart
@@ -127,8 +179,12 @@ internal class RoomRenderer(
         if (camera.trackingState != TrackingState.TRACKING ||
             anchor?.trackingState == TrackingState.PAUSED) {
             if (fresh) report.untracked++
+            plan = null
+            centerSince = now
             survey.interrupt()
             map.interrupt()
+            // Walking to a gap with the phone lowered is no jump.
+            if (paused) previous = null
             return when (camera.trackingFailureReason) {
                 TrackingFailureReason.INSUFFICIENT_LIGHT -> R.string.light
                 TrackingFailureReason.EXCESSIVE_MOTION -> R.string.slow
@@ -141,6 +197,8 @@ internal class RoomRenderer(
         val pose = relative.compose(camera.pose)
         val eye = Point(pose.tx(), pose.ty(), pose.tz())
         if (previous?.let { eye.distance2(it) > 1f } == true) {
+            plan = null
+            centerSince = now
             survey.interrupt()
             lost = true
             return R.string.restart
@@ -152,53 +210,76 @@ internal class RoomRenderer(
         val forward = Point(-axis[0], -axis[1], -axis[2])
         val lensPose = LensPose(eye, pose.xAxis.vector(), pose.yAxis.vector(), axis.vector())
         survey.aim(eye, forward)
-        map.track(frame.timestamp, eye)
         if (fresh) capture.trackMotion(frame.timestamp, lensPose)
-        val wantCapture = fresh && capture.wants(frame.timestamp, lensPose)
+        val wantCapture = fresh && !paused && capture.wants(frame.timestamp, lensPose)
         val seconds = (now - start) * .001f
         val depth = try {
             frame.acquireDepthImage16Bits()
         } catch (_: NotYetAvailableException) { null }
-        val displayPose = relative.compose(camera.displayOrientedPose)
-        var capturedThisFrame = false
+        camera.getProjectionMatrix(projection, 0, .1f, 30f)
+        val shown = relative.compose(camera.displayOrientedPose)
+        shown.inverse().toMatrix(view, 0)
+        Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
+        pose.inverse().toMatrix(view, 0)
         depth.use {
-            if (depth == null) {
-                dots.draw(map, camera, displayPose, seconds)
-                if (fresh) report.missingDepth++
-            } else {
-                val plane = depth.planes[0]
-                val grid = DepthGrid(depth.width, depth.height, plane.buffer, plane.rowStride, plane.pixelStride)
-                val lens = Lens(camera.textureIntrinsics, grid)
-                if (map.begin(depth.timestamp, eye, forward, frame.timestamp)) {
-                    val before = map.totalAdded
-                    val sample = lens.sample(
-                        frame, pose, map, seconds,
-                        if (wantCapture) capture else null, lensPose, camera.imageIntrinsics,
-                    )
-                    capturedThisFrame = wantCapture
-                    if (sample.centralHits >= 3) survey.confirmDirection()
-                    val added = map.totalAdded - before
-                    if (added > 0) lastGrowth = now
-                    report.sample(map.sample, now - start, sample.valid, added)
-                } else if (fresh) {
-                    if (depth.timestamp <= lastDepth) report.repeatedDepth++ else report.stationary++
-                }
-                lastDepth = depth.timestamp
-                dots.draw(map, camera, displayPose, seconds, lens, pose.inverse())
+            val lens = depth?.let {
+                val plane = it.planes[0]
+                Lens(camera.textureIntrinsics, DepthGrid(it.width, it.height, plane.buffer, plane.rowStride, plane.pixelStride))
             }
-        }
-        if (wantCapture && !capturedThisFrame) {
-            try {
-                frame.acquireCameraImage().use { cpu ->
-                    if (frame.matches(cpu.timestamp, 35_000_000L)) {
-                        capture.tryCapture(frame.timestamp, lensPose, cpu, camera.imageIntrinsics)
+            // Do not ask for movement again while the last image is still being worked in.
+            val sample = depth != null && fusion.idle && map.begin(depth.timestamp, eye, forward)
+            if (sample || wantCapture) {
+                val cpu = try {
+                    frame.acquireCameraImage()
+                } catch (_: NotYetAvailableException) { null }
+                catch (_: ResourceExhaustedException) { null }
+                cpu.use {
+                    if (wantCapture && cpu != null && frame.matches(cpu.timestamp, 35_000_000L)) {
+                        capture.tryCapture(frame.timestamp, lensPose, cpu, camera.imageIntrinsics) {
+                            lens?.let { MiniDepth.fromDepthGrid(it.grid, it.k) }
+                        }
+                    }
+                    if (sample && lens != null) {
+                        report.sample(map.sample)
+                        fusion.offer { target ->
+                            lens.copyTo(target, lensPose, frame, cpu)
+                            val raw = frame.rawDepth()
+                            val log = capture.depthLog
+                            if (log.wants(frame.timestamp)) log.add(frame.timestamp, target, raw)
+                            if (raw != null) target.prefer(raw.mm, raw.confidence)
+                        }
                     }
                 }
-            } catch (_: NotYetAvailableException) {
-            } catch (_: ResourceExhaustedException) {
+            }
+            if (fresh && !sample) {
+                when {
+                    depth == null -> report.missingDepth++
+                    depth.timestamp <= lastDepth -> report.repeatedDepth++
+                    else -> report.stationary++
+                }
+            }
+            if (depth != null) lastDepth = depth.timestamp
+            updateSurface(seconds)
+            mesh.draw(vp, seconds, gain, gaps)
+            if (now >= nextUpdate) {
+                plan = survey.snapshot(map.marks)
+                val measured = centerLevel(map.marks, view)
+                if (measured != null) survey.confirmDirection()
+                val center = measured ?: if (lens?.hasCenter == true) CoverageLevel.MISSING else null
+                if (center != centerLevel) centerSince = now
+                centerLevel = center
             }
         }
-        return survey.hint(now - trackingStart, now - maxOf(lastGrowth, trackingStart), map.marks.isNotEmpty())
+        return when {
+            capture.writeFailed -> R.string.save_failed
+            paused -> {
+                centerSince = now
+                R.string.paused
+            }
+            capture.count >= MAX_CAPTURE_FRAMES -> R.string.photo_limit
+            capture.movingFast -> R.string.slow
+            else -> survey.hint(now - trackingStart, now - centerSince, centerLevel, plan)
+        }
     }
 
     private inline fun guarded(block: () -> Unit) {
@@ -219,149 +300,51 @@ private fun Frame.matches(time: Long, tolerance: Long): Boolean =
 
 private fun FloatArray.vector() = Point(this[0], this[1], this[2])
 
+/** Raw depth is measured only, with gaps. Not every device or frame has it. */
+private fun Frame.rawDepth(): DepthLog.Raw? = try {
+    acquireRawDepthImage16Bits().use { depth ->
+        acquireRawDepthConfidenceImage().use { sure ->
+            val plane = depth.planes[0]
+            val trust = sure.planes[0]
+            val data = trust.buffer
+            DepthLog.Raw(
+                ShortArray(depth.width * depth.height).also(DepthGrid(depth.width, depth.height, plane.buffer, plane.rowStride, plane.pixelStride)::copyTo),
+                ByteArray(sure.width * sure.height) { data[data.position() + it / sure.width * trust.rowStride + it % sure.width * trust.pixelStride] },
+            )
+        }
+    }
+} catch (_: NotYetAvailableException) { null }
+catch (_: ResourceExhaustedException) { null }
+
 /** Depth uses the native texture axes. Only drawing uses the display rotation. */
 private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
     private val size = intrinsics.imageDimensions
     private val focal = intrinsics.focalLength
     private val centre = intrinsics.principalPoint
-    private val fx = focal[0] * grid.width / size[0]
-    private val fy = focal[1] * grid.height / size[1]
-    private val cx = centre[0] * grid.width / size[0]
-    private val cy = centre[1] * grid.height / size[1]
 
-    data class Sample(val valid: Boolean, val centralHits: Int)
+    val k = CameraIntrinsicsData(
+        grid.width, grid.height,
+        focal[0] * grid.width / size[0], focal[1] * grid.height / size[1],
+        centre[0] * grid.width / size[0], centre[1] * grid.height / size[1],
+    )
+    val hasCenter get() = grid.mm(grid.width / 2, grid.height / 2) in 300..6000
 
-    fun sample(
-        frame: Frame,
-        pose: Pose,
-        map: RoomMap,
-        seconds: Float,
-        capture: CaptureRecorder? = null,
-        capturePose: LensPose? = null,
-        imageIntrinsics: CameraIntrinsics? = null,
-    ): Sample {
-        // Share one camera image between map colors and photo capture, then release it.
-        var image: Image? = null
-        val cpuImage by lazy(LazyThreadSafetyMode.NONE) {
-            try {
-                frame.acquireCameraImage().also { image = it }
-            } catch (_: NotYetAvailableException) { null }
-            catch (_: ResourceExhaustedException) { null }
+    fun copyTo(target: DepthFrame, pose: LensPose, frame: Frame, cpu: Image?) {
+        target.resize(grid.width, grid.height)
+        target.k = k
+        target.pose = pose
+        grid.copyTo(target.mm)
+        if (cpu == null) return
+        val axes = FloatArray(6)
+        frame.transformCoordinates2d(
+            Coordinates2d.TEXTURE_NORMALIZED, floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f),
+            Coordinates2d.IMAGE_PIXELS, axes,
+        )
+        val (luma, u, v) = cpu.planes.map { Channel(it.buffer, it.rowStride, it.pixelStride) }
+        val colors = CameraColor(cpu.width, cpu.height, axes, luma, u, v)
+        // The fusion looks at every second pixel and needs far fewer colors than distances.
+        for (y in 0 until grid.height step 4) for (x in 0 until grid.width step 4) {
+            target.rgb[y * grid.width + x] = colors.sample((x + .5f) / grid.width, (y + .5f) / grid.height)
         }
-        val colors by lazy(LazyThreadSafetyMode.NONE) {
-            val cpu = cpuImage ?: return@lazy null
-            val axes = FloatArray(6)
-            frame.transformCoordinates2d(
-                Coordinates2d.TEXTURE_NORMALIZED, floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f),
-                Coordinates2d.IMAGE_PIXELS, axes,
-            )
-            val (y, u, v) = cpu.planes.map { Channel(it.buffer, it.rowStride, it.pixelStride) }
-            CameraColor(cpu.width, cpu.height, axes, y, u, v)
-        }
-        try {
-            if (capture != null && capturePose != null && imageIntrinsics != null) {
-                cpuImage?.let { cpu ->
-                    if (frame.matches(cpu.timestamp, 35_000_000L)) {
-                        capture.tryCapture(frame.timestamp, capturePose, cpu, imageIntrinsics)
-                    }
-                }
-            }
-            return sampleDepth(pose, map, seconds) { x, y ->
-                colors?.sample((x + .5f) / grid.width, (y + .5f) / grid.height) ?: 0xffffff
-            }
-        } finally {
-            image?.close()
-        }
-    }
-
-    private fun sampleDepth(pose: Pose, map: RoomMap, seconds: Float, color: (Int, Int) -> Int): Sample {
-        var hits = 0
-        var found = false
-        val stride = maxOf(2, grid.width / 52)
-        val ray = FloatArray(3)
-        val world = FloatArray(3)
-        for (y in 1 until grid.height - 1 step stride) for (x in 1 until grid.width - 1 step stride) {
-            val mm = grid.surface(x, y)
-            if (mm == 0) continue
-            val z = mm * .001f
-            ray[0] = (x + .5f - cx) * z / fx
-            ray[1] = (cy - y - .5f) * z / fy
-            ray[2] = -z
-            pose.transformPoint(ray, 0, world, 0)
-            val confirmed = map.observe(Point(world[0], world[1], world[2]), seconds) { color(x, y) }
-            if (confirmed && kotlin.math.abs(ray[0]) < .12f * z && kotlin.math.abs(ray[1]) < .12f * z) hits++
-            found = true
-        }
-        return Sample(found, hits)
-    }
-
-    fun visible(ray: FloatArray): Boolean {
-        val z = -ray[2]
-        if (z < .2f) return false
-        val x = (cx + ray[0] * fx / z).toInt()
-        val y = (cy - ray[1] * fy / z).toInt()
-        if (x !in 0 until grid.width || y !in 0 until grid.height) return false
-        val mm = grid.mm(x, y)
-        return mm == 0 || z * 1000 <= mm + 180
-    }
-}
-
-private class Dots(private val density: Float) {
-    private val program = glProgram("""
-        attribute vec4 point;
-        uniform mat4 vp;
-        uniform float now;
-        uniform float diameter;
-        varying mediump float alpha;
-        void main() {
-            gl_Position = vp * vec4(point.xyz, 1.);
-            gl_PointSize = diameter;
-            alpha = .74 * smoothstep(0., .22, now - point.w);
-        }
-    """, """
-        precision mediump float;
-        varying mediump float alpha;
-        void main() {
-            float r = length(gl_PointCoord - .5);
-            gl_FragColor = vec4(vec3(1. - smoothstep(.26, .38, r)), alpha * (1. - smoothstep(.38, .5, r)));
-        }
-    """)
-    private val projection = FloatArray(16)
-    private val view = FloatArray(16)
-    private val vp = FloatArray(16)
-    private val vertices = floats(POINT_BUDGET * 4)
-    private val ray = FloatArray(3)
-    private val nativeView = FloatArray(16)
-
-    fun draw(map: RoomMap, camera: Camera, eye: Pose, seconds: Float, lens: Lens? = null, inverse: Pose? = null) {
-        if (map.marks.isEmpty()) return
-        camera.getProjectionMatrix(projection, 0, .1f, 30f)
-        eye.inverse().toMatrix(view, 0)
-        Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
-        vertices.clear()
-        inverse?.toMatrix(nativeView, 0)
-        for ((p, born) in map.marks) {
-            if (lens != null && inverse != null) {
-                for (i in 0..2) {
-                    ray[i] = nativeView[i] * p.x + nativeView[i + 4] * p.y +
-                        nativeView[i + 8] * p.z + nativeView[i + 12]
-                }
-                if (!lens.visible(ray)) continue
-            }
-            vertices.put(p.x).put(p.y).put(p.z).put(born)
-        }
-        val count = vertices.position() / 4
-        vertices.rewind()
-        glUseProgram(program)
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glDisableVertexAttribArray(1)
-        glEnableVertexAttribArray(0)
-        glUniformMatrix4fv(glGetUniformLocation(program, "vp"), 1, false, vp, 0)
-        glUniform1f(glGetUniformLocation(program, "now"), seconds)
-        glUniform1f(glGetUniformLocation(program, "diameter"), 3.5f * density)
-        glVertexAttribPointer(0, 4, GL_FLOAT, false, 0, vertices)
-        glDrawArrays(GL_POINTS, 0, count)
-        glDisable(GL_BLEND)
     }
 }

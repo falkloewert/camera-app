@@ -82,10 +82,13 @@ internal data class ReachableComputer(
     val host: String,
     val busy: Boolean,
     val busyJob: String?,
+    /** Older versions know one quality only. */
+    val offersPresets: Boolean,
 )
 
 internal data class RemoteJobStatus(
     val stamp: String,
+    val preset: Preset,
     val state: String,
     val stage: Int,
     val step: Int,
@@ -291,7 +294,7 @@ internal object CompanionClient {
                     val name = json.optString("name", pc.name).ifBlank { pc.name }
                     val busy = json.optString("status") == "busy"
                     val busyJob = json.optString("busy_job").ifBlank { null }
-                    return ReachableComputer(pc.copy(name = name), host, busy, busyJob)
+                    return ReachableComputer(pc.copy(name = name), host, busy, busyJob, json.optInt("version") >= 2)
                 }
             } catch (_: Exception) {
                 // Try next host (e.g. Tailscale if LAN is unreachable).
@@ -319,7 +322,7 @@ internal object CompanionClient {
         }
     }
 
-    /** Packs only transforms.json, points3d.ply (if present), and images — never meta.json. */
+    /** Packs only transforms.json, points3d.ply and depth images (if present), and photos — never meta.json. */
     fun packCaptureZip(captureDir: File, zipFile: File) {
         val transforms = File(captureDir, "transforms.json")
         require(transforms.isFile) { "Missing transforms.json" }
@@ -339,11 +342,13 @@ internal object CompanionClient {
             add("transforms.json", transforms)
             val ply = File(captureDir, "points3d.ply")
             if (ply.isFile) add("points3d.ply", ply)
+            val depth = File(captureDir, DEPTH_FILE)
+            if (depth.isFile) add(DEPTH_FILE, depth)
             for (img in images) add("images/${img.name}", img)
         }
     }
 
-    fun startOrAttach(pc: PairedComputer, host: String, stamp: String, zipFile: File): RemoteJobStatus {
+    fun startOrAttach(pc: PairedComputer, host: String, stamp: String, preset: Preset, zipFile: File): RemoteJobStatus {
         val conn = openConnection(
             host = host,
             port = pc.port,
@@ -356,6 +361,7 @@ internal object CompanionClient {
         )
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/zip")
+        conn.setRequestProperty("X-Preset", preset.name)
         conn.setFixedLengthStreamingMode(zipFile.length())
         try {
             FileInputStream(zipFile).use { input ->
@@ -467,14 +473,15 @@ internal object CompanionClient {
         }
     }
 
-    private fun parseStatus(body: String): RemoteJobStatus {
+    internal fun parseStatus(body: String): RemoteJobStatus {
         val json = JSONObject(body)
         return RemoteJobStatus(
             stamp = json.getString("stamp"),
+            preset = Preset.entries.firstOrNull { it.name == json.optString("preset") } ?: Preset.FULL,
             state = json.getString("state"),
             stage = json.optInt("stage", 1),
             step = json.optInt("step", 0),
-            totalSteps = json.optInt("total_steps", 4500),
+            totalSteps = json.optInt("total_steps"),
             splats = json.optInt("splats", 0),
             summary = json.optString("summary").ifBlank { null },
             error = json.optString("error").ifBlank { null },

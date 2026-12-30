@@ -1,9 +1,6 @@
 package de.falkloewert.cameraapp.scan
 
 import android.graphics.Bitmap
-import android.opengl.EGL14.*
-import android.opengl.EGLConfig
-import android.opengl.EGLExt
 import android.opengl.GLES30.*
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,17 +34,12 @@ class SplatRendererTest {
             rgb.map { (it - .5f) / .2820948f } + floatArrayOf(0f, 0f, slope, 0f, 0f, 0f, 0f, 0f, 0f)
 
     private fun <T> offscreen(width: Int, height: Int, cloud: SplatCloud, start: RoomPose, block: SplatRenderer.(draw: (RoomPose) -> IntArray) -> T): T {
-        val display = eglGetDisplay(EGL_DEFAULT_DISPLAY)
-        check(eglInitialize(display, IntArray(2), 0, IntArray(2), 1))
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val attributes = intArrayOf(
-            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
-            EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL_NONE,
-        )
-        check(eglChooseConfig(display, attributes, 0, configs, 0, 1, IntArray(1), 0))
-        val context = eglCreateContext(display, configs[0], EGL_NO_CONTEXT, intArrayOf(EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE), 0)
-        val surface = eglCreatePbufferSurface(display, configs[0], intArrayOf(EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE), 0)
-        check(eglMakeCurrent(display, surface, surface, context))
+        return withGl(width, height) {
+            renderSplats(width, height, cloud, start, block)
+        }
+    }
+
+    private fun <T> renderSplats(width: Int, height: Int, cloud: SplatCloud, start: RoomPose, block: SplatRenderer.(draw: (RoomPose) -> IntArray) -> T): T {
         val sorted = Semaphore(0)
         val renderer = SplatRenderer(cloud, start) { sorted.release() }
         try {
@@ -65,9 +57,6 @@ class SplatRendererTest {
             }
         } finally {
             renderer.close()
-            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
-            eglDestroySurface(display, surface)
-            eglDestroyContext(display, context)
         }
     }
 

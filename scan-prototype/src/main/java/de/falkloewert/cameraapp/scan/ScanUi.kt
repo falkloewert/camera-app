@@ -6,6 +6,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import java.text.DateFormat
 import java.util.Date
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -14,7 +18,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
@@ -38,6 +47,25 @@ private fun CaptureButton(running: Boolean, action: () -> Unit) {
             action()
         },
     )
+}
+
+/** Left of the shutter as in the video mode. White while the scan is paused. */
+@Composable
+private fun PauseButton(paused: Boolean, action: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    FilledIconButton(
+        onClick = action,
+        modifier = Modifier.size(56.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (paused) scheme.onSurface else CameraChromeColors.overlayContainer,
+            contentColor = if (paused) scheme.surface else scheme.onSurface,
+        ),
+    ) {
+        Icon(
+            painterResource(if (paused) R.drawable.ic_resume else R.drawable.ic_pause),
+            stringResource(if (paused) R.string.resume else R.string.pause),
+        )
+    }
 }
 
 @Composable
@@ -144,16 +172,38 @@ internal fun scanDate(entry: SavedScan): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM).format(Date(entry.date))
 
 @Composable
-internal fun Viewfinder(view: GLSurfaceView, guide: Guide, stop: (String) -> Unit) {
-    BackHandler { stop("back") }
+internal fun Viewfinder(view: GLSurfaceView, guide: Guide, pause: (Boolean) -> Unit, stop: (String) -> Unit) {
+    var paused by remember(view) { mutableStateOf(false) }
+    fun set(value: Boolean) {
+        paused = value
+        pause(value)
+    }
+    BackHandler { if (paused) set(false) else stop("back") }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-        ScanOverlay(guide) { stop("stop") }
+        ScanOverlay(guide, paused, ::set) { stop("stop") }
     }
 }
 
 @Composable
-internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
+internal fun ScanOverlay(guide: Guide, paused: Boolean, pause: (Boolean) -> Unit, stop: () -> Unit) {
+    // Every added photo: a bright frame around the picture, a white counter and the same tick as the camera shutter.
+    // Swapping a photo for a better one shows nothing, the number stays the same.
+    val flash = remember { Animatable(0f) }
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(guide.views) {
+        if (guide.views == 0) return@LaunchedEffect
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        flash.snapTo(1f)
+        flash.animateTo(0f, tween(450, easing = LinearEasing))
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        if (flash.value > 0f) {
+            val width = 10.dp.toPx()
+            drawRoundRect(Color.White.copy(alpha = flash.value), Offset(width / 2, width / 2),
+                Size(size.width - width, size.height - width), CornerRadius(40.dp.toPx()), Stroke(width))
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         val compact = maxHeight < 420.dp
         val diameter = if (compact) 104.dp else 136.dp
@@ -165,19 +215,29 @@ internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.align(Alignment.End).widthIn(max = countWidth).then(chip),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(pluralStringResource(R.plurals.count, guide.count, guide.count), style = MaterialTheme.typography.labelLarge)
-                Text(stringResource(R.string.photos_count, guide.views), style = MaterialTheme.typography.labelMedium)
-            }
+            val scheme = MaterialTheme.colorScheme
+            val full = guide.views >= MAX_CAPTURE_FRAMES
+            val white = if (full) 1f else flash.value
+            Text(
+                stringResource(if (full) R.string.photos_full else R.string.photos_count, guide.views),
+                Modifier.align(Alignment.End).widthIn(max = countWidth)
+                    .background(lerp(CameraChromeColors.overlayContainer, scheme.onSurface, white), CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                color = lerp(scheme.onSurface, scheme.surface, white),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Spacer(Modifier.weight(1f))
             var hint by remember { mutableIntStateOf(R.string.starting) }
             LaunchedEffect(guide.hint) { if (guide.hint != 0) hint = guide.hint }
             Presence(if (guide.hint == 0) Presence.GONE else Presence.SHOWN) {
-                Text(stringResource(hint), chip, textAlign = TextAlign.Center)
+                Text(stringResource(hint, MAX_CAPTURE_FRAMES), chip, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(16.dp))
-            CaptureButton(true, stop)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                PauseButton(paused) { pause(!paused) }
+                CaptureButton(true, stop)
+                Spacer(Modifier.size(56.dp))
+            }
         }
     }
 }

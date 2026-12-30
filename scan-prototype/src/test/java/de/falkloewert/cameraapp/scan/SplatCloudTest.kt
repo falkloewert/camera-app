@@ -43,9 +43,15 @@ class SplatCloudTest {
         // File: all of red, then green, then blue. Texture: one color per layer.
         fun color(layer: Int) = List(3) { cloud.harmonics.get(4 * layer * SPLAT_COLUMNS + it) }
         assertEquals(4, cloud.harmonicLayers)
-        assertEquals(listOf(0f, 1f, 2f), color(0))
-        assertEquals(listOf(3f, 6f, 9f), color(1))
-        assertEquals(listOf(5f, 8f, 11f), color(3))
+        assertEquals(listOf(0f, 1f, 2f).map(::half), color(0))
+        assertEquals(listOf(3f, 6f, 9f).map(::half), color(1))
+        assertEquals(listOf(5f, 8f, 11f).map(::half), color(3))
+    }
+
+    @Test fun halfFloats() {
+        // Values from the IEEE 754 definition: 1, -2, 1/3 rounded, the largest one, the smallest normal one.
+        val expected = mapOf(1f to 0x3c00, -2f to 0xc000, 1 / 3f to 0x3555, 65504f to 0x7bff, 1e9f to 0x7bff, 6.1035156e-5f to 0x0400, 0f to 0, 1e-9f to 0)
+        expected.forEach { (value, bits) -> assertEquals("$value", bits, half(value).toInt() and 0xffff) }
     }
 
     @Test fun rejectsBrokenFiles() {
