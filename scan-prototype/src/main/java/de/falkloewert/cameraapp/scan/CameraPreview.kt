@@ -15,6 +15,9 @@ internal fun glProgram(vertex: String, fragment: String): Int {
         val id = glCreateShader(type)
         glShaderSource(id, source.trimIndent())
         glCompileShader(id)
+        val compiled = IntArray(1)
+        glGetShaderiv(id, GL_COMPILE_STATUS, compiled, 0)
+        check(compiled[0] == GL_TRUE) { glGetShaderInfoLog(id) }
         glAttachShader(program, id)
         glDeleteShader(id)
     }

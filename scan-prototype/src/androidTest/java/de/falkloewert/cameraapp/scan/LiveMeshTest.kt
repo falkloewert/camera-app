@@ -124,7 +124,7 @@ class LiveMeshTest {
         }
         val picture = LiveMesh().apply { resize(512, 512) }.picture(out, 0f)
         assertEquals(.144f, picture.green(256, 256), .02f)
-        assertEquals(.8f, picture.green(256, 430), .03f)
+        assertEquals(.8f, picture.green(440, 256), .02f)
     }
 
     /** Optional timing on the phone: the four walls of a large room, without camera, tracking or private data. */

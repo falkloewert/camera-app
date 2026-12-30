@@ -61,14 +61,14 @@ internal class LiveMesh {
         precision highp float;
         in vec2 uv;
         uniform sampler2D source;
-        uniform vec2 step;
+        uniform vec2 stride;
         out vec4 frag;
         void main() {
             vec2 sum = vec2(0.);
             float total = 0.;
             for (int i = -8; i <= 8; i++) {
                 float w = exp(-float(i * i) / 32.);
-                sum += w * texture(source, uv + float(i) * step).rg;
+                sum += w * texture(source, uv + float(i) * stride).rg;
                 total += w;
             }
             frag = vec4(sum / total, 0., 1.);
@@ -96,7 +96,7 @@ internal class LiveMesh {
     private val surfaceProgress = glGetUniformLocation(surface, "progress")
     private val wireVp = glGetUniformLocation(wire, "vp")
     private val wireProgress = glGetUniformLocation(wire, "progress")
-    private val blurStep = glGetUniformLocation(blur, "step")
+    private val blurStride = glGetUniformLocation(blur, "stride")
     private val background = glGetUniformLocation(reveal, "background")
     private var triangles = 0
     private var lines = 0
@@ -183,11 +183,11 @@ internal class LiveMesh {
         glUseProgram(blur)
         glBindFramebuffer(GL_FRAMEBUFFER, targets[1])
         glBindTexture(GL_TEXTURE_2D, masks[0])
-        glUniform2f(blurStep, 1f / maskWidth, 0f)
+        glUniform2f(blurStride, 1f / maskWidth, 0f)
         glDrawArrays(GL_TRIANGLES, 0, 3)
         glBindFramebuffer(GL_FRAMEBUFFER, targets[0])
         glBindTexture(GL_TEXTURE_2D, masks[1])
-        glUniform2f(blurStep, 0f, 1f / maskHeight)
+        glUniform2f(blurStride, 0f, 1f / maskHeight)
         glDrawArrays(GL_TRIANGLES, 0, 3)
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
