@@ -1,6 +1,6 @@
 # Raumscan am eigenen Computer (`room-companion`, Issue #417)
 
-`room-companion` ist das lokale Begleitprogramm für `:scan-prototype`. Es nimmt Rohscans verschlüsselt im eigenen Netz (Heim-WLAN oder Tailscale) entgegen, entwickelt sie mit `room-develop-worker` (`room-sfm` + Brush) auf der PC-GPU in rund 30 Sekunden und liefert die fertige Gaussian-Splat-`.ply` zurück an das Handy. Keine Cloud, keine fremden Server.
+`room-companion` ist das lokale Begleitprogramm für `:scan-prototype`. Es nimmt Rohscans verschlüsselt im eigenen Netz (Heim-WLAN oder Tailscale) entgegen, entwickelt sie mit `room-develop-worker` (`room-sfm` + Brush) auf der PC-GPU und liefert die fertige Gaussian-Splat-`.ply` zurück an das Handy. Keine Cloud, keine fremden Server.
 
 ## Bauen (Linux / macOS / Windows)
 
@@ -17,6 +17,20 @@ cargo build --release
 ```
 
 Beide Binaries zusammen in einen Ordner legen (z. B. `~/.local/bin/`), dann findet `room-companion` den `room-develop-worker` automatisch neben sich.
+
+## Qualitätsstufen (#434)
+
+Die App fragt beim Entwickeln nach der Stufe. Die Einstellungen stehen nur in `preset_args` (`rust/room-develop`), Messwerte in [raumscan.md](forschung/raumscan.md).
+
+| In der App | Name im Code | Dauer bei 300 Fotos (Falks PC) |
+|---|---|---|
+| Light | `FULL` | rund 1 min |
+| Medium | `MEDIUM` | rund 3 min |
+| Maximum | `MAXIMUM` | rund 8 min |
+
+- Die Stufe kommt im Header `X-Preset` von `PUT /v1/jobs/<Zeitstempel>`. Fehlt er (ältere App), gilt `FULL`, ein unbekannter Name ergibt 400. `health` meldet dafür `version: 2`, erst dann bietet die App die Auswahl an.
+- Läuft der Scan schon, hängt sich die App an und bekommt dessen Stufe (`preset` im Status). Ein fertiger, nicht abgeholter Lauf in einer anderen Stufe wird verworfen.
+- Nach 90 Minuten bricht ein Lauf ab.
 
 ## Starten & Koppeln
 

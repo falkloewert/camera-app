@@ -12,10 +12,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const FULL_STEPS: u32 = 4500;
+/// What the phone may ask for, lowest quality first. The settings behind the names are in rust/room-develop.
+pub const PRESETS: [&str; 3] = ["FULL", "MEDIUM", "MAXIMUM"];
 pub const RESULT_TTL_SECS: u64 = 24 * 60 * 60;
 pub const DEFAULT_MIN_FREE_BYTES: u64 = 1500 * 1024 * 1024;
-pub const DEFAULT_JOB_TIMEOUT_SECS: u64 = 30 * 60;
+pub const DEFAULT_JOB_TIMEOUT_SECS: u64 = 90 * 60;
 
 pub fn is_valid_stamp(stamp: &str) -> bool {
     let b = stamp.as_bytes();
@@ -40,9 +41,11 @@ pub enum JobState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobStatus {
     pub stamp: String,
+    pub preset: String,
     pub state: JobState,
     pub stage: u32,
     pub step: u32,
+    /// 0 until the worker has reported it, long before training starts.
     pub total_steps: u32,
     pub splats: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -94,6 +97,7 @@ impl ActiveWorker {
 #[derive(Debug)]
 pub enum JobError {
     BadStamp,
+    BadPreset,
     Busy,
     NoSpace(String),
     BadArchive(String),
@@ -141,6 +145,7 @@ impl Drop for JobManagerInner {
 struct WorkerMessage {
     stage: Option<u32>,
     step: Option<u32>,
+    total_steps: Option<u32>,
     splats: Option<u32>,
     summary: Option<String>,
     error: Option<String>,
@@ -264,16 +269,21 @@ impl JobManager {
     }
 
     /// Idempotent job start: if the same token already has a running or finished job for `stamp`,
-    /// attaches to it without starting a duplicate. If another job is running, returns `Busy`.
+    /// attaches to it without starting a duplicate. A running job keeps its preset, a finished one of another preset
+    /// makes way. If another job is running, returns `Busy`.
     pub fn start_or_attach(
         &self,
         owner_token_id: &str,
         device_name: &str,
         stamp: &str,
+        preset: &str,
         zip_path: &Path,
     ) -> Result<StartOutcome, JobError> {
         if !is_valid_stamp(stamp) {
             return Err(JobError::BadStamp);
+        }
+        if !PRESETS.contains(&preset) {
+            return Err(JobError::BadPreset);
         }
         self.cleanup_expired();
         let key = job_key(owner_token_id, stamp);
@@ -282,14 +292,14 @@ impl JobManager {
         {
             let mut st = self.inner.state.lock().unwrap();
             if let Some(existing) = st.jobs.get(&key) {
-                if matches!(existing.status.state, JobState::Running | JobState::Done) {
+                if attaches(&existing.status, preset) {
                     return Ok(StartOutcome::Attached(existing.status.clone()));
                 }
             }
             if st.active.is_some() {
                 return Err(JobError::Busy);
             }
-            // Clear any earlier failed/cancelled record for this stamp.
+            // Clear any earlier record for this stamp that is of no use now.
             if let Some(old) = st.jobs.remove(&key) {
                 let _ = fs::remove_dir_all(&old.dir);
             }
@@ -313,7 +323,7 @@ impl JobManager {
         // Re-check busy and spawn under lock so two concurrent PUTs cannot both launch a GPU job.
         let mut st = self.inner.state.lock().unwrap();
         if let Some(existing) = st.jobs.get(&key) {
-            if matches!(existing.status.state, JobState::Running | JobState::Done) {
+            if attaches(&existing.status, preset) {
                 return Ok(StartOutcome::Attached(existing.status.clone()));
             }
         }
@@ -329,7 +339,7 @@ impl JobManager {
         cmd.arg(&capture_dir)
             .arg(&work_dir)
             .arg(&output_ply)
-            .arg("FULL")
+            .arg(preset)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
@@ -353,10 +363,11 @@ impl JobManager {
 
         let initial = JobStatus {
             stamp: stamp.to_string(),
+            preset: preset.to_string(),
             state: JobState::Running,
             stage: 1,
             step: 0,
-            total_steps: FULL_STEPS,
+            total_steps: 0,
             splats: 0,
             summary: None,
             error: None,
@@ -467,6 +478,14 @@ impl JobManager {
     }
 }
 
+fn attaches(existing: &JobStatus, preset: &str) -> bool {
+    match existing.state {
+        JobState::Running => true,
+        JobState::Done => existing.preset == preset,
+        JobState::Failed | JobState::Cancelled => false,
+    }
+}
+
 fn job_key(owner_token_id: &str, stamp: &str) -> String {
     format!("{owner_token_id}_{stamp}")
 }
@@ -569,6 +588,9 @@ fn monitor_worker(
                     if let Some(step) = msg.step {
                         rec.status.step = step;
                     }
+                    if let Some(total) = msg.total_steps {
+                        rec.status.total_steps = total;
+                    }
                     if let Some(splats) = msg.splats {
                         rec.status.splats = splats;
                     }
@@ -617,6 +639,7 @@ fn monitor_worker(
         started_at: rec.started_at,
         finished_at: now_unix(),
         state,
+        preset: Some(rec.status.preset.clone()),
         stage_secs,
         splats: rec.status.splats,
         summary: summary.clone(),
@@ -639,7 +662,7 @@ fn monitor_worker(
     rec.status.state = state;
     if state == JobState::Done {
         rec.status.stage = 4;
-        rec.status.step = FULL_STEPS;
+        rec.status.step = rec.status.total_steps;
         rec.status.summary = summary;
     }
     rec.status.error = error;
