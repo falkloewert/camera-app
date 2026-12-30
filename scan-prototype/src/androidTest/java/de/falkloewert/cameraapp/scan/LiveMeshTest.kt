@@ -243,6 +243,13 @@ class LiveMeshTest {
         val scene = Scene()
         var clock = 0L
         depth.forEachIndexed { i, frame ->
+            // The log holds no colors. Photo and depth image show the same section.
+            moments[i]?.firstOrNull()?.let { shot ->
+                val photo = BitmapFactory.decodeFile(File(folder, shots[shot].getString("file_path")).path, BitmapFactory.Options().apply { inSampleSize = 4 })
+                for (y in 0 until frame.height step 4) for (x in 0 until frame.width step 4) {
+                    frame.rgb[y * frame.width + x] = photo.getPixel(x * photo.width / frame.width, y * photo.height / frame.height) and 0xffffff
+                }
+            }
             val start = System.nanoTime()
             scene.fusion.integrate(frame)
             clock += System.nanoTime() - start

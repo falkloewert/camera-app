@@ -4,11 +4,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import android.graphics.Bitmap
@@ -46,7 +43,7 @@ class ScanOverlayTest {
     private fun show(guide: () -> Guide, paused: Boolean = false, turn: (Float) -> Unit = { }) {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                CameraAppTheme { Box(Modifier.fillMaxSize().background(Color.Black)) { ScanOverlay(guide(), paused, { }, turn) { } } }
+                CameraAppTheme { Surface(color = Color.Black) { ScanOverlay(guide(), paused, { }, turn) { } } }
             }
         }
         compose.waitForIdle()

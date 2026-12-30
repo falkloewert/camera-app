@@ -167,7 +167,8 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     fn capture(photos: usize) -> Result<usize, String> {
-        let dir = std::env::temp_dir().join(format!("room-archive-{}-{photos}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("room-archive-{}-{photos}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("scan.zip");
         let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
@@ -180,8 +181,12 @@ mod tests {
             .collect();
         zip.start_file("transforms.json", SimpleFileOptions::default())
             .unwrap();
-        zip.write_all(serde_json::json!({ "frames": frames }).to_string().as_bytes())
-            .unwrap();
+        zip.write_all(
+            serde_json::json!({ "frames": frames })
+                .to_string()
+                .as_bytes(),
+        )
+        .unwrap();
         for name in &names {
             zip.start_file(name.as_str(), SimpleFileOptions::default())
                 .unwrap();

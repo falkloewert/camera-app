@@ -54,32 +54,37 @@ internal class LiveMesh {
         out vec4 frag;
         void main() { frag = vec4(1., 1., 1., alpha); }
     """)
-    // Without photos strong yellow, with too few viewpoints pale yellow, grey when done.
+    // In its own colors where it is done. Yellow lies over it with too few viewpoints and hides it without photos.
     private val model = glProgram("""
         #version 300 es
         layout(location=0) in vec3 position;
         layout(location=1) in vec2 light;
+        layout(location=2) in uint rgb;
         uniform mat4 vp;
         uniform float progress;
         out vec3 place;
+        out vec3 color;
         out float level;
         void main() {
             gl_Position = vp * vec4(position, 1.);
             place = position;
+            color = vec3(uvec3(rgb >> 11, rgb >> 5 & 63u, rgb & 31u)) / vec3(31., 63., 31.);
             level = mix(light.x, light.y, progress);
         }
     """, """
         #version 300 es
         precision highp float;
         in vec3 place;
+        in vec3 color;
         in float level;
         out vec4 frag;
         void main() {
             vec3 normal = normalize(cross(dFdx(place), dFdy(place)));
             float shade = .55 + .45 * abs(dot(normal, vec3(.36, .8, .48)));
-            vec3 few = vec3(.72, .66, .36);
-            vec3 color = level < .5 ? mix(vec3(1., .91, .36), few, level * 2.) : mix(few, vec3(.5), level * 2. - 1.);
-            frag = vec4(color * shade, 1.);
+            // Brighter than in the photos, a model is small and rooms are often dim.
+            vec3 own = pow(color, vec3(.7));
+            float open = level < .5 ? mix(.9, .5, level * 2.) : mix(.5, 0., level * 2. - 1.);
+            frag = vec4(mix(own, vec3(1., .91, .36), open) * shade, 1.);
         }
     """)
     private val sign = glProgram("""
@@ -293,11 +298,14 @@ internal class LiveMesh {
             glEnable(GL_CULL_FACE)
             glBindBuffer(GL_ARRAY_BUFFER, buffers[0])
             attributes(true)
+            glEnableVertexAttribArray(2)
+            glVertexAttribIPointer(2, 1, GL_UNSIGNED_SHORT, MeshSnapshot.STRIDE, 14)
             glUseProgram(model)
             glUniformMatrix4fv(modelVp, 1, false, vp, 0)
             glUniform1f(modelProgress, ((seconds - uploaded) / .25f).coerceIn(0f, 1f))
             drawSurface()
             attributes(false)
+            glDisableVertexAttribArray(2)
             glDisable(GL_CULL_FACE)
             glDisable(GL_DEPTH_TEST)
         }

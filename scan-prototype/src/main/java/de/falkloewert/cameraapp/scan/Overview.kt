@@ -49,7 +49,7 @@ internal class Overview {
             high[axis] = max(of(eye), if (n == 0) of(eye) else values[n - 1 - n / 50])
         }
         val goal = Point((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2)
-        val size = (.5f * sqrt((0..2).map { (high[it] - low[it]).pow(2) }.sum())).coerceAtLeast(.8f)
+        val size = (.42f * sqrt((0..2).map { (high[it] - low[it]).pow(2) }.sum())).coerceAtLeast(.8f)
         val old = centre
         if (old == null) {
             centre = goal
