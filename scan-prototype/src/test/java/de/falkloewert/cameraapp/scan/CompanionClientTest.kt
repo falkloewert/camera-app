@@ -101,4 +101,18 @@ class CompanionClientTest {
         }
         assertTrue(stages.last() in 95..99)
     }
+
+    @Test
+    fun remoteRunFollowsTheQualityAndStepsOfTheComputer() {
+        val status = CompanionClient.parseStatus(
+            """{"stamp":"20261230-140000-001","preset":"MAXIMUM","state":"running","stage":3,"step":15000,"total_steps":30000,"splats":9}""",
+        )
+        assertEquals(Preset.MAXIMUM, status.preset)
+        val run = DevelopRun(status.stamp, status.preset, stage = status.stage, step = status.step, totalSteps = status.totalSteps, remote = true)
+        assertEquals(51, run.percent)
+        // Before the computer has said how long it will take.
+        assertEquals(10, run.copy(step = 0, totalSteps = 0).percent)
+        val old = CompanionClient.parseStatus("""{"stamp":"20261230-140000-001","state":"done","total_steps":4500}""")
+        assertEquals(Preset.FULL, old.preset)
+    }
 }

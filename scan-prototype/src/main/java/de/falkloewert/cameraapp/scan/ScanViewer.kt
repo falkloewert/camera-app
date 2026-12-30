@@ -143,12 +143,15 @@ internal fun DevelopPanel(
         TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
         return
     }
-    if (entry.photos == 0 || entry.room != null) return
-    if (!RoomDevelop.available && companion == null) {
+    if (entry.photos == 0) return
+    val again = entry.room != null
+    if (!again && !RoomDevelop.available && companion == null) {
         Text(stringResource(R.string.develop_missing), style = MaterialTheme.typography.bodySmall)
         return
     }
     val pcReady = pcOnline?.takeIf { !it.busy || it.busyJob == entry.stamp }
+    // The phone would need 40 minutes for a lesser room.
+    if (again && pcReady?.offersPresets != true) return
     val pcBusyOther = pcOnline?.takeIf { it.busy && it.busyJob != entry.stamp }
     val note = when {
         run?.running == true -> stringResource(R.string.busy_other)
@@ -160,18 +163,21 @@ internal fun DevelopPanel(
         else -> pluralStringResource(R.plurals.state_raw, entry.photos, entry.photos)
     }
     val canStart = run?.running != true && (pcReady != null || (pcBusyOther == null && RoomDevelop.available))
-    Text(note, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-    Button(
-        onClick = {
-            if (pcReady != null) {
-                develop(Preset.FULL, pcReady)
-            } else {
-                ask = true
-            }
-        },
-        enabled = canStart,
-    ) { Text(stringResource(R.string.develop)) }
-    if (ask) {
+    if (!again || mine?.state == DevelopRun.State.FAILED) {
+        Text(note, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+    }
+    val start = {
+        // Joins the run that is already going, or meets a computer without a choice.
+        if (pcReady != null && (pcReady.busyJob == entry.stamp || !pcReady.offersPresets)) develop(Preset.FULL, pcReady) else ask = true
+    }
+    if (again) {
+        TextButton(onClick = start, enabled = canStart) { Text(stringResource(R.string.develop_again)) }
+    } else {
+        Button(onClick = start, enabled = canStart) { Text(stringResource(R.string.develop)) }
+    }
+    if (ask && pcReady != null) {
+        QualityDialog(again, close = { ask = false }) { ask = false; develop(it, pcReady) }
+    } else if (ask) {
         AlertDialog(
             onDismissRequest = { ask = false },
             title = { Text(stringResource(R.string.develop_question)) },
@@ -194,6 +200,32 @@ internal fun DevelopPanel(
             },
         )
     }
+}
+
+/** A tap on a quality starts at once. */
+@Composable
+internal fun QualityDialog(again: Boolean, close: () -> Unit, choose: (Preset) -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(stringResource(R.string.quality)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(if (again) R.string.quality_detail_again else R.string.quality_detail))
+                listOf(
+                    Triple(Preset.FULL, R.string.quality_light, 1),
+                    Triple(Preset.MEDIUM, R.string.quality_medium, 3),
+                    Triple(Preset.MAXIMUM, R.string.quality_maximum, 8),
+                ).forEach { (preset, name, minutes) ->
+                    FilledTonalButton(onClick = { choose(preset) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text(stringResource(name), Modifier.weight(1f))
+                        Text(stringResource(R.string.about_minutes, minutes), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable

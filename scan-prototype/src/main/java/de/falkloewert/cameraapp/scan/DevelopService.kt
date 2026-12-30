@@ -21,7 +21,6 @@ private const val RUNNING_ID = 1
 private const val RESULT_ID = 2
 private const val CANCEL = "cancel"
 private const val TAG = "RoomDevelop"
-private const val MIN_LOCAL_FREE_BYTES = 150L * 1024 * 1024 // ~2x 59 MB PLY + buffer
 private const val REMOTE_RECONNECT_WINDOW_MS = 60_000L
 
 /**
@@ -126,7 +125,7 @@ class DevelopService : Service() {
         val started = SystemClock.elapsedRealtime()
         var failureMessage: String? = null
         val result = try {
-            if (filesDir.usableSpace < MIN_LOCAL_FREE_BYTES) {
+            if (filesDir.usableSpace < first.preset.freeMegabytes shl 20) {
                 failureMessage = getString(R.string.develop_no_space)
                 error("low local storage")
             }
@@ -142,11 +141,13 @@ class DevelopService : Service() {
             val zipFile = File(work, "capture.zip")
             CompanionClient.packCaptureZip(captureDir, zipFile)
             val initial = try {
-                CompanionClient.startOrAttach(pc, host, first.stamp, zipFile)
+                CompanionClient.startOrAttach(pc, host, first.stamp, first.preset, zipFile)
             } finally {
                 zipFile.delete()
             }
-            updateProgress(initial.stage, initial.step, initial.splats)
+            // A run that was already going keeps its quality.
+            synchronized(this) { run = run?.copy(preset = initial.preset) }
+            updateProgress(initial.stage, initial.step, initial.splats, initial.totalSteps)
 
             var status = initial
             var lastOkMs = SystemClock.elapsedRealtime()
@@ -157,7 +158,7 @@ class DevelopService : Service() {
                 try {
                     status = CompanionClient.pollJob(pc, host, first.stamp)
                     lastOkMs = SystemClock.elapsedRealtime()
-                    updateProgress(status.stage, status.step, status.splats)
+                    updateProgress(status.stage, status.step, status.splats, status.totalSteps)
                 } catch (e: CompanionHttpException) {
                     if (e.code == 404 || e.code == 401) throw e
                     if (SystemClock.elapsedRealtime() - lastOkMs > REMOTE_RECONNECT_WINDOW_MS) throw e
@@ -174,7 +175,7 @@ class DevelopService : Service() {
                 error("remote state=${status.state} err=${status.error}")
             }
 
-            updateProgress(RoomDevelop.DOWNLOADING, first.preset.steps, status.splats)
+            updateProgress(RoomDevelop.DOWNLOADING, status.step, status.splats, status.totalSteps)
             val output = File(work, "room.ply")
             CompanionClient.downloadResult(pc, host, first.stamp, output)
 
@@ -200,8 +201,8 @@ class DevelopService : Service() {
         }
         if (cancelling.get()) return
         val seconds = (SystemClock.elapsedRealtime() - started) / 1000
-        Log.i(TAG, "REMOTE ${first.preset} ${seconds}s $result")
-        runCatching { ScanReport.save(filesDir, "develop=REMOTE seconds=$seconds splats=${run?.splats} $result\n") }
+        Log.i(TAG, "REMOTE ${run?.preset} ${seconds}s $result")
+        runCatching { ScanReport.save(filesDir, "develop=REMOTE preset=${run?.preset} seconds=$seconds splats=${run?.splats} $result\n") }
         finish(
             if (result.startsWith("ok")) DevelopRun.State.DONE else DevelopRun.State.FAILED,
             if (result.startsWith("ok")) null else failureMessage,
@@ -211,9 +212,9 @@ class DevelopService : Service() {
     private var shownPercent = -1
 
     @Synchronized
-    private fun updateProgress(stage: Int, step: Int, splats: Int) {
+    private fun updateProgress(stage: Int, step: Int, splats: Int, totalSteps: Int? = null) {
         val now = run?.takeIf { it.running } ?: return
-        val next = now.copy(stage = stage, step = step, splats = splats)
+        val next = now.copy(stage = stage, step = step, splats = splats, totalSteps = totalSteps ?: now.totalSteps)
         run = next
         next.write(this)
         if (next.percent != shownPercent) {

@@ -1,13 +1,10 @@
 package de.falkloewert.cameraapp.scan
 
-import android.annotation.SuppressLint
 import android.opengl.GLES30.*
 import android.opengl.GLSurfaceView
-import android.util.Half
 import java.nio.Buffer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
@@ -82,7 +79,7 @@ internal class SplatRenderer(private val cloud: SplatCloud, start: RoomPose, pri
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         shape = texture(SHAPE_LAYERS, GL_RGBA32F, GL_FLOAT, cloud.shape.rewind())
-        harmonics = texture(cloud.harmonicLayers, GL_RGBA16F, GL_HALF_FLOAT, halves(cloud.harmonics))
+        harmonics = texture(cloud.harmonicLayers, GL_RGBA16F, GL_HALF_FLOAT, cloud.harmonics.rewind())
         val ids = IntArray(1)
         glGenFramebuffers(1, ids, 0)
         coarseTarget = ids[0]
@@ -181,14 +178,6 @@ internal class SplatRenderer(private val cloud: SplatCloud, start: RoomPose, pri
         glActiveTexture(GL_TEXTURE0 + unit)
         glBindTexture(target, texture)
         glUniform1i(glGetUniformLocation(program, name), unit)
-    }
-
-    /** Half the memory traffic. Left to the driver, the conversion silently fails on the emulator. */
-    @SuppressLint("HalfFloat") // The buffer holds the bits, nothing calculates with them.
-    private fun halves(data: FloatBuffer): Buffer {
-        val out = ByteBuffer.allocateDirect(data.capacity() * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
-        for (i in 0 until data.capacity()) out.put(i, Half.toHalf(data.get(i)))
-        return out
     }
 
     private fun texture(layers: Int, internal: Int, type: Int, data: Buffer): Int {

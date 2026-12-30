@@ -121,7 +121,7 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
         run = DevelopService.start(
             context = context,
             stamp = scan.stamp,
-            preset = if (remote != null) Preset.FULL else preset,
+            preset = preset,
             remoteHost = remote?.host,
             remoteName = remote?.computer?.name,
         )
