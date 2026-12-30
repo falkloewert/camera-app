@@ -173,8 +173,8 @@ fn run_pair(data_dir: &Path, port: u16, rest: &[String]) {
     if let Ok(qr) = QrCode::with_error_correction_level(uri.as_bytes(), qrcode::EcLevel::L) {
         let rendered = qr
             .render::<unicode::Dense1x2>()
-            .dark_color(unicode::Dense1x2::Dark)
-            .light_color(unicode::Dense1x2::Light)
+            .dark_color(unicode::Dense1x2::Light)
+            .light_color(unicode::Dense1x2::Dark)
             .quiet_zone(true)
             .build();
         println!("{rendered}");
