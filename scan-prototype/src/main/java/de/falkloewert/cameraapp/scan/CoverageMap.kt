@@ -11,8 +11,8 @@ internal data class Point(val x: Float, val y: Float, val z: Float, val rgb: Int
 /** Point clouds and coverage files hold at most this many points. */
 internal const val POINT_BUDGET = 18_000
 
-/** Surface patches of [RoomFusion] with the photos which see them. GL thread only. */
-internal class RoomMap(private val budget: Int = POINT_BUDGET) {
+/** Surface patches of [ScanFusion] with the photos which see them. GL thread only. */
+internal class CoverageMap(private val budget: Int = POINT_BUDGET) {
     class Mark(point: Point, normal: Point = Point(0f, 0f, 1f)) {
         var point = point
             private set

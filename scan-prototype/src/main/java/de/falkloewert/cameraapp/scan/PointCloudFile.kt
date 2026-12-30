@@ -8,10 +8,18 @@ import java.nio.ByteOrder
 
 /** The colored point cloud of a scan. Version two files from an earlier experiment carry more after the points, which is skipped. */
 internal object PointCloudFile {
-    private const val PREFIX = "ply\nformat binary_little_endian 1.0\ncomment Room scan v"
+    private const val PREFIX = "ply\nformat binary_little_endian 1.0\ncomment 3D scan v"
+    private const val LEGACY_PREFIX = "ply\nformat binary_little_endian 1.0\ncomment Room scan v"
     private const val VERTEX = " metres Y-up\nelement vertex "
-    private const val FIELDS = "property float x\nproperty float y\nproperty float z\n" +
-        "property uchar red\nproperty uchar green\nproperty uchar blue\n"
+    private val HEADER_LINES = PREFIX.replace("\ncomment ", "\n").lines().dropLast(1) +
+        listOf(
+            "property float x",
+            "property float y",
+            "property float z",
+            "property uchar red",
+            "property uchar green",
+            "property uchar blue",
+        )
     private const val END = "end_header\n"
     private const val BYTES = 15
 
@@ -23,13 +31,12 @@ internal object PointCloudFile {
             data.putFloat(p.x).putFloat(p.y).putFloat(p.z)
             data.put((p.rgb shr 16).toByte()).put((p.rgb shr 8).toByte()).put(p.rgb.toByte())
         }
-        output.write("${PREFIX}1$VERTEX${points.size}\n$FIELDS$END".toByteArray())
+        output.write("${PREFIX}1$VERTEX${points.size}\n${HEADER_LINES.drop(2).joinToString("\n")}\n$END".toByteArray())
         output.write(data.array())
     }
 
     fun read(input: InputStream): List<Point> {
         val stream = DataInputStream(input.buffered())
-        fun expect(text: String) = text.forEach { require(stream.read() == it.code) }
         fun line() = buildString {
             while (length < 100) {
                 val c = stream.read()
@@ -39,13 +46,27 @@ internal object PointCloudFile {
             }
             error("Header line too long")
         }
-        expect(PREFIX)
-        require(stream.read().toChar() in "12")
-        expect(VERTEX)
-        val count = requireNotNull(line().toIntOrNull())
+        require(line() == "ply")
+        require(line() == "format binary_little_endian 1.0")
+        val comment = line()
+        val rest = when {
+            comment.startsWith("comment 3D scan v") -> comment.removePrefix("comment 3D scan v")
+            comment.startsWith("comment Room scan v") -> comment.removePrefix("comment Room scan v")
+            else -> error("Not a scan point cloud")
+        }
+        require(rest.firstOrNull() in listOf('1', '2'))
+        require(rest.endsWith(" metres Y-up"))
+        val element = line()
+        require(element.startsWith("element vertex "))
+        val count = requireNotNull(element.removePrefix("element vertex ").toIntOrNull())
         require(count in 1..POINT_BUDGET)
-        expect(FIELDS)
-        while (line() != END.trimEnd()) Unit
+        val fields = ArrayList<String>()
+        while (true) {
+            val next = line()
+            if (next == "end_header") break
+            fields += next
+        }
+        require(fields == HEADER_LINES.drop(2))
         val data = ByteBuffer.allocate(count * BYTES).order(ByteOrder.LITTLE_ENDIAN)
         stream.readFully(data.array())
         fun color() = data.get().toInt() and 255

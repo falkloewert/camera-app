@@ -3,7 +3,7 @@ package de.falkloewert.cameraapp.scan
 import android.os.Build
 
 /** The Rust library in rust/room-develop: aligns the photos (room-sfm), then trains splats on the GPU (Brush). */
-internal object RoomDevelop {
+internal object ScanDevelop {
     val available = BuildConfig.DEVELOP && "arm64-v8a" in Build.SUPPORTED_ABIS
 
     const val UPLOADING = 0

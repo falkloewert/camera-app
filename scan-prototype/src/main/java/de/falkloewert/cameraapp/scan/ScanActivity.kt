@@ -38,7 +38,7 @@ class ScanActivity : ComponentActivity() {
     private var pairing by mutableStateOf(false)
     private val library by lazy { ScanLibrary(applicationContext, lifecycleScope) }
     private var session: Session? = null
-    private var renderer: RoomRenderer? = null
+    private var renderer: ScanRenderer? = null
     private var recorder: CaptureRecorder? = null
     private var installing = false
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -160,7 +160,7 @@ class ScanActivity : ComponentActivity() {
             guide = Guide()
             val capture = CaptureRecorder(filesDir)
             recorder = capture
-            val probe = RoomRenderer(
+            val probe = ScanRenderer(
                 active, { display?.rotation ?: 0 },
                 publish = { runOnUiThread { if (session === active) guide = it } },
                 failure = { runOnUiThread {
@@ -203,7 +203,7 @@ class ScanActivity : ComponentActivity() {
                 active.cameraConfig = best
                 if (!active.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) active.cameraConfig = original
             }
-                .onFailure { Log.w("RoomScan", "Could not apply high-res camera config", it) }
+                .onFailure { Log.w("Scan3D", "Could not apply high-res camera config", it) }
         }
     }
 
@@ -234,7 +234,7 @@ class ScanActivity : ComponentActivity() {
     private fun saveReport(text: String) {
         lifecycleScope.launch(Dispatchers.IO + NonCancellable) {
             runCatching { ScanReport.save(filesDir, text) }
-                .onFailure { Log.w("RoomScan", "Could not save diagnostics") }
+                .onFailure { Log.w("Scan3D", "Could not save diagnostics") }
         }
     }
 

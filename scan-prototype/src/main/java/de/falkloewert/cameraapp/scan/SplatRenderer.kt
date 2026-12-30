@@ -20,7 +20,7 @@ private const val FIELD_OF_VIEW = 1.35f
 /** Share of the pixels per side while moving. The eye does not miss them then, and a still picture is sharp again. */
 private const val MOVING_SCALE = .55f
 
-/** How far one screen pixel is at one metre distance, seen from [RoomPose]. */
+/** How far one screen pixel is at one metre distance, seen from [ScanPose]. */
 internal fun focalLength(width: Int, height: Int) = max(width, height) / (2 * tan(FIELD_OF_VIEW / 2))
 
 /**
@@ -28,7 +28,7 @@ internal fun focalLength(width: Int, height: Int) = max(width, height) / (2 * ta
  * turned ellipse, blended from far to near. Colors depend on the eye's position only and are computed once per frame
  * and splat in a pass of their own. The draw order comes from another thread and may lag a few frames behind.
  */
-internal class SplatRenderer(private val cloud: SplatCloud, start: RoomPose, private val redraw: () -> Unit) : GLSurfaceView.Renderer {
+internal class SplatRenderer(private val cloud: SplatCloud, start: ScanPose, private val redraw: () -> Unit) : GLSurfaceView.Renderer {
     @Volatile var pose = start
     /** Trades sharpness for speed. */
     @Volatile var moving = false
@@ -159,7 +159,7 @@ internal class SplatRenderer(private val cloud: SplatCloud, start: RoomPose, pri
         }
     }
 
-    private fun drawSplats(now: RoomPose, w: Int, h: Int) {
+    private fun drawSplats(now: ScanPose, w: Int, h: Int) {
         glEnable(GL_BLEND)
         glUseProgram(splatPass)
         bind(splatPass, "shape", 0, GL_TEXTURE_2D_ARRAY, shape)

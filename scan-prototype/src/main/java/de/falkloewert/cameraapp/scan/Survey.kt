@@ -97,7 +97,7 @@ internal class Survey {
         return if (step > 0) R.string.right_gap else R.string.left_gap
     }
 
-    fun snapshot(marks: Collection<RoomMap.Mark>): FloorPlan? {
+    fun snapshot(marks: Collection<CoverageMap.Mark>): FloorPlan? {
         if (station == null) return null
         val walls = HashSet<PlanPoint>()
         val total = IntArray(SECTORS)

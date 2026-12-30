@@ -20,7 +20,7 @@ private const val CHANNEL = "develop"
 private const val RUNNING_ID = 1
 private const val RESULT_ID = 2
 private const val CANCEL = "cancel"
-private const val TAG = "RoomDevelop"
+private const val TAG = "ScanDevelop"
 private const val REMOTE_RECONNECT_WINDOW_MS = 60_000L
 
 /**
@@ -73,7 +73,7 @@ class DevelopService : Service() {
         val next = DevelopRun(
             stamp = stamp,
             preset = preset,
-            stage = if (host != null) RoomDevelop.UPLOADING else RoomDevelop.ALIGNING,
+            stage = if (host != null) ScanDevelop.UPLOADING else ScanDevelop.ALIGNING,
             remote = host != null,
             remoteName = remoteName,
         )
@@ -88,7 +88,7 @@ class DevelopService : Service() {
             finish(DevelopRun.State.FAILED, null)
             return START_NOT_STICKY
         }
-        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "roomscan:develop")
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "scan3d:develop")
             .acquire(TimeUnit.HOURS.toMillis(3))
         thread(name = "develop") {
             if (host != null) workRemote(next, host, intent.getBooleanExtra("queue", false), intent.getBooleanExtra("download", false)) else workLocal(next)
@@ -107,11 +107,11 @@ class DevelopService : Service() {
             Os.setenv("HOME", home.path, true)
             Os.setenv("XDG_CACHE_HOME", home.path, true)
             val work = workFolder(this).apply { deleteRecursively(); mkdirs() }
-            RoomDevelop.load()
+            ScanDevelop.load()
             followLocal()
             val store = ScanStore(contentResolver, filesDir)
-            val output = File(work, "room.ply")
-            RoomDevelop.develop(store.photos(first.stamp).path, work.path, output.path, first.preset.options).also {
+            val output = File(work, "scan.ply")
+            ScanDevelop.develop(store.photos(first.stamp).path, work.path, output.path, first.preset.options).also {
                 if (it.startsWith("ok")) store.saveSplats(first.stamp, output, preview = first.preset == Preset.PREVIEW)
             }
         } catch (e: Throwable) {
@@ -140,8 +140,8 @@ class DevelopService : Service() {
             val captureDir = store.photos(first.stamp)
 
             if (stored) {
-                updateProgress(RoomDevelop.DOWNLOADING, 0, 0)
-                val output = File(work, "room.ply")
+                updateProgress(ScanDevelop.DOWNLOADING, 0, 0)
+                val output = File(work, "scan.ply")
                 CompanionClient.downloadResult(pc, host, first.stamp, output, first.preset, CompanionClient.captureProof(captureDir))
                 FileInputStream(output).use(SplatCloud::read)
                 store.saveSplats(first.stamp, output, preview = false, quality = first.preset)
@@ -151,7 +151,7 @@ class DevelopService : Service() {
             val initial = if (download) {
                 CompanionClient.pollJob(pc, host, first.stamp)
             } else {
-                updateProgress(RoomDevelop.UPLOADING, 0, 0)
+                updateProgress(ScanDevelop.UPLOADING, 0, 0)
                 val zipFile = File(work, "capture.zip")
                 CompanionClient.packCaptureZip(captureDir, zipFile)
                 try {
@@ -195,8 +195,8 @@ class DevelopService : Service() {
                 error("remote state=${status.state} err=${status.error}")
             }
 
-            updateProgress(RoomDevelop.DOWNLOADING, status.step, status.splats, status.totalSteps)
-            val output = File(work, "room.ply")
+            updateProgress(ScanDevelop.DOWNLOADING, status.step, status.splats, status.totalSteps)
+            val output = File(work, "scan.ply")
             CompanionClient.downloadResult(pc, host, first.stamp, output)
 
             // Verify PLY before replacing any existing room in Downloads.
@@ -246,7 +246,7 @@ class DevelopService : Service() {
     private fun followLocal() = thread(name = "develop-progress", isDaemon = true) {
         while (true) {
             Thread.sleep(1000)
-            val (stage, step, splats) = RoomDevelop.progress() ?: continue
+            val (stage, step, splats) = ScanDevelop.progress() ?: continue
             if (synchronized(this) { run?.running != true }) return@thread
             updateProgress(stage.toInt(), step.toInt(), splats.toInt())
         }
@@ -285,7 +285,7 @@ class DevelopService : Service() {
     private fun notification(run: DevelopRun) = builder(getString(R.string.developing, run.percent))
         .setOngoing(true)
         .setOnlyAlertOnce(true)
-        .setProgress(100, run.percent, run.stage < RoomDevelop.TRAINING)
+        .setProgress(100, run.percent, run.stage < ScanDevelop.TRAINING)
         .addAction(Notification.Action.Builder(null, getString(R.string.cancel), PendingIntent.getService(
             this, 0, cancelIntent(this), PendingIntent.FLAG_IMMUTABLE,
         )).build())
@@ -308,7 +308,7 @@ class DevelopService : Service() {
             val run = DevelopRun(
                 stamp = stamp,
                 preset = preset,
-                stage = if (download) RoomDevelop.DOWNLOADING else if (remoteHost != null) RoomDevelop.UPLOADING else RoomDevelop.ALIGNING,
+                stage = if (download) ScanDevelop.DOWNLOADING else if (remoteHost != null) ScanDevelop.UPLOADING else ScanDevelop.ALIGNING,
                 remote = remoteHost != null,
                 remoteName = remoteName,
             )

@@ -28,12 +28,12 @@ internal data class DevelopRun(
 
     /** Training is most of the wall time; upload/align/download each get a visible slice. */
     val percent get() = when (stage) {
-        RoomDevelop.UPLOADING -> if (remote) 3 else 1
-        RoomDevelop.ALIGNING -> 6
-        RoomDevelop.PREPARING -> 9
-        RoomDevelop.TRAINING -> 10 + 82 * step / totalSteps.coerceAtLeast(1)
-        RoomDevelop.SAVING -> 94
-        RoomDevelop.DOWNLOADING -> 97
+        ScanDevelop.UPLOADING -> if (remote) 3 else 1
+        ScanDevelop.ALIGNING -> 6
+        ScanDevelop.PREPARING -> 9
+        ScanDevelop.TRAINING -> 10 + 82 * step / totalSteps.coerceAtLeast(1)
+        ScanDevelop.SAVING -> 94
+        ScanDevelop.DOWNLOADING -> 97
         else -> 1
     }.coerceIn(0, 99)
 

@@ -13,10 +13,10 @@ internal class ScanReport {
     var steps = 0
     var firstPointMs = -1L
 
-    fun sample(type: RoomMap.Sample) {
+    fun sample(type: CoverageMap.Sample) {
         when (type) {
-            RoomMap.Sample.PAN -> pans++
-            RoomMap.Sample.STEP -> steps++
+            CoverageMap.Sample.PAN -> pans++
+            CoverageMap.Sample.STEP -> steps++
             else -> Unit
         }
     }

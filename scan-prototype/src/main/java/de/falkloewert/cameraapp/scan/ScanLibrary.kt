@@ -132,7 +132,7 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
                                 "failed" -> DevelopRun.State.FAILED
                                 else -> DevelopRun.State.RUNNING
                             },
-                            stage = if (job.state == "done") RoomDevelop.DOWNLOADING else job.stage,
+                            stage = if (job.state == "done") ScanDevelop.DOWNLOADING else job.stage,
                             step = job.step, totalSteps = job.totalSteps, splats = job.splats,
                             remote = true, remoteName = remote.computer.name, error = job.error,
                             etaSeconds = job.etaSeconds,

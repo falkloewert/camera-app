@@ -25,7 +25,7 @@ android {
         if (pr != null) {
             if (!(pr ==~ /[0-9]+/)) throw new GradleException('Expected a pull request number')
             applicationId "de.falkloewert.cameraapp.v2.debug.pr$pr"
-            resValue 'string', 'test_label', "$pr Room scan"
+            resValue 'string', 'test_label', "$pr 3D scan"
         }
         buildConfigField 'boolean', 'DEVELOP', "$nativePart"
         manifestPlaceholders = [scanLabel: pr ? '@string/test_label' : '@string/app_name']
@@ -42,7 +42,7 @@ android {
 if (nativePart) {
     def rust = rootProject.file('rust')
     def nativeOut = layout.buildDirectory.dir('rust/jniLibs')
-    def buildRust = tasks.register('buildRoomDevelop', Exec) {
+    def buildRust = tasks.register('buildScanDevelop', Exec) {
         inputs.files(fileTree(rust) {
             include 'room-develop/**', 'room-sfm/**'
             exclude '**/target/**'

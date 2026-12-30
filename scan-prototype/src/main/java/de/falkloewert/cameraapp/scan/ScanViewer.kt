@@ -81,7 +81,7 @@ internal fun ScanScreen(
         }
         Text(entry?.let(::scanDate) ?: stringResource(R.string.sketch), style = MaterialTheme.typography.titleMedium)
         if (entry?.splats != null) {
-            Room(library, entry, Modifier.weight(1f).fillMaxWidth())
+            ScanModel(library, entry, Modifier.weight(1f).fillMaxWidth())
         } else {
             Sketch(points, library.coverage, Modifier.weight(1f).fillMaxWidth())
         }
@@ -117,7 +117,7 @@ internal fun ScanScreen(
 internal fun DevelopRun.progressLabel(): String {
     val label = when {
         state == DevelopRun.State.QUEUED -> stringResource(R.string.quality_waiting)
-        stage == RoomDevelop.DOWNLOADING -> stringResource(R.string.stage_downloading)
+        stage == ScanDevelop.DOWNLOADING -> stringResource(R.string.stage_downloading)
         else -> stringResource(R.string.developing, percent)
     }
     if (etaSeconds == null) return label
@@ -149,23 +149,23 @@ internal fun DevelopPanel(
     val mine = run?.takeIf { it.stamp == entry.stamp }
     if (mine?.running == true) {
         val stage = when (mine.stage) {
-            RoomDevelop.UPLOADING -> stringResource(R.string.stage_uploading)
-            RoomDevelop.TRAINING -> pluralStringResource(R.plurals.stage_training, mine.splats, mine.splats)
-            RoomDevelop.SAVING -> stringResource(R.string.saving)
-            RoomDevelop.DOWNLOADING -> stringResource(R.string.stage_downloading)
-            RoomDevelop.ALIGNING -> stringResource(R.string.stage_aligning)
+            ScanDevelop.UPLOADING -> stringResource(R.string.stage_uploading)
+            ScanDevelop.TRAINING -> pluralStringResource(R.plurals.stage_training, mine.splats, mine.splats)
+            ScanDevelop.SAVING -> stringResource(R.string.saving)
+            ScanDevelop.DOWNLOADING -> stringResource(R.string.stage_downloading)
+            ScanDevelop.ALIGNING -> stringResource(R.string.stage_aligning)
             else -> stringResource(R.string.stage_preparing)
         }
         Text(mine.progressLabel(), style = MaterialTheme.typography.titleMedium)
         if (mine.state != DevelopRun.State.QUEUED) {
             LinearProgressIndicator(progress = { mine.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(8.dp))
-            if (mine.stage != RoomDevelop.DOWNLOADING) Text(stage, style = MaterialTheme.typography.bodySmall)
+            if (mine.stage != ScanDevelop.DOWNLOADING) Text(stage, style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
         return
     }
     if (entry.photos == 0) return
-    val again = entry.room != null
+    val again = entry.model != null
     if (!again && companion == null) {
         Text(stringResource(R.string.develop_missing), style = MaterialTheme.typography.bodySmall)
         return
@@ -203,7 +203,7 @@ internal fun DevelopPanel(
         LaunchedEffect(pcReady, entry.photos) {
             if (pcReady.variants) {
                 available = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { CompanionClient.variants(pcReady, entry.stamp, java.io.File(files, "captures/Room-${entry.stamp}")) }.getOrNull()
+                    runCatching { CompanionClient.variants(pcReady, entry.stamp, ScanStore.captureDir(files, entry.stamp)) }.getOrNull()
                 }
                 failed = available == null
             }

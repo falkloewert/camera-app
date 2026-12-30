@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
-description = "Local encrypted companion server for developing and viewing 3D room scans on the user's own computer."
+description = "Local encrypted companion server for developing and viewing 3D scans on the user's own computer."
 publish = false
 
 [dependencies]

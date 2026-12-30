@@ -10,14 +10,14 @@ import java.util.concurrent.atomic.AtomicReference
 private const val SNAPSHOT_NS = 250_000_000L
 
 /**
- * Runs [RoomFusion] beside the camera. All public functions belong to the GL thread. While the worker is busy, depth
+ * Runs [ScanFusion] beside the camera. All public functions belong to the GL thread. While the worker is busy, depth
  * images are skipped: a late one is worth no more than the next.
  */
 internal class FusionWorker {
-    private val fusion = RoomFusion()
+    private val fusion = ScanFusion()
     private val frame = DepthFrame()
     private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "room-scan-fusion").apply { priority = Thread.NORM_PRIORITY - 1 }
+        Thread(r, "scan3d-fusion").apply { priority = Thread.NORM_PRIORITY - 1 }
     }
     @Volatile var idle = true
         private set

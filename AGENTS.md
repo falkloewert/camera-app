@@ -19,6 +19,7 @@ Primäres Testgerät: **Google Pixel 9 Pro (Android 17 / API 37)** · Langfristi
 - **Kleine, prüfbare PRs:** Pro Aufgabe genau ein fokussierter Branch/Worktree und ein PR (mit `Closes #<Issue>`).
 
 - **Sprache (seit 2026-12-25, #214):** Die App ist nur Englisch: Texte in `values/strings.xml`, kein `values-de`, keine deutschen Texte im sichtbaren Teil. **PR-Titel auf Englisch**, aus ihnen entstehen die Update-Texte der Releases. Issues, PR-Beschreibungen und Doku bleiben Deutsch, Code und Kommentare Englisch.
+- **Produktbegriff 3D-Scan (seit 2026-12-31):** Die Funktion heißt überall **3D-Scan** (englisch **3D scan**), nicht „Raumscan“/„Room scan“. Sie funktioniert für Häuser, Bäume und andere Motive, nicht nur für Zimmer. Neue Texte, Doku, Tests und Bezeichner verwenden 3D-Scan/Scan; „Raum“ nur, wenn ein konkreter physischer Raum gemeint ist. Alte technische Namen (`room-companion`, `room-sfm`, `room-develop`, `libroom_develop`, `/rooms/…`, `room.ply`, `room.json`) bleiben nur aus Kompatibilitätsgründen und sind keine Vorlage für Neues.
 
 ## 2. Git & Pull Requests
 

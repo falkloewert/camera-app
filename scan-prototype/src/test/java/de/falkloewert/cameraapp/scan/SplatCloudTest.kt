@@ -11,7 +11,7 @@ import org.junit.Test
 
 class SplatCloudTest {
     /** Brush's own column order and header, degree one: three view-dependent values per color channel. */
-    private fun brushFile(vararg splats: FloatArray, comment: String = "Room scan start 1 2 3 0 0 -1"): ByteArray {
+    private fun brushFile(vararg splats: FloatArray, comment: String = "3D scan start 1 2 3 0 0 -1"): ByteArray {
         val names = "x y z scale_0 scale_1 scale_2 opacity rot_0 rot_1 rot_2 rot_3 f_dc_0 f_dc_1 f_dc_2".split(' ') + List(9) { "f_rest_$it" }
         val header = "ply\nformat binary_little_endian 1.0\ncomment Exported from Brush\ncomment $comment\n" +
             "element vertex ${splats.size}\n" + names.joinToString("") { "property float $it\n" } + "end_header\n"
@@ -62,6 +62,13 @@ class SplatCloudTest {
         assertNull(SplatCloud.read(brushFile(splat(-1f), comment = "SH degree: 1").inputStream()).start)
     }
 
+    @Test fun filesWithTheEarlierStartCommentStillOpen() {
+        val cloud = SplatCloud.read(
+            brushFile(splat(-1f), comment = "Room scan start 1 2 3 0 0 -1").inputStream(),
+        )
+        assertEquals(Point(1f, 2f, 3f), cloud.start?.eye)
+    }
+
     @Test fun drawsFarSplatsFirst() {
         val centers = floatArrayOf(0f, 0f, -1f, 0f, 0f, -3f, 0f, 0f, 2f, 0f, 0f, -2f)
         val order = IntArray(4)
@@ -74,7 +81,7 @@ class SplatCloudTest {
     }
 
     @Test fun visitorStaysUprightAndOnTheLevel() {
-        val start = RoomPose(Point(0f, 1.5f, 0f), 0f, 0f)
+        val start = ScanPose(Point(0f, 1.5f, 0f), 0f, 0f)
         // Finger to the right and down: the room follows it, so one looks left and up.
         val turned = start.turn(PI.toFloat() / 2, .5f)
         assertEquals(-1f, turned.copy(pitch = 0f).forward.x, 1e-6f)
@@ -85,7 +92,7 @@ class SplatCloudTest {
         assertEquals(-2f, walked.x, 1e-6f)
         assertEquals(1.5f, walked.y, 0f)
         assertTrue(start.turn(0f, 9f).up.y > 0)
-        val again = RoomPose.looking(turned.eye, turned.forward)
+        val again = ScanPose.looking(turned.eye, turned.forward)
         assertEquals(turned.yaw, again.yaw, 1e-5f)
         assertEquals(turned.pitch, again.pitch, 1e-5f)
     }

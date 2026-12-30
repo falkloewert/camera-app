@@ -39,7 +39,7 @@ class LiveMeshTest {
 
     private fun aim(x: Float) = LensPose(origin.copy(x = x), Point(1f, 0f, 0f), Point(0f, 1f, 0f), Point(0f, 0f, 1f))
 
-    private class Scene(val map: RoomMap = RoomMap(), val fusion: RoomFusion = RoomFusion()) {
+    private class Scene(val map: CoverageMap = CoverageMap(), val fusion: ScanFusion = ScanFusion()) {
         val levels = HashMap<Long, Float>()
         fun snapshot(seconds: Float) = MeshSnapshot().also { out ->
             for ((key, mark) in map.entries) levels[key] = mark.level.light
@@ -109,7 +109,7 @@ class LiveMeshTest {
     }
 
     @Test fun unphotographedObjectHidesTheFinishedWallBehindIt() = withGl(512, 512) {
-        val fusion = RoomFusion()
+        val fusion = ScanFusion()
         repeat(40) { i ->
             val x = i * .01f - .2f
             fusion.integrate(frame(aim(x)) { u, v ->
@@ -166,7 +166,7 @@ class LiveMeshTest {
         val fuse = ArrayList<Long>()
         val extract = ArrayList<Long>()
         repeat(240) { i ->
-            val axes = RoomPose(Point(.3f * kotlin.math.sin(i * .2f), 0f, .3f * kotlin.math.cos(i * .2f)), i * .0525f, .5f * kotlin.math.sin(i * .11f))
+            val axes = ScanPose(Point(.3f * kotlin.math.sin(i * .2f), 0f, .3f * kotlin.math.cos(i * .2f)), i * .0525f, .5f * kotlin.math.sin(i * .11f))
             val back = axes.forward.let { Point(-it.x, -it.y, -it.z) }
             val pose = LensPose(axes.eye, axes.right, axes.up, back)
             val depth = room(pose, 3f, 1.4f)

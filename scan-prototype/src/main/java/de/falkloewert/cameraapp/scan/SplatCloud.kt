@@ -25,24 +25,24 @@ internal class SplatCloud(
     val centers: FloatArray,
     val shape: FloatBuffer,
     val harmonics: ShortBuffer,
-    val start: RoomPose?,
+    val start: ScanPose?,
 ) {
     val rows get() = (count + SPLAT_COLUMNS - 1) / SPLAT_COLUMNS
 
     /** Where one can walk: the box around the room without the few splats far outside, a little inside its walls. */
-    val bounds: RoomBounds by lazy {
+    val bounds: ScanBounds by lazy {
         val step = maxOf(1, count / 20_000)
         fun range(axis: Int): ClosedFloatingPointRange<Float> {
             val values = FloatArray((count + step - 1) / step) { centers[it * step * 3 + axis] }.apply { sort() }
             return values[values.size / 100]..values[values.size - 1 - values.size / 100]
         }
-        RoomBounds(range(0), range(1), range(2))
+        ScanBounds(range(0), range(1), range(2))
     }
 
     /** Where a visit begins. */
-    val entrance: RoomPose by lazy {
+    val entrance: ScanPose by lazy {
         fun ClosedFloatingPointRange<Float>.middle() = (start + endInclusive) / 2
-        start ?: RoomPose(Point(bounds.x.middle(), bounds.y.middle(), bounds.z.middle()), 0f, 0f)
+        start ?: ScanPose(Point(bounds.x.middle(), bounds.y.middle(), bounds.z.middle()), 0f, 0f)
     }
 
     companion object {
@@ -58,7 +58,7 @@ internal class SplatCloud(
             }
             require(line() == "ply") { "Not a splat file" }
             var count = 0
-            var start: RoomPose? = null
+            var start: ScanPose? = null
             val names = ArrayList<String>()
             while (true) {
                 val words = line().split(' ')
@@ -72,9 +72,12 @@ internal class SplatCloud(
                         require(words[1] == "float")
                         names += words[2]
                     }
-                    "comment" -> if (words.drop(1).take(3) == listOf("Room", "scan", "start")) {
+                    "comment" -> if (words.drop(1).take(3) in listOf(
+                        listOf("3D", "scan", "start"),
+                        listOf("Room", "scan", "start"),
+                    )) {
                         val v = words.drop(4).map { it.toFloat() }
-                        start = RoomPose.looking(Point(v[0], v[1], v[2]), Point(v[3], v[4], v[5]))
+                        start = ScanPose.looking(Point(v[0], v[1], v[2]), Point(v[3], v[4], v[5]))
                     }
                     "end_header" -> break
                 }

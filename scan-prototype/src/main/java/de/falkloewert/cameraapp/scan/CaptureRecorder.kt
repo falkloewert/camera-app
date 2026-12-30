@@ -31,9 +31,9 @@ internal class CaptureRecorder(private val rootDir: File) {
     private val imagesDir = File(stagingDir, "images")
     private val selector = CaptureSelector()
     private val writer = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "room-scan-jpeg").apply { priority = Thread.NORM_PRIORITY - 1 }
+        Thread(r, "scan3d-jpeg").apply { priority = Thread.NORM_PRIORITY - 1 }
     }
-    val map = RoomMap()
+    val map = CoverageMap()
     val depthLog = DepthLog(File(stagingDir, DEPTH_FILE), writer)
     private class Pending(val decision: CaptureDecision.Keep, val depth: MiniDepth?, val written: Future<Boolean>)
     private var pending: Pending? = null
@@ -138,7 +138,7 @@ internal class CaptureRecorder(private val rootDir: File) {
                                 .compressToJpeg(Rect(0, 0, w, h), JPEG_QUALITY, out)
                         } && targetFile.length() > 0
                     } catch (e: Exception) {
-                        Log.w("RoomScan", "Failed to write capture", e)
+                        Log.w("Scan3D", "Failed to write capture", e)
                         false
                     }
                 })
@@ -154,7 +154,7 @@ internal class CaptureRecorder(private val rootDir: File) {
             "rejectedBlurry=${selector.rejectedBlurry} rejectedRedundant=${selector.rejectedRedundant} " +
             "replacedSharper=${selector.replacedSharper} evictedRedundant=${selector.evictedRedundant}\n"
 
-    /** Flushes pending JPEG writes and finalizes staging into captures/Room-<stamp>. */
+    /** Flushes pending JPEG writes and finalizes staging into captures/Scan-<stamp>. */
     fun finish(points: List<Point>, durationMs: Long, stamp: String): CapturePackageSummary? {
         closed = true
         pending?.let { runCatching { it.written.get() } }
@@ -186,14 +186,14 @@ internal class CaptureRecorder(private val rootDir: File) {
             runCatching {
                 levels.outputStream().buffered().use { CoverageModel.writeCoverageBin(it, map.marks) }
             }.onFailure { levels.delete() }
-            val dirName = "Room-$stamp"
+            val dirName = "Scan-$stamp"
             val finalDir = File(capturesDir, dirName)
             finalDir.deleteRecursively()
             check(stagingDir.renameTo(finalDir)) { "Could not finalize capture dir $dirName" }
             val first = kept.first().intrinsics
             CapturePackageSummary(dirName, kept.size, first.width, first.height)
         }.onFailure {
-            Log.w("RoomScan", "Could not finalize capture package", it)
+            Log.w("Scan3D", "Could not finalize capture package", it)
             stagingDir.deleteRecursively()
         }.getOrNull()
     }

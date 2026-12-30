@@ -5,7 +5,7 @@ import org.junit.Test
 import kotlin.math.*
 
 class SurveyTest {
-    private val map = RoomMap()
+    private val map = CoverageMap()
     private val origin = Point(0f, 0f, 0f)
     private val wall = Point(0f, 0f, -2f)
     private fun view(degrees: Int): Point {
@@ -38,7 +38,7 @@ class SurveyTest {
         assertEquals(22, first.gap)
         assertEquals(R.string.left_gap, survey.hint(4500, 1500, CoverageLevel.ENOUGH, first))
         survey.aim(origin.copy(x = 1.1f), view(90))
-        val next = survey.snapshot(listOf(RoomMap.Mark(wall), RoomMap.Mark(wall.copy(y = -1.6f))))!!
+        val next = survey.snapshot(listOf(CoverageMap.Mark(wall), CoverageMap.Mark(wall.copy(y = -1.6f))))!!
         assertEquals(0, next.enough)
         assertEquals(-1.1f, next.eye.z, .001f)
         assertEquals(-2f, next.walls.single().x, .08f)
@@ -63,8 +63,8 @@ class SurveyTest {
         val report = ScanReport()
         val survey = Survey()
         assertTrue(report.summary("background", 340, 0, survey).contains("points=0 firstPointMs=-1"))
-        report.sample(RoomMap.Sample.PAN)
-        report.sample(RoomMap.Sample.STEP)
+        report.sample(CoverageMap.Sample.PAN)
+        report.sample(CoverageMap.Sample.STEP)
         report.points(0, 500)
         report.points(12, 900)
         report.points(42, 1400)

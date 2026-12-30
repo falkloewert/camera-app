@@ -155,7 +155,7 @@ pub fn build_pairing_uri(
     name: &str,
 ) -> String {
     format!(
-        "roomscan://pair?hosts={}&port={}&fp={}&code={}&name={}",
+        "scan3d://pair?hosts={}&port={}&fp={}&code={}&name={}",
         percent_encode(&hosts.join(",")),
         port,
         fingerprint_hex,

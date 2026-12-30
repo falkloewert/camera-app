@@ -24,19 +24,19 @@ class ScanOverlayTest {
         survey.aim(Point(0f, 0f, 0f), Point(0f, 0f, -1f))
         survey.confirmDirection()
         survey.aim(Point(.8f, 0f, 0f), Point(.5f, 0f, -.866f))
-        val wall = List(48) { RoomMap.Mark(Point(it * .1f - 2f, 0f, -2f)) }
+        val wall = List(48) { CoverageMap.Mark(Point(it * .1f - 2f, 0f, -2f)) }
         val guide = Guide(R.string.offset, survey.snapshot(wall), 12)
         var stopped = false
         var paused = false
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent { CameraAppTheme { ScanOverlay(guide, false, { paused = it }) { stopped = true } } }
         }
-        compose.onNodeWithContentDescription("Room map · Directions with photos 0 · Enough views 0").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Scan map · Directions with photos 0 · Enough views 0").assertIsDisplayed()
         compose.onNodeWithText("Photos 12").assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.offset)).assertIsDisplayed()
         compose.onNodeWithContentDescription("Pause photos and show what is missing").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(paused) }
-        compose.onNodeWithContentDescription("Stop room scan").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Stop 3D scan").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(stopped) }
     }
 
@@ -74,7 +74,7 @@ class ScanOverlayTest {
         val guide = mutableStateOf(Guide(R.string.photo_limit, null, MAX_CAPTURE_FRAMES))
         show({ guide.value })
         compose.onNodeWithText("Photos 300 · Full").assertIsDisplayed()
-        compose.onNodeWithText("All 300 photos taken · Stop to save the room").assertIsDisplayed()
+        compose.onNodeWithText("All 300 photos taken · Stop to save the scan").assertIsDisplayed()
         compose.mainClock.autoAdvance = false
         // What a silent swap publishes: the same number.
         compose.runOnUiThread { guide.value = guide.value.copy(plan = null) }
