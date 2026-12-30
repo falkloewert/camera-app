@@ -274,7 +274,7 @@ Bei laufendem Scan bleiben unbestätigte Stellen bei 18 % des Kamerasignals, tei
 
 **Pixel 9 Pro**, Debug-Build, künstlicher Raum 6 × 6 × 2,8 m, 80.180 Ecken: ein Tiefenbild einrechnen 18 ms (95 %: 23 ms), neues Netz 54 ms (85 ms), beides neben der Kamera auf eigenem Thread. Zeichnen bei 1080 × 2160 3,0 ms (6,4 ms). Der Grafiktreiber des Pixels lehnte einen Shader ab, den der Emulator annahm (Variable mit dem Namen der eingebauten Funktion `step`).
 
-### Echte Tiefe ausgewertet, Pause mit Raumansicht, 300 Fotos (#416, dritte Nacharbeit am 30.12.)
+### Echte Tiefe ausgewertet, Pause, 300 Fotos (#416, dritte Nacharbeit am 30.12.)
 
 **Falks Befund:** viel besser. Das Limit von 150 Fotos war zu niedrig (nach dem Limit gab es im 93-s-Scan noch 16 Tauschaktionen, die jedes Mal aufleuchteten), das Netz soll durchsichtiger sein, und er sieht nicht, wo noch Lücken sind, ohne überall hinzuzeigen.
 
@@ -290,7 +290,7 @@ Bei laufendem Scan bleiben unbestätigte Stellen bei 18 % des Kamerasignals, tei
 - **Falle:** Gegen den entwickelten Raum gemessen lag die Tiefe scheinbar 7 cm zu weit weg. Der Splat-Raum selbst liegt aber 2 bis 3 cm zu nah. Für Tiefenfehler nie den Splat-Raum als Maß nehmen.
 - **18-cm-Prüfung bleibt.** Das Handy stuft 35 % der Flächen als „genug“ ein, mit perfekter Tiefe wären es 36 %, je rund 6 % sind in beide Richtungen falsch. Zwei Drittel der Flächen mit „wenig“ haben fünf oder mehr Fotos, aber alle von fast derselben Stelle.
 
-**Pause** (`Overview`, `LiveMesh.drawModel`): keine Fotos, statt der Kamera der Raum schräg von oben in seinen Farben. Fertig ist hell, zu wenig Blickwinkel dunkel, ganz ohne Foto gelb. Rückseiten (Decke, vordere Wand) fehlen, dafür zeigen alle Dreiecke jetzt einheitlich zum freien Raum. Der Raum dreht mit dem Handy, zusätzlich mit dem Finger. Zurück setzt fort statt den Scan zu beenden. Wer mit gesenktem Handy zur Lücke geht, verliert den Scan nicht mehr durch die 1-m-Sprungprüfung.
+**Pause:** keine Fotos, sonst bleibt der Sucher. Das Kamerabild ist voll hell, kräftig gelb liegt über allem ohne Foto (auch über noch nicht Gemessenem, sonst sähe es fertig aus), blasser gelb über Flächen mit zu wenigen Blickwinkeln. Fertiges bleibt frei. Der Grundriss links oben bleibt stehen. Fensterscheiben können gelb bleiben, dort misst ARCore keine Tiefe. Zurück setzt fort statt den Scan zu beenden. Wer mit gesenktem Handy zur Lücke geht, verliert den Scan nicht mehr durch die 1-m-Sprungprüfung. Zuerst zeigte die Pause ein 3D-Modell des Raums von oben. Falk fand die gelben Stellen darin schwer, deshalb entfernt (letzter Stand mit Modell: `fb9f2d6a6`).
 
 **Limit 300:** Danach „Photos 300 · Full“, kein Aufleuchten mehr. Still getauscht wird weiter, damit dunkle Stellen noch fertig werden können. Der PC-Dienst nahm höchstens 220 Dateien an, jetzt 600.
 
