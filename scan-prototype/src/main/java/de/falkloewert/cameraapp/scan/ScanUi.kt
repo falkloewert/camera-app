@@ -1,0 +1,147 @@
+package de.falkloewert.cameraapp.scan
+
+import android.opengl.GLSurfaceView
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import java.text.DateFormat
+import java.util.Date
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import de.falkloewert.cameraapp.core.ui.components.*
+import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
+
+@Composable
+private fun CaptureButton(running: Boolean, action: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    ShutterButton(
+        state = if (running) ShutterButtonState.PhotoStop else ShutterButtonState.PhotoIdle,
+        contentDescription = stringResource(if (running) R.string.stop else R.string.start),
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            action()
+        },
+    )
+}
+
+@Composable
+internal fun Welcome(library: ScanLibrary, message: Int, start: () -> Unit, settings: () -> Unit) {
+    val links = LocalUriHandler.current
+    val entries = library.entries
+    LazyColumn(
+        Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(),
+        contentPadding = PaddingValues(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+    ) {
+        item {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (entries.isEmpty()) Image(painterResource(R.drawable.ic_room), null, Modifier.size(128.dp))
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
+                Text(stringResource(R.string.intro), textAlign = TextAlign.Center)
+                val problem = if (message != 0) message else library.error
+                if (problem != 0) Text(stringResource(problem), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                if (message == R.string.permission) {
+                    TextButton(onClick = settings) { Text(stringResource(R.string.settings)) }
+                }
+                CaptureButton(false, start)
+                Text(stringResource(R.string.storage), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.services), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { links.openUri("https://policies.google.com/privacy") }) {
+                    Text(stringResource(R.string.privacy))
+                }
+            }
+        }
+        if (entries.isNotEmpty()) item {
+            Text(stringResource(R.string.gallery), Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleLarge)
+        }
+        items(entries, key = { it.stamp }) { entry ->
+            val cloud by produceState<List<Point>?>(null, entry) { value = library.read(entry) }
+            val points = cloud
+            Card(
+                onClick = { if (points != null) library.open(entry, points) },
+                enabled = points != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.size(88.dp).background(Color.Black, MaterialTheme.shapes.medium)) {
+                        if (!points.isNullOrEmpty()) CloudView(points, Modifier.fillMaxSize())
+                    }
+                    Column {
+                        Text(scanDate(entry), style = MaterialTheme.typography.titleMedium)
+                        Text(scanState(entry, points, library.run))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun scanState(entry: SavedScan, points: List<Point>?, run: DevelopRun?): String = when {
+    run?.running == true && run.stamp == entry.stamp -> stringResource(R.string.developing, run.percent)
+    entry.room != null -> stringResource(R.string.state_room)
+    entry.preview != null -> stringResource(R.string.state_preview)
+    entry.photos > 0 -> pluralStringResource(R.plurals.state_raw, entry.photos, entry.photos)
+    points == null -> stringResource(R.string.loading)
+    else -> pluralStringResource(R.plurals.count, points.size, points.size)
+}
+
+internal fun scanDate(entry: SavedScan): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM).format(Date(entry.date))
+
+@Composable
+internal fun Viewfinder(view: GLSurfaceView, guide: Guide, stop: (String) -> Unit) {
+    BackHandler { stop("back") }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+        ScanOverlay(guide) { stop("stop") }
+    }
+}
+
+@Composable
+internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+        val compact = maxHeight < 420.dp
+        val diameter = if (compact) 104.dp else 136.dp
+        val countWidth = (maxWidth - diameter - 8.dp).coerceAtLeast(64.dp)
+        guide.plan?.let { ScanMap(it, Modifier.size(diameter).align(Alignment.TopStart)) }
+        val chip = Modifier.background(CameraChromeColors.overlayContainer, CircleShape)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.align(Alignment.End).widthIn(max = countWidth).then(chip),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(pluralStringResource(R.plurals.count, guide.count, guide.count), style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.photos_count, guide.views), style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(Modifier.weight(1f))
+            var hint by remember { mutableIntStateOf(R.string.starting) }
+            LaunchedEffect(guide.hint) { if (guide.hint != 0) hint = guide.hint }
+            Presence(if (guide.hint == 0) Presence.GONE else Presence.SHOWN) {
+                Text(stringResource(hint), chip, textAlign = TextAlign.Center)
+            }
+            Spacer(Modifier.height(16.dp))
+            CaptureButton(true, stop)
+        }
+    }
+}

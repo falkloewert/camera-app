@@ -1,0 +1,10 @@
+[package]
+name = "rrfd"
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Stand-in for Brush's file picker crate, which a headless Android library does not need."
+publish = false
+
+[dependencies]
+tokio = { version = "1.42", default-features = false, features = ["io-util"] }
