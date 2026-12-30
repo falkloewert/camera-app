@@ -311,7 +311,27 @@ Zorin-PC, jedes achte Foto (19) zurückgehalten und danach verglichen, PSNR und 
 - **Die Fotos entscheiden zuerst.** Gut doppelt so viele Fotos bringen 2,3 dB, die schlechtesten Ansichten sogar rund 4 dB.
 - **Längeres Rechnen bringt noch 1,6 dB** bei gleicher Dateigröße (59 MB). Preset B war auf 40 Trainingsfotos abgestimmt, dort schadeten mehr Schritte. Danach ist Schluss: mehr Splats, Pixel oder Schritte ändern fast nichts mehr.
 - Was dann noch fehlt, liegt an den Aufnahmen: Gut fotografierter Boden wird fast so scharf wie das Foto, eine Tür mit wenigen Fotos bleibt in jedem Lauf verschwommen. Vermutlich bremsen außerdem kahle Wände, weiche Fotos bei wenig Licht und wechselnder Weißabgleich, das ist nicht einzeln gemessen.
-- **Vorschlag, nicht umgesetzt:** am PC 15.000 statt 4.500 Schritte (Entwickeln rund 3 statt 1 Minute). Am Handy bleibt Preset B, dort würden aus 36 Minuten etwa 2 Stunden. Nur an diesem einen Raum gemessen.
+- Am Handy bleibt Preset B, dort würden aus 36 Minuten etwa 2 Stunden. Der PC bietet seit #434 drei Stufen, siehe unten.
+
+### Mehr Fotos, dichtere Startpunkte, drei Stufen (30.12., zweiter Scan, 300 Fotos, #434)
+
+Dieselbe Prüfung mit 38 zurückgehaltenen Fotos, alle Läufe 1920 px. „Dicht“ heißt: Startpunkte aus allen Tiefenbildern statt aus ARCore- und Ausrichtungspunkten.
+
+| Lauf | Fotos im Training | Startpunkte | Schritte | Splats | PSNR | SSIM | Dauer |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| halb so viele Fotos | 112 | 18.000 | 15.000 | 250.000 | 22,77 | 0,829 | 158 s |
+| **Medium** | 262 | 18.000 | 15.000 | 250.000 | **25,66** | 0,881 | 150 s |
+| Medium, dicht | 262 | 128.000 | 15.000 | 250.000 | 25,56 | 0,885 | 152 s |
+| viele Splats, kurz | 262 | 18.000 | 15.000 | 994.000 | 26,25 | 0,895 | 344 s |
+| **Maximum** (Grenze 1 Mio.) | 262 | 18.000 | 30.000 | 1.000.000 | **26,91** | 0,906 | 471 s |
+| ohne Grenze | 262 | 18.000 | 30.000 | 1.191.000 | 27,04 | 0,906 | 503 s |
+| ohne Grenze, dicht | 262 | 196.000 | 30.000 | 1.445.000 | 26,99 | 0,907 | 639 s |
+
+- **Fotos entscheiden weiter zuerst:** Doppelt so viele bringen 2,9 dB, noch kein Zeichen von Sättigung. Mehr als 300 zu erlauben lohnt sich also vermutlich, gemessen ist es nicht.
+- **Viele Splats lohnen sich erst mit vielen Fotos:** 1,3 dB mehr als Medium, beim Scan mit 150 Fotos war es nichts.
+- **Dichtere Startpunkte bringen nichts.** Brush verdichtet selbst. Nicht weiterverfolgen; die Tiefenbilder nützen dem Mesh, nicht den Splats.
+- **Grenze 1 Mio.:** kostet 0,1 dB, dafür öffnet das Handy den Raum. Am Pixel 9 Pro: 254 MB Java-Heap (`largeHeap` nötig, sonst sind 256 MB die Grenze), in Bewegung 31 ms je Bild, also rund 30 Bilder/s statt 60.
+- Zeiten ohne Ausrichten (rund 20 s). Während „viele Splats, kurz“ lief nebenher ein Build, die Dauer ist deshalb zu hoch.
 
 ### Die Browser-Ansicht verdeckt den Unterschied (30.12.)
 
@@ -326,4 +346,4 @@ Falk sah in den vier Räumen im Browser „Wolken“, bei „länger“ und „M
 - **Schleier:** Brush zeichnet mit Linsenmodell keine Splats, deren Mitte außerhalb der Bilddiagonale (plus 5 %) liegt. Beim Training stören sie deshalb nie, die Seite zeichnet sie aber als große Schleier. Abhilfe ist eine Zeile im Vertex-Shader: `if(length(p.xy)>tan(1.05*length(atan(.5*screen/focal)))*p.z)return;`
 - **Farben:** Die Seite nutzt nur die Grundfarbe (`f_dc`). Ohne die 45 `f_rest`-Werte landen alle Qualitäten bei rund 23 dB und sehen fast gleich aus. Machbar ohne Ruckeln: ein eigener Durchgang rechnet je Splat eine Farbe aus, nur wenn sich der Standort ändert (60 Bilder/s bei zusammen 1,3 Mio. Splats, RX 9070 XT).
 - Echte Wolken bleiben, wo Fotos fehlen. Abseits der Fotostellen ist deshalb jede Qualität schwächer.
-- Zum Urteilen läuft am PC übergangsweise eine Vergleichsseite mit Schieber (`~/raumscan-vergleich`, Dienst `raumscan-vergleich`, Port 7422, nur lokal). Sie rechnet „länger“ und „Maximum“ für den jeweils neuesten Scan selbst. Nach Falks Entscheidung samt Dienst und Testräumen `20261230-1701…` bis `1704…` entfernen.
+- Zum Urteilen läuft am PC übergangsweise eine Vergleichsseite mit Schieber (`~/raumscan-vergleich`, Dienst `raumscan-vergleich`, Port 7422, nur lokal). Sie rechnet „länger“ und „Maximum“ für den jeweils neuesten Scan selbst. Falk hat sich am 30.12. für drei Stufen entschieden (#434). Mit der Abnahme von #421 samt Dienst und Testräumen `20261230-1701…` bis `1704…` entfernen.
