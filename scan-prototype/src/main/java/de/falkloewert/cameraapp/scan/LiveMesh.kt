@@ -1,139 +1,118 @@
 package de.falkloewert.cameraapp.scan
 
 import android.opengl.GLES30.*
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
-/** The room comes from the full-resolution camera. Anchored geometry controls how much light gets through. */
+private const val MASK_SCALE = 4
+
+/** The room comes from the full-resolution camera. The measured surface controls how much light gets through. */
 internal class LiveMesh {
-    private val program = glProgram("""
+    private val surface = glProgram("""
         #version 300 es
-        layout(location=0) in vec4 center;
-        layout(location=1) in vec4 axis;
-        layout(location=2) in vec4 extra;
+        layout(location=0) in vec3 position;
+        layout(location=1) in vec2 light;
         uniform mat4 vp;
-        uniform mat4 nativeView;
-        uniform float now;
-        uniform float radius;
-        uniform highp int pass;
-        out vec2 local;
-        out vec3 ray;
-        out float strength;
-        flat out float kind;
-
+        uniform float progress;
+        out float level;
         void main() {
-            local = vec2((gl_VertexID & 1) * 2 - 1, (gl_VertexID & 2) - 1);
-            kind = center.w;
-            vec3 p = center.xyz;
-            strength = smoothstep(0., .25, now - extra.w);
-            if (pass == 2) {
-                strength *= kind == 2. ? .09 : .19;
-            } else if (kind == 3.) {
-                p += .05 * (local.x * axis.xyz + local.y * extra.xyz * axis.w);
-                float distanceToEye = length((nativeView * vec4(center.xyz, 1.)).xyz);
-                strength = .68 * smoothstep(.25, .65, distanceToEye);
-            } else {
-                vec3 n = axis.xyz;
-                vec3 t = normalize(cross(abs(n.y) < .9 ? vec3(0,1,0) : vec3(0,0,1), n));
-                p += radius * (t * local.x + cross(n, t) * local.y);
-            }
-            gl_Position = vp * vec4(p, 1.);
-            ray = (nativeView * vec4(p, 1.)).xyz;
-            // Put the depth barrier 12 cm behind the front surface so neighbours can feather together.
-            if (pass == 0) gl_Position.z += .2 * .12 / max(.12, gl_Position.w + .12);
+            gl_Position = vp * vec4(position, 1.);
+            level = mix(light.x, light.y, progress);
         }
     """, """
         #version 300 es
         precision highp float;
-        uniform highp usampler2D depthMap;
-        uniform vec4 lens;
-        uniform highp int pass;
-        in vec2 local;
-        in vec3 ray;
-        in float strength;
-        flat in float kind;
+        in float level;
         out vec4 frag;
-
-        void main() {
-            if (strength <= .001) discard;
-            float z = -ray.z;
-            if (lens.x > 0.) {
-                vec2 uv = lens.zw + lens.xy * vec2(ray.x, -ray.y) / z;
-                float mm = float(texture(depthMap, uv).r);
-                if (mm > 0. && z * 1000. > mm + 180.) discard;
-            }
-            if (pass == 2) {
-                frag = vec4(1., 1., 1., strength);
-            } else if (kind == 3.) {
-                vec2 width = max(vec2(.035), fwidth(local) * 1.4);
-                vec2 stroke = smoothstep(vec2(1.) - width, vec2(1.), abs(local));
-                float a = max(stroke.x, stroke.y);
-                if (a <= .01) discard;
-                frag = vec4(1., 1., 1., strength * a);
-            } else {
-                float weight = strength * (1. - smoothstep(.42, 1., dot(local, local)));
-                if (weight <= .001) discard;
-                frag = vec4(weight, kind == 2. ? weight : 0., 0., 1.);
-            }
-        }
+        // Separate channels for the first photo and for enough viewpoints: blurring must not turn one into the other.
+        void main() { frag = vec4(min(1., level * 2.), max(0., level * 2. - 1.), 0., 1.); }
     """)
-    private val reveal = glProgram("""
+    private val wire = glProgram("""
+        #version 300 es
+        layout(location=0) in vec3 position;
+        layout(location=1) in vec2 light;
+        uniform mat4 vp;
+        uniform float progress;
+        out float alpha;
+        void main() {
+            gl_Position = vp * vec4(position, 1.);
+            float level = mix(light.x, light.y, progress);
+            // Clearest while more photos are needed, bright for a moment when light arrives, calm when done.
+            float ink = level < .5 ? mix(.16, .34, level * 2.) : mix(.34, .15, level * 2. - 1.);
+            ink += 1.1 * max(0., light.y - light.x);
+            // Far away the lines move together.
+            alpha = min(.85, ink) * clamp(2.2 / gl_Position.w, .35, 1.);
+        }
+    """, """
+        #version 300 es
+        precision mediump float;
+        in float alpha;
+        out vec4 frag;
+        void main() { frag = vec4(1., 1., 1., alpha); }
+    """)
+    private val screen = """
         #version 300 es
         out vec2 uv;
         void main() {
             uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
             gl_Position = vec4(uv * 2. - 1., 0., 1.);
         }
-    """, """
+    """
+    private val blur = glProgram(screen, """
         #version 300 es
         precision highp float;
         in vec2 uv;
-        uniform sampler2D coverage;
+        uniform sampler2D source;
+        uniform vec2 step;
+        out vec4 frag;
+        void main() {
+            vec2 sum = vec2(0.);
+            float total = 0.;
+            for (int i = -8; i <= 8; i++) {
+                float w = exp(-float(i * i) / 32.);
+                sum += w * texture(source, uv + float(i) * step).rg;
+                total += w;
+            }
+            frag = vec4(sum / total, 0., 1.);
+        }
+    """)
+    private val reveal = glProgram(screen, """
+        #version 300 es
+        precision highp float;
+        in vec2 uv;
+        uniform sampler2D source;
         uniform float background;
         out vec4 frag;
         void main() {
-            vec2 light = texture(coverage, uv).rg;
+            // Depth is missing in a thin seam around every object. Such seams close, real gaps stay dark with a soft edge.
+            vec2 light = smoothstep(.12, .55, texture(source, uv).rg);
             float gain = mix(background, max(.56, background), light.r);
             frag = vec4(vec3(mix(gain, 1., light.g)), 1.);
         }
     """)
-    private val data = floats((POINT_BUDGET + MAX_CAPTURE_FRAMES) * 12)
-    private val edges = ByteBuffer.allocateDirect(POINT_BUDGET * 3 * 2 * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
-    private val vbo = IntArray(1).also { glGenBuffers(1, it, 0) }[0]
-    private val ibo = IntArray(1).also { glGenBuffers(1, it, 0) }[0]
-    private val texture = newTexture(GL_NEAREST)
-    private val mask = newTexture(GL_LINEAR)
-    private val fbo = IntArray(1).also { glGenFramebuffers(1, it, 0) }[0]
+    private val buffers = IntArray(3).also { glGenBuffers(3, it, 0) }
+    private val masks = IntArray(2) { newTexture() }
+    private val targets = IntArray(2).also { glGenFramebuffers(2, it, 0) }
     private val barrier = IntArray(1).also { glGenRenderbuffers(1, it, 0) }[0]
-    private val vpLocation = glGetUniformLocation(program, "vp")
-    private val nativeLocation = glGetUniformLocation(program, "nativeView")
-    private val lensLocation = glGetUniformLocation(program, "lens")
-    private val timeLocation = glGetUniformLocation(program, "now")
-    private val radiusLocation = glGetUniformLocation(program, "radius")
-    private val passLocation = glGetUniformLocation(program, "pass")
-    private val backgroundLocation = glGetUniformLocation(reveal, "background")
-    private var revision = -1
-    private var added = -1
-    private var surfaces = 0
-    private var photos = 0
+    private val surfaceVp = glGetUniformLocation(surface, "vp")
+    private val surfaceProgress = glGetUniformLocation(surface, "progress")
+    private val wireVp = glGetUniformLocation(wire, "vp")
+    private val wireProgress = glGetUniformLocation(wire, "progress")
+    private val blurStep = glGetUniformLocation(blur, "step")
+    private val background = glGetUniformLocation(reveal, "background")
+    private var triangles = 0
+    private var lines = 0
+    private var uploaded = 0f
     private var width = 0
     private var height = 0
-    private var depthWidth = 0
-    private var depthHeight = 0
-    private var scratch = ByteBuffer.allocateDirect(0)
-    val hasTiles get() = surfaces > 0
+    private var maskWidth = 0
+    private var maskHeight = 0
+    val visible get() = triangles > 0
 
-    init {
-        glBindTexture(GL_TEXTURE_2D, texture)
-        allocateDepth(1, 1)
-    }
-
-    private fun newTexture(filter: Int): Int {
+    private fun newTexture(): Int {
         val id = IntArray(1).also { glGenTextures(1, it, 0) }[0]
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, id)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
         return id
@@ -142,145 +121,121 @@ internal class LiveMesh {
     fun resize(w: Int, h: Int) {
         width = w
         height = h
-        val mw = (w + 2) / 3
-        val mh = (h + 2) / 3
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
-        glBindTexture(GL_TEXTURE_2D, mask)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, mw, mh, 0, GL_RG, GL_UNSIGNED_BYTE, null)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mask, 0)
-        glBindRenderbuffer(GL_RENDERBUFFER, barrier)
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, mw, mh)
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, barrier)
-        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+        maskWidth = (w + MASK_SCALE - 1) / MASK_SCALE
+        maskHeight = (h + MASK_SCALE - 1) / MASK_SCALE
+        glActiveTexture(GL_TEXTURE0)
+        for (i in 0..1) {
+            glBindFramebuffer(GL_FRAMEBUFFER, targets[i])
+            glBindTexture(GL_TEXTURE_2D, masks[i])
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, maskWidth, maskHeight, 0, GL_RG, GL_UNSIGNED_BYTE, null)
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, masks[i], 0)
+            if (i == 0) {
+                glBindRenderbuffer(GL_RENDERBUFFER, barrier)
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, maskWidth, maskHeight)
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, barrier)
+            }
+            check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
     }
 
-    private fun allocateDepth(w: Int, h: Int) {
-        depthWidth = w
-        depthHeight = h
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R16UI, w, h, 0, GL_RED_INTEGER, GL_UNSIGNED_SHORT, null)
-        scratch = ByteBuffer.allocateDirect(w * h * 2).order(ByteOrder.nativeOrder())
+    fun upload(mesh: MeshSnapshot, seconds: Float) {
+        glBindBuffer(GL_ARRAY_BUFFER, buffers[0])
+        glBufferData(GL_ARRAY_BUFFER, mesh.vertices.remaining(), mesh.vertices, GL_DYNAMIC_DRAW)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1])
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.triangles.remaining() * 4, mesh.triangles, GL_DYNAMIC_DRAW)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[2])
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.lines.remaining() * 4, mesh.lines, GL_DYNAMIC_DRAW)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
+        triangles = mesh.triangles.remaining()
+        lines = mesh.lines.remaining()
+        uploaded = seconds
     }
 
-    private fun upload(map: RoomMap) {
-        if (revision == map.coverage.revision && added == map.totalAdded) return
-        revision = map.coverage.revision
-        added = map.totalAdded
-        data.clear()
-        edges.clear()
-        for (m in map.marks) {
-            m.vertex = -1
-            if (m.level == CoverageLevel.MISSING) continue
-            m.vertex = data.position() / 12
-            val p = m.point
-            data.put(p.x).put(p.y).put(p.z).put(m.level.byteValue.toFloat())
-            data.put(m.normal.x).put(m.normal.y).put(m.normal.z).put(0f)
-            data.put(0f).put(0f).put(0f).put(m.born)
-            for (prev in m.links) {
-                if (prev != null && prev.vertex >= 0) edges.put(m.vertex.toShort()).put(prev.vertex.toShort())
-            }
-        }
-        surfaces = data.position() / 12
-        val frames = map.coverage.photos
-        photos = frames.size
-        for (photo in frames) {
-            val pose = photo.pose
-            val k = photo.intrinsics
-            data.put(pose.eye.x).put(pose.eye.y).put(pose.eye.z).put(3f)
-            data.put(pose.right.x).put(pose.right.y).put(pose.right.z).put(k.height.toFloat() / k.width)
-            data.put(pose.up.x).put(pose.up.y).put(pose.up.z).put(0f)
-        }
-        data.flip()
-        edges.flip()
-        glBindBuffer(GL_ARRAY_BUFFER, vbo)
-        glBufferData(GL_ARRAY_BUFFER, data.remaining() * 4, data, GL_DYNAMIC_DRAW)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo)
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, edges.remaining() * 2, edges, GL_DYNAMIC_DRAW)
+    private fun drawSurface() {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1])
+        glDrawElements(GL_TRIANGLES, triangles, GL_UNSIGNED_INT, 0)
     }
 
-    private fun attributes(start: Int, divisor: Int) {
-        for (i in 0..2) {
-            glEnableVertexAttribArray(i)
-            glVertexAttribPointer(i, 4, GL_FLOAT, false, 48, 48 * start + 16 * i)
-            glVertexAttribDivisor(i, divisor)
-        }
-    }
-
-    fun draw(map: RoomMap, vp: FloatArray, nativeView: FloatArray, seconds: Float, grid: DepthGrid?,
-             k: CameraIntrinsicsData?, background: Float = .18f) {
-        upload(map)
-        glUseProgram(program)
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, texture)
-        if (grid != null && k != null) {
-            if (grid.width != depthWidth || grid.height != depthHeight) allocateDepth(grid.width, grid.height)
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, grid.width, grid.height, GL_RED_INTEGER, GL_UNSIGNED_SHORT, grid.packed(scratch))
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
-            glUniform4f(lensLocation, k.fx / k.width, k.fy / k.height, k.cx / k.width, k.cy / k.height)
-        } else glUniform4f(lensLocation, 0f, 0f, 0f, 0f)
-        glUniformMatrix4fv(vpLocation, 1, false, vp, 0)
-        glUniformMatrix4fv(nativeLocation, 1, false, nativeView, 0)
-        glUniform1f(timeLocation, seconds)
-        glUniform1f(radiusLocation, minOf(.23f, map.spacing * 1.38f))
-        glBindBuffer(GL_ARRAY_BUFFER, vbo)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo)
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
-        glViewport(0, 0, (width + 2) / 3, (height + 2) / 3)
+    fun draw(vp: FloatArray, seconds: Float, dark: Float = .18f) {
+        val progress = ((seconds - uploaded) / .25f).coerceIn(0f, 1f)
+        // Unlit surfaces count as well: an unphotographed chair keeps the finished wall behind it dark.
+        glBindFramebuffer(GL_FRAMEBUFFER, targets[0])
+        glViewport(0, 0, maskWidth, maskHeight)
         glClearColor(0f, 0f, 0f, 0f)
         glDepthMask(true)
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         glEnable(GL_DEPTH_TEST)
+        glDepthFunc(GL_LEQUAL)
+        glDisable(GL_CULL_FACE)
         glDisable(GL_BLEND)
-        if (hasTiles) {
-            attributes(0, 1)
-            glUniform1i(passLocation, 0)
-            glColorMask(false, false, false, false)
-            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, surfaces)
-            glColorMask(true, true, true, true)
-            glDepthMask(false)
-            // Take the union, so a wall measured many times never gets brighter from overlap.
-            glEnable(GL_BLEND)
-            glBlendEquation(GL_MAX)
-            glUniform1i(passLocation, 1)
-            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, surfaces)
-            glDepthMask(true)
-        }
+        glBindBuffer(GL_ARRAY_BUFFER, buffers[0])
+        attributes(true)
+        glUseProgram(surface)
+        glUniformMatrix4fv(surfaceVp, 1, false, vp, 0)
+        glUniform1f(surfaceProgress, progress)
+        if (triangles > 0) drawSurface()
+        attributes(false)
+
+        glDisable(GL_DEPTH_TEST)
+        glActiveTexture(GL_TEXTURE0)
+        glUseProgram(blur)
+        glBindFramebuffer(GL_FRAMEBUFFER, targets[1])
+        glBindTexture(GL_TEXTURE_2D, masks[0])
+        glUniform2f(blurStep, 1f / maskWidth, 0f)
+        glDrawArrays(GL_TRIANGLES, 0, 3)
+        glBindFramebuffer(GL_FRAMEBUFFER, targets[0])
+        glBindTexture(GL_TEXTURE_2D, masks[1])
+        glUniform2f(blurStep, 0f, 1f / maskHeight)
+        glDrawArrays(GL_TRIANGLES, 0, 3)
+
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
         glViewport(0, 0, width, height)
-        glDisable(GL_DEPTH_TEST)
         glEnable(GL_BLEND)
         glBlendEquation(GL_FUNC_ADD)
         glBlendFunc(GL_ZERO, GL_SRC_COLOR)
         glUseProgram(reveal)
-        glBindTexture(GL_TEXTURE_2D, mask)
-        glUniform1f(backgroundLocation, background)
-        for (i in 0..2) glDisableVertexAttribArray(i)
+        glBindTexture(GL_TEXTURE_2D, masks[0])
+        glUniform1f(background, dark)
         glDrawArrays(GL_TRIANGLES, 0, 3)
 
-        // Thin real neighbour links and the retained photos stay sharp at display resolution.
-        glUseProgram(program)
-        glBindTexture(GL_TEXTURE_2D, texture)
-        glEnable(GL_DEPTH_TEST)
-        glClear(GL_DEPTH_BUFFER_BIT)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        if (edges.hasRemaining()) {
-            glUniform1i(passLocation, 2)
-            attributes(0, 0)
-            glDrawElements(GL_LINES, edges.remaining(), GL_UNSIGNED_SHORT, 0)
-        }
-        if (photos > 0) {
-            glUniform1i(passLocation, 3)
-            attributes(surfaces, 1)
-            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, photos)
-        }
-        for (i in 0..2) {
-            glVertexAttribDivisor(i, 0)
-            glDisableVertexAttribArray(i)
+        if (lines > 0) {
+            // The surface itself hides the lines behind it.
+            attributes(true)
+            glEnable(GL_DEPTH_TEST)
+            glClear(GL_DEPTH_BUFFER_BIT)
+            glColorMask(false, false, false, false)
+            glEnable(GL_POLYGON_OFFSET_FILL)
+            glPolygonOffset(2f, 4f)
+            glUseProgram(surface)
+            drawSurface()
+            glDisable(GL_POLYGON_OFFSET_FILL)
+            glColorMask(true, true, true, true)
+            glDepthMask(false)
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+            glUseProgram(wire)
+            glUniformMatrix4fv(wireVp, 1, false, vp, 0)
+            glUniform1f(wireProgress, progress)
+            glLineWidth(2f)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[2])
+            glDrawElements(GL_LINES, lines, GL_UNSIGNED_INT, 0)
+            glDepthMask(true)
+            attributes(false)
         }
         glBindBuffer(GL_ARRAY_BUFFER, 0)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
         glDisable(GL_BLEND)
         glDisable(GL_DEPTH_TEST)
+    }
+
+    private fun attributes(on: Boolean) {
+        if (!on) {
+            for (i in 0..1) glDisableVertexAttribArray(i)
+            return
+        }
+        for (i in 0..1) glEnableVertexAttribArray(i)
+        glVertexAttribPointer(0, 3, GL_FLOAT, false, MeshSnapshot.STRIDE, 0)
+        glVertexAttribPointer(1, 2, GL_UNSIGNED_BYTE, true, MeshSnapshot.STRIDE, 12)
     }
 }

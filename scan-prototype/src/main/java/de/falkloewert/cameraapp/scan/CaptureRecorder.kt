@@ -34,6 +34,7 @@ internal class CaptureRecorder(private val rootDir: File) {
         Thread(r, "room-scan-jpeg").apply { priority = Thread.NORM_PRIORITY - 1 }
     }
     val map = RoomMap()
+    val depthLog = if (BuildConfig.DEBUG) DepthLog(File(stagingDir, "depth.bin.gz"), writer) else null
     private class Pending(val decision: CaptureDecision.Keep, val depth: MiniDepth?, val written: Future<Boolean>)
     private var pending: Pending? = null
     private var buffer = ByteArray(0)
@@ -54,18 +55,24 @@ internal class CaptureRecorder(private val rootDir: File) {
     }
 
     val count get() = map.coverage.count
+    /** Also counts photos which replaced another one. */
+    var shots = 0
+        private set
     val movingFast get() = selector.isMovingTooFast()
 
     // Called on the GL thread or, after pausing GL, on the saving thread.
-    fun collect() {
-        val job = pending ?: return
-        if (!job.written.isDone) return
+    // True when another photo is safely stored.
+    fun collect(): Boolean {
+        val job = pending ?: return false
+        if (!job.written.isDone) return false
         pending = null
         val written = runCatching { job.written.get() }.getOrDefault(false)
         writeFailed = !written
         val kept = selector.complete(job.decision, job.depth, written, map)
         val obsolete = if (kept) job.decision.evicted else job.decision.frame
         if (obsolete != null) writer.execute { File(imagesDir, obsolete.fileName).delete() }
+        if (kept) shots++
+        return kept
     }
 
     fun trackMotion(timestampNs: Long, pose: LensPose) {
@@ -156,6 +163,7 @@ internal class CaptureRecorder(private val rootDir: File) {
         closed = true
         pending?.let { runCatching { it.written.get() } }
         collect()
+        depthLog?.let { writer.execute(it::close) }
         writer.shutdown()
         writer.awaitTermination(8, TimeUnit.SECONDS)
         val kept = selector.frames
@@ -197,6 +205,7 @@ internal class CaptureRecorder(private val rootDir: File) {
         closed = true
         writer.shutdownNow()
         runCatching { writer.awaitTermination(2, TimeUnit.SECONDS) }
+        depthLog?.close()
         stagingDir.deleteRecursively()
     }
 }

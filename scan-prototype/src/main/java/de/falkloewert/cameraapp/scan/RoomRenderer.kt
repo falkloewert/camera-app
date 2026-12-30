@@ -8,10 +8,11 @@ import android.os.SystemClock
 import com.google.ar.core.*
 import com.google.ar.core.exceptions.NotYetAvailableException
 import com.google.ar.core.exceptions.ResourceExhaustedException
+import java.nio.ByteBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
-internal data class Guide(val hint: Int = R.string.starting, val plan: FloorPlan? = null, val views: Int = 0)
+internal data class Guide(val hint: Int = R.string.starting, val plan: FloorPlan? = null, val views: Int = 0, val shots: Int = 0)
 
 /** All AR and map operations run on the GL thread. The activity reads the result only after onPause. */
 internal class RoomRenderer(
@@ -24,6 +25,7 @@ internal class RoomRenderer(
     private lateinit var preview: CameraPreview
     private lateinit var mesh: LiveMesh
     private val map = capture.map
+    private val fusion = FusionWorker()
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val vp = FloatArray(16)
@@ -55,9 +57,12 @@ internal class RoomRenderer(
 
     fun report(reason: String) = report.summary(
         if (lost) "lost" else reason, elapsedMs(), map.marks.size, survey,
-    ) + "renderFrames=$draws\n" + capture.diagnostics()
+    ) + "renderFrames=$draws\n" + capture.diagnostics() + fusion.diagnostics()
 
     fun result() = map.marks.map { it.point }
+
+    /** Only while the GL thread is paused. */
+    fun close() = fusion.close()
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) = guarded {
         preview = CameraPreview()
@@ -85,13 +90,16 @@ internal class RoomRenderer(
             if (now - start > 6000) error("No camera frames")
             return@guarded
         }
-        capture.collect()
+        if (capture.collect()) {
+            relight()
+            nextUpdate = 0 // Show the photo at once.
+        }
         draws++
         val tracking = frame.camera.trackingState == TrackingState.TRACKING &&
             (anchor == null || anchor?.trackingState == TrackingState.TRACKING) && !lost
         val target = when {
             !tracking -> 1f
-            mesh.hasTiles -> .18f
+            mesh.visible -> .18f
             else -> .5f
         }
         val step = (now - lastDraw).coerceIn(0, 50) / 300f
@@ -101,8 +109,23 @@ internal class RoomRenderer(
         val hint = measure(frame, now)
         if (now >= nextUpdate) {
             nextUpdate = now + 200
-            publish(Guide(hint, plan, capture.count))
+            publish(Guide(hint, plan, capture.count, capture.shots))
         }
+    }
+
+    private fun relight() {
+        for ((key, mark) in map.entries) fusion.light(key, mark.level.light)
+    }
+
+    private fun updateSurface(seconds: Float) {
+        fusion.tick()
+        fusion.drain { change ->
+            fusion.light(change.key, map.apply(change)?.level?.light)
+        }
+        report.points(map.marks.size, elapsedMs())
+        val snapshot = fusion.take() ?: return
+        mesh.upload(snapshot, seconds)
+        fusion.recycle(snapshot)
     }
 
     // Some devices provide a black external texture despite a bright camera image (probe #248).
@@ -178,7 +201,6 @@ internal class RoomRenderer(
         val forward = Point(-axis[0], -axis[1], -axis[2])
         val lensPose = LensPose(eye, pose.xAxis.vector(), pose.yAxis.vector(), axis.vector())
         survey.aim(eye, forward)
-        map.track(frame.timestamp, eye)
         if (fresh) capture.trackMotion(frame.timestamp, lensPose)
         val wantCapture = fresh && capture.wants(frame.timestamp, lensPose)
         val seconds = (now - start) * .001f
@@ -194,7 +216,8 @@ internal class RoomRenderer(
                 val plane = it.planes[0]
                 Lens(camera.textureIntrinsics, DepthGrid(it.width, it.height, plane.buffer, plane.rowStride, plane.pixelStride))
             }
-            val sample = depth != null && map.begin(depth.timestamp, eye, forward, frame.timestamp)
+            // Do not ask for movement again while the last image is still being worked in.
+            val sample = depth != null && fusion.idle && map.begin(depth.timestamp, eye, forward)
             if (sample || wantCapture) {
                 val cpu = try {
                     frame.acquireCameraImage()
@@ -206,11 +229,13 @@ internal class RoomRenderer(
                             lens?.let { MiniDepth.fromDepthGrid(it.grid, it.k) }
                         }
                     }
-                    if (sample && lens != null && cpu != null) {
-                        val before = map.totalAdded
-                        val result = lens.sample(frame, cpu, pose, lensPose, map, seconds)
-                        if (result.centralHits >= 3) survey.confirmDirection()
-                        report.sample(map.sample, now - start, result.valid, map.totalAdded - before)
+                    if (sample && lens != null) {
+                        report.sample(map.sample)
+                        fusion.offer { target ->
+                            lens.copyTo(target, lensPose, frame, cpu)
+                            val log = capture.depthLog
+                            if (log != null && log.wants(frame.timestamp)) log.add(frame.timestamp, target, frame.rawDepth())
+                        }
                     }
                 }
             }
@@ -222,10 +247,13 @@ internal class RoomRenderer(
                 }
             }
             if (depth != null) lastDepth = depth.timestamp
-            mesh.draw(map, vp, view, seconds, lens?.grid, lens?.k, gain)
+            updateSurface(seconds)
+            mesh.draw(vp, seconds, gain)
             if (now >= nextUpdate) {
                 plan = survey.snapshot(map.marks)
-                val center = lens?.centerLevel(map.marks, view)
+                val measured = centerLevel(map.marks, view)
+                if (measured != null) survey.confirmDirection()
+                val center = measured ?: if (lens?.hasCenter == true) CoverageLevel.MISSING else null
                 if (center != centerLevel) centerSince = now
                 centerLevel = center
             }
@@ -256,21 +284,43 @@ private fun Frame.matches(time: Long, tolerance: Long): Boolean =
 
 private fun FloatArray.vector() = Point(this[0], this[1], this[2])
 
+/** Raw depth is measured only, with gaps. Not every device or frame has it. */
+private fun Frame.rawDepth(): DepthLog.Raw? = try {
+    acquireRawDepthImage16Bits().use { depth ->
+        acquireRawDepthConfidenceImage().use { sure ->
+            val plane = depth.planes[0]
+            val trust = sure.planes[0]
+            val data = trust.buffer
+            DepthLog.Raw(
+                DepthGrid(depth.width, depth.height, plane.buffer.copy(), plane.rowStride, plane.pixelStride),
+                ByteArray(sure.width * sure.height) { data[data.position() + it / sure.width * trust.rowStride + it % sure.width * trust.pixelStride] },
+            )
+        }
+    }
+} catch (_: NotYetAvailableException) { null }
+catch (_: ResourceExhaustedException) { null }
+
+private fun ByteBuffer.copy(): ByteBuffer = ByteBuffer.allocate(remaining()).also { it.put(duplicate()).flip() }
+
 /** Depth uses the native texture axes. Only drawing uses the display rotation. */
 private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
     private val size = intrinsics.imageDimensions
     private val focal = intrinsics.focalLength
     private val centre = intrinsics.principalPoint
-    private val fx = focal[0] * grid.width / size[0]
-    private val fy = focal[1] * grid.height / size[1]
-    private val cx = centre[0] * grid.width / size[0]
-    private val cy = centre[1] * grid.height / size[1]
 
-    val k = CameraIntrinsicsData(grid.width, grid.height, fx, fy, cx, cy)
+    val k = CameraIntrinsicsData(
+        grid.width, grid.height,
+        focal[0] * grid.width / size[0], focal[1] * grid.height / size[1],
+        centre[0] * grid.width / size[0], centre[1] * grid.height / size[1],
+    )
+    val hasCenter get() = grid.mm(grid.width / 2, grid.height / 2) in 300..6000
 
-    data class Sample(val valid: Boolean, val centralHits: Int)
-
-    fun sample(frame: Frame, cpu: Image, pose: Pose, camera: LensPose, map: RoomMap, seconds: Float): Sample {
+    fun copyTo(target: DepthFrame, pose: LensPose, frame: Frame, cpu: Image?) {
+        target.resize(grid.width, grid.height)
+        target.k = k
+        target.pose = pose
+        grid.copyTo(target.mm)
+        if (cpu == null) return
         val axes = FloatArray(6)
         frame.transformCoordinates2d(
             Coordinates2d.TEXTURE_NORMALIZED, floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f),
@@ -278,47 +328,9 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
         )
         val (luma, u, v) = cpu.planes.map { Channel(it.buffer, it.rowStride, it.pixelStride) }
         val colors = CameraColor(cpu.width, cpu.height, axes, luma, u, v)
-        var hits = 0
-        var found = false
-        val stride = maxOf(2, grid.width / 52)
-        val ray = FloatArray(3)
-        val world = FloatArray(3)
-        for (y in 1 until grid.height - 1 step stride) for (x in 1 until grid.width - 1 step stride) {
-            val mm = grid.surface(x, y)
-            if (mm == 0) continue
-            val z = mm * .001f
-            ray[0] = (x + .5f - cx) * z / fx
-            ray[1] = (cy - y - .5f) * z / fy
-            ray[2] = -z
-            pose.transformPoint(ray, 0, world, 0)
-            val confirmed = map.observe(Point(world[0], world[1], world[2]), seconds,
-                normal = { grid.normal(x, y, k, camera) },
-                color = { colors.sample((x + .5f) / grid.width, (y + .5f) / grid.height) },
-            )
-            if (confirmed && kotlin.math.abs(ray[0]) < .12f * z && kotlin.math.abs(ray[1]) < .12f * z) hits++
-            found = true
+        // The fusion looks at every second pixel and needs far fewer colors than distances.
+        for (y in 0 until grid.height step 4) for (x in 0 until grid.width step 4) {
+            target.rgb[y * grid.width + x] = colors.sample((x + .5f) / grid.width, (y + .5f) / grid.height)
         }
-        return Sample(found, hits)
-    }
-
-    /** Base the nudge on the same marks as the drawing, near the central measured surface. */
-    fun centerLevel(marks: Collection<RoomMap.Mark>, view: FloatArray): CoverageLevel? {
-        val mm = grid.mm(grid.width / 2, grid.height / 2)
-        if (mm !in 300..6000) return null
-        var nearest = .12f * .12f
-        var level = CoverageLevel.MISSING
-        for (m in marks) {
-            val p = m.point
-            val z = -(view[2] * p.x + view[6] * p.y + view[10] * p.z + view[14])
-            if (kotlin.math.abs(z * 1000 - mm) > 180f) continue
-            val x = view[0] * p.x + view[4] * p.y + view[8] * p.z + view[12]
-            val y = view[1] * p.x + view[5] * p.y + view[9] * p.z + view[13]
-            val r = (x * x + y * y) / (z * z)
-            if (r < nearest) {
-                nearest = r
-                level = m.level
-            }
-        }
-        return level
     }
 }

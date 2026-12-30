@@ -6,6 +6,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import java.text.DateFormat
 import java.util.Date
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -14,7 +18,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
@@ -154,6 +163,22 @@ internal fun Viewfinder(view: GLSurfaceView, guide: Guide, stop: (String) -> Uni
 
 @Composable
 internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
+    // Every photo: a bright frame around the picture, a white counter and the same tick as the camera shutter.
+    val flash = remember { Animatable(0f) }
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(guide.shots) {
+        if (guide.shots == 0) return@LaunchedEffect
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        flash.snapTo(1f)
+        flash.animateTo(0f, tween(450, easing = LinearEasing))
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        if (flash.value > 0f) {
+            val width = 10.dp.toPx()
+            drawRoundRect(Color.White.copy(alpha = flash.value), Offset(width / 2, width / 2),
+                Size(size.width - width, size.height - width), CornerRadius(40.dp.toPx()), Stroke(width))
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         val compact = maxHeight < 420.dp
         val diameter = if (compact) 104.dp else 136.dp
@@ -165,10 +190,15 @@ internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.align(Alignment.End).widthIn(max = countWidth).then(chip),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.photos_count, guide.views), style = MaterialTheme.typography.labelLarge)
-            }
+            val scheme = MaterialTheme.colorScheme
+            Text(
+                stringResource(R.string.photos_count, guide.views),
+                Modifier.align(Alignment.End).widthIn(max = countWidth)
+                    .background(lerp(CameraChromeColors.overlayContainer, scheme.onSurface, flash.value), CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                color = lerp(scheme.onSurface, scheme.surface, flash.value),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Spacer(Modifier.weight(1f))
             var hint by remember { mutableIntStateOf(R.string.starting) }
             LaunchedEffect(guide.hint) { if (guide.hint != 0) hint = guide.hint }

@@ -16,8 +16,8 @@ class ScanOverlayTest {
         survey.aim(Point(0f, 0f, 0f), Point(0f, 0f, -1f))
         survey.confirmDirection()
         survey.aim(Point(.8f, 0f, 0f), Point(.5f, 0f, -.866f))
-        val wall = List(48) { RoomMap.Mark(Point(it * .1f - 2f, 0f, -2f), 1f) }
-        val guide = Guide(R.string.offset, survey.snapshot(wall), 12)
+        val wall = List(48) { RoomMap.Mark(Point(it * .1f - 2f, 0f, -2f)) }
+        val guide = Guide(R.string.offset, survey.snapshot(wall), 12, shots = 1)
         var stopped = false
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent { CameraAppTheme { ScanOverlay(guide) { stopped = true } } }

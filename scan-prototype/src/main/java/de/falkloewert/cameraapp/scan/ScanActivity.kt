@@ -237,6 +237,7 @@ class ScanActivity : ComponentActivity() {
 
     private fun release() {
         surface = null
+        renderer?.close()
         renderer = null
         recorder?.discard()
         recorder = null

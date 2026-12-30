@@ -16,16 +16,13 @@ class CoverageTest {
     private fun photo(id: Int, x: Float) = CoveragePhoto(id, pose(x), k, depth)
 
     private fun confirm(map: RoomMap) {
-        map.begin(1, eye)
-        map.observe(wall, 0f)
-        map.begin(2, eye.copy(x = .06f))
-        assertTrue(map.observe(wall, 0f))
+        assertNotNull(map.apply(PatchChange(1, wall, Point(0f, 0f, 1f))))
     }
 
     @Test fun pivotAndSmallBaselinesDoNotFillWallButThreePairwiseAnglesDoInAnyOrder() {
         for (xs in listOf(listOf(0f, -.4f, .4f), listOf(.4f, -.4f, 0f))) {
             val tracker = CoverageTracker()
-            val m = RoomMap.Mark(wall, 0f)
+            val m = RoomMap.Mark(wall)
             repeat(6) { i ->
                 val rotated = RoomPose(eye, .035f * i, 0f)
                 val p = LensPose(eye, rotated.right, rotated.up, Point(-rotated.forward.x, 0f, -rotated.forward.z))
@@ -41,7 +38,7 @@ class CoverageTest {
     }
 
     @Test fun missingOrCloserDepthAndWrongCropsDoNotCount() {
-        val m = RoomMap.Mark(wall, 0f)
+        val m = RoomMap.Mark(wall)
         val ph = photo(0, 0f)
         assertTrue(CoverageModel.sees(ph, m))
         assertFalse(CoverageModel.sees(ph.copy(depth = null), m))
@@ -52,7 +49,6 @@ class CoverageTest {
         val buf = ByteBuffer.allocate(160 * 90 * 2).order(ByteOrder.LITTLE_ENDIAN)
         repeat(160 * 90) { buf.putShort(it * 2, 2000) }
         val grid = DepthGrid(160, 90, buf, 320, 2)
-        assertEquals(pose(0f).back, grid.normal(80, 45, k, pose(0f)))
         buf.putShort((45 * 160 + 81) * 2, 1100)
         assertFalse(CoverageModel.sees(ph.copy(depth = MiniDepth.fromDepthGrid(grid, k)), m))
     }
@@ -139,7 +135,7 @@ class CoverageTest {
     @Test fun emptySectorStaysOpenUntilItsOwnWallHasThreeViews() {
         val survey = Survey()
         survey.aim(eye, wall)
-        val marks = List(5) { RoomMap.Mark(wall.copy(y = it * .1f), 0f) }
+        val marks = List(5) { RoomMap.Mark(wall.copy(y = it * .1f)) }
         val tracker = CoverageTracker()
         assertEquals(0, survey.snapshot(marks)!!.partial)
         for ((i, x) in listOf(-.4f, 0f, .4f).withIndex()) {
@@ -148,7 +144,7 @@ class CoverageTest {
             assertEquals(1, plan.partial)
             assertEquals(if (i == 2) 1 else 0, plan.enough)
         }
-        val side = List(5) { RoomMap.Mark(Point(2f, it * .1f, 0f), 0f, Point(-1f, 0f, 0f)) }
+        val side = List(5) { RoomMap.Mark(Point(2f, it * .1f, 0f), Point(-1f, 0f, 0f)) }
         assertEquals(1, survey.snapshot(marks + side)!!.partial)
         for ((i, z) in listOf(-.4f, 0f, .4f).withIndex()) {
             val lens = LensPose(eye.copy(z = z), Point(0f, 0f, 1f), pose(0f).up, Point(-1f, 0f, 0f))
@@ -157,14 +153,10 @@ class CoverageTest {
         assertEquals(1 or (1 shl 6), survey.snapshot(marks + side)!!.enough)
     }
 
-    @Test fun thinningAndBinaryRoundTripKeepPointOrderAndRejectInvalidData() {
-        val map = RoomMap(8)
+    @Test fun binaryRoundTripKeepsPointOrderAndRejectsInvalidData() {
+        val map = RoomMap()
         map.coverage.onPhotoKept(photo(0, 0f), null, map.marks)
-        repeat(2) { i ->
-            map.begin(i + 1L, eye.copy(x = i * .1f))
-            repeat(8) { map.observe(wall.copy(x = it * .3f), 0f) }
-        }
-        assertTrue(map.spacing > .1f)
+        repeat(8) { map.apply(PatchChange(it.toLong(), wall.copy(x = it * .3f), Point(0f, 0f, 1f))) }
         val out = ByteArrayOutputStream()
         CoverageModel.writeCoverageBin(out, map.marks)
         val bytes = out.toByteArray()

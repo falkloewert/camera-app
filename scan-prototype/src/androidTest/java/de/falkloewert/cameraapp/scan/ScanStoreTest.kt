@@ -19,7 +19,7 @@ class ScanStoreTest {
             assertNull(found.splats)
             assertNull(store.loadCoverage(scan.stamp, wall.size))
             val folder = store.photos(scan.stamp).apply { mkdirs() }
-            val marks = wall.map { RoomMap.Mark(it, 0f) }
+            val marks = wall.map { RoomMap.Mark(it) }
             marks.first().visibility.slots.set(0)
             folder.resolve("coverage.bin").outputStream().use { CoverageModel.writeCoverageBin(it, marks) }
             val reopened = ScanStore(context.contentResolver, context.filesDir)

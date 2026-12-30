@@ -15,7 +15,10 @@ private const val MAX_VIEW_Z = 6.0f
 internal enum class CoverageLevel(val byteValue: Byte) {
     MISSING(0),
     FEW(1),
-    ENOUGH(2),
+    ENOUGH(2);
+
+    /** Brightness in the live mesh. */
+    val light get() = byteValue / 2f
 }
 
 /** Nearest valid return per tile. At mixed edges prefer a missed view to seeing through a wall. */
@@ -119,7 +122,7 @@ internal object CoverageModel {
     }
 }
 
-/** Per-mark state follows the mark through reindexing. A witness is one complete triple of photo slots. */
+/** A witness is one complete triple of photo slots. */
 internal class Visibility {
     val slots = BitSet(MAX_CAPTURE_FRAMES)
     val witness = IntArray(3) { -1 }
@@ -141,10 +144,15 @@ internal class CoverageTracker {
     var revision = 0
         private set
 
+    fun onPointsChanged() {
+        indexDirty = true
+    }
+
+    /** Also for a mark that moved. */
     fun onPointAdded(mark: RoomMap.Mark) {
         for (i in slots.indices) {
-            val photo = slots[i] ?: continue
-            if (CoverageModel.sees(photo, mark)) mark.visibility.slots.set(i)
+            val photo = slots[i]
+            mark.visibility.slots.set(i, photo != null && CoverageModel.sees(photo, mark))
         }
         findTriple(mark)
         indexDirty = true
@@ -167,7 +175,7 @@ internal class CoverageTracker {
     fun canEvict(id: Int, marks: Collection<RoomMap.Mark>): Boolean {
         val slot = indices[id] ?: return false
         // Only a member of the current witness can possibly break coverage.
-        // Rebuild once for all candidates, including when RoomMap has thinned its grid.
+        // Rebuild once for all candidates.
         if (indexDirty) {
             for (list in witnesses) list.clear()
             for (mark in marks) {
@@ -222,4 +230,31 @@ internal class CoverageTracker {
         }
         return false
     }
+}
+
+/**
+ * Level of the frontmost patch in the middle of the picture, or null without one. Patches are up to 16 cm apart, so close
+ * walls need a wider search. The live depth image is too noisy to choose by distance. [view] looks along -Z.
+ */
+internal fun centerLevel(marks: Collection<RoomMap.Mark>, view: FloatArray): CoverageLevel? {
+    var front = Float.MAX_VALUE
+    var level: CoverageLevel? = null
+    var best = Float.MAX_VALUE
+    // First the distance, then the patch closest to the middle at that distance.
+    for (pass in 0..1) for (m in marks) {
+        val p = m.point
+        val z = -(view[2] * p.x + view[6] * p.y + view[10] * p.z + view[14])
+        if (z < .2f || z > MAX_VIEW_Z || (pass == 1 && z > front + .2f)) continue
+        val x = view[0] * p.x + view[4] * p.y + view[8] * p.z + view[12]
+        val y = view[1] * p.x + view[5] * p.y + view[9] * p.z + view[13]
+        val r = x * x + y * y
+        val reach = max(.12f * z, .13f)
+        if (r > reach * reach) continue
+        if (pass == 0) front = min(front, z)
+        else if (r < best) {
+            best = r
+            level = m.level
+        }
+    }
+    return level
 }
