@@ -183,14 +183,14 @@ function drawNow(job,upload){
 
 function photo(room){
   // The 3D room cut open. The address changes with it, so the browser never shows the picture of an older one.
-  if(room.room_bytes)return el('img',{className:'model',src:`/rooms/${room.stamp}/cover?${room.last_run?.finished_at}`,alt:'',loading:'lazy'});
+  if(room.room_bytes)return el('img',{className:'model',src:`/rooms/${room.stamp}/cover?${room.last_run?.finished_at}-${room.mesh_bytes}`,alt:'',loading:'lazy'});
   if(!room.cover)return null;
   // The tile is square, so a quarter turn still fills it.
   const i=el('img',{src:`/rooms/${room.stamp}/cover`,alt:'',loading:'lazy'});
   i.style.transform=`rotate(${room.cover.turn}deg)`;
   return i;
 }
-const total=r=>r.room_bytes+r.photo_bytes;
+const total=r=>r.room_bytes+r.mesh_bytes+r.photo_bytes;
 const took=run=>run.finished_at-run.started_at;
 
 function drawRooms(rooms,free){
@@ -200,7 +200,7 @@ function drawRooms(rooms,free){
   $('rooms').replaceChildren(...rooms.map(r=>{
     const date=taken(r.stamp),name=r.name||date,failed=r.last_run?.state==='failed';
     const tile=r.room_bytes
-      ?el('a',{className:'open',href:'/room/'+r.stamp,ariaLabel:'Open 3D room, '+name},photo(r))
+      ?el('a',{className:'open',href:'/room/'+r.stamp,ariaLabel:'Open in 3D, '+name},photo(r))
       :el('button',{className:'open',ariaLabel:'Details, '+name,onclick:()=>details(r.stamp)},photo(r));
     return el('article',{className:'room'},tile,el('div',{className:'about'},
       el('div',{},el('strong',{textContent:name}),
@@ -246,10 +246,10 @@ const details=stamp=>attempt(async()=>{
   const buttons=el('div',{className:'bar'},
     el('button',{className:'danger',textContent:'Delete',onclick:()=>ask()}),
     el('div',{className:'bar'},el('button',{className:'quiet',textContent:'Close',onclick:close}),
-      room.room_bytes?el('a',{className:'button main',href:'/room/'+stamp,textContent:'Open 3D room'}):null));
+      room.room_bytes?el('a',{className:'button main',href:'/room/'+stamp,textContent:'Open in 3D'}):null));
   const ask=()=>{
     const keep=el('button',{className:'quiet',textContent:'Keep',onclick:()=>question.replaceWith(buttons)});
-    const question=el('section',{},el('p',{textContent:`Delete ${room.room_bytes?'photos and 3D room':'the photos'} (${size(total(room))}) from this computer? Nothing changes on your phone.`}),
+    const question=el('section',{},el('p',{textContent:`Delete ${room.room_bytes?'photos and 3D view':'the photos'} (${size(total(room))}) from this computer? Nothing changes on your phone.`}),
       el('div',{className:'bar'},keep,el('button',{className:'danger sure',textContent:'Delete',onclick:()=>attempt(async()=>{await call('DELETE','/api/rooms/'+stamp);$('details').onclose=null;close();await refresh()},'Could not delete the scan.')})));
     buttons.replaceWith(question);keep.focus();question.scrollIntoView({block:'nearest'});
   };
@@ -266,8 +266,8 @@ const details=stamp=>attempt(async()=>{
       el('p',{className:'soft',textContent:`${room.device_name} · Developed ${day(new Date(run.started_at*1e3))} · ${QUALITY[run.preset||'FULL']} quality`})),
     el('label',{className:'name'},'Name',name),
     run.error?el('section',{},el('h3',{className:'bad',textContent:'Could not develop this scan'}),el('p',{className:'soft',textContent:run.error}),
-      room.room_bytes?el('p',{className:'soft',textContent:'The 3D room is from an earlier attempt.'}):null):null,
-    el('dl',{className:'sizes'},tile('3D room',room.room_bytes?size(room.room_bytes):'None'),tile(count(room.photos,'photo'),size(room.photo_bytes)),tile('Total',size(total(room)))),
+      room.room_bytes?el('p',{className:'soft',textContent:'The 3D view is from an earlier attempt.'}):null):null,
+    el('dl',{className:'sizes'},tile('Splats',room.room_bytes?size(room.room_bytes):'None'),room.mesh_bytes?tile('Mesh',size(room.mesh_bytes)):null,tile(count(room.photos,'photo'),size(room.photo_bytes)),tile('Total',size(total(room)))),
     el('section',{},el('div',{className:'bar'},el('h3',{textContent:'Time'}),el('span',{className:'soft num',textContent:span(took(run))})),
       ...run.stage_secs.map((s,i)=>{if(!s)return'';const b=el('i');b.style.width=s/longest*100+'%';return el('div',{className:'stage'},el('span',{textContent:STAGES[i]}),b,el('span',{className:'num',textContent:s<10?s.toFixed(1)+' s':span(s)}))})),
     ...(charts(run.samples||[])||[]),

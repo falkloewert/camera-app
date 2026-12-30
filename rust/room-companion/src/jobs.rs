@@ -667,4 +667,10 @@ fn monitor_worker(
     }
     rec.status.error = error;
     rec.updated_at = now_unix();
+    let stamp = rec.status.stamp.clone();
+    drop(st);
+    // After the phone has its result. The 3D page would make it as well, but then someone waits for it.
+    if state == JobState::Done {
+        thread::spawn(move || inner.rooms.mesh(&stamp));
+    }
 }

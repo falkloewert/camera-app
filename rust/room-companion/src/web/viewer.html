@@ -8,6 +8,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:gr
 [hidden]{display:none!important}
 svg{width:24px;height:24px;fill:currentColor;flex:none}
 #load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:24px;font-size:16px}
+#load.low{inset:auto auto 32px 50%;transform:translateX(-50%);background:rgba(31,31,31,.9);border-radius:24px;padding:14px 24px;font-size:14px}
 #hint{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);background:rgba(31,31,31,.72);border-radius:24px;padding:14px 24px;color:#fff;width:max-content;max-width:90vw}
 #panel{position:fixed;top:16px;right:16px;width:272px;max-height:calc(100% - 32px);overflow:auto;background:rgba(31,31,31,.9);border-radius:24px;padding:16px;display:grid;gap:16px}
 #panel button,#panel a{font:inherit;font-weight:600;color:#e2e2e2;background:none;border:0;border-radius:24px;min-height:48px;padding:0 16px;cursor:pointer;text-decoration:none;display:flex;align-items:center;gap:12px;transition:background 80ms}
@@ -31,6 +32,7 @@ svg{width:24px;height:24px;fill:currentColor;flex:none}
 #panel #layers button{background:#353535;padding:0 4px 0 12px;gap:8px}
 #panel #layers button:hover{background:#474747}
 #panel #layers [aria-pressed=true]{background:#fff;color:#1b1b1b}
+#panel #layers button:last-child{grid-column:span 2}
 #legend{position:fixed;left:16px;bottom:16px;background:rgba(31,31,31,.9);border-radius:16px;padding:12px 16px;width:288px;max-width:calc(100vw - 32px)}
 #legend div{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:8px 0;text-align:center;font-variant-numeric:tabular-nums}
 #legend i{display:block;height:8px;border-radius:4px;margin-bottom:4px}
@@ -51,7 +53,7 @@ dialog .close:hover{background:#474747}
 kbd{font:inherit;font-size:12px;line-height:16px;color:#e2e2e2;background:#353535;border-radius:4px;padding:2px 6px}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
 </style></head><body>
-<canvas id="c"></canvas><div id="load">Loading 3D room…</div>
+<canvas id="c"></canvas><div id="load">Loading…</div>
 <div id="hint" hidden></div>
 <button id="open" aria-label="Show controls" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></button>
 <div id="legend" hidden>Seen from different angles<div></div><p class="soft">3 or more usually come out sharp.</p></div>
@@ -64,8 +66,10 @@ kbd{font:inherit;font-size:12px;line-height:16px;color:#e2e2e2;background:#35353
  </div>
  <label id="cut"><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm0 12c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm6-7.5c-.28 0-.5-.22-.5-.5s.22-.5.5-.5.5.22.5.5-.22.5-.5.5zM19 3l-6 6 2 2 7-7V3z"/></svg>Cut height<output></output></div><input type="range" step=".01"></label>
  <div id="layers" role="group" aria-label="Layers">
-  <button data-layer="room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>Room</button><button data-layer="points"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 13c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0 4c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0-8c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm-3 .5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zM6 5c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm15 5.5a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1zM14 7c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0-3.500a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1zm-11 10a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zm7 7a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zm0-17a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1zM10 7c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0 5.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zm8 .5c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0 4c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0-8c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0-4c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm3 8.500a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zM14 17c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0 3.500a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zm-4-12a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zm0 8.500c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm4-4.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zm0-4a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z"/></svg>Points</button>
-  <button data-layer="photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 19V5c0-1.100-.9-2-2-2H5c-1.100 0-2 .9-2 2v14c0 1.100.9 2 2 2h14c1.100 0 2-.9 2-2zM8.500 13.500l2.500 3.010L14.500 12l4.500 6H5l3.500-4.500z"/></svg>Photos</button><button data-layer="heat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.500.67s.74 2.650.74 4.800c0 2.060-1.350 3.730-3.410 3.730-2.070 0-3.630-1.670-3.630-3.730l.03-.36C5.210 7.510 4 10.620 4 14c0 4.420 3.580 8 8 8s8-3.580 8-8C20 8.610 17.410 3.800 13.500.67zM11.710 19c-1.780 0-3.220-1.400-3.220-3.140 0-1.620 1.050-2.760 2.810-3.120 1.770-.36 3.600-1.210 4.620-2.580.39 1.290.59 2.650.59 4.040 0 2.650-2.150 4.800-4.800 4.800z"/></svg>Heatmap</button>
+  <button data-layer="mesh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 2 19.500h20L12 2zm0 4 2.900 5.100H9.100L12 6zm-4 7.100h2.300L8.400 17.500H5.500L8 13.100zm4.100.6 1.700 3.800h-3.400l1.700-3.800zm3.500 3.800-1.900-4.400H16l2.500 4.400h-2.900z"/></svg>Mesh</button><button data-layer="splats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a5 5 0 1 0 0 10A5 5 0 0 0 9 4zm8.500 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM13 15.500a2.750 2.750 0 1 0 0 5.500 2.750 2.750 0 0 0 0-5.500z"/></svg>Splats</button>
+  <button data-layer="points"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 13c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0 4c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0-8c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm-3 .5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zM6 5c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm15 5.5a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1zM14 7c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0-3.500a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1zm-11 10a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zm7 7a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zm0-17a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1zM10 7c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0 5.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zm8 .5c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0 4c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0-8c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0-4c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm3 8.500a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zM14 17c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm0 3.500a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zm-4-12a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zm0 8.500c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1 .45 1 1 1zm4-4.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zm0-4a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z"/></svg>Points</button>
+<button data-layer="photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 19V5c0-1.100-.9-2-2-2H5c-1.100 0-2 .9-2 2v14c0 1.100.9 2 2 2h14c1.100 0 2-.9 2-2zM8.500 13.500l2.500 3.010L14.500 12l4.500 6H5l3.500-4.500z"/></svg>Photos</button>
+  <button data-layer="heat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.500.67s.74 2.650.74 4.800c0 2.060-1.350 3.730-3.410 3.730-2.070 0-3.630-1.670-3.630-3.730l.03-.36C5.210 7.510 4 10.620 4 14c0 4.420 3.580 8 8 8s8-3.580 8-8C20 8.610 17.410 3.800 13.500.67zM11.710 19c-1.780 0-3.220-1.400-3.220-3.140 0-1.620 1.050-2.760 2.810-3.120 1.770-.36 3.600-1.210 4.620-2.580.39 1.290.59 2.650.59 4.040 0 2.650-2.150 4.800-4.800 4.800z"/></svg>Heatmap</button>
  </div>
  <div>
   <button id="export" style="width:100%"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>Export</button>
@@ -77,8 +81,9 @@ kbd{font:inherit;font-size:12px;line-height:16px;color:#e2e2e2;background:#35353
 <dialog id="exports" aria-labelledby="exports-title"><h2 id="exports-title">Export</h2>
  <button id="picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 19V5c0-1.100-.9-2-2-2H5c-1.100 0-2 .9-2 2v14c0 1.100.9 2 2 2h14c1.100 0 2-.9 2-2zM8.500 13.500l2.500 3.010L14.500 12l4.500 6H5l3.500-4.500z"/></svg><span><strong>Picture</strong>This view as it is now</span><output>PNG</output></button>
  <button id="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.080c-.76 0-1.440.3-1.960.77L8.910 12.700c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.050-4.110c.54.5 1.250.81 2.040.81 1.660 0 3-1.340 3-3s-1.340-3-3-3-3 1.340-3 3c0 .24.04.47.09.7L8.040 9.810C7.500 9.310 6.790 9 6 9c-1.660 0-3 1.340-3 3s1.340 3 3 3c.79 0 1.500-.31 2.040-.81l7.120 4.160c-.05.21-.08.43-.08.65 0 1.610 1.310 2.920 2.920 2.920s2.920-1.310 2.920-2.920-1.310-2.920-2.920-2.920z"/></svg><span><strong>3D page to share</strong>One file that opens in any browser, starting with this view</span><output></output></button>
- <a id="ply"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16.500c0 .38-.21.71-.53.88l-7.900 4.440c-.16.12-.36.18-.57.18s-.41-.06-.57-.18l-7.900-4.440A.99.99 0 0 1 3 16.500v-9c0-.38.21-.71.53-.88l7.900-4.440c.16-.12.36-.18.57-.18s.41.06.57.18l7.900 4.440c.32.17.53.5.53.88v9zM12 4.150 6.040 7.500 12 10.850l5.960-3.350L12 4.150zM5 15.910l6 3.380v-6.710L5 9.210v6.700zm14 0v-6.700l-6 3.370v6.710l6-3.380z"/></svg><span><strong>3D file</strong>For 3D programs that open Gaussian splats</span><output></output></a>
- <a id="all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.540 5.230l-1.390-1.680C18.880 3.210 18.470 3 18 3H6c-.47 0-.88.21-1.160.55L3.460 5.230C3.170 5.570 3 6.020 3 6.500V19c0 1.100.9 2 2 2h14c1.100 0 2-.9 2-2V6.500c0-.48-.17-.93-.46-1.270zM12 17.500 6.500 12H10v-2h4v2h3.500L12 17.500zM5.120 5l.81-1h12l.94 1H5.120z"/></svg><span><strong>Everything</strong>3D file, photos, camera positions and measured points</span><output></output></a>
+ <a id="glb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 2 19.500h20L12 2zm0 4 2.900 5.100H9.100L12 6zm-4 7.100h2.300L8.400 17.500H5.500L8 13.100zm4.100.6 1.700 3.800h-3.400l1.700-3.800zm3.500 3.800-1.900-4.400H16l2.500 4.400h-2.900z"/></svg><span><strong>Mesh</strong>For Blender and most 3D programs</span><output></output></a>
+ <a id="ply"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16.500c0 .38-.21.71-.53.88l-7.900 4.440c-.16.12-.36.18-.57.18s-.41-.06-.57-.18l-7.900-4.440A.99.99 0 0 1 3 16.500v-9c0-.38.21-.71.53-.88l7.900-4.440c.16-.12.36-.18.57-.18s.41.06.57.18l7.900 4.440c.32.17.53.5.53.88v9zM12 4.150 6.040 7.500 12 10.850l5.960-3.350L12 4.150zM5 15.910l6 3.380v-6.710L5 9.210v6.700zm14 0v-6.700l-6 3.370v6.710l6-3.380z"/></svg><span><strong>Splats</strong>For 3D programs that open Gaussian splats</span><output></output></a>
+ <a id="all"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.540 5.230l-1.390-1.680C18.880 3.210 18.470 3 18 3H6c-.47 0-.88.21-1.160.55L3.460 5.230C3.170 5.570 3 6.020 3 6.500V19c0 1.100.9 2 2 2h14c1.100 0 2-.9 2-2V6.500c0-.48-.17-.93-.46-1.270zM12 17.500 6.500 12H10v-2h4v2h3.500L12 17.500zM5.120 5l.81-1h12l.94 1H5.120z"/></svg><span><strong>Everything</strong>All layers, photos and camera positions, each as its own file</span><output></output></a>
  <button class="close">Close</button>
 </dialog>
 <script id="data" type="text/plain"></script>
@@ -96,7 +101,7 @@ precision highp float;precision highp int;precision highp sampler2DArray;
 layout(location=0) in uint index;uniform sampler2DArray shape;uniform sampler2D tint;
 uniform vec3 eye,right,up,forward,low,high;uniform vec2 screen;uniform float focal,rim;uniform bool outside;
 ${PAINT}
-out vec2 offset;flat out vec4 color;
+uniform bool gaps;out vec2 offset;flat out vec4 color;
 void main(){gl_Position=vec4(2.,2.,2.,1.);ivec2 at=ivec2(int(index)&511,int(index)>>9);
 vec4 c=texelFetch(shape,ivec3(at,0),0);if(any(lessThan(c.xyz,low))||any(greaterThan(c.xyz,high)))return;vec3 d=c.xyz-eye;
 vec3 p=vec3(dot(d,right),dot(d,up),dot(d,forward));if(p.z<.1)return;
@@ -105,6 +110,9 @@ if(length(p.xy)>tan(min(rim*length(atan(.5*screen/focal)),1.5))*p.z)return;vec2 
 // Splats that no photo shows are guesses. Inside something is in front of them, from outside they would hide the room.
 vec4 look=texelFetch(tint,at,0);if(outside&&look.a==0.)return;
 vec4 a=texelFetch(shape,ivec3(at,1),0),b=texelFetch(shape,ivec3(at,2),0);
+// Splats on the mesh step back behind it and only show through its gaps. Seen from behind they are left out like the mesh.
+float back=0.;if(gaps&&b.z!=0.){vec3 n=vec3(abs(b.z)-2.,b.w,0.);n.z=sign(b.z)*sqrt(max(1.-dot(n,n),0.));if(dot(n,d)>0.)return;
+back=.15+2.*sqrt(dot(forward,mat3(a.x,a.y,a.z,a.y,a.w,b.x,a.z,b.x,b.y)*forward));}
 mat3 cov=mat3(a.x,a.y,a.z,a.y,a.w,b.x,a.z,b.x,b.y);vec2 lim=.65*screen/focal,q=clamp(p.xy/p.z,-lim,lim);
 float s=focal/p.z;vec3 ju=s*(right-q.x*forward),jv=s*(up-q.y*forward),cu=cov*ju;
 float uu=dot(cu,ju),uv=dot(cu,jv),vv=dot(cov*jv,jv),sharp=max(uu*vv-uv*uv,0.);
@@ -113,7 +121,7 @@ float mean=.5*(uu+vv),spr=length(vec2(.5*(uu-vv),uv)),maj=mean+spr,mnr=max(mean-
 vec2 ax=abs(uv)>1e-5*maj?normalize(vec2(uv,maj-uu)):(uu>=vv?vec2(1.,0.):vec2(0.,1.));
 float reach=sqrt(2.*log(255.*al));offset=(vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.)*reach;
 vec2 px=mid+ax*offset.x*sqrt(maj)+vec2(-ax.y,ax.x)*offset.y*sqrt(mnr);
-color=vec4(paint(look),al);gl_Position=vec4(2.*px/screen,0.,1.);}`;
+color=vec4(paint(look),al);gl_Position=vec4(2.*px/screen,1.002-.2/(p.z+back),1.);}`;
 const FRAG=`#version 300 es
 precision highp float;in vec2 offset;flat in vec4 color;out vec4 o;
 void main(){float a=color.a*exp(-.5*dot(offset,offset));if(a<1./255.)discard;o=vec4(color.rgb*a,a);}`;
@@ -136,6 +144,18 @@ color=paint(look);gl_PointSize=clamp(.045*focal/gl_Position.w,2.,32.);}`;
 const POINT_F=`#version 300 es
 precision highp float;in vec3 color;out vec4 o;void main(){if(length(gl_PointCoord-.5)>.5)discard;o=vec4(color,1.);}`;
 // A line is a rectangle on the picture, because WebGL draws lines only one pixel wide.
+// The surface: corners in groups of four, one group for each square with its 8 x 8 colors from the photos.
+const MESH_V=`#version 300 es
+precision highp float;layout(location=0) in vec4 at;${PLACE}uniform float across;out vec3 spot;out vec2 local;out float seen;flat out ivec2 cell;
+void main(){int q=gl_VertexID>>2,k=gl_VertexID&3;cell=ivec2(q%int(across),q/int(across));local=vec2(k==1||k==2?1.:0.,k>1?1.:0.);seen=at.w;spot=at.xyz;gl_Position=place(at.xyz);}`;
+const MESH_F=`#version 300 es
+precision highp float;in vec3 spot;in vec2 local;in float seen;flat in ivec2 cell;uniform vec3 low,high;uniform sampler2D photo;uniform float across;out vec4 o;
+${PAINT}
+// Smaller copies of the picture for the distance. Never reads beyond the square, its neighbors there are strangers.
+vec3 level(float l){float n=exp2(3.-l);return textureLod(photo,(vec2(cell)*n+.5+local*(n-1.))/(across*n),l).rgb;}
+void main(){vec2 a=dFdx(local),b=dFdy(local);if(any(lessThan(spot,low))||any(greaterThan(spot,high)))discard;
+float l=clamp(log2(7.*sqrt(max(dot(a,a),dot(b,b)))),0.,3.),f=floor(l);
+o=vec4(paint(vec4(mix(level(f),level(min(f+1.,3.)),l-f),seen/255.)),1.);}`;
 const LINE_V=`#version 300 es
 precision highp float;layout(location=0) in vec3 from;layout(location=1) in vec3 to;layout(location=2) in float ink;${PLACE}
 uniform float width;out float alpha;
@@ -183,6 +203,37 @@ async function unpack(packed){
  for(let i=0;i<m;i++)dotLook[4*i+3]=dotAngles[i];
  return{...head,rows,shape,base,tones,dots:Float32Array.from(dots,(_,i)=>place(dots,Math.floor(i/3),i%3)),dotLook};
 }
+// See mesh.rs for the format.
+async function unpackMesh(packed){
+ const buf=await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ const end=4+new DataView(buf).getUint32(0,true),head=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,end-4)));
+ let at=end;const take=(Kind,n)=>{const size=n*Kind.BYTES_PER_ELEMENT,part=new Kind(buf.slice(at,at+size));at+=size;return part};
+ const n=head.squares,[low,high]=head.position,places=take(Uint16Array,3*head.corners),seen=take(Uint8Array,head.corners),index=take(Uint32Array,4*n);
+ for(let i=4;i<4*n;i++)index[i]+=index[i-4];
+ const corners=new Float32Array(16*n),order=new Uint32Array(6*n);
+ for(let i=0;i<4*n;i++){const v=index[i];for(let k=0;k<3;k++)corners[4*i+k]=low[k]+places[3*v+k]/65535*(high[k]-low[k]);corners[4*i+3]=seen[v]}
+ for(let q=0;q<n;q++)[0,1,2,0,2,3].forEach((k,i)=>order[6*q+i]=4*q+k);
+ const picture=await createImageBitmap(new Blob([buf.slice(at)],{type:'image/jpeg'}));
+ // Size of the GLB that is made from it: places, directions, colors and order of the corners, and the picture.
+ return{squares:n,side:head.side,corners,order,picture,file:n*152+head.jpeg};
+}
+// Gives all splats that lie on the mesh, up to 12 cm in front or behind, its direction. 0 for the others.
+function markCovered(m,{corners,squares}){
+ const CELL=.04,REACH=3,low=[1e9,1e9,1e9],high=[-1e9,-1e9,-1e9];
+ for(let i=0;i<corners.length;i++)if(i%4<3){low[i%4]=Math.min(low[i%4],corners[i]);high[i%4]=Math.max(high[i%4],corners[i])}
+ const size=low.map((v,k)=>Math.ceil((high[k]-v)/CELL)+2*REACH+2),full=new Uint32Array(size[0]*size[1]*size[2]),facing=[];
+ const cell=(x,y,z)=>{const a=Math.floor((x-low[0])/CELL)+REACH,b=Math.floor((y-low[1])/CELL)+REACH,c=Math.floor((z-low[2])/CELL)+REACH;
+  return a<0||b<0||c<0||a>=size[0]||b>=size[1]||c>=size[2]?-1:(c*size[1]+b)*size[0]+a};
+ for(let q=0;q<squares;q++){
+  const p=(k,i)=>corners[16*q+4*k+i],a=[0,1,2].map(i=>p(2,i)-p(0,i)),b=[0,1,2].map(i=>p(3,i)-p(1,i)),middle=[0,1,2].map(i=>(p(0,i)+p(1,i)+p(2,i)+p(3,i))/4);
+  const n=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],long=Math.hypot(...n)||1,l=CELL/2/long;
+  facing.push((n[2]<0?-1:1)*(n[0]/long+2),n[1]/long);
+  for(let s=-2*REACH;s<=2*REACH;s++){const at=cell(...middle.map((v,i)=>v+n[i]*l*s));if(at>=0)full[at]=q+1}
+ }
+ const start=2*COLS*m.rows*4;
+ for(let i=0;i<m.splats;i++){const at=cell(m.shape[4*i],m.shape[4*i+1],m.shape[4*i+2]);const q=at<0?0:full[at];m.shape[start+4*i+2]=q&&facing[2*q-2];m.shape[start+4*i+3]=q&&facing[2*q-1]}
+ return m.shape.subarray(start);
+}
 const bytesOf=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
 const textOf=bytes=>new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result.split(',')[1]);r.readAsDataURL(new Blob([bytes]))});
 async function main(){
@@ -215,7 +266,7 @@ async function main(){
  const vertices=(...parts)=>{const v=gl.createVertexArray();gl.bindVertexArray(v);parts.forEach(([data,size,type,instance],i)=>{
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);gl.enableVertexAttribArray(i);
   gl.vertexAttribPointer(i,size,type,type===gl.UNSIGNED_BYTE,0,0);gl.vertexAttribDivisor(i,instance?1:0)});return v};
- const layers={room:true,points:false,photos:false,heat:false},photoCount=own&&!own.photos?0:m.photos.length;
+ const layers={mesh:true,splats:true,points:false,photos:false,heat:false},photoCount=own&&!own.photos?0:m.photos.length;
  const pp=prog(POINT_V,POINT_F),dots=vertices([m.dots,3,gl.FLOAT],[m.dotLook,4,gl.UNSIGNED_BYTE]);
  // Small photos share one big texture. They stand where they were taken, joined by the way of the camera.
  const TILE=[192,108],ACROSS=16,PHOTO_SIZE=.14,corners=m.photos.map(p=>p.corners.map(c=>c.map((v,i)=>mix(p.eye[i],v,PHOTO_SIZE))));
@@ -240,13 +291,13 @@ async function main(){
   }}));upload();
  })();
  const showLayers=()=>{
-  for(const b of $('layers').children){b.ariaPressed=layers[b.dataset.layer];b.disabled=!has[b.dataset.layer];b.className=b.disabled?'off':''}
+  for(const b of $('layers').children){b.disabled=!has[b.dataset.layer];b.ariaPressed=layers[b.dataset.layer]&&!b.disabled;b.className=b.disabled?'off':''}
   $('legend').hidden=!layers.heat;if(layers.photos)loadPhotos();dirty=true;
  };
- const has={room:true,points:m.points>0,photos:photoCount>0,heat:m.photos.length>0};
+ const has={mesh:own?!!own.mesh:m.mesh,splats:true,points:m.points>0,photos:photoCount>0,heat:m.photos.length>0};
  const toggle=layer=>{if(!has[layer])return;layers[layer]=!layers[layer];
-  // The heatmap colors room and points, so one of them has to be there.
-  if(layers.heat&&!layers.room&&!layers.points)layer==='heat'?layers.room=true:layers.heat=false;
+  // The heatmap colors these three, so one of them has to be there.
+  if(layers.heat&&!(layers.mesh&&has.mesh)&&!layers.splats&&!layers.points)layer==='heat'?layers.splats=true:layers.heat=false;
   showLayers()};
  $('layers').onclick=e=>{const b=e.target.closest('button');if(b)toggle(b.dataset.layer)};
  $('legend').querySelector('div').innerHTML=HEAT.map((c,i)=>`<span><i style="background:rgb(${c.map(v=>v*255)})"></i>${i}${i>3?'+':''}</span>`).join('');
@@ -265,7 +316,7 @@ async function main(){
   const{f}=axes(outside.yaw,outside.pitch);
   return{eye:outside.target.map((v,i)=>v-f[i]*outside.dist),yaw:outside.yaw,pitch:outside.pitch,fov:.8,rim:3,amount:0,low:low.map(v=>v-MARGIN),high:[high[0]+MARGIN,+cut.value,high[2]+MARGIN]};
  };
- const KEYS=[[['Drag'],'Look around','Turn'],[['W','A','S','D'],'Fly','Shift'],[['E','Q'],'Up, down','Up, down'],[['Wheel'],'To the cursor','Zoom to cursor'],[['Ctrl','Wheel'],'Cut (outside)','Cut'],[['V'],'Outside','Inside'],[['1','2','3','4'],'Layers','Layers'],[['P'],'Save picture','Save picture']];
+ const KEYS=[[['Drag'],'Look around','Turn'],[['W','A','S','D'],'Fly','Shift'],[['E','Q'],'Up, down','Up, down'],[['Wheel'],'To the cursor','Zoom to cursor'],[['Ctrl','Wheel'],'Cut (outside)','Cut'],[['V'],'Outside','Inside'],[['1','…','5'],'Layers','Layers'],[['P'],'Save picture','Save picture']];
  let hintTimer,panelOpen=innerWidth>700;
  const locked=()=>document.pointerLockElement===canvas;
  const controls=()=>{
@@ -330,7 +381,7 @@ async function main(){
  addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||e.target===cut&&e.code.startsWith('Arrow'))return;
   if($('exports').open)return;
-  if(e.code==='KeyV'&&!e.repeat)change();else if(e.code==='KeyP'&&!e.repeat)savePicture();else if(/^Digit[1-4]$/.test(e.code)&&!e.repeat)toggle(Object.keys(layers)[e.code.at(-1)-1]);else if(MOVE[e.code]){e.preventDefault();keys.add(e.code)}
+  if(e.code==='KeyV'&&!e.repeat)change();else if(e.code==='KeyP'&&!e.repeat)savePicture();else if(/^Digit[1-5]$/.test(e.code)&&!e.repeat)toggle(Object.keys(layers)[e.code.at(-1)-1]);else if(MOVE[e.code]){e.preventDefault();keys.add(e.code)}
  });
  addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());addEventListener('resize',()=>dirty=true);
  document.addEventListener('pointerlockchange',()=>{ptr.clear();controls()});
@@ -355,23 +406,45 @@ async function main(){
  };
  const share=async()=>{
   if(layers.photos)await loadPhotos();
+  if(layers.mesh)await meshReady;
   const small=layers.photos&&await new Promise(done=>sheet.toBlob(done,'image/jpeg',.8));
-  const view={inside,outside,out,cut:+cut.value,layers},data={view,scan:await textOf(packed),photos:small&&await textOf(small)};
+  const view={inside,outside,out,cut:+cut.value,layers},data={view,scan:await textOf(packed),photos:small&&await textOf(small),mesh:layers.mesh&&meshPacked&&await textOf(meshPacked)};
   const page=await(await fetch(location.href)).text(),mark='id="data" type="text/plain">',at=page.indexOf(mark)+mark.length;
   save(new Blob([page.slice(0,at).replace('href="/"','href=""'),JSON.stringify(data).replaceAll('<','\\u003c'),page.slice(at)],{type:'text/html'}),'html');
  };
- $('export').onclick=()=>$('exports').showModal();
+ $('export').onclick=()=>{showSizes();$('exports').showModal()};
  $('exports').onclick=e=>{if(e.target===$('exports')||e.target.closest('.close,a'))$('exports').close()};
  $('picture').onclick=()=>{savePicture();$('exports').close()};
  $('share').onclick=async()=>{const note=$('share').querySelector('output'),before=note.textContent;$('share').disabled=true;note.textContent='Saving…';
   try{await share();$('exports').close();note.textContent=before}catch{note.textContent='Failed'}$('share').disabled=false};
- for(const[id,path,bytes,kind]of[['ply','room.ply',m.ply_bytes,'ply'],['all','scan.zip',m.all_bytes,'zip']]){
+ for(const[id,path,bytes,kind]of[['glb','mesh.glb',0,'glb'],['ply','room.ply',m.ply_bytes,'ply'],['all','scan.zip',m.all_bytes,'zip']]){
   // A shared page can not hand out what it does not contain.
-  if(own||!m.stamp){$(id).hidden=true;continue}
-  $(id).href=`/rooms/${m.stamp}/${path}`;$(id).download=file(kind);$(id).querySelector('output').textContent=size(bytes);
+  if(own||!m.stamp||id==='glb'&&!m.mesh){$(id).hidden=true;continue}
+  $(id).href=`/rooms/${m.stamp}/${path}`;$(id).download=file(kind);$(id).querySelector('output').textContent=bytes?size(bytes):'';
  }
- if(own)$('share').hidden=true;else $('share').querySelector('output').textContent=size(packed.length*4/3);
- $('load').hidden=true;controls();showLayers();
+ if(own)$('share').hidden=true;
+ const showSizes=()=>{
+  $('share').querySelector('output').textContent=size((packed.length+(layers.mesh&&meshPacked?meshPacked.length:0))*4/3);
+  if(mesh){$('glb').querySelector('output').textContent=size(mesh.file);$('all').querySelector('output').textContent=size(m.all_bytes+mesh.file)}
+ };
+ // Made once by the computer, which takes some seconds. Usually it is there already.
+ let mesh=null,meshPacked=null;
+ const loadMesh=async()=>{
+  if(own)meshPacked=bytesOf(own.mesh);
+  else{const r=await fetch(`/rooms/${m.stamp}/mesh.bin`);if(!r.ok)throw Error('HTTP '+r.status);meshPacked=new Uint8Array(await r.arrayBuffer())}
+  const made=await unpackMesh(meshPacked);if(made.side>gl.getParameter(gl.MAX_TEXTURE_SIZE))throw Error('too large');
+  gl.bindTexture(A,shape);gl.texSubImage3D(A,0,0,0,2,COLS,m.rows,1,gl.RGBA,gl.FLOAT,markCovered(m,made));
+  made.what=vertices([made.corners,4,gl.FLOAT]);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,made.order,gl.STATIC_DRAW);
+  made.photo=tex(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_NEAREST);gl.texParameteri(T,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texStorage2D(T,4,gl.RGBA8,made.side,made.side);gl.texSubImage2D(T,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,made.picture);gl.generateMipmap(T);
+  made.program=prog(MESH_V,MESH_F);made.picture.close();delete made.corners;delete made.order;mesh=made;dirty=true;
+ };
+ const meshReady=has.mesh?loadMesh().catch(()=>{has.mesh=meshPacked=false;showLayers()}):null;
+ if(has.mesh){
+  await Promise.race([meshReady,new Promise(done=>setTimeout(done,1500))]);
+  if(!mesh&&has.mesh){$('load').textContent='Building the mesh…';$('load').className='low';meshReady.then(()=>$('load').hidden=true)}
+ }
+ $('load').hidden=!has.mesh||!!mesh;controls();showLayers();
  const draw=(W,H)=>{
   if(canvas.width!=W||canvas.height!=H){canvas.width=W;canvas.height=H}
   const p=current(),{f,r,u}=axes(p.yaw,p.pitch);
@@ -381,7 +454,14 @@ async function main(){
    for(const[k,v]of Object.entries({eye:p.eye,low:p.low,high:p.high,right:r,up:u,forward:f}))at[k]&&gl.uniform3fv(at[k],v);
    gl.uniform2f(at.screen,W,H);gl.uniform1f(at.focal,focal(W,H,p.fov));if(at.heat){gl.uniform1i(at.heat,layers.heat);gl.uniform3fv(at.steps,HEAT.flat())}return at};
   gl.viewport(0,0,W,H);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  if(layers.room&&ready){
+  const solid=layers.mesh&&mesh;
+  if(solid){
+   // The back is invisible. So from outside you look through the walls in front.
+   const at=use(mesh.program,mesh.what);gl.uniform1f(at.across,mesh.side/8);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(T,mesh.photo);gl.uniform1i(at.photo,0);
+   gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.disable(gl.BLEND);gl.drawElements(gl.TRIANGLES,6*mesh.squares,gl.UNSIGNED_INT,0);
+   gl.enable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.disable(gl.DEPTH_TEST);
+  }
+  if(layers.splats&&ready){
    // From outside every splat keeps its plain color. Nobody took photos from there, the rest would be a guess.
    const wanted=[p.amount,...p.eye.map(v=>v*Math.sign(p.amount))];
    if(!tintedFor||wanted.some((v,i)=>Math.abs(v-tintedFor[i])>.01)){
@@ -389,11 +469,12 @@ async function main(){
     [[A,shape,'shape'],[A,tones,'tones'],[T,base,'base']].forEach(([kind,picture,name],i)=>{gl.activeTexture(gl.TEXTURE2+i);gl.bindTexture(kind,picture);gl.uniform1i(tp.u[name],2+i)});
     gl.uniform3fv(tp.u.eye,p.eye);gl.uniform1f(tp.u.amount,p.amount);gl.drawArrays(gl.TRIANGLES,0,3);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);gl.enable(gl.BLEND);
    }
-   const at=use(sp,quad);gl.uniform1f(at.rim,p.rim);gl.uniform1i(at.outside,out&&m.photos.length>0);
+   const at=use(sp,quad);gl.uniform1f(at.rim,p.rim);gl.uniform1i(at.gaps,!!solid);if(solid){gl.enable(gl.DEPTH_TEST);gl.depthMask(false)}gl.uniform1i(at.outside,out&&m.photos.length>0);
    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(T,tint);gl.uniform1i(at.tint,1);
    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(A,shape);gl.uniform1i(at.shape,0);
-   gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,m.splats)}
-  // Splats are see-through and have no depth, so the other layers always show in front of them.
+   gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,m.splats);gl.depthMask(true)}
+  // The other layers always show in front of mesh and splats.
+  gl.clear(gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST);
   if(layers.points){use(pp,dots);gl.drawArrays(gl.POINTS,0,m.points)}
   if(layers.photos){
