@@ -76,7 +76,7 @@ class DevelopPanelTest {
     }
 
     @Test fun qualityOnTheComputerIsOfferedAsDownload() {
-        compose.setContent { MaterialTheme { QualityDialog(true, emptyMap(), setOf(Preset.MEDIUM), false, {}, chosen::add) } }
+        compose.setContent { CameraAppTheme { QualityDialog(true, emptyMap(), setOf(Preset.MEDIUM), false, {}) { chosen += it } } }
         compose.onAllNodesWithText("Download").assertCountEquals(1)
         compose.onNodeWithText("Medium").performClick()
         compose.runOnIdle { assertEquals(listOf(Preset.MEDIUM), chosen) }
