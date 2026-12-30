@@ -125,9 +125,13 @@ vec2 px=mid+ax*offset.x*sqrt(maj)+vec2(-ax.y,ax.x)*offset.y*sqrt(mnr);
 color=vec4(paint(look),al);gl_Position=vec4(2.*px/screen,1.002-.2/(p.z+back),1.);}`;
 const FRAG=`#version 300 es
 precision highp float;precision highp sampler2D;in vec2 offset;flat in vec4 color;uniform bool gaps;uniform sampler2D surface,depths;out vec4 o;
+// Meters from the camera, the reverse of the depth in place().
+float away(float depth){return .1/(1.001-depth);}
 void main(){float a=color.a*exp(-.5*dot(offset,offset));
-// Near its edges the mesh gives way little by little to the splats on and behind it.
-if(gaps){ivec2 at=ivec2(gl_FragCoord.xy);if(gl_FragCoord.z>texelFetch(depths,at,0).r)a*=1.-texelFetch(surface,at,0).a;}
+// Splats and mesh pass into each other without a line: near its edges the mesh gives way to the splats on and behind it,
+// and splats in front of it fade where they come close to it, instead of being cut off by it.
+if(gaps){ivec2 at=ivec2(gl_FragCoord.xy);float ahead=away(texelFetch(depths,at,0).r)-away(gl_FragCoord.z);
+a*=1.-texelFetch(surface,at,0).a*(1.-smoothstep(0.,.3,ahead));}
 if(a<1./255.)discard;o=vec4(color.rgb*a,a);}`;
 // Splats change color with the direction they are seen from. One pixel for each splat, drawn again when the place changes.
 const FULL=`#version 300 es
@@ -213,7 +217,7 @@ async function unpack(packed){
 }
 // How far every corner lies from the nearest open edge along the mesh: 0 at the edge, 255 from FADE meters on.
 function fromEdge(corners,index){
- const FADE=.12,n=index.length,far=new Float32Array(index.reduce((a,b)=>Math.max(a,b),0)+1).fill(FADE),ways=new Float64Array(n);
+ const FADE=.2,n=index.length,far=new Float32Array(index.reduce((a,b)=>Math.max(a,b),0)+1).fill(FADE),ways=new Float64Array(n);
  // An edge that belongs to one square only is open.
  for(let i=0;i<n;i++){const a=index[i],b=index[i&3^3?i+1:i-3];ways[i]=Math.min(a,b)*far.length+Math.max(a,b)}
  ways.sort();for(let i=0;i<n;i++)if(ways[i]!==ways[i-1]&&ways[i]!==ways[i+1])far[Math.floor(ways[i]/far.length)]=far[ways[i]%far.length]=0;

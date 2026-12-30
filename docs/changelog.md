@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-30 (Raumscan am PC: weicher Übergang zwischen Mesh und Splats, #446)** Harte Linien hatten drei Ursachen: den Rand des Mesh, Splats, die knapp vor dem Mesh abgeschnitten wurden, und Farbsprünge zwischen Fotos. Alle drei gehen jetzt weich ineinander über.
 - **2026-12-30 (Raumscan am PC: größeres Sichtfeld, #441)** Innen sieht man 110° statt 69°, einstellbar von 90° bis 120° mit „Field of view“ oder Strg + Mausrad. Der Regler liegt an der Stelle von „Cut height“, das nur noch außen zu sehen ist.
 - **2026-12-30 (Raumscan: Mesh mit weniger Löchern, #437)** Das Mesh nutzt jetzt auch die Entfernungen aus den fertigen Splats. An zwei echten Scans bleiben im Blick der Fotos 3 statt 7 bis 16 % schwarz, die Oberfläche ist etwas genauer. Scans ohne Tiefenkarten bekommen damit ebenfalls ein Mesh.
 - **2026-12-30 (Raumscan: Mesh, #433)** Aus den Tiefenkarten des Handys baut der PC eine echte Oberfläche und legt die Fotos darauf. In der 3D-Ansicht ist sie als „Mesh“ von Anfang an eingeschaltet, die Splats (bisher „Room“) füllen ihre Lücken. Export als GLB für Blender, in „Everything“ liegt jede Ebene als eigene Datei. Das Vorschaubild zeigt das Mesh von außen. Nur für Scans mit Tiefenkarten (#431), Einzelheiten und Messwerte in `docs/room-companion.md`.

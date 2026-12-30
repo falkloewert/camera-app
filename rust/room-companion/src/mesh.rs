@@ -879,6 +879,39 @@ impl Picture {
     }
 }
 
+/// Details up to this size come from the best photos of a place, everything larger is the mean of all that show it.
+/// Otherwise a line shows where the view of one photo ends, because no two photos have quite the same light.
+const TONE_SIZE: f32 = 0.08;
+
+/// A photo in several sizes, each half as large as the one before, to look up its color without the details.
+struct Tones(Vec<Picture>);
+
+impl Tones {
+    fn new(small: Picture) -> Self {
+        let mut all = vec![small];
+        while all.len() < 6 && all.last().is_some_and(|p| p.w.min(p.h) >= 8) {
+            all.push(all[all.len() - 1].smaller(2));
+        }
+        Self(all)
+    }
+
+    /// Mean color around a place, `size` pixels of the photo wide.
+    fn at(&self, u: f32, v: f32, size: f32) -> Vec3 {
+        let level = (size / SMALL as f32)
+            .log2()
+            .clamp(0.0, (self.0.len() - 1) as f32);
+        let one = |level: usize| {
+            let shrink = (SMALL << level) as f32;
+            self.0[level].at((u + 0.5) / shrink - 0.5, (v + 0.5) / shrink - 0.5)
+        };
+        let (from, to) = (level.floor(), level.ceil());
+        lerp(one(from as usize), one(to as usize), level - from)
+    }
+}
+
+/// What one photo gives to the mesh: its colors, and the squares it sees with the score for each.
+type Share = (Tones, Vec<(u32, f32)>);
+
 /// The phone exposes each photo on its own. Compares photos where they show the same square and returns a factor for red,
 /// green and blue of each photo, so that walls do not get patches.
 fn brightness(
@@ -1035,14 +1068,12 @@ fn paint(
     };
     // First look which photos see each square best.
     let picks = std::sync::Mutex::new(vec![[nothing; MOST_PHOTOS]; mesh.quads.len()]);
-    let small: Vec<std::sync::OnceLock<Picture>> =
-        shots.iter().map(|_| Default::default()).collect();
+    let tones: Vec<std::sync::OnceLock<Share>> = shots.iter().map(|_| Default::default()).collect();
     each(&|i| {
         let shot = &shots[i];
         let Some(picture) = open(shot) else {
             return;
         };
-        let _ = small[i].set(picture.smaller(SMALL));
         let view = View::new(shot, mesh);
         let mut found = vec![];
         for (q, quad) in mesh.quads.iter().enumerate() {
@@ -1062,11 +1093,11 @@ fn paint(
             // Pixels per square meter, fading out towards the border of the photo.
             let border = (u.min(shot.lens.w as f32 - u)).min(v.min(shot.lens.h as f32 - v));
             let fade = (border / 200.0).min(1.0);
-            found.push((q, facing * fade / dot(ray, ray).max(0.25)));
+            found.push((q as u32, facing * fade / dot(ray, ray).max(0.25)));
         }
         let mut picks = picks.lock().unwrap();
-        for (q, score) in found {
-            let list = &mut picks[q];
+        for &(q, score) in &found {
+            let list = &mut picks[q as usize];
             if score > list[MOST_PHOTOS - 1].score {
                 list[MOST_PHOTOS - 1] = Pick {
                     shot: i as u32,
@@ -1075,6 +1106,8 @@ fn paint(
                 list.sort_by(|a, b| b.score.total_cmp(&a.score));
             }
         }
+        drop(picks);
+        let _ = tones[i].set((Tones::new(picture.smaller(SMALL)), found));
     });
     let picks = picks.into_inner().unwrap();
 
@@ -1082,9 +1115,30 @@ fn paint(
         let (u, v) = shots[i]
             .lens
             .pixel(shots[i].pose.local(middle(&mesh.quads[q])))?;
-        Some(small[i].get()?.at(u / SMALL as f32, v / SMALL as f32))
+        Some(tones[i].get()?.0.at(u, v, 0.0))
     });
-    drop(small);
+    // Color of a place in a photo without the details, with the brightness of the photo evened out.
+    let tone = |i: usize, p: Vec3| {
+        let local = shots[i].pose.local(p);
+        let (u, v) = shots[i].lens.pixel(local)?;
+        let size = shots[i].lens.fx * TONE_SIZE / -local[2];
+        let c = tones[i].get()?.0.at(u, v, size);
+        Some([0, 1, 2].map(|k| c[k] * gains[i][k]))
+    };
+    let mut mean = vec![[0.0f32; 4]; mesh.position.len()];
+    for (i, seen) in tones.iter().enumerate() {
+        for &(q, score) in seen.get().map_or(&[][..], |t| &t.1) {
+            let quad = &mesh.quads[q as usize];
+            let Some(c) = tone(i, middle(quad)) else {
+                continue;
+            };
+            for &i in quad {
+                let sum = &mut mean[i as usize];
+                (0..3).for_each(|k| sum[k] += c[k] * score);
+                sum[3] += score;
+            }
+        }
+    }
 
     // At a corner the photos of all squares around it count. So neighbors agree there and no seams show.
     let mut corner: Vec<Vec<Pick>> = vec![vec![]; mesh.position.len()];
@@ -1136,6 +1190,9 @@ fn paint(
         let mut found = Vec::with_capacity(wanted[i].len());
         for (q, weights) in &wanted[i] {
             let p = mesh.quads[*q as usize].map(|i| mesh.position[i as usize]);
+            let [Some(a), Some(b), Some(c), Some(d)] = p.map(|p| tone(i, p)) else {
+                continue;
+            };
             let mut patch = [[0.0f32; 4]; TEXELS];
             for (t, texel) in patch.iter_mut().enumerate() {
                 let along = |i: usize| i as f32 / (PATCH - 1) as f32;
@@ -1149,14 +1206,10 @@ fn paint(
                 let Some((u, v)) = shot.lens.pixel(shot.pose.local(place)) else {
                     continue;
                 };
-                let c = picture.at(u, v);
-                let gain = gains[i];
-                *texel = [
-                    c[0] * gain[0] * weight,
-                    c[1] * gain[1] * weight,
-                    c[2] * gain[2] * weight,
-                    weight,
-                ];
+                let color = picture.at(u, v);
+                let own = lerp(lerp(a, b, s), lerp(d, c, s), r);
+                let detail = |k: usize| (color[k] * gains[i][k] - own[k]) * weight;
+                *texel = [detail(0), detail(1), detail(2), weight];
             }
             found.push((*q as usize, patch));
         }
@@ -1168,6 +1221,24 @@ fn paint(
         }
     });
     let mut sums = sums.into_inner().unwrap();
+    for (quad, patch) in mesh.quads.iter().zip(sums.chunks_exact_mut(TEXELS)) {
+        let near = quad.map(|i| mean[i as usize]);
+        // A square without a photo of its own gets its color later, from its neighbors.
+        if near.iter().any(|c| c[3] <= 0.0) {
+            patch.fill([0.0; 4]);
+            continue;
+        }
+        let [a, b, c, d] = near.map(|c| [c[0] / c[3], c[1] / c[3], c[2] / c[3]]);
+        for (t, texel) in patch.iter_mut().enumerate().filter(|(_, t)| t[3] > 0.0) {
+            let along = |i: usize| i as f32 / (PATCH - 1) as f32;
+            let (s, r) = (along(t % PATCH), along(t / PATCH));
+            let all = lerp(lerp(a, b, s), lerp(d, c, s), r);
+            for k in 0..3 {
+                texel[k] = (texel[k] / texel[3] + all[k]).clamp(0.0, 255.0);
+            }
+            texel[3] = 1.0;
+        }
+    }
     let known = spread(mesh, &mut sums);
     let sums: Vec<[f32; 4]> = sums
         .chunks_exact(TEXELS)
