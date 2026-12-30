@@ -12,8 +12,8 @@ private const val TRUNCATION = .12f
 // Overshooting depth fills free space behind a wall. Undershooting depth must push back equally far, or walls drift away.
 private const val BEHIND = 2 * TRUNCATION
 private const val MAX_WEIGHT = 60f
-private const val MIN_WEIGHT = 3f
 private const val WEIGHT_UNIT = 1f / 512
+private const val KNOWN = 3 * 512 // Three close and steady measurements.
 private const val DISTANCE_UNIT = 1f / 32767
 private const val EDGE = .10f
 private const val FAR = 4.5f
@@ -102,6 +102,7 @@ internal class RoomFusion {
         val before = FloatArray(PATCHES)
         val sent = arrayOfNulls<Point>(PATCHES)
         val sentNormal = arrayOfNulls<Point>(PATCHES)
+        var reported = 0
     }
 
     private val blocks = HashMap<Long, Block>()
@@ -257,8 +258,13 @@ internal class RoomFusion {
         if (changed) block.dirty = true
     }
 
+    // Instance copies: reading companion fields costs a check on every access in debug builds.
+    private val across = ACROSS
+    private val corners = CORNER
+    private val faces = FACE
     private val sample = FloatArray(9 * 9 * 9)
-    private val known = BooleanArray(9 * 9 * 9)
+    // 0 unknown, 1 in front of the surface, 2 behind it.
+    private val state = IntArray(9 * 9 * 9)
     private val work = ArrayList<Block>()
     private val scratchCells = ShortArray(CELLS)
     private val scratchLinks = ByteArray(CELLS)
@@ -295,9 +301,14 @@ internal class RoomFusion {
             for (z in if (dz == 0) 0..7 else 8..8) for (y in if (dy == 0) 0..7 else 8..8) for (x in if (dx == 0) 0..7 else 8..8) {
                 val i = corner(x, y, z)
                 val j = cell(x and 7, y and 7, z and 7)
-                known[i] = source != null && source.weight[j] * WEIGHT_UNIT >= MIN_WEIGHT
-                sample[i] = if (source == null) 1f else source.distance[j] * DISTANCE_UNIT
-                if (known[i]) if (sample[i] < 0) negative = true else positive = true
+                if (source == null || source.weight[j] < KNOWN) {
+                    state[i] = 0
+                    continue
+                }
+                val d = source.distance[j].toInt()
+                sample[i] = d * DISTANCE_UNIT
+                if (d < 0) negative = true else positive = true
+                state[i] = if (d < 0) 2 else 1
             }
         }
         block.count = 0
@@ -329,11 +340,11 @@ internal class RoomFusion {
         var q = 0
         for (z in 0 until SIDE) for (y in 0 until SIDE) for (x in 0 until SIDE) {
             val i = corner(x, y, z)
-            if (!known[i]) continue
-            val inside = sample[i] < 0
+            val own = state[i]
+            if (own == 0) continue
             for (axis in 0..2) {
-                val j = i + AXIS[axis]
-                if (!known[j] || (sample[j] < 0) == inside) continue
+                val other = state[i + if (axis == 0) 1 else if (axis == 1) 9 else 81]
+                if (own + other != 3 || other == 0) continue
                 // The four cells around this voxel edge.
                 for (turn in 0..3) {
                     val a = if (turn == 1 || turn == 2) 0 else -1
@@ -352,11 +363,13 @@ internal class RoomFusion {
     /** Mean of the surface crossings on the twelve edges of a cell. False without a surface or with unknown corners. */
     private fun place(x: Int, y: Int, z: Int, n: Int): Boolean {
         val o = corner(x, y, z)
+        val first = state[o]
+        if (first == 0) return false
         var signs = 0
         for (c in 0..7) {
-            val i = o + CORNER[c]
-            if (!known[i]) return false
-            if (sample[i] < 0) signs = signs or (1 shl c)
+            val at = state[o + corners[c]]
+            if (at == 0) return false
+            if (at == 2) signs = signs or (1 shl c)
         }
         if (signs == 0 || signs == 255) return false
         var crossings = 0
@@ -367,14 +380,14 @@ internal class RoomFusion {
         var gy = 0f
         var gz = 0f
         for (c in 0..7) {
-            val a = sample[o + CORNER[c]]
+            val a = sample[o + corners[c]]
             gx += if (c and 1 != 0) a else -a
             gy += if (c and 2 != 0) a else -a
             gz += if (c and 4 != 0) a else -a
             for (axis in 0..2) {
                 val bit = 1 shl axis
                 if (c and bit != 0) continue
-                val b = sample[o + CORNER[c or bit]]
+                val b = sample[o + corners[c or bit]]
                 if ((a < 0) == (b < 0)) continue
                 val t = a / (a - b)
                 crossings++
@@ -391,8 +404,8 @@ internal class RoomFusion {
         scratchNormal[3 * n + 2] = gz
         var links = 0
         for (face in 0..5) {
-            val part = signs and FACE[face]
-            if (part != 0 && part != FACE[face]) links = links or (1 shl face)
+            val part = signs and faces[face]
+            if (part != 0 && part != faces[face]) links = links or (1 shl face)
         }
         scratchLinks[n] = links.toByte()
         return true
@@ -411,7 +424,7 @@ internal class RoomFusion {
             var n = 0
             for (face in 0..5) {
                 if (block.links[v].toInt() and (1 shl face) == 0) continue
-                val ref = across(c, face)
+                val ref = across[6 * c + face]
                 val other = block.near[ref shr 9] ?: continue
                 if (other.count == 0) continue
                 val i = other.vertexOf[ref and 511].toInt()
@@ -433,6 +446,9 @@ internal class RoomFusion {
     private var parent = IntArray(0)
     private var size = IntArray(0)
     private var used = BooleanArray(0)
+    private var solid = BooleanArray(0)
+    // Filling direct buffers value by value is slow on Android.
+    private var buffer = IntArray(0)
 
     private fun root(i: Int): Int {
         var r = i
@@ -461,6 +477,7 @@ internal class RoomFusion {
             parent = IntArray(total * 5 / 4)
             size = IntArray(parent.size)
             used = BooleanArray(parent.size)
+            solid = BooleanArray(parent.size)
         }
         for (i in 0 until total) {
             parent[i] = i
@@ -468,48 +485,79 @@ internal class RoomFusion {
             used[i] = false
         }
         out.reserve(total, quads * 6, total * 6)
+        val longest = max(quads * 6, total * 6)
+        if (buffer.size < longest) buffer = IntArray(longest * 5 / 4)
         for (block in all) for (v in 0 until block.count) for (face in 1..5 step 2) {
             val other = linked(block, v, face)
             if (other >= 0) parent[root(block.base + v)] = root(other)
         }
         for (i in 0 until total) size[root(i)]++
+        for (i in 0 until total) solid[i] = size[root(i)] >= MIN_PATCH
         fading = false
-        for (block in all) if (block.count > 0 || block.sent.any { it != null }) patches(block, seconds, target, change)
-        for (block in all) {
-            val p = block.position[2]
-            for (v in 0 until block.count) {
-                val light = light(block, block.cellOf[v].toInt())
-                out.vertices.putFloat(p[3 * v]).putFloat(p[3 * v + 1]).putFloat(p[3 * v + 2]).putInt(light)
-            }
-            for (q in block.quads.indices step 4) {
-                val a = vertex(block, block.quads[q])
-                val b = vertex(block, block.quads[q + 1])
-                val c = vertex(block, block.quads[q + 2])
-                val d = vertex(block, block.quads[q + 3])
-                if (a < 0 || b < 0 || c < 0 || d < 0 || size[root(a)] < MIN_PATCH) continue
-                out.triangles.put(a).put(b).put(c).put(a).put(c).put(d)
-                used[a] = true
-                used[b] = true
-                used[c] = true
-                used[d] = true
-            }
-        }
+        for (block in all) if (block.count > 0 || block.reported > 0) patches(block, seconds, target, change)
+        var at = 0
+        for (block in all) if (block.count > 0) at = vertices(block, at)
+        out.vertices.asIntBuffer().put(buffer, 0, at)
+        out.vertices.limit(at * 4)
+        at = 0
+        for (block in all) if (block.count > 0) at = faces(block, at)
+        out.triangles.put(buffer, 0, at).flip()
         // No loose threads beyond the last closed face.
+        at = 0
         for (block in all) for (v in 0 until block.count) {
             val id = block.base + v
             if (!used[id]) continue
             for (face in 1..5 step 2) {
                 val other = linked(block, v, face)
-                if (other >= 0 && used[other]) out.lines.put(id).put(other)
+                if (other < 0 || !used[other]) continue
+                buffer[at++] = id
+                buffer[at++] = other
             }
         }
-        out.vertices.flip()
-        out.triangles.flip()
-        out.lines.flip()
+        out.lines.put(buffer, 0, at).flip()
+    }
+
+    private fun vertices(block: Block, start: Int): Int {
+        surround(block)
+        val p = block.position[2]
+        val cells = block.cellOf
+        var at = start
+        for (v in 0 until block.count) {
+            buffer[at++] = p[3 * v].toRawBits()
+            buffer[at++] = p[3 * v + 1].toRawBits()
+            buffer[at++] = p[3 * v + 2].toRawBits()
+            buffer[at++] = light(cells[v].toInt())
+        }
+        return at
+    }
+
+    private fun faces(block: Block, start: Int): Int {
+        val quads = block.quads
+        var at = start
+        for (q in quads.indices step 4) {
+            val a = vertex(block, quads[q])
+            if (a < 0 || !solid[a]) continue
+            val b = vertex(block, quads[q + 1])
+            val c = vertex(block, quads[q + 2])
+            val d = vertex(block, quads[q + 3])
+            if (b < 0 || c < 0 || d < 0) continue
+            buffer[at] = a
+            buffer[at + 1] = b
+            buffer[at + 2] = c
+            buffer[at + 3] = a
+            buffer[at + 4] = c
+            buffer[at + 5] = d
+            at += 6
+            used[a] = true
+            used[b] = true
+            used[c] = true
+            used[d] = true
+        }
+        return at
     }
 
     private fun linked(block: Block, v: Int, face: Int): Int =
-        if (block.links[v].toInt() and (1 shl face) == 0) -1 else vertex(block, across(block.cellOf[v].toInt(), face))
+        if (block.links[v].toInt() and (1 shl face) == 0) -1 else vertex(block, across[6 * block.cellOf[v] + face])
 
     private fun vertex(block: Block, ref: Int): Int {
         val other = block.near[ref shr 9] ?: return -1
@@ -525,7 +573,7 @@ internal class RoomFusion {
         val p = block.position[2]
         val n = block.normal
         for (v in 0 until block.count) {
-            if (size[root(block.base + v)] < MIN_PATCH) continue
+            if (!solid[block.base + v]) continue
             val c = block.cellOf[v].toInt()
             val at = 7 * patch(c and 7, c shr 3 and 7, c shr 6)
             for (i in 0..2) {
@@ -541,7 +589,10 @@ internal class RoomFusion {
             val old = block.sent[i]
             val length = sqrt(sums[at + 3] * sums[at + 3] + sums[at + 4] * sums[at + 4] + sums[at + 5] * sums[at + 5])
             if (count < MIN_MARK_VERTICES || length < 1e-4f) {
-                if (old != null) change(PatchChange(key, null, ORIGIN))
+                if (old != null) {
+                    block.reported--
+                    change(PatchChange(key, null, ORIGIN))
+                }
                 block.sent[i] = null
                 block.light[i] = 0f
                 block.before[i] = 0f
@@ -551,6 +602,7 @@ internal class RoomFusion {
             val normal = Point(sums[at + 3] / length, sums[at + 4] / length, sums[at + 5] / length)
             val turned = block.sentNormal[i]?.let { it.distance2(normal) > .02f } ?: true
             if (old == null || turned || old.distance2(point) > 1e-4f) {
+                if (old == null) block.reported++
                 block.sent[i] = point
                 block.sentNormal[i] = normal
                 change(PatchChange(key, point, normal))
@@ -571,45 +623,69 @@ internal class RoomFusion {
         return (block.color[at] / n shl 16) or (block.color[at + 1] / n shl 8) or (block.color[at + 2] / n)
     }
 
+    // Patches of this block and one more on every side, 4 x 4 x 4. Weight 0 where there is none.
+    private val aroundWeight = FloatArray(64)
+    private val aroundBefore = FloatArray(64)
+    private val aroundNow = FloatArray(64)
+
+    private fun surround(block: Block) {
+        for (z in 0..3) for (y in 0..3) for (x in 0..3) {
+            val i = x + 4 * y + 16 * z
+            val source = block.near[near((x - 1) shr 1, (y - 1) shr 1, (z - 1) shr 1)]
+            val patch = (x - 1 and 1) or (y - 1 and 1 shl 1) or (z - 1 and 1 shl 2)
+            val there = source?.sent?.get(patch) != null
+            aroundWeight[i] = if (there) 1f else 0f
+            aroundBefore[i] = if (there) source!!.before[patch] else 0f
+            aroundNow[i] = if (there) source!!.light[patch] else 0f
+        }
+    }
+
     /** Blends the surrounding patches, so light never ends at a grid line. */
-    private fun light(block: Block, c: Int): Int {
-        val x = ((c and 7) + .5f) / 4 - .5f
-        val y = ((c shr 3 and 7) + .5f) / 4 - .5f
-        val z = ((c shr 6) + .5f) / 4 - .5f
-        val fx = floor(x).toInt()
-        val fy = floor(y).toInt()
-        val fz = floor(z).toInt()
+    private fun light(c: Int): Int {
+        // Patch centres lie at voxel 2 and 6, so the lower neighbour is 0, 1 or 2 in the surroundings.
+        val x = (c and 7) + 2
+        val y = (c shr 3 and 7) + 2
+        val z = (c shr 6) + 2
+        val o = (x shr 2) + 4 * (y shr 2) + 16 * (z shr 2)
+        val fx = ((x and 3) + .5f) / 4
+        val fy = ((y and 3) + .5f) / 4
+        val fz = ((z and 3) + .5f) / 4
         var before = 0f
         var now = 0f
         var sum = 0f
         for (i in 0..7) {
-            val px = fx + (i and 1)
-            val py = fy + (i shr 1 and 1)
-            val pz = fz + (i shr 2)
-            val source = block.near[near(px shr 1, py shr 1, pz shr 1)] ?: continue
-            val patch = (px and 1) or (py and 1 shl 1) or (pz and 1 shl 2)
-            if (source.sent[patch] == null) continue
-            val w = (1 - abs(x - px)) * (1 - abs(y - py)) * (1 - abs(z - pz))
-            before += w * source.before[patch]
-            now += w * source.light[patch]
+            val at = o + (i and 1) + 2 * (i and 2) + 4 * (i and 4)
+            val w = aroundWeight[at] * (if (i and 1 == 0) 1 - fx else fx) *
+                (if (i and 2 == 0) 1 - fy else fy) * (if (i and 4 == 0) 1 - fz else fz)
+            before += w * aroundBefore[at]
+            now += w * aroundNow[at]
             sum += w
         }
         if (sum <= 0) return 0
-        val a = (255 * before / sum).roundToInt()
-        val b = (255 * now / sum).roundToInt()
+        val a = (255 * before / sum + .5f).toInt()
+        val b = (255 * now / sum + .5f).toInt()
         // Bytes in memory order, also on a big endian machine.
-        return if (ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) a or (b shl 8) else (a shl 24) or (b shl 16)
+        return if (littleEndian) a or (b shl 8) else (a shl 24) or (b shl 16)
     }
+
+    private val littleEndian = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN
 
     private companion object {
         const val PATCHES = 8
         val NONE = ShortArray(0)
         val ORIGIN = Point(0f, 0f, 0f)
         val CORNER = IntArray(8) { corner(it and 1, it shr 1 and 1, it shr 2) }
-        val AXIS = intArrayOf(CORNER[1], CORNER[2], CORNER[4])
         // Corners on the faces -x, +x, -y, +y, -z, +z.
         val FACE = IntArray(6) { face ->
             (0..7).filter { (it shr (face / 2) and 1) == face % 2 }.sumOf { 1 shl it }
+        }
+        // The cell behind each face, looked up because this runs for every vertex.
+        val ACROSS = IntArray(CELLS * 6) {
+            val c = it / 6
+            val face = it % 6
+            val d = if (face % 2 == 0) -1 else 1
+            reference((c and 7) + if (face < 2) d else 0, (c shr 3 and 7) + if (face in 2..3) d else 0,
+                (c shr 6) + if (face > 3) d else 0)
         }
 
         fun corner(x: Int, y: Int, z: Int) = x + 9 * (y + 9 * z)
@@ -619,11 +695,6 @@ internal class RoomFusion {
         /** A cell of this or an adjoining block. */
         fun reference(x: Int, y: Int, z: Int) =
             (near(x shr 3, y shr 3, z shr 3) shl 9) or cell(x and 7, y and 7, z and 7)
-        fun across(c: Int, face: Int): Int {
-            val d = if (face % 2 == 0) -1 else 1
-            return reference((c and 7) + if (face < 2) d else 0, (c shr 3 and 7) + if (face in 2..3) d else 0,
-                (c shr 6) + if (face > 3) d else 0)
-        }
         fun key(x: Int, y: Int, z: Int) =
             (x.toLong() and 0x1fffff) or (y.toLong() and 0x1fffff shl 21) or (z.toLong() and 0x1fffff shl 42)
     }
