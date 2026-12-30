@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import kotlin.math.*
 
-internal const val MAX_CAPTURE_FRAMES = 150
+internal const val MAX_CAPTURE_FRAMES = 300
 private const val MIN_CAPTURE_INTERVAL_NS = 220_000_000L
 private const val MAX_LINEAR_SPEED_MPS = 0.55f
 private const val MAX_ANGULAR_SPEED_RAD_S = 0.56f // ~32 deg/s
@@ -110,15 +110,21 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         val nearest = nearestFrame(pose)
         val dist = sqrt(pose.eye.distance2(nearest.pose.eye))
         val angle = viewAngle(pose.back, nearest.pose.back)
-        if (accepted.size < maxFrames) {
-            // Novel viewpoint, or close enough to potentially replace a blurry frame.
-            return dist >= MIN_SPACING_METERS || angle >= MIN_SPACING_ANGLE_RAD ||
-                (dist < REPLACE_DIST_METERS && angle < REPLACE_ANGLE_RAD)
-        }
-        val novelty = combinedDistance(pose, nearest.pose)
-        val (_, pairDist) = mostRedundantFrame()
-        return novelty > pairDist * 1.35f ||
+        return dist >= MIN_SPACING_METERS || angle >= MIN_SPACING_ANGLE_RAD ||
             (dist < REPLACE_DIST_METERS && angle < REPLACE_ANGLE_RAD)
+    }
+
+    /** Only one JPEG may be pending. Commit its visibility after the write succeeds. */
+    fun complete(decision: CaptureDecision.Keep, depth: MiniDepth?, written: Boolean, map: RoomMap): Boolean {
+        val frame = decision.frame
+        val old = decision.evicted
+        // New marks may have appeared while encoding.
+        if (!written || (old != null && !map.coverage.canEvict(old.id, map.marks))) {
+            if (old == null) accepted.remove(frame) else accepted[accepted.indexOf(frame)] = old
+            return false
+        }
+        map.coverage.onPhotoKept(CoveragePhoto(frame.id, frame.pose, frame.intrinsics, depth), old?.id, map.marks)
+        return true
     }
 
     fun evaluate(
@@ -126,6 +132,7 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         pose: LensPose,
         intrinsics: CameraIntrinsicsData,
         metrics: LumaMetrics,
+        canEvict: (CapturedFrame) -> Boolean = { true },
     ): CaptureDecision {
         attempts++
         if (!metrics.usable()) {
@@ -137,7 +144,7 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
             val dist = sqrt(pose.eye.distance2(nearest.pose.eye))
             val angle = viewAngle(pose.back, nearest.pose.back)
             if (dist < REPLACE_DIST_METERS && angle < REPLACE_ANGLE_RAD) {
-                if (metrics.sharpness > nearest.sharpness * REPLACE_SHARPNESS_GAIN) {
+                if (metrics.sharpness > nearest.sharpness * REPLACE_SHARPNESS_GAIN && canEvict(nearest)) {
                     val fresh = makeFrame(pose, intrinsics, metrics.sharpness, timestampNs)
                     val idx = accepted.indexOf(nearest)
                     accepted[idx] = fresh
@@ -161,7 +168,12 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         }
         val nearest = nearestFrame(pose)
         val novelty = combinedDistance(pose, nearest.pose)
-        val (victimIndex, pairDist) = mostRedundantFrame()
+        val victimChoice = mostRedundantFrame(canEvict)
+        if (victimChoice == null) {
+            rejectedRedundant++
+            return CaptureDecision.Reject("budget_locked")
+        }
+        val (victimIndex, pairDist) = victimChoice
         if (novelty <= pairDist * 1.35f) {
             rejectedRedundant++
             return CaptureDecision.Reject("full_not_novel")
@@ -199,23 +211,19 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         return best
     }
 
-    private fun mostRedundantFrame(): Pair<Int, Float> {
-        var bestI = 0
-        var bestJ = 1
-        var bestDist = Float.MAX_VALUE
-        for (i in 0 until accepted.size) {
-            val pi = accepted[i].pose
+    private fun mostRedundantFrame(canEvict: (CapturedFrame) -> Boolean): Pair<Int, Float>? {
+        val distance = FloatArray(accepted.size) { Float.MAX_VALUE }
+        for (i in accepted.indices) {
             for (j in i + 1 until accepted.size) {
-                val d = combinedDistance(pi, accepted[j].pose)
-                if (d < bestDist) {
-                    bestDist = d
-                    bestI = i
-                    bestJ = j
-                }
+                val d = combinedDistance(accepted[i].pose, accepted[j].pose)
+                distance[i] = minOf(distance[i], d)
+                distance[j] = minOf(distance[j], d)
             }
         }
-        val victim = if (accepted[bestI].sharpness <= accepted[bestJ].sharpness) bestI else bestJ
-        return victim to bestDist
+        // Check the closest pair first. Usually only one candidate needs a visibility check.
+        val ranked = accepted.indices.sortedWith(compareBy<Int> { distance[it] }.thenBy { accepted[it].sharpness })
+        val index = ranked.firstOrNull { canEvict(accepted[it]) } ?: return null
+        return index to distance[index]
     }
 
     companion object {

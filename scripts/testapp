@@ -234,8 +234,9 @@ def clean_up():
 def ready(args):
     if not re.fullmatch(r"[^\W_]+(?:[ -][^\W_]+)*", args.name) or len(args.name) > 20:
         sys.exit("--name: höchstens 20 Zeichen, nur Buchstaben, Ziffern, Leerzeichen, Bindestrich.")
-    if args.room_scan and args.name != "Room scan":
-        sys.exit('--room-scan braucht --name "Room scan"')
+    # Without the flag the camera app would silently replace the scanner under the same package.
+    if args.room_scan != (args.name == "Room scan"):
+        sys.exit('--room-scan und --name "Room scan" gehören zusammen')
     info = pull_request(args.pr)
     if info["state"] != "OPEN":
         sys.exit(f"PR {args.pr} ist nicht offen.")

@@ -30,7 +30,6 @@ import com.google.ar.core.Config
 import com.google.ar.core.Session
 import com.google.ar.core.exceptions.UnavailableException
 import de.falkloewert.cameraapp.core.ui.theme.CameraAppTheme
-import java.util.EnumSet
 
 class ScanActivity : ComponentActivity() {
     private var surface by mutableStateOf<GLSurfaceView?>(null)
@@ -59,7 +58,10 @@ class ScanActivity : ComponentActivity() {
                     val view = surface
                     val points = library.points
                     when {
-                        view != null -> Viewfinder(view, guide) { stop(it) }
+                        view != null -> Viewfinder(
+                            view, guide,
+                            pause = { renderer?.pause(it) },
+                        ) { stop(it) }
                         pairing -> PairComputerScreen(
                             hasCameraPermission = hasPermission(),
                             busy = library.pairingBusy,
@@ -150,6 +152,7 @@ class ScanActivity : ComponentActivity() {
             }
             selectHighResCameraConfig(active)
             active.configure(active.config.apply {
+                updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
                 depthMode = Config.DepthMode.AUTOMATIC
                 planeFindingMode = Config.PlaneFindingMode.DISABLED
             })
@@ -158,7 +161,7 @@ class ScanActivity : ComponentActivity() {
             val capture = CaptureRecorder(filesDir)
             recorder = capture
             val probe = RoomRenderer(
-                active, { display?.rotation ?: 0 }, resources.displayMetrics.density,
+                active, { display?.rotation ?: 0 },
                 publish = { runOnUiThread { if (session === active) guide = it } },
                 failure = { runOnUiThread {
                     if (session === active) {
@@ -171,7 +174,8 @@ class ScanActivity : ComponentActivity() {
             renderer = probe
             surface = GLSurfaceView(this).apply {
                 keepScreenOn = true
-                setEGLContextClientVersion(2)
+                setEGLContextClientVersion(3)
+                setEGLConfigChooser(8, 8, 8, 0, 16, 0)
                 setRenderer(probe)
             }
         } catch (e: Exception) {
@@ -182,35 +186,29 @@ class ScanActivity : ComponentActivity() {
     }
 
     private fun selectHighResCameraConfig(active: Session) {
-        val preferred = runCatching {
-            active.getSupportedCameraConfigs(
-                CameraConfigFilter(active).apply {
-                    facingDirection = CameraConfig.FacingDirection.BACK
-                    targetFps = EnumSet.of(CameraConfig.TargetFps.TARGET_FPS_30)
-                },
-            )
-        }.getOrDefault(emptyList())
-        val configs = preferred.ifEmpty {
-            runCatching {
-                active.getSupportedCameraConfigs(
-                    CameraConfigFilter(active).apply {
-                        facingDirection = CameraConfig.FacingDirection.BACK
-                    },
-                )
-            }.getOrDefault(emptyList())
-        }
+        val configs = active.getSupportedCameraConfigs(
+            CameraConfigFilter(active).apply {
+                facingDirection = CameraConfig.FacingDirection.BACK
+                targetFps = java.util.EnumSet.of(CameraConfig.TargetFps.TARGET_FPS_30, CameraConfig.TargetFps.TARGET_FPS_60)
+            },
+        )
         val best = configs
             .filter { it.imageSize.width * it.imageSize.height <= 2_500_000 }
-            .maxByOrNull { it.imageSize.width * it.imageSize.height }
+            .maxWithOrNull(compareBy<CameraConfig> { it.imageSize.width * it.imageSize.height }
+                .thenBy { it.fpsRange.upper })
             ?: configs.minByOrNull { it.imageSize.width * it.imageSize.height }
         if (best != null) {
-            runCatching { active.cameraConfig = best }
+            val original = active.cameraConfig
+            runCatching {
+                active.cameraConfig = best
+                if (!active.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) active.cameraConfig = original
+            }
                 .onFailure { Log.w("RoomScan", "Could not apply high-res camera config", it) }
         }
     }
 
     override fun onPause() {
-        if (surface != null) stop("pause")
+        if (surface != null) stop("background")
         super.onPause()
     }
 
@@ -242,6 +240,7 @@ class ScanActivity : ComponentActivity() {
 
     private fun release() {
         surface = null
+        renderer?.close()
         renderer = null
         recorder?.discard()
         recorder = null

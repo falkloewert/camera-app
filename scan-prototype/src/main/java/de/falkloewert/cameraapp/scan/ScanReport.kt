@@ -11,26 +11,25 @@ internal class ScanReport {
     var stationary = 0
     var pans = 0
     var steps = 0
-    var emptyDepth = 0
     var firstPointMs = -1L
-    var panPoints = 0
-    var stepPoints = 0
 
-    fun sample(type: RoomMap.Sample, elapsed: Long, valid: Boolean, added: Int) {
-        if (!valid) emptyDepth++
-        if (added > 0 && firstPointMs < 0) firstPointMs = elapsed
+    fun sample(type: RoomMap.Sample) {
         when (type) {
-            RoomMap.Sample.PAN -> { pans++; panPoints += added }
-            RoomMap.Sample.STEP -> { steps++; stepPoints += added }
+            RoomMap.Sample.PAN -> pans++
+            RoomMap.Sample.STEP -> steps++
             else -> Unit
         }
+    }
+
+    fun points(count: Int, elapsed: Long) {
+        if (count > 0 && firstPointMs < 0) firstPointMs = elapsed
     }
 
     fun summary(reason: String, elapsed: Long, count: Int, survey: Survey) = listOf(
         "end=$reason durationMs=$elapsed points=$count firstPointMs=$firstPointMs maxOffsetCm=${(survey.furthest * 100).toInt()}",
         "maxSeen=${survey.maxSeen} maxMeasured=${survey.maxMeasured}",
         "tracked=$tracked untracked=$untracked noDepth=$missingDepth repeatedDepth=$repeatedDepth stationary=$stationary",
-        "panSamples=$pans stepSamples=$steps invalidSamples=$emptyDepth panPoints=$panPoints stepPoints=$stepPoints",
+        "panSamples=$pans stepSamples=$steps",
     ).joinToString("\n", postfix = "\n")
 
     companion object {

@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Room scan</string>
-    <string name="intro">Walk slowly through the room and sweep every wall and corner. The app collects sharp photos, you develop them into a 3D room later.</string>
+    <string name="intro">Walk slowly sideways. The room appears out of the dark where photos are taken. Keep dim areas in view until they brighten fully. The edge of the picture flashes with every photo. Pause to look around without taking photos, yellow shows what is missing.</string>
     <string name="photos_count">Photos %1$d</string>
     <string name="services">Uses Google Play Services for AR (ARCore), provided by Google under its privacy policy.</string>
     <string name="privacy">Google Privacy Policy</string>
@@ -13,11 +13,17 @@
     <string name="failed">Could not start or keep the camera running. Close other camera apps and try again.</string>
     <string name="starting">Starting camera…</string>
     <string name="arc">Extend your arm and sweep slowly in an arc</string>
-    <string name="level">Aim across the room</string>
+    <string name="no_depth">Depth unavailable · Move closer or try a detailed area</string>
+    <string name="photos_full">Photos %1$d · Full</string>
+    <string name="photo_limit">All %1$d photos taken · Stop to save the room</string>
+    <string name="pause">Pause photos and show what is missing</string>
+    <string name="resume">Continue taking photos</string>
+    <string name="paused">Paused · Yellow areas need photos</string>
+    <string name="coverage_key">Dark · Unconfirmed　 Outline · More views needed　 Color · Enough views</string>
     <string name="offset">Shift your phone sideways, keeping the same corner in view</string>
-    <string name="right_gap">Pan right to the yellow segment</string>
-    <string name="left_gap">Pan left to the yellow segment</string>
-    <string name="coverage">Room map · Directions viewed %1$d · With confirmed points %2$d</string>
+    <string name="right_gap">Pan right to the yellow dot</string>
+    <string name="left_gap">Pan left to the yellow dot</string>
+    <string name="coverage">Room map · Directions with photos %1$d · Enough views %2$d</string>
     <string name="find_corner">Finding position · Aim at a detailed corner</string>
     <string name="light">More light needed · Try a brighter corner</string>
     <string name="slow">Slow down and hold the corner in view</string>
@@ -28,7 +34,7 @@
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="storage">Photos stay on this phone until you delete the scan, or are sent directly to your paired computer on your local network to develop. The computer keeps photos and 3D room until you delete them there. Point clouds and 3D rooms in Downloads → Room scans may reveal private details.</string>
+    <string name="storage">Photos and depth images stay on this phone until you delete the scan. To develop, they are sent directly to your paired computer on your local network. The computer keeps them and the 3D room until you delete them there. Point clouds and 3D rooms in Downloads → Room scans may reveal private details.</string>
     <string name="gallery">Saved scans</string>
     <string name="next_area">Move to a new part of the room</string>
     <string name="loading">Opening scan…</string>
@@ -56,6 +62,14 @@
         <item quantity="other">%1$d photos · Not developed</item>
     </plurals>
     <string name="develop">Develop</string>
+    <string name="develop_again">Develop again</string>
+    <string name="quality">Quality</string>
+    <string name="quality_detail">More time gives sharper details. You can leave the app meanwhile.</string>
+    <string name="quality_detail_again">More time gives sharper details. The new 3D room replaces this one when it is ready.</string>
+    <string name="quality_light">Light</string>
+    <string name="quality_medium">Medium</string>
+    <string name="quality_maximum">Maximum</string>
+    <string name="about_minutes">About %1$d min</string>
     <string name="quick_preview">Quick preview</string>
     <string name="develop_question">Develop this room?</string>
     <string name="develop_detail">Your phone turns the photos into a 3D room. It gets warm and slow while it works, so plug it in. You can leave the app or turn off the screen.\n\nDevelop takes about 40 minutes. Quick preview takes about 2 minutes, stays blurry and shows where photos are missing.</string>

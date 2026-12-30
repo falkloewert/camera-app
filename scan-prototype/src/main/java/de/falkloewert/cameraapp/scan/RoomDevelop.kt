@@ -23,9 +23,14 @@ internal object RoomDevelop {
 }
 
 /** Presets are defined once in rust/room-develop so phone and PC always match. */
-internal enum class Preset(val steps: Int) {
+internal enum class Preset(val steps: Int = 0, val freeMegabytes: Long = 150) {
     PREVIEW(500),
-    FULL(4500);
+    FULL(4500),
+
+    /** Only on a computer, which reports the number of steps itself. */
+    MEDIUM,
+    /** Up to 240 MB, twice for a moment. */
+    MAXIMUM(freeMegabytes = 600);
 
     val options: Array<String> get() = arrayOf(name)
 }

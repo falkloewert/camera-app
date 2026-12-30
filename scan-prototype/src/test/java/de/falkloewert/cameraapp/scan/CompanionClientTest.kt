@@ -63,6 +63,11 @@ class CompanionClientTest {
             val names = zf.entries().toList().map { it.name }.sorted()
             assertEquals(listOf("images/frame_0000.jpg", "points3d.ply", "transforms.json"), names)
         }
+        File(cap, "depth.bin.gz").writeBytes(byteArrayOf(4, 5))
+        CompanionClient.packCaptureZip(cap, zipFile)
+        ZipFile(zipFile).use { zf ->
+            assertArrayEquals(byteArrayOf(4, 5), zf.getInputStream(zf.getEntry("depth.bin.gz")).readBytes())
+        }
     }
 
     @Test
@@ -95,5 +100,19 @@ class CompanionClientTest {
             assertTrue("Expected strictly increasing percent: $stages", stages[i] > stages[i - 1])
         }
         assertTrue(stages.last() in 95..99)
+    }
+
+    @Test
+    fun remoteRunFollowsTheQualityAndStepsOfTheComputer() {
+        val status = CompanionClient.parseStatus(
+            """{"stamp":"20261230-140000-001","preset":"MAXIMUM","state":"running","stage":3,"step":15000,"total_steps":30000,"splats":9}""",
+        )
+        assertEquals(Preset.MAXIMUM, status.preset)
+        val run = DevelopRun(status.stamp, status.preset, stage = status.stage, step = status.step, totalSteps = status.totalSteps, remote = true)
+        assertEquals(51, run.percent)
+        // Before the computer has said how long it will take.
+        assertEquals(10, run.copy(step = 0, totalSteps = 0).percent)
+        val old = CompanionClient.parseStatus("""{"stamp":"20261230-140000-001","state":"done","total_steps":4500}""")
+        assertEquals(Preset.FULL, old.preset)
     }
 }
