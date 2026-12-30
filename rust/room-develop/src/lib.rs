@@ -90,13 +90,9 @@ pub fn develop(
     } else {
         preset.to_vec()
     };
-    let config = TrainStreamConfig::try_parse_from(
-        ["brush"]
-            .into_iter()
-            .map(String::from)
-            .chain(resolved),
-    )
-    .map_err(|e| e.to_string())?;
+    let config =
+        TrainStreamConfig::try_parse_from(["brush"].into_iter().map(String::from).chain(resolved))
+            .map_err(|e| e.to_string())?;
     train(&refined, &export, config)?;
 
     PROGRESS.stage.store(SAVING, Relaxed);
