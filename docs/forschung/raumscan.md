@@ -8,7 +8,9 @@ Ziel von [#411](https://github.com/falkloewert/camera-app/issues/411) ist eine r
 
 ## Kamerawechsel zwischen CameraX und ARCore (30.12., #445)
 
-`ScanCameraTest` am Pixel 9 Pro, 20 Runden im selben Prozess, auf beiden Seiten je ein echtes Bild, kein Fehler. Vom Öffnen der Sitzung bis nach dem Schließen braucht ARCore 0,72 bis 0,77 s, CameraX vom Anmelden bis zur bestätigten Freigabe rund 0,35 s (Runden 18 bis 20). Bedingung ist das Warten auf `awaitClosed` nach dem Abmelden. ARCore ohne diese Bestätigung zu starten wurde nicht versucht. Der Test enthält nicht die Oberfläche der App und keine langen Scans.
+`ScanCameraTest` am Pixel 9 Pro, 20 Runden im selben Prozess, auf beiden Seiten je ein echtes Bild, kein Fehler. Vom Öffnen der Sitzung bis nach dem Schließen braucht ARCore 0,72 bis 0,77 s, CameraX vom Anmelden bis zur bestätigten Freigabe rund 0,35 s (Runden 18 bis 20). Bedingung ist das Warten auf `awaitClosed` nach dem Abmelden. ARCore ohne diese Bestätigung zu starten wurde nicht versucht. Der Test enthält nicht die Oberfläche der App und keine langen Scans. In der App einzeln geprüft: Start und Zurück, Zurück 0,3 s nach dem Auslöser, Home 0,5 s nach dem Auslöser, danach Foto und Video. Nach Home hielt niemand mehr die Kamera.
+
+**Per adb kopierte Dateien** unter `Android/data/<App>` liest die App nur über eine ACL. `mktemp -d` und `tar` legen Ordner nur für den Besitzer an und sperren sie damit aus, der Import scheiterte dann. `scripts/import-scans` setzt deshalb die Gruppenrechte.
 
 ## Versuche und Messwerte
 

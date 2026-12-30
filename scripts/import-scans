@@ -42,6 +42,11 @@ def inventory():
     return "\n".join(lines) + "\n"
 
 
+def readable(folder):
+    """mktemp and tar keep owner-only modes. They mask the ACL that lets the app read files made by adb."""
+    shell(f"chmod -R ug+rwX {folder}")
+
+
 def main():
     if not shell(f"pm path {args.target}").startswith("package:"):
         sys.exit("Camera app missing")
@@ -53,6 +58,8 @@ def main():
     print(f"{manifest.count('transforms.json')} packages, {manifest.count('.jpg')} photos, "
           f"{manifest.count('  scans/')} PLY files.")
     if status:
+        if status == "staged":
+            readable(f"{root}/{key}.ready")
         print(status)
         return
     stage = shell(f"mktemp -d {root}/transfer.XXXXXXXX")
@@ -72,6 +79,7 @@ def main():
         shell(f"cd {stage} && mkdir -p captures scans && find captures scans -type f -exec sha256sum {{}} + | LC_ALL=C sort > manifest")
         if shell(f"sha256sum {stage}/manifest").split()[0] != key:
             sys.exit("Invalid manifest")
+        readable(stage)
         shell(f"mv {stage} {root}/{key}.ready")
         print("Verified staging copy. Open the updated app, then rerun to check for 'imported'.")
     finally:
