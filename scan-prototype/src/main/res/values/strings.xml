@@ -102,4 +102,17 @@
     <string name="develop_pc_busy">Computer is busy with another scan. Try again in a moment.</string>
     <string name="develop_pc_full">Not enough free space on the computer.</string>
     <string name="develop_pc_failed">Could not develop on computer. The photos are safe, try again.</string>
+    <string name="style_dark_hatch">Dark + hatch</string>
+    <string name="style_darken">Darken</string>
+    <string name="style_hatch">Hatch</string>
+    <string name="style_color">Color</string>
+    <string name="slow_down">Slow down</string>
+    <string name="more_light">More light needed</string>
+    <string name="too_far">Too far to check</string>
+    <string name="step_sideways">Step sideways for more angles</string>
+    <string name="budget_locked">Photo limit reached · Stop to save</string>
+    <string name="coverage_missing">Missing</string>
+    <string name="coverage_few">Few</string>
+    <string name="coverage_enough">Enough</string>
+    <string name="coverage_gaps_note">Some areas have few photos</string>
 </resources>

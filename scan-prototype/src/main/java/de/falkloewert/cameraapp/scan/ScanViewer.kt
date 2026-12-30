@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -83,7 +84,7 @@ internal fun ScanScreen(
         if (entry?.splats != null) {
             Room(library, entry, Modifier.weight(1f).fillMaxWidth())
         } else {
-            Sketch(points, Modifier.weight(1f).fillMaxWidth())
+            Sketch(points, library.coverage, Modifier.weight(1f).fillMaxWidth())
         }
         when {
             library.error != 0 -> Text(stringResource(library.error), color = MaterialTheme.colorScheme.error)
@@ -97,6 +98,7 @@ internal fun ScanScreen(
                 run = library.run,
                 companion = library.companion,
                 pcOnline = library.pcOnline,
+                coverage = library.coverage,
                 cancel = library::cancelRun,
                 develop = { preset, remote -> develop(entry, preset, remote) },
             )
@@ -118,6 +120,7 @@ internal fun DevelopPanel(
     run: DevelopRun?,
     companion: PairedComputer?,
     pcOnline: ReachableComputer?,
+    coverage: ByteArray? = null,
     cancel: () -> Unit,
     develop: (Preset, ReachableComputer?) -> Unit,
 ) {
@@ -159,6 +162,16 @@ internal fun DevelopPanel(
         companion != null -> stringResource(R.string.computer_offline_only, companion.name)
         else -> pluralStringResource(R.plurals.state_raw, entry.photos, entry.photos)
     }
+    val hasCoverageGaps = entry.preview != null && coverage != null && coverage.isNotEmpty() &&
+        coverage.count { it == CoverageLevel.ENOUGH.byteValue } * 5 < coverage.size * 3
+    if (hasCoverageGaps) {
+        Text(
+            stringResource(R.string.coverage_gaps_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFFFEE75C),
+            textAlign = TextAlign.Center,
+        )
+    }
     val canStart = run?.running != true && (pcReady != null || (pcBusyOther == null && RoomDevelop.available))
     Text(note, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
     Button(
@@ -197,12 +210,17 @@ internal fun DevelopPanel(
 }
 
 @Composable
-private fun Sketch(points: List<Point>, modifier: Modifier) {
+private fun Sketch(points: List<Point>, coverage: ByteArray?, modifier: Modifier) {
     var view by remember { mutableStateOf(Viewpoint()) }
+    val validCoverage = coverage?.takeIf { it.size == points.size }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(pluralStringResource(R.plurals.count, points.size, points.size))
+        if (validCoverage != null) {
+            CoverageLegend()
+        } else {
+            Text(pluralStringResource(R.plurals.count, points.size, points.size))
+        }
         if (points.isEmpty()) return@Column
-        CloudView(points, Modifier.weight(1f).fillMaxWidth(), view)
+        CloudView(points, Modifier.weight(1f).fillMaxWidth(), view, validCoverage)
         Text(stringResource(R.string.gesture), style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { view.yaw += PI.toFloat() / 4 }) { Text(stringResource(R.string.rotate)) }
@@ -219,6 +237,27 @@ private fun Sketch(points: List<Point>, modifier: Modifier) {
             }
             TextButton(onClick = { view = Viewpoint() }) { Text(stringResource(R.string.reset)) }
         }
+    }
+}
+
+@Composable
+private fun CoverageLegend() {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(vertical = 4.dp),
+    ) {
+        LegendDot(Color(0xFFE53935), stringResource(R.string.coverage_missing))
+        LegendDot(Color(0xFFFEE75C), stringResource(R.string.coverage_few))
+        LegendDot(Color(0xFFE0F2E9), stringResource(R.string.coverage_enough))
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(color, CircleShape))
+        Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -242,10 +281,10 @@ private fun Modifier.navigate(view: Viewpoint) = pointerInput(view) {
 }
 
 @Composable
-internal fun CloudView(points: List<Point>, modifier: Modifier) = CloudView(points, modifier, null)
+internal fun CloudView(points: List<Point>, modifier: Modifier) = CloudView(points, modifier, null, null)
 
 @Composable
-private fun CloudView(points: List<Point>, modifier: Modifier, controls: Viewpoint?) {
+private fun CloudView(points: List<Point>, modifier: Modifier, controls: Viewpoint?, coverage: ByteArray?) {
     val view = controls ?: remember { Viewpoint() }
     val origin = remember(points) {
         Point((points.minOf { it.x } + points.maxOf { it.x }) / 2,
@@ -262,7 +301,8 @@ private fun CloudView(points: List<Point>, modifier: Modifier, controls: Viewpoi
         val forward = sin(view.tilt)
         val focus = center + view.pan
         val dot = if (controls == null) .85.dp.toPx() else 1.6.dp.toPx() * sqrt(view.zoom)
-        for (p in points) {
+        for (i in points.indices) {
+            val p = points[i]
             val x = p.x - origin.x
             val y = p.y - origin.y
             val z = p.z - origin.z
@@ -270,7 +310,13 @@ private fun CloudView(points: List<Point>, modifier: Modifier, controls: Viewpoi
             val screen = focus + Offset(c * x - s * z, forward * back - up * y) * scale
             if (screen.x < -dot || screen.x > size.width + dot || screen.y < -dot || screen.y > size.height + dot) continue
             val depth = (up * back + forward * y) / radius
-            drawCircle(Color(p.rgb or 0xff000000.toInt()), dot * (1f + .2f * depth), screen, .82f + .18f * depth)
+            val color = when (coverage?.get(i)) {
+                CoverageLevel.MISSING.byteValue -> Color(0xFFE53935)
+                CoverageLevel.FEW.byteValue -> Color(0xFFFEE75C)
+                CoverageLevel.ENOUGH.byteValue -> Color(0xFFE0F2E9)
+                else -> Color(p.rgb or 0xff000000.toInt())
+            }
+            drawCircle(color, dot * (1f + .2f * depth), screen, .82f + .18f * depth)
         }
     }
 }

@@ -36,6 +36,7 @@ internal class CaptureRecorder(private val rootDir: File) {
     }
     private val pendingWrites = AtomicInteger(0)
     private val writtenFiles = HashSet<String>()
+    private val frameDepths = HashMap<Int, MiniDepth?>()
     private val pool = ArrayDeque<ByteArray>()
     private var closed = false
     var imageWidth = 0
@@ -44,6 +45,8 @@ internal class CaptureRecorder(private val rootDir: File) {
         private set
     private var maxLumaSeen = 0f
     private var maxSharpSeen = 0f
+    var lastBlurryNs = 0L
+        private set
 
     init {
         stagingDir.deleteRecursively()
@@ -51,14 +54,16 @@ internal class CaptureRecorder(private val rootDir: File) {
     }
 
     val count: Int get() = selector.frames.size
+    val isMovingTooFast: Boolean get() = selector.isMovingTooFast()
+    val budgetLocked: Boolean get() = selector.budgetLocked
 
     fun trackMotion(timestampNs: Long, pose: LensPose) {
         if (!closed) selector.trackMotion(timestampNs, pose)
     }
 
-    fun wants(timestampNs: Long, pose: LensPose): Boolean {
+    fun wants(timestampNs: Long, pose: LensPose, canEvict: (CapturedFrame) -> Boolean = { true }): Boolean {
         if (closed || pendingWrites.get() >= MAX_PENDING_WRITES) return false
-        return selector.wants(timestampNs, pose)
+        return selector.wants(timestampNs, pose, canEvict)
     }
 
     fun tryCapture(
@@ -66,13 +71,15 @@ internal class CaptureRecorder(private val rootDir: File) {
         pose: LensPose,
         image: Image,
         cameraIntrinsics: CameraIntrinsics,
-    ) {
-        if (closed || pendingWrites.get() >= MAX_PENDING_WRITES) return
+        miniDepth: MiniDepth? = null,
+        canEvict: (CapturedFrame) -> Boolean = { true },
+    ): CaptureDecision.Keep? {
+        if (closed || pendingWrites.get() >= MAX_PENDING_WRITES) return null
         val w = image.width
         val h = image.height
-        if (w < 4 || h < 4 || w % 2 != 0 || h % 2 != 0) return
+        if (w < 4 || h < 4 || w % 2 != 0 || h % 2 != 0) return null
         val planes = image.planes
-        if (planes.size < 3) return
+        if (planes.size < 3) return null
         val yPlane = planes[0]
         imageWidth = w
         imageHeight = h
@@ -92,9 +99,14 @@ internal class CaptureRecorder(private val rootDir: File) {
             cx = principal[0] * scaleX,
             cy = principal[1] * scaleY,
         )
-        when (val decision = selector.evaluate(timestampNs, pose, intrinsics, metrics)) {
-            is CaptureDecision.Reject -> return
+        when (val decision = selector.evaluate(timestampNs, pose, intrinsics, metrics, canEvict)) {
+            is CaptureDecision.Reject -> {
+                if (decision.reason == "blurry_or_dark") lastBlurryNs = timestampNs
+                return null
+            }
             is CaptureDecision.Keep -> {
+                frameDepths[decision.frame.id] = miniDepth
+                decision.evicted?.let { frameDepths.remove(it.id) }
                 imageWidth = w
                 imageHeight = h
                 val needed = w * h * 3 / 2
@@ -131,6 +143,7 @@ internal class CaptureRecorder(private val rootDir: File) {
                         pendingWrites.decrementAndGet()
                     }
                 }
+                return decision
             }
         }
     }
@@ -161,6 +174,10 @@ internal class CaptureRecorder(private val rootDir: File) {
             if (hasPly) {
                 FileOutputStream(File(stagingDir, "points3d.ply")).buffered().use {
                     NerfstudioWriter.writePointsPly(it, points)
+                }
+                val keptCoverage = kept.map { f -> CoveragePhoto(f.id, f.pose, f.intrinsics, frameDepths[f.id]) }
+                FileOutputStream(File(stagingDir, "coverage.bin")).buffered().use {
+                    CoverageModel.writeCoverageBin(it, points, keptCoverage)
                 }
             }
             FileOutputStream(File(stagingDir, "transforms.json")).buffered().use {

@@ -18,11 +18,14 @@ internal class Survey {
     private val stations = ArrayDeque<Station>()
     private var station: Station? = null
     private var north: Float? = null
-    private var c = 1f
-    private var s = 0f
+    internal var c = 1f
+        private set
+    internal var s = 0f
+        private set
     private val path = mutableListOf<PlanPoint?>()
     private var eye = PlanPoint(0f, 0f)
     private var heading: Float? = null
+    private var lookingUp = false
     private var sector = 0
     private var direction = 1
     var maxSeen = 0
@@ -64,8 +67,10 @@ internal class Survey {
         }
         if (!horizontal) {
             heading = null
+            lookingUp = forward.y > .45f
             return
         }
+        lookingUp = false
         val angle = yaw - checkNotNull(north)
         val next = (angle * SECTORS / TURN).roundToInt().mod(SECTORS)
         if (heading != null && next != sector) direction = if ((next - sector).mod(SECTORS) <= SECTORS / 2) 1 else -1
@@ -84,12 +89,13 @@ internal class Survey {
         }
     }
 
-    private fun gapOffset(): Int? {
+    private fun gapOffset(coveredMask: Int? = null): Int? {
         val here = station ?: return null
         if (heading == null) return null
+        val mask = coveredMask ?: here.seen
         for (i in 1..SECTORS / 2) {
             for (step in listOf(i * direction, -i * direction)) {
-                if (here.seen and (1 shl (sector + step).mod(SECTORS)) == 0) return step
+                if (mask and (1 shl (sector + step).mod(SECTORS)) == 0) return step
             }
         }
         return null
@@ -104,7 +110,38 @@ internal class Survey {
         return if (gap > 0) R.string.right_gap else R.string.left_gap
     }
 
-    fun snapshot(marks: Collection<RoomMap.Mark>): FloorPlan? {
+    /**
+     * Coverage-aware hint: reports real capture blockers (speed, light, budget, out-of-range),
+     * allows ceiling scanning without pushing back to horizon, and only nudges sideways after
+     * dwelling 2.5 s on an under-covered surface.
+     */
+    fun coverageHint(
+        elapsed: Long,
+        centerLevel: CoverageLevel?,
+        centerDwellMs: Long,
+        movingTooFast: Boolean,
+        recentBlurry: Boolean,
+        budgetLocked: Boolean,
+        enoughMask: Int,
+    ): Int {
+        if (budgetLocked) return R.string.budget_locked
+        if (movingTooFast) return R.string.slow_down
+        if (recentBlurry) return R.string.more_light
+        if (centerLevel == null && centerDwellMs >= 1500) return R.string.too_far
+        if (elapsed < 3000 && enoughMask == 0) return R.string.arc
+        if (centerLevel == CoverageLevel.FEW && centerDwellMs >= 2500) return R.string.step_sideways
+        if (heading == null) return if (lookingUp) 0 else R.string.level
+        if (centerLevel == CoverageLevel.ENOUGH) {
+            val gap = gapOffset(enoughMask) ?: return R.string.next_area
+            return if (gap > 0) R.string.right_gap else R.string.left_gap
+        }
+        return 0
+    }
+
+    fun snapshot(
+        marks: Collection<RoomMap.Mark>,
+        coverageSectors: Pair<Int, Int>? = null,
+    ): FloorPlan? {
         val here = station ?: return null
         // Collapse vertical stacks into 15 cm footprints before handing off to the UI.
         val walls = HashSet<PlanPoint>()
@@ -113,7 +150,12 @@ internal class Survey {
             if (abs(p.y) > 1.1f) continue
             walls.add(PlanPoint(round((c * p.x + s * p.z) / .15f) * .15f, round((-s * p.x + c * p.z) / .15f) * .15f))
         }
-        return FloorPlan(path.toList(), walls.toList(), eye, heading, here.seen, here.measured,
-            gapOffset()?.let { (sector + it).mod(SECTORS) })
+        val seenMask = coverageSectors?.first ?: here.seen
+        val enoughMask = coverageSectors?.second ?: here.measured
+        val gap = if (coverageSectors != null) gapOffset(enoughMask) else gapOffset()
+        return FloorPlan(
+            path.toList(), walls.toList(), eye, heading, seenMask, enoughMask,
+            gap?.let { (sector + it).mod(SECTORS) },
+        )
     }
 }

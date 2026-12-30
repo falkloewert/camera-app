@@ -17,14 +17,21 @@ class ScanOverlayTest {
         survey.confirmDirection()
         survey.aim(Point(.8f, 0f, 0f), Point(.5f, 0f, -.866f))
         val wall = List(48) { RoomMap.Mark(Point(it * .1f - 2f, 0f, -2f), 1f) }
-        val guide = Guide(wall.size, R.string.offset, survey.snapshot(wall))
+        val guide = Guide(wall.size, R.string.step_sideways, survey.snapshot(wall), views = 12)
         var stopped = false
+        var style = OverlayStyle.DARK_HATCH
         compose.activityRule.scenario.onActivity { activity ->
-            activity.setContent { CameraAppTheme { ScanOverlay(guide) { stopped = true } } }
+            activity.setContent {
+                CameraAppTheme {
+                    ScanOverlay(guide, style, onCycleStyle = { style = style.next() }) { stopped = true }
+                }
+            }
         }
         compose.onNodeWithContentDescription("Room map · Directions viewed 2 · With confirmed points 1").assertIsDisplayed()
-        compose.onNodeWithText("48 points").assertIsDisplayed()
-        compose.onNodeWithText(compose.activity.getString(R.string.offset)).assertIsDisplayed()
+        compose.onNodeWithText("Photos 12").assertIsDisplayed()
+        compose.onNodeWithText("Dark + hatch").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(style == OverlayStyle.DARKEN) }
+        compose.onNodeWithText(compose.activity.getString(R.string.step_sideways)).assertIsDisplayed()
         compose.onNodeWithContentDescription("Stop room scan").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(stopped) }
     }

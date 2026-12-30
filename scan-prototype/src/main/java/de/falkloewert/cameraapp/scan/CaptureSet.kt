@@ -73,6 +73,10 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         private set
     var evictedRedundant = 0
         private set
+    var budgetLocked = false
+        private set
+    var lastRejectReason: String? = null
+        private set
 
     private var nextId = 0
     private var lastCaptureNs = Long.MIN_VALUE / 4
@@ -100,7 +104,7 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
     fun isMovingTooFast(): Boolean =
         lastLinearSpeed > MAX_LINEAR_SPEED_MPS || lastAngularSpeed > MAX_ANGULAR_SPEED_RAD_S
 
-    fun wants(timestampNs: Long, pose: LensPose): Boolean {
+    fun wants(timestampNs: Long, pose: LensPose, canEvict: (CapturedFrame) -> Boolean = { true }): Boolean {
         if (timestampNs - lastCaptureNs < MIN_CAPTURE_INTERVAL_NS) return false
         if (isMovingTooFast()) {
             rejectedFast++
@@ -111,14 +115,20 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         val dist = sqrt(pose.eye.distance2(nearest.pose.eye))
         val angle = viewAngle(pose.back, nearest.pose.back)
         if (accepted.size < maxFrames) {
+            budgetLocked = false
             // Novel viewpoint, or close enough to potentially replace a blurry frame.
             return dist >= MIN_SPACING_METERS || angle >= MIN_SPACING_ANGLE_RAD ||
                 (dist < REPLACE_DIST_METERS && angle < REPLACE_ANGLE_RAD)
         }
+        if (dist < REPLACE_DIST_METERS && angle < REPLACE_ANGLE_RAD) return true
         val novelty = combinedDistance(pose, nearest.pose)
-        val (_, pairDist) = mostRedundantFrame()
-        return novelty > pairDist * 1.35f ||
-            (dist < REPLACE_DIST_METERS && angle < REPLACE_ANGLE_RAD)
+        val victim = mostRedundantFrame(canEvict)
+        if (victim == null) {
+            budgetLocked = true
+            return false
+        }
+        budgetLocked = false
+        return novelty > victim.second * 1.35f
     }
 
     fun evaluate(
@@ -126,10 +136,12 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         pose: LensPose,
         intrinsics: CameraIntrinsicsData,
         metrics: LumaMetrics,
+        canEvict: (CapturedFrame) -> Boolean = { true },
     ): CaptureDecision {
         attempts++
         if (!metrics.usable()) {
             rejectedBlurry++
+            lastRejectReason = "blurry_or_dark"
             return CaptureDecision.Reject("blurry_or_dark")
         }
         if (accepted.isNotEmpty()) {
@@ -143,13 +155,16 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
                     accepted[idx] = fresh
                     lastCaptureNs = timestampNs
                     replacedSharper++
+                    lastRejectReason = null
                     return CaptureDecision.Keep(fresh, evicted = nearest)
                 }
                 rejectedRedundant++
+                lastRejectReason = "duplicate"
                 return CaptureDecision.Reject("duplicate")
             }
             if (accepted.size < maxFrames && dist < MIN_SPACING_METERS && angle < MIN_SPACING_ANGLE_RAD) {
                 rejectedRedundant++
+                lastRejectReason = "too_close"
                 return CaptureDecision.Reject("too_close")
             }
         }
@@ -157,13 +172,23 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
             val fresh = makeFrame(pose, intrinsics, metrics.sharpness, timestampNs)
             accepted.add(fresh)
             lastCaptureNs = timestampNs
+            budgetLocked = false
+            lastRejectReason = null
             return CaptureDecision.Keep(fresh)
         }
         val nearest = nearestFrame(pose)
         val novelty = combinedDistance(pose, nearest.pose)
-        val (victimIndex, pairDist) = mostRedundantFrame()
+        val victimChoice = mostRedundantFrame(canEvict)
+        if (victimChoice == null) {
+            budgetLocked = true
+            rejectedRedundant++
+            lastRejectReason = "budget_locked"
+            return CaptureDecision.Reject("budget_locked")
+        }
+        val (victimIndex, pairDist) = victimChoice
         if (novelty <= pairDist * 1.35f) {
             rejectedRedundant++
+            lastRejectReason = "full_not_novel"
             return CaptureDecision.Reject("full_not_novel")
         }
         val victim = accepted[victimIndex]
@@ -171,6 +196,8 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         accepted[victimIndex] = fresh
         lastCaptureNs = timestampNs
         evictedRedundant++
+        budgetLocked = false
+        lastRejectReason = null
         return CaptureDecision.Keep(fresh, evicted = victim)
     }
 
@@ -199,23 +226,28 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         return best
     }
 
-    private fun mostRedundantFrame(): Pair<Int, Float> {
-        var bestI = 0
-        var bestJ = 1
+    private fun mostRedundantFrame(canEvict: (CapturedFrame) -> Boolean): Pair<Int, Float>? {
+        var bestVictim = -1
         var bestDist = Float.MAX_VALUE
         for (i in 0 until accepted.size) {
             val pi = accepted[i].pose
             for (j in i + 1 until accepted.size) {
                 val d = combinedDistance(pi, accepted[j].pose)
-                if (d < bestDist) {
+                if (d >= bestDist) continue
+                val first = if (accepted[i].sharpness <= accepted[j].sharpness) i else j
+                val second = if (first == i) j else i
+                val chosen = when {
+                    canEvict(accepted[first]) -> first
+                    canEvict(accepted[second]) -> second
+                    else -> -1
+                }
+                if (chosen >= 0) {
                     bestDist = d
-                    bestI = i
-                    bestJ = j
+                    bestVictim = chosen
                 }
             }
         }
-        val victim = if (accepted[bestI].sharpness <= accepted[bestJ].sharpness) bestI else bestJ
-        return victim to bestDist
+        return if (bestVictim >= 0) bestVictim to bestDist else null
     }
 
     companion object {

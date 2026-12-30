@@ -27,6 +27,10 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
     val marks: Collection<Mark> get() = confirmed.values
     var totalAdded = 0
         private set
+    var lastAddedMark: Mark? = null
+        private set
+    var thinned = false
+        private set
     private var lastTime = 0L
     private var lastEye: Point? = null
     private var translated = false
@@ -79,6 +83,8 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
 
     /** True when this ray agrees with a retained point. */
     fun observe(p: Point, seconds: Float, color: () -> Int = { p.rgb }): Boolean {
+        lastAddedMark = null
+        thinned = false
         if (sample == Sample.NONE) return false
         val eye = lastEye ?: return false
         val key = cell(p)
@@ -110,14 +116,17 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
             if (distance < 2.25f * scale2 && ++neighbours >= 6) return false
         }
         totalAdded++
-        confirmed[key] = Mark(mid.copy(rgb = color()), seconds)
+        val mark = Mark(mid.copy(rgb = color()), seconds)
+        confirmed[key] = mark
+        lastAddedMark = mark
         if (confirmed.size >= budget) {
             pending.clear()
+            thinned = true
             do {
                 spacing *= 1.4f
                 val previous = confirmed.values.toList()
                 confirmed.clear()
-                for (mark in previous) confirmed.putIfAbsent(cell(mark.point), mark)
+                for (m in previous) confirmed.putIfAbsent(cell(m.point), m)
             } while (confirmed.size > budget * 3 / 4)
         }
         return true

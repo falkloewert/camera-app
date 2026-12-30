@@ -37,6 +37,8 @@ class ScanActivity : ComponentActivity() {
     private var guide by mutableStateOf(Guide())
     private var message by mutableIntStateOf(0)
     private var pairing by mutableStateOf(false)
+    @Volatile private var currentStyle = OverlayStyle.DARK_HATCH
+    private var overlayStyle by mutableStateOf(OverlayStyle.DARK_HATCH)
     private val library by lazy { ScanLibrary(applicationContext, lifecycleScope) }
     private var session: Session? = null
     private var renderer: RoomRenderer? = null
@@ -59,7 +61,17 @@ class ScanActivity : ComponentActivity() {
                     val view = surface
                     val points = library.points
                     when {
-                        view != null -> Viewfinder(view, guide) { stop(it) }
+                        view != null -> Viewfinder(
+                            view = view,
+                            guide = guide,
+                            overlayStyle = overlayStyle,
+                            onCycleStyle = {
+                                val next = overlayStyle.next()
+                                overlayStyle = next
+                                currentStyle = next
+                            },
+                            stop = { stop(it) },
+                        )
                         pairing -> PairComputerScreen(
                             hasCameraPermission = hasPermission(),
                             busy = library.pairingBusy,
@@ -159,6 +171,7 @@ class ScanActivity : ComponentActivity() {
             recorder = capture
             val probe = RoomRenderer(
                 active, { display?.rotation ?: 0 }, resources.displayMetrics.density,
+                style = { currentStyle },
                 publish = { runOnUiThread { if (session === active) guide = it } },
                 failure = { runOnUiThread {
                     if (session === active) {

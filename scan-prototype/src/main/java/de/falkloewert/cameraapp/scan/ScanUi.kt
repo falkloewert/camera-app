@@ -144,16 +144,27 @@ internal fun scanDate(entry: SavedScan): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM).format(Date(entry.date))
 
 @Composable
-internal fun Viewfinder(view: GLSurfaceView, guide: Guide, stop: (String) -> Unit) {
+internal fun Viewfinder(
+    view: GLSurfaceView,
+    guide: Guide,
+    overlayStyle: OverlayStyle,
+    onCycleStyle: () -> Unit,
+    stop: (String) -> Unit,
+) {
     BackHandler { stop("back") }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-        ScanOverlay(guide) { stop("stop") }
+        ScanOverlay(guide, overlayStyle, onCycleStyle) { stop("stop") }
     }
 }
 
 @Composable
-internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
+internal fun ScanOverlay(
+    guide: Guide,
+    overlayStyle: OverlayStyle = OverlayStyle.DARK_HATCH,
+    onCycleStyle: () -> Unit = {},
+    stop: () -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         val compact = maxHeight < 420.dp
         val diameter = if (compact) 104.dp else 136.dp
@@ -165,10 +176,27 @@ internal fun ScanOverlay(guide: Guide, stop: () -> Unit) {
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.align(Alignment.End).widthIn(max = countWidth).then(chip),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(pluralStringResource(R.plurals.count, guide.count, guide.count), style = MaterialTheme.typography.labelLarge)
-                Text(stringResource(R.string.photos_count, guide.views), style = MaterialTheme.typography.labelMedium)
+            Column(
+                Modifier.align(Alignment.End).widthIn(max = countWidth),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.photos_count, guide.views),
+                    chip,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                FilledTonalButton(
+                    onClick = onCycleStyle,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = CameraChromeColors.overlayContainer,
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text(stringResource(overlayStyle.labelRes), style = MaterialTheme.typography.labelMedium)
+                }
             }
             Spacer(Modifier.weight(1f))
             var hint by remember { mutableIntStateOf(R.string.starting) }
