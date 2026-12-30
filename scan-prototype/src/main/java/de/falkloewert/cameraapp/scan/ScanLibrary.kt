@@ -159,10 +159,14 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
         if (remote != null && runFor(scan.stamp)?.running != true) transfer(scan.stamp, preset, remote, false)
     }
 
-    private fun transfer(stamp: String, preset: Preset, remote: ReachableComputer, download: Boolean) {
+    fun loadVariant(preset: Preset, remote: ReachableComputer) {
+        transfer(selected?.stamp ?: return, preset, remote, download = true, stored = true)
+    }
+
+    private fun transfer(stamp: String, preset: Preset, remote: ReachableComputer, download: Boolean, stored: Boolean = false) {
         if (run?.running == true) return
         run = DevelopService.start(
-            context, stamp, preset, remote.host, remote.computer.name, remote.queue, download,
+            context, stamp, preset, remote.host, remote.computer.name, remote.queue, download, stored,
         )
     }
 

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 /// What the phone may ask for, lowest quality first. The settings behind the names are in rust/room-develop.
 pub const PRESETS: [&str; 3] = ["FULL", "MEDIUM", "MAXIMUM"];
+const BROWSER: &str = "browser";
 pub const RESULT_TTL_SECS: u64 = 24 * 60 * 60;
 pub const DEFAULT_MIN_FREE_BYTES: u64 = 1500 * 1024 * 1024;
 pub const DEFAULT_JOB_TIMEOUT_SECS: u64 = 90 * 60;
@@ -404,6 +405,48 @@ impl JobManager {
         zip: &Path,
         queue: bool,
     ) -> Result<StartOutcome, JobError> {
+        self.enqueue(owner, device, stamp, preset, Some(zip), queue)
+    }
+
+    pub fn develop_variant(&self, stamp: &str, preset: &str) -> Result<StartOutcome, JobError> {
+        self.enqueue(BROWSER, "Browser", stamp, preset, None, true)
+    }
+
+    pub fn delete_variant(&self, stamp: &str, preset: &str) -> Result<(), JobError> {
+        let mut st = self.inner.state.lock().unwrap();
+        if st
+            .jobs
+            .values()
+            .any(|r| r.status.stamp == stamp && r.pending())
+        {
+            return Err(JobError::Busy);
+        }
+        if !self
+            .rooms()
+            .delete_variant(stamp, preset)
+            .map_err(internal)?
+        {
+            return Err(JobError::NotFound);
+        }
+        st.jobs.retain(|_, r| {
+            if r.status.stamp != stamp || r.status.preset != preset {
+                return true;
+            }
+            let _ = fs::remove_dir_all(&r.dir);
+            false
+        });
+        Ok(())
+    }
+
+    fn enqueue(
+        &self,
+        owner: &str,
+        device: &str,
+        stamp: &str,
+        preset: &str,
+        zip: Option<&Path>,
+        queue: bool,
+    ) -> Result<StartOutcome, JobError> {
         if !is_valid_stamp(stamp) {
             return Err(JobError::BadStamp);
         }
@@ -441,14 +484,33 @@ impl JobManager {
             .join(random_hex(16).map_err(JobError::Internal)?);
         let capture = temp.join("capture");
         let result = (|| {
-            extract_capture_zip(zip, &capture).map_err(JobError::BadArchive)?;
-            let photos = fs::read_dir(capture.join("images"))
-                .map_err(internal)?
-                .count() as u32;
+            if let Some(zip) = zip {
+                extract_capture_zip(zip, &capture).map_err(JobError::BadArchive)?;
+            }
             let mut st = self.inner.state.lock().unwrap();
             if let Some(result) = check(&st)? {
                 return Ok(result);
             }
+            let stored = self.rooms().root().join(stamp).join("capture");
+            let photos = if zip.is_some() {
+                if stored.is_dir()
+                    && fs::read(stored.join("transforms.json")).map_err(internal)?
+                        != fs::read(capture.join("transforms.json")).map_err(internal)?
+                {
+                    return Err(JobError::Busy);
+                }
+                fs::read_dir(capture.join("images"))
+                    .map_err(internal)?
+                    .count() as u32
+            } else {
+                if self.rooms().variant(stamp, preset).is_some() {
+                    return Err(JobError::Busy);
+                }
+                if !stored.join("transforms.json").is_file() {
+                    return Err(JobError::NotFound);
+                }
+                self.rooms().get(stamp).ok_or(JobError::NotFound)?.photos
+            };
             let mut rec = JobRecord {
                 previous_runs: 0,
                 order: st.jobs.values().map(|r| r.order).max().unwrap_or(0) + 1,
@@ -865,14 +927,20 @@ fn monitor_worker(
         samples: std::mem::take(&mut *samples.lock().unwrap()),
     };
     let capture = job_dir.join("capture");
-    if let Err(e) = inner.rooms.keep(
+    let browser = rec.owner_token_id == BROWSER;
+    let device = inner
+        .rooms
+        .get(&rec.status.stamp)
+        .map_or_else(|| rec.device_name.clone(), |r| r.device_name);
+    let kept = inner.rooms.keep(
         &rec.status.stamp,
-        &rec.device_name,
+        &device,
         run,
         &capture,
         &work.join("refined"),
         &output_ply,
-    ) {
+    );
+    if let Err(e) = &kept {
         eprintln!("Could not keep room {}: {e}", rec.status.stamp);
     }
     let _ = fs::remove_dir_all(&capture);
@@ -889,6 +957,11 @@ fn monitor_worker(
         eprintln!("Could not persist job: {e:?}")
     }
     let stamp = rec.status.stamp.clone();
+    let preset = rec.status.preset.clone();
+    if browser && kept.is_ok() {
+        let _ = fs::remove_dir_all(&rec.dir);
+        st.jobs.remove(&key);
+    }
     JobManager {
         inner: inner.clone(),
     }
@@ -896,6 +969,6 @@ fn monitor_worker(
     drop(st);
     // After the phone has its result. The 3D page would make it as well, but then someone waits for it.
     if state == JobState::Done {
-        thread::spawn(move || inner.rooms.mesh(&stamp));
+        thread::spawn(move || inner.rooms.variant_mesh(&stamp, &preset));
     }
 }

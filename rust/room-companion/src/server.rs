@@ -381,12 +381,32 @@ fn handle_connection(
                 status: if busy { "busy" } else { "idle" },
                 name: ctx.display_name.clone(),
                 busy_job: my_running,
-                version: 3,
+                version: 4,
             },
         );
     }
 
     if req.method == "GET" {
+        if let Some(rest) = req.path.strip_prefix("/v1/rooms/") {
+            // A paired phone must also possess the original capture. Works for old
+            // scans and after re-pairing, without exposing a list of other rooms.
+            let (stamp, preset) = rest.split_once('/').unwrap_or((rest, ""));
+            let rooms = ctx.jobs.rooms();
+            if let Some(room) = rooms.get(stamp) {
+                let proof = fs::read(rooms.root().join(stamp).join("capture/transforms.json"))
+                    .ok()
+                    .map(|b| crate::auth::sha256_hex(&b));
+                if proof.is_some() && req.headers.get("x-capture") == proof.as_ref() {
+                    if preset.is_empty() {
+                        return write_json(&mut tls, "200 OK", &room.variants);
+                    }
+                    if let Some(path) = rooms.variant(stamp, preset) {
+                        return write_file_response(&mut tls, &path);
+                    }
+                }
+            }
+            return write_error(&mut tls, "404 Not Found", "scan not found");
+        }
         if req.path == "/v1/jobs" {
             return write_json(&mut tls, "200 OK", &ctx.jobs.list(&device.token_id));
         }

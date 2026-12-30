@@ -50,8 +50,11 @@ class ScanStoreTest {
             assertEquals("again", store.open(checkNotNull(store.find(stamp)?.preview)).reader().readText())
             store.saveSplats(stamp, file.apply { writeText("full") }, preview = false)
             val scan = checkNotNull(store.find(stamp))
+            assertNull(scan.quality)
             assertNull(scan.preview)
             assertEquals("full", store.open(checkNotNull(scan.room)).reader().readText())
+            store.saveSplats(stamp, file, preview = false, quality = Preset.MEDIUM)
+            assertEquals(Preset.MEDIUM, store.find(stamp)?.quality)
         } finally {
             file.delete()
             store.delete(checkNotNull(store.find(stamp)))
