@@ -30,7 +30,7 @@ Danach am selben Computer **http://127.0.0.1:7421** öffnen und als Lesezeichen 
 - **Pair phone** zeigt den QR-Code (5 Minuten gültig, einmal nutzbar). In der App **Room scan** auf **Pair computer** tippen und scannen. Beim Koppeln pinnt die App den SHA-256-Fingerprint des selbstsignierten TLS-Zertifikats, es gibt kein „Trust All“.
 - **Remove** entkoppelt ein Handy. „Seen“ zeigt, wann es sich zuletzt gemeldet hat, seit das Programm läuft.
 - **Laufender Scan** ab dem ersten empfangenen Foto (#424): erst „Receiving photos“ mit Datenmenge, dann „Developing“ mit Schritt, Last und Temperatur.
-- **3D-Ansicht (#425):** Innen mit Maus und W A S D wie in einem Spiel, im Vollbild hängt die Maus fest (Esc beendet). „Outside view“ oder Taste V zeigt den Raum als Modell von außen, „Cut height“ schneidet ihn oben auf. Das Mausrad geht auf den Punkt unter dem Mauszeiger zu.
+- **3D-Ansicht (#425):** Innen fliegt man mit W A S D dorthin, wohin man schaut, im Vollbild hängt die Maus wie im Spiel fest (Esc beendet). „Outside“ oder Taste V zeigt den Raum als Modell von außen, „Cut height“ oder Strg + Mausrad schneidet ihn oben auf. Das Mausrad geht auf den Punkt unter dem Mauszeiger zu. Das Panel rechts zeigt alle Knöpfe und Tasten.
 - **Rooms:** Klick aufs Bild öffnet den 3D-Raum. Das „i“ zeigt Größen, Dauer je Schritt, Last und Temperatur während des Laufs, bei Fehlern den Grund, und löscht den Raum.
 
 Ohne Browser: `room-companion pair` druckt QR-Code und Link im Terminal, `room-companion forget` entkoppelt alle Handys, `room-companion view <datei.ply>` zeigt eine einzelne Datei.

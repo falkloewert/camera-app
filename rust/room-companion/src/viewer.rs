@@ -136,7 +136,7 @@ fn handle_viewer_conn(
     let path = target.split('?').next().unwrap_or("/");
     match path {
         "/" => {
-            let html = viewer_page(&format!("/room.ply?t={expected_token}"), None);
+            let html = viewer_page(&format!("/room.ply?t={expected_token}"), "");
             write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
@@ -168,13 +168,10 @@ fn write_plain(stream: &mut TcpStream, status: &str, body: &str) -> io::Result<(
     stream.flush()
 }
 
-/// Self-contained WebGL 2 Gaussian-Splat PLY viewer (reads binary PLY directly in browser). `back` is an optional link
-/// to the list of rooms.
-pub fn viewer_page(ply_url: &str, back: Option<&str>) -> String {
-    let link = back
-        .map(|url| format!(r#"<a href="{url}">Rooms</a>"#))
-        .unwrap_or_default();
+/// Self-contained WebGL 2 Gaussian-Splat PLY viewer (reads binary PLY directly in browser). `back` is the address of
+/// the list of rooms, empty if there is none.
+pub fn viewer_page(ply_url: &str, back: &str) -> String {
     include_str!("web/viewer.html")
         .replace("__PLY__", ply_url)
-        .replace("__BACK__", &link)
+        .replace("__BACK__", back)
 }
