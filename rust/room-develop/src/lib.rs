@@ -304,9 +304,8 @@ mod tests {
         let out_header = String::from_utf8_lossy(&out[..split]);
         assert!(out_header.contains("comment Vertical axis: 0 1 0"));
         assert!(
-            out_header.contains(
-                "comment 3D scan start 0.00000 1.00000 2.00000 0.00000 0.00000 1.00000"
-            )
+            out_header
+                .contains("comment 3D scan start 0.00000 1.00000 2.00000 0.00000 0.00000 1.00000")
         );
         assert!(out_header.contains("element vertex 1"));
         assert_eq!(&out[split + marker.len()..], kept_row.as_slice());
