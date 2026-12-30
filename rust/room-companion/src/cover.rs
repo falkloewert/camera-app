@@ -1,7 +1,7 @@
 //! Draws the picture of a scan for the list: the room from outside, cut open. Same math as the shader in `viewer.html`.
 
 use crate::mesh::{fill, is_front, Surface};
-use crate::scan::{dot, sub, Bounds, Scene, Vec3};
+use crate::scan::{dot, sub, Bounds, Scene, Splats, Vec3};
 
 pub const SIZE: usize = 640;
 /// Direction from which the 3D page shows the room first.
@@ -11,8 +11,8 @@ const FIELD: f32 = 0.8;
 /// How far the box reaches around the room, as in the 3D page.
 const MARGIN: f32 = 0.3;
 
-struct Blob {
-    depth: f32,
+pub struct Blob {
+    pub depth: f32,
     x: f32,
     y: f32,
     /// Inverse covariance on the picture.
@@ -22,6 +22,107 @@ struct Blob {
     reach: [f32; 2],
     alpha: f32,
     color: Vec3,
+}
+
+/// A camera without a lens error. Row and column of its middle, and how many pixels one meter takes at one meter.
+pub struct View {
+    pub eye: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    pub forward: Vec3,
+    pub focal: f32,
+    pub middle: [f32; 2],
+}
+
+impl Blob {
+    /// None if nothing of splat `i` would be visible.
+    pub fn new(splats: &Splats, i: usize, view: &View) -> Option<Self> {
+        let View {
+            eye,
+            right,
+            up,
+            forward,
+            focal,
+            ..
+        } = view;
+        let d = sub(splats.position[i], *eye);
+        let depth = dot(d, *forward);
+        if depth < 0.1 {
+            return None;
+        }
+        let (qx, qy) = (dot(d, *right) / depth, dot(d, *up) / depth);
+        let s = focal / depth;
+        let ju: Vec3 = [0, 1, 2].map(|k| s * (right[k] - qx * forward[k]));
+        let jv: Vec3 = [0, 1, 2].map(|k| s * (up[k] - qy * forward[k]));
+        // The covariance is the sum over the three axes of the splat.
+        let [w, x, y, z] = splats.rotation[i];
+        let axes = [
+            [
+                1.0 - 2.0 * (y * y + z * z),
+                2.0 * (x * y + w * z),
+                2.0 * (x * z - w * y),
+            ],
+            [
+                2.0 * (x * y - w * z),
+                1.0 - 2.0 * (x * x + z * z),
+                2.0 * (y * z + w * x),
+            ],
+            [
+                2.0 * (x * z + w * y),
+                2.0 * (y * z - w * x),
+                1.0 - 2.0 * (x * x + y * y),
+            ],
+        ];
+        let (mut uu, mut uv, mut vv) = (0f32, 0f32, 0f32);
+        for (axis, log) in axes.into_iter().zip(splats.scale[i]) {
+            let size = log.exp();
+            let (u, v) = (dot(axis, ju) * size, dot(axis, jv) * size);
+            uu += u * u;
+            uv += u * v;
+            vv += v * v;
+        }
+        let sharp = (uu * vv - uv * uv).max(0.0);
+        uu += 0.1;
+        vv += 0.1;
+        let area = uu * vv - uv * uv;
+        let [r, g, b, opacity] = splats.color[i].map(|v| v as f32 / 255.0);
+        let alpha = (opacity * (sharp / area).sqrt()).min(0.999);
+        if alpha < 1.0 / 255.0 {
+            return None;
+        }
+        let reach = (2.0 * (255.0 * alpha).ln()).sqrt();
+        Some(Self {
+            depth,
+            x: view.middle[0] + focal * qx,
+            y: view.middle[1] - focal * qy,
+            a: vv / area,
+            b: uv / area,
+            c: uu / area,
+            reach: [reach * uu.sqrt(), reach * vv.sqrt()],
+            alpha,
+            color: [r, g, b],
+        })
+    }
+
+    /// Calls `paint` for each pixel with its place in the picture and how much the splat covers it.
+    pub fn cover(&self, w: usize, h: usize, mut paint: impl FnMut(usize, f32)) {
+        let span = |middle: f32, reach: f32, most: usize| {
+            let from = (middle - reach).floor().max(0.0) as usize;
+            from..((middle + reach).ceil().max(0.0) as usize).min(most)
+        };
+        for row in span(self.y, self.reach[1], h) {
+            // Up is positive in the covariance, rows count down.
+            let v = self.y - (row as f32 + 0.5);
+            for column in span(self.x, self.reach[0], w) {
+                let u = column as f32 + 0.5 - self.x;
+                let far = self.a * u * u - 2.0 * self.b * u * v + self.c * v * v;
+                let alpha = self.alpha * (-0.5 * far).exp();
+                if alpha >= 1.0 / 255.0 {
+                    paint(row * w + column, alpha);
+                }
+            }
+        }
+    }
 }
 
 /// Looks at the open box from outside.
@@ -81,14 +182,14 @@ impl Camera {
 pub fn draw(scene: &Scene) -> Vec<u8> {
     let splats = &scene.splats;
     let camera = Camera::new(scene.bounds, SIZE);
-    let Camera {
-        eye,
-        right,
-        up,
-        forward,
-        focal,
-        ..
-    } = camera;
+    let view = View {
+        eye: camera.eye,
+        right: camera.right,
+        up: camera.up,
+        forward: camera.forward,
+        focal: camera.focal,
+        middle: [SIZE as f32 / 2.0; 2],
+    };
 
     let mut blobs: Vec<Blob> = Vec::new();
     for i in 0..splats.position.len() {
@@ -96,89 +197,19 @@ pub fn draw(scene: &Scene) -> Vec<u8> {
         if !scene.shown_outside(i) || !camera.shows(p) {
             continue;
         }
-        let d = sub(p, eye);
-        let depth = dot(d, forward);
-        if depth < 0.1 {
-            continue;
-        }
-        let (qx, qy) = (dot(d, right) / depth, dot(d, up) / depth);
-        let s = focal / depth;
-        let ju: Vec3 = [0, 1, 2].map(|k| s * (right[k] - qx * forward[k]));
-        let jv: Vec3 = [0, 1, 2].map(|k| s * (up[k] - qy * forward[k]));
-        // The covariance is the sum over the three axes of the splat.
-        let [w, x, y, z] = splats.rotation[i];
-        let axes = [
-            [
-                1.0 - 2.0 * (y * y + z * z),
-                2.0 * (x * y + w * z),
-                2.0 * (x * z - w * y),
-            ],
-            [
-                2.0 * (x * y - w * z),
-                1.0 - 2.0 * (x * x + z * z),
-                2.0 * (y * z + w * x),
-            ],
-            [
-                2.0 * (x * z + w * y),
-                2.0 * (y * z - w * x),
-                1.0 - 2.0 * (x * x + y * y),
-            ],
-        ];
-        let (mut uu, mut uv, mut vv) = (0f32, 0f32, 0f32);
-        for (axis, log) in axes.into_iter().zip(splats.scale[i]) {
-            let size = log.exp();
-            let (u, v) = (dot(axis, ju) * size, dot(axis, jv) * size);
-            uu += u * u;
-            uv += u * v;
-            vv += v * v;
-        }
-        let sharp = (uu * vv - uv * uv).max(0.0);
-        uu += 0.1;
-        vv += 0.1;
-        let area = uu * vv - uv * uv;
-        let [r, g, b, opacity] = splats.color[i].map(|v| v as f32 / 255.0);
-        let alpha = (opacity * (sharp / area).sqrt()).min(0.999);
-        if alpha < 1.0 / 255.0 {
-            continue;
-        }
-        let reach = (2.0 * (255.0 * alpha).ln()).sqrt();
-        blobs.push(Blob {
-            depth,
-            x: SIZE as f32 / 2.0 + focal * qx,
-            y: SIZE as f32 / 2.0 - focal * qy,
-            a: vv / area,
-            b: uv / area,
-            c: uu / area,
-            reach: [reach * uu.sqrt(), reach * vv.sqrt()],
-            alpha,
-            color: [r, g, b],
-        });
+        blobs.extend(Blob::new(splats, i, &view));
     }
     blobs.sort_by(|a, b| b.depth.total_cmp(&a.depth));
 
     let mut picture = vec![[0f32; 4]; SIZE * SIZE];
-    let span = |middle: f32, reach: f32| {
-        let from = (middle - reach).floor().max(0.0) as usize;
-        from..((middle + reach).ceil().max(0.0) as usize).min(SIZE)
-    };
     for blob in &blobs {
-        for row in span(blob.y, blob.reach[1]) {
-            // Up is positive in the covariance, rows count down.
-            let v = blob.y - (row as f32 + 0.5);
-            for column in span(blob.x, blob.reach[0]) {
-                let u = column as f32 + 0.5 - blob.x;
-                let far = blob.a * u * u - 2.0 * blob.b * u * v + blob.c * v * v;
-                let alpha = blob.alpha * (-0.5 * far).exp();
-                if alpha < 1.0 / 255.0 {
-                    continue;
-                }
-                let pixel = &mut picture[row * SIZE + column];
-                for (light, new) in pixel.iter_mut().zip(blob.color) {
-                    *light = *light * (1.0 - alpha) + new * alpha;
-                }
-                pixel[3] = pixel[3] * (1.0 - alpha) + alpha;
+        blob.cover(SIZE, SIZE, |at, alpha| {
+            let pixel = &mut picture[at];
+            for (light, new) in pixel.iter_mut().zip(blob.color) {
+                *light = *light * (1.0 - alpha) + new * alpha;
             }
-        }
+            pixel[3] = pixel[3] * (1.0 - alpha) + alpha;
+        });
     }
     picture
         .into_iter()
