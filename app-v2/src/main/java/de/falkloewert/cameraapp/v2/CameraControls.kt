@@ -63,14 +63,16 @@ internal fun cameraModeItems(modes: List<ScreenMode>, rearOnly: Boolean = false)
     val night = stringResource(R.string.night_mode)
     val astro = stringResource(R.string.mode_astro)
     val pano = stringResource(R.string.mode_pano)
+    val scan = stringResource(R.string.mode_scan)
     val reason = if (rearOnly) stringResource(R.string.mode_slow_motion_rear_only) else null
-    return remember(modes, photo, night, astro, pano, video, slowMotion, timeLapse, reason) {
+    return remember(modes, photo, night, astro, pano, scan, video, slowMotion, timeLapse, reason) {
         modeBarItems(modes, reason) {
             when (it) {
                 ScreenMode.PHOTO, ScreenMode.DUAL_PHOTO -> photo
                 ScreenMode.NIGHT -> night
                 ScreenMode.ASTRO -> astro
                 ScreenMode.PANORAMA, ScreenMode.SPHERE -> pano
+                ScreenMode.SCAN -> scan
                 ScreenMode.VIDEO, ScreenMode.DUAL_VIDEO -> video
                 ScreenMode.SLOW_MOTION -> slowMotion
                 ScreenMode.TIME_LAPSE -> timeLapse

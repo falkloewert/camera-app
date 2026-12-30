@@ -387,6 +387,14 @@ class CameraViewModel(
     val guided: StateFlow<ScreenMode?> = _guided
     val capabilities get() = engine.capabilities
 
+    fun onScanAvailable(available: Boolean) {
+        local.update { it.copy(scanAvailable = available) }
+    }
+
+    fun openScans() {
+        _gallery.value = GalleryRequest(null, scansTab = true)
+    }
+
     fun closeGuided() {
         dropGuidedWish()
         _guided.value = null
@@ -420,7 +428,7 @@ class CameraViewModel(
      */
     fun selectMode(mode: ScreenMode) {
         dropGuidedWish()
-        if (mode.guided) {
+        if (mode.guided || mode == ScreenMode.SCAN) {
             if (_guided.value == null && engine.state.value.binding == BindingStatus.BINDING) {
                 local.update { it.copy(guidedWish = mode) }
                 guidedWish = viewModelScope.launch {
@@ -452,7 +460,7 @@ class CameraViewModel(
      * turn it off.
      */
     fun selectBarMode(mode: ScreenMode) {
-        if (mode.guided) return selectMode(mode)
+        if (mode.guided || mode == ScreenMode.SCAN) return selectMode(mode)
         val dual = engine.state.value.dual
         selectMode(
             ScreenMode.entries.firstOrNull {
@@ -888,7 +896,7 @@ class CameraViewModel(
         }
     }
 
-    fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show) }
+    fun showFilmchenTab(show: Boolean) = _gallery.update { it?.copy(filmchenTab = show, scansTab = false) }
 
     /** Moves captures of the gallery to the system's trash or back, also if the gallery closes meanwhile. Returns the ones that moved. */
     suspend fun setTrashed(uris: List<String>, trashed: Boolean): List<String> = viewModelScope.async {
@@ -1047,7 +1055,7 @@ data class EditorRequest(
  * The gallery is open, first at the capture [start]; null = at the overview. [filmchenTab]: its tab with the Filmchen.
  * [show]: a video just saved, which it turns to once.
  */
-data class GalleryRequest(val start: String?, val filmchenTab: Boolean = false, val show: String? = null)
+data class GalleryRequest(val start: String?, val filmchenTab: Boolean = false, val show: String? = null, val scansTab: Boolean = false)
 
 /** A photo is usually saved within a second; past this the tap has long been forgotten. */
 private const val GALLERY_WAIT_MS = 5_000L

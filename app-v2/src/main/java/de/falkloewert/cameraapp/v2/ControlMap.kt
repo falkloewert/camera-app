@@ -21,6 +21,7 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     ASTRO(CaptureMode.PHOTO, astro = true),
     PANORAMA(CaptureMode.PHOTO),
     SPHERE(CaptureMode.PHOTO),
+    SCAN(CaptureMode.PHOTO),
     VIDEO(CaptureMode.VIDEO),
     DUAL_VIDEO(CaptureMode.VIDEO, dual = true),
     SLOW_MOTION(CaptureMode.SLOW_MOTION),
@@ -35,7 +36,7 @@ enum class ScreenMode(val capture: CaptureMode, val dual: Boolean = false, val n
     companion object {
         fun of(capture: CaptureMode, dual: Boolean, night: Boolean = false, astro: Boolean = false): ScreenMode =
             entries.first {
-                !it.guided && it.capture == capture && it.dual == dual &&
+                !it.guided && it != SCAN && it.capture == capture && it.dual == dual &&
                     it.night == (night && !dual && !astro && capture == CaptureMode.PHOTO) &&
                     it.astro == (astro && !dual && !night && capture == CaptureMode.PHOTO)
             }
@@ -61,6 +62,8 @@ enum class Place(val label: String) {
 
 /** Every control the camera screen can show, each at exactly one [place]. */
 enum class Control(val label: String, val place: Place) {
+    SCAN_COVERAGE("3D-Abdeckung", Place.VIEWFINDER),
+    SCAN_COMPUTER("Computer koppeln", Place.SETTINGS_SHEET),
     GUIDE("Ziel und Fortschritt", Place.VIEWFINDER),
     /** Line at the horizon, cross looking straight down (#300). In the normal modes only while the phone is held still. */
     LEVEL("Wasserwaage", Place.VIEWFINDER),
@@ -231,6 +234,11 @@ object ControlMap {
         ModeEntry(
             ScreenMode.SPHERE, "360°", CaptureWorld.PHOTO,
             setOf(Control.GUIDE, Control.LEVEL, Control.PANO_LENS, Control.PANO_CANCEL, Control.PANO_PILL, Control.PANO_KIND),
+            locked = setOf(Control.LIGHT, Control.DUAL),
+        ),
+        ModeEntry(
+            ScreenMode.SCAN, "3D scan", CaptureWorld.PHOTO,
+            setOf(Control.HELP, Control.SETTINGS, Control.SCAN_COMPUTER, Control.SCAN_COVERAGE, Control.PAUSE),
             locked = setOf(Control.LIGHT, Control.DUAL),
         ),
         // Light is the torch here, the only help in the dark: night video was dropped (#126).

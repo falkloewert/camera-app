@@ -47,6 +47,8 @@ class AgentCoverageTest {
 
     /** No command of its own, with why. */
     private val withoutCommand = mapOf(
+        Control.SCAN_COVERAGE to "noch nicht, die Aufnahme braucht Bewegung und echte Tiefendaten",
+        Control.SCAN_COMPUTER to "noch nicht, Kopplung nur am Gerät per QR-Code",
         Control.GUIDE to "noch nicht, Zielpunkte erfordern eine reale Drehbewegung",
         Control.LEVEL to "nur Anzeige, folgt der Haltung des Geräts",
         Control.PANO_LENS to "noch nicht, eigene Kamera-Sitzung ohne freien Zoom",

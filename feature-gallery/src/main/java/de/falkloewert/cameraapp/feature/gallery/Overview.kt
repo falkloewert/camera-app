@@ -85,6 +85,9 @@ import java.time.LocalDate
 @Composable
 internal fun Overview(
     filmchenTab: Boolean,
+    scansTab: Boolean,
+    scans: (@Composable () -> Unit)?,
+    onScansTab: () -> Unit,
     onFilmchenTab: (Boolean) -> Unit,
     onBack: () -> Unit,
     onTrash: () -> Unit,
@@ -94,6 +97,7 @@ internal fun Overview(
     selectionActions: @Composable (List<Capture>) -> Unit,
     captures: @Composable () -> Unit,
 ) {
+    val tab = if (scansTab) 2 else if (filmchenTab) 1 else 0
     val selecting = selection != null
     // Each tab keeps where it was scrolled to.
     val tabs = rememberSaveableStateHolder()
@@ -110,15 +114,15 @@ internal fun Overview(
                                 }
                             },
                             // The Filmchen have their own trash in their list.
-                            actions = { if (!filmchenTab) TrashMenu(onTrash) },
+                            actions = { if (tab == 0) TrashMenu(onTrash) },
                         )
                     }
                     FadeAway(selection) { selectionTop(it) }
                 }
                 val waiting by animateFloatAsState(if (selecting) LOCKED_ALPHA else 1f, tween(FADE_MS), label = "tabs")
-                PrimaryTabRow(selectedTabIndex = if (filmchenTab) 1 else 0, modifier = Modifier.graphicsLayer { alpha = waiting }) {
+                PrimaryTabRow(selectedTabIndex = tab, modifier = Modifier.graphicsLayer { alpha = waiting }) {
                     Tab(
-                        selected = !filmchenTab,
+                        selected = tab == 0,
                         onClick = { onFilmchenTab(false) },
                         enabled = !selecting,
                         text = { Text(stringResource(R.string.gallery_tab_captures)) },
@@ -129,13 +133,25 @@ internal fun Overview(
                         enabled = !selecting,
                         text = { Text(stringResource(R.string.gallery_tab_filmchen)) },
                     )
+                    if (scans != null) Tab(
+                        selected = scansTab,
+                        onClick = onScansTab,
+                        enabled = !selecting,
+                        text = { Text(stringResource(R.string.gallery_tab_scans)) },
+                    )
                 }
             }
         },
     ) { padding ->
         val top = PaddingValues(top = padding.calculateTopPadding())
         Box(Modifier.fillMaxSize().padding(top).consumeWindowInsets(top)) {
-            tabs.SaveableStateProvider(filmchenTab) { if (filmchenTab) filmchen() else captures() }
+            tabs.SaveableStateProvider(tab) {
+                when {
+                    scansTab && scans != null -> scans()
+                    filmchenTab -> filmchen()
+                    else -> captures()
+                }
+            }
             FadeAway(selection, Modifier.align(Alignment.BottomCenter)) { selectionActions(it) }
         }
     }
