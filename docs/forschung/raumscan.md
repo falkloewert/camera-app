@@ -211,3 +211,24 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 - Sichtprüfung: Pflanze, Lichterkette, Lampe und Türrahmen vom Startpunkt aus fast wie ein Foto. Richtungen mit wenigen Fotos und Stellen weit weg vom Laufweg sind Nebel. Mehr Rechenzeit hilft dort nicht, nur mehr Fotos.
 
 **Offen:** PSNR/SSIM der App-Läufe (sie nutzen alle Fotos, es bleibt keine Prüfansicht übrig), neue Aufnahmedichte an einem echten Rundgang, Dauer mit 80 bis 150 Fotos, Räume größer als ein Zimmer. Die Rohfotos liegen im App-Speicher und gehen beim Entfernen der Test-App verloren, die fertigen 3D-Dateien nicht. Falk will sie behalten: vor `scripts/testapp aufraeumen` sichern (Befehl in `.agents/skills/test-camera-app.md`, „Separater Raumtest“). Die GitHub-CI baut und prüft `room-sfm` und `room-develop` nicht.
+
+### Zweiter Raum & Blickwinkel-Messung (2026-12-30, Stand PR #412 `2ca9f13f2`)
+
+**Neuer Scan (`Room-20261230-130137-240`, anderes Zimmer als am 29.12., kein direkter Zimmervergleich):**
+- **Aufnahme:** 36,5 s, **47 Fotos** (1920 × 1080, 15 durch schärfere ersetzt, 157 wegen Geschwindigkeit verworfen), 1.928 Punkte, Laufweg 3,34 m in kleinem Bewegungsfeld (0,53 × 0,51 × 0,56 m, max. 59 cm vom Start, 7 von 24 Richtungssektoren).
+- **Develop am Pixel 9 Pro (Preset B, 4.500 Schritte):** **2.281 s (38 min 1 s)**, **239.978 Splats**, 56,6 MB PLY, Akku-Temperatur ~37,2 °C (ohne Kabel). `room-sfm` lief 6,0 s (251 verifizierte Paare, 958 Landmarks, Reprojektionsfehler **4,35 → 0,80 px**, Posenkorrektur Median 1,42 cm, `k1 = +0,0222`).
+- **Speicherbedarf gemessen am Pixel:** Alltags-App `:app-v2` Release 29 MB; ARCore + Scan-UI + 3D-Viewer zusammen < 1 MB; allein der lokale Trainer `libroom_develop.so` braucht **58,5 MB im APK (113 MB entpackt)**.
+
+**Blickwinkel-Schwelle gegen Nebel (gemessen an allen drei gesicherten Scans und beiden fertigen 3D-Räumen):**
+Für jeden Oberflächenpunkt (`points3d.ply`) wurden zwei Kennzahlen gegen die fertigen 3D-Splats im 20-cm-Umkreis verglichen: reine Fotozahl vs. **verschiedene Blickwinkel mit ≥ 8° Parallaxe** (Winkel zwischen den Sichtstrahlen Kamera → Punkt; reines Drehen auf der Stelle zählt immer als 1). Nebelanteil = Anteil aufgeblähter Splats (> 8 cm) an `(scharfe Splats < 4 cm mit Opazität > 0,2 + aufgeblähte Splats)`.
+
+| Blickwinkel (≥ 8° Parallaxe) | 46-Foto-Raum (29.12.): scharfe Opazität / Nebelanteil / Lücken (<1) | 47-Foto-Raum (30.12.): scharfe Opazität / Nebelanteil / Lücken (<1) |
+|---|---|---|
+| **0 (fehlt)** | 20,2 / 2,1 % / 0 % (n=58, Rand) | 1,7 / **40,8 %** / **41,9 %** (n=31) |
+| **1 (auch bei 6–9 Rohfotos!)** | 16,2 / 3,7 % / 8,3 % (n=2.021) | 11,6 / **40,3 %** / 12,6 % (n=1.096) |
+| **2** | 21,9 / 3,0 % / 9,6 % (n=2.049) | 27,9 / 6,4 % / 6,0 % (n=662) |
+| **3 (genug)** | **67,5** / 2,5 % / 4,5 % (n=691) | **169,7** / **0,3 %** / **0,8 %** (n=129) |
+| **4+** | **131,0** / **1,1 %** / **1,3 %** (n=152) | **555,7** / **0,1 %** / **0,0 %** (n=10) |
+
+- **Befund:** Reine Fotozahl trennt scharf und neblig kaum (im 47-Foto-Scan hatten die Sektoren 0°–60° im Median 6–9 Rohfotos aus fast derselben Position, blieben aber bei 1 Blickwinkel und 50–74 % Nebelanteil). Ab **3 verschiedenen Blickwinkeln mit ≥ 8° Parallaxe** springt die scharfe Splat-Dichte in beiden unabhängigen Räumen um das **3- bis 6-Fache** und der Nebel verschwindet (0,3–2,5 %). Im 27-Foto-Scan erreichten nur 3,8 % der Punkte ≥ 3 Blickwinkel, im 46-Foto-Scan 17,0 %, im 47-Foto-Scan 7,2 %.
+- **Festgelegte Schwelle für #416:** `fehlt` = 0, `wenig` = 1–2, `genug` = **≥ 3 Blickwinkel mit ≥ 8° Parallaxe** (inkl. Verdeckungsprüfung über 32×18-Mini-Tiefenkarte je Foto). Im synthetischen 4×5-m-Raum bleibt Drehen im Stand bei 0 % „genug“, während ein normaler Rundgang 76–96 % der anvisierten Wände auf „genug“ bringt.

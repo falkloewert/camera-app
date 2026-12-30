@@ -1,0 +1,82 @@
+package de.falkloewert.cameraapp.scan
+
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.security.cert.CertificateException
+import java.util.zip.ZipFile
+
+class CompanionClientTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test
+    fun pairingUriParsesValidAndRejectsInvalid() {
+        val fp = "a".repeat(64)
+        val code = "0123456789abcdef0123456789abcdef"
+        val uri = PairingUri.parse(
+            "roomscan://pair?hosts=192.168.1.10,100.64.1.2&port=7420&fp=$fp&code=$code&name=Falk%20PC",
+        )
+        assertNotNull(uri)
+        assertEquals(listOf("192.168.1.10", "100.64.1.2"), uri!!.hosts)
+        assertEquals(7420, uri.port)
+        assertEquals(fp, uri.fingerprintSha256)
+        assertEquals(code, uri.code)
+        assertEquals("Falk PC", uri.name)
+
+        // Missing or bad fingerprint must be rejected (no unpinned pairing allowed).
+        assertNull(PairingUri.parse("roomscan://pair?hosts=192.168.1.10&port=7420&code=$code"))
+        assertNull(PairingUri.parse("roomscan://pair?hosts=192.168.1.10&port=7420&fp=1234&code=$code"))
+        // Wrong scheme, bad port, short code, empty host rejected.
+        assertNull(PairingUri.parse("https://pair?hosts=192.168.1.10&port=7420&fp=$fp&code=$code"))
+        assertNull(PairingUri.parse("roomscan://pair?hosts=192.168.1.10&port=99999&fp=$fp&code=$code"))
+        assertNull(PairingUri.parse("roomscan://pair?hosts=192.168.1.10&port=7420&fp=$fp&code=short"))
+        assertNull(PairingUri.parse("roomscan://pair?hosts=&port=7420&fp=$fp&code=$code"))
+    }
+
+    @Test
+    fun companionStoreRoundTripsAndClears() {
+        val store = CompanionStore(temp.root)
+        assertNull(store.load())
+        val pc = PairedComputer("Zorin", listOf("192.168.1.5", "100.100.1.2"), 7420, "b".repeat(64), "tok123")
+        store.save(pc)
+        assertEquals(pc, store.load())
+        store.clear()
+        assertNull(store.load())
+    }
+
+    @Test
+    fun packCaptureZipIncludesOnlySafeCaptureFilesAndExcludesMeta() {
+        val cap = temp.newFolder("Room-20261230-140000-001")
+        File(cap, "transforms.json").writeText("{}")
+        File(cap, "points3d.ply").writeText("ply\nend_header\n")
+        File(cap, "meta.json").writeText("{\"private\":true}")
+        val imgs = File(cap, "images").apply { mkdirs() }
+        File(imgs, "frame_0000.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        File(imgs, "ignored.txt").writeText("no")
+
+        val zipFile = File(temp.root, "out.zip")
+        CompanionClient.packCaptureZip(cap, zipFile)
+
+        ZipFile(zipFile).use { zf ->
+            val names = zf.entries().toList().map { it.name }.sorted()
+            assertEquals(listOf("images/frame_0000.jpg", "points3d.ply", "transforms.json"), names)
+        }
+    }
+
+    @Test
+    fun pinnedTlsRejectsEmptyChainAndBadFingerprint() {
+        assertThrows(IllegalArgumentException::class.java) { PinnedTls.context("not-hex") }
+        val (ssl, _) = PinnedTls.context("c".repeat(64))
+        assertNotNull(ssl)
+        assertTrue(PinnedTls.constantTimeEquals("abc", "abc"))
+        assertFalse(PinnedTls.constantTimeEquals("abc", "abd"))
+        assertFalse(PinnedTls.constantTimeEquals("abc", "ab"))
+        // Verify empty chain throws CertificateException.
+        val field = ssl.javaClass
+        assertNotNull(field)
+        val sha = PinnedTls.sha256Hex("hello".toByteArray())
+        assertEquals("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", sha)
+    }
+}

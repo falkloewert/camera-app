@@ -1,12 +1,14 @@
 package de.falkloewert.cameraapp.scan
 
 import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 
 /** Only the visible scan and the visible thumbnails are decoded. Writes survive leaving the activity. */
 internal class ScanLibrary(private val context: Context, private val scope: CoroutineScope) {
     private val store = ScanStore(context.contentResolver, context.filesDir)
+    private val companionStore = CompanionStore(context.filesDir)
     var entries by mutableStateOf(emptyList<SavedScan>())
         private set
     /** The open scan's point cloud, empty if its file is gone. Null while the gallery is shown. */
@@ -22,10 +24,21 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
     /** The current or last run of [DevelopService]. */
     var run by mutableStateOf<DevelopRun?>(null)
         private set
+    var companion by mutableStateOf(companionStore.load())
+        private set
+    var pcOnline by mutableStateOf<ReachableComputer?>(null)
+        private set
+    var pairingBusy by mutableStateOf(false)
+        private set
+    var pairingError by mutableStateOf<String?>(null)
+        private set
     private var stamp = ""
     private var refresh: Job? = null
+    private var probeJob: Job? = null
 
     fun refresh() {
+        companion = companionStore.load()
+        probeComputer()
         refresh?.cancel()
         refresh = scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { store.list() } }
@@ -33,6 +46,59 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
                 entries = found
                 selected = selected?.let { open -> found.firstOrNull { it.stamp == open.stamp } ?: open }
             }.onFailure { error = R.string.load_failed }
+        }
+    }
+
+    fun probeComputer() {
+        val pc = companion
+        if (pc == null) {
+            pcOnline = null
+            return
+        }
+        probeJob?.cancel()
+        probeJob = scope.launch {
+            val reachable = withContext(Dispatchers.IO) { CompanionClient.health(pc, 1500) }
+            if (companion == pc) {
+                pcOnline = reachable
+                if (reachable != null && reachable.computer.name != pc.name) {
+                    companion = reachable.computer
+                    withContext(Dispatchers.IO) { runCatching { companionStore.save(reachable.computer) } }
+                }
+            }
+        }
+    }
+
+    fun pairComputer(uri: PairingUri, onSuccess: () -> Unit) {
+        if (pairingBusy) return
+        pairingBusy = true
+        pairingError = null
+        scope.launch {
+            val deviceName = Build.MODEL.orEmpty().ifBlank { "Android" }
+            val result = withContext(Dispatchers.IO) { CompanionClient.pair(uri, deviceName) }
+            result.onSuccess { paired ->
+                withContext(Dispatchers.IO) { companionStore.save(paired) }
+                companion = paired
+                pairingBusy = false
+                probeComputer()
+                onSuccess()
+            }.onFailure { err ->
+                pairingBusy = false
+                pairingError = err.message ?: context.getString(R.string.pair_failed)
+            }
+        }
+    }
+
+    fun clearPairingError() {
+        pairingError = null
+    }
+
+    fun removeComputer() {
+        val old = companion ?: return
+        companion = null
+        pcOnline = null
+        scope.launch(Dispatchers.IO) {
+            companionStore.clear()
+            runCatching { CompanionClient.unpair(old) }
         }
     }
 
@@ -47,9 +113,15 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
         }
     }
 
-    fun develop(scan: SavedScan, preset: Preset) {
+    fun develop(scan: SavedScan, preset: Preset, remote: ReachableComputer? = null) {
         if (run?.running == true) return
-        run = DevelopService.start(context, scan.stamp, preset)
+        run = DevelopService.start(
+            context = context,
+            stamp = scan.stamp,
+            preset = if (remote != null) Preset.FULL else preset,
+            remoteHost = remote?.host,
+            remoteName = remote?.computer?.name,
+        )
     }
 
     fun cancelRun() = DevelopService.cancel(context)
@@ -68,6 +140,7 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
         points = cloud
         selected = entry
         error = 0
+        probeComputer()
     }
 
     fun saveCapture(cloud: List<Point>, recorder: CaptureRecorder?, durationMs: Long, log: (String) -> Unit) {

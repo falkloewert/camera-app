@@ -6,9 +6,12 @@ import android.os.Build
 internal object RoomDevelop {
     val available = BuildConfig.DEVELOP && "arm64-v8a" in Build.SUPPORTED_ABIS
 
+    const val UPLOADING = 0
     const val ALIGNING = 1
+    const val PREPARING = 2
     const val TRAINING = 3
     const val SAVING = 4
+    const val DOWNLOADING = 5
 
     fun load() = System.loadLibrary("room_develop")
 
@@ -19,11 +22,10 @@ internal object RoomDevelop {
     @JvmStatic external fun progress(): LongArray?
 }
 
-/** Brush command line options. [FULL] is preset B from docs/forschung/raumscan.md. */
-internal enum class Preset(val steps: Int, options: String) {
-    PREVIEW(500, "--max-resolution 640 --growth-stop-iter 400 --max-splats 60000 --refine-every 50 --sh-degree 0"),
-    FULL(4500, "--max-resolution 1280 --growth-stop-iter 3400 --max-splats 250000 --refine-every 100 --sh-degree 3");
+/** Presets are defined once in rust/room-develop so phone and PC always match. */
+internal enum class Preset(val steps: Int) {
+    PREVIEW(500),
+    FULL(4500);
 
-    val options = (options + " --total-train-iters $steps --render-mode mip --ssim-weight 0.25 --max-scene-batch-cache-size 512MiB")
-        .split(' ').toTypedArray()
+    val options: Array<String> get() = arrayOf(name)
 }

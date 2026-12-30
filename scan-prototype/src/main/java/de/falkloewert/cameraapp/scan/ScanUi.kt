@@ -41,7 +41,13 @@ private fun CaptureButton(running: Boolean, action: () -> Unit) {
 }
 
 @Composable
-internal fun Welcome(library: ScanLibrary, message: Int, start: () -> Unit, settings: () -> Unit) {
+internal fun Welcome(
+    library: ScanLibrary,
+    message: Int,
+    start: () -> Unit,
+    pair: () -> Unit,
+    settings: () -> Unit,
+) {
     val links = LocalUriHandler.current
     val entries = library.entries
     LazyColumn(
@@ -61,6 +67,7 @@ internal fun Welcome(library: ScanLibrary, message: Int, start: () -> Unit, sett
                     TextButton(onClick = settings) { Text(stringResource(R.string.settings)) }
                 }
                 CaptureButton(false, start)
+                ComputerRow(library.companion, library.pcOnline, pair, library::removeComputer)
                 Text(stringResource(R.string.storage), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.services), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { links.openUri("https://policies.google.com/privacy") }) {
@@ -90,6 +97,35 @@ internal fun Welcome(library: ScanLibrary, message: Int, start: () -> Unit, sett
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ComputerRow(
+    companion: PairedComputer?,
+    online: ReachableComputer?,
+    pair: () -> Unit,
+    remove: () -> Unit,
+) {
+    if (companion == null) {
+        OutlinedButton(onClick = pair) { Text(stringResource(R.string.pair_computer)) }
+        return
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(companion.name, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(if (online != null) R.string.computer_online else R.string.computer_offline),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            TextButton(onClick = remove) { Text(stringResource(R.string.remove)) }
         }
     }
 }

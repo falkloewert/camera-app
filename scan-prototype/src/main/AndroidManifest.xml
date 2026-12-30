@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Local LAN/Tailscale companion for fast PC development. Note: when targetSdk is raised to 37 (Android 17),
+         runtime permission ACCESS_LOCAL_NETWORK will also be required for LAN sockets. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Developing goes on when the app is left or the screen is off. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
