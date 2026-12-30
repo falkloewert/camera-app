@@ -270,6 +270,45 @@ Bei laufendem Scan bleiben unbestätigte Stellen bei 18 % des Kamerasignals, tei
 
 **Woher diese Zahlen stammen:** aus einer Simulation. Kameraweg und Tiefe kommen aus Falks entwickeltem Raum, darauf liegt künstlicher, räumlich und zeitlich zusammenhängender Fehler, etwas stärker als am echten Scan gemessen. Echte ARCore-Tiefe war bis dahin nie gespeichert worden. Debug-Builds legen sie jetzt als `depth.bin.gz` neben die Fotos, sie geht nicht an den PC und verschwindet mit dem Scan.
 
-**Offen, mit dem nächsten echten Scan zu klären:** Ist die rohe Tiefe mit Vertrauenswert genauer (laut Google ja, in #248 blieb sie leer)? Verwirft die 18-cm-Prüfung in `CoverageModel.sees` wegen des Tiefenfehlers zu viele Fotos? Fensterglas bleibt lückenhaft.
+**Offen:** Fensterglas bleibt lückenhaft. Rohe Tiefe und 18-cm-Prüfung klärt der nächste Abschnitt.
 
 **Pixel 9 Pro**, Debug-Build, künstlicher Raum 6 × 6 × 2,8 m, 80.180 Ecken: ein Tiefenbild einrechnen 18 ms (95 %: 23 ms), neues Netz 54 ms (85 ms), beides neben der Kamera auf eigenem Thread. Zeichnen bei 1080 × 2160 3,0 ms (6,4 ms). Der Grafiktreiber des Pixels lehnte einen Shader ab, den der Emulator annahm (Variable mit dem Namen der eingebauten Funktion `step`).
+
+### Echte Tiefe ausgewertet, Pause mit Raumansicht, 300 Fotos (#416, dritte Nacharbeit am 30.12.)
+
+**Falks Befund:** viel besser. Das Limit von 150 Fotos war zu niedrig (nach dem Limit gab es im 93-s-Scan noch 16 Tauschaktionen, die jedes Mal aufleuchteten), das Netz soll durchsichtiger sein, und er sieht nicht, wo noch Lücken sind, ohne überall hinzuzeigen.
+
+**Echte ARCore-Tiefe** (302 Bilder aus Falks Scan). Maß sind 8.287 Punkte, die direkt aus Fotopaaren trianguliert wurden:
+
+| Quelle | Fehler (Median) | zu weit weg (Median) | deckt ab |
+|---|---:|---:|---:|
+| geglättet | 4,8 cm | 2,8 cm | 99 % |
+| roh, Vertrauen ab 128 | 3,5 cm | 1,8 cm | 39 % |
+| Netz nur aus geglätteter Tiefe | 4,1 cm (jeder zehnte über 20 cm) | 3,1 cm | 98,6 % |
+| **Netz, rohe Tiefe vierfach gewichtet** | **3,6 cm** (über 17 cm) | 2,6 cm | 98,6 % |
+
+- **Falle:** Gegen den entwickelten Raum gemessen lag die Tiefe scheinbar 7 cm zu weit weg. Der Splat-Raum selbst liegt aber 2 bis 3 cm zu nah. Für Tiefenfehler nie den Splat-Raum als Maß nehmen.
+- **18-cm-Prüfung bleibt.** Das Handy stuft 35 % der Flächen als „genug“ ein, mit perfekter Tiefe wären es 36 %, je rund 6 % sind in beide Richtungen falsch. Zwei Drittel der Flächen mit „wenig“ haben fünf oder mehr Fotos, aber alle von fast derselben Stelle.
+
+**Pause** (`Overview`, `LiveMesh.drawModel`): keine Fotos, statt der Kamera der Raum schräg von oben in seinen Farben. Fertig ist hell, zu wenig Blickwinkel dunkel, ganz ohne Foto gelb. Rückseiten (Decke, vordere Wand) fehlen, dafür zeigen alle Dreiecke jetzt einheitlich zum freien Raum. Der Raum dreht mit dem Handy, zusätzlich mit dem Finger. Zurück setzt fort statt den Scan zu beenden. Wer mit gesenktem Handy zur Lücke geht, verliert den Scan nicht mehr durch die 1-m-Sprungprüfung.
+
+**Limit 300:** Danach „Photos 300 · Full“, kein Aufleuchten mehr. Still getauscht wird weiter, damit dunkle Stellen noch fertig werden können. Der PC-Dienst nahm höchstens 220 Dateien an, jetzt 600.
+
+### Was die Qualität des fertigen Raums bestimmt (30.12., derselbe Scan, 150 Fotos)
+
+Zorin-PC, jedes achte Foto (19) zurückgehalten und danach verglichen, PSNR und SSIM bei 960 × 540:
+
+| Lauf | Fotos im Training | Pixel | Schritte | Splats | PSNR | SSIM | Dauer |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| halb so viele Fotos | 57 | 1280 | 4.500 | 250.000 | 21,88 | 0,774 | 31 s |
+| **heute (Preset B)** | 131 | 1280 | 4.500 | 250.000 | 24,17 | 0,839 | 32 s |
+| **nur länger rechnen** | 131 | 1920 | 15.000 | 250.000 | **25,78** | 0,862 | 147 s |
+| dazu doppelt so viele Splats | 131 | 1920 | 15.000 | 500.000 | 25,72 | 0,865 | 172 s |
+| vierfach, kleinere Pixel | 131 | 1280 | 15.000 | 1.000.000 | 25,78 | 0,871 | 169 s |
+| vierfach, volle Pixel | 131 | 1920 | 15.000 | 1.000.000 | 25,76 | 0,867 | 212 s |
+| Obergrenze gesucht | 131 | 1920 | 30.000 | 2.000.000 | 25,69 | 0,867 | 487 s |
+
+- **Die Fotos entscheiden zuerst.** Gut doppelt so viele Fotos bringen 2,3 dB, die schlechtesten Ansichten sogar rund 4 dB.
+- **Längeres Rechnen bringt noch 1,6 dB** bei gleicher Dateigröße (59 MB). Preset B war auf 40 Trainingsfotos abgestimmt, dort schadeten mehr Schritte. Danach ist Schluss: mehr Splats, Pixel oder Schritte ändern fast nichts mehr.
+- Was dann noch fehlt, liegt an den Aufnahmen: Stellen mit wenigen Blickwinkeln, kahle Wände, bei Dunkelheit weiche Fotos, wechselnde Belichtung und Weißabgleich.
+- **Vorschlag, nicht umgesetzt:** am PC 15.000 statt 4.500 Schritte (Entwickeln rund 3 statt 1 Minute). Am Handy bleibt Preset B, dort würden aus 36 Minuten etwa 2 Stunden. Nur an diesem einen Raum gemessen.

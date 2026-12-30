@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-30 (Raumscan: Netz auf den Gegenständen, Pause, 300 Fotos, #416)** Beim Scannen taucht der Raum aus dem Dunkel auf, wo Fotos liegen, darüber ein feines, aus allen Tiefenbildern gemitteltes Netz. Pause hält die Fotos an und zeigt den Raum von oben: gelb ohne Foto, dunkel mit zu wenigen Blickwinkeln. Bis zu 300 statt 150 Fotos, danach „Full“ und kein Aufblitzen mehr. Messungen in [`forschung/raumscan.md`](forschung/raumscan.md).
 - **2026-12-30 (Raumscan: Senden sichtbar, #424)** Die Browser-Seite am PC zeigt einen Scan, sobald das Handy die Fotos schickt („Receiving photos“ mit Datenmenge), und danach alle Schritte der Entwicklung in einer Zeile. Vorher erschien er erst, wenn alle Fotos da waren.
 - **2026-12-30 (Raumscan: Browser-Seite am PC, #422)** `room-companion serve` zeigt unter http://127.0.0.1:7421 eine Seite zum Koppeln per QR-Code, mit laufender Entwicklung, allen Räumen in 3D, Größen, Dauer je Schritt sowie Last und Temperatur je Lauf. Fotos und Räume bleiben jetzt auf dem PC, bis man sie dort löscht; vorher waren sie nach der Übertragung ans Handy weg. Die Seite ist nur am PC selbst erreichbar, Grenzen in [`room-companion.md`](room-companion.md).
 - **2026-12-29 (Galerie: Ziehen hält das Video an, #414)** Wer während der Wiedergabe am Schieberegler zieht und still hält, behält das Bild unter dem Finger. Vorher lief das Video weiter und sprang bei jeder Bewegung zurück. Nach dem Loslassen läuft es weiter, wenn es vorher lief.
