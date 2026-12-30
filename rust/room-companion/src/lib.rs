@@ -172,6 +172,7 @@ mod tests {
         make_zip(&[
             ("transforms.json", tf),
             ("points3d.ply", b"ply\nend_header\n"),
+            ("depth.bin.gz", b"depth"),
             ("images/frame_0000.jpg", b"\xff\xd8\xff\xd9"),
         ])
     }
@@ -632,6 +633,7 @@ cp sample.ply "$3""#,
             names,
             [
                 "aligned/transforms.json",
+                "capture/depth.bin.gz",
                 "capture/images/frame_0000.jpg",
                 "capture/points3d.ply",
                 "capture/transforms.json",

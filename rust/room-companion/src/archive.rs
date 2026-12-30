@@ -9,6 +9,9 @@ pub const MAX_UNPACKED_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB
 /// The app takes up to 300 photos.
 pub const MAX_ZIP_ENTRIES: usize = 600;
 
+/// Depth images from the phone, stored as they come. A mesh needs them, nothing reads them yet.
+pub const DEPTH_IMAGES: &str = "depth.bin.gz";
+
 #[derive(Deserialize)]
 struct MinimalTransforms {
     ply_file_path: Option<String>,
@@ -44,11 +47,12 @@ pub fn validate_image_rel_path(rel: &str) -> Result<(), String> {
 }
 
 pub fn is_allowed_archive_entry(name: &str) -> bool {
-    name == "transforms.json" || name == "points3d.ply" || validate_image_rel_path(name).is_ok()
+    ["transforms.json", "points3d.ply", DEPTH_IMAGES].contains(&name)
+        || validate_image_rel_path(name).is_ok()
 }
 
 /// Safely extracts an uploaded scan ZIP into `dest_dir`, allowing only `transforms.json`,
-/// `points3d.ply`, and `images/<safe-name>.jpg|.jpeg|.png`. Also validates all paths inside
+/// `points3d.ply`, `depth.bin.gz`, and `images/<safe-name>.jpg|.jpeg|.png`. Also validates all paths inside
 /// `transforms.json` before returning.
 pub fn extract_capture_zip(zip_path: &Path, dest_dir: &Path) -> Result<usize, String> {
     let meta = fs::metadata(zip_path).map_err(|e| format!("stat zip: {e}"))?;
