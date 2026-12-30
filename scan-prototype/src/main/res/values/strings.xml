@@ -28,7 +28,7 @@
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="storage">Photos stay in the app until you delete the scan. Point clouds and 3D rooms in Downloads → Room scans may reveal private details.</string>
+    <string name="storage">Photos stay on this phone until you delete the scan, or are sent directly to your paired computer on your local network to develop. Point clouds and 3D rooms in Downloads → Room scans may reveal private details.</string>
     <string name="gallery">Saved scans</string>
     <string name="next_area">Move to a new part of the room</string>
     <string name="loading">Opening scan…</string>
@@ -75,4 +75,31 @@
     <string name="walk">Walk</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
+    <string name="share">Share</string>
+    <string name="pair_computer">Pair computer</string>
+    <string name="pair_title">Pair computer</string>
+    <string name="pair_scan_qr">Scan QR</string>
+    <string name="pair_paste_link">Paste link</string>
+    <string name="pair_hint_qr">Run “room-companion pair” on your computer and point the camera at the QR code.</string>
+    <string name="pair_hint_paste">Paste the full roomscan://pair?… link from “room-companion pair”.</string>
+    <string name="pair_link_label">Pairing link</string>
+    <string name="pair_connect">Connect</string>
+    <string name="pair_failed">Could not pair with computer.</string>
+    <string name="computer_online">Online · Ready to develop</string>
+    <string name="computer_offline">Offline</string>
+    <string name="remove">Remove</string>
+    <string name="ready_on_computer">Ready on %1$s</string>
+    <string name="computer_busy">%1$s is busy with another scan</string>
+    <string name="computer_offline_local">%1$s is offline · Develop runs on this phone</string>
+    <string name="computer_offline_only">%1$s is offline · Connect it to develop</string>
+    <string name="develop_detail_offline">%1$s is offline.\n\nYour phone can develop this room instead, which takes about 40 minutes and gets warm. Plug it in, or try again when your computer is on.</string>
+    <string name="developing_on">Developing on %1$s · %2$d%%</string>
+    <string name="stage_uploading">Sending photos</string>
+    <string name="stage_downloading">Receiving 3D room</string>
+    <string name="develop_no_space">Not enough free space on this phone.</string>
+    <string name="develop_pc_not_paired">No paired computer found.</string>
+    <string name="develop_pc_lost">Lost connection to %1$s. The photos are safe, tap Develop to resume.</string>
+    <string name="develop_pc_busy">Computer is busy with another scan. Try again in a moment.</string>
+    <string name="develop_pc_full">Not enough free space on the computer.</string>
+    <string name="develop_pc_failed">Could not develop on computer. The photos are safe, try again.</string>
 </resources>

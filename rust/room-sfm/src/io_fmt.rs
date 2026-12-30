@@ -115,11 +115,47 @@ impl Camera {
     }
 }
 
+pub fn validate_image_rel_path(rel: &str) -> Result<(), String> {
+    let Some(name) = rel.strip_prefix("images/") else {
+        return Err(format!("invalid image path (must be images/<name>): {rel}"));
+    };
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains(':')
+        || name.contains("..")
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
+    {
+        return Err(format!("invalid image filename: {rel}"));
+    }
+    let lower = name.to_ascii_lowercase();
+    if !(lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".png")) {
+        return Err(format!("unsupported image extension: {rel}"));
+    }
+    Ok(())
+}
+
+pub fn validate_ply_rel_path(rel: &str) -> Result<(), String> {
+    if rel != "points3d.ply" {
+        return Err(format!(
+            "invalid ply_file_path (only points3d.ply allowed): {rel}"
+        ));
+    }
+    Ok(())
+}
+
 pub fn load_dataset(dir: &Path) -> Result<(NerfstudioScene, Vec<Camera>), String> {
     let text = fs::read_to_string(dir.join("transforms.json")).map_err(|e| e.to_string())?;
     let scene: NerfstudioScene = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    if let Some(ref ply_rel) = scene.ply_file_path {
+        validate_ply_rel_path(ply_rel)?;
+    }
     let mut cams = Vec::with_capacity(scene.frames.len());
     for fr in &scene.frames {
+        validate_image_rel_path(&fr.file_path)?;
         let w = fr.w.or(scene.w).ok_or("missing w")?;
         let h = fr.h.or(scene.h).ok_or("missing h")?;
         let fx = fr.fl_x.or(scene.fl_x).ok_or("missing fl_x")?;
@@ -208,6 +244,12 @@ pub fn write_refined_dataset(
     gains: &[ExposureGain],
 ) -> Result<(), String> {
     fs::create_dir_all(out_dir.join("images")).map_err(|e| e.to_string())?;
+    if let Some(ref ply_rel) = orig_scene.ply_file_path {
+        validate_ply_rel_path(ply_rel)?;
+    }
+    for cam in cameras {
+        validate_image_rel_path(&cam.file_path)?;
+    }
     cameras.par_iter().zip(gains.par_iter()).try_for_each(
         |(cam, &gain)| -> Result<(), String> {
             let src = in_dir.join(&cam.file_path);
@@ -355,4 +397,53 @@ pub fn write_refined_dataset(
         all_points.len() - tracks.len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_image_paths_strictly() {
+        assert!(validate_image_rel_path("images/frame_0000.jpg").is_ok());
+        assert!(validate_image_rel_path("images/img-12.png").is_ok());
+        for bad in [
+            "../secret.jpg",
+            "images/../secret.jpg",
+            "/etc/passwd",
+            "/tmp/frame.jpg",
+            "images/sub/frame.jpg",
+            "images\\frame.jpg",
+            "C:\\Windows\\win.ini",
+            "\\\\server\\share\\frame.jpg",
+            "images/.hidden.jpg",
+            "images/frame.txt",
+            "frame_0000.jpg",
+            "",
+        ] {
+            assert!(
+                validate_image_rel_path(bad).is_err(),
+                "expected rejection for {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_ply_path_strictly() {
+        assert!(validate_ply_rel_path("points3d.ply").is_ok());
+        for bad in [
+            "../points3d.ply",
+            "/etc/passwd",
+            "sub/points3d.ply",
+            "C:\\points3d.ply",
+            "\\\\host\\share\\points3d.ply",
+            "other.ply",
+            "",
+        ] {
+            assert!(
+                validate_ply_rel_path(bad).is_err(),
+                "expected rejection for {bad}"
+            );
+        }
+    }
 }

@@ -1,7 +1,9 @@
 package de.falkloewert.cameraapp.scan
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -34,6 +36,7 @@ class ScanActivity : ComponentActivity() {
     private var surface by mutableStateOf<GLSurfaceView?>(null)
     private var guide by mutableStateOf(Guide())
     private var message by mutableIntStateOf(0)
+    private var pairing by mutableStateOf(false)
     private val library by lazy { ScanLibrary(applicationContext, lifecycleScope) }
     private var session: Session? = null
     private var renderer: RoomRenderer? = null
@@ -57,10 +60,29 @@ class ScanActivity : ComponentActivity() {
                     val points = library.points
                     when {
                         view != null -> Viewfinder(view, guide) { stop(it) }
-                        points != null -> ScanScreen(library, points, ::develop) { library.close(); start() }
-                        else -> Welcome(library, message, { start() }) {
-                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
-                        }
+                        pairing -> PairComputerScreen(
+                            hasCameraPermission = hasPermission(),
+                            busy = library.pairingBusy,
+                            errorText = library.pairingError,
+                            onPair = { uri -> library.pairComputer(uri) { pairing = false } },
+                            onClose = { library.clearPairingError(); pairing = false },
+                        )
+                        points != null -> ScanScreen(
+                            library = library,
+                            points = points,
+                            develop = ::develop,
+                            share = ::shareRoom,
+                            restart = { library.close(); start() },
+                        )
+                        else -> Welcome(
+                            library = library,
+                            message = message,
+                            start = { start() },
+                            pair = { library.clearPairingError(); pairing = true },
+                            settings = {
+                                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+                            },
+                        )
                     }
                 }
             }
@@ -76,9 +98,19 @@ class ScanActivity : ComponentActivity() {
         } else if (message == R.string.permission && hasPermission()) message = 0
     }
 
-    private fun develop(scan: SavedScan, preset: Preset) {
-        library.develop(scan, preset)
+    private fun develop(scan: SavedScan, preset: Preset, remote: ReachableComputer?) {
+        library.develop(scan, preset, remote)
         if (Build.VERSION.SDK_INT >= 33) requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun shareRoom(uri: Uri) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(null, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(send, getString(R.string.share)))
     }
 
     private fun hasPermission() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED

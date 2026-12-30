@@ -10,6 +10,14 @@ publish = false
 name = "room_develop"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+worker = []
+
+[[bin]]
+name = "room-develop-worker"
+path = "src/bin/room-develop-worker.rs"
+required-features = ["worker"]
+
 [dependencies]
 # Brush's own C interface (apps/brush-c) exposes neither our training preset nor its warnings, so we call the same
 # process API it wraps. Cargo.lock started as a copy of Brush's own at this commit and pins its git dependencies.

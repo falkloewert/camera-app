@@ -17,6 +17,26 @@ pub const PREPARING: u32 = 2;
 pub const TRAINING: u32 = 3;
 pub const SAVING: u32 = 4;
 
+/// Single source of truth for Brush presets shared by phone JNI and PC worker.
+/// `FULL` is preset B from `docs/forschung/raumscan.md`.
+pub fn preset_args(name: &str) -> Result<Vec<String>, String> {
+    let specific = match name {
+        "PREVIEW" => {
+            "--max-resolution 640 --growth-stop-iter 400 --max-splats 60000 --refine-every 50 --sh-degree 0 --total-train-iters 500"
+        }
+        "FULL" => {
+            "--max-resolution 1280 --growth-stop-iter 3400 --max-splats 250000 --refine-every 100 --sh-degree 3 --total-train-iters 4500"
+        }
+        other => return Err(format!("unknown preset: {other}")),
+    };
+    let shared = "--render-mode mip --ssim-weight 0.25 --max-scene-batch-cache-size 512MiB";
+    Ok(specific
+        .split_whitespace()
+        .chain(shared.split_whitespace())
+        .map(String::from)
+        .collect())
+}
+
 /// Read by the service while [`develop`] blocks another thread.
 pub struct Progress {
     pub stage: AtomicU32,
@@ -56,11 +76,16 @@ pub fn develop(
 
     PROGRESS.stage.store(PREPARING, Relaxed);
     let export = work.join("export");
+    let resolved = if preset.len() == 1 && !preset[0].starts_with('-') {
+        preset_args(&preset[0])?
+    } else {
+        preset.to_vec()
+    };
     let config = TrainStreamConfig::try_parse_from(
         ["brush"]
             .into_iter()
             .map(String::from)
-            .chain(preset.iter().cloned()),
+            .chain(resolved.into_iter()),
     )
     .map_err(|e| e.to_string())?;
     train(&refined, &export, config)?;

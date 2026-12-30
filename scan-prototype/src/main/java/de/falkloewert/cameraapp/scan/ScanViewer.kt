@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.scan
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -37,7 +38,13 @@ internal class Viewpoint {
 }
 
 @Composable
-internal fun ScanScreen(library: ScanLibrary, points: List<Point>, develop: (SavedScan, Preset) -> Unit, restart: () -> Unit) {
+internal fun ScanScreen(
+    library: ScanLibrary,
+    points: List<Point>,
+    develop: (SavedScan, Preset, ReachableComputer?) -> Unit,
+    share: (Uri) -> Unit,
+    restart: () -> Unit,
+) {
     val entry = library.selected
     val busy = library.busy
     val running = library.run?.takeIf { it.running && it.stamp == entry?.stamp }
@@ -85,54 +92,103 @@ internal fun ScanScreen(library: ScanLibrary, points: List<Point>, develop: (Sav
         if (entry == null) {
             Button(onClick = { library.retry() }, enabled = !busy) { Text(stringResource(R.string.retry)) }
         } else {
-            DevelopPanel(entry, library.run, library::cancelRun) { develop(entry, it) }
-            TextButton(onClick = restart, enabled = !busy && library.run?.running != true) { Text(stringResource(R.string.new_scan)) }
+            DevelopPanel(
+                entry = entry,
+                run = library.run,
+                companion = library.companion,
+                pcOnline = library.pcOnline,
+                cancel = library::cancelRun,
+                develop = { preset, remote -> develop(entry, preset, remote) },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val splatsUri = entry.splats
+                if (splatsUri != null) {
+                    TextButton(onClick = { share(splatsUri) }, enabled = !busy) { Text(stringResource(R.string.share)) }
+                }
+                TextButton(onClick = restart, enabled = !busy && library.run?.running != true) { Text(stringResource(R.string.new_scan)) }
+            }
         }
         Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-internal fun DevelopPanel(entry: SavedScan, run: DevelopRun?, cancel: () -> Unit, develop: (Preset) -> Unit) {
+internal fun DevelopPanel(
+    entry: SavedScan,
+    run: DevelopRun?,
+    companion: PairedComputer?,
+    pcOnline: ReachableComputer?,
+    cancel: () -> Unit,
+    develop: (Preset, ReachableComputer?) -> Unit,
+) {
     var ask by remember(entry.stamp) { mutableStateOf(false) }
     val mine = run?.takeIf { it.stamp == entry.stamp }
     if (mine?.running == true) {
         val stage = when (mine.stage) {
+            RoomDevelop.UPLOADING -> stringResource(R.string.stage_uploading)
             RoomDevelop.TRAINING -> pluralStringResource(R.plurals.stage_training, mine.splats, mine.splats)
             RoomDevelop.SAVING -> stringResource(R.string.saving)
+            RoomDevelop.DOWNLOADING -> stringResource(R.string.stage_downloading)
             RoomDevelop.ALIGNING -> stringResource(R.string.stage_aligning)
             else -> stringResource(R.string.stage_preparing)
         }
-        Text(stringResource(R.string.developing, mine.percent), style = MaterialTheme.typography.titleMedium)
+        val title = if (mine.remote && !mine.remoteName.isNullOrBlank()) {
+            stringResource(R.string.developing_on, mine.remoteName, mine.percent)
+        } else {
+            stringResource(R.string.developing, mine.percent)
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium)
         LinearProgressIndicator(progress = { mine.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(8.dp))
         Text(stage, style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
         return
     }
     if (entry.photos == 0 || entry.room != null) return
-    if (!RoomDevelop.available) {
+    if (!RoomDevelop.available && companion == null) {
         Text(stringResource(R.string.develop_missing), style = MaterialTheme.typography.bodySmall)
         return
     }
+    val pcReady = pcOnline?.takeIf { !it.busy || it.busyJob == entry.stamp }
+    val pcBusyOther = pcOnline?.takeIf { it.busy && it.busyJob != entry.stamp }
     val note = when {
         run?.running == true -> stringResource(R.string.busy_other)
-        mine?.state == DevelopRun.State.FAILED -> stringResource(R.string.develop_failed)
+        mine?.state == DevelopRun.State.FAILED -> mine.error ?: stringResource(R.string.develop_failed)
+        pcReady != null -> stringResource(R.string.ready_on_computer, pcReady.computer.name)
+        pcBusyOther != null -> stringResource(R.string.computer_busy, pcBusyOther.computer.name)
+        companion != null && RoomDevelop.available -> stringResource(R.string.computer_offline_local, companion.name)
+        companion != null -> stringResource(R.string.computer_offline_only, companion.name)
         else -> pluralStringResource(R.plurals.state_raw, entry.photos, entry.photos)
     }
+    val canStart = run?.running != true && (pcReady != null || (pcBusyOther == null && RoomDevelop.available))
     Text(note, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-    Button(onClick = { ask = true }, enabled = run?.running != true) { Text(stringResource(R.string.develop)) }
+    Button(
+        onClick = {
+            if (pcReady != null) {
+                develop(Preset.FULL, pcReady)
+            } else {
+                ask = true
+            }
+        },
+        enabled = canStart,
+    ) { Text(stringResource(R.string.develop)) }
     if (ask) {
         AlertDialog(
             onDismissRequest = { ask = false },
             title = { Text(stringResource(R.string.develop_question)) },
-            text = { Text(stringResource(R.string.develop_detail)) },
+            text = {
+                val detail = if (companion != null) {
+                    stringResource(R.string.develop_detail_offline, companion.name)
+                } else {
+                    stringResource(R.string.develop_detail)
+                }
+                Text(detail)
+            },
             confirmButton = {
-                TextButton(onClick = { ask = false; develop(Preset.FULL) }) { Text(stringResource(R.string.develop)) }
+                TextButton(onClick = { ask = false; develop(Preset.FULL, null) }) { Text(stringResource(R.string.develop)) }
             },
             dismissButton = {
-                // Nothing to preview twice, and the full room replaces it anyway.
                 if (entry.preview == null) {
-                    TextButton(onClick = { ask = false; develop(Preset.PREVIEW) }) { Text(stringResource(R.string.quick_preview)) }
+                    TextButton(onClick = { ask = false; develop(Preset.PREVIEW, null) }) { Text(stringResource(R.string.quick_preview)) }
                 }
                 TextButton(onClick = { ask = false }) { Text(stringResource(R.string.cancel)) }
             },

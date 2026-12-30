@@ -60,3 +60,77 @@ jobs:
 
       - name: Run unit & integration tests
         run: cargo test -- --nocapture
+
+  room-sfm-check:
+    name: Room SfM fmt, clippy & test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust/room-sfm
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (1.88 + rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            rust/room-sfm/target/
+          key: ${{ runner.os }}-cargo-sfm-${{ hashFiles('rust/room-sfm/Cargo.toml', 'rust/room-sfm/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-sfm-
+
+      - name: Check formatting (cargo fmt)
+        run: cargo fmt --check
+
+      - name: Run Clippy lints (deny warnings)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run unit tests
+        run: cargo test -- --nocapture
+
+  room-companion-check:
+    name: Room Companion fmt, clippy & test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust/room-companion
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (1.88 + rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            rust/room-companion/target/
+          key: ${{ runner.os }}-cargo-companion-${{ hashFiles('rust/room-companion/Cargo.toml', 'rust/room-companion/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-companion-
+
+      - name: Check formatting (cargo fmt)
+        run: cargo fmt --check
+
+      - name: Run Clippy lints (deny warnings)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run unit & integration tests
+        run: cargo test -- --nocapture

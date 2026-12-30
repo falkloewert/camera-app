@@ -13,20 +13,36 @@ internal data class DevelopRun(
     val stage: Int = 0,
     val step: Int = 0,
     val splats: Int = 0,
+    val remote: Boolean = false,
+    val remoteName: String? = null,
+    val error: String? = null,
 ) {
     enum class State { RUNNING, DONE, FAILED, CANCELLED }
 
     val running get() = state == State.RUNNING
-    /** Training is nearly all of the time, the rest gets a few percent so the bar moves. */
+
+    /** Training is most of the wall time; upload/align/download each get a visible slice. */
     val percent get() = when (stage) {
-        RoomDevelop.TRAINING -> 4 + 94 * step / preset.steps
-        RoomDevelop.SAVING -> 98
-        else -> stage
+        RoomDevelop.UPLOADING -> if (remote) 3 else 1
+        RoomDevelop.ALIGNING -> 6
+        RoomDevelop.PREPARING -> 9
+        RoomDevelop.TRAINING -> 10 + 82 * step / preset.steps
+        RoomDevelop.SAVING -> 94
+        RoomDevelop.DOWNLOADING -> 97
+        else -> 1
     }.coerceIn(0, 99)
 
     fun write(context: Context) {
-        val json = JSONObject().put("stamp", stamp).put("preset", preset.name).put("state", state.name)
-            .put("stage", stage).put("step", step).put("splats", splats)
+        val json = JSONObject()
+            .put("stamp", stamp)
+            .put("preset", preset.name)
+            .put("state", state.name)
+            .put("stage", stage)
+            .put("step", step)
+            .put("splats", splats)
+            .put("remote", remote)
+        if (!remoteName.isNullOrBlank()) json.put("remoteName", remoteName)
+        if (!error.isNullOrBlank()) json.put("error", error)
         val target = file(context)
         target.parentFile?.mkdirs()
         val partial = File(target.path + ".tmp")
@@ -44,8 +60,17 @@ internal data class DevelopRun(
             val file = file(context)
             val run = runCatching {
                 val json = JSONObject(file.readText())
-                DevelopRun(json.getString("stamp"), Preset.valueOf(json.getString("preset")), State.valueOf(json.getString("state")),
-                    json.getInt("stage"), json.getInt("step"), json.getInt("splats"))
+                DevelopRun(
+                    stamp = json.getString("stamp"),
+                    preset = Preset.valueOf(json.getString("preset")),
+                    state = State.valueOf(json.getString("state")),
+                    stage = json.getInt("stage"),
+                    step = json.getInt("step"),
+                    splats = json.getInt("splats"),
+                    remote = json.optBoolean("remote", false),
+                    remoteName = json.optString("remoteName").ifBlank { null },
+                    error = json.optString("error").ifBlank { null },
+                )
             }.getOrNull() ?: return null
             // A crash in the GPU driver or lack of memory ends that process without a word.
             val gone = run.running && System.currentTimeMillis() - file.lastModified() > START_MS && !alive(context)
