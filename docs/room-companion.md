@@ -29,6 +29,7 @@ Die App fragt beim Entwickeln nach der Stufe. Die Einstellungen stehen nur in `p
 | Maximum | `MAXIMUM` | rund 8 min |
 
 - Die Stufe kommt im Header `X-Preset` von `PUT /v1/jobs/<Zeitstempel>`. Fehlt er (ältere App), gilt `FULL`, ein unbekannter Name ergibt 400. `health` meldet dafür mindestens `version: 2`, erst dann bietet die App die Auswahl an.
+- Nach dem Training entfernt `room-develop` große, dichte Splats (> 20 cm, Deckkraft > 50 %), die kein ausgerichtetes Foto frei sieht (#444, Ergebnis im Lauf-Summary als `pruned=N` bzw. `pruned=skipped`). Wolken, die mindestens ein Foto frei sieht, bleiben; bereits entwickelte Räume müssen neu entwickelt werden.
 - Läuft der Scan schon, hängt sich die App an und bekommt dessen Stufe (`preset` im Status). Ein fertiger, nicht abgeholter Lauf in einer anderen Stufe wird verworfen.
 - Nach 90 Minuten bricht ein Lauf ab.
 

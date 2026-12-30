@@ -49,9 +49,10 @@ busy() {
 }
 busy && exit 75
 
-git -C "$HOME/camera-app" fetch -q https://github.com/falkloewert/camera-app.git "$BRANCH"
+# Eigene Ref statt FETCH_HEAD: die teilen sich alle Läufe, parallel käme der Stand eines anderen Branches heraus.
+git -C "$HOME/camera-app" fetch -q https://github.com/falkloewert/camera-app.git "+$BRANCH:refs/pc/$SAFE"
 local SHA
-SHA=$(git -C "$HOME/camera-app" rev-parse FETCH_HEAD)
+SHA=$(git -C "$HOME/camera-app" rev-parse "refs/pc/$SAFE")
 if [[ -d "$WT" ]]; then
   git -C "$WT" checkout -q --detach "$SHA"
 else
