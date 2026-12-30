@@ -105,7 +105,7 @@ internal fun ScanScreen(
                 if (splatsUri != null) {
                     TextButton(onClick = { share(splatsUri) }, enabled = !busy) { Text(stringResource(R.string.share)) }
                 }
-                TextButton(onClick = restart, enabled = !busy && library.run?.running != true) { Text(stringResource(R.string.new_scan)) }
+                TextButton(onClick = restart, enabled = !busy && library.run?.occupiesPhone != true) { Text(stringResource(R.string.new_scan)) }
             }
         }
         Spacer(Modifier.height(8.dp))

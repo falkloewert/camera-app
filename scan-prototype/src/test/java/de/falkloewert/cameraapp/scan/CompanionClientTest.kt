@@ -115,4 +115,12 @@ class CompanionClientTest {
         val old = CompanionClient.parseStatus("""{"stamp":"20261230-140000-001","state":"done","total_steps":4500}""")
         assertEquals(Preset.FULL, old.preset)
     }
+
+    @Test
+    fun onlyARunOnThePhoneBlocksANewScan() {
+        val run = DevelopRun("20261230-140000-001", Preset.FULL)
+        assertTrue(run.occupiesPhone)
+        assertFalse(run.copy(remote = true).occupiesPhone)
+        assertFalse(run.copy(state = DevelopRun.State.DONE).occupiesPhone)
+    }
 }
