@@ -98,9 +98,14 @@ fn handle_viewer_conn(
     port: u16,
 ) -> io::Result<()> {
     let mut buf = [0u8; 4096];
-    let n = stream.read(&mut buf)?;
-    if n == 0 {
-        return Ok(());
+    let mut n = 0;
+    // The request may arrive in several pieces.
+    while n < buf.len() && !buf[..n].ends_with(b"\r\n\r\n") {
+        let more = stream.read(&mut buf[n..])?;
+        if more == 0 {
+            return Ok(());
+        }
+        n += more;
     }
     let text = String::from_utf8_lossy(&buf[..n]);
     let mut lines = text.split("\r\n");

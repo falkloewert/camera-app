@@ -13,7 +13,7 @@ pub mod web;
 #[cfg(test)]
 mod tests {
     use crate::auth::{load_or_create_tls, sha256_hex, AuthStore};
-    use crate::jobs::{JobError, JobManager, JobState, JobStatus};
+    use crate::jobs::{JobError, JobManager, JobState, JobStatus, StartOutcome};
     use crate::server::{start_server, ServerContext};
     use crate::viewer::start_viewer;
     use crate::web::{start_web, WebContext};
@@ -172,6 +172,7 @@ mod tests {
         make_zip(&[
             ("transforms.json", tf),
             ("points3d.ply", b"ply\nend_header\n"),
+            ("depth.bin.gz", b"depth"),
             ("images/frame_0000.jpg", b"\xff\xd8\xff\xd9"),
         ])
     }
@@ -506,7 +507,7 @@ printf "$MODE" > "$3"
         let zip = capture_zip_on_disk(&root);
         let develop = |jobs: &JobManager, outcome: &str| {
             fs::write(&mode, outcome).unwrap();
-            jobs.start_or_attach("phone", "Pixel", STAMP, &zip)
+            jobs.start_or_attach("phone", "Pixel", STAMP, "FULL", &zip)
                 .unwrap_or_else(|e| panic!("{e:?}"));
             assert!(matches!(jobs.delete_room(STAMP), Err(JobError::Busy)));
             wait_until_idle(jobs);
@@ -553,6 +554,43 @@ printf "$MODE" > "$3"
 
     #[cfg(unix)]
     #[test]
+    fn preset_reaches_the_worker_and_is_never_mixed_up() {
+        const STAMP: &str = "20261230-161207-308";
+        let root = temp_dir("preset");
+        let worker = write_fake_worker(
+            &root,
+            r#"echo '{"total_steps":30000}'; echo '{"stage":3,"step":100}'; sleep 0.3; printf "$4" > "$3""#,
+        );
+        let jobs = JobManager::new(&root, worker, vec![], 1, Duration::from_secs(30)).unwrap();
+        let zip = capture_zip_on_disk(&root);
+        let start = |preset: &str| jobs.start_or_attach("phone", "Pixel", STAMP, preset, &zip);
+        let result = || fs::read_to_string(jobs.result_path("phone", STAMP).unwrap()).unwrap();
+        assert!(matches!(start("HUGE"), Err(JobError::BadPreset)));
+
+        // A phone that lost the connection joins the run as it is, whatever it asks for.
+        assert!(matches!(start("FULL"), Ok(StartOutcome::Started(_))));
+        let Ok(StartOutcome::Attached(running)) = start("MAXIMUM") else {
+            panic!("a running job must not start twice")
+        };
+        assert_eq!(running.preset, "FULL");
+        wait_until_idle(&jobs);
+        assert_eq!(result(), "FULL");
+
+        // Nobody picked that one up. It answers the same question again, but not another one.
+        assert!(matches!(start("FULL"), Ok(StartOutcome::Attached(_))));
+        assert!(matches!(start("MAXIMUM"), Ok(StartOutcome::Started(_))));
+        wait_until_idle(&jobs);
+        assert_eq!(result(), "MAXIMUM");
+        let done = jobs.status("phone", STAMP).unwrap();
+        assert_eq!((done.step, done.total_steps), (30000, 30000));
+        let runs = jobs.rooms().get(STAMP).unwrap().runs;
+        let presets: Vec<_> = runs.iter().map(|r| r.preset.as_deref()).collect();
+        assert_eq!(presets, [Some("FULL"), Some("MAXIMUM")]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn cancelled_run_leaves_its_successor_alone() {
         const STAMP: &str = "20261230-161207-308";
         let root = temp_dir("successor");
@@ -563,7 +601,7 @@ printf "$MODE" > "$3"
         let jobs = JobManager::new(&root, worker, vec![], 1, Duration::from_secs(30)).unwrap();
         let zip = capture_zip_on_disk(&root);
         for _ in 0..5 {
-            jobs.start_or_attach("phone", "Pixel", STAMP, &zip)
+            jobs.start_or_attach("phone", "Pixel", STAMP, "FULL", &zip)
                 .unwrap_or_else(|e| panic!("{e:?}"));
             jobs.cancel("phone", STAMP).unwrap();
         }
@@ -571,7 +609,7 @@ printf "$MODE" > "$3"
             jobs.rooms().list().is_empty(),
             "cancelled runs are not kept"
         );
-        jobs.start_or_attach("phone", "Pixel", STAMP, &zip)
+        jobs.start_or_attach("phone", "Pixel", STAMP, "FULL", &zip)
             .unwrap_or_else(|e| panic!("{e:?}"));
         wait_until_idle(&jobs);
         let room = jobs.rooms().get(STAMP).unwrap();
@@ -602,7 +640,7 @@ cp sample.ply "$3""#,
         let zip = capture_zip_on_disk(&root);
         let dir = root.join("rooms").join(STAMP);
         let develop = || {
-            jobs.start_or_attach("phone", "Pixel", STAMP, &zip)
+            jobs.start_or_attach("phone", "Pixel", STAMP, "FULL", &zip)
                 .unwrap_or_else(|e| panic!("{e:?}"));
             wait_until_idle(&jobs);
             let positions = fs::read_to_string(dir.join("aligned/transforms.json")).unwrap();
@@ -632,6 +670,7 @@ cp sample.ply "$3""#,
             names,
             [
                 "aligned/transforms.json",
+                "capture/depth.bin.gz",
                 "capture/images/frame_0000.jpg",
                 "capture/points3d.ply",
                 "capture/transforms.json",

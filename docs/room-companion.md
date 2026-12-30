@@ -1,6 +1,6 @@
 # Raumscan am eigenen Computer (`room-companion`, Issue #417)
 
-`room-companion` ist das lokale Begleitprogramm für `:scan-prototype`. Es nimmt Rohscans verschlüsselt im eigenen Netz (Heim-WLAN oder Tailscale) entgegen, entwickelt sie mit `room-develop-worker` (`room-sfm` + Brush) auf der PC-GPU in rund 30 Sekunden und liefert die fertige Gaussian-Splat-`.ply` zurück an das Handy. Keine Cloud, keine fremden Server.
+`room-companion` ist das lokale Begleitprogramm für `:scan-prototype`. Es nimmt Rohscans verschlüsselt im eigenen Netz (Heim-WLAN oder Tailscale) entgegen, entwickelt sie mit `room-develop-worker` (`room-sfm` + Brush) auf der PC-GPU und liefert die fertige Gaussian-Splat-`.ply` zurück an das Handy. Keine Cloud, keine fremden Server.
 
 ## Bauen (Linux / macOS / Windows)
 
@@ -17,6 +17,20 @@ cargo build --release
 ```
 
 Beide Binaries zusammen in einen Ordner legen (z. B. `~/.local/bin/`), dann findet `room-companion` den `room-develop-worker` automatisch neben sich.
+
+## Qualitätsstufen (#434)
+
+Die App fragt beim Entwickeln nach der Stufe. Die Einstellungen stehen nur in `preset_args` (`rust/room-develop`), Messwerte in [raumscan.md](forschung/raumscan.md).
+
+| In der App | Name im Code | Dauer bei 300 Fotos (Falks PC) |
+|---|---|---|
+| Light | `FULL` | rund 1 min |
+| Medium | `MEDIUM` | rund 3 min |
+| Maximum | `MAXIMUM` | rund 8 min |
+
+- Die Stufe kommt im Header `X-Preset` von `PUT /v1/jobs/<Zeitstempel>`. Fehlt er (ältere App), gilt `FULL`, ein unbekannter Name ergibt 400. `health` meldet dafür `version: 2`, erst dann bietet die App die Auswahl an.
+- Läuft der Scan schon, hängt sich die App an und bekommt dessen Stufe (`preset` im Status). Ein fertiger, nicht abgeholter Lauf in einer anderen Stufe wird verworfen.
+- Nach 90 Minuten bricht ein Lauf ab.
 
 ## Starten & Koppeln
 
@@ -41,9 +55,9 @@ Ohne Browser: `room-companion pair` druckt QR-Code und Link im Terminal, `room-c
 
 Fotos und 3D-Räume bleiben, bis man sie auf der Seite löscht (Falks Entscheidung, 2026-12-30). Das gilt auch für Läufe mit Fehler, nicht für abgebrochene. Löschen auf der Seite ändert nichts am Handy und umgekehrt.
 
-- Ablage: `~/.local/share/room-companion/rooms/<Zeitstempel>/` mit `capture/` (wie vom Handy: Fotos, `transforms.json` mit Aufnahmeort, Richtung und Objektivdaten je Foto, `points3d.ply` mit Tiefenpunkten), `aligned/` (dieselben Positionen nachgerechnet, dazu die beim Ausrichten gefundenen Punkte, seit #428), `room.ply`, `cover.png` und `room.json` (Name und alle Läufe mit Messwerten). Mit `--data-dir` oder `ROOM_COMPANION_DIR` liegt alles dort.
+- Ablage: `~/.local/share/room-companion/rooms/<Zeitstempel>/` mit `capture/` (wie vom Handy: Fotos, `transforms.json` mit Aufnahmeort, Richtung und Objektivdaten je Foto, `points3d.ply` mit Tiefenpunkten, `depth.bin.gz` mit Tiefenkarten, sobald das Handy sie schickt, #431), `aligned/` (dieselben Positionen nachgerechnet, dazu die beim Ausrichten gefundenen Punkte, seit #428), `room.ply`, `cover.png` und `room.json` (Name und alle Läufe mit Messwerten). Mit `--data-dir` oder `ROOM_COMPANION_DIR` liegt alles dort.
 - Der Betrachter bekommt eine gepackte Fassung, etwa 9 statt 59 MB. Sie entsteht bei jedem Öffnen neu (`scan.rs`). Innen rechnet er die Farben je Blickwinkel und lässt wie Brush alles weg, dessen Mitte außerhalb des Bildes liegt (gemessen an 4 Fotostellen: 25,8 statt 21,9 dB). Von außen gilt die Grundfarbe, Splats ohne ein einziges Foto fehlen, und Boden und Wände kommen aus den Tiefenpunkten: Lang gerechnete Räume haben sonst Wolken unter dem Boden, die den Schnitt verschieben.
-- **Bleibt am Handy oder geht verloren:** Tiefenkarten je Foto (nur Debug-Fassungen speichern sie), Abdeckung je Punkt, Uhrzeit je Foto, der Weg zwischen den Fotos und aussortierte Fotos. Für ein echtes Mesh am PC bräuchte es die Tiefenkarten.
+- **Bleibt am Handy oder geht verloren:** Tiefenkarten (nur Debug-Fassungen speichern sie, der PC nimmt sie seit #431 an), Abdeckung je Punkt, Uhrzeit je Foto, der Weg zwischen den Fotos und aussortierte Fotos. Für ein echtes Mesh am PC bräuchte es die Tiefenkarten.
 - Erneutes Entwickeln ersetzt `room.ply` und `aligned/` erst, wenn der neue Raum fertig ist.
 - Ein Scan braucht etwa 65 bis 90 MB. Unter 1,5 GB freiem Platz nimmt der Computer keine neuen Scans an.
 - Last und Temperatur der Grafikkarte gibt es bisher nur unter Linux mit AMD (`amdgpu`), die Prozessorlast nur unter Linux. Fehlt ein Wert, zeigt die Seite ihn nicht.
