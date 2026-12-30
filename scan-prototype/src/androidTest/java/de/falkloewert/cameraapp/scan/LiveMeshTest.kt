@@ -59,7 +59,7 @@ class LiveMeshTest {
         }
     }
 
-    private fun LiveMesh.picture(mesh: MeshSnapshot, shift: Float): IntArray {
+    private fun LiveMesh.picture(mesh: MeshSnapshot, shift: Float, paused: Boolean = false): IntArray {
         upload(mesh, 0f)
         val projection = FloatArray(16)
         val view = FloatArray(16)
@@ -72,7 +72,7 @@ class LiveMeshTest {
         // The camera is blue-green. The surface may change its brightness, never its color.
         glClearColor(0f, .8f, .4f, 1f)
         glClear(GL_COLOR_BUFFER_BIT)
-        draw(vp, 1f)
+        if (paused) draw(vp, 1f, 1f, 1f) else draw(vp, 1f)
         assertEquals(GL_NO_ERROR, glGetError())
         val pixels = ByteBuffer.allocateDirect(512 * 512 * 4).order(ByteOrder.BIG_ENDIAN)
         glReadPixels(0, 0, 512, 512, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
@@ -127,38 +127,29 @@ class LiveMeshTest {
         assertEquals(.8f, picture.green(440, 256), .02f)
     }
 
-    /** The paused view: a room seen from above, its ceiling and the wall in front left out. */
-    @Test fun modelShowsTheInsideOfTheRoomAndWhatIsMissing() = withGl(512, 512) {
+    /** Paused, the camera stays fully visible. Yellow lies only where photos are missing, fainter where one more viewpoint is. */
+    @Test fun pauseTintsWhatNeedsPhotosAndLeavesTheRestAlone() = withGl(512, 512) {
         val scene = Scene()
-        val views = List(160) { i ->
-            val axes = RoomPose(Point(.3f * kotlin.math.sin(i * .3f), 0f, .3f * kotlin.math.cos(i * .3f)), i * .1f, .9f * kotlin.math.sin(i * .37f))
-            LensPose(axes.eye, axes.right, axes.up, axes.forward.let { Point(-it.x, -it.y, -it.z) })
-        }
-        for (pose in views) scene.fusion.integrate(room(pose, 1.5f, 1.2f))
+        fun wall(x: Float) = frame(aim(x)) { u, _ -> if (x + u * 2f < .35f) 2f else 0f }
+        repeat(20) { scene.fusion.integrate(wall(it * .02f - .2f)) }
         val mesh = LiveMesh().apply { resize(512, 512) }
-        fun picture(light: Float): IntArray {
-            val out = MeshSnapshot()
-            repeat(3) { scene.fusion.snapshot(out, 1f, { light }) { scene.map.apply(it) } }
-            mesh.upload(out, 0f)
-            val vp = FloatArray(16)
-            Overview().apply {
-                aim(Point(0f, 0f, -1f), Point(0f, 1f, 0f))
-                frame(scene.map.marks, Point(0f, 0f, 0f))
-                matrix(vp, 1f, 0f)
-                // Out of the way, the middle of the picture belongs to the floor.
-                mesh.drawModel(vp, 1f, Point(9f, 0f, 0f), heading)
-            }
-            assertEquals(GL_NO_ERROR, glGetError())
-            val pixels = ByteBuffer.allocateDirect(512 * 512 * 4).order(ByteOrder.BIG_ENDIAN)
-            glReadPixels(0, 0, 512, 512, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
-            return IntArray(512 * 512).also { pixels.asIntBuffer().get(it) }
-        }
-        fun IntArray.yellow(x: Int, y: Int) = this[y * 512 + x].let { (it ushr 24) - (it ushr 8 and 255) }
-        val missing = picture(0f)
-        val done = picture(1f)
-        assertTrue("${missing.yellow(256, 240)}", missing.yellow(256, 240) > 60)
-        assertTrue("${done.yellow(256, 240)}", done[240 * 512 + 256] ushr 24 > 50 && done.yellow(256, 240) < 12)
+        // The camera has no red. All red comes from the tint.
+        fun red(picture: IntArray, x: Int) = (-12..12).map { picture[256 * 512 + x + it] ushr 24 }.sorted()[6]
+        val none = red(mesh.picture(scene.settle(), 0f, true), 200)
+        scene.photo(0, aim(0f), wall(0f))
+        val few = red(mesh.picture(scene.settle(), 0f, true), 200)
+        scene.photo(1, aim(-.4f), wall(-.4f))
+        scene.photo(2, aim(.4f), wall(.4f))
+        val done = mesh.picture(scene.settle(), 0f, true)
+        assertEquals(153, none, 8)
+        assertEquals(77, few, 8)
+        assertTrue("${red(done, 200)}", red(done, 200) < 20)
+        assertEquals(.8f, done.green(200, 256), .02f)
+        // Not measured at all counts as missing too, or it would look finished.
+        assertEquals(153, red(done, 460), 8)
     }
+
+    private fun assertEquals(expected: Int, actual: Int, tolerance: Int) = assertEquals(expected.toFloat(), actual.toFloat(), tolerance.toFloat())
 
     private fun room(pose: LensPose, wall: Float, height: Float) = frame(pose) { u, v ->
         val dx = u * pose.right.x + v * pose.up.x - pose.back.x
@@ -228,7 +219,7 @@ class LiveMeshTest {
     /**
      * Opt-in: replays a scan folder of a debug build, -e replay <path below files>. It needs depth.bin.gz, transforms.json and
      * images. Leaves replay-<n>.jpg beside them, the photo as the viewfinder would show it at that moment, and
-     * replay-model-<n>.jpg, the paused view from two sides.
+     * replay-paused-<n>.jpg, the same with the scan paused.
      */
     @Test fun replayScanWhenRequested() {
         val folder = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, arguments.getString("replay") ?: return)
@@ -243,13 +234,6 @@ class LiveMeshTest {
         val scene = Scene()
         var clock = 0L
         depth.forEachIndexed { i, frame ->
-            // The log holds no colors. Photo and depth image show the same section.
-            moments[i]?.firstOrNull()?.let { shot ->
-                val photo = BitmapFactory.decodeFile(File(folder, shots[shot].getString("file_path")).path, BitmapFactory.Options().apply { inSampleSize = 4 })
-                for (y in 0 until frame.height step 4) for (x in 0 until frame.width step 4) {
-                    frame.rgb[y * frame.width + x] = photo.getPixel(x * photo.width / frame.width, y * photo.height / frame.height) and 0xffffff
-                }
-            }
             val start = System.nanoTime()
             scene.fusion.integrate(frame)
             clock += System.nanoTime() - start
@@ -259,24 +243,12 @@ class LiveMeshTest {
             for (shot in due) {
                 if (shot !in views) continue
                 repeat(3) { scene.snapshot(.35f) }
-                draw(File(folder, "replay-$shot.jpg"), File(folder, shots[shot].getString("file_path")), shots[shot], poses[shot], scene.snapshot(.35f))
+                val mesh = scene.snapshot(.35f)
+                for (paused in listOf(false, true)) {
+                    val out = File(folder, if (paused) "replay-paused-$shot.jpg" else "replay-$shot.jpg")
+                    draw(out, File(folder, shots[shot].getString("file_path")), shots[shot], poses[shot], mesh, paused)
+                }
             }
-        }
-        val end = scene.settle()
-        for (side in 0..1) withGl(1080, 2340) {
-            val mesh = LiveMesh().apply { resize(1080, 2340) }
-            mesh.upload(end, 0f)
-            val vp = FloatArray(16)
-            val pose = depth.last().pose
-            Overview().apply {
-                aim(Point(-pose.back.x, -pose.back.y, -pose.back.z), Point(0f, 1f, 0f))
-                frame(scene.map.marks, pose.eye)
-                turn(side * Math.PI.toFloat())
-                matrix(vp, 1080 / 2340f, 0f)
-                mesh.drawModel(vp, 1f, pose.eye, heading)
-            }
-            assertEquals(GL_NO_ERROR, glGetError())
-            save(File(folder, "replay-model-$side.jpg"), 1080, 2340, 0f)
         }
         status("replay", "frames=${depth.size} integrateMs=${clock / 1_000_000 / depth.size} vertices=${scene.fusion.vertexCount} " +
             "blocks=${scene.fusion.blockCount} patches=${scene.map.marks.size} levels=${scene.map.marks.groupingBy { it.level }.eachCount()}")
@@ -316,7 +288,7 @@ class LiveMeshTest {
         }
     }
 
-    private fun draw(out: File, photo: File, shot: JSONObject, pose: LensPose, snapshot: MeshSnapshot) {
+    private fun draw(out: File, photo: File, shot: JSONObject, pose: LensPose, snapshot: MeshSnapshot, paused: Boolean) {
         val picture = BitmapFactory.decodeFile(photo.path)
         val w = picture.width
         val h = picture.height
@@ -357,7 +329,7 @@ class LiveMeshTest {
             check(Matrix.invertM(view, 0, world, 0))
             val vp = FloatArray(16)
             Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
-            mesh.draw(vp, 1f)
+            if (paused) mesh.draw(vp, 1f, 1f, 1f) else mesh.draw(vp, 1f)
             assertEquals(GL_NO_ERROR, glGetError())
             save(out, w, h, 90f) // Upright as held.
         }

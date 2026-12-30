@@ -12,7 +12,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -26,7 +25,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -37,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import de.falkloewert.cameraapp.core.ui.components.*
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
-import kotlin.math.PI
 
 @Composable
 private fun CaptureButton(running: Boolean, action: () -> Unit) {
@@ -175,22 +172,21 @@ internal fun scanDate(entry: SavedScan): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM).format(Date(entry.date))
 
 @Composable
-internal fun Viewfinder(view: GLSurfaceView, guide: Guide, pause: (Boolean) -> Unit, turn: (Float) -> Unit, stop: (String) -> Unit) {
+internal fun Viewfinder(view: GLSurfaceView, guide: Guide, pause: (Boolean) -> Unit, stop: (String) -> Unit) {
     var paused by remember(view) { mutableStateOf(false) }
     fun set(value: Boolean) {
         paused = value
         pause(value)
     }
-    // Turning the model from the edge of the screen is a back gesture too. It must not end the scan.
     BackHandler { if (paused) set(false) else stop("back") }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-        ScanOverlay(guide, paused, ::set, turn) { stop("stop") }
+        ScanOverlay(guide, paused, ::set) { stop("stop") }
     }
 }
 
 @Composable
-internal fun ScanOverlay(guide: Guide, paused: Boolean, pause: (Boolean) -> Unit, turn: (Float) -> Unit, stop: () -> Unit) {
+internal fun ScanOverlay(guide: Guide, paused: Boolean, pause: (Boolean) -> Unit, stop: () -> Unit) {
     // Every added photo: a bright frame around the picture, a white counter and the same tick as the camera shutter.
     // Swapping a photo for a better one shows nothing, the number stays the same.
     val flash = remember { Animatable(0f) }
@@ -201,12 +197,6 @@ internal fun ScanOverlay(guide: Guide, paused: Boolean, pause: (Boolean) -> Unit
         flash.snapTo(1f)
         flash.animateTo(0f, tween(450, easing = LinearEasing))
     }
-    if (paused) Box(Modifier.fillMaxSize().pointerInput(Unit) {
-        detectHorizontalDragGestures { change, x ->
-            change.consume()
-            turn(-x / size.width * PI.toFloat())
-        }
-    })
     Canvas(Modifier.fillMaxSize()) {
         if (flash.value > 0f) {
             val width = 10.dp.toPx()
@@ -218,8 +208,7 @@ internal fun ScanOverlay(guide: Guide, paused: Boolean, pause: (Boolean) -> Unit
         val compact = maxHeight < 420.dp
         val diameter = if (compact) 104.dp else 136.dp
         val countWidth = (maxWidth - diameter - 8.dp).coerceAtLeast(64.dp)
-        // Its fixed north would contradict the model.
-        if (!paused) guide.plan?.let { ScanMap(it, Modifier.size(diameter).align(Alignment.TopStart)) }
+        guide.plan?.let { ScanMap(it, Modifier.size(diameter).align(Alignment.TopStart)) }
         val chip = Modifier.background(CameraChromeColors.overlayContainer, CircleShape)
             .padding(horizontal = 16.dp, vertical = 8.dp)
         Column(

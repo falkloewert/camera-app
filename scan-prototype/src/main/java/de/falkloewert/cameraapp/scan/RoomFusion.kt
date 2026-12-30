@@ -63,8 +63,7 @@ internal class DepthFrame {
     }
 }
 
-/** Triangles, wire and light of the whole room, ready for the GPU. Position as three floats, light before and
- * now as a byte each, color as RGB 565. */
+/** Triangles, wire and light of the whole room, ready for the GPU. Position as three floats, then light before and now. */
 internal class MeshSnapshot {
     var vertices: ByteBuffer = bytes(0)
         private set
@@ -114,8 +113,7 @@ internal class RoomFusion {
         var quads = IntArray(0)
         var base = 0
 
-        /** Sums of red, green and blue and their number for every 8 cm. */
-        val color = IntArray(TINTS * 4)
+        val color = IntArray(PATCHES * 4)
         val light = FloatArray(PATCHES)
         val before = FloatArray(PATCHES)
         val sent = arrayOfNulls<Point>(PATCHES)
@@ -185,8 +183,8 @@ internal class RoomFusion {
                     last = block
                 }
                 if (step == 0 && frame.rgb[i] >= 0) {
-                    val tint = tint((px - bx * SIDE).toInt(), (py - by * SIDE).toInt(), (pz - bz * SIDE).toInt())
-                    addColor(block.color, tint * 4, frame.rgb[i])
+                    val patch = patch((px - bx * SIDE).toInt(), (py - by * SIDE).toInt(), (pz - bz * SIDE).toInt())
+                    addColor(block.color, patch * 4, frame.rgb[i])
                 }
             }
         }
@@ -546,8 +544,7 @@ internal class RoomFusion {
             buffer[at++] = p[3 * v].toRawBits()
             buffer[at++] = p[3 * v + 1].toRawBits()
             buffer[at++] = p[3 * v + 2].toRawBits()
-            val c = cells[v].toInt()
-            buffer[at++] = light(c, color(block, tint(c and 7, c shr 3 and 7, c shr 6), patch(c and 7, c shr 3 and 7, c shr 6)))
+            buffer[at++] = light(cells[v].toInt())
         }
         return at
     }
@@ -637,29 +634,11 @@ internal class RoomFusion {
         }
     }
 
-    /** Of a whole patch, for the point cloud. */
     private fun color(block: Block, patch: Int): Int {
-        var r = 0
-        var g = 0
-        var b = 0
-        var n = 0
-        for (i in 0..7) {
-            val at = 4 * tint((patch and 1) * 4 + (i and 1) * 2, (patch shr 1 and 1) * 4 + (i shr 1 and 1) * 2, (patch shr 2) * 4 + (i shr 2) * 2)
-            r += block.color[at]
-            g += block.color[at + 1]
-            b += block.color[at + 2]
-            n += block.color[at + 3]
-        }
-        return if (n == 0) 0x808080 else (r / n shl 16) or (g / n shl 8) or (b / n)
-    }
-
-    /** RGB 565, from the patch where the small cell saw no color yet. */
-    private fun color(block: Block, tint: Int, patch: Int): Int {
-        val at = 4 * tint
+        val at = patch * 4
         val n = block.color[at + 3]
-        val rgb = if (n == 0) block.sent[patch]?.rgb ?: 0x808080
-            else (block.color[at] / n shl 16) or (block.color[at + 1] / n shl 8) or (block.color[at + 2] / n)
-        return (rgb shr 8 and 0xf800) or (rgb shr 5 and 0x7e0) or (rgb shr 3 and 0x1f)
+        if (n == 0) return 0x808080
+        return (block.color[at] / n shl 16) or (block.color[at + 1] / n shl 8) or (block.color[at + 2] / n)
     }
 
     // Patches of this block and one more on every side, 4 x 4 x 4. Weight 0 where there is none.
@@ -680,7 +659,7 @@ internal class RoomFusion {
     }
 
     /** Blends the surrounding patches, so light never ends at a grid line. */
-    private fun light(c: Int, color: Int): Int {
+    private fun light(c: Int): Int {
         // Patch centres lie at voxel 2 and 6, so the lower neighbour is 0, 1 or 2 in the surroundings.
         val x = (c and 7) + 2
         val y = (c shr 3 and 7) + 2
@@ -700,18 +679,17 @@ internal class RoomFusion {
             now += w * aroundNow[at]
             sum += w
         }
-        if (sum <= 0) return if (littleEndian) color shl 16 else color
+        if (sum <= 0) return 0
         val a = (255 * before / sum + .5f).toInt()
         val b = (255 * now / sum + .5f).toInt()
         // Bytes in memory order, also on a big endian machine.
-        return if (littleEndian) a or (b shl 8) or (color shl 16) else (a shl 24) or (b shl 16) or color
+        return if (littleEndian) a or (b shl 8) else (a shl 24) or (b shl 16)
     }
 
     private val littleEndian = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN
 
     private companion object {
         const val PATCHES = 8
-        const val TINTS = 64
         val NONE = ShortArray(0)
         val ORIGIN = Point(0f, 0f, 0f)
         val CORNER = IntArray(8) { corner(it and 1, it shr 1 and 1, it shr 2) }
@@ -732,7 +710,6 @@ internal class RoomFusion {
         fun cell(x: Int, y: Int, z: Int) = x or (y shl 3) or (z shl 6)
         fun near(x: Int, y: Int, z: Int) = x + 1 + 3 * (y + 1) + 9 * (z + 1)
         fun patch(x: Int, y: Int, z: Int) = (x shr 2) or (y shr 2 shl 1) or (z shr 2 shl 2)
-        fun tint(x: Int, y: Int, z: Int) = (x shr 1) or (y shr 1 shl 2) or (z shr 1 shl 4)
         /** A cell of this or an adjoining block. */
         fun reference(x: Int, y: Int, z: Int) =
             (near(x shr 3, y shr 3, z shr 3) shl 9) or cell(x and 7, y and 7, z and 7)

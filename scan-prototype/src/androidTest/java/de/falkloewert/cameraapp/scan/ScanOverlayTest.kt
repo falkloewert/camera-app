@@ -29,21 +29,21 @@ class ScanOverlayTest {
         var stopped = false
         var paused = false
         compose.activityRule.scenario.onActivity { activity ->
-            activity.setContent { CameraAppTheme { ScanOverlay(guide, false, { paused = it }, { }) { stopped = true } } }
+            activity.setContent { CameraAppTheme { ScanOverlay(guide, false, { paused = it }) { stopped = true } } }
         }
         compose.onNodeWithContentDescription("Room map · Directions with photos 0 · Enough views 0").assertIsDisplayed()
         compose.onNodeWithText("Photos 12").assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.offset)).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Pause photos and show the room").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Pause photos and show what is missing").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(paused) }
         compose.onNodeWithContentDescription("Stop room scan").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(stopped) }
     }
 
-    private fun show(guide: () -> Guide, paused: Boolean = false, turn: (Float) -> Unit = { }) {
+    private fun show(guide: () -> Guide, paused: Boolean = false) {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                CameraAppTheme { Surface(color = Color.Black, contentColor = Color.White) { ScanOverlay(guide(), paused, { }, turn) { } } }
+                CameraAppTheme { Surface(color = Color.Black, contentColor = Color.White) { ScanOverlay(guide(), paused, { }) { } } }
             }
         }
         compose.waitForIdle()
@@ -82,13 +82,10 @@ class ScanOverlayTest {
         assertEquals(0, edge(picture("full.png")))
     }
 
-    @Test fun pausedScanTurnsWithTheFingerAndOffersToContinue() {
-        var turned = 0f
-        show({ Guide(R.string.paused, null, 40) }, paused = true) { turned += it }
+    @Test fun pausedScanExplainsYellowAndOffersToContinue() {
+        show({ Guide(R.string.paused, null, 40) }, paused = true)
         compose.onNodeWithContentDescription("Continue taking photos").assertIsDisplayed()
-        compose.onNodeWithText("Yellow and dark areas need photos\nPaused · Drag to turn").assertIsDisplayed()
-        compose.onRoot().performTouchInput { swipe(center, centerRight, 200) }
-        compose.runOnIdle { assertTrue("$turned", turned < -.5f) }
+        compose.onNodeWithText("Paused · Yellow areas need photos").assertIsDisplayed()
         picture("paused.png")
     }
 }

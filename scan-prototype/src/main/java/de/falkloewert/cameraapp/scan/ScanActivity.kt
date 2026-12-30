@@ -61,7 +61,6 @@ class ScanActivity : ComponentActivity() {
                         view != null -> Viewfinder(
                             view, guide,
                             pause = { renderer?.pause(it) },
-                            turn = { renderer?.turnModel(it) },
                         ) { stop(it) }
                         pairing -> PairComputerScreen(
                             hasCameraPermission = hasPermission(),

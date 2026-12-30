@@ -28,11 +28,10 @@ internal class RoomRenderer(
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val vp = FloatArray(16)
-    private val overview = Overview()
-    /** No photos, and the room from above instead of the camera. Position and mesh go on. */
+    /** No photos, and yellow over everything that needs some. Position and mesh go on. */
     @Volatile private var paused = false
-    private var showsModel = false
     private var gain = .5f
+    private var gaps = 0f
     private var lastDraw = 0L
     private var draws = 0
     private var centerSince = 0L
@@ -54,7 +53,6 @@ internal class RoomRenderer(
     private var lastFrame = 0L
     private var firstTracked: Long? = null
     private var previous: Point? = null
-    private var eyeBefore = Point(0f, 0f, 0f)
     private var lost = false
 
     fun elapsedMs(): Long = SystemClock.elapsedRealtime() - start
@@ -68,8 +66,6 @@ internal class RoomRenderer(
     fun pause(value: Boolean) {
         paused = value
     }
-
-    fun turnModel(radians: Float) = overview.turn(radians)
 
     /** Only while the GL thread is paused. */
     fun close() = fusion.close()
@@ -108,24 +104,16 @@ internal class RoomRenderer(
         val tracking = frame.camera.trackingState == TrackingState.TRACKING &&
             (anchor == null || anchor?.trackingState == TrackingState.TRACKING) && !lost
         val target = when {
-            !tracking -> 1f
+            !tracking || paused -> 1f
             mesh.visible -> DARK
             else -> .5f
         }
         val step = (now - lastDraw).coerceIn(0, 50) / 300f
         gain += (target - gain).coerceIn(-step, step)
-        val passed = (now - lastDraw).coerceIn(0, 100) * .001f
+        gaps += ((if (paused) 1f else 0f) - gaps).coerceIn(-step, step)
         lastDraw = now
-        if (paused && !showsModel) overview.reset()
-        showsModel = paused
-        if (!showsModel) cameraFeed(frame, now)
-        val hint = measure(frame, now)
-        if (showsModel) {
-            val eye = previous ?: eyeBefore
-            if (now >= nextUpdate) overview.frame(map.marks, eye)
-            overview.matrix(vp, width.toFloat() / height, passed)
-            mesh.drawModel(vp, (now - start) * .001f, eye, overview.heading)
-        }
+        cameraFeed(frame, now)
+        val hint = measure(frame, now, paused)
         if (now >= nextUpdate) {
             nextUpdate = now + 200
             publish(Guide(hint, plan, capture.count))
@@ -177,7 +165,7 @@ internal class RoomRenderer(
         return sum / 144
     }
 
-    private fun measure(frame: Frame, now: Long): Int {
+    private fun measure(frame: Frame, now: Long, paused: Boolean): Int {
         val fresh = frame.timestamp != lastFrame
         lastFrame = frame.timestamp
         val camera = frame.camera
@@ -196,7 +184,7 @@ internal class RoomRenderer(
             survey.interrupt()
             map.interrupt()
             // Walking to a gap with the phone lowered is no jump.
-            if (showsModel) previous = null
+            if (paused) previous = null
             return when (camera.trackingFailureReason) {
                 TrackingFailureReason.INSUFFICIENT_LIGHT -> R.string.light
                 TrackingFailureReason.EXCESSIVE_MOTION -> R.string.slow
@@ -216,7 +204,6 @@ internal class RoomRenderer(
             return R.string.restart
         }
         previous = eye
-        eyeBefore = eye
         if (fresh) report.tracked++
         val trackingStart = firstTracked ?: now.also { firstTracked = it }
         val axis = pose.zAxis
@@ -224,14 +211,13 @@ internal class RoomRenderer(
         val lensPose = LensPose(eye, pose.xAxis.vector(), pose.yAxis.vector(), axis.vector())
         survey.aim(eye, forward)
         if (fresh) capture.trackMotion(frame.timestamp, lensPose)
-        val wantCapture = fresh && !showsModel && capture.wants(frame.timestamp, lensPose)
+        val wantCapture = fresh && !paused && capture.wants(frame.timestamp, lensPose)
         val seconds = (now - start) * .001f
         val depth = try {
             frame.acquireDepthImage16Bits()
         } catch (_: NotYetAvailableException) { null }
         camera.getProjectionMatrix(projection, 0, .1f, 30f)
         val shown = relative.compose(camera.displayOrientedPose)
-        overview.aim(forward, shown.yAxis.vector())
         shown.inverse().toMatrix(view, 0)
         Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
         pose.inverse().toMatrix(view, 0)
@@ -274,7 +260,7 @@ internal class RoomRenderer(
             }
             if (depth != null) lastDepth = depth.timestamp
             updateSurface(seconds)
-            if (!showsModel) mesh.draw(vp, seconds, gain)
+            mesh.draw(vp, seconds, gain, gaps)
             if (now >= nextUpdate) {
                 plan = survey.snapshot(map.marks)
                 val measured = centerLevel(map.marks, view)
@@ -286,7 +272,7 @@ internal class RoomRenderer(
         }
         return when {
             capture.writeFailed -> R.string.save_failed
-            showsModel -> {
+            paused -> {
                 centerSince = now
                 R.string.paused
             }

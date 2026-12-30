@@ -50,8 +50,6 @@ class RoomFusionTest {
         assertTrue("${columns.size}", columns.size > 560)
         assertTrue(patches.values.all { it.normal.z > .95f })
         assertTrue(patches.values.any { it.point!!.rgb == 0x204060 })
-        // The same color as RGB 565 behind the light.
-        assertTrue(points.count { it.rgb ushr 16 == (0x20 shr 3 shl 11 or (0x40 shr 2 shl 5) or (0x60 shr 3)) } > points.size * .9)
     }
 
     @Test fun objectStandsClearOfTheWallWithoutSurfaceInBetween() {
