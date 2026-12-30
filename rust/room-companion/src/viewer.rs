@@ -1,8 +1,8 @@
 use crate::auth::{constant_time_eq, random_hex};
-use std::fs::File;
+use crate::scan::{pack, Label, Points, Scene, Splats};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -93,7 +93,7 @@ fn query_token(target: &str) -> Option<&str> {
 
 fn handle_viewer_conn(
     mut stream: TcpStream,
-    ply_path: &PathBuf,
+    ply_path: &Path,
     expected_token: &str,
     port: u16,
 ) -> io::Result<()> {
@@ -136,7 +136,7 @@ fn handle_viewer_conn(
     let path = target.split('?').next().unwrap_or("/");
     match path {
         "/" => {
-            let html = viewer_page(&format!("/room.ply?t={expected_token}"), "");
+            let html = viewer_page(&format!("/scan.bin?t={expected_token}"), "");
             write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
@@ -145,14 +145,20 @@ fn handle_viewer_conn(
             stream.write_all(html.as_bytes())?;
             stream.flush()
         }
-        "/room.ply" => {
-            let mut file = File::open(ply_path)?;
-            let len = file.metadata()?.len();
+        "/scan.bin" => {
+            let packed = Splats::read(ply_path)
+                .map(|s| Scene::new(s, Points::default(), Vec::new()))
+                .and_then(|s| pack(&Label::default(), &s));
+            let packed = match packed {
+                Ok(packed) => packed,
+                Err(e) => return write_plain(&mut stream, "500 Internal Server Error", &e),
+            };
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                packed.len()
             )?;
-            io::copy(&mut file, &mut stream)?;
+            stream.write_all(&packed)?;
             stream.flush()
         }
         _ => write_plain(&mut stream, "404 Not Found", "not found"),
@@ -168,10 +174,10 @@ fn write_plain(stream: &mut TcpStream, status: &str, body: &str) -> io::Result<(
     stream.flush()
 }
 
-/// Self-contained WebGL 2 Gaussian-Splat PLY viewer (reads binary PLY directly in browser). `back` is the address of
-/// the list of rooms, empty if there is none.
-pub fn viewer_page(ply_url: &str, back: &str) -> String {
+/// WebGL 2 page for the output of [`pack`]. `back` is the address of the list of scans, empty if there is none.
+/// With the data written into the page it also works as a single file, which is how a scan is shared.
+pub fn viewer_page(scan_url: &str, back: &str) -> String {
     include_str!("web/viewer.html")
-        .replace("__PLY__", ply_url)
+        .replace("__SCAN__", scan_url)
         .replace("__BACK__", back)
 }

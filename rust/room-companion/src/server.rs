@@ -135,7 +135,7 @@ pub(crate) struct RequestHead {
     pub(crate) method: String,
     pub(crate) path: String,
     pub(crate) headers: HashMap<String, String>,
-    leftover: Vec<u8>,
+    pub(crate) leftover: Vec<u8>,
 }
 
 pub(crate) fn read_request_head<R: Read>(stream: &mut R) -> io::Result<Option<RequestHead>> {
@@ -198,7 +198,7 @@ pub(crate) fn read_request_head<R: Read>(stream: &mut R) -> io::Result<Option<Re
     }))
 }
 
-fn read_body_bytes<R: Read>(
+pub(crate) fn read_body_bytes<R: Read>(
     stream: &mut R,
     leftover: &[u8],
     content_length: usize,

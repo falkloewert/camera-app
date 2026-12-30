@@ -8,8 +8,10 @@ description = "Local encrypted companion server for developing and viewing 3D ro
 publish = false
 
 [dependencies]
+flate2 = "1.0"
 getrandom = "0.2"
 hex = "0.4"
+png = "0.17"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rcgen = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
