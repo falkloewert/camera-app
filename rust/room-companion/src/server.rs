@@ -380,7 +380,7 @@ fn handle_connection(
                 status: if busy { "busy" } else { "idle" },
                 name: ctx.display_name.clone(),
                 busy_job: my_running,
-                version: 1,
+                version: 2,
             },
         );
     }
@@ -392,6 +392,8 @@ fn handle_connection(
                 if content_len == 0 || content_len > MAX_ZIP_BYTES {
                     return write_error(&mut tls, "413 Payload Too Large", "invalid upload size");
                 }
+                // Phones from before there was a choice do not send it.
+                let preset = req.headers.get("x-preset").map_or("FULL", String::as_str);
                 // Listed until the job has started, so the page never shows a gap in between.
                 let listed = ListedUpload::new(&ctx.uploads, &device.device_name, content_len);
                 let tmp_zip = ctx
@@ -412,6 +414,7 @@ fn handle_connection(
                     &device.token_id,
                     &device.device_name,
                     stamp,
+                    preset,
                     &tmp_zip,
                 );
                 let _ = fs::remove_file(&tmp_zip);
@@ -456,6 +459,7 @@ fn handle_connection(
 fn write_job_error<W: Write>(stream: &mut W, err: JobError) -> io::Result<()> {
     match err {
         JobError::BadStamp => write_error(stream, "400 Bad Request", "invalid stamp"),
+        JobError::BadPreset => write_error(stream, "400 Bad Request", "unknown preset"),
         JobError::Busy => write_error(stream, "409 Conflict", "busy"),
         JobError::NoSpace(m) => write_error(stream, "507 Insufficient Storage", &m),
         JobError::BadArchive(m) => write_error(stream, "400 Bad Request", &m),

@@ -18,18 +18,25 @@ pub const TRAINING: u32 = 3;
 pub const SAVING: u32 = 4;
 
 /// Single source of truth for Brush presets shared by phone JNI and PC worker.
-/// `FULL` is preset B from `docs/forschung/raumscan.md`.
+/// `FULL` is what the phone manages itself, `MEDIUM` and `MAXIMUM` are for a computer. Measured in
+/// `docs/forschung/raumscan.md`. The phone's viewer opens one million splats at most.
 pub fn preset_args(name: &str) -> Result<Vec<String>, String> {
     let specific = match name {
         "PREVIEW" => {
-            "--max-resolution 640 --growth-stop-iter 400 --max-splats 60000 --refine-every 50 --sh-degree 0 --total-train-iters 500"
+            "--max-scene-batch-cache-size 512MiB --max-resolution 640 --growth-stop-iter 400 --max-splats 60000 --refine-every 50 --sh-degree 0 --total-train-iters 500"
         }
         "FULL" => {
-            "--max-resolution 1280 --growth-stop-iter 3400 --max-splats 250000 --refine-every 100 --sh-degree 3 --total-train-iters 4500"
+            "--max-scene-batch-cache-size 512MiB --max-resolution 1280 --growth-stop-iter 3400 --max-splats 250000 --refine-every 100 --sh-degree 3 --total-train-iters 4500"
+        }
+        "MEDIUM" => {
+            "--max-scene-batch-cache-size 1500MiB --max-resolution 1920 --growth-stop-iter 10000 --max-splats 250000 --refine-every 150 --sh-degree 3 --total-train-iters 15000"
+        }
+        "MAXIMUM" => {
+            "--max-scene-batch-cache-size 1500MiB --max-resolution 1920 --growth-stop-iter 15000 --max-splats 1000000 --refine-every 200 --sh-degree 3 --total-train-iters 30000"
         }
         other => return Err(format!("unknown preset: {other}")),
     };
-    let shared = "--render-mode mip --ssim-weight 0.25 --max-scene-batch-cache-size 512MiB";
+    let shared = "--render-mode mip --ssim-weight 0.25";
     Ok(specific
         .split_whitespace()
         .chain(shared.split_whitespace())

@@ -237,6 +237,8 @@ function charts(samples){
   return views;
 }
 
+// Names as on the phone.
+const QUALITY={FULL:'Light',MEDIUM:'Medium',MAXIMUM:'Maximum'};
 const details=stamp=>attempt(async()=>{
   const room=await call('GET','/api/rooms/'+stamp),run=room.runs.at(-1),longest=Math.max(...run.stage_secs,.1);
   const tile=(label,text)=>el('div',{},el('dt',{className:'soft',textContent:label}),el('dd',{className:'num',textContent:text}));
@@ -261,7 +263,7 @@ const details=stamp=>attempt(async()=>{
   name.onchange=rename;name.onkeydown=e=>{if(e.key==='Enter')name.blur()};$('details').onclose=rename;
   $('details-body').replaceChildren(...[
     el('div',{},el('h2',{id:'details-title',textContent:taken(stamp)}),
-      el('p',{className:'soft',textContent:`${room.device_name} · Developed ${day(new Date(run.started_at*1e3))}`})),
+      el('p',{className:'soft',textContent:`${room.device_name} · Developed ${day(new Date(run.started_at*1e3))} · ${QUALITY[run.preset||'FULL']} quality`})),
     el('label',{className:'name'},'Name',name),
     run.error?el('section',{},el('h3',{className:'bad',textContent:'Could not develop this scan'}),el('p',{className:'soft',textContent:run.error}),
       room.room_bytes?el('p',{className:'soft',textContent:'The 3D room is from an earlier attempt.'}):null):null,
