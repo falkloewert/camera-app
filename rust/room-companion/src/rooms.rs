@@ -1,6 +1,6 @@
 //! Keeps every developed scan on this computer until the user deletes it on the browser page.
 
-use crate::archive::{validate_image_rel_path, DEPTH_IMAGES};
+use crate::archive::validate_image_rel_path;
 use crate::auth::write_private_file;
 use crate::cover;
 use crate::jobs::{is_valid_stamp, JobState};
@@ -17,7 +17,7 @@ use zip::{CompressionMethod, ZipWriter};
 
 /// The picture of the finished 3D room, drawn when it is first needed.
 const PICTURE: &str = "cover.png";
-/// Surface with the photos on it, made from the depth images when it is first needed.
+/// Surface with the photos on it, made when it is first needed.
 const SURFACE: &str = "mesh.bin";
 const LONGEST_NAME: usize = 80;
 
@@ -229,15 +229,14 @@ impl RoomStore {
         Some(picture)
     }
 
-    fn has_depth(&self, stamp: &str) -> bool {
-        let images = self.root.join(stamp).join("capture").join(DEPTH_IMAGES);
-        self.ply(stamp).is_some() && images.is_file()
+    fn has_photos(&self, stamp: &str) -> bool {
+        let photos = self.root.join(stamp).join("capture/transforms.json");
+        self.ply(stamp).is_some() && photos.is_file()
     }
 
-    /// The packed surface, see [`Surface::pack`]. Takes some seconds the first time. None if the phone sent no depth
-    /// images.
+    /// The packed surface, see [`Surface::pack`]. Takes some seconds the first time. None without photos or splats.
     pub fn mesh(&self, stamp: &str) -> Option<Result<PathBuf, String>> {
-        if !self.has_depth(stamp) {
+        if !self.has_photos(stamp) {
             return None;
         }
         // One after the other: each needs a lot of memory and all processors.
@@ -251,7 +250,7 @@ impl RoomStore {
             let developed = || fs::metadata(dir.join("room.ply")).and_then(|m| m.modified());
             let before = developed()?;
             let surface = Surface::build(&dir).map_err(io::Error::other)?;
-            let packed = surface.ok_or(io::ErrorKind::NotFound)?.pack()?;
+            let packed = surface.pack()?;
             let fresh = dir.join("mesh.bin.new");
             let _drawing = self.drawing.lock().unwrap();
             // The scan may have been deleted or developed again in the meantime.
@@ -288,7 +287,7 @@ impl RoomStore {
             name: room.name,
             ply_bytes: room.room_bytes,
             all_bytes: room.room_bytes + room.photo_bytes,
-            mesh: self.has_depth(stamp),
+            mesh: self.has_photos(stamp),
         };
         Some(
             self.scene(stamp, &ply)
@@ -471,7 +470,7 @@ mod tests {
 
         keep().unwrap();
         assert!(!path.exists(), "the camera positions may have changed");
-        fs::remove_file(rooms.root().join(stamp).join("capture").join(DEPTH_IMAGES)).unwrap();
+        fs::remove_file(rooms.root().join(stamp).join("capture/transforms.json")).unwrap();
         assert!(rooms.mesh(stamp).is_none());
         fs::remove_dir_all(&root).unwrap();
     }

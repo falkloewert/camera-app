@@ -1,14 +1,16 @@
-//! Builds a surface from the depth images of the phone and paints it with the photos.
+//! Builds a surface from the depth images of the phone and the finished splats and paints it with the photos.
 //!
-//! 1. Every depth image is moved to the refined camera positions and its distance corrected with triangulated points.
+//! 1. Every depth image is moved to the refined camera positions. More of them are drawn from the splats, one for each
+//!    photo. The distances of both are corrected with triangulated points.
 //! 2. All images are averaged in a grid which holds the distance to the nearest surface (TSDF).
 //! 3. The surface is taken out of the grid as squares (surface nets), small floating pieces are left out.
 //! 4. Each square gets 8 x 8 texels, colored from the photos which see it best.
 
 use crate::archive::{validate_image_rel_path, DEPTH_IMAGES};
+use crate::cover::{Blob, View as Eye};
 use crate::scan::{
-    dot, in_parallel, read_photos, sub, viewpoints, Lens as Numbers, Points, Sight, Transforms,
-    Vec3,
+    dot, in_parallel, read_photos, sub, viewpoints, Lens as Numbers, Points, Sight, Splats,
+    Transforms, Vec3,
 };
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use image::{codecs::jpeg::JpegEncoder, ExtendedColorType};
@@ -35,6 +37,8 @@ const CLOSE: usize = 3;
 const SMOOTHING: usize = 8;
 /// Raw depth is noticeably more exact than the smoothed one, see `docs/forschung/raumscan.md`.
 const RAW_WEIGHT: f32 = 15.0;
+/// The splats know distances better than the phone, and also where it measured nothing: on bare walls and shiny things.
+const SPLAT_WEIGHT: f32 = 40.0;
 const RAW_CONFIDENCE: u8 = 128;
 /// Smaller connected pieces, in square meters, are noise.
 const SMALLEST_PIECE: f32 = 0.3;
@@ -298,6 +302,71 @@ impl Depth {
         let d = self.meters[i];
         (d > 0.0).then_some((d, self.weight[i]))
     }
+}
+
+/// Distances as the splats show them from the place of each photo. They come from the photos alone and also know places
+/// where the phone measured nothing.
+fn splat_depths(splats: &Splats, shots: &[Shot]) -> Vec<Depth> {
+    const SHRINK: usize = 12;
+    in_parallel(shots, |shot| {
+        let (w, h) = (shot.lens.w / SHRINK, shot.lens.h / SHRINK);
+        let small = |v: f32| v / SHRINK as f32;
+        let lens = Lens {
+            w,
+            h,
+            fx: small(shot.lens.fx),
+            fy: small(shot.lens.fx),
+            cx: small(shot.lens.cx),
+            cy: small(shot.lens.cy),
+            k1: 0.0,
+            k2: 0.0,
+        };
+        let view = Eye {
+            eye: shot.pose.eye,
+            right: shot.pose.right,
+            up: shot.pose.up,
+            forward: scale(shot.pose.back, -1.0),
+            focal: lens.fx,
+            middle: [lens.cx, lens.cy],
+        };
+        let mut blobs: Vec<Blob> = (0..splats.position.len())
+            .filter(|&i| {
+                // The trainer never draws splats whose middle lies outside its picture.
+                let p = shot.pose.local(splats.position[i]);
+                lens.pixel(p).is_some_and(|(u, v)| {
+                    (-1.0..=w as f32 + 1.0).contains(&u) && (-1.0..=h as f32 + 1.0).contains(&v)
+                })
+            })
+            .filter_map(|i| Blob::new(splats, i, &view))
+            .collect();
+        blobs.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+        // The distance at which half of the light is used up. A thin veil in front changes nothing.
+        let mut light = vec![1.0f32; w * h];
+        let mut meters = vec![0.0; w * h];
+        for blob in &blobs {
+            blob.cover(w, h, |at, alpha| {
+                let before = light[at];
+                light[at] *= 1.0 - alpha;
+                if before > 0.5 && light[at] <= 0.5 {
+                    meters[at] = blob.depth;
+                }
+            });
+        }
+        // Not solid enough to be a surface.
+        for (d, light) in meters.iter_mut().zip(&light) {
+            if *light > 0.1 {
+                *d = 0.0;
+            }
+        }
+        let mut depth = Depth {
+            pose: shot.pose,
+            lens,
+            weight: vec![SPLAT_WEIGHT; w * h],
+            meters,
+        };
+        depth.drop_edges();
+        depth
+    })
 }
 
 /// Moves the depth images from the positions of the phone to the refined ones.
@@ -1161,28 +1230,33 @@ struct Head {
 }
 
 impl Surface {
-    /// `dir` is the folder of a scan. None without depth images: older versions of the app did not send them.
-    pub fn build(dir: &Path) -> Result<Option<Self>, String> {
+    /// `dir` is the folder of a scan. Older versions of the app sent no depth images, then the splats have to do.
+    pub fn build(dir: &Path) -> Result<Self, String> {
         let capture = dir.join("capture");
-        let file = capture.join(DEPTH_IMAGES);
-        if !file.is_file() {
-            return Ok(None);
-        }
-        let mut depths = read_depths(&file)?;
+        let depth_images = capture.join(DEPTH_IMAGES);
+        let mut depths = if depth_images.is_file() {
+            read_depths(&depth_images)?
+        } else {
+            vec![]
+        };
         let mut shots = read_shots(&capture.join("transforms.json"))?;
         let measured = Points::read(&capture.join("points3d.ply"))?.position;
         let mut points = measured.clone();
         let aligned = dir.join("aligned");
-        if let (Ok(refined), Ok(all)) = (
-            read_shots(&aligned.join("transforms.json")),
-            Points::read(&aligned.join("points3d.ply")),
-        ) {
+        let refined = read_shots(&aligned.join("transforms.json"));
+        let splats = Splats::read(&dir.join("room.ply"))?;
+        let mut from_splats = splat_depths(&splats, refined.as_ref().unwrap_or(&shots));
+        drop(splats);
+        if let (Ok(refined), Ok(all)) = (refined, Points::read(&aligned.join("points3d.ply"))) {
             align(&mut depths, &shots, &refined);
+            shots = refined;
             // `room-sfm` writes the triangulated points first and then those of the phone.
             let exact = all.position.len().saturating_sub(measured.len());
             calibrate(&mut depths, &all.position[..exact]);
-            (shots, points) = (refined, all.position);
+            calibrate(&mut from_splats, &all.position[..exact]);
+            points = all.position;
         }
+        depths.extend(from_splats);
         if depths.is_empty() || points.len() < 100 {
             return Err("too little depth for a surface".into());
         }
@@ -1224,13 +1298,13 @@ impl Surface {
         JpegEncoder::new_with_quality(&mut jpeg, 88)
             .encode(&texture.rgb, side, side, ExtendedColorType::Rgb8)
             .map_err(|e| e.to_string())?;
-        Ok(Some(Self {
+        Ok(Self {
             seen: viewpoints(&mesh.position, &sights),
             position: mesh.position,
             quads: mesh.quads,
             side: texture.side,
             jpeg,
-        }))
+        })
     }
 
     /// Gzip of: length of the JSON head as u32, the head, places of all corners as u16, their viewpoints, the four
@@ -1397,11 +1471,12 @@ impl Surface {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::scan::tests::ply_of;
 
     const W: usize = 160;
     const H: usize = 90;
 
-    /// A wall two meters in front of three cameras, orange in every photo.
+    /// A wall two meters in front of three cameras, orange in every photo. The only splat is far away from it.
     pub(crate) fn write_wall(dir: &Path) {
         let capture = dir.join("capture");
         fs::create_dir_all(capture.join("images")).unwrap();
@@ -1449,6 +1524,31 @@ pub(crate) mod tests {
             ply.extend([220, 120, 40]);
         }
         fs::write(capture.join("points3d.ply"), ply).unwrap();
+        fs::write(dir.join("room.ply"), ply_of(&[[0.0, 5.0, 0.0]])).unwrap();
+    }
+
+    #[test]
+    fn splats_replace_missing_depth() {
+        let dir = folder("splats");
+        write_wall(&dir);
+        fs::remove_file(dir.join("capture").join(DEPTH_IMAGES)).unwrap();
+        let error = Surface::build(&dir).err().unwrap();
+        assert!(error.contains("nothing"), "{error}");
+        // Balls of 5 cm close to each other, their middle is what counts.
+        let wall: Vec<Vec3> = (0..80 * 50)
+            .map(|i| {
+                [
+                    (i % 80) as f32 * 0.04 - 1.6,
+                    (i / 80) as f32 * 0.04 - 1.0,
+                    -2.0,
+                ]
+            })
+            .collect();
+        fs::write(dir.join("room.ply"), ply_of(&wall)).unwrap();
+        let made = Surface::build(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(made.quads.len() > 1000, "{} squares", made.quads.len());
+        assert!(made.position.iter().all(|p| (p[2] + 2.0).abs() < 0.03));
     }
 
     fn folder(name: &str) -> std::path::PathBuf {
@@ -1461,9 +1561,8 @@ pub(crate) mod tests {
     #[test]
     fn a_wall_becomes_a_flat_surface_in_the_color_of_the_photos() {
         let dir = folder("wall");
-        assert!(Surface::build(&dir).unwrap().is_none(), "no depth images");
         write_wall(&dir);
-        let made = Surface::build(&dir).unwrap().unwrap();
+        let made = Surface::build(&dir).unwrap();
         fs::remove_dir_all(&dir).unwrap();
 
         assert!(made.quads.len() > 1000, "{} squares", made.quads.len());

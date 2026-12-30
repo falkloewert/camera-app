@@ -139,7 +139,7 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
         ("GET", ["rooms", stamp, "mesh.glb"]) => match jobs.rooms().glb(stamp) {
             Some(Ok(mesh)) => send(out, "model/gltf-binary", "no-store", &mesh),
             Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
-            None => send_error(out, "404 Not Found", "no depth images"),
+            None => send_error(out, "404 Not Found", "no photos"),
         },
         ("GET", ["rooms", stamp, "scan.zip"]) if jobs.rooms().get(stamp).is_some() => {
             send_zip(out, ctx, stamp)
