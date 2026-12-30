@@ -3,7 +3,7 @@
 //! Reads stdin until EOF on a watcher thread and exits immediately when the parent closes the pipe
 //! or crashes, so no orphaned GPU job can remain running. Progress is streamed as JSON lines on stdout.
 
-use room_develop::{PROGRESS, develop};
+use room_develop::{PROGRESS, develop, preset_args};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::atomic::Ordering::Relaxed;
@@ -36,8 +36,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4 || args.len() > 5 {
         eprintln!(
-            "Usage: {} <capture_dir> <work_dir> <output_ply> [FULL|PREVIEW]",
-            args.first().map(String::as_str).unwrap_or("room-develop-worker")
+            "Usage: {} <capture_dir> <work_dir> <output_ply> [PREVIEW|FULL|MEDIUM|MAXIMUM]",
+            args.first()
+                .map(String::as_str)
+                .unwrap_or("room-develop-worker")
         );
         std::process::exit(2);
     }
@@ -45,6 +47,14 @@ fn main() {
     let work = Path::new(&args[2]);
     let output = Path::new(&args[3]);
     let preset = args.get(4).cloned().unwrap_or_else(|| "FULL".to_string());
+
+    let settings = match preset_args(&preset) {
+        Ok(settings) => settings,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(2);
+        }
+    };
 
     // Exit immediately if parent process dies or closes stdin.
     thread::spawn(|| {
@@ -57,6 +67,10 @@ fn main() {
         }
         std::process::exit(1);
     });
+
+    if let Some(at) = settings.iter().position(|a| a == "--total-train-iters") {
+        emit(&format!("{{\"total_steps\":{}}}", settings[at + 1]));
+    }
 
     // Stream progress updates to stdout every 500 ms.
     thread::spawn(|| {
@@ -78,7 +92,7 @@ fn main() {
         }
     });
 
-    match develop(capture, work, output, &[preset]) {
+    match develop(capture, work, output, &settings) {
         Ok(summary) => {
             let splats = PROGRESS.splats.load(Relaxed);
             emit(&format!(

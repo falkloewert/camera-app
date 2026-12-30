@@ -27,6 +27,9 @@ pub struct Run {
     pub started_at: u64,
     pub finished_at: u64,
     pub state: JobState,
+    /// Unknown for runs from before there was a choice, which were all `FULL`.
+    #[serde(default)]
+    pub preset: Option<String>,
     /// Seconds spent aligning, preparing, training and saving.
     pub stage_secs: [f32; 4],
     pub splats: u32,
