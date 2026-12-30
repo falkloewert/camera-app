@@ -430,7 +430,7 @@ mod tests {
         let (header, body) = make_ply(&splats, false);
         let plan = keep_mask(&header, &body, &[cam]).unwrap();
         assert_eq!(plan.keep, vec![true, false]);
-        assert_eq!(plan.stride, 13 * 4);
+        assert_eq!(plan.stride, 14 * 4);
     }
 
     #[test]
