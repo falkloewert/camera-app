@@ -126,10 +126,13 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
             segments = vec!["rooms", stamp, preset, file]
         }
     }
+    if let ["room", stamp] = parts.as_slice() {
+        segments = vec!["scan", stamp];
+    }
     match (req.method.as_str(), segments.as_slice()) {
         ("GET", [""]) => send(out, "text/html; charset=utf-8", "no-store", PAGE.as_bytes()),
         ("GET", ["font.ttf"]) => send(out, "font/ttf", "max-age=604800", FONT),
-        ("GET", ["scan", stamp]) | ("GET", ["room", stamp]) if jobs.rooms().ply(stamp).is_some() => {
+        ("GET", ["scan", stamp]) if jobs.rooms().ply(stamp).is_some() => {
             let Some(preset) = jobs.rooms().best(stamp) else {
                 return send_error(out, "404 Not Found", "unknown scan");
             };
@@ -212,7 +215,7 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
         }
         ("DELETE", ["api", "rooms", stamp]) => match jobs.delete_room(stamp) {
             Ok(()) => send_json(out, &json!({ "ok": true })),
-                Err(JobError::Busy) => send_error(out, "409 Conflict", "scan is developing"),
+            Err(JobError::Busy) => send_error(out, "409 Conflict", "scan is developing"),
             Err(JobError::Internal(e)) => send_error(out, "500 Internal Server Error", &e),
             Err(_) => send_error(out, "404 Not Found", "scan not found"),
         },
