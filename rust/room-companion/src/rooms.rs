@@ -446,6 +446,7 @@ mod tests {
             summary: None,
             error: None,
             samples: vec![],
+            preset: None,
         };
         let stamp = "20261230-180017-458";
         let keep = || rooms.keep(stamp, "Pixel", run.clone(), &capture, &root, &result);
