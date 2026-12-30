@@ -441,6 +441,7 @@ mod tests {
             started_at: 1,
             finished_at: 2,
             state: JobState::Done,
+            preset: None,
             stage_secs: [0.0; 4],
             splats: 1,
             summary: None,
