@@ -18,7 +18,7 @@
     <string name="photo_limit">All %1$d photos taken · Stop to save the room</string>
     <string name="pause">Pause photos and show the room</string>
     <string name="resume">Continue taking photos</string>
-    <string name="paused">Paused · Yellow and empty areas need photos · Drag to turn</string>
+    <string name="paused">Yellow and dark areas need photos\nPaused · Drag to turn</string>
     <string name="coverage_key">Dark · Unconfirmed　 Outline · More views needed　 Color · Enough views</string>
     <string name="offset">Shift your phone sideways, keeping the same corner in view</string>
     <string name="right_gap">Pan right to the yellow dot</string>

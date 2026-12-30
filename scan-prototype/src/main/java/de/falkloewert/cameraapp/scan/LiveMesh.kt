@@ -54,7 +54,7 @@ internal class LiveMesh {
         out vec4 frag;
         void main() { frag = vec4(1., 1., 1., alpha); }
     """)
-    // In its own colors where it is done. Yellow lies over it with too few viewpoints and hides it without photos.
+    // As in the live view, only finished surfaces are bright. Those without any photo are yellow, or they would look like holes.
     private val model = glProgram("""
         #version 300 es
         layout(location=0) in vec3 position;
@@ -83,8 +83,8 @@ internal class LiveMesh {
             float shade = .55 + .45 * abs(dot(normal, vec3(.36, .8, .48)));
             // Brighter than in the photos, a model is small and rooms are often dim.
             vec3 own = pow(color, vec3(.7));
-            float open = level < .5 ? mix(.9, .5, level * 2.) : mix(.5, 0., level * 2. - 1.);
-            frag = vec4(mix(own, vec3(1., .91, .36), open) * shade, 1.);
+            own *= mix(.3, 1., smoothstep(.5, 1., level));
+            frag = vec4(mix(vec3(1., .91, .36), own, smoothstep(0., .5, level)) * shade, 1.);
         }
     """)
     private val sign = glProgram("""

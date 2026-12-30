@@ -43,7 +43,7 @@ class ScanOverlayTest {
     private fun show(guide: () -> Guide, paused: Boolean = false, turn: (Float) -> Unit = { }) {
         compose.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                CameraAppTheme { Surface(color = Color.Black) { ScanOverlay(guide(), paused, { }, turn) { } } }
+                CameraAppTheme { Surface(color = Color.Black, contentColor = Color.White) { ScanOverlay(guide(), paused, { }, turn) { } } }
             }
         }
         compose.waitForIdle()
@@ -86,7 +86,7 @@ class ScanOverlayTest {
         var turned = 0f
         show({ Guide(R.string.paused, null, 40) }, paused = true) { turned += it }
         compose.onNodeWithContentDescription("Continue taking photos").assertIsDisplayed()
-        compose.onNodeWithText("Paused · Yellow and empty areas need photos · Drag to turn").assertIsDisplayed()
+        compose.onNodeWithText("Yellow and dark areas need photos\nPaused · Drag to turn").assertIsDisplayed()
         compose.onRoot().performTouchInput { swipe(center, centerRight, 200) }
         compose.runOnIdle { assertTrue("$turned", turned < -.5f) }
         picture("paused.png")
