@@ -1,5 +1,5 @@
 use crate::auth::{constant_time_eq, random_hex};
-use crate::scan::{pack, Label, Points, Splats};
+use crate::scan::{pack, Label, Points, Scene, Splats};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -147,7 +147,8 @@ fn handle_viewer_conn(
         }
         "/scan.bin" => {
             let packed = Splats::read(ply_path)
-                .and_then(|s| pack(&Label::default(), &s, &Points::default(), &[]));
+                .map(|s| Scene::new(s, Points::default(), Vec::new()))
+                .and_then(|s| pack(&Label::default(), &s));
             let packed = match packed {
                 Ok(packed) => packed,
                 Err(e) => return write_plain(&mut stream, "500 Internal Server Error", &e),

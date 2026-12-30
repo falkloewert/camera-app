@@ -5,7 +5,7 @@ use crate::auth::write_private_file;
 use crate::cover;
 use crate::jobs::{is_valid_stamp, JobState};
 use crate::metrics::Sample;
-use crate::scan::{pack, read_photos, Label, Points, Splats};
+use crate::scan::{pack, read_photos, Label, Points, Scene, Splats};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io;
@@ -199,7 +199,8 @@ impl RoomStore {
         };
         let picture = ply.with_file_name(PICTURE);
         if !picture.is_file() {
-            let drawn = Splats::read(&ply)
+            let drawn = self
+                .scene(stamp, &ply)
                 .and_then(|s| cover::png(&s))
                 .and_then(|png| write_private_file(&picture, &png).map_err(|e| e.to_string()));
             if let Err(e) = drawn {
@@ -214,13 +215,20 @@ impl RoomStore {
     pub fn packed(&self, stamp: &str) -> Option<Result<Vec<u8>, String>> {
         let ply = self.ply(stamp)?;
         let room = self.get(stamp)?;
-        let dir = self.root.join(stamp);
         let label = Label {
             stamp: Some(room.stamp),
             name: room.name,
             ply_bytes: room.room_bytes,
             all_bytes: room.room_bytes + room.photo_bytes,
         };
+        Some(
+            self.scene(stamp, &ply)
+                .and_then(|scene| pack(&label, &scene)),
+        )
+    }
+
+    fn scene(&self, stamp: &str, ply: &Path) -> Result<Scene, String> {
+        let dir = self.root.join(stamp);
         let from = |file: &str| {
             let aligned = dir.join("aligned").join(file);
             if aligned.is_file() {
@@ -235,7 +243,7 @@ impl RoomStore {
             .and_then(|t| read_photos(&t))
             .unwrap_or_default();
         let points = Points::read(&from("points3d.ply")).unwrap_or_default();
-        Some(Splats::read(&ply).and_then(|splats| pack(&label, &splats, &points, &photos)))
+        Ok(Scene::new(Splats::read(ply)?, points, photos))
     }
 
     /// Writes all files of a scan to `target`. Nothing in there gets smaller by compressing.

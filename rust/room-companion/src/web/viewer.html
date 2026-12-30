@@ -83,7 +83,7 @@ kbd{font:inherit;font-size:12px;line-height:16px;color:#e2e2e2;background:#35353
 </dialog>
 <script id="data" type="text/plain"></script>
 <script>
-const $=i=>document.getElementById(i),canvas=$('c'),COLS=512,FAR=1e6;
+const $=i=>document.getElementById(i),canvas=$('c'),COLS=512,FAR=1e6,FOV=1.2;
 // Viewpoints from 0 to 4 or more, from dark to bright so that it also reads without color.
 const HEAT=[[.23,.06,.44],[.55,.16,.51],[.87,.29,.41],[1,.62,.43],[.99,.99,.75]];
 const PAINT=`uniform bool heat;uniform vec3 steps[5];
@@ -93,13 +93,17 @@ const PLACE=`uniform vec3 eye,right,up,forward,low,high;uniform vec2 screen;unif
 vec4 place(vec3 p){vec3 d=p-eye;float z=dot(d,forward);return vec4(2.*focal*vec2(dot(d,right),dot(d,up))/screen,1.002*z-.2,z);}`;
 const VERT=`#version 300 es
 precision highp float;precision highp int;precision highp sampler2DArray;
-layout(location=0) in uint index;uniform sampler2DArray shape;uniform sampler2D base;
-uniform vec3 eye,right,up,forward,low,high;uniform vec2 screen;uniform float focal;
+layout(location=0) in uint index;uniform sampler2DArray shape;uniform sampler2D tint;
+uniform vec3 eye,right,up,forward,low,high;uniform vec2 screen;uniform float focal,rim;uniform bool outside;
 ${PAINT}
 out vec2 offset;flat out vec4 color;
 void main(){gl_Position=vec4(2.,2.,2.,1.);ivec2 at=ivec2(int(index)&511,int(index)>>9);
 vec4 c=texelFetch(shape,ivec3(at,0),0);if(any(lessThan(c.xyz,low))||any(greaterThan(c.xyz,high)))return;vec3 d=c.xyz-eye;
-vec3 p=vec3(dot(d,right),dot(d,up),dot(d,forward));if(p.z<.1)return;vec2 mid=focal*p.xy/p.z;
+vec3 p=vec3(dot(d,right),dot(d,up),dot(d,forward));if(p.z<.1)return;
+// The trainer never draws splats whose middle lies outside its picture. They would show up as veils and clouds.
+if(length(p.xy)>tan(min(rim*length(atan(.5*screen/focal)),1.5))*p.z)return;vec2 mid=focal*p.xy/p.z;
+// Splats that no photo shows are guesses. Inside something is in front of them, from outside they would hide the room.
+vec4 look=texelFetch(tint,at,0);if(outside&&look.a==0.)return;
 vec4 a=texelFetch(shape,ivec3(at,1),0),b=texelFetch(shape,ivec3(at,2),0);
 mat3 cov=mat3(a.x,a.y,a.z,a.y,a.w,b.x,a.z,b.x,b.y);vec2 lim=.65*screen/focal,q=clamp(p.xy/p.z,-lim,lim);
 float s=focal/p.z;vec3 ju=s*(right-q.x*forward),jv=s*(up-q.y*forward),cu=cov*ju;
@@ -109,10 +113,19 @@ float mean=.5*(uu+vv),spr=length(vec2(.5*(uu-vv),uv)),maj=mean+spr,mnr=max(mean-
 vec2 ax=abs(uv)>1e-5*maj?normalize(vec2(uv,maj-uu)):(uu>=vv?vec2(1.,0.):vec2(0.,1.));
 float reach=sqrt(2.*log(255.*al));offset=(vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.)*reach;
 vec2 px=mid+ax*offset.x*sqrt(maj)+vec2(-ax.y,ax.x)*offset.y*sqrt(mnr);
-color=vec4(paint(texelFetch(base,at,0)),al);gl_Position=vec4(2.*px/screen,0.,1.);}`;
+color=vec4(paint(look),al);gl_Position=vec4(2.*px/screen,0.,1.);}`;
 const FRAG=`#version 300 es
 precision highp float;in vec2 offset;flat in vec4 color;out vec4 o;
 void main(){float a=color.a*exp(-.5*dot(offset,offset));if(a<1./255.)discard;o=vec4(color.rgb*a,a);}`;
+// Splats change color with the direction they are seen from. One pixel for each splat, drawn again when the place changes.
+const FULL=`#version 300 es
+void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}`;
+const TINT=`#version 300 es
+precision highp float;precision highp sampler2DArray;uniform sampler2DArray shape,tones;uniform sampler2D base;uniform vec3 eye;uniform float amount;out vec4 o;
+void main(){ivec2 at=ivec2(gl_FragCoord.xy);vec3 d=normalize(texelFetch(shape,ivec3(at,0),0).xyz-eye);float x=d.x,y=d.y,z=d.z;
+float w[15]=float[15](-.4886025*y,.4886025*z,-.4886025*x,1.0925484*x*y,-1.0925484*y*z,.3153916*(3.*z*z-1.),-1.0925484*x*z,.5462742*(x*x-y*y),
+-.5900436*y*(3.*x*x-y*y),2.8906114*x*y*z,-.4570458*y*(5.*z*z-1.),.3731763*z*(5.*z*z-3.),-.4570458*x*(5.*z*z-1.),1.4453057*z*(x*x-y*y),-.5900436*x*(x*x-3.*y*y));
+o=texelFetch(base,at,0);for(int k=0;k<15;k++)o.rgb+=amount*w[k]*texelFetch(tones,ivec3(at,k),0).rgb*127./32.;o.rgb=clamp(o.rgb,0.,1.);}`;
 const POINT_V=`#version 300 es
 precision highp float;layout(location=0) in vec3 at;layout(location=1) in vec4 look;${PLACE}${PAINT}out vec3 color;
 void main(){gl_Position=any(lessThan(at,low))||any(greaterThan(at,high))?vec4(2.,2.,2.,1.):place(at);
@@ -160,9 +173,12 @@ async function unpack(packed){
   shape[p1]=r00*r00+r01*r01+r02*r02;shape[p1+1]=r00*r10+r01*r11+r02*r12;shape[p1+2]=r00*r20+r01*r21+r02*r22;
   shape[p1+3]=r10*r10+r11*r11+r12*r12;shape[p2]=r10*r20+r11*r21+r12*r22;shape[p2+1]=r20*r20+r21*r21+r22*r22;
  }
+ // Turned into 15 pictures with red, green and blue.
+ const flat=take(Int8Array,45*n),tones=new Int8Array(15*N*4);
+ for(let k=0;k<15;k++)for(let c=0;c<3;c++){const from=(15*c+k)*n,to=k*N*4+c;for(let i=0;i<n;i++)tones[to+4*i]=flat[from+i]}
  const m=head.points,dots=take(Uint16Array,3*m),dotLook=take(Uint8Array,4*m),dotAngles=take(Uint8Array,m);
  for(let i=0;i<m;i++)dotLook[4*i+3]=dotAngles[i];
- return{...head,rows,shape,base,dots:Float32Array.from(dots,(_,i)=>place(dots,Math.floor(i/3),i%3)),dotLook};
+ return{...head,rows,shape,base,tones,dots:Float32Array.from(dots,(_,i)=>place(dots,Math.floor(i/3),i%3)),dotLook};
 }
 const bytesOf=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
 const textOf=bytes=>new Promise(done=>{const r=new FileReader();r.onload=()=>done(r.result.split(',')[1]);r.readAsDataURL(new Blob([bytes]))});
@@ -181,6 +197,10 @@ async function main(){
  const A=gl.TEXTURE_2D_ARRAY,T=gl.TEXTURE_2D;
  const shape=tex(A);gl.texStorage3D(A,1,gl.RGBA32F,COLS,m.rows,3);gl.texSubImage3D(A,0,0,0,0,COLS,m.rows,3,gl.RGBA,gl.FLOAT,m.shape);
  const base=tex(T);gl.texStorage2D(T,1,gl.RGBA8,COLS,m.rows);gl.texSubImage2D(T,0,0,0,COLS,m.rows,gl.RGBA,gl.UNSIGNED_BYTE,m.base);
+ const tones=tex(A);gl.texStorage3D(A,1,gl.RGBA8_SNORM,COLS,m.rows,15);gl.texSubImage3D(A,0,0,0,0,COLS,m.rows,15,gl.RGBA,gl.BYTE,m.tones);
+ const tint=tex(T);gl.texStorage2D(T,1,gl.RGBA8,COLS,m.rows);const tintBuffer=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,tintBuffer);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,T,tint,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+ const tp=prog(FULL,TINT),nothing=gl.createVertexArray();let tintedFor=null;
  const sp=prog(VERT,FRAG),order=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,order);gl.bufferData(gl.ARRAY_BUFFER,m.splats*4,gl.DYNAMIC_DRAW);
  const quad=gl.createVertexArray();gl.bindVertexArray(quad);gl.enableVertexAttribArray(0);gl.vertexAttribIPointer(0,1,gl.UNSIGNED_INT,0,0);gl.vertexAttribDivisor(0,1);
  const w=new Worker(URL.createObjectURL(new Blob([`(${sorter})()`])));w.postMessage({centers:m.shape.slice(0,m.splats*4)});
@@ -238,9 +258,9 @@ async function main(){
  standAtStart();modelFromAbove();
  if(own){Object.assign(inside,own.view.inside);Object.assign(outside,own.view.outside);Object.assign(layers,own.view.layers);out=own.view.out;cut.value=own.view.cut;showCut()}
  const pose=()=>{
-  if(!out)return{...inside,fov:1.35,low:[-FAR,-FAR,-FAR],high:[FAR,FAR,FAR]};
+  if(!out)return{...inside,fov:FOV,rim:1.05,amount:1,low:[-FAR,-FAR,-FAR],high:[FAR,FAR,FAR]};
   const{f}=axes(outside.yaw,outside.pitch);
-  return{eye:outside.target.map((v,i)=>v-f[i]*outside.dist),yaw:outside.yaw,pitch:outside.pitch,fov:.8,low:low.map(v=>v-MARGIN),high:[high[0]+MARGIN,+cut.value,high[2]+MARGIN]};
+  return{eye:outside.target.map((v,i)=>v-f[i]*outside.dist),yaw:outside.yaw,pitch:outside.pitch,fov:.8,rim:3,amount:0,low:low.map(v=>v-MARGIN),high:[high[0]+MARGIN,+cut.value,high[2]+MARGIN]};
  };
  const KEYS=[[['Drag'],'Look around','Turn'],[['W','A','S','D'],'Fly','Shift'],[['E','Q'],'Up, down','Up, down'],[['Wheel'],'To the cursor','Zoom to cursor'],[['Ctrl','Wheel'],'Cut (outside)','Cut'],[['V'],'Outside','Inside'],[['1','2','3','4'],'Layers','Layers'],[['P'],'Save picture','Save picture']];
  let hintTimer,panelOpen=innerWidth>700;
@@ -261,7 +281,7 @@ async function main(){
   dirty=true;
   // The box closes in from just outside the room, not from infinity.
   const edge=(v,i,s)=>Math.abs(v)<FAR?v:(s<0?low:high)[i]+s*4,turn=Math.atan2(Math.sin(to.yaw-a.yaw),Math.cos(to.yaw-a.yaw));
-  return{eye:a.eye.map((v,i)=>mix(v,to.eye[i],k)),yaw:a.yaw+turn*k,pitch:mix(a.pitch,to.pitch,k),fov:mix(a.fov,to.fov,k),
+  return{eye:a.eye.map((v,i)=>mix(v,to.eye[i],k)),yaw:a.yaw+turn*k,pitch:mix(a.pitch,to.pitch,k),fov:mix(a.fov,to.fov,k),rim:mix(a.rim,to.rim,k),amount:mix(a.amount,to.amount,k),
    low:a.low.map((v,i)=>mix(edge(v,i,-1),edge(to.low[i],i,-1),k)),high:a.high.map((v,i)=>mix(edge(v,i,1),edge(to.high[i],i,1),k))};
  };
  const change=()=>{fly(()=>out=!out);controls();if(out)document.exitPointerLock();else if(document.fullscreenElement)holdMouse()};
@@ -278,7 +298,7 @@ async function main(){
  canvas.onpointermove=e=>{
   if(locked()){look(e.movementX*.0014,e.movementY*.0014);return}
   const o=ptr.get(e.pointerId);if(!o)return;if(ptr.size>1){pinch(e);return}const dx=e.clientX-o[0],dy=e.clientY-o[1];ptr.set(e.pointerId,[e.clientX,e.clientY]);
-  if(out)turn(dx*.006,dy*.006);else{const k=1/focal(innerWidth,innerHeight,1.35);look(-dx*k,-dy*k)}
+  if(out)turn(dx*.006,dy*.006);else{const k=1/focal(innerWidth,innerHeight,FOV);look(-dx*k,-dy*k)}
  };
  // Two fingers: apart moves closer, both together shift the view.
  const pinch=e=>{
@@ -358,8 +378,16 @@ async function main(){
    for(const[k,v]of Object.entries({eye:p.eye,low:p.low,high:p.high,right:r,up:u,forward:f}))at[k]&&gl.uniform3fv(at[k],v);
    gl.uniform2f(at.screen,W,H);gl.uniform1f(at.focal,focal(W,H,p.fov));if(at.heat){gl.uniform1i(at.heat,layers.heat);gl.uniform3fv(at.steps,HEAT.flat())}return at};
   gl.viewport(0,0,W,H);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  if(layers.room&&ready){const at=use(sp,quad);
-   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(T,base);gl.uniform1i(at.base,1);
+  if(layers.room&&ready){
+   // From outside every splat keeps its plain color. Nobody took photos from there, the rest would be a guess.
+   const wanted=[p.amount,...p.eye.map(v=>v*Math.sign(p.amount))];
+   if(!tintedFor||wanted.some((v,i)=>Math.abs(v-tintedFor[i])>.01)){
+    tintedFor=wanted;gl.useProgram(tp.p);gl.bindVertexArray(nothing);gl.disable(gl.BLEND);gl.bindFramebuffer(gl.FRAMEBUFFER,tintBuffer);gl.viewport(0,0,COLS,m.rows);
+    [[A,shape,'shape'],[A,tones,'tones'],[T,base,'base']].forEach(([kind,picture,name],i)=>{gl.activeTexture(gl.TEXTURE2+i);gl.bindTexture(kind,picture);gl.uniform1i(tp.u[name],2+i)});
+    gl.uniform3fv(tp.u.eye,p.eye);gl.uniform1f(tp.u.amount,p.amount);gl.drawArrays(gl.TRIANGLES,0,3);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);gl.enable(gl.BLEND);
+   }
+   const at=use(sp,quad);gl.uniform1f(at.rim,p.rim);gl.uniform1i(at.outside,out&&m.photos.length>0);
+   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(T,tint);gl.uniform1i(at.tint,1);
    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(A,shape);gl.uniform1i(at.shape,0);
    gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,m.splats)}
   // Splats are see-through and have no depth, so the other layers always show in front of them.

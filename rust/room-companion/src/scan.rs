@@ -1,7 +1,8 @@
 //! Turns a developed scan into the small format of the 3D page. The same bytes go into a shared file.
 //!
 //! Gzip of: length of the JSON head as u32, the head, then one block after the other: positions of all splats as u16,
-//! scales, rotations, colors with opacity, viewpoints, and the same without scale and rotation for measured points.
+//! scales, rotations, colors with opacity, viewpoints, one block for each color change with the direction, and then
+//! positions, colors and viewpoints of the measured points.
 
 use flate2::{write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,11 @@ const VIEWPOINT_DEGREES: f32 = 8.0;
 const MOST_VIEWPOINTS: usize = 4;
 /// Height at which the outside view starts to be cut open.
 const CUT_HEIGHT: f32 = 1.5;
+
+/// Color changes with the direction from which a splat is seen: 15 spherical harmonics each for red, green and blue.
+pub const TONES: usize = 45;
+/// Steps per 1.0 for these values. Finer ones are not visible but make a shared file larger.
+const TONE_STEPS: f32 = 32.0;
 
 pub type Vec3 = [f32; 3];
 
@@ -38,6 +44,7 @@ pub struct Splats {
     pub rotation: Vec<[f32; 4]>,
     /// Red, green, blue and opacity.
     pub color: Vec<[u8; 4]>,
+    pub tones: Vec<[i8; TONES]>,
 }
 
 /// Measured points with their color.
@@ -47,13 +54,41 @@ pub struct Points {
     pub color: Vec<[u8; 4]>,
 }
 
-/// Where floor, ceiling and walls are. Leaves out stray splats and what was seen through windows.
+/// Where floor, ceiling and walls are.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Bounds {
     pub low: Vec3,
     pub high: Vec3,
     /// Everything above is removed when looking from outside.
     pub cut: f32,
+}
+
+/// Fewer measured points say too little about the room.
+const ENOUGH_POINTS: usize = 500;
+
+impl Bounds {
+    /// Measured points lie on surfaces. Splats may also fill hidden places, for example below the floor, so they are
+    /// only used without enough points. Leaves out strays and what was seen through windows.
+    fn of(splats: &Splats, points: &Points) -> Self {
+        let solid = splats.position.iter().zip(&splats.color);
+        let solid = solid.filter(|(_, c)| c[3] > 127).map(|(p, _)| *p);
+        let surface: Vec<Vec3> = if points.position.len() >= ENOUGH_POINTS {
+            points.position.clone()
+        } else {
+            solid.collect()
+        };
+        let (mut low, mut high) = ([0.0; 3], [1.0; 3]);
+        if !surface.is_empty() {
+            for axis in 0..3 {
+                let mut values: Vec<f32> = surface.iter().map(|p| p[axis]).collect();
+                values.sort_by(f32::total_cmp);
+                let at = |share: f32| values[(share * (values.len() - 1) as f32) as usize];
+                (low[axis], high[axis]) = (at(0.01), at(0.98));
+            }
+        }
+        let cut = (low[1] + CUT_HEIGHT).min(high[1] - 0.3);
+        Self { low, high, cut }
+    }
 }
 
 /// A photo in the room: the camera and the corners of the picture one meter in front of it.
@@ -145,6 +180,27 @@ impl Ply {
             })
             .collect())
     }
+
+    /// Training may have used fewer values per color than there is room for, the rest stays 0.
+    fn tones(&self) -> Vec<[i8; TONES]> {
+        let columns = self.columns.iter().filter(|c| c.0.starts_with("f_rest_"));
+        let offsets: Vec<usize> = columns.map(|c| c.1).collect();
+        let (each, room) = (offsets.len() / 3, TONES / 3);
+        let rows = self.body.chunks_exact(self.stride).take(self.count);
+        rows.map(|row| {
+            let mut tones = [0; TONES];
+            for color in 0..3 {
+                for k in 0..each.min(room) {
+                    let i = offsets[color * each + k];
+                    let value = f32::from_le_bytes([row[i], row[i + 1], row[i + 2], row[i + 3]]);
+                    // Saturates, and NaN becomes 0.
+                    tones[color * room + k] = (value * TONE_STEPS).round().max(-127.0) as i8;
+                }
+            }
+            tones
+        })
+        .collect()
+    }
 }
 
 const XYZ: [&str; 3] = ["x", "y", "z"];
@@ -184,27 +240,8 @@ impl Splats {
                     [light(r), light(g), light(b), byte(1.0 / (1.0 + (-o).exp()))]
                 })
                 .collect(),
+            tones: ply.tones(),
         })
-    }
-
-    pub fn bounds(&self) -> Bounds {
-        let mut solid: Vec<usize> = (0..self.position.len())
-            .filter(|&i| self.color[i][3] > 127)
-            .collect();
-        if solid.len() < 100 {
-            solid = (0..self.position.len()).collect();
-        }
-        let (mut low, mut high) = ([0.0; 3], [1.0; 3]);
-        if !solid.is_empty() {
-            for axis in 0..3 {
-                let mut values: Vec<f32> = solid.iter().map(|&i| self.position[i][axis]).collect();
-                values.sort_by(f32::total_cmp);
-                let at = |share: f32| values[(share * (values.len() - 1) as f32) as usize];
-                (low[axis], high[axis]) = (at(0.01), at(0.98));
-            }
-        }
-        let cut = (low[1] + CUT_HEIGHT).min(high[1] - 0.3);
-        Bounds { low, high, cut }
     }
 }
 
@@ -411,13 +448,38 @@ struct Head<'a> {
     photos: &'a [Photo],
 }
 
-pub fn pack(
-    label: &Label,
-    splats: &Splats,
-    points: &Points,
-    photos: &[Photo],
-) -> Result<Vec<u8>, String> {
-    let sights = in_parallel(photos, |p| Sight::new(p, splats));
+/// A scan with everything that has to be calculated from its parts.
+pub struct Scene {
+    pub splats: Splats,
+    points: Points,
+    photos: Vec<Photo>,
+    pub bounds: Bounds,
+    seen: Vec<u8>,
+    seen_points: Vec<u8>,
+}
+
+impl Scene {
+    pub fn new(splats: Splats, points: Points, photos: Vec<Photo>) -> Self {
+        let sights = in_parallel(&photos, |p| Sight::new(p, &splats));
+        Self {
+            bounds: Bounds::of(&splats, &points),
+            seen: viewpoints(&splats.position, &sights),
+            seen_points: viewpoints(&points.position, &sights),
+            splats,
+            points,
+            photos,
+        }
+    }
+
+    /// Splats that no photo shows are guesses. Inside the room something is in front of them, outside they are not
+    /// hidden.
+    pub fn shown_outside(&self, splat: usize) -> bool {
+        self.photos.is_empty() || self.seen[splat] > 0
+    }
+}
+
+pub fn pack(label: &Label, scene: &Scene) -> Result<Vec<u8>, String> {
+    let (splats, points) = (&scene.splats, &scene.points);
     let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
     for p in splats.position.iter().chain(&points.position) {
         for axis in 0..3 {
@@ -432,10 +494,10 @@ pub fn pack(
         splats: splats.position.len(),
         points: points.position.len(),
         start: splats.start,
-        bounds: splats.bounds(),
+        bounds: scene.bounds,
         position: [low, high],
         scale,
-        photos,
+        photos: &scene.photos,
     })
     .map_err(|e| e.to_string())?;
 
@@ -458,10 +520,14 @@ pub fn pack(
         out.extend(q.map(|v| (v * 127.0).round() as i8 as u8));
     }
     out.extend(splats.color.iter().flatten());
-    out.extend(viewpoints(&splats.position, &sights));
+    out.extend(&scene.seen);
+    // The same value of all splats next to each other compresses best.
+    for k in 0..TONES {
+        out.extend(splats.tones.iter().map(|t| t[k] as u8));
+    }
     place(&mut out, &points.position);
     out.extend(points.color.iter().flatten());
-    out.extend(viewpoints(&points.position, &sights));
+    out.extend(&scene.seen_points);
 
     let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
     gzip.write_all(&out).map_err(|e| e.to_string())?;
@@ -570,7 +636,7 @@ pub(crate) mod tests {
             name: Some("Büro </script>".into()),
             ..Label::default()
         };
-        let packed = pack(&label, &splats, &points, &photos_at(&[[0.0; 3]])).unwrap();
+        let packed = pack(&label, &Scene::new(splats, points, photos_at(&[[0.0; 3]]))).unwrap();
         let mut raw = Vec::new();
         GzDecoder::new(&packed[..]).read_to_end(&mut raw).unwrap();
         let length = u32::from_le_bytes(raw[..4].try_into().unwrap()) as usize;
@@ -579,10 +645,52 @@ pub(crate) mod tests {
         assert_eq!(head["start"][2], 3.0);
         assert_eq!((&head["splats"], &head["points"]), (&2.into(), &1.into()));
         let body = &raw[4 + length..];
-        assert_eq!(body.len(), 2 * (6 + 3 + 4 + 4 + 1) + 6 + 4 + 1);
+        assert_eq!(body.len(), 2 * (6 + 3 + 4 + 4 + 1 + TONES) + 6 + 4 + 1);
         // The point lies in the middle of both splats.
-        let x = u16::from_le_bytes([body[36], body[37]]);
+        let at = 2 * (18 + TONES);
+        let x = u16::from_le_bytes([body[at], body[at + 1]]);
         assert_eq!(x, 32768);
+    }
+
+    #[test]
+    fn hidden_splats_do_not_move_the_floor() {
+        // A measured room of 4 x 2 x 4 m, and guesses of the training far below it.
+        let grid = |i: usize, n: usize| (i % n) as f32 / (n - 1) as f32;
+        let position: Vec<Vec3> = (0..1000)
+            .map(|i| {
+                [
+                    grid(i, 10) * 4.0,
+                    grid(i / 10, 10) * 2.0,
+                    grid(i / 100, 10) * 4.0,
+                ]
+            })
+            .collect();
+        let mut places = position.clone();
+        places.extend([[2.0, -3.0, 2.0]; 1000]);
+        let color = vec![[0; 4]; position.len()];
+        let photos = photos_at(&[[2.0, 1.0, 4.0]]);
+        let scene = Scene::new(splats_of(&places), Points { position, color }, photos);
+        assert_eq!((scene.bounds.low[1], scene.bounds.cut), (0.0, 1.5));
+        assert!(!scene.shown_outside(1500));
+    }
+
+    #[test]
+    fn color_changes_keep_their_place() {
+        // Degree 1 only: three values for each color. Missing ones stay 0.
+        let names: Vec<String> = (0..9).map(|i| format!("f_rest_{i}")).collect();
+        let columns = names.into_iter().enumerate();
+        let values: Vec<f32> = (1..10).map(|v| v as f32 / 8.0).chain([-9.0]).collect();
+        let ply = Ply {
+            comments: vec![],
+            count: 1,
+            columns: columns.map(|(i, name)| (name, 4 * i, false)).collect(),
+            stride: 40,
+            body: values.iter().flat_map(|v| v.to_le_bytes()).collect(),
+        };
+        let tones = ply.tones()[0];
+        assert_eq!(tones[..4], [4, 8, 12, 0]);
+        assert_eq!(tones[15..19], [16, 20, 24, 0]);
+        assert_eq!(tones[30..34], [28, 32, 36, 0]);
     }
 
     #[test]

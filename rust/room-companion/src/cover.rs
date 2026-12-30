@@ -1,6 +1,6 @@
 //! Draws the picture of a scan for the list: the room from outside, cut open. Same math as the shader in `viewer.html`.
 
-use crate::scan::{dot, sub, Splats, Vec3};
+use crate::scan::{dot, sub, Scene, Vec3};
 
 pub const SIZE: usize = 640;
 /// Direction from which the 3D page shows the room first.
@@ -24,8 +24,8 @@ struct Blob {
 }
 
 /// RGBA, transparent around the room.
-pub fn draw(splats: &Splats) -> Vec<u8> {
-    let bounds = splats.bounds();
+pub fn draw(scene: &Scene) -> Vec<u8> {
+    let (splats, bounds) = (&scene.splats, scene.bounds);
     let (sin, cos) = YAW.sin_cos();
     let (dip, level) = PITCH.sin_cos();
     let forward = [sin * level, dip, -cos * level];
@@ -56,7 +56,8 @@ pub fn draw(splats: &Splats) -> Vec<u8> {
     let mut blobs: Vec<Blob> = Vec::new();
     for i in 0..splats.position.len() {
         let p = splats.position[i];
-        let kept = p[1] <= bounds.cut
+        let kept = scene.shown_outside(i)
+            && p[1] <= bounds.cut
             && (0..3).all(|k| p[k] >= low[k] - MARGIN && p[k] <= bounds.high[k] + MARGIN);
         if !kept {
             continue;
@@ -154,14 +155,14 @@ pub fn draw(splats: &Splats) -> Vec<u8> {
         .collect()
 }
 
-pub fn png(splats: &Splats) -> Result<Vec<u8>, String> {
+pub fn png(scene: &Scene) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, SIZE as u32, SIZE as u32);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
     writer
-        .write_image_data(&draw(splats))
+        .write_image_data(&draw(scene))
         .map_err(|e| e.to_string())?;
     writer.finish().map_err(|e| e.to_string())?;
     Ok(out)
