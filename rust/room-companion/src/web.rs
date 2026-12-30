@@ -120,7 +120,7 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
         ("GET", [""]) => send(out, "text/html; charset=utf-8", "no-store", PAGE.as_bytes()),
         ("GET", ["font.ttf"]) => send(out, "font/ttf", "max-age=604800", FONT),
         ("GET", ["room", stamp]) if jobs.rooms().ply(stamp).is_some() => {
-            let page = viewer_page(&format!("/rooms/{stamp}/room.ply"), Some("/"));
+            let page = viewer_page(&format!("/rooms/{stamp}/room.ply"), "/");
             send(out, "text/html; charset=utf-8", "no-store", page.as_bytes())
         }
         ("GET", ["rooms", stamp, "room.ply"]) => {

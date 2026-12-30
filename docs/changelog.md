@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-30 (Raumscan: Maus wie im Spiel, Ansicht von außen, #425)** Im Vollbild steuert die festgehaltene Maus den Blick, W A S D fliegt in Blickrichtung. „Outside“ zeigt den Raum als drehbares Modell, „Cut height“ oder Strg + Mausrad schneidet ihn in beliebiger Höhe auf (zuerst 1,5 m, damit Decke und obere Wände weg sind). Ein Panel mit Symbolen und Tasten ersetzt die Knöpfe unten. Das Mausrad geht auf den Punkt unter dem Mauszeiger zu statt immer geradeaus.
 - **2026-12-30 (Raumscan: Senden sichtbar, #424)** Die Browser-Seite am PC zeigt einen Scan, sobald das Handy die Fotos schickt („Receiving photos“ mit Datenmenge), und danach alle Schritte der Entwicklung in einer Zeile. Vorher erschien er erst, wenn alle Fotos da waren.
 - **2026-12-30 (Raumscan: Browser-Seite am PC, #422)** `room-companion serve` zeigt unter http://127.0.0.1:7421 eine Seite zum Koppeln per QR-Code, mit laufender Entwicklung, allen Räumen in 3D, Größen, Dauer je Schritt sowie Last und Temperatur je Lauf. Fotos und Räume bleiben jetzt auf dem PC, bis man sie dort löscht; vorher waren sie nach der Übertragung ans Handy weg. Die Seite ist nur am PC selbst erreichbar, Grenzen in [`room-companion.md`](room-companion.md).
 - **2026-12-29 (Galerie: Ziehen hält das Video an, #414)** Wer während der Wiedergabe am Schieberegler zieht und still hält, behält das Bild unter dem Finger. Vorher lief das Video weiter und sprang bei jeder Bewegung zurück. Nach dem Loslassen läuft es weiter, wenn es vorher lief.

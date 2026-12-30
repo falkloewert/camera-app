@@ -6,7 +6,8 @@ use zip::ZipArchive;
 
 pub const MAX_ZIP_BYTES: u64 = 256 * 1024 * 1024; // 256 MiB
 pub const MAX_UNPACKED_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB
-pub const MAX_ZIP_ENTRIES: usize = 220;
+/// The app takes up to 300 photos.
+pub const MAX_ZIP_ENTRIES: usize = 600;
 
 #[derive(Deserialize)]
 struct MinimalTransforms {
@@ -159,5 +160,49 @@ pub fn check_free_disk_space(dir: &Path, min_bytes: u64) -> Result<(), io::Error
             format!("only {} MiB free", avail / (1024 * 1024)),
         )),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zip::write::SimpleFileOptions;
+
+    fn capture(photos: usize) -> Result<usize, String> {
+        let dir =
+            std::env::temp_dir().join(format!("room-archive-{}-{photos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("scan.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        let names: Vec<_> = (0..photos)
+            .map(|i| format!("images/frame_{i:04}.jpg"))
+            .collect();
+        let frames: Vec<_> = names
+            .iter()
+            .map(|n| serde_json::json!({ "file_path": n }))
+            .collect();
+        zip.start_file("transforms.json", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(
+            serde_json::json!({ "frames": frames })
+                .to_string()
+                .as_bytes(),
+        )
+        .unwrap();
+        for name in &names {
+            zip.start_file(name.as_str(), SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(b"jpg").unwrap();
+        }
+        zip.finish().unwrap();
+        let result = extract_capture_zip(&path, &dir.join("out"));
+        fs::remove_dir_all(&dir).unwrap();
+        result
+    }
+
+    #[test]
+    fn takes_a_full_scan_but_not_any_number_of_files() {
+        assert_eq!(capture(300), Ok(300));
+        assert!(capture(MAX_ZIP_ENTRIES).is_err());
     }
 }
