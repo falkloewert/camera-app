@@ -659,7 +659,13 @@ fn normals(position: &[Vec3], quads: &[[u32; 4]]) -> Vec<Vec3> {
         }
     }
     // 3D programs refuse directions without a length. A few corners between folded squares have none.
-    let whole = |n: Vec3| if length(n) > 1e-12 { unit(n) } else { [0.0, 1.0, 0.0] };
+    let whole = |n: Vec3| {
+        if length(n) > 1e-12 {
+            unit(n)
+        } else {
+            [0.0, 1.0, 0.0]
+        }
+    };
     normals.into_iter().map(whole).collect()
 }
 
