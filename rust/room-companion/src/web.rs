@@ -208,9 +208,18 @@ fn state(ctx: &WebContext) -> serde_json::Value {
         .into_iter()
         .map(RoomSummary::from)
         .collect();
+    let upload = server.uploads.lock().unwrap().first().map(|u| {
+        json!({
+            "device_name": u.device_name,
+            "started_at": u.started_at,
+            "total_bytes": u.total_bytes,
+            "received_bytes": u.received_bytes.load(Ordering::Relaxed),
+        })
+    });
     json!({
         "name": server.display_name,
         "devices": devices,
+        "upload": upload,
         "current": server.jobs.current(),
         "free_bytes": free_bytes(server.jobs.rooms().root()),
         "rooms": rooms,

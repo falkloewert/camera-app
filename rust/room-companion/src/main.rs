@@ -151,6 +151,7 @@ fn run_serve(data_dir: &Path, port: u16, rest: &[String]) {
         jobs,
         tmp_dir: data_dir.join("tmp"),
         last_seen: Mutex::new(HashMap::new()),
+        uploads: Mutex::new(Vec::new()),
     });
     let bind_addr = format!("{bind_ip}:{port}");
     let handle = start_server(&bind_addr, tls, Arc::clone(&ctx)).unwrap_or_else(|e| {
