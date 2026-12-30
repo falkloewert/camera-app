@@ -22,6 +22,9 @@ internal data class DevelopRun(
 
     val running get() = state == State.RUNNING
 
+    /** This phone needs its graphics chip for the run. A computer works on its own, so one can scan meanwhile. */
+    val occupiesPhone get() = running && !remote
+
     /** Training is most of the wall time; upload/align/download each get a visible slice. */
     val percent get() = when (stage) {
         RoomDevelop.UPLOADING -> if (remote) 3 else 1

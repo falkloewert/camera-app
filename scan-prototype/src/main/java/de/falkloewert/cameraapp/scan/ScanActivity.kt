@@ -120,7 +120,7 @@ class ScanActivity : ComponentActivity() {
     private fun start(offerInstall: Boolean = true) {
         if (session != null || installing) return
         // Both need the GPU, and a stuttering camera loses its position.
-        if (library.run?.running == true) {
+        if (library.run?.occupiesPhone == true) {
             message = R.string.busy_developing
             return
         }
