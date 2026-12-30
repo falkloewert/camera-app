@@ -132,6 +132,15 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
             Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
             None => send_error(out, "404 Not Found", "scan not found"),
         },
+        ("GET", ["rooms", stamp, "mesh.bin"]) => match jobs.rooms().mesh(stamp) {
+            Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
+            path => send_file(out, "application/octet-stream", path.and_then(Result::ok)),
+        },
+        ("GET", ["rooms", stamp, "mesh.glb"]) => match jobs.rooms().glb(stamp) {
+            Some(Ok(mesh)) => send(out, "model/gltf-binary", "no-store", &mesh),
+            Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
+            None => send_error(out, "404 Not Found", "no depth images"),
+        },
         ("GET", ["rooms", stamp, "scan.zip"]) if jobs.rooms().get(stamp).is_some() => {
             send_zip(out, ctx, stamp)
         }
@@ -189,6 +198,7 @@ struct RoomSummary {
     photos: u32,
     photo_bytes: u64,
     room_bytes: u64,
+    mesh_bytes: u64,
     cover: Option<Cover>,
     /// The newest attempt, without its readings.
     last_run: Option<Run>,
@@ -206,6 +216,7 @@ impl From<Room> for RoomSummary {
             photos: room.photos,
             photo_bytes: room.photo_bytes,
             room_bytes: room.room_bytes,
+            mesh_bytes: room.mesh_bytes,
             cover: room.cover,
             last_run,
         }

@@ -260,28 +260,30 @@ impl Points {
 }
 
 #[derive(Deserialize)]
-struct Transforms {
+pub(crate) struct Transforms {
     #[serde(flatten)]
-    shared: Lens,
-    frames: Vec<Frame>,
+    pub shared: Lens,
+    pub frames: Vec<Frame>,
 }
 
 #[derive(Deserialize)]
-struct Frame {
-    file_path: String,
-    transform_matrix: [[f32; 4]; 4],
+pub(crate) struct Frame {
+    pub file_path: String,
+    pub transform_matrix: [[f32; 4]; 4],
     #[serde(flatten)]
-    own: Lens,
+    pub own: Lens,
 }
 
 #[derive(Deserialize)]
-struct Lens {
-    w: Option<f32>,
-    h: Option<f32>,
-    fl_x: Option<f32>,
-    fl_y: Option<f32>,
-    cx: Option<f32>,
-    cy: Option<f32>,
+pub(crate) struct Lens {
+    pub w: Option<f32>,
+    pub h: Option<f32>,
+    pub fl_x: Option<f32>,
+    pub fl_y: Option<f32>,
+    pub cx: Option<f32>,
+    pub cy: Option<f32>,
+    pub k1: Option<f32>,
+    pub k2: Option<f32>,
 }
 
 /// All photos in the order they were taken.
@@ -322,7 +324,7 @@ pub fn read_photos(transforms: &str) -> Result<Vec<Photo>, String> {
 }
 
 /// What a photo sees, with a small depth map so that nothing is counted through walls.
-struct Sight {
+pub(crate) struct Sight {
     eye: Vec3,
     right: Vec3,
     up: Vec3,
@@ -336,7 +338,8 @@ const SIGHT_W: usize = 64;
 const SIGHT_H: usize = 36;
 
 impl Sight {
-    fn new(photo: &Photo, splats: &Splats) -> Self {
+    /// `solid` are places through which nobody can look.
+    pub fn new(photo: &Photo, solid: &[Vec3]) -> Self {
         let [tl, tr, _, bl] = photo.corners;
         let unit = |v: Vec3| {
             let length = dot(v, v).sqrt().max(1e-6);
@@ -358,10 +361,7 @@ impl Sight {
             edges: [at(tl, right), at(tr, right), at(bl, up), at(tl, up)],
             nearest: vec![f32::MAX; SIGHT_W * SIGHT_H],
         };
-        for (p, color) in splats.position.iter().zip(&splats.color) {
-            if color[3] < 128 {
-                continue;
-            }
+        for p in solid {
             if let Some((cell, depth)) = sight.project(*p) {
                 sight.nearest[cell] = sight.nearest[cell].min(depth);
             }
@@ -392,7 +392,7 @@ impl Sight {
 }
 
 /// From how many clearly different directions each point was photographed.
-fn viewpoints(points: &[Vec3], sights: &[Sight]) -> Vec<u8> {
+pub(crate) fn viewpoints(points: &[Vec3], sights: &[Sight]) -> Vec<u8> {
     let limit = VIEWPOINT_DEGREES.to_radians().cos();
     let count = |p: &Vec3| {
         let mut seen: Vec<Vec3> = Vec::with_capacity(MOST_VIEWPOINTS);
@@ -412,7 +412,7 @@ fn viewpoints(points: &[Vec3], sights: &[Sight]) -> Vec<u8> {
     in_parallel(points, count)
 }
 
-fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = thread::available_parallelism().map_or(4, |n| n.get());
     let size = items.len().div_ceil(threads).max(1);
     thread::scope(|s| {
@@ -432,6 +432,8 @@ pub struct Label {
     /// Size of the 3D file and of everything kept for this scan.
     pub ply_bytes: u64,
     pub all_bytes: u64,
+    /// The phone sent depth images, so there is a surface to load as well.
+    pub mesh: bool,
 }
 
 #[derive(Serialize)]
@@ -460,7 +462,9 @@ pub struct Scene {
 
 impl Scene {
     pub fn new(splats: Splats, points: Points, photos: Vec<Photo>) -> Self {
-        let sights = in_parallel(&photos, |p| Sight::new(p, &splats));
+        let solid = splats.position.iter().zip(&splats.color);
+        let solid: Vec<Vec3> = solid.filter(|(_, c)| c[3] > 127).map(|(p, _)| *p).collect();
+        let sights = in_parallel(&photos, |p| Sight::new(p, &solid));
         Self {
             bounds: Bounds::of(&splats, &points),
             seen: viewpoints(&splats.position, &sights),
@@ -613,7 +617,10 @@ pub(crate) mod tests {
         let splats = splats_of(&places);
         let sights = |eyes: &[Vec3]| -> Vec<Sight> {
             let photos = photos_at(eyes);
-            photos.iter().map(|p| Sight::new(p, &splats)).collect()
+            photos
+                .iter()
+                .map(|p| Sight::new(p, &splats.position))
+                .collect()
         };
         let (middle, behind) = ([0.0, 0.0, -2.0], [0.0, 0.0, -4.0]);
         // Turning or a tiny step is still one viewpoint, half a meter to the side is another.

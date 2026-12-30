@@ -1,6 +1,7 @@
 //! Draws the picture of a scan for the list: the room from outside, cut open. Same math as the shader in `viewer.html`.
 
-use crate::scan::{dot, sub, Scene, Vec3};
+use crate::mesh::{fill, is_front, Surface};
+use crate::scan::{dot, sub, Bounds, Scene, Vec3};
 
 pub const SIZE: usize = 640;
 /// Direction from which the 3D page shows the room first.
@@ -23,43 +24,76 @@ struct Blob {
     color: Vec3,
 }
 
+/// Looks at the open box from outside.
+struct Camera {
+    eye: Vec3,
+    right: Vec3,
+    up: Vec3,
+    forward: Vec3,
+    focal: f32,
+    low: Vec3,
+    high: Vec3,
+}
+
+impl Camera {
+    fn new(bounds: Bounds, size: usize) -> Self {
+        let (sin, cos) = YAW.sin_cos();
+        let (dip, level) = PITCH.sin_cos();
+        let forward = [sin * level, dip, -cos * level];
+        let right = [cos, 0.0, sin];
+        let up = [-sin * dip, level, cos * dip];
+
+        // Close enough that the open box fills the picture. Its corners are mostly empty and may be cut off.
+        let (low, high) = (bounds.low, [bounds.high[0], bounds.cut, bounds.high[2]]);
+        let middle: Vec3 = [0, 1, 2].map(|i| (low[i] + high[i]) / 2.0);
+        let half = (FIELD / 2.0).tan();
+        let mut distance = 0f32;
+        for corner in 0..8 {
+            let p: Vec3 = [0, 1, 2].map(|i| {
+                if corner >> i & 1 == 0 {
+                    low[i]
+                } else {
+                    high[i]
+                }
+            });
+            let d = sub(p, middle);
+            let side = dot(d, right).abs().max(dot(d, up).abs());
+            distance = distance.max(side / half - dot(d, forward));
+        }
+        distance *= 0.9;
+        Self {
+            eye: [0, 1, 2].map(|i| middle[i] - forward[i] * distance),
+            right,
+            up,
+            forward,
+            focal: size as f32 / 2.0 / half,
+            low: low.map(|v| v - MARGIN),
+            high: [high[0] + MARGIN, bounds.cut, high[2] + MARGIN],
+        }
+    }
+
+    fn shows(&self, p: Vec3) -> bool {
+        (0..3).all(|k| p[k] >= self.low[k] && p[k] <= self.high[k])
+    }
+}
+
 /// RGBA, transparent around the room.
 pub fn draw(scene: &Scene) -> Vec<u8> {
-    let (splats, bounds) = (&scene.splats, scene.bounds);
-    let (sin, cos) = YAW.sin_cos();
-    let (dip, level) = PITCH.sin_cos();
-    let forward = [sin * level, dip, -cos * level];
-    let right = [cos, 0.0, sin];
-    let up = [-sin * dip, level, cos * dip];
-
-    // Close enough that the open box fills the picture. Its corners are mostly empty and may be cut off.
-    let (low, high) = (bounds.low, [bounds.high[0], bounds.cut, bounds.high[2]]);
-    let middle: Vec3 = [0, 1, 2].map(|i| (low[i] + high[i]) / 2.0);
-    let half = (FIELD / 2.0).tan();
-    let mut distance = 0f32;
-    for corner in 0..8 {
-        let p: Vec3 = [0, 1, 2].map(|i| {
-            if corner >> i & 1 == 0 {
-                low[i]
-            } else {
-                high[i]
-            }
-        });
-        let d = sub(p, middle);
-        let side = dot(d, right).abs().max(dot(d, up).abs());
-        distance = distance.max(side / half - dot(d, forward));
-    }
-    distance *= 0.9;
-    let eye: Vec3 = [0, 1, 2].map(|i| middle[i] - forward[i] * distance);
-    let focal = SIZE as f32 / 2.0 / half;
+    let splats = &scene.splats;
+    let camera = Camera::new(scene.bounds, SIZE);
+    let Camera {
+        eye,
+        right,
+        up,
+        forward,
+        focal,
+        ..
+    } = camera;
 
     let mut blobs: Vec<Blob> = Vec::new();
     for i in 0..splats.position.len() {
         let p = splats.position[i];
-        let kept = scene.shown_outside(i)
-            && p[1] <= bounds.cut
-            && (0..3).all(|k| p[k] >= low[k] - MARGIN && p[k] <= bounds.high[k] + MARGIN);
-        if !kept {
+        if !scene.shown_outside(i) || !camera.shows(p) {
             continue;
         }
         let d = sub(p, eye);
@@ -155,14 +189,83 @@ pub fn draw(scene: &Scene) -> Vec<u8> {
         .collect()
 }
 
-pub fn png(scene: &Scene) -> Result<Vec<u8>, String> {
+/// The same view of the surface. Its back is invisible, so walls towards the viewer open up.
+fn draw_surface(scene: &Scene, surface: &Surface) -> Result<Vec<u8>, String> {
+    // Drawn larger and then averaged, otherwise edges flicker.
+    const FINE: usize = 3;
+    let size = SIZE * FINE;
+    let camera = Camera::new(scene.bounds, size);
+    let texture = image::load_from_memory(&surface.jpeg)
+        .map_err(|e| e.to_string())?
+        .into_rgb8();
+    let places: Vec<Option<Vec3>> = surface
+        .position
+        .iter()
+        .map(|&p| {
+            let d = sub(p, camera.eye);
+            let depth = dot(d, camera.forward);
+            let s = camera.focal / depth;
+            let half = size as f32 / 2.0;
+            (camera.shows(p) && depth > 0.1).then(|| {
+                [
+                    half + s * dot(d, camera.right),
+                    half - s * dot(d, camera.up),
+                    depth,
+                ]
+            })
+        })
+        .collect();
+    let mut nearest = vec![f32::MAX; size * size];
+    let mut picture = vec![[0u8; 4]; size * size];
+    for (q, quad) in surface.quads.iter().enumerate() {
+        let corners = quad.map(|i| places[i as usize]);
+        let [Some(a), Some(b), Some(c), Some(d)] = corners else {
+            continue;
+        };
+        for (triangle, numbers) in [([a, b, c], [0, 1, 2]), ([a, c, d], [0, 2, 3])] {
+            if !is_front(triangle) {
+                continue;
+            }
+            let colors = numbers.map(|k| surface.texel(q, k));
+            fill(triangle, size, size, |x, y, share, depth| {
+                let at = y * size + x;
+                if depth >= nearest[at] {
+                    return;
+                }
+                nearest[at] = depth;
+                let along = |k: usize| (0..3).map(|i| share[i] * colors[i][k]).sum::<f32>() as u32;
+                let [r, g, b] = texture.get_pixel(along(0), along(1)).0;
+                picture[at] = [r, g, b, 255];
+            });
+        }
+    }
+    let mut out = Vec::with_capacity(SIZE * SIZE * 4);
+    for i in 0..SIZE * SIZE {
+        let (x, y) = (i % SIZE * FINE, i / SIZE * FINE);
+        let mut sum = [0u32; 4];
+        for k in 0..FINE * FINE {
+            let pixel = picture[(y + k / FINE) * size + x + k % FINE];
+            (0..4).for_each(|c| sum[c] += pixel[c] as u32);
+        }
+        let solid = (sum[3] / 255).max(1);
+        out.extend([sum[0] / solid, sum[1] / solid, sum[2] / solid].map(|v| v as u8));
+        out.push((sum[3] / (FINE * FINE) as u32) as u8);
+    }
+    Ok(out)
+}
+
+pub fn png(scene: &Scene, surface: Option<&Surface>) -> Result<Vec<u8>, String> {
+    let pixels = match surface {
+        Some(surface) => draw_surface(scene, surface)?,
+        None => draw(scene),
+    };
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, SIZE as u32, SIZE as u32);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
     writer
-        .write_image_data(&draw(scene))
+        .write_image_data(&pixels)
         .map_err(|e| e.to_string())?;
     writer.finish().map_err(|e| e.to_string())?;
     Ok(out)
