@@ -66,6 +66,10 @@ class ScanFeature internal constructor(private val activity: Activity, private v
     private var message by mutableIntStateOf(0)
 
     internal suspend fun watch() {
+        val imported = withContext(Dispatchers.IO) {
+            runCatching { activity.getExternalFilesDir(null)?.let { ScanImport.receive(it.resolve("scan-import"), activity.filesDir) } }
+        }
+        if (imported.isFailure) library.importFailed()
         library.refresh()
         library.watch()
     }

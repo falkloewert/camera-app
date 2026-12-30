@@ -41,7 +41,7 @@ private fun CaptureButton(running: Boolean, action: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     ShutterButton(
         state = if (running) ShutterButtonState.PhotoStop else ShutterButtonState.PhotoIdle,
-        contentDescription = stringResource(if (running) R.string.stop else R.string.start),
+        contentDescription = stringResource(if (running) R.string.stop else R.string.scan_start),
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             action()

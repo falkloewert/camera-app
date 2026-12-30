@@ -211,6 +211,16 @@ def remove_app(pr, name):
     # The listing must come from the phone itself: an unreachable phone must not look like "not installed".
     if f"package:{package(pr)}\n" not in adb("shell", "pm", "list", "packages").stdout.replace("\r", "") + "\n":
         return True
+    # A closed PR can still hold unsent captures. Leave it installed on any transfer error.
+    scans = app_files(package(pr), "for dir in files/captures files/scans; do if test -d $dir; then find $dir -type f; fi; done")
+    if scans is None:
+        return False
+    if scans.strip():
+        staged = run(os.path.join(ROOT, "scripts/import-scans"), PHONE, "--source", package(pr), "--target", DEV, check=False)
+        if staged.returncode:
+            print("Scan-Übernahme fehlgeschlagen. Test-App bleibt installiert.")
+            return False
+        print("Scans für Falks Kamera Dev gesichert.")
     if not move_projects(pr, name):
         return False
     adb("uninstall", package(pr))
@@ -228,7 +238,7 @@ def clean_up():
                 deck("PUT", f"/boards/{board_id}/stacks/{stack_id}/cards/{card['id']}/archive")
                 print(f"Entfernt: {card['title']}")
             else:
-                print(f"BLEIBT: {card['title']}: Projekte ließen sich nicht nach Falks Kamera Dev übernehmen. Ursache suchen, App nicht von Hand löschen.")
+                print(f"BLEIBT: {card['title']}: Projekte oder Scans ließen sich nicht nach Falks Kamera Dev übernehmen. Ursache suchen, App nicht von Hand löschen.")
 
 
 def ready(args):

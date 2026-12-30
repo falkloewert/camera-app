@@ -1,12 +1,13 @@
 <resources>
+    <string name="import_failed">Could not import all scans. The originals are safe.</string>
     <string name="invalid_code">Invalid pairing link</string>
     <string name="scan_settings">3D scan settings</string>
     <string name="no_scans">No scans yet</string>
-    <string name="intro">Walk slowly sideways. The room appears out of the dark where photos are taken. Keep dim areas in view until they brighten fully. The edge of the picture flashes with every photo. Pause to look around without taking photos, yellow shows what is missing.</string>
+    <string name="intro">Walk slowly sideways. The scene appears out of the dark where photos are taken. Keep dim areas in view until they brighten fully. The edge of the picture flashes with every photo. Pause to look around without taking photos, yellow shows what is missing.</string>
     <string name="photos_count">Photos %1$d</string>
     <string name="services">Uses Google Play Services for AR (ARCore), provided by Google under its privacy policy.</string>
     <string name="privacy">Google Privacy Policy</string>
-    <string name="start">Start 3D scan</string>
+    <string name="scan_start">Start 3D scan</string>
     <string name="stop">Stop 3D scan</string>
     <string name="unsupported">3D scan needs Google Play Services for AR and a camera with depth support.</string>
     <string name="failed">Could not start or keep the camera running. Close other camera apps and try again.</string>
@@ -33,7 +34,7 @@
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="storage">Photos and depth images stay on this phone until you delete the scan. To develop, they are sent directly to your paired computer on your local network. The computer keeps them and the 3D room until you delete them there. Scans are private to this app. Uninstalling it removes them.</string>
+    <string name="storage">Photos and depth images stay on this phone until you delete the scan. To develop, they are sent directly to your paired computer on your local network. The computer keeps them and the 3D scan until you delete them there. Scans are private to this app. Uninstalling it removes them.</string>
     <string name="gallery">Scans</string>
     <string name="next_area">Move to a new part of the room</string>
     <string name="loading">Opening scan…</string>
@@ -41,20 +42,20 @@
     <string name="save_failed">Could not save this scan. Check free space and try again.</string>
     <string name="load_failed">Could not open saved scans.</string>
     <string name="delete_failed">Could not delete the file.</string>
-    <string name="retry">Try saving again</string>
+    <string name="scan_retry">Try saving again</string>
     <string name="delete">Delete</string>
     <string name="delete_question">Delete this scan?</string>
     <string name="discard">Leave without saving this scan?</string>
     <string name="leave">Discard</string>
-    <string name="cancel">Cancel</string>
+    <string name="scan_cancel">Cancel</string>
     <string name="gesture">Drag to rotate · Pinch to zoom · Two fingers to pan</string>
     <string name="rotate">Rotate</string>
     <string name="tilt">Tilt</string>
     <string name="zoom_out">Zoom out</string>
     <string name="zoom_in">Zoom in</string>
     <string name="reset">Reset</string>
-    <string name="delete_detail">Removes its photos, the point cloud and the 3D room from this phone.</string>
-    <string name="state_room">3D room</string>
+    <string name="delete_detail">Removes its photos, the point cloud and the 3D scan from this phone.</string>
+    <string name="state_room">3D scan</string>
     <plurals name="state_raw">
         <item quantity="one">%1$d photo · Waiting for computer</item>
         <item quantity="other">%1$d photos · Waiting for computer</item>
@@ -70,7 +71,7 @@
     <string name="quality_slow">Slow, best detail</string>
     <string name="quality">Quality</string>
     <string name="quality_detail">More time gives sharper details. You can leave the app meanwhile.</string>
-    <string name="quality_detail_again">More time gives sharper details. The new 3D room replaces this one when it is ready.</string>
+    <string name="quality_detail_again">More time gives sharper details. The new 3D scan replaces this one when it is ready.</string>
     <string name="quality_light">Light</string>
     <string name="quality_medium">Medium</string>
     <string name="quality_maximum">Maximum</string>
@@ -82,11 +83,11 @@
         <item quantity="one">%1$d splat</item>
         <item quantity="other">%1$d splats</item>
     </plurals>
-    <string name="develop_channel">Developing rooms</string>
-    <string name="develop_done">3D room ready</string>
-    <string name="develop_failed">Could not develop this room. The photos are safe, try again.</string>
+    <string name="develop_channel">Developing scans</string>
+    <string name="develop_done">3D scan ready</string>
+    <string name="develop_failed">Could not develop this scan. The photos are safe, try again.</string>
     <string name="develop_missing">Waiting for computer · Pair a computer in 3D scan settings.</string>
-    <string name="busy_other">Another room is developing.</string>
+    <string name="busy_other">Another scan is developing.</string>
     <string name="walk">Walk</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
@@ -108,7 +109,7 @@
     <string name="computer_offline_only">%1$s is offline · Connect it to develop</string>
     <string name="developing_on">Developing on %1$s · %2$d%%</string>
     <string name="stage_uploading">Sending photos</string>
-    <string name="stage_downloading">Receiving 3D room</string>
+    <string name="stage_downloading">Receiving 3D scan</string>
     <string name="develop_no_space">Not enough free space on this phone.</string>
     <string name="develop_pc_not_paired">No paired computer found.</string>
     <string name="develop_pc_lost">Lost connection to %1$s. The photos are safe, tap Develop to resume.</string>

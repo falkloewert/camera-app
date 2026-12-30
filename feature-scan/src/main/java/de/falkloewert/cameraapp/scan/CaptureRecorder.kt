@@ -188,7 +188,7 @@ internal class CaptureRecorder(private val rootDir: File) {
             }.onFailure { levels.delete() }
             val dirName = "Room-$stamp"
             val finalDir = File(capturesDir, dirName)
-            finalDir.deleteRecursively()
+            check(!finalDir.exists()) { "Capture already exists" }
             check(stagingDir.renameTo(finalDir)) { "Could not finalize capture dir $dirName" }
             val first = kept.first().intrinsics
             CapturePackageSummary(dirName, kept.size, first.width, first.height)

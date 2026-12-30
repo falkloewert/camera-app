@@ -17,7 +17,6 @@ internal data class SavedScan(
     val photos: Int = 0,
 ) {
     val date: Long get() = LocalDateTime.parse(stamp, STAMP).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
 }
 
 private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS", Locale.ROOT)

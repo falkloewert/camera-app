@@ -236,7 +236,7 @@ class DevelopService : Service() {
         .setOngoing(true)
         .setOnlyAlertOnce(true)
         .setProgress(100, run.percent, run.stage < ComputerStage.TRAINING)
-        .addAction(Notification.Action.Builder(null, getString(R.string.cancel), PendingIntent.getService(
+        .addAction(Notification.Action.Builder(null, getString(R.string.scan_cancel), PendingIntent.getService(
             this, 0, cancelIntent(this), PendingIntent.FLAG_IMMUTABLE,
         )).build())
         .build()

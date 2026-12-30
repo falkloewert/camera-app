@@ -80,6 +80,17 @@ class ScreenStateTest {
         assertFalse(opensSettingsAfterRequest(false, PermissionCheck(false, false)))
     }
 
+    @Test fun scanNeedsArCoreAndAnIdleRearPhotoModeOutsideProjects() {
+        fun offers(engine: CameraUiState, installed: Boolean = true) =
+            ScreenMode.SCAN in buildScreenState(engine, caps, granted.copy(scanAvailable = installed)).worldModes
+        assertTrue(offers(bound()))
+        assertFalse(offers(bound(), installed = false))
+        assertFalse(offers(bound().copy(dual = true)))
+        assertFalse(offers(bound().copy(lens = LensFacing.FRONT)))
+        assertFalse(offers(bound().copy(captureFolder = "Filmchen/1")))
+        assertFalse(offers(bound(CaptureMode.VIDEO)))
+    }
+
     @Test fun guidedRequiresRotationAndOpticsAndNeverBypassesFilmchenOrDual() {
         val calibrated = caps.copy(cameras = caps.cameras.map { it.copy(shortTangent = .5) })
         val rotation = granted.copy(hasRotationVector = true)

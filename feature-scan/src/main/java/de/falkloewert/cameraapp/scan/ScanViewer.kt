@@ -64,7 +64,7 @@ internal fun ScanScreen(
                     if (entry == null) library.close() else library.delete(entry)
                 }) { Text(stringResource(if (entry == null) R.string.leave else R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.scan_cancel)) } },
         )
     }
     Column(
@@ -89,7 +89,7 @@ internal fun ScanScreen(
             busy -> Text(stringResource(if (entry == null) R.string.saving else R.string.loading))
         }
         if (entry == null) {
-            Button(onClick = { library.retry() }, enabled = !busy) { Text(stringResource(R.string.retry)) }
+            Button(onClick = { library.retry() }, enabled = !busy) { Text(stringResource(R.string.scan_retry)) }
         } else {
             DevelopPanel(
                 entry = entry,
@@ -150,7 +150,7 @@ internal fun DevelopPanel(
             LinearProgressIndicator(progress = { mine.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(8.dp))
             if (mine.stage != ComputerStage.DOWNLOADING) Text(stage, style = MaterialTheme.typography.bodySmall)
         }
-        TextButton(onClick = cancel) { Text(stringResource(R.string.cancel)) }
+        TextButton(onClick = cancel) { Text(stringResource(R.string.scan_cancel)) }
         return
     }
     if (entry.photos == 0) return
@@ -218,7 +218,7 @@ internal fun QualityDialog(again: Boolean, estimates: Map<Preset, Int>, close: (
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.scan_cancel)) } },
     )
 }
 

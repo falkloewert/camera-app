@@ -60,7 +60,7 @@ internal fun PairComputerScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(R.string.cancel)) }
+            TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(R.string.scan_cancel)) }
             Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.titleMedium)
             TextButton(
                 onClick = { pasteMode = !pasteMode; localError = null },

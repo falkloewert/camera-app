@@ -43,6 +43,8 @@ internal class ScanLibrary(private val context: Context, private val scope: Coro
     private var refresh: Job? = null
     private var probeJob: Job? = null
 
+    fun importFailed() { error = R.string.import_failed }
+
     fun refresh() {
         companion = companionStore.load()
         probeComputer()
