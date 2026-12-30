@@ -1303,7 +1303,10 @@ struct Head {
 impl Surface {
     /// `dir` is the folder of a scan. Older versions of the app sent no depth images, then the splats have to do.
     pub fn build(dir: &Path) -> Result<Self, String> {
-        let capture = dir.join("capture");
+        Self::from_capture(dir, &dir.join("capture"))
+    }
+
+    pub fn from_capture(dir: &Path, capture: &Path) -> Result<Self, String> {
         let depth_images = capture.join(DEPTH_IMAGES);
         let mut depths = if depth_images.is_file() {
             read_depths(&depth_images)?

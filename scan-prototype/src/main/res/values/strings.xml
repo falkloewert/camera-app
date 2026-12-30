@@ -70,9 +70,10 @@
     <string name="quality_fast">Fast</string>
     <string name="quality_balanced">Balanced</string>
     <string name="quality_slow">Slow, best detail</string>
+    <string name="load_quality">Download</string>
     <string name="quality">Quality</string>
     <string name="quality_detail">More time gives sharper details. You can leave the app meanwhile.</string>
-    <string name="quality_detail_again">More time gives sharper details. The new 3D room replaces this one when it is ready.</string>
+    <string name="quality_detail_again">More time gives sharper details. The selected quality replaces this one on your phone when it is ready.</string>
     <string name="quality_light">Light</string>
     <string name="quality_medium">Medium</string>
     <string name="quality_maximum">Maximum</string>

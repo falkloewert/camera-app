@@ -23,6 +23,7 @@ internal data class SavedScan(
     val room: Uri? = null,
     val preview: Uri? = null,
     val photos: Int = 0,
+    val quality: Preset? = null,
 ) {
     val date: Long get() = LocalDateTime.parse(stamp, STAMP).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     /** The best 3D file there is. */
@@ -32,7 +33,7 @@ internal data class SavedScan(
 private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS", Locale.ROOT)
 private val STAMP_TEXT = Regex("\\d{8}-\\d{6}-\\d{3}")
 // The media store appends " (1)" when a file of that name is already there.
-private val FILE_NAME = Regex("Room-(${STAMP_TEXT.pattern})(-3d|-preview)?(?: \\(\\d+\\))?\\.ply")
+private val FILE_NAME = Regex("Room-(${STAMP_TEXT.pattern})(-3d|-preview)?(?:-(FULL|MEDIUM|MAXIMUM))?(?: \\(\\d+\\))?\\.ply")
 
 /**
  * Point clouds and finished 3D files go to Downloads and stay after the PR test app is removed. The raw photos stay
@@ -51,9 +52,10 @@ internal class ScanStore(private val resolver: ContentResolver, private val file
     }
 
     /** Replaces an earlier 3D file of this scan once the new one is completely written. */
-    fun saveSplats(stamp: String, file: File, preview: Boolean) {
+    fun saveSplats(stamp: String, file: File, preview: Boolean, quality: Preset? = null) {
         val old = find(stamp)
-        publish("Room-$stamp-${if (preview) "preview" else "3d"}.ply", replaces = listOfNotNull(old?.room, old?.preview)) { out ->
+        val kind = if (preview) "preview" else quality?.let { "3d-${it.name}" } ?: "3d"
+        publish("Room-$stamp-$kind.ply", replaces = listOfNotNull(old?.room, old?.preview)) { out ->
             file.inputStream().use { it.copyTo(out, 1 shl 18) }
         }
     }
@@ -68,8 +70,8 @@ internal class ScanStore(private val resolver: ContentResolver, private val file
         val uri = checkNotNull(resolver.insert(collection, values))
         try {
             checkNotNull(resolver.openOutputStream(uri)).use(write)
-            replaces.forEach { resolver.delete(it, null, null) }
             check(resolver.update(uri, ContentValues().apply { put(IS_PENDING, 0) }, null, null) == 1)
+            replaces.forEach { resolver.delete(it, null, null) }
         } catch (e: Exception) {
             runCatching { resolver.delete(uri, null, null) }
             throw e
@@ -90,11 +92,11 @@ internal class ScanStore(private val resolver: ContentResolver, private val file
         val selection = "$RELATIVE_PATH = ? AND $DISPLAY_NAME LIKE ? AND $IS_PENDING = 0"
         checkNotNull(resolver.query(collection, arrayOf(_ID, DISPLAY_NAME), selection, arrayOf(folder, "Room-%.ply"), "$_ID ASC")).use {
             while (it.moveToNext()) {
-                val (stamp, kind) = FILE_NAME.matchEntire(it.getString(1))?.destructured ?: continue
+                val (stamp, kind, preset) = FILE_NAME.matchEntire(it.getString(1))?.destructured ?: continue
                 val uri = ContentUris.withAppendedId(collection, it.getLong(0))
                 val scan = scans[stamp] ?: SavedScan(stamp)
                 scans[stamp] = when (kind) {
-                    "-3d" -> scan.copy(room = uri)
+                    "-3d" -> scan.copy(room = uri, quality = Preset.entries.find { it.name == preset })
                     "-preview" -> scan.copy(preview = uri)
                     else -> scan.copy(cloud = uri)
                 }

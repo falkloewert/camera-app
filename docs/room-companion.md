@@ -33,6 +33,14 @@ Die App fragt beim Entwickeln nach der Stufe. Die Einstellungen stehen nur in `p
 - Läuft der Scan schon, hängt sich die App an und bekommt dessen Stufe (`preset` im Status). Ein fertiger, nicht abgeholter Lauf in einer anderen Stufe wird verworfen.
 - Nach 90 Minuten bricht ein Lauf ab.
 
+## Mehrere Stufen (#442)
+
+Ein Scan hat genau einen Satz Fotos und eine Laufhistorie. Die Ordner `FULL` (Light), `MEDIUM` und `MAXIMUM` enthalten jeweils die PLY, die ausgerichteten Kamerapositionen, das Mesh und das Vorschaubild. Beim ersten Start werden ältere Ergebnisse nach der letzten erfolgreichen Stufe eingeordnet. Ohne Stufenangabe war es Light. Die PLY wird zuletzt verschoben. Die Karte öffnet die höchste vorhandene Stufe.
+
+Im „i“ eine fehlende Stufe starten oder eine vorhandene einzeln löschen. Die Warteschlange ist dieselbe wie beim Senden vom Handy. Pro Scan läuft oder wartet höchstens ein Auftrag. Die bisherige Stufe bleibt währenddessen verfügbar. In der 3D-Ansicht wechselt „Quality“ die Stufe am selben Standort. „Compare“ lädt eine zweite Stufe rechts neben der verschiebbaren Linie. Maus, Pfeiltasten und Touch verschieben die Linie. Beide Seiten nutzen dieselbe Kamera und Ebenenauswahl. „Off“ gibt die zweite Ansicht frei. Bild, 3D-Seite, PLY und GLB exportieren die Hauptansicht, „Everything“ enthält alle Stufen.
+
+Ab Version 4 kann das gekoppelte Handy im Qualitätsdialog vorhandene Stufen mit „Download“ abrufen. Es behält die zuletzt geladene Stufe. Die Prüfung umfasst neben der Kopplung den SHA-256-Wert der ursprünglichen `transforms.json`, damit auch nach erneutem Koppeln nur ein Handy mit dem passenden Aufnahmepaket Zugriff bekommt. Eine vom Browser gestartete Stufe ersetzt am Handy nichts von selbst.
+
 ## Warteschlange (#451)
 
 Ab Version 3 meldet sich das Handy mit `X-Queue: 1` beim Hochladen an. Ohne diesen Header bekommt es bei belegtem PC weiter 409. Nach dem Hochladen kann das Handy offline gehen. Der PC legt den Auftrag mit den Fotos ab und entwickelt in Eingangsreihenfolge. Nach einem Neustart beginnt der unterbrochene Lauf von vorn. Die übrigen behalten ihren Platz. Abbrechen geht im Browser oder am Handy. Die App fragt beim Öffnen über `GET /v1/jobs` nur die Aufträge ihrer Kopplung ab und holt fertige Räume ab. Sie bleiben bis zur Abholung verfügbar.
@@ -75,8 +83,8 @@ Fotos und 3D-Räume bleiben, bis man sie auf der Seite löscht (Falks Entscheidu
 
   Einschränkung: Die Messpunkte sind aus Fotopaaren berechnet und waren zugleich Startpunkte der Splats, bevorzugen diese also. An kahlen Wänden gibt es keine.
 - **Nicht eingebaut (#437):** Splats auf einer dichten Punktwolke aus den Tiefenkarten starten lassen (128.000 statt 18.000 Punkte, 15.000 Schritte, 38 zurückgehaltene Fotos): 25,61 statt 25,73 dB, Splat-Tiefe 3,5 statt 3,3 cm. Kein Gewinn.
-- Erneutes Entwickeln ersetzt `room.ply` und `aligned/` erst, wenn der neue Raum fertig ist.
-- Ein Scan braucht etwa 65 bis 140 MB. Unter 1,5 GB freiem Platz nimmt der Computer keine neuen Scans an.
+- Erneutes Entwickeln ersetzt nur die Dateien der gewählten Stufe.
+- Eine Stufe belegt etwa 60 bis 240 MB zuzüglich Mesh und Fotos. Unter 1,5 GB freiem Platz nimmt der Computer keine neuen Scans an.
 - Last und Temperatur der Grafikkarte gibt es bisher nur unter Linux mit AMD (`amdgpu`), die Prozessorlast nur unter Linux. Fehlt ein Wert, zeigt die Seite ihn nicht.
 
 ## Schutz der Browser-Seite

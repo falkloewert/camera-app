@@ -29,6 +29,7 @@ private const val REMOTE_RECONNECT_WINDOW_MS = 60_000L
  */
 class DevelopService : Service() {
     private var run: DevelopRun? = null
+    private var stored = false
     private var remoteHost: String? = null
     private val cancelling = AtomicBoolean(false)
 
@@ -45,7 +46,7 @@ class DevelopService : Service() {
                 synchronized(this) { run = cancelled }
                 cancelled.write(this)
             }
-            if (current != null && current.remote) {
+            if (current != null && current.remote && !stored) {
                 thread(name = "develop-cancel") {
                     runCatching {
                         val pc = CompanionStore(filesDir).load()
@@ -67,6 +68,7 @@ class DevelopService : Service() {
         val host = intent?.getStringExtra("remoteHost")?.takeIf { it.isNotBlank() }
         val remoteName = intent?.getStringExtra("remoteName")?.takeIf { it.isNotBlank() }
         remoteHost = host
+        stored = intent.getBooleanExtra("stored", false)
 
         val next = DevelopRun(
             stamp = stamp,
@@ -137,6 +139,15 @@ class DevelopService : Service() {
             val store = ScanStore(contentResolver, filesDir)
             val captureDir = store.photos(first.stamp)
 
+            if (stored) {
+                updateProgress(RoomDevelop.DOWNLOADING, 0, 0)
+                val output = File(work, "room.ply")
+                CompanionClient.downloadResult(pc, host, first.stamp, output, first.preset, CompanionClient.captureProof(captureDir))
+                FileInputStream(output).use(SplatCloud::read)
+                store.saveSplats(first.stamp, output, preview = false, quality = first.preset)
+                finish(DevelopRun.State.DONE, null)
+                return
+            }
             val initial = if (download) {
                 CompanionClient.pollJob(pc, host, first.stamp)
             } else {
@@ -190,7 +201,7 @@ class DevelopService : Service() {
 
             // Verify PLY before replacing any existing room in Downloads.
             FileInputStream(output).use(SplatCloud::read)
-            store.saveSplats(first.stamp, output, preview = false)
+            store.saveSplats(first.stamp, output, preview = false, quality = status.preset)
 
             // Only delete remote result after local save succeeded.
             runCatching { CompanionClient.deleteJob(pc, host, first.stamp) }
@@ -292,6 +303,7 @@ class DevelopService : Service() {
             remoteName: String? = null,
             queue: Boolean = false,
             download: Boolean = false,
+            stored: Boolean = false,
         ): DevelopRun {
             val run = DevelopRun(
                 stamp = stamp,
@@ -306,6 +318,7 @@ class DevelopService : Service() {
                 .putExtra("preset", preset.name)
                 .putExtra("queue", queue)
                 .putExtra("download", download)
+                .putExtra("stored", stored)
             if (remoteHost != null) intent.putExtra("remoteHost", remoteHost)
             if (remoteName != null) intent.putExtra("remoteName", remoteName)
             context.startForegroundService(intent)

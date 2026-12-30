@@ -98,6 +98,7 @@ internal fun ScanScreen(
                 companion = library.companion,
                 pcOnline = library.pcOnline,
                 cancel = library::cancelRun,
+                load = library::loadVariant,
                 develop = { preset, remote -> develop(entry, preset, remote) },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -134,8 +135,16 @@ internal fun DevelopPanel(
     companion: PairedComputer?,
     pcOnline: ReachableComputer?,
     cancel: () -> Unit,
+    load: (Preset, ReachableComputer) -> Unit = { _, _ -> },
     develop: (Preset, ReachableComputer?) -> Unit,
 ) {
+    entry.quality?.let { preset ->
+        Text(stringResource(when (preset) {
+            Preset.MAXIMUM -> R.string.quality_maximum
+            Preset.MEDIUM -> R.string.quality_medium
+            else -> R.string.quality_light
+        }), style = MaterialTheme.typography.labelLarge)
+    }
     var ask by remember(entry.stamp) { mutableStateOf(false) }
     val mine = run?.takeIf { it.stamp == entry.stamp }
     if (mine?.running == true) {
@@ -182,39 +191,53 @@ internal fun DevelopPanel(
         if (pcReady != null && (pcReady.busyJob == entry.stamp || !pcReady.offersPresets)) develop(Preset.FULL, pcReady) else ask = true
     }
     if (again) {
-        TextButton(onClick = start, enabled = canStart) { Text(stringResource(R.string.develop_again)) }
+        TextButton(onClick = start, enabled = canStart) { Text(stringResource(if (pcReady?.variants == true) R.string.quality else R.string.develop_again)) }
     } else {
         Button(onClick = start, enabled = canStart) { Text(stringResource(R.string.develop)) }
     }
     if (ask && pcReady != null) {
         var estimates by remember { mutableStateOf(emptyMap<Preset, Int>()) }
+        val files = androidx.compose.ui.platform.LocalContext.current.filesDir
+        var available by remember(pcReady) { mutableStateOf<Set<Preset>?>(if (pcReady.variants) null else emptySet()) }
+        var failed by remember(pcReady) { mutableStateOf(false) }
         LaunchedEffect(pcReady, entry.photos) {
+            if (pcReady.variants) {
+                available = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { CompanionClient.variants(pcReady, entry.stamp, java.io.File(files, "captures/Room-${entry.stamp}")) }.getOrNull()
+                }
+                failed = available == null
+            }
             if (pcReady.queue) estimates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { CompanionClient.estimates(pcReady, entry.photos) }.getOrDefault(emptyMap())
             }
         }
-        QualityDialog(again, estimates, close = { ask = false }) { ask = false; develop(it, pcReady) }
+        QualityDialog(again, estimates, available, failed, close = { ask = false }) {
+            ask = false
+            if (available?.contains(it) == true) load(it, pcReady) else develop(it, pcReady)
+        }
     }
 }
 
 /** A tap on a quality starts at once. */
 @Composable
-internal fun QualityDialog(again: Boolean, estimates: Map<Preset, Int>, close: () -> Unit, choose: (Preset) -> Unit) {
+internal fun QualityDialog(again: Boolean, estimates: Map<Preset, Int>, available: Set<Preset>?, failed: Boolean, close: () -> Unit, choose: (Preset) -> Unit) {
     AlertDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.quality)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(if (again) R.string.quality_detail_again else R.string.quality_detail))
+                if (failed) Text(stringResource(R.string.develop_pc_failed))
                 listOf(
                     Triple(Preset.FULL, R.string.quality_light, R.string.quality_fast),
                     Triple(Preset.MEDIUM, R.string.quality_medium, R.string.quality_balanced),
                     Triple(Preset.MAXIMUM, R.string.quality_maximum, R.string.quality_slow),
                 ).forEach { (preset, name, description) ->
-                    FilledTonalButton(onClick = { choose(preset) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    FilledTonalButton(enabled = available != null, onClick = { choose(preset) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                         Text(stringResource(name), Modifier.weight(1f))
                         val seconds = estimates[preset]
-                        Text(if (seconds == null) stringResource(description) else
+                        Text(if (available == null) "…" else if (preset in available) stringResource(R.string.load_quality)
+                            else if (seconds == null) stringResource(description) else
                             stringResource(R.string.about_minutes, ((seconds + 30) / 60).coerceAtLeast(1)), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
