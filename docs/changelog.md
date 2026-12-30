@@ -5,6 +5,7 @@
 
 ## Einträge
 
+- **2026-12-31 (3D-Scan statt Raumscan, #468)** App, Browser-Seite, Pairing-Link (`scan3d://`), Downloads (`3D scans`, `Scan-…`) und Doku heißen jetzt 3D-Scan; alte Dateien, Ordner und Links bleiben lesbar. Doku-Dateien sind umbenannt, `AGENTS.md` hält den Begriff für künftige Arbeiten fest. Alte technische Namen (`room-companion`, `room-*`, `/rooms/`, `room.ply`/`room.json`) bleiben aus Kompatibilitätsgründen.
 - **2026-12-30 (3D-Scan am PC: weicher Übergang zwischen Mesh und Splats, #446)** Harte Linien hatten drei Ursachen: den Rand des Mesh, Splats, die knapp vor dem Mesh abgeschnitten wurden, und Farbsprünge zwischen Fotos. Alle drei gehen jetzt weich ineinander über.
 - **2026-12-30 (3D-Scan: drei Qualitätsstufen am PC, #434)** „Develop“ fragt am Handy nach Light, Medium oder Maximum (rund 1, 3 oder 8 Minuten bei 300 Fotos), sobald der PC bereit ist. „Develop again“ rechnet einen fertigen Scan in einer anderen Stufe neu, der alte bleibt bis dahin. Der Betrachter am Handy öffnet dafür Scans mit 1 Mio. Splats.
 - **2026-12-30 (3D-Scan: Netz auf den Gegenständen, Pause, 300 Fotos, #416)** Beim Scannen taucht der Scan aus dem Dunkel auf, wo Fotos liegen, darüber ein feines, aus allen Tiefenbildern gemitteltes Netz. Pause hält die Fotos an und legt im Sucher Gelb über alles, was noch Fotos braucht. Bis zu 300 statt 150 Fotos, danach „Full“ und kein Aufblitzen mehr. Die Tiefenbilder gehen mit an den PC, als Grundlage für ein späteres Mesh (#431). Messungen in [`forschung/3d-scan.md`](forschung/3d-scan.md).
