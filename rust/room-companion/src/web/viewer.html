@@ -123,8 +123,11 @@ void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
 const TINT=`#version 300 es
 precision highp float;precision highp sampler2DArray;uniform sampler2DArray shape,tones;uniform sampler2D base;uniform vec3 eye;uniform float amount;out vec4 o;
 void main(){ivec2 at=ivec2(gl_FragCoord.xy);vec3 d=normalize(texelFetch(shape,ivec3(at,0),0).xyz-eye);float x=d.x,y=d.y,z=d.z;
-float w[15]=float[15](-.4886025*y,.4886025*z,-.4886025*x,1.0925484*x*y,-1.0925484*y*z,.3153916*(3.*z*z-1.),-1.0925484*x*z,.5462742*(x*x-y*y),
--.5900436*y*(3.*x*x-y*y),2.8906114*x*y*z,-.4570458*y*(5.*z*z-1.),.3731763*z*(5.*z*z-3.),-.4570458*x*(5.*z*z-1.),1.4453057*z*(x*x-y*y),-.5900436*x*(x*x-3.*y*y));
+// One by one, because the Pixel refuses to compile a list of values.
+highp float w[15];w[0]=-.4886025*y;w[1]=.4886025*z;w[2]=-.4886025*x;w[3]=1.0925484*x*y;w[4]=-1.0925484*y*z;
+w[5]=.3153916*(3.*z*z-1.);w[6]=-1.0925484*x*z;w[7]=.5462742*(x*x-y*y);w[8]=-.5900436*y*(3.*x*x-y*y);w[9]=2.8906114*x*y*z;
+w[10]=-.4570458*y*(5.*z*z-1.);w[11]=.3731763*z*(5.*z*z-3.);w[12]=-.4570458*x*(5.*z*z-1.);w[13]=1.4453057*z*(x*x-y*y);w[14]=-.5900436*x*(x*x-3.*y*y);
+
 o=texelFetch(base,at,0);for(int k=0;k<15;k++)o.rgb+=amount*w[k]*texelFetch(tones,ivec3(at,k),0).rgb*127./32.;o.rgb=clamp(o.rgb,0.,1.);}`;
 const POINT_V=`#version 300 es
 precision highp float;layout(location=0) in vec3 at;layout(location=1) in vec4 look;${PLACE}${PAINT}out vec3 color;
