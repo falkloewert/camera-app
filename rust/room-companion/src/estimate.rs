@@ -59,7 +59,7 @@ pub struct Pace(VecDeque<(Instant, u32)>);
 impl Pace {
     pub fn record(&mut self, now: Instant, step: u32) {
         self.0.push_back((now, step));
-        while self.0.len() > 2 && now.duration_since(self.0[1].0).as_secs_f32() > 8. {
+        while self.0.len() > 2 && now.duration_since(self.0[0].0).as_secs_f32() > 14. {
             self.0.pop_front();
         }
     }
@@ -75,7 +75,15 @@ impl Pace {
                 // A short rolling window follows the growing splat count. Early steps are
                 // unusually cheap, so fade out the previous run's prediction by halfway.
                 let fraction = b as f32 / job.total_steps as f32;
-                let live = dt * (job.total_steps - b) as f32 / (b - a) as f32 + times[3];
+                // Allow for growth and the final export between the last reported
+                // step and the saving stage. Express the tail in steps, not PC seconds.
+                let (growth, export) = if job.preset == "MAXIMUM" {
+                    (1.08, 110.)
+                } else {
+                    (1.03, 50.)
+                };
+                let live = dt / (b - a) as f32 * ((job.total_steps - b) as f32 * growth + export)
+                    + times[3];
                 remaining += (live - remaining) * (2. * fraction).min(1.);
             }
         }
@@ -86,6 +94,20 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn current_speed_replaces_history_and_discards_early_fast_steps() {
+        let start = Instant::now();
+        let mut pace = Pace::default();
+        for (t, step) in [(0, 0), (20, 6000), (30, 7500)] {
+            pace.record(start + std::time::Duration::from_secs(t), step);
+        }
+        let job: JobStatus = serde_json::from_str(
+            r#"{"stamp":"test","preset":"MEDIUM","state":"running","stage":3,"step":7500,"total_steps":15000,"splats":1}"#
+        ).unwrap();
+        let remaining = pace.remaining(&job, [1., 1., 200., 0.], 30.);
+        assert!((51.0..53.0).contains(&remaining));
+    }
+
     #[test]
     fn history_is_optional_and_prefers_recent_matching_runs() {
         let mut h = History(vec![]);
