@@ -52,7 +52,8 @@ function parsePly(buf){
  const startLine=head.find(l=>l.includes('Room scan start'));
  const start=startLine?startLine.trim().split(/\s+/).slice(4).map(Number):[0,0,0,0,0,-1];
  const col=Object.fromEntries(names.map((k,i)=>[k,i])),stride=names.length;
- const f=new Float32Array(buf,end,n*stride),rows=Math.ceil(n/COLS),N=COLS*rows;
+ // Copied because the header can end at any byte, a view needs a multiple of 4.
+ const f=new Float32Array(buf.slice(end,end+n*stride*4)),rows=Math.ceil(n/COLS),N=COLS*rows;
  const shape=new Float32Array(N*12),base=new Float32Array(N*4);
  const ix=col.x,iy=col.y,iz=col.z,io=col.opacity,is0=col.scale_0,is1=col.scale_1,is2=col.scale_2;
  const ir0=col.rot_0,ir1=col.rot_1,ir2=col.rot_2,ir3=col.rot_3,id0=col.f_dc_0,id1=col.f_dc_1,id2=col.f_dc_2;
