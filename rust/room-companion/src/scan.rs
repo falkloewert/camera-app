@@ -432,7 +432,7 @@ pub struct Label {
     /// Size of the 3D file and of everything kept for this scan.
     pub ply_bytes: u64,
     pub all_bytes: u64,
-    /// The phone sent depth images, so there is a surface to load as well.
+    /// There is a surface to load as well.
     pub mesh: bool,
 }
 
