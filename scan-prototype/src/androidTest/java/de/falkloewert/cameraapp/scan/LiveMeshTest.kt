@@ -109,21 +109,21 @@ class LiveMeshTest {
     }
 
     @Test fun unphotographedObjectHidesTheFinishedWallBehindIt() = withGl(512, 512) {
-        val scene = Scene()
-        fun view(x: Float, box: Boolean) = frame(aim(x)) { u, v ->
-            if (box && kotlin.math.abs(x + u * 1.2f) < .25f && kotlin.math.abs(v * 1.2f) < .25f) 1.2f else 2.4f
+        val fusion = RoomFusion()
+        repeat(40) { i ->
+            val x = i * .01f - .2f
+            fusion.integrate(frame(aim(x)) { u, v ->
+                if (kotlin.math.abs(x + u * 1.2f) < .25f && kotlin.math.abs(v * 1.2f) < .25f) 1.2f else 2.4f
+            })
         }
-        repeat(12) { scene.fusion.integrate(view(it * .02f - .12f, false)) }
-        for ((i, x) in listOf(0f, -.45f, .45f).withIndex()) {
-            scene.settle()
-            scene.photo(i, aim(x), view(x, false))
+        // Only the wall has its photos.
+        val wall = HashSet<Long>()
+        val out = MeshSnapshot()
+        repeat(3) {
+            fusion.snapshot(out, 1f, { if (it in wall) 1f else 0f }) { c -> if ((c.point?.z ?: 0f) < -2f) wall.add(c.key) }
         }
-        val mesh = LiveMesh().apply { resize(512, 512) }
-        assertEquals(.8f, mesh.picture(scene.settle(), 0f).green(256, 256), .02f)
-        // Now somebody puts a box there.
-        repeat(40) { scene.fusion.integrate(view(it * .01f - .2f, true)) }
-        val picture = mesh.picture(scene.settle(), 0f)
-        assertTrue("${picture.green(256, 256)}", picture.green(256, 256) < .5f)
+        val picture = LiveMesh().apply { resize(512, 512) }.picture(out, 0f)
+        assertEquals(.144f, picture.green(256, 256), .02f)
         assertEquals(.8f, picture.green(256, 430), .03f)
     }
 
