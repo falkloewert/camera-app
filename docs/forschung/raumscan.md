@@ -253,3 +253,23 @@ Der Sucher zeigt jetzt durchgehend das Kamerabild in voller Auflösung. Die Geom
 Bei laufendem Scan bleiben unbestätigte Stellen bei 18 % des Kamerasignals, teilweise erfasste bei 56 %, vollständig erfasste bei 100 %. Nur dünne Linien zwischen nahen, ähnlich ausgerichteten Messpunkten und die tatsächlichen Foto-Rahmen werden darüber gezeichnet. Über größere Tiefensprünge gibt es keine Verbindung. Die PLY behält weiterhin die gemessenen Punktfarben. Der Test mit künstlichem Kamerabild prüft ausdrücklich, dass die Aufnahmefarbe durchscheint, selbst wenn die hinterlegte Punktfarbe völlig anders ist.
 
 **Wiederholung der Grafikmessung am Pixel 9 Pro**, Stand `77770f664`. Gleicher künstlicher Raum und gleiche Auflösung wie oben, jetzt mit Helligkeitsmaske und Netzlinien. Median 2,595 ms und 95. Perzentil 4,432 ms über 120 Bilder. Die Bildtests für gleichmäßige Helligkeit, Farbe, Linien, Lücken, Verdeckung und Rahmen liefen auf dem Pixel und im Emulator erfolgreich. Die Beurteilung im echten Zimmer steht noch aus.
+
+### Ein Netz, das auf den Gegenständen liegt (#416, zweite Nacharbeit am 30.12.)
+
+**Falks Befund:** Blasen um Gegenstände und frei im Raum, das Netz liegt nicht auf den Dingen, der Moment eines Fotos ist kaum zu merken. Die Fotorahmen im Raum braucht er nicht.
+
+**Messung an seinem Scan** (150 Fotos, 12.823 Live-Punkte). Vergleichsmaß war der daraus entwickelte 3D-Raum, dessen Tiefe zwischen verschiedenen Fotos im Median auf 3,4 cm übereinstimmt.
+
+- Die Live-Punkte lagen im Median 12 cm daneben, jeder zehnte über 37 cm. Das gilt auch mitten auf glatten Wänden, nicht nur an Kanten.
+- Ursache: Ein Punkt entstand aus zwei Tiefenbildern und blieb dann für immer so stehen. Ein einzelnes geglättetes ARCore-Tiefenbild ist so ungenau, aber aus jedem Blickwinkel anders. Mittelt man 12 oder mehr Punkte derselben Stelle, sinkt der Fehler von 13 auf 4 bis 5 cm.
+- Die sichtbaren Blasen waren die runden Flächen je Punkt (bis 23 cm Radius) an falschen Orten, dazu die verrauschte Live-Tiefe als Verdeckungsprüfung.
+
+**Neuer Aufbau** (`RoomFusion`, `FusionWorker`, `LiveMesh`): Alle Tiefenbilder fließen in ein Volumen aus 4-cm-Würfeln (TSDF), daraus entsteht mit Surface Nets eine geschlossene Fläche. Tiefenkanten zählen nicht, lose Stücke unter etwa 0,1 m² bleiben unsichtbar, leer gemessene Stellen verschwinden wieder. Im Stand wird nicht gemittelt, sonst verfestigt sich derselbe Fehler. Das Netz verdeckt sich selbst, die Live-Tiefe wird zum Zeichnen nicht mehr gebraucht. Die Helligkeit kommt aus Abdeckungsproben alle 16 cm (`Mark`), weich dazwischen. Schmale Säume um Gegenstände schließt eine Unschärfe der Maske. Eine Probe mit genügend Blickwinkeln bleibt fertig, auch wenn die Fläche noch etwas wandert, denn ihre Ersatzfotos können schon verworfen sein.
+
+**Wichtigster Kniff:** Zu kurz gemessene Tiefe muss die Wand genauso weit nach vorn ziehen wie zu lang gemessene nach hinten. Mit dem üblichen Abschneiden hinter der Fläche wanderten Wände 11 cm nach hinten und nur 68 % der Flächen schlossen sich. Mit doppelter Reichweite dahinter: keine Verschiebung, 95 %, Fehler im Median 6 statt 11 cm.
+
+**Woher diese Zahlen stammen:** aus einer Simulation. Kameraweg und Tiefe kommen aus Falks entwickeltem Raum, darauf liegt künstlicher, räumlich und zeitlich zusammenhängender Fehler, etwas stärker als am echten Scan gemessen. Echte ARCore-Tiefe war bis dahin nie gespeichert worden. Debug-Builds legen sie jetzt als `depth.bin.gz` neben die Fotos, sie geht nicht an den PC und verschwindet mit dem Scan.
+
+**Offen, mit dem nächsten echten Scan zu klären:** Ist die rohe Tiefe mit Vertrauenswert genauer (laut Google ja, in #248 blieb sie leer)? Verwirft die 18-cm-Prüfung in `CoverageModel.sees` wegen des Tiefenfehlers zu viele Fotos? Fensterglas bleibt lückenhaft.
+
+**Pixel 9 Pro**, Debug-Build, künstlicher Raum 6 × 6 × 2,8 m, 80.180 Ecken: ein Tiefenbild einrechnen 18 ms (95 %: 23 ms), neues Netz 54 ms (85 ms), beides neben der Kamera auf eigenem Thread. Zeichnen bei 1080 × 2160 3,0 ms (6,4 ms). Der Grafiktreiber des Pixels lehnte einen Shader ab, den der Emulator annahm (Variable mit dem Namen der eingebauten Funktion `step`).
