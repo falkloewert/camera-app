@@ -143,6 +143,7 @@ pub fn check_free_disk_space(dir: &Path, min_bytes: u64) -> Result<(), io::Error
         let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
         let rc = unsafe { libc::statvfs(cpath.as_ptr(), &mut st) };
         if rc == 0 {
+            #[allow(clippy::unnecessary_cast)]
             let avail = (st.f_bavail as u64).saturating_mul(st.f_frsize as u64);
             if avail < min_bytes {
                 return Err(io::Error::new(
