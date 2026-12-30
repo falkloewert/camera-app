@@ -4,19 +4,20 @@
 //! same browser cannot, see [`refused`].
 
 use crate::archive::free_bytes;
+use crate::auth::random_hex;
 use crate::jobs::JobError;
 use crate::net::{build_pairing_uri, discover_local_hosts};
 use crate::rooms::{Cover, Room, Run};
-use crate::server::{read_request_head, RequestHead, ServerContext};
+use crate::server::{read_body_bytes, read_request_head, RequestHead, ServerContext};
 use crate::viewer::{valid_host, viewer_page};
 use qrcode::render::svg;
 use qrcode::{EcLevel, QrCode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -120,24 +121,43 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
         ("GET", [""]) => send(out, "text/html; charset=utf-8", "no-store", PAGE.as_bytes()),
         ("GET", ["font.ttf"]) => send(out, "font/ttf", "max-age=604800", FONT),
         ("GET", ["room", stamp]) if jobs.rooms().ply(stamp).is_some() => {
-            let page = viewer_page(&format!("/rooms/{stamp}/room.ply"), "/");
+            let page = viewer_page(&format!("/rooms/{stamp}/scan.bin"), "/");
             send(out, "text/html; charset=utf-8", "no-store", page.as_bytes())
         }
         ("GET", ["rooms", stamp, "room.ply"]) => {
             send_file(out, "application/octet-stream", jobs.rooms().ply(stamp))
         }
-        ("GET", ["rooms", stamp, "cover"]) => {
-            let photo = jobs.rooms().cover(stamp);
-            let png = photo
-                .as_ref()
-                .is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")));
-            send_file(out, if png { "image/png" } else { "image/jpeg" }, photo)
+        ("GET", ["rooms", stamp, "scan.bin"]) => match jobs.rooms().packed(stamp) {
+            Some(Ok(scan)) => send(out, "application/octet-stream", "no-store", &scan),
+            Some(Err(e)) => send_error(out, "500 Internal Server Error", &e),
+            None => send_error(out, "404 Not Found", "scan not found"),
+        },
+        ("GET", ["rooms", stamp, "scan.zip"]) if jobs.rooms().get(stamp).is_some() => {
+            send_zip(out, ctx, stamp)
+        }
+        ("GET", ["rooms", stamp, "cover"]) => send_picture(out, jobs.rooms().cover(stamp)),
+        ("GET", ["rooms", stamp, "images", name]) => {
+            let photo = jobs.rooms().photo(stamp, &format!("images/{name}"));
+            send_picture(out, photo)
         }
         ("GET", ["api", "state"]) => send_json(out, &state(ctx)),
         ("GET", ["api", "rooms", stamp]) => match jobs.rooms().get(stamp) {
             Some(room) => send_json(out, &room),
             None => send_error(out, "404 Not Found", "room not found"),
         },
+        ("PUT", ["api", "rooms", stamp, "name"]) => {
+            let length = req.headers.get("content-length");
+            let length = length.and_then(|v| v.parse().ok()).unwrap_or(0);
+            let body = read_body_bytes(out, &req.leftover, length, 4096)?;
+            let Ok(body) = serde_json::from_slice::<NewName>(&body) else {
+                return send_error(out, "400 Bad Request", "invalid json");
+            };
+            match jobs.rename_room(stamp, &body.name) {
+                Ok(()) => send_json(out, &json!({ "ok": true })),
+                Err(JobError::Internal(e)) => send_error(out, "500 Internal Server Error", &e),
+                Err(_) => send_error(out, "404 Not Found", "scan not found"),
+            }
+        }
         ("DELETE", ["api", "rooms", stamp]) => match jobs.delete_room(stamp) {
             Ok(()) => send_json(out, &json!({ "ok": true })),
             Err(JobError::Busy) => send_error(out, "409 Conflict", "room is developing"),
@@ -157,9 +177,15 @@ fn handle(mut stream: TcpStream, ctx: &WebContext, port: u16) -> io::Result<()> 
     }
 }
 
+#[derive(Deserialize)]
+struct NewName {
+    name: String,
+}
+
 #[derive(Serialize)]
 struct RoomSummary {
     stamp: String,
+    name: Option<String>,
     photos: u32,
     photo_bytes: u64,
     room_bytes: u64,
@@ -176,6 +202,7 @@ impl From<Room> for RoomSummary {
         }
         Self {
             stamp: room.stamp,
+            name: room.name,
             photos: room.photos,
             photo_bytes: room.photo_bytes,
             room_bytes: room.room_bytes,
@@ -294,4 +321,32 @@ fn send_file(out: &mut TcpStream, kind: &str, path: Option<impl AsRef<Path>>) ->
     send_head(out, "200 OK", kind, "no-store", len)?;
     io::copy(&mut file, out)?;
     Ok(())
+}
+
+fn send_picture(out: &mut TcpStream, path: Option<PathBuf>) -> io::Result<()> {
+    let png = path
+        .as_ref()
+        .is_some_and(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")));
+    send_file(out, if png { "image/png" } else { "image/jpeg" }, path)
+}
+
+/// Complete before the first byte is sent. Deleting the scan meanwhile can not cut the download short.
+fn send_zip(out: &mut TcpStream, ctx: &WebContext, stamp: &str) -> io::Result<()> {
+    let folder = &ctx.server.tmp_dir;
+    let needed = ctx.server.jobs.rooms().get(stamp);
+    let needed = needed.map_or(0, |r| r.room_bytes + r.photo_bytes) + 100_000_000;
+    if free_bytes(folder).is_some_and(|free| free < needed) {
+        return send_error(out, "507 Insufficient Storage", "not enough free space");
+    }
+    let path = folder.join(format!(
+        "export-{}.zip",
+        random_hex(8).map_err(io::Error::other)?
+    ));
+    let made = File::create_new(&path).and_then(|f| ctx.server.jobs.rooms().zip(stamp, f));
+    let sent = match made {
+        Ok(_) => send_file(out, "application/zip", Some(&path)),
+        Err(e) => send_error(out, "500 Internal Server Error", &e.to_string()),
+    };
+    let _ = fs::remove_file(&path);
+    sent
 }

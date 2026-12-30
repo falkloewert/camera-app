@@ -1,9 +1,11 @@
 pub mod archive;
 pub mod auth;
+pub mod cover;
 pub mod jobs;
 pub mod metrics;
 pub mod net;
 pub mod rooms;
+pub mod scan;
 pub mod server;
 pub mod viewer;
 pub mod web;
@@ -580,6 +582,72 @@ printf "$MODE" > "$3"
 
     #[cfg(unix)]
     #[test]
+    fn name_and_positions_survive_developing_again() {
+        const STAMP: &str = "20261230-161207-308";
+        let root = temp_dir("again");
+        let sample = root.join("sample.ply");
+        fs::write(&sample, crate::scan::tests::ply_of(&[[0.0; 3]; 200])).unwrap();
+        // The second run fails, the third one succeeds with other positions.
+        let worker = write_fake_worker(
+            &root,
+            &format!(
+                r#"cd {}; echo x >> runs; N=$(wc -l < runs)
+[ "$N" = 2 ] && {{ echo '{{"error":"bad"}}'; exit 1; }}
+mkdir -p "$2/refined"; echo "$N" > "$2/refined/transforms.json"
+cp sample.ply "$3""#,
+                root.display()
+            ),
+        );
+        let jobs = JobManager::new(&root, worker, vec![], 1, Duration::from_secs(30)).unwrap();
+        let zip = capture_zip_on_disk(&root);
+        let dir = root.join("rooms").join(STAMP);
+        let develop = || {
+            jobs.start_or_attach("phone", "Pixel", STAMP, &zip)
+                .unwrap_or_else(|e| panic!("{e:?}"));
+            wait_until_idle(&jobs);
+            let positions = fs::read_to_string(dir.join("aligned/transforms.json")).unwrap();
+            positions.trim().to_string()
+        };
+        assert_eq!(develop(), "1");
+        jobs.rename_room(STAMP, "  Living \n room ").unwrap();
+        let picture = jobs.rooms().cover(STAMP).unwrap();
+        assert!(fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
+
+        jobs.cancel("phone", STAMP).unwrap();
+        assert_eq!(develop(), "1", "a failed run changes nothing");
+        assert!(picture.is_file());
+        jobs.cancel("phone", STAMP).unwrap();
+        assert_eq!(develop(), "3");
+        assert!(!picture.is_file(), "drawn again for the new room");
+        let room = jobs.rooms().get(STAMP).unwrap();
+        assert_eq!(room.runs.len(), 3);
+        assert_eq!(room.name.as_deref(), Some("Living room"));
+
+        let file = fs::File::create(root.join("all.zip")).unwrap();
+        jobs.rooms().zip(STAMP, file).unwrap();
+        let all = zip::ZipArchive::new(fs::File::open(root.join("all.zip")).unwrap()).unwrap();
+        let mut names: Vec<&str> = all.file_names().collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "aligned/transforms.json",
+                "capture/images/frame_0000.jpg",
+                "capture/points3d.ply",
+                "capture/transforms.json",
+                "room.json",
+                "room.ply",
+            ]
+            .map(|n| format!("{STAMP}/{n}"))
+        );
+        jobs.rename_room(STAMP, " ").unwrap();
+        assert_eq!(jobs.rooms().get(STAMP).unwrap().name, None);
+        assert!(jobs.rename_room("20261230-161207-309", "x").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn page_shows_a_scan_while_its_photos_arrive() {
         let root = temp_dir("upload");
         let worker = write_fake_worker(&root, "sleep 5");
@@ -726,6 +794,46 @@ printf "$MODE" > "$3"
             assert_eq!(send("GET", path, &own).0, 404, "{path}");
         }
         assert_eq!(send("DELETE", "/api/rooms/..", &own).0, 404);
+
+        // A scan without a 3D room shows its photo and can be named, but only from the page.
+        let scan = "20261230-161207-308";
+        let folder = root.join("rooms").join(scan);
+        fs::create_dir_all(folder.join("capture/images")).unwrap();
+        fs::write(folder.join("capture/images/a.jpg"), b"photo").unwrap();
+        let known = format!(
+            r#"{{"stamp":"{scan}","device_name":"Pixel","photos":1,"photo_bytes":5,"room_bytes":0,"cover":{{"file":"images/a.jpg","turn":90}},"runs":[]}}"#
+        );
+        fs::write(folder.join("room.json"), known).unwrap();
+        let path = format!("/api/rooms/{scan}/name");
+        let body = r#"{"name":"Büro"}"#;
+        let with = |headers: &str| format!("{headers}Content-Length: {}\r\n", body.len());
+        let rename = |headers: &str, body: &str| {
+            let mut s = TcpStream::connect(web.local_addr).unwrap();
+            write!(s, "PUT {path} HTTP/1.1\r\n{headers}\r\n{body}").unwrap();
+            let mut raw = Vec::new();
+            let _ = s.read_to_end(&mut raw);
+            String::from_utf8_lossy(&raw)[9..12].to_string()
+        };
+        assert_eq!(rename(&with(&format!("Host: {host}\r\n")), body), "403");
+        assert_eq!(rename(&own, ""), "400");
+        assert_eq!(rename(&with(&own), body), "200");
+        assert!(send("GET", "/api/state", &own).1.contains("Büro"));
+        let files = format!("/rooms/{scan}");
+        for (file, status) in [
+            ("cover", 200),
+            ("images/a.jpg", 200),
+            ("images/room.json", 404),
+            ("images/..", 404),
+            ("scan.bin", 404),
+            ("scan.zip", 200),
+        ] {
+            assert_eq!(
+                send("GET", &format!("{files}/{file}"), &own).0,
+                status,
+                "{file}"
+            );
+        }
+        assert_eq!(fs::read_dir(root.join("tmp")).unwrap().count(), 0);
         drop(web);
         drop(phones);
         let _ = fs::remove_dir_all(&root);
@@ -735,7 +843,7 @@ printf "$MODE" > "$3"
     fn viewer_blocks_dns_rebinding_and_bad_token() {
         let root = temp_dir("viewer");
         let ply = root.join("room.ply");
-        fs::write(&ply, b"ply\nend_header\n").unwrap();
+        fs::write(&ply, crate::scan::tests::ply_of(&[[0.0; 3]])).unwrap();
         let mut vh = start_viewer(&ply).unwrap();
         let port = vh.local_addr.port();
 
@@ -746,9 +854,9 @@ printf "$MODE" > "$3"
                 "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
             )
             .unwrap();
-            let mut out = String::new();
-            let _ = s.read_to_string(&mut out);
-            out
+            let mut out = Vec::new();
+            let _ = s.read_to_end(&mut out);
+            String::from_utf8_lossy(&out).into_owned()
         };
 
         // Bad Host (DNS rebinding) -> 403
@@ -762,7 +870,7 @@ printf "$MODE" > "$3"
         );
         assert!(send(
             &format!("localhost:{port}"),
-            &format!("/room.ply?t={}", vh.token)
+            &format!("/scan.bin?t={}", vh.token)
         )
         .starts_with("HTTP/1.1 200"));
 

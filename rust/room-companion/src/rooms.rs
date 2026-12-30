@@ -2,12 +2,21 @@
 
 use crate::archive::validate_image_rel_path;
 use crate::auth::write_private_file;
+use crate::cover;
 use crate::jobs::{is_valid_stamp, JobState};
 use crate::metrics::Sample;
+use crate::scan::{pack, read_photos, Label, Points, Splats};
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
+
+/// The picture of the finished 3D room, drawn when it is first needed.
+const PICTURE: &str = "cover.png";
+const LONGEST_NAME: usize = 80;
 
 /// One attempt to develop a scan.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,7 +33,7 @@ pub struct Run {
     pub samples: Vec<Sample>,
 }
 
-/// The photo shown for a room.
+/// The photo shown for a scan without a 3D room.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cover {
     pub file: String,
@@ -35,9 +44,12 @@ pub struct Cover {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Room {
     pub stamp: String,
+    /// Given by the user, otherwise the page shows date and time only.
+    #[serde(default)]
+    pub name: Option<String>,
     pub device_name: String,
     pub photos: u32,
-    /// Photos and camera positions.
+    /// Photos, camera positions and measured points.
     pub photo_bytes: u64,
     /// Size of the 3D room, 0 while no run has succeeded.
     pub room_bytes: u64,
@@ -48,6 +60,8 @@ pub struct Room {
 
 pub struct RoomStore {
     root: PathBuf,
+    /// Held while a picture is drawn or a 3D room replaced, so that both belong together.
+    drawing: Mutex<()>,
 }
 
 impl RoomStore {
@@ -59,7 +73,10 @@ impl RoomStore {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
         }
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            drawing: Mutex::new(()),
+        })
     }
 
     pub fn root(&self) -> &Path {
@@ -67,13 +84,15 @@ impl RoomStore {
     }
 
     /// Takes over photos and result of a finished run. The caller serializes calls and still owns `result`, which the
-    /// phone downloads afterwards. An older 3D room is only ever replaced by a complete new one.
+    /// phone downloads afterwards. An older 3D room is only ever replaced by a complete new one, together with the
+    /// camera positions in `aligned` that it was trained with.
     pub fn keep(
         &self,
         stamp: &str,
         device_name: &str,
         run: Run,
         capture: &Path,
+        aligned: &Path,
         result: &Path,
     ) -> io::Result<()> {
         let dir = self.root.join(stamp);
@@ -90,24 +109,53 @@ impl RoomStore {
             if fs::hard_link(result, &fresh).is_err() {
                 fs::copy(result, &fresh)?;
             }
+            let _drawing = self.drawing.lock().unwrap();
+            let positions = dir.join("aligned");
+            let _ = fs::remove_dir_all(&positions);
+            fs::create_dir(&positions)?;
+            for file in ["transforms.json", "points3d.ply"] {
+                // Missing in older workers. The page then uses the positions from the phone.
+                let _ = fs::copy(aligned.join(file), positions.join(file));
+            }
+            let _ = fs::remove_file(dir.join(PICTURE));
             fs::rename(&fresh, &ply)?;
         }
-        let mut runs = self.get(stamp).map(|r| r.runs).unwrap_or_default();
+        let (name, mut runs) = self
+            .get(stamp)
+            .map(|r| (r.name, r.runs))
+            .unwrap_or_default();
         runs.push(run);
         let (count, image_bytes) = measure(&photos.join("images"));
         let room = Room {
             stamp: stamp.to_string(),
+            name,
             device_name: device_name.to_string(),
             photos: count,
-            photo_bytes: image_bytes + measure(&photos).1,
+            photo_bytes: image_bytes + measure(&photos).1 + measure(&dir.join("aligned")).1,
             room_bytes: fs::metadata(&ply).map(|m| m.len()).unwrap_or(0),
             cover: fs::read_to_string(photos.join("transforms.json"))
                 .ok()
                 .and_then(|t| choose_cover(&t)),
             runs,
         };
-        let json = serde_json::to_vec(&room)?;
-        write_private_file(&dir.join("room.json"), &json).map_err(io::Error::other)
+        self.write(&room)
+    }
+
+    fn write(&self, room: &Room) -> io::Result<()> {
+        let path = self.root.join(&room.stamp).join("room.json");
+        write_private_file(&path, &serde_json::to_vec(room)?).map_err(io::Error::other)
+    }
+
+    /// Returns false if there is no such scan. The caller serializes calls with [`Self::keep`].
+    pub fn rename(&self, stamp: &str, name: &str) -> io::Result<bool> {
+        let Some(mut room) = self.get(stamp) else {
+            return Ok(false);
+        };
+        let words: Vec<&str> = name.split_whitespace().collect();
+        let short: String = words.join(" ").chars().take(LONGEST_NAME).collect();
+        room.name = Some(short.trim_end().to_string()).filter(|n| !n.is_empty());
+        self.write(&room)?;
+        Ok(true)
     }
 
     pub fn get(&self, stamp: &str) -> Option<Room> {
@@ -135,11 +183,78 @@ impl RoomStore {
         (is_valid_stamp(stamp) && path.is_file()).then_some(path)
     }
 
-    pub fn cover(&self, stamp: &str) -> Option<PathBuf> {
-        let file = self.get(stamp)?.cover?.file;
-        validate_image_rel_path(&file).ok()?;
+    pub fn photo(&self, stamp: &str, file: &str) -> Option<PathBuf> {
+        if !is_valid_stamp(stamp) || validate_image_rel_path(file).is_err() {
+            return None;
+        }
         let path = self.root.join(stamp).join("capture").join(file);
         path.is_file().then_some(path)
+    }
+
+    /// The 3D room cut open and seen from outside, or the best photo if there is none.
+    pub fn cover(&self, stamp: &str) -> Option<PathBuf> {
+        let _drawing = self.drawing.lock().unwrap();
+        let Some(ply) = self.ply(stamp) else {
+            return self.photo(stamp, &self.get(stamp)?.cover?.file);
+        };
+        let picture = ply.with_file_name(PICTURE);
+        if !picture.is_file() {
+            let drawn = Splats::read(&ply)
+                .and_then(|s| cover::png(&s))
+                .and_then(|png| write_private_file(&picture, &png).map_err(|e| e.to_string()));
+            if let Err(e) = drawn {
+                eprintln!("Could not draw {stamp}: {e}");
+                return None;
+            }
+        }
+        Some(picture)
+    }
+
+    /// Everything the 3D page shows, see [`crate::scan`].
+    pub fn packed(&self, stamp: &str) -> Option<Result<Vec<u8>, String>> {
+        let ply = self.ply(stamp)?;
+        let room = self.get(stamp)?;
+        let dir = self.root.join(stamp);
+        let label = Label {
+            stamp: Some(room.stamp),
+            name: room.name,
+            ply_bytes: room.room_bytes,
+            all_bytes: room.room_bytes + room.photo_bytes,
+        };
+        let from = |file: &str| {
+            let aligned = dir.join("aligned").join(file);
+            if aligned.is_file() {
+                aligned
+            } else {
+                dir.join("capture").join(file)
+            }
+        };
+        // The room can be shown without them.
+        let photos = fs::read_to_string(from("transforms.json"))
+            .map_err(|e| e.to_string())
+            .and_then(|t| read_photos(&t))
+            .unwrap_or_default();
+        let points = Points::read(&from("points3d.ply")).unwrap_or_default();
+        Some(Splats::read(&ply).and_then(|splats| pack(&label, &splats, &points, &photos)))
+    }
+
+    /// Writes all files of a scan to `target`. Nothing in there gets smaller by compressing.
+    pub fn zip(&self, stamp: &str, target: File) -> io::Result<File> {
+        let dir = self.root.join(stamp);
+        let mut zip = ZipWriter::new(target);
+        let plain = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        for folder in ["", "capture", "capture/images", "aligned"] {
+            let Ok(entries) = fs::read_dir(dir.join(folder)) else {
+                continue;
+            };
+            for entry in entries.flatten().filter(|e| e.path().is_file()) {
+                let file = entry.file_name();
+                let name = Path::new(stamp).join(folder).join(file);
+                zip.start_file(name.to_string_lossy().replace('\\', "/"), plain)?;
+                io::copy(&mut File::open(entry.path())?, &mut zip)?;
+            }
+        }
+        Ok(zip.finish()?)
     }
 
     /// Returns false if there is no such room.

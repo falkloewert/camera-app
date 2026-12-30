@@ -111,7 +111,7 @@ Englisch, kurz, ohne Fachwort, wo es ein normales gibt. Nur das erste Wort groß
 **Vorrang:** Auf der Kamera-Seite gelten unsere gemessenen und abgenommenen Maße, auf allen anderen Seiten Material 3.
 
 1. **Schwarz-Weiß, immer dunkel.** Keine Markenfarbe, kein heller Modus, keine Farben vom Handy.
-2. **Farbe ist ein Signal:** Rot `#E53935` = Aufnahme, Gelb `#FEE75C` = getroffen oder scharf (Fokus, Wasserwaage, Ziele), Fehlerrot = Fehler und Zurücksetzen. Sonst nichts. Ausnahmen: Randfarben der Blase, Verlauf am Warm/Kalt-Regler.
+2. **Farbe ist ein Signal:** Rot `#E53935` = Aufnahme, Gelb `#FEE75C` = getroffen oder scharf (Fokus, Wasserwaage, Ziele), Fehlerrot = Fehler und Zurücksetzen. Sonst nichts. Ausnahmen: Randfarben der Blase, Verlauf am Warm/Kalt-Regler, die Heatmap eines Scans am PC samt Legende (#428).
 3. **An ist reines Weiß** mit dunklem Symbol. Aus ist durchscheinendes Dunkelgrau mit weißem Symbol. Nie ein Rahmen oder eine Farbe für „an“.
 4. **Zwei Schwarz-Stufen über dem Bild:** `overlayContainer` hinter Knöpfen und Schrift, `shutterRowScrim` nur für Schatten und Verläufe. Keine eigenen Werte.
 5. **Formen:** Knöpfe rund, Stufen als Kapsel, Kacheln und Karten mit runden Ecken aus `CameraAppShapes`, Blätter der Kamera-Seite oben 24 dp.
