@@ -15,7 +15,7 @@ internal class LiveMesh {
         uniform mat4 nativeView;
         uniform float now;
         uniform float radius;
-        uniform int pass;
+        uniform highp int pass;
         out vec2 local;
         out vec3 ray;
         out float strength;
@@ -47,7 +47,7 @@ internal class LiveMesh {
         precision highp float;
         uniform highp usampler2D depthMap;
         uniform vec4 lens;
-        uniform int pass;
+        uniform highp int pass;
         in vec2 local;
         in vec3 ray;
         in float strength;
