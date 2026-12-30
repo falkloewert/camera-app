@@ -8,21 +8,26 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:gr
 button,#bar a{font:inherit;color:#fff;background:rgba(20,20,20,.78);border:0;border-radius:24px;min-height:48px;padding:0 18px;cursor:pointer;text-decoration:none;display:grid;place-items:center}
 button:hover,#bar a:hover{background:rgba(60,60,60,.88)}
 #load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:24px}
-#hint{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);font-size:13px;text-shadow:0 0 6px #000}
+#hint{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);font-size:13px;text-shadow:0 0 6px #000;text-align:center;width:max-content;max-width:90vw}
+#cut{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);display:flex;align-items:center;gap:16px;background:rgba(20,20,20,.78);border-radius:24px;min-height:48px;padding:0 24px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#cut input{width:min(240px,40vw);accent-color:#fff}
+#cut output{min-width:3.5em;text-align:right}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
 [hidden]{display:none!important}
 </style></head><body>
 <canvas id="c"></canvas><div id="load">Loading 3D room…</div>
-<div id="hint" hidden>Drag to look · W A S D move · E / Q up &amp; down · Wheel forward</div>
-<div id="bar" hidden>__BACK__<button id="home">Reset</button><button id="full">Fullscreen</button></div>
+<label id="cut" hidden>Cut height<input type="range" step=".01"><output></output></label>
+<div id="hint" hidden></div>
+<div id="bar" hidden>__BACK__<button id="side">Outside view</button><button id="home">Reset</button><button id="full">Fullscreen</button></div>
 <script>
-const $=i=>document.getElementById(i),canvas=$('c'),COLS=512,FOV=1.35;
+const $=i=>document.getElementById(i),canvas=$('c'),COLS=512;
 const VERT=`#version 300 es
 precision highp float;precision highp int;precision highp sampler2DArray;
 layout(location=0) in uint index;uniform sampler2DArray shape;uniform sampler2D base;
-uniform vec3 eye,right,up,forward;uniform vec2 screen;uniform float focal;
+uniform vec3 eye,right,up,forward,low,high;uniform vec2 screen;uniform float focal;
 out vec2 offset;flat out vec4 color;
 void main(){gl_Position=vec4(2.,2.,2.,1.);ivec2 at=ivec2(int(index)&511,int(index)>>9);
-vec4 c=texelFetch(shape,ivec3(at,0),0);vec3 d=c.xyz-eye;
+vec4 c=texelFetch(shape,ivec3(at,0),0);if(any(lessThan(c.xyz,low))||any(greaterThan(c.xyz,high)))return;vec3 d=c.xyz-eye;
 vec3 p=vec3(dot(d,right),dot(d,up),dot(d,forward));if(p.z<.1)return;vec2 mid=focal*p.xy/p.z;
 vec4 a=texelFetch(shape,ivec3(at,1),0),b=texelFetch(shape,ivec3(at,2),0);
 mat3 cov=mat3(a.x,a.y,a.z,a.y,a.w,b.x,a.z,b.x,b.y);vec2 lim=.65*screen/focal,q=clamp(p.xy/p.z,-lim,lim);
@@ -73,7 +78,13 @@ function parsePly(buf){
   shape[p2]=c12;shape[p2+1]=c22;
   base[p0]=f[o+id0];base[p0+1]=f[o+id1];base[p0+2]=f[o+id2];base[p0+3]=1;
  }
- return{count:n,rows,start,shape,base};
+ return{count:n,rows,start,shape,base,box:roomBox(shape,n)};
+}
+// Where floor, ceiling and walls are. Leaves out stray splats and what was seen through windows.
+function roomBox(shape,n){
+ let solid=[...Array(n).keys()].filter(i=>shape[4*i+3]>.5);if(solid.length<100)solid=[...Array(n).keys()];
+ const side=k=>{const v=Float32Array.from(solid,i=>shape[4*i+k]).sort(),at=q=>v[Math.floor(q*(v.length-1))];return[at(.01),at(.98)]};
+ const[x,y,z]=[0,1,2].map(side);return{low:[x[0],y[0],z[0]],high:[x[1],y[1],z[1]]};
 }
 async function main(){
  const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});
@@ -90,32 +101,94 @@ async function main(){
  const sp=prog(VERT,FRAG),order=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,order);gl.bufferData(gl.ARRAY_BUFFER,m.count*4,gl.DYNAMIC_DRAW);
  const quad=gl.createVertexArray();gl.bindVertexArray(quad);gl.enableVertexAttribArray(0);gl.vertexAttribIPointer(0,1,gl.UNSIGNED_INT,0,0);gl.vertexAttribDivisor(0,1);
  const w=new Worker(URL.createObjectURL(new Blob([`(${sorter})()`])));w.postMessage({centers:m.shape.slice(0,m.count*4)});
- let next=null,ready=false,busy=false,sortedFor=null,dirty=true,eye,yaw,pitch;w.onmessage=e=>{next=e.data;busy=false;dirty=true};
- const norm=v=>{const l=Math.hypot(...v)||1;return v.map(a=>a/l)};
- const home=()=>{eye=m.start.slice(0,3);const d=norm(m.start.slice(3));yaw=Math.atan2(d[0],-d[2]);pitch=Math.asin(Math.max(-1,Math.min(1,d[1])));dirty=true};
- const axes=()=>{const c=Math.cos(pitch),f=[Math.sin(yaw)*c,Math.sin(pitch),-Math.cos(yaw)*c],r=[Math.cos(yaw),0,Math.sin(yaw)];return{f,r,u:[-Math.sin(yaw)*Math.sin(pitch),c,Math.cos(yaw)*Math.sin(pitch)]}};
- const go=(x,y,z)=>{const{r,f}=axes();eye=eye.map((v,i)=>v+r[i]*x+f[i]*z+(i==1?y:0));dirty=true};
- const focal=(W,H)=>Math.max(W,H)/(2*Math.tan(FOV/2));const ptr=new Map(),keys=new Set();
- const MOVE={KeyW:[0,0,1],ArrowUp:[0,0,1],KeyS:[0,0,-1],ArrowDown:[0,0,-1],KeyA:[-1,0,0],KeyD:[1,0,0],KeyE:[0,.6,0],KeyQ:[0,-.6,0]};
- canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY])};
+ let next=null,ready=false,busy=false,sortedFor=null,dirty=true;w.onmessage=e=>{next=e.data;busy=false;dirty=true};
+ const norm=v=>{const l=Math.hypot(...v)||1;return v.map(a=>a/l)},mix=(a,b,t)=>a+(b-a)*t,FAR=1e6;
+ const axes=(yaw,pitch)=>{const c=Math.cos(pitch),f=[Math.sin(yaw)*c,Math.sin(pitch),-Math.cos(yaw)*c],r=[Math.cos(yaw),0,Math.sin(yaw)];return{f,r,u:[-Math.sin(yaw)*Math.sin(pitch),c,Math.cos(yaw)*Math.sin(pitch)]}};
+
+ // Two ways to look at the room: standing inside, or turning it like a model with everything above the cut removed.
+ const{low,high}=m.box,middle=low.map((v,i)=>(v+high[i])/2),MARGIN=.3;
+ const inside={},outside={};let out=false,flight=null;
+ const standAtStart=()=>{inside.eye=m.start.slice(0,3);const d=norm(m.start.slice(3));inside.yaw=Math.atan2(d[0],-d[2]);inside.pitch=Math.asin(Math.max(-1,Math.min(1,d[1])))};
+ const modelFromAbove=()=>{outside.target=[...middle];outside.yaw=.6;outside.pitch=-1.1;outside.dist=1.35*Math.hypot(...high.map((v,i)=>v-low[i]))};
+ const cut=$('cut').querySelector('input'),showCut=()=>{$('cut').querySelector('output').textContent=(cut.value-low[1]).toFixed(1)+' m';dirty=true};
+ cut.min=low[1]+.2;cut.max=high[1]+MARGIN;cut.value=Math.min(low[1]+1.5,high[1]-.3);cut.oninput=showCut;showCut();
+ standAtStart();modelFromAbove();
+ const pose=()=>{
+  if(!out)return{...inside,fov:1.35,low:[-FAR,-FAR,-FAR],high:[FAR,FAR,FAR]};
+  const{f}=axes(outside.yaw,outside.pitch);
+  return{eye:outside.target.map((v,i)=>v-f[i]*outside.dist),yaw:outside.yaw,pitch:outside.pitch,fov:.8,low:low.map(v=>v-MARGIN),high:[high[0]+MARGIN,+cut.value,high[2]+MARGIN]};
+ };
+ const HINT={drag:'Drag to look · W A S D walk · E / Q up & down · Wheel to the cursor',lock:'Move the mouse to look · W A S D walk · E / Q up & down · V outside view · Esc leave',out:'Drag to turn · Wheel to the cursor · W A S D shift'};
+ let hintTimer;
+ const locked=()=>document.pointerLockElement===canvas;
+ const controls=()=>{
+  $('side').textContent=out?'Inside view':'Outside view';$('cut').hidden=!out;
+  $('bar').hidden=locked();$('hint').hidden=false;$('hint').textContent=out?HINT.out:locked()?HINT.lock:HINT.drag;
+  clearTimeout(hintTimer);if(locked())hintTimer=setTimeout(()=>$('hint').hidden=true,5000);
+ };
+ // Fullscreen holds the mouse like a game. The outside view needs the pointer for its controls.
+ const holdMouse=async()=>{try{await canvas.requestPointerLock()}catch{/* a click on the picture tries again */}};
+ const fly=change=>{const from=current();change();flight=matchMedia('(prefers-reduced-motion:reduce)').matches?null:{from,since:performance.now()};dirty=true};
+ const current=()=>{
+  const to=pose();if(!flight)return to;
+  const t=Math.min(1,(performance.now()-flight.since)/700),k=t*t*(3-2*t),a=flight.from;
+  if(t===1){flight=null;return to}
+  dirty=true;
+  // The box closes in from just outside the room, not from infinity.
+  const edge=(v,i,s)=>Math.abs(v)<FAR?v:(s<0?low:high)[i]+s*4,turn=Math.atan2(Math.sin(to.yaw-a.yaw),Math.cos(to.yaw-a.yaw));
+  return{eye:a.eye.map((v,i)=>mix(v,to.eye[i],k)),yaw:a.yaw+turn*k,pitch:mix(a.pitch,to.pitch,k),fov:mix(a.fov,to.fov,k),
+   low:a.low.map((v,i)=>mix(edge(v,i,-1),edge(to.low[i],i,-1),k)),high:a.high.map((v,i)=>mix(edge(v,i,1),edge(to.high[i],i,1),k))};
+ };
+ const change=()=>{fly(()=>out=!out);controls();if(out)document.exitPointerLock();else if(document.fullscreenElement)holdMouse()};
+
+ const walk=(x,y,z)=>{const yaw=out?outside.yaw:inside.yaw,at=out?outside.target:inside.eye;
+  at[0]+=Math.cos(yaw)*x+Math.sin(yaw)*z;at[1]+=y;at[2]+=Math.sin(yaw)*x-Math.cos(yaw)*z;dirty=true};
+ const look=(dx,dy)=>{inside.yaw+=dx;inside.pitch=Math.max(-1.5,Math.min(1.5,inside.pitch-dy));dirty=true};
+ const turn=(dx,dy)=>{outside.yaw+=dx;outside.pitch=Math.max(-1.55,Math.min(-.05,outside.pitch-dy));dirty=true};
+ const focal=(W,H,fov)=>Math.max(W,H)/(2*Math.tan(fov/2));const ptr=new Map(),keys=new Set();
+ const MOVE={KeyW:[0,0,1],ArrowUp:[0,0,1],KeyS:[0,0,-1],ArrowDown:[0,0,-1],KeyA:[-1,0,0],ArrowLeft:[-1,0,0],KeyD:[1,0,0],ArrowRight:[1,0,0],KeyE:[0,.6,0],KeyQ:[0,-.6,0]};
+ canvas.onpointerdown=e=>{if(locked())return;if(document.fullscreenElement&&!out){holdMouse();return}canvas.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY])};
  canvas.onpointerup=canvas.onpointercancel=e=>ptr.delete(e.pointerId);
- canvas.onpointermove=e=>{const o=ptr.get(e.pointerId);if(!o)return;const k=1/focal(innerWidth,innerHeight),dx=(e.clientX-o[0])*k,dy=(e.clientY-o[1])*k;ptr.set(e.pointerId,[e.clientX,e.clientY]);yaw-=dx;pitch=Math.max(-1.5,Math.min(1.5,pitch+dy));dirty=true};
- canvas.addEventListener('wheel',e=>{e.preventDefault();go(0,0,-e.deltaY*.0015)},{passive:false});
- addEventListener('keydown',e=>{if(MOVE[e.code]){e.preventDefault();keys.add(e.code)}});addEventListener('keyup',e=>keys.delete(e.code));addEventListener('resize',()=>dirty=true);
- $('home').onclick=home;$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
- home();$('load').hidden=true;$('bar').hidden=$('hint').hidden=false;
+ canvas.onpointermove=e=>{
+  if(locked()){look(e.movementX*.0022,e.movementY*.0022);return}
+  const o=ptr.get(e.pointerId);if(!o)return;const dx=e.clientX-o[0],dy=e.clientY-o[1];ptr.set(e.pointerId,[e.clientX,e.clientY]);
+  if(out)turn(dx*.006,dy*.006);else{const k=1/focal(innerWidth,innerHeight,1.35);look(-dx*k,-dy*k)}
+ };
+ // The wheel moves towards the point under the cursor, or straight ahead while the mouse is held.
+ canvas.addEventListener('wheel',e=>{e.preventDefault();
+  const{yaw,pitch,fov}=pose(),{f,r,u}=axes(yaw,pitch),k=1/focal(innerWidth,innerHeight,fov);
+  const x=locked()?0:(e.clientX-innerWidth/2)*k,y=locked()?0:(innerHeight/2-e.clientY)*k;
+  if(out){
+   const before=outside.dist;outside.dist=Math.max(1,Math.min(60,before*Math.exp(e.deltaY*.001)));
+   const shift=before-outside.dist;outside.target=outside.target.map((v,i)=>v+(r[i]*x+u[i]*y)*shift);
+  }else{const to=norm(f.map((v,i)=>v+r[i]*x+u[i]*y));inside.eye=inside.eye.map((v,i)=>v-to[i]*e.deltaY*.0015)}
+  dirty=true},{passive:false});
+ addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target===cut)return;
+  if(e.code==='KeyV'&&!e.repeat)change();else if(MOVE[e.code]){e.preventDefault();keys.add(e.code)}
+ });
+ addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());addEventListener('resize',()=>dirty=true);
+ document.addEventListener('pointerlockchange',()=>{ptr.clear();controls()});
+ document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'Leave fullscreen':'Fullscreen';if(!document.fullscreenElement)document.exitPointerLock()});
+ $('side').onclick=change;$('home').onclick=()=>fly(out?modelFromAbove:standAtStart);
+ $('full').onclick=()=>{
+  if(document.fullscreenElement){document.exitFullscreen();return}
+  // In this order one click is enough for both.
+  if(!out)holdMouse();document.documentElement.requestFullscreen();
+ };
+ $('load').hidden=true;controls();
  let last=performance.now();const tick=now=>{const dt=Math.min(.1,(now-last)/1000);last=now;
-  if(keys.size){let v=[0,0,0];for(const k of keys)(MOVE[k]||[0,0,0]).forEach((a,i)=>v[i]+=a*1.4*dt);go(...v)}
+  if(keys.size){let v=[0,0,0];for(const k of keys)(MOVE[k]||[0,0,0]).forEach((a,i)=>v[i]+=a*1.4*dt);walk(...v)}
   if(dirty){dirty=false;const px=Math.min(devicePixelRatio,1600/Math.max(innerWidth,innerHeight)),W=Math.round(innerWidth*px),H=Math.round(innerHeight*px);
    if(canvas.width!=W||canvas.height!=H){canvas.width=W;canvas.height=H}
-   const{f,r,u}=axes();if(!busy&&(!sortedFor||(sortedFor[0]-f[0])**2+(sortedFor[1]-f[1])**2+(sortedFor[2]-f[2])**2>3e-4)){sortedFor=f;busy=true;w.postMessage({dir:f})}
+   const p=current(),{f,r,u}=axes(p.yaw,p.pitch);if(!busy&&(!sortedFor||(sortedFor[0]-f[0])**2+(sortedFor[1]-f[1])**2+(sortedFor[2]-f[2])**2>3e-4)){sortedFor=f;busy=true;w.postMessage({dir:f})}
    if(next){gl.bindBuffer(gl.ARRAY_BUFFER,order);gl.bufferSubData(gl.ARRAY_BUFFER,0,next);next=null;ready=true}
    gl.viewport(0,0,W,H);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
    if(ready){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.useProgram(sp.p);gl.bindVertexArray(quad);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(A,shape);gl.uniform1i(sp.u.shape,0);
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(T,base);gl.uniform1i(sp.u.base,1);
-    gl.uniform3fv(sp.u.eye,eye);gl.uniform3fv(sp.u.right,r);gl.uniform3fv(sp.u.up,u);gl.uniform3fv(sp.u.forward,f);
-    gl.uniform2f(sp.u.screen,W,H);gl.uniform1f(sp.u.focal,focal(W,H));gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,m.count)}}
+    gl.uniform3fv(sp.u.eye,p.eye);gl.uniform3fv(sp.u.low,p.low);gl.uniform3fv(sp.u.high,p.high);gl.uniform3fv(sp.u.right,r);gl.uniform3fv(sp.u.up,u);gl.uniform3fv(sp.u.forward,f);
+    gl.uniform2f(sp.u.screen,W,H);gl.uniform1f(sp.u.focal,focal(W,H,p.fov));gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,m.count)}}
   requestAnimationFrame(tick)};requestAnimationFrame(tick);
 }
 main().catch(e=>{$('load').hidden=false;$('load').textContent='Error: '+e.message});
