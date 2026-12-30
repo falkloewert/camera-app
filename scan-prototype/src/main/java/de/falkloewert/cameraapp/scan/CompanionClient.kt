@@ -319,7 +319,7 @@ internal object CompanionClient {
         }
     }
 
-    /** Packs only transforms.json, points3d.ply (if present), and images/* — never meta.json. */
+    /** Packs only transforms.json, points3d.ply (if present), and images — never meta.json. */
     fun packCaptureZip(captureDir: File, zipFile: File) {
         val transforms = File(captureDir, "transforms.json")
         require(transforms.isFile) { "Missing transforms.json" }

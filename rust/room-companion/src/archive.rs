@@ -124,7 +124,10 @@ pub fn extract_capture_zip(zip_path: &Path, dest_dir: &Path) -> Result<usize, St
     for fr in &parsed.frames {
         validate_image_rel_path(&fr.file_path)?;
         if !dest_dir.join(&fr.file_path).exists() {
-            return Err(format!("missing image referenced by transforms.json: {}", fr.file_path));
+            return Err(format!(
+                "missing image referenced by transforms.json: {}",
+                fr.file_path
+            ));
         }
     }
     Ok(image_count)

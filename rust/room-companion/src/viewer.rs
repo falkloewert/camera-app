@@ -16,7 +16,11 @@ pub struct ViewerHandle {
 
 impl ViewerHandle {
     pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}/?t={}", self.local_addr.port(), self.token)
+        format!(
+            "http://127.0.0.1:{}/?t={}",
+            self.local_addr.port(),
+            self.token
+        )
     }
 
     pub fn stop(&mut self) {

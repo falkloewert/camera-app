@@ -83,9 +83,10 @@ pub fn load_or_create_tls(data_dir: &Path) -> Result<TlsIdentity, String> {
     let cert_pem = fs::read(&cert_path).map_err(|e| format!("read cert: {e}"))?;
     let key_pem = fs::read(&key_path).map_err(|e| format!("read key: {e}"))?;
 
-    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut BufReader::new(&*cert_pem))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("parse cert: {e}"))?;
+    let certs: Vec<CertificateDer<'static>> =
+        rustls_pemfile::certs(&mut BufReader::new(&*cert_pem))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("parse cert: {e}"))?;
     let first_cert = certs.first().ok_or("no cert in cert.pem")?;
     let cert_der = first_cert.as_ref().to_vec();
     let cert_fingerprint_hex = sha256_hex(&cert_der);
@@ -94,6 +95,7 @@ pub fn load_or_create_tls(data_dir: &Path) -> Result<TlsIdentity, String> {
         .map_err(|e| format!("parse key: {e}"))?
         .ok_or("no private key in key.pem")?;
 
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let server_config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

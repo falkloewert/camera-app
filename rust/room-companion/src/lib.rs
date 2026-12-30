@@ -13,7 +13,10 @@ mod tests {
     use crate::viewer::start_viewer;
     use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-    use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, Error as TlsError, SignatureScheme, StreamOwned};
+    use rustls::{
+        ClientConfig, ClientConnection, DigitallySignedStruct, Error as TlsError, SignatureScheme,
+        StreamOwned,
+    };
     use std::fs;
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpStream};
@@ -91,16 +94,16 @@ mod tests {
         token: Option<&str>,
         body: &[u8],
     ) -> Result<(u16, Vec<u8>), String> {
-        let cfg = ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PinnedCertVerifier {
-            expected_sha256: expected_fp.to_string(),
-        }))
-        .with_no_client_auth();
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let cfg = ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(PinnedCertVerifier {
+                    expected_sha256: expected_fp.to_string(),
+                }))
+                .with_no_client_auth();
         let tcp = TcpStream::connect(addr).map_err(|e| e.to_string())?;
         let conn = ClientConnection::new(
             Arc::new(cfg),
@@ -202,7 +205,15 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
         assert!(tls_request(srv.local_addr, &wrong_fp, "GET", "/v1/health", None, b"").is_err());
 
         // 2. Unauthenticated health is 401.
-        let (st, _) = tls_request(srv.local_addr, &srv.cert_fingerprint_hex, "GET", "/v1/health", None, b"").unwrap();
+        let (st, _) = tls_request(
+            srv.local_addr,
+            &srv.cert_fingerprint_hex,
+            "GET",
+            "/v1/health",
+            None,
+            b"",
+        )
+        .unwrap();
         assert_eq!(st, 401);
 
         // 3. Pair with valid code succeeds; reusing the same code fails!
@@ -234,7 +245,10 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
 
         // 4. Path-traversal ZIP is rejected (400).
         let evil_zip = make_zip(&[
-            ("transforms.json", br#"{"frames":[{"file_path":"../evil.jpg"}]}"#),
+            (
+                "transforms.json",
+                br#"{"frames":[{"file_path":"../evil.jpg"}]}"#,
+            ),
             ("../evil.jpg", b"bad"),
         ]);
         let (st, _) = tls_request(
@@ -443,7 +457,11 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
 
         let send = |host: &str, path: &str| -> String {
             let mut s = TcpStream::connect(vh.local_addr).unwrap();
-            write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").unwrap();
+            write!(
+                s,
+                "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
             let mut out = String::new();
             let _ = s.read_to_string(&mut out);
             out
@@ -454,8 +472,15 @@ echo '{"done":true,"splats":12345,"summary":"ok"}'
         // Missing/wrong token -> 403
         assert!(send(&format!("127.0.0.1:{port}"), "/?t=wrong").starts_with("HTTP/1.1 403"));
         // Valid Host + token -> 200
-        assert!(send(&format!("127.0.0.1:{port}"), &format!("/?t={}", vh.token)).starts_with("HTTP/1.1 200"));
-        assert!(send(&format!("localhost:{port}"), &format!("/room.ply?t={}", vh.token)).starts_with("HTTP/1.1 200"));
+        assert!(
+            send(&format!("127.0.0.1:{port}"), &format!("/?t={}", vh.token))
+                .starts_with("HTTP/1.1 200")
+        );
+        assert!(send(
+            &format!("localhost:{port}"),
+            &format!("/room.ply?t={}", vh.token)
+        )
+        .starts_with("HTTP/1.1 200"));
 
         vh.stop();
         let _ = fs::remove_dir_all(&root);

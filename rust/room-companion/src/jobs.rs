@@ -127,7 +127,6 @@ struct WorkerMessage {
     stage: Option<u32>,
     step: Option<u32>,
     splats: Option<u32>,
-    done: Option<bool>,
     summary: Option<String>,
     error: Option<String>,
 }
@@ -375,7 +374,8 @@ impl JobManager {
             .jobs
             .iter()
             .filter(|(_, r)| {
-                r.status.state != JobState::Running && now.saturating_sub(r.updated_at) > RESULT_TTL_SECS
+                r.status.state != JobState::Running
+                    && now.saturating_sub(r.updated_at) > RESULT_TTL_SECS
             })
             .map(|(k, _)| k.clone())
             .collect();
@@ -434,7 +434,9 @@ fn monitor_worker(
         thread::sleep(Duration::from_secs(1));
         let still_mine = {
             let st = inner_for_watchdog.state.lock().unwrap();
-            st.active.as_ref().is_some_and(|a| a.key == key_for_watchdog)
+            st.active
+                .as_ref()
+                .is_some_and(|a| a.key == key_for_watchdog)
         };
         if !still_mine {
             return;

@@ -68,7 +68,9 @@ pub fn start_server(
                 break;
             }
             let Ok(stream) = incoming else { continue };
-            let Ok(peer) = stream.peer_addr() else { continue };
+            let Ok(peer) = stream.peer_addr() else {
+                continue;
+            };
             if !is_allowed_peer(peer.ip()) {
                 continue;
             }
@@ -105,14 +107,20 @@ fn read_request_head<R: Read>(stream: &mut R) -> io::Result<Option<RequestHead>>
             if buf.is_empty() {
                 return Ok(None);
             }
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "truncated headers"));
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "truncated headers",
+            ));
         }
         buf.extend_from_slice(&chunk[..n]);
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             break pos;
         }
         if buf.len() > MAX_HEADER_BYTES {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "headers too large"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "headers too large",
+            ));
         }
     };
     let head_str = std::str::from_utf8(&buf[..header_end])
@@ -129,7 +137,11 @@ fn read_request_head<R: Read>(stream: &mut R) -> io::Result<Option<RequestHead>>
     let raw_target = parts
         .next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing path"))?;
-    let path = raw_target.split('?').next().unwrap_or(raw_target).to_string();
+    let path = raw_target
+        .split('?')
+        .next()
+        .unwrap_or(raw_target)
+        .to_string();
 
     let mut headers = HashMap::new();
     for line in lines {
@@ -251,7 +263,9 @@ struct HealthResponse {
 
 fn bearer_token(headers: &HashMap<String, String>) -> Option<&str> {
     let auth = headers.get("authorization")?;
-    auth.strip_prefix("Bearer ").map(str::trim).filter(|s| !s.is_empty())
+    auth.strip_prefix("Bearer ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
 }
 
 fn handle_connection(
@@ -261,8 +275,7 @@ fn handle_connection(
 ) -> io::Result<()> {
     let _ = tcp.set_read_timeout(Some(Duration::from_secs(60)));
     let _ = tcp.set_write_timeout(Some(Duration::from_secs(60)));
-    let conn = ServerConnection::new(tls_cfg)
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+    let conn = ServerConnection::new(tls_cfg).map_err(|e| io::Error::other(e.to_string()))?;
     let mut tls = StreamOwned::new(conn, tcp);
 
     let Some(req) = read_request_head(&mut tls)? else {
@@ -335,7 +348,8 @@ fn handle_connection(
                 let tmp_zip = ctx
                     .tmp_dir
                     .join(format!("upload-{}-{}.zip", device.token_id, stamp));
-                let upload_res = stream_body_to_file(&mut tls, &req.leftover, content_len, &tmp_zip);
+                let upload_res =
+                    stream_body_to_file(&mut tls, &req.leftover, content_len, &tmp_zip);
                 if let Err(e) = upload_res {
                     let _ = fs::remove_file(&tmp_zip);
                     return write_error(&mut tls, "400 Bad Request", &e.to_string());

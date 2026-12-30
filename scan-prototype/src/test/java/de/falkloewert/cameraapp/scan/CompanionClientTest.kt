@@ -79,4 +79,21 @@ class CompanionClientTest {
         val sha = PinnedTls.sha256Hex("hello".toByteArray())
         assertEquals("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", sha)
     }
+
+    @Test
+    fun developRunPercentAdvancesMonotonicallyAcrossRemoteStages() {
+        val stages = listOf(
+            DevelopRun("20261230-140000-001", Preset.FULL, stage = RoomDevelop.UPLOADING, remote = true).percent,
+            DevelopRun("20261230-140000-001", Preset.FULL, stage = RoomDevelop.ALIGNING, remote = true).percent,
+            DevelopRun("20261230-140000-001", Preset.FULL, stage = RoomDevelop.PREPARING, remote = true).percent,
+            DevelopRun("20261230-140000-001", Preset.FULL, stage = RoomDevelop.TRAINING, step = 1000, remote = true).percent,
+            DevelopRun("20261230-140000-001", Preset.FULL, stage = RoomDevelop.TRAINING, step = 4500, remote = true).percent,
+            DevelopRun("20261230-140000-001", Preset.FULL, stage = RoomDevelop.SAVING, remote = true).percent,
+            DevelopRun("20261230-140000-001", Preset.FULL, stage = RoomDevelop.DOWNLOADING, remote = true).percent,
+        )
+        for (i in 1 until stages.size) {
+            assertTrue("Expected strictly increasing percent: $stages", stages[i] > stages[i - 1])
+        }
+        assertTrue(stages.last() in 95..99)
+    }
 }
