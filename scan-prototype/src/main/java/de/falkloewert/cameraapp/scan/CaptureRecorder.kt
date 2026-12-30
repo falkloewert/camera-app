@@ -34,7 +34,7 @@ internal class CaptureRecorder(private val rootDir: File) {
         Thread(r, "room-scan-jpeg").apply { priority = Thread.NORM_PRIORITY - 1 }
     }
     val map = RoomMap()
-    val depthLog = if (BuildConfig.DEBUG) DepthLog(File(stagingDir, "depth.bin.gz"), writer) else null
+    val depthLog = DepthLog(File(stagingDir, DEPTH_FILE), writer)
     private class Pending(val decision: CaptureDecision.Keep, val depth: MiniDepth?, val written: Future<Boolean>)
     private var pending: Pending? = null
     private var buffer = ByteArray(0)
@@ -159,9 +159,10 @@ internal class CaptureRecorder(private val rootDir: File) {
         closed = true
         pending?.let { runCatching { it.written.get() } }
         collect()
-        depthLog?.let { writer.execute(it::close) }
+        writer.execute(depthLog::close)
         writer.shutdown()
-        writer.awaitTermination(8, TimeUnit.SECONDS)
+        // Still writing: this file would be cut off.
+        if (!writer.awaitTermination(8, TimeUnit.SECONDS)) File(stagingDir, DEPTH_FILE).delete()
         val kept = selector.frames
         if (kept.isEmpty()) {
             stagingDir.deleteRecursively()
@@ -201,7 +202,7 @@ internal class CaptureRecorder(private val rootDir: File) {
         closed = true
         writer.shutdownNow()
         runCatching { writer.awaitTermination(2, TimeUnit.SECONDS) }
-        depthLog?.close()
+        depthLog.close()
         stagingDir.deleteRecursively()
     }
 }

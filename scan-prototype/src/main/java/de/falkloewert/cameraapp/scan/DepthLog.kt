@@ -6,17 +6,19 @@ import java.util.concurrent.Executor
 import java.util.zip.GZIPOutputStream
 
 private const val INTERVAL_NS = 200_000_000L
+/** The computer expects exactly this name. */
+internal const val DEPTH_FILE = "depth.bin.gz"
 
 /**
- * Debug builds keep some depth images beside the photos, so a real scan can be replayed when the mesh is wrong.
- * They never leave the phone on their own and vanish with the scan. The raw image shows whether it would do better.
+ * Keeps about five depth images a second beside the photos, for a mesh on the computer and to replay a scan.
+ * They are sent with the photos and vanish with the scan. A file that could not be completed is deleted.
  */
 internal class DepthLog(private val file: File, private val writer: Executor) {
     class Raw(val mm: ShortArray, val confidence: ByteArray)
 
     private var out: DataOutputStream? = null
     private var last = 0L
-    private var broken = false
+    @Volatile private var broken = false
 
     fun wants(timestampNs: Long) = !broken && timestampNs - last >= INTERVAL_NS
 
@@ -48,8 +50,7 @@ internal class DepthLog(private val file: File, private val writer: Executor) {
                     o.write(checkNotNull(sure))
                 }
             } catch (_: Exception) {
-                broken = true
-                close()
+                abandon()
             }
         }
     }
@@ -62,7 +63,14 @@ internal class DepthLog(private val file: File, private val writer: Executor) {
 
     /** After the last write, on the same thread or once the writer has ended. */
     fun close() {
-        runCatching { out?.close() }
+        if (runCatching { out?.close() }.isFailure) file.delete()
         out = null
+    }
+
+    /** Photos matter more than depth: without a complete file the scan goes on. */
+    fun abandon() {
+        broken = true
+        close()
+        file.delete()
     }
 }

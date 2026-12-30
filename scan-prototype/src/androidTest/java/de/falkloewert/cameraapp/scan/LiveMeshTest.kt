@@ -217,7 +217,7 @@ class LiveMeshTest {
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString(key, text) })
 
     /**
-     * Opt-in: replays a scan folder of a debug build, -e replay <path below files>. It needs depth.bin.gz, transforms.json and
+     * Opt-in: replays a scan folder, -e replay <path below files>. It needs depth.bin.gz, transforms.json and
      * images. Leaves replay-<n>.jpg beside them, the photo as the viewfinder would show it at that moment, and
      * replay-paused-<n>.jpg, the same with the scan paused.
      */

@@ -196,6 +196,16 @@ impl JobManager {
         })
     }
 
+    pub fn rename_room(&self, stamp: &str, name: &str) -> Result<(), JobError> {
+        // A run that ends now writes the same file.
+        let _state = self.inner.state.lock().unwrap();
+        match self.inner.rooms.rename(stamp, name) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(JobError::NotFound),
+            Err(e) => Err(JobError::Internal(e.to_string())),
+        }
+    }
+
     /// Deletes a kept room with its photos. A finished job for the same scan goes too, otherwise its result would
     /// keep occupying the disk and a new Develop would attach to it instead of bringing the room back.
     pub fn delete_room(&self, stamp: &str) -> Result<(), JobError> {
@@ -584,8 +594,9 @@ fn monitor_worker(
         let _ = inh.kill();
         let _ = inh.wait();
     }
-    let _ = fs::remove_dir_all(job_dir.join("work"));
+    let work = job_dir.join("work");
     let Some(rec) = st.jobs.get_mut(&key) else {
+        let _ = fs::remove_dir_all(&work);
         return;
     };
     let error = if timed_out {
@@ -618,11 +629,13 @@ fn monitor_worker(
         &rec.device_name,
         run,
         &capture,
+        &work.join("refined"),
         &output_ply,
     ) {
         eprintln!("Could not keep room {}: {e}", rec.status.stamp);
     }
     let _ = fs::remove_dir_all(&capture);
+    let _ = fs::remove_dir_all(&work);
     rec.status.state = state;
     if state == JobState::Done {
         rec.status.stage = 4;

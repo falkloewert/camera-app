@@ -319,7 +319,7 @@ internal object CompanionClient {
         }
     }
 
-    /** Packs only transforms.json, points3d.ply (if present), and images — never meta.json. */
+    /** Packs only transforms.json, points3d.ply and depth images (if present), and photos — never meta.json. */
     fun packCaptureZip(captureDir: File, zipFile: File) {
         val transforms = File(captureDir, "transforms.json")
         require(transforms.isFile) { "Missing transforms.json" }
@@ -339,6 +339,8 @@ internal object CompanionClient {
             add("transforms.json", transforms)
             val ply = File(captureDir, "points3d.ply")
             if (ply.isFile) add("points3d.ply", ply)
+            val depth = File(captureDir, DEPTH_FILE)
+            if (depth.isFile) add(DEPTH_FILE, depth)
             for (img in images) add("images/${img.name}", img)
         }
     }

@@ -245,7 +245,7 @@ internal class RoomRenderer(
                             lens.copyTo(target, lensPose, frame, cpu)
                             val raw = frame.rawDepth()
                             val log = capture.depthLog
-                            if (log != null && log.wants(frame.timestamp)) log.add(frame.timestamp, target, raw)
+                            if (log.wants(frame.timestamp)) log.add(frame.timestamp, target, raw)
                             if (raw != null) target.prefer(raw.mm, raw.confidence)
                         }
                     }

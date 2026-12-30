@@ -63,6 +63,11 @@ class CompanionClientTest {
             val names = zf.entries().toList().map { it.name }.sorted()
             assertEquals(listOf("images/frame_0000.jpg", "points3d.ply", "transforms.json"), names)
         }
+        File(cap, "depth.bin.gz").writeBytes(byteArrayOf(4, 5))
+        CompanionClient.packCaptureZip(cap, zipFile)
+        ZipFile(zipFile).use { zf ->
+            assertArrayEquals(byteArrayOf(4, 5), zf.getInputStream(zf.getEntry("depth.bin.gz")).readBytes())
+        }
     }
 
     @Test
