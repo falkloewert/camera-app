@@ -312,3 +312,18 @@ Zorin-PC, jedes achte Foto (19) zurückgehalten und danach verglichen, PSNR und 
 - **Längeres Rechnen bringt noch 1,6 dB** bei gleicher Dateigröße (59 MB). Preset B war auf 40 Trainingsfotos abgestimmt, dort schadeten mehr Schritte. Danach ist Schluss: mehr Splats, Pixel oder Schritte ändern fast nichts mehr.
 - Was dann noch fehlt, liegt an den Aufnahmen: Gut fotografierter Boden wird fast so scharf wie das Foto, eine Tür mit wenigen Fotos bleibt in jedem Lauf verschwommen. Vermutlich bremsen außerdem kahle Wände, weiche Fotos bei wenig Licht und wechselnder Weißabgleich, das ist nicht einzeln gemessen.
 - **Vorschlag, nicht umgesetzt:** am PC 15.000 statt 4.500 Schritte (Entwickeln rund 3 statt 1 Minute). Am Handy bleibt Preset B, dort würden aus 36 Minuten etwa 2 Stunden. Nur an diesem einen Raum gemessen.
+
+### Die Browser-Ansicht verdeckt den Unterschied (30.12.)
+
+Falk sah in den vier Räumen im Browser „Wolken“, bei „länger“ und „Maximum“ mehr als bei „heute“. Ein Teil davon entsteht erst in `viewer.html`. Gemessen mit dem Shader der Seite an 13 Fotostellen (Trainingsfotos, also nur für den Vergleich der Darstellung, PSNR bei 960 × 540):
+
+| Darstellung | halb | heute | länger | Maximum |
+|---|---:|---:|---:|---:|
+| wie ausgeliefert | 22,5 | 22,9 | 19,2 | 23,2 |
+| dazu nur Splats im Blickfeld | 23,2 | 23,3 | 23,6 | 23,4 |
+| dazu Farben je Blickwinkel | 27,5 | 26,8 | 28,8 | 30,7 |
+
+- **Schleier:** Brush zeichnet mit Linsenmodell keine Splats, deren Mitte außerhalb der Bilddiagonale (plus 5 %) liegt. Beim Training stören sie deshalb nie, die Seite zeichnet sie aber als große Schleier. Abhilfe ist eine Zeile im Vertex-Shader: `if(length(p.xy)>tan(1.05*length(atan(.5*screen/focal)))*p.z)return;`
+- **Farben:** Die Seite nutzt nur die Grundfarbe (`f_dc`). Ohne die 45 `f_rest`-Werte landen alle Qualitäten bei rund 23 dB und sehen fast gleich aus. Machbar ohne Ruckeln: ein eigener Durchgang rechnet je Splat eine Farbe aus, nur wenn sich der Standort ändert (60 Bilder/s bei zusammen 1,3 Mio. Splats, RX 9070 XT).
+- Echte Wolken bleiben, wo Fotos fehlen. Abseits der Fotostellen ist deshalb jede Qualität schwächer.
+- Zum Urteilen läuft am PC übergangsweise eine Vergleichsseite mit Schieber (`~/raumscan-vergleich`, Dienst `raumscan-vergleich`, Port 7422, nur lokal). Sie rechnet „länger“ und „Maximum“ für den jeweils neuesten Scan selbst. Nach Falks Entscheidung samt Dienst und Testräumen `20261230-1701…` bis `1704…` entfernen.
