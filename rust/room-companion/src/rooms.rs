@@ -1,21 +1,24 @@
 //! Keeps every developed scan on this computer until the user deletes it on the browser page.
 
-use crate::archive::validate_image_rel_path;
+use crate::archive::{validate_image_rel_path, DEPTH_IMAGES};
 use crate::auth::write_private_file;
 use crate::cover;
 use crate::jobs::{is_valid_stamp, JobState};
+use crate::mesh::Surface;
 use crate::metrics::Sample;
 use crate::scan::{pack, read_photos, Label, Points, Scene, Splats};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 /// The picture of the finished 3D room, drawn when it is first needed.
 const PICTURE: &str = "cover.png";
+/// Surface with the photos on it, made from the depth images when it is first needed.
+const SURFACE: &str = "mesh.bin";
 const LONGEST_NAME: usize = 80;
 
 /// One attempt to develop a scan.
@@ -53,6 +56,9 @@ pub struct Room {
     pub photo_bytes: u64,
     /// Size of the 3D room, 0 while no run has succeeded.
     pub room_bytes: u64,
+    /// Read from disk each time, because the surface is made after the run.
+    #[serde(default)]
+    pub mesh_bytes: u64,
     pub cover: Option<Cover>,
     /// Oldest first, never empty.
     pub runs: Vec<Run>,
@@ -62,6 +68,8 @@ pub struct RoomStore {
     root: PathBuf,
     /// Held while a picture is drawn or a 3D room replaced, so that both belong together.
     drawing: Mutex<()>,
+    /// Held for the seconds in which a surface is made. Never together with a wait for a run.
+    meshing: Mutex<()>,
 }
 
 impl RoomStore {
@@ -76,6 +84,7 @@ impl RoomStore {
         Ok(Self {
             root,
             drawing: Mutex::new(()),
+            meshing: Mutex::new(()),
         })
     }
 
@@ -118,6 +127,7 @@ impl RoomStore {
                 let _ = fs::copy(aligned.join(file), positions.join(file));
             }
             let _ = fs::remove_file(dir.join(PICTURE));
+            let _ = fs::remove_file(dir.join(SURFACE));
             fs::rename(&fresh, &ply)?;
         }
         let (name, mut runs) = self
@@ -133,6 +143,7 @@ impl RoomStore {
             photos: count,
             photo_bytes: image_bytes + measure(&photos).1 + measure(&dir.join("aligned")).1,
             room_bytes: fs::metadata(&ply).map(|m| m.len()).unwrap_or(0),
+            mesh_bytes: 0,
             cover: fs::read_to_string(photos.join("transforms.json"))
                 .ok()
                 .and_then(|t| choose_cover(&t)),
@@ -162,8 +173,10 @@ impl RoomStore {
         if !is_valid_stamp(stamp) {
             return None;
         }
-        let raw = fs::read(self.root.join(stamp).join("room.json")).ok()?;
-        serde_json::from_slice(&raw).ok()
+        let dir = self.root.join(stamp);
+        let mut room: Room = serde_json::from_slice(&fs::read(dir.join("room.json")).ok()?).ok()?;
+        room.mesh_bytes = fs::metadata(dir.join(SURFACE)).map_or(0, |m| m.len());
+        Some(room)
     }
 
     /// Newest scan first.
@@ -199,9 +212,11 @@ impl RoomStore {
         };
         let picture = ply.with_file_name(PICTURE);
         if !picture.is_file() {
+            let mesh = fs::read(ply.with_file_name(SURFACE)).ok();
+            let mesh = mesh.and_then(|packed| Surface::unpack(&packed).ok());
             let drawn = self
                 .scene(stamp, &ply)
-                .and_then(|s| cover::png(&s))
+                .and_then(|s| cover::png(&s, mesh.as_ref()))
                 .and_then(|png| write_private_file(&picture, &png).map_err(|e| e.to_string()));
             if let Err(e) = drawn {
                 eprintln!("Could not draw {stamp}: {e}");
@@ -209,6 +224,56 @@ impl RoomStore {
             }
         }
         Some(picture)
+    }
+
+    fn has_depth(&self, stamp: &str) -> bool {
+        let images = self.root.join(stamp).join("capture").join(DEPTH_IMAGES);
+        self.ply(stamp).is_some() && images.is_file()
+    }
+
+    /// The packed surface, see [`Surface::pack`]. Takes some seconds the first time. None if the phone sent no depth
+    /// images.
+    pub fn mesh(&self, stamp: &str) -> Option<Result<PathBuf, String>> {
+        if !self.has_depth(stamp) {
+            return None;
+        }
+        // One after the other: each needs a lot of memory and all processors.
+        let _meshing = self.meshing.lock().unwrap_or_else(PoisonError::into_inner);
+        let dir = self.root.join(stamp);
+        let path = dir.join(SURFACE);
+        if path.is_file() {
+            return Some(Ok(path));
+        }
+        let made = || {
+            let developed = || fs::metadata(dir.join("room.ply")).and_then(|m| m.modified());
+            let before = developed()?;
+            let surface = Surface::build(&dir).map_err(io::Error::other)?;
+            let packed = surface.ok_or(io::ErrorKind::NotFound)?.pack()?;
+            let fresh = dir.join("mesh.bin.new");
+            let _drawing = self.drawing.lock().unwrap();
+            // The scan may have been deleted or developed again in the meantime.
+            if developed()? != before {
+                return Err(io::Error::other("the scan has changed, try again"));
+            }
+            fs::write(&fresh, packed)?;
+            fs::rename(&fresh, &path)?;
+            // Drawn again with the surface.
+            let _ = fs::remove_file(dir.join(PICTURE));
+            Ok(path)
+        };
+        Some(made().map_err(|e| {
+            eprintln!("Could not make a surface of {stamp}: {e}");
+            e.to_string()
+        }))
+    }
+
+    /// The surface as a file for 3D programs.
+    pub fn glb(&self, stamp: &str) -> Option<Result<Vec<u8>, String>> {
+        let path = self.mesh(stamp)?;
+        Some(path.and_then(|p| {
+            let surface = fs::read(p).and_then(|packed| Surface::unpack(&packed));
+            Ok(surface.map_err(|e| e.to_string())?.glb())
+        }))
     }
 
     /// Everything the 3D page shows, see [`crate::scan`].
@@ -220,6 +285,7 @@ impl RoomStore {
             name: room.name,
             ply_bytes: room.room_bytes,
             all_bytes: room.room_bytes + room.photo_bytes,
+            mesh: self.has_depth(stamp),
         };
         Some(
             self.scene(stamp, &ply)
@@ -249,14 +315,23 @@ impl RoomStore {
     /// Writes all files of a scan to `target`. Nothing in there gets smaller by compressing.
     pub fn zip(&self, stamp: &str, target: File) -> io::Result<File> {
         let dir = self.root.join(stamp);
+        let mesh = self.glb(stamp).and_then(Result::ok);
         let mut zip = ZipWriter::new(target);
         let plain = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        if let Some(mesh) = mesh {
+            zip.start_file(format!("{stamp}/mesh.glb"), plain)?;
+            zip.write_all(&mesh)?;
+        }
         for folder in ["", "capture", "capture/images", "aligned"] {
             let Ok(entries) = fs::read_dir(dir.join(folder)) else {
                 continue;
             };
             for entry in entries.flatten().filter(|e| e.path().is_file()) {
                 let file = entry.file_name();
+                // Only this program can read it, `mesh.glb` is the same for others.
+                if file == SURFACE {
+                    continue;
+                }
                 let name = Path::new(stamp).join(folder).join(file);
                 zip.start_file(name.to_string_lossy().replace('\\', "/"), plain)?;
                 io::copy(&mut File::open(entry.path())?, &mut zip)?;
@@ -350,5 +425,50 @@ mod tests {
         assert_eq!(cover(&[view("a", 1.0, [1.0, 0.0, 0.0])]).turn, 270);
         assert_eq!(cover(&[view("a", 1.0, [0.0, -1.0, 0.0])]).turn, 180);
         assert_eq!(choose_cover(r#"{"frames":[]}"#), None);
+    }
+
+    #[test]
+    fn surface_is_made_once_and_replaced_with_the_room() {
+        let root = std::env::temp_dir().join(format!("room-surface-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let rooms = RoomStore::new(&root).unwrap();
+        let (capture, result) = (root.join("job/capture"), root.join("result.ply"));
+        crate::mesh::tests::write_wall(&root.join("job"));
+        fs::write(&result, crate::scan::tests::ply_of(&[[0.0, 0.0, -2.0]])).unwrap();
+        let run = Run {
+            started_at: 1,
+            finished_at: 2,
+            state: JobState::Done,
+            stage_secs: [0.0; 4],
+            splats: 1,
+            summary: None,
+            error: None,
+            samples: vec![],
+        };
+        let stamp = "20261230-180017-458";
+        let keep = || rooms.keep(stamp, "Pixel", run.clone(), &capture, &root, &result);
+        keep().unwrap();
+        assert_eq!(rooms.get(stamp).unwrap().mesh_bytes, 0);
+        let plain = fs::read(rooms.cover(stamp).unwrap()).unwrap();
+
+        let path = rooms.mesh(stamp).unwrap().unwrap();
+        let made = fs::metadata(&path).unwrap();
+        assert_eq!(rooms.get(stamp).unwrap().mesh_bytes, made.len());
+        assert_ne!(fs::read(rooms.cover(stamp).unwrap()).unwrap(), plain);
+        rooms.mesh(stamp).unwrap().unwrap();
+        let again = fs::metadata(&path).unwrap().modified().unwrap();
+        assert_eq!(again, made.modified().unwrap());
+
+        let zip = root.join("all.zip");
+        rooms.zip(stamp, File::create(&zip).unwrap()).unwrap();
+        let mut zip = zip::ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+        assert!(zip.by_name(&format!("{stamp}/mesh.glb")).unwrap().size() > 10_000);
+        assert!(zip.by_name(&format!("{stamp}/mesh.bin")).is_err());
+
+        keep().unwrap();
+        assert!(!path.exists(), "the camera positions may have changed");
+        fs::remove_file(rooms.root().join(stamp).join("capture").join(DEPTH_IMAGES)).unwrap();
+        assert!(rooms.mesh(stamp).is_none());
+        fs::remove_dir_all(&root).unwrap();
     }
 }

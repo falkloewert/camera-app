@@ -2,6 +2,7 @@ pub mod archive;
 pub mod auth;
 pub mod cover;
 pub mod jobs;
+pub mod mesh;
 pub mod metrics;
 pub mod net;
 pub mod rooms;
