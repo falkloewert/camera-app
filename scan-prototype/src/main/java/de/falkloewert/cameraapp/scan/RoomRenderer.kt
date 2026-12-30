@@ -308,11 +308,11 @@ private class Lens(intrinsics: CameraIntrinsics, val grid: DepthGrid) {
         var level = CoverageLevel.MISSING
         for (m in marks) {
             val p = m.point
-            val z = -(view[2]*p.x + view[6]*p.y + view[10]*p.z + view[14])
+            val z = -(view[2] * p.x + view[6] * p.y + view[10] * p.z + view[14])
             if (kotlin.math.abs(z * 1000 - mm) > 180f) continue
-            val x = view[0]*p.x + view[4]*p.y + view[8]*p.z + view[12]
-            val y = view[1]*p.x + view[5]*p.y + view[9]*p.z + view[13]
-            val r = (x*x + y*y) / (z*z)
+            val x = view[0] * p.x + view[4] * p.y + view[8] * p.z + view[12]
+            val y = view[1] * p.x + view[5] * p.y + view[9] * p.z + view[13]
+            val r = (x * x + y * y) / (z * z)
             if (r < nearest) {
                 nearest = r
                 level = m.level

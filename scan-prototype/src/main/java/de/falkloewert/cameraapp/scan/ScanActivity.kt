@@ -184,7 +184,10 @@ class ScanActivity : ComponentActivity() {
 
     private fun selectHighResCameraConfig(active: Session) {
         val configs = active.getSupportedCameraConfigs(
-            CameraConfigFilter(active).apply { facingDirection = CameraConfig.FacingDirection.BACK },
+            CameraConfigFilter(active).apply {
+                facingDirection = CameraConfig.FacingDirection.BACK
+                targetFps = java.util.EnumSet.of(CameraConfig.TargetFps.TARGET_FPS_30, CameraConfig.TargetFps.TARGET_FPS_60)
+            },
         )
         val best = configs
             .filter { it.imageSize.width * it.imageSize.height <= 2_500_000 }
@@ -192,7 +195,11 @@ class ScanActivity : ComponentActivity() {
                 .thenBy { it.fpsRange.upper })
             ?: configs.minByOrNull { it.imageSize.width * it.imageSize.height }
         if (best != null) {
-            runCatching { active.cameraConfig = best }
+            val original = active.cameraConfig
+            runCatching {
+                active.cameraConfig = best
+                if (!active.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) active.cameraConfig = original
+            }
                 .onFailure { Log.w("RoomScan", "Could not apply high-res camera config", it) }
         }
     }

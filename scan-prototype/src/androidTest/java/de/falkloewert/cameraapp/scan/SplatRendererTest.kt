@@ -113,6 +113,59 @@ class SplatRendererTest {
         assertTrue(draw(mm = 500).all { it ushr 8 == 0 })
     }
 
+    /** Optional device timing of just the mesh pass. No camera, tracking, disk or private data. */
+    @Test fun measureLiveMeshWhenRequested() {
+        if (InstrumentationRegistry.getArguments().getString("timeMesh") != "true") return
+        val map = RoomMap()
+        val origin = Point(0f, 0f, 0f)
+        val up = Point(0f, 1f, 0f)
+        val k = CameraIntrinsicsData(160, 90, 120f, 120f, 80f, 45f)
+        val depth = MiniDepth(1, 1, shortArrayOf(5000), k)
+        repeat(2) { pass ->
+            map.begin(1L + pass, origin.copy(x = pass * .08f))
+            for (side in 0..3) {
+                val axes = RoomPose(origin, side * Math.PI.toFloat() / 2, 0f)
+                val n = axes.shift(0f, 0f, -1f).eye
+                for (i in -39..39) for (j in -22..22) {
+                    map.observe(axes.shift(i * .1f, j * .1f, 4f).eye, 0f, { n }) { 0x8597bc }
+                }
+            }
+        }
+        repeat(150) { i ->
+            val axes = RoomPose(origin, (i % 4) * Math.PI.toFloat() / 2, 0f)
+            val pose = LensPose(axes.shift((i / 4 % 7 - 3) * .55f, 0f, 0f).eye,
+                axes.right, up, axes.shift(0f, 0f, -1f).eye)
+            map.coverage.onPhotoKept(CoveragePhoto(i, pose, k, depth), null, map.marks)
+        }
+        val tiles = map.marks.count { it.level != CoverageLevel.MISSING }
+        check(tiles > 3000)
+        withGl(1080, 2160) {
+            val mesh = LiveMesh()
+            val projection = FloatArray(16)
+            android.opengl.Matrix.frustumM(projection, 0, -.035f, .035f, -.07f, .07f, .1f, 30f)
+            val view = FloatArray(16)
+            val vp = FloatArray(16)
+            val buf = ByteBuffer.allocateDirect(160 * 90 * 2).order(ByteOrder.nativeOrder())
+            repeat(160 * 90) { buf.putShort(it * 2, 5000) }
+            val grid = DepthGrid(160, 90, buf, 320, 2)
+            glViewport(0, 0, 1080, 2160)
+            val times = LongArray(120)
+            repeat(140) { i ->
+                val start = System.nanoTime()
+                android.opengl.Matrix.setRotateM(view, 0, i * .5f, 0f, 1f, 0f)
+                android.opengl.Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
+                glClear(GL_COLOR_BUFFER_BIT)
+                mesh.draw(map, vp, view, 1f, grid, k)
+                glFinish()
+                if (i >= 20) times[i - 20] = System.nanoTime() - start
+            }
+            assertEquals(GL_NO_ERROR, glGetError())
+            times.sort()
+            val stats = "tiles=$tiles frames=150 p50us=${times[60]/1000} p95us=${times[114]/1000}"
+            InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply { putString("mesh", stats) })
+        }
+    }
+
     private fun <T> renderSplats(width: Int, height: Int, cloud: SplatCloud, start: RoomPose, block: SplatRenderer.(draw: (RoomPose) -> IntArray) -> T): T {
         val sorted = Semaphore(0)
         val renderer = SplatRenderer(cloud, start) { sorted.release() }

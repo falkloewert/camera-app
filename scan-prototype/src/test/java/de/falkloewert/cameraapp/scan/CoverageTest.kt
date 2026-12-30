@@ -94,6 +94,48 @@ class CoverageTest {
         assertEquals(CoverageLevel.MISSING, map.marks.single().level)
     }
 
+    @Test fun replacementAcrossAll150SlotsPreservesCompletedWallAndUpdatesFrames() {
+        val map = RoomMap()
+        confirm(map)
+        val selector = CaptureSelector()
+        for (i in 0 until 150) {
+            // The three contributing photos use all three 64-bit words.
+            val x = when (i) {
+                0 -> -.4f
+                65 -> 0f
+                149 -> .4f
+                else -> 5f + .12f * i
+            }
+            val pick = selector.evaluate(i.toLong(), pose(x), k, sharp) as CaptureDecision.Keep
+            assertTrue(selector.complete(pick, depth, true, map))
+        }
+        val pick = selector.evaluate(200, pose(-5f), k, sharp) {
+            map.coverage.canEvict(it.id, map.marks)
+        } as CaptureDecision.Keep
+        assertTrue(selector.complete(pick, depth, true, map))
+        val ids = map.coverage.photos.map { it.id }
+        assertEquals(150, ids.size)
+        assertTrue(ids.containsAll(listOf(0, 65, 149, 150)))
+        assertFalse(ids.contains(checkNotNull(pick.evicted).id))
+        assertEquals(CoverageLevel.ENOUGH, map.marks.single().level)
+    }
+
+    @Test fun newPointWhileWritingCanVetoReplacement() {
+        val map = RoomMap()
+        val selector = CaptureSelector(3)
+        for (x in listOf(-.4f, 0f, .4f)) {
+            val pick = selector.evaluate(0, pose(x), k, sharp) as CaptureDecision.Keep
+            selector.complete(pick, depth, true, map)
+        }
+        val pending = selector.evaluate(1, pose(4f), k, sharp) {
+            map.coverage.canEvict(it.id, map.marks)
+        } as CaptureDecision.Keep
+        confirm(map)
+        assertFalse(selector.complete(pending, depth, true, map))
+        assertEquals(CoverageLevel.ENOUGH, map.marks.single().level)
+        assertEquals(listOf(0, 1, 2), selector.frames.map { it.id })
+    }
+
     @Test fun emptySectorStaysOpenUntilItsOwnWallHasThreeViews() {
         val survey = Survey()
         survey.aim(eye, wall)

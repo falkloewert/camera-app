@@ -15,8 +15,7 @@ private const val MAX_VIEW_Z = 6.0f
 internal enum class CoverageLevel(val byteValue: Byte) {
     MISSING(0),
     FEW(1),
-    ENOUGH(2);
-
+    ENOUGH(2),
 }
 
 /** Nearest valid return per tile. At mixed edges prefer a missed view to seeing through a wall. */
@@ -135,6 +134,8 @@ internal class Visibility {
 internal class CoverageTracker {
     private val slots = arrayOfNulls<CoveragePhoto>(MAX_CAPTURE_FRAMES)
     private val indices = mutableMapOf<Int, Int>()
+    private val witnesses = Array(MAX_CAPTURE_FRAMES) { ArrayList<RoomMap.Mark>() }
+    private var indexDirty = true
     val photos get() = slots.filterNotNull()
     val count get() = indices.size
     var revision = 0
@@ -146,6 +147,7 @@ internal class CoverageTracker {
             if (CoverageModel.sees(photo, mark)) mark.visibility.slots.set(i)
         }
         findTriple(mark)
+        indexDirty = true
     }
 
     fun onPhotoKept(photo: CoveragePhoto, evictedId: Int?, marks: Collection<RoomMap.Mark>) {
@@ -158,13 +160,23 @@ internal class CoverageTracker {
             v.slots.set(i, seen)
             if (i in v.witness || (seen && v.level != CoverageLevel.ENOUGH)) findTriple(mark)
         }
+        indexDirty = true
         revision++
     }
 
     fun canEvict(id: Int, marks: Collection<RoomMap.Mark>): Boolean {
         val slot = indices[id] ?: return false
         // Only a member of the current witness can possibly break coverage.
-        return marks.none { slot in it.visibility.witness && !findTriple(it, exclude = slot) }
+        // Rebuild once for all candidates, including when RoomMap has thinned its grid.
+        if (indexDirty) {
+            for (list in witnesses) list.clear()
+            for (mark in marks) {
+                if (mark.level != CoverageLevel.ENOUGH) continue
+                for (i in mark.visibility.witness) witnesses[i].add(mark)
+            }
+            indexDirty = false
+        }
+        return witnesses[slot].all { findTriple(it, exclude = slot) }
     }
 
     private val x = FloatArray(MAX_CAPTURE_FRAMES)
@@ -191,7 +203,7 @@ internal class CoverageTracker {
                 edges.clear()
                 var j = v.slots.nextSetBit(0)
                 while (j < i) {
-                    if (j != exclude && x[i]*x[j] + y[i]*y[j] + z[i]*z[j] <= PARALLAX_COS) {
+                    if (j != exclude && x[i] * x[j] + y[i] * y[j] + z[i] * z[j] <= PARALLAX_COS) {
                         if (edges.intersects(neighbors[j])) {
                             if (exclude < 0) {
                                 edges.and(neighbors[j])

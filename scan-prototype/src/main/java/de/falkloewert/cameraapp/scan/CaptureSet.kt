@@ -73,6 +73,7 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
         private set
     var evictedRedundant = 0
         private set
+
     private var nextId = 0
     private var lastCaptureNs = Long.MIN_VALUE / 4
     private var prevPoseNs = Long.MIN_VALUE / 4
@@ -211,30 +212,18 @@ internal class CaptureSelector(private val maxFrames: Int = MAX_CAPTURE_FRAMES) 
     }
 
     private fun mostRedundantFrame(canEvict: (CapturedFrame) -> Boolean): Pair<Int, Float>? {
-        // Each candidate is checked at most once, even if every pair is protected.
-        val checked = arrayOfNulls<Boolean>(accepted.size)
-        fun safe(i: Int) = checked[i] ?: canEvict(accepted[i]).also { checked[i] = it }
-        var bestVictim = -1
-        var bestDist = Float.MAX_VALUE
-        for (i in 0 until accepted.size) {
-            val pi = accepted[i].pose
+        val distance = FloatArray(accepted.size) { Float.MAX_VALUE }
+        for (i in accepted.indices) {
             for (j in i + 1 until accepted.size) {
-                val d = combinedDistance(pi, accepted[j].pose)
-                if (d >= bestDist) continue
-                val first = if (accepted[i].sharpness <= accepted[j].sharpness) i else j
-                val second = if (first == i) j else i
-                val chosen = when {
-                    safe(first) -> first
-                    safe(second) -> second
-                    else -> -1
-                }
-                if (chosen >= 0) {
-                    bestDist = d
-                    bestVictim = chosen
-                }
+                val d = combinedDistance(accepted[i].pose, accepted[j].pose)
+                distance[i] = minOf(distance[i], d)
+                distance[j] = minOf(distance[j], d)
             }
         }
-        return if (bestVictim >= 0) bestVictim to bestDist else null
+        // Check the closest pair first. Usually only one candidate needs a visibility check.
+        val ranked = accepted.indices.sortedWith(compareBy<Int> { distance[it] }.thenBy { accepted[it].sharpness })
+        val index = ranked.firstOrNull { canEvict(accepted[it]) } ?: return null
+        return index to distance[index]
     }
 
     companion object {
