@@ -60,13 +60,10 @@ internal object PointCloudFile {
         require(element.startsWith("element vertex "))
         val count = requireNotNull(element.removePrefix("element vertex ").toIntOrNull())
         require(count in 1..POINT_BUDGET)
-        val fields = ArrayList<String>()
-        while (true) {
-            val next = line()
-            if (next == "end_header") break
-            fields += next
-        }
-        require(fields == HEADER_LINES.drop(2))
+        val expected = HEADER_LINES.drop(2)
+        val fields = List(expected.size) { line() }
+        require(fields == expected)
+        while (line() != "end_header") Unit
         val data = ByteBuffer.allocate(count * BYTES).order(ByteOrder.LITTLE_ENDIAN)
         stream.readFully(data.array())
         fun color() = data.get().toInt() and 255
