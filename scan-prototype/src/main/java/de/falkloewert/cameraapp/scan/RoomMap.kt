@@ -17,6 +17,9 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
     private data class Cell(val x: Int, val y: Int, val z: Int)
     private data class Candidate(val point: Point, val eye: Point, val forward: Point?, val timestamp: Long)
     class Mark(val point: Point, val born: Float, val normal: Point = Point(0f, 0f, 1f)) {
+        // Each edge belongs to its newer endpoint. References are rebuilt on grid thinning.
+        val links = arrayOfNulls<Mark>(3)
+        var vertex = -1
         val visibility = Visibility()
         val level get() = visibility.level
     }
@@ -33,6 +36,31 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
     val marks: Collection<Mark> get() = confirmed.values
     var totalAdded = 0
         private set
+    private val nearby = arrayOfNulls<Mark>(6)
+
+    // Keep a sparse wire surface. Avoid links across a depth step or around a corner.
+    private fun connect(mark: Mark, count: Int) {
+        mark.links.fill(null)
+        val p = mark.point
+        val n = mark.normal
+        for (i in 0 until count) {
+            val other = checkNotNull(nearby[i])
+            val q = other.point
+            val m = other.normal
+            if (n.x * m.x + n.y * m.y + n.z * m.z < .55f) continue
+            val offset = (q.x - p.x) * n.x + (q.y - p.y) * n.y + (q.z - p.z) * n.z
+            if (abs(offset) > spacing * .65f) continue
+            val d = p.distance2(q)
+            for (j in mark.links.indices) {
+                val current = mark.links[j]
+                if (current != null && p.distance2(current.point) <= d) continue
+                for (k in mark.links.lastIndex downTo j + 1) mark.links[k] = mark.links[k - 1]
+                mark.links[j] = other
+                break
+            }
+        }
+    }
+
     private var lastTime = 0L
     private var lastEye: Point? = null
     private var translated = false
@@ -113,10 +141,16 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
             val near = confirmed[Cell(key.x + x, key.y + y, key.z + z)] ?: continue
             val distance = mid.distance2(near.point)
             if (distance < .64f * scale2) return false
-            if (distance < 2.25f * scale2 && ++neighbours >= 6) return false
+            if (distance < 2.25f * scale2) {
+                nearby[neighbours++] = near
+                if (neighbours >= nearby.size) return false
+            }
         }
         totalAdded++
-        confirmed[key] = Mark(mid.copy(rgb = color()), seconds, normal()).also(coverage::onPointAdded)
+        val mark = Mark(mid.copy(rgb = color()), seconds, normal())
+        connect(mark, neighbours)
+        coverage.onPointAdded(mark)
+        confirmed[key] = mark
         if (confirmed.size >= budget) {
             pending.clear()
             do {
@@ -125,6 +159,19 @@ internal class RoomMap(private val budget: Int = POINT_BUDGET) {
                 confirmed.clear()
                 for (mark in previous) confirmed.putIfAbsent(cell(mark.point), mark)
             } while (confirmed.size > budget * 3 / 4)
+            for (m in confirmed.values) m.vertex = -1
+            var index = 0
+            for ((cell, m) in confirmed) {
+                var count = 0
+                for (dx in -1..1) for (dy in -1..1) for (dz in -1..1) {
+                    val prev = confirmed[Cell(cell.x + dx, cell.y + dy, cell.z + dz)] ?: continue
+                    if (prev.vertex < 0 || count == nearby.size) continue
+                    if (prev.point.distance2(m.point) < 2.25f * spacing * spacing) nearby[count++] = prev
+                }
+                connect(m, count)
+                m.vertex = index++
+            }
+            nearby.fill(null)
         }
         return true
     }

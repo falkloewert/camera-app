@@ -67,6 +67,7 @@ internal class RoomRenderer(
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) = guarded {
         glViewport(0, 0, w, h)
+        mesh.resize(w, h)
         width = w
         height = h
         lastRotation = -1
@@ -111,7 +112,7 @@ internal class RoomRenderer(
             frame.acquireCameraImage()
         } catch (_: NotYetAvailableException) { null } else null
         image.use {
-            if (direct && image == null) return preview.draw(gain)
+            if (direct && image == null) return preview.draw()
             preview.prepare(frame, image, direct)
             if (probe && image != null) {
                 nextProbe = now + 700
@@ -120,7 +121,7 @@ internal class RoomRenderer(
                 if (black >= 2) direct = true
             }
         }
-        preview.draw(gain)
+        preview.draw()
     }
 
     private fun Image.meanLuma(): Int {
@@ -221,7 +222,7 @@ internal class RoomRenderer(
                 }
             }
             if (depth != null) lastDepth = depth.timestamp
-            mesh.draw(map, vp, view, seconds, lens?.grid, lens?.k)
+            mesh.draw(map, vp, view, seconds, lens?.grid, lens?.k, gain)
             if (now >= nextUpdate) {
                 plan = survey.snapshot(map.marks)
                 val center = lens?.centerLevel(map.marks, view)

@@ -109,4 +109,18 @@ class RoomMapTest {
         assertEquals(size + 1, map.marks.size)
         assertEquals(1.5f, map.marks.last().point.x)
     }
+
+    @Test fun wireConnectsNearbyWallPointsButNotASeparateSurfaceOrCorner() {
+        repeat(2) { pass ->
+            map.begin(1L + pass, if (pass == 0) start else side)
+            map.observe(wall, 0f)
+            map.observe(wall.copy(x = .1f), 0f)
+            map.observe(wall.copy(z = -1.9f), 0f)
+            map.observe(wall.copy(y = .1f), 0f, normal = { Point(1f, 0f, 0f) })
+        }
+        val marks = map.marks.toList()
+        assertEquals(listOf(marks[0]), marks[1].links.filterNotNull())
+        assertTrue(marks[2].links.filterNotNull().isEmpty())
+        assertTrue(marks[3].links.filterNotNull().isEmpty())
+    }
 }

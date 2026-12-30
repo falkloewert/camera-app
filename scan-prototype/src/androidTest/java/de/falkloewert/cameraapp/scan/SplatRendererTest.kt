@@ -65,7 +65,7 @@ class SplatRendererTest {
 
     @Test fun liveTilesFollowCameraAndRespectDepthAndPhotoFrames() = withGl(256, 256) {
         val map = RoomMap()
-        val mesh = LiveMesh()
+        val mesh = LiveMesh().apply { resize(256, 256) }
         val k = CameraIntrinsicsData(32, 18, 24f, 24f, 16f, 9f)
         val depth = MiniDepth(1, 1, shortArrayOf(2000), k)
         val origin = Point(0f, 0f, 0f)
@@ -89,7 +89,8 @@ class SplatRendererTest {
             val data = ByteBuffer.allocateDirect(2).order(ByteOrder.nativeOrder())
             data.putShort(0, mm.toShort())
             glViewport(0, 0, 256, 256)
-            glClearColor(0f, 0f, 0f, 1f)
+            // The camera is blue-green. The saved wall is red and must never paint over it.
+            glClearColor(0f, .8f, .4f, 1f)
             glClear(GL_COLOR_BUFFER_BIT)
             mesh.draw(map, vp, view, 1f, DepthGrid(1, 1, data, 2, 2), k)
             assertEquals(GL_NO_ERROR, glGetError())
@@ -97,20 +98,55 @@ class SplatRendererTest {
             glReadPixels(0, 128, 256, 1, GL_RGBA, GL_UNSIGNED_BYTE, row)
             return IntArray(256).also { row.asIntBuffer().get(it) }
         }
-        assertColor(0f, 0f, 0f, draw()[128])
+        fun assertDark(pixel: Int) = assertColor(0f, .144f, .072f, pixel)
+        assertDark(draw()[128])
         add(0, 0f)
-        val pale = draw()[128]
-        assertTrue((pale ushr 16 and 255) in 10..120)
+        assertColor(0f, .448f, .224f, draw()[128])
         add(1, -.4f)
         add(2, .4f)
-        assertColor(1f, 0f, 0f, draw()[128])
+        assertColor(0f, .8f, .4f, draw()[128])
         val moved = draw(.25f)
-        assertColor(1f, 0f, 0f, moved[96])
-        assertColor(0f, 0f, 0f, moved[128])
-        assertColor(0f, 0f, 0f, draw(mm = 1000)[128])
+        assertColor(0f, .8f, .4f, moved[96])
+        assertDark(moved[128])
+        assertDark(draw(mm = 1000)[128])
         add(3, .25f, -1f)
-        assertTrue(draw().slice(177..207).any { (it ushr 16 and 255) > 30 })
-        assertTrue(draw(mm = 500).all { it ushr 8 == 0 })
+        assertTrue(draw().slice(177..207).any { (it ushr 24) > 30 })
+        draw(mm = 500).forEach { assertDark(it) }
+    }
+
+    @Test fun overlappingPatchesRevealOneContinuousWallAndLeaveGapDark() = withGl(256, 256) {
+        val map = RoomMap()
+        val mesh = LiveMesh().apply { resize(256, 256) }
+        val k = CameraIntrinsicsData(32, 18, 24f, 24f, 16f, 9f)
+        val depth = MiniDepth(1, 1, shortArrayOf(2000), k)
+        val origin = Point(0f, 0f, 0f)
+        repeat(2) { pass ->
+            map.begin(1L + pass, origin.copy(x = pass * .08f))
+            for (i in -6..6) {
+                if (i in -1..1) continue
+                // Deliberately stagger depth so overlap order differs across the wall.
+                map.observe(Point(.1f * i, 0f, -2f + .02f * (i and 1)), 0f)
+            }
+        }
+        val pose = LensPose(origin, Point(1f, 0f, 0f), Point(0f, 1f, 0f), Point(0f, 0f, 1f))
+        map.coverage.onPhotoKept(CoveragePhoto(0, pose, k, depth), null, map.marks)
+        val view = FloatArray(16)
+        val vp = FloatArray(16)
+        android.opengl.Matrix.setIdentityM(view, 0)
+        android.opengl.Matrix.frustumM(vp, 0, -.05f, .05f, -.05f, .05f, .1f, 10f)
+        glViewport(0, 0, 256, 256)
+        glClearColor(.8f, .4f, .2f, 1f)
+        glClear(GL_COLOR_BUFFER_BIT)
+        mesh.draw(map, vp, view, 1f, null, null)
+        val pixels = ByteBuffer.allocateDirect(256 * 10 * 4).order(ByteOrder.BIG_ENDIAN)
+        glReadPixels(0, 123, 256, 10, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
+        assertEquals(GL_NO_ERROR, glGetError())
+        // Away from the one-pixel wire there must be no seams, even at depth changes.
+        for (x in 55..98) assertColor(.448f, .224f, .112f, pixels.getInt(x * 4))
+        for (x in 158..201) assertColor(.448f, .224f, .112f, pixels.getInt(x * 4))
+        assertColor(.144f, .072f, .036f, pixels.getInt(128 * 4))
+        val wireRows = (0..9).count { (pixels.getInt((it * 256 + 74) * 4) ushr 24) > 125 }
+        assertEquals(1, wireRows)
     }
 
     /** Optional device timing of just the mesh pass. No camera, tracking, disk or private data. */
@@ -140,7 +176,7 @@ class SplatRendererTest {
         val tiles = map.marks.count { it.level != CoverageLevel.MISSING }
         check(tiles > 3000)
         withGl(1080, 2160) {
-            val mesh = LiveMesh()
+            val mesh = LiveMesh().apply { resize(1080, 2160) }
             val projection = FloatArray(16)
             android.opengl.Matrix.frustumM(projection, 0, -.035f, .035f, -.07f, .07f, .1f, 30f)
             val view = FloatArray(16)
