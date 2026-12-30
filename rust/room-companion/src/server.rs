@@ -1,5 +1,5 @@
 use crate::archive::MAX_ZIP_BYTES;
-use crate::auth::{AuthStore, TlsIdentity};
+use crate::auth::{now_unix, AuthStore, TlsIdentity};
 use crate::jobs::{JobError, JobManager, StartOutcome};
 use crate::net::is_allowed_peer;
 use rustls::{ServerConnection, StreamOwned};
@@ -10,7 +10,7 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -21,6 +21,8 @@ pub struct ServerContext {
     pub auth: AuthStore,
     pub jobs: JobManager,
     pub tmp_dir: PathBuf,
+    /// When each paired phone last asked for something, by token id. Starts empty with the server.
+    pub last_seen: Mutex<HashMap<String, u64>>,
 }
 
 pub struct ServerHandle {
@@ -91,14 +93,14 @@ pub fn start_server(
     })
 }
 
-struct RequestHead {
-    method: String,
-    path: String,
-    headers: HashMap<String, String>,
+pub(crate) struct RequestHead {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) headers: HashMap<String, String>,
     leftover: Vec<u8>,
 }
 
-fn read_request_head<R: Read>(stream: &mut R) -> io::Result<Option<RequestHead>> {
+pub(crate) fn read_request_head<R: Read>(stream: &mut R) -> io::Result<Option<RequestHead>> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     let header_end = loop {
@@ -318,6 +320,10 @@ fn handle_connection(
     let Some(device) = ctx.auth.verify_token(token) else {
         return write_error(&mut tls, "401 Unauthorized", "invalid token");
     };
+    ctx.last_seen
+        .lock()
+        .unwrap()
+        .insert(device.token_id.clone(), now_unix());
 
     if req.method == "POST" && req.path == "/v1/unpair" {
         let _ = ctx.auth.revoke_token(token);
@@ -354,7 +360,12 @@ fn handle_connection(
                     let _ = fs::remove_file(&tmp_zip);
                     return write_error(&mut tls, "400 Bad Request", &e.to_string());
                 }
-                let start_res = ctx.jobs.start_or_attach(&device.token_id, stamp, &tmp_zip);
+                let start_res = ctx.jobs.start_or_attach(
+                    &device.token_id,
+                    &device.device_name,
+                    stamp,
+                    &tmp_zip,
+                );
                 let _ = fs::remove_file(&tmp_zip);
                 return match start_res {
                     Ok(StartOutcome::Started(st)) => write_json(&mut tls, "202 Accepted", &st),

@@ -28,7 +28,7 @@
         <item quantity="one">%1$d point</item>
         <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="storage">Photos stay on this phone until you delete the scan, or are sent directly to your paired computer on your local network to develop. Point clouds and 3D rooms in Downloads → Room scans may reveal private details.</string>
+    <string name="storage">Photos stay on this phone until you delete the scan, or are sent directly to your paired computer on your local network to develop. The computer keeps photos and 3D room until you delete them there. Point clouds and 3D rooms in Downloads → Room scans may reveal private details.</string>
     <string name="gallery">Saved scans</string>
     <string name="next_area">Move to a new part of the room</string>
     <string name="loading">Opening scan…</string>
@@ -80,7 +80,7 @@
     <string name="pair_title">Pair computer</string>
     <string name="pair_scan_qr">Scan QR</string>
     <string name="pair_paste_link">Paste link</string>
-    <string name="pair_hint_qr">Run “room-companion pair” on your computer and point the camera at the QR code.</string>
+    <string name="pair_hint_qr">On your computer, open 127.0.0.1:7421 and click “Pair phone”. Then point the camera at the QR code.</string>
     <string name="pair_hint_paste">Paste the full roomscan://pair?… link from “room-companion pair”.</string>
     <string name="pair_link_label">Pairing link</string>
     <string name="pair_connect">Connect</string>
