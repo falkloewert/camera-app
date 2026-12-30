@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import kotlin.math.*
 
-internal const val MAX_CAPTURE_FRAMES = 150
+internal const val MAX_CAPTURE_FRAMES = 300
 private const val MIN_CAPTURE_INTERVAL_NS = 220_000_000L
 private const val MAX_LINEAR_SPEED_MPS = 0.55f
 private const val MAX_ANGULAR_SPEED_RAD_S = 0.56f // ~32 deg/s

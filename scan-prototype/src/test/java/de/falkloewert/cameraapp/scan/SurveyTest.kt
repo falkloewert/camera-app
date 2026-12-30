@@ -62,7 +62,7 @@ class SurveyTest {
     @Test fun aggregateReportsIncludeEmptyScansAndFirstConfirmation() {
         val report = ScanReport()
         val survey = Survey()
-        assertTrue(report.summary("pause", 340, 0, survey).contains("points=0 firstPointMs=-1"))
+        assertTrue(report.summary("background", 340, 0, survey).contains("points=0 firstPointMs=-1"))
         report.sample(RoomMap.Sample.PAN)
         report.sample(RoomMap.Sample.STEP)
         report.points(0, 500)

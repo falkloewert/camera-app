@@ -55,9 +55,6 @@ internal class CaptureRecorder(private val rootDir: File) {
     }
 
     val count get() = map.coverage.count
-    /** Also counts photos which replaced another one. */
-    var shots = 0
-        private set
     val movingFast get() = selector.isMovingTooFast()
 
     // Called on the GL thread or, after pausing GL, on the saving thread.
@@ -71,7 +68,6 @@ internal class CaptureRecorder(private val rootDir: File) {
         val kept = selector.complete(job.decision, job.depth, written, map)
         val obsolete = if (kept) job.decision.evicted else job.decision.frame
         if (obsolete != null) writer.execute { File(imagesDir, obsolete.fileName).delete() }
-        if (kept) shots++
         return kept
     }
 

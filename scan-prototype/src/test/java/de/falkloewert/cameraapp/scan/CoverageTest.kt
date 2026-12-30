@@ -90,28 +90,29 @@ class CoverageTest {
         assertEquals(CoverageLevel.MISSING, map.marks.single().level)
     }
 
-    @Test fun replacementAcrossAll150SlotsPreservesCompletedWallAndUpdatesFrames() {
+    @Test fun replacementAcrossAllSlotsPreservesCompletedWallAndUpdatesFrames() {
         val map = RoomMap()
         confirm(map)
         val selector = CaptureSelector()
-        for (i in 0 until 150) {
-            // The three contributing photos use all three 64-bit words.
+        val last = MAX_CAPTURE_FRAMES - 1
+        for (i in 0..last) {
+            // The three contributing photos lie in different 64-bit words.
             val x = when (i) {
                 0 -> -.4f
                 65 -> 0f
-                149 -> .4f
+                last -> .4f
                 else -> 5f + .12f * i
             }
             val pick = selector.evaluate(i.toLong(), pose(x), k, sharp) as CaptureDecision.Keep
             assertTrue(selector.complete(pick, depth, true, map))
         }
-        val pick = selector.evaluate(200, pose(-5f), k, sharp) {
+        val pick = selector.evaluate(1000, pose(-5f), k, sharp) {
             map.coverage.canEvict(it.id, map.marks)
         } as CaptureDecision.Keep
         assertTrue(selector.complete(pick, depth, true, map))
         val ids = map.coverage.photos.map { it.id }
-        assertEquals(150, ids.size)
-        assertTrue(ids.containsAll(listOf(0, 65, 149, 150)))
+        assertEquals(MAX_CAPTURE_FRAMES, ids.size)
+        assertTrue(ids.containsAll(listOf(0, 65, last, last + 1)))
         assertFalse(ids.contains(checkNotNull(pick.evicted).id))
         assertEquals(CoverageLevel.ENOUGH, map.marks.single().level)
     }

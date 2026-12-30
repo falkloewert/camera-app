@@ -13,7 +13,9 @@ private const val TRUNCATION = .12f
 private const val BEHIND = 2 * TRUNCATION
 private const val MAX_WEIGHT = 60f
 private const val WEIGHT_UNIT = 1f / 512
-private const val KNOWN = 3 * 512 // Three close and steady measurements.
+/** Smoothed depth is partly guessed. Measured depth is about a quarter more accurate and has to prevail. */
+private const val GUESSED = .25f
+private const val KNOWN = 3 * 128 // Three close and steady guesses.
 private const val DISTANCE_UNIT = 1f / 32767
 private const val EDGE = .10f
 private const val FAR = 4.5f
@@ -33,6 +35,9 @@ internal class DepthFrame {
         private set
     var rgb = IntArray(0)
         private set
+    /** Pixels with measured depth instead of smoothed depth. */
+    var measured = BooleanArray(0)
+        private set
     lateinit var k: CameraIntrinsicsData
     lateinit var pose: LensPose
 
@@ -42,8 +47,19 @@ internal class DepthFrame {
         if (mm.size != w * h) {
             mm = ShortArray(w * h)
             rgb = IntArray(w * h)
+            measured = BooleanArray(w * h)
         }
         rgb.fill(-1)
+        measured.fill(false)
+    }
+
+    /** Prefers raw depth wherever ARCore is confident of it. */
+    fun prefer(raw: ShortArray, confidence: ByteArray) {
+        if (raw.size != mm.size || confidence.size != mm.size) return
+        for (i in mm.indices) if (raw[i] != 0.toShort() && confidence[i] < 0) { // 128 to 255 as an unsigned byte
+            mm[i] = raw[i]
+            measured[i] = true
+        }
     }
 }
 
@@ -136,7 +152,7 @@ internal class RoomFusion {
             if (d < 300 || d > FAR * 1000) continue
             val jump = max(max(abs(at(i - 1) - d), abs(at(i + 1) - d)), max(abs(at(i - w) - d), abs(at(i + w) - d)))
             val r = jump / (d * EDGE)
-            if (r < 1) quality[i] = (1 - r * r) * min(1f, 2.25e6f / (d.toFloat() * d))
+            if (r < 1) quality[i] = (1 - r * r) * min(1f, 2.25e6f / (d.toFloat() * d)) * if (frame.measured[i]) 1f else GUESSED
         }
     }
 
@@ -345,8 +361,10 @@ internal class RoomFusion {
             for (axis in 0..2) {
                 val other = state[i + if (axis == 0) 1 else if (axis == 1) 9 else 81]
                 if (own + other != 3 || other == 0) continue
-                // The four cells around this voxel edge.
-                for (turn in 0..3) {
+                // The four cells around this voxel edge, counterclockwise as seen from the free space.
+                val reverse = (own == 1) != (axis == 1)
+                for (step in 0..3) {
+                    val turn = if (reverse) 3 - step else step
                     val a = if (turn == 1 || turn == 2) 0 else -1
                     val b = if (turn >= 2) 0 else -1
                     scratchQuads[q++] = when (axis) {

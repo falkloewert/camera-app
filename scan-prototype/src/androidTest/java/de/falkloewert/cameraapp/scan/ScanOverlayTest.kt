@@ -28,37 +28,70 @@ class ScanOverlayTest {
         survey.confirmDirection()
         survey.aim(Point(.8f, 0f, 0f), Point(.5f, 0f, -.866f))
         val wall = List(48) { RoomMap.Mark(Point(it * .1f - 2f, 0f, -2f)) }
-        val guide = Guide(R.string.offset, survey.snapshot(wall), 12, shots = 1)
+        val guide = Guide(R.string.offset, survey.snapshot(wall), 12)
         var stopped = false
+        var paused = false
         compose.activityRule.scenario.onActivity { activity ->
-            activity.setContent { CameraAppTheme { ScanOverlay(guide) { stopped = true } } }
+            activity.setContent { CameraAppTheme { ScanOverlay(guide, false, { paused = it }, { }) { stopped = true } } }
         }
         compose.onNodeWithContentDescription("Room map · Directions with photos 0 · Enough views 0").assertIsDisplayed()
         compose.onNodeWithText("Photos 12").assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.offset)).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Pause photos and show the room").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(paused) }
         compose.onNodeWithContentDescription("Stop room scan").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(stopped) }
     }
 
-    @Test fun everyPhotoFlashesOnceAlsoWhenItReplacesAnother() {
-        val guide = mutableStateOf(Guide(0, null, 150, shots = 150))
+    private fun show(guide: () -> Guide, paused: Boolean = false, turn: (Float) -> Unit = { }) {
         compose.activityRule.scenario.onActivity { activity ->
-            activity.setContent { CameraAppTheme { Box(Modifier.fillMaxSize().background(Color.Black)) { ScanOverlay(guide.value) { } } } }
+            activity.setContent {
+                CameraAppTheme { Box(Modifier.fillMaxSize().background(Color.Black)) { ScanOverlay(guide(), paused, { }, turn) { } } }
+            }
         }
         compose.waitForIdle()
-        fun picture() = compose.onRoot().captureToImage().asAndroidBitmap()
-        fun edge(picture: Bitmap) = picture.getPixel(picture.width / 100, picture.height / 2) and 255
-        assertEquals(0, edge(picture()))
-        compose.mainClock.autoAdvance = false
-        // The number stays at 150, the photo still counts.
-        compose.runOnUiThread { guide.value = guide.value.copy(shots = 151) }
-        compose.mainClock.advanceTimeBy(80)
-        val bright = picture()
+    }
+
+    private fun picture(name: String): Bitmap = compose.onRoot().captureToImage().asAndroidBitmap().also {
         if (InstrumentationRegistry.getArguments().getString("picture") == "true") {
-            File(compose.activity.filesDir, "flash.png").outputStream().use { bright.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            File(compose.activity.filesDir, name).outputStream().use { out -> it.compress(Bitmap.CompressFormat.PNG, 100, out) }
         }
-        assertTrue("${edge(bright)}", edge(bright) > 180)
+    }
+
+    private fun edge(picture: Bitmap) = picture.getPixel(picture.width / 100, picture.height / 2) and 255
+
+    @Test fun everyAddedPhotoFlashesOnce() {
+        val guide = mutableStateOf(Guide(0, null, 10))
+        show({ guide.value })
+        assertEquals(0, edge(picture("calm.png")))
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { guide.value = guide.value.copy(views = 11) }
+        compose.mainClock.advanceTimeBy(80)
+        val bright = edge(picture("flash.png"))
+        assertTrue("$bright", bright > 180)
         compose.mainClock.advanceTimeBy(600)
-        assertEquals(0, edge(picture()))
+        assertEquals(0, edge(picture("calm.png")))
+    }
+
+    @Test fun fullScanSaysSoAndStopsFlashing() {
+        val guide = mutableStateOf(Guide(R.string.photo_limit, null, MAX_CAPTURE_FRAMES))
+        show({ guide.value })
+        compose.onNodeWithText("Photos 300 · Full").assertIsDisplayed()
+        compose.onNodeWithText("All 300 photos taken · Stop to save the room").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        // What a silent swap publishes: the same number.
+        compose.runOnUiThread { guide.value = guide.value.copy(plan = null) }
+        compose.mainClock.advanceTimeBy(80)
+        assertEquals(0, edge(picture("full.png")))
+    }
+
+    @Test fun pausedScanTurnsWithTheFingerAndOffersToContinue() {
+        var turned = 0f
+        show({ Guide(R.string.paused, null, 40) }, paused = true) { turned += it }
+        compose.onNodeWithContentDescription("Continue taking photos").assertIsDisplayed()
+        compose.onNodeWithText("Paused · Yellow and empty areas need photos · Drag to turn").assertIsDisplayed()
+        compose.onRoot().performTouchInput { swipe(center, centerRight, 200) }
+        compose.runOnIdle { assertTrue("$turned", turned < -.5f) }
+        picture("paused.png")
     }
 }

@@ -58,7 +58,11 @@ class ScanActivity : ComponentActivity() {
                     val view = surface
                     val points = library.points
                     when {
-                        view != null -> Viewfinder(view, guide) { stop(it) }
+                        view != null -> Viewfinder(
+                            view, guide,
+                            pause = { renderer?.pause(it) },
+                            turn = { renderer?.turnModel(it) },
+                        ) { stop(it) }
                         pairing -> PairComputerScreen(
                             hasCameraPermission = hasPermission(),
                             busy = library.pairingBusy,
@@ -205,7 +209,7 @@ class ScanActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        if (surface != null) stop("pause")
+        if (surface != null) stop("background")
         super.onPause()
     }
 

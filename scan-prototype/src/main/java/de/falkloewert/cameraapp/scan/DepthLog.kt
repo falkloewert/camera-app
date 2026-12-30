@@ -12,7 +12,7 @@ private const val INTERVAL_NS = 200_000_000L
  * They never leave the phone on their own and vanish with the scan. The raw image shows whether it would do better.
  */
 internal class DepthLog(private val file: File, private val writer: Executor) {
-    class Raw(val mm: DepthGrid, val confidence: ByteArray)
+    class Raw(val mm: ShortArray, val confidence: ByteArray)
 
     private var out: DataOutputStream? = null
     private var last = 0L
@@ -24,7 +24,7 @@ internal class DepthLog(private val file: File, private val writer: Executor) {
     fun add(timestampNs: Long, frame: DepthFrame, raw: Raw?) {
         last = timestampNs
         val smooth = frame.mm.clone()
-        val rough = raw?.let { ShortArray(it.mm.width * it.mm.height).also(it.mm::copyTo) }
+        val rough = raw?.mm
         val sure = raw?.confidence
         val k = frame.k
         val p = frame.pose

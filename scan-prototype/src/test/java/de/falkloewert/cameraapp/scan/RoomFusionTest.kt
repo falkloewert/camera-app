@@ -63,6 +63,42 @@ class RoomFusionTest {
         assertTrue(points.filter { it.z > -1.65f }.all { abs(it.x) < .36f && abs(it.y) < .36f })
     }
 
+    /** The paused view leaves out what faces away, so every triangle has to face the free space. */
+    @Test fun trianglesFaceTheCameraOnEverySideOfAnObject() {
+        val fusion = RoomFusion()
+        repeat(60) { fusion.integrate(frame(it * .02f - .6f, 2.5f, box = 1.5f)) }
+        fusion.mesh()
+        val sides = IntArray(3)
+        for ((a, b, c) in shown().chunked(3)) {
+            val ux = b.x - a.x; val uy = b.y - a.y; val uz = b.z - a.z
+            val vx = c.x - a.x; val vy = c.y - a.y; val vz = c.z - a.z
+            val n = floatArrayOf(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+            val size = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+            if (size < 1e-6f) continue
+            if (n[2] / size > .8f) sides[0]++
+            if (n[2] / size < -.3f) sides[1]++
+            // The left side of the box looks to the left, the right side to the right.
+            if (abs(n[0]) / size > .8f && abs(a.x) > .2f && a.z > -1.7f && n[0] * a.x < 0) sides[2]++
+        }
+        assertTrue(sides.toList().toString(), sides[0] > 1000 && sides[1] == 0 && sides[2] == 0)
+    }
+
+    @Test fun measuredDepthPrevailsOverGuessedDepth() {
+        val fusion = RoomFusion()
+        repeat(40) {
+            fusion.integrate(frame(it * .01f - .2f, 2f, .1f).apply {
+                // Measured in the left half only, and not trusted in its lower part.
+                val raw = ShortArray(mm.size) { i -> if (i % 160 < 80) 2000 else 0 }
+                prefer(raw, ByteArray(mm.size) { i -> if (i / 160 < 60) 200.toByte() else 90 })
+            })
+        }
+        fusion.mesh()
+        fun depth(x: Float, y: Float) = shown().filter { abs(it.x - x) < .15f && abs(it.y - y) < .1f }.map { -it.z }.average().toFloat()
+        assertEquals(2f, depth(-.7f, .3f), .02f)
+        assertEquals(2.1f, depth(.7f, .3f), .02f)
+        assertEquals(2.1f, depth(-.7f, -.5f), .02f)
+    }
+
     @Test fun oneImageOrASmallFragmentShowsNothing() {
         val fusion = RoomFusion()
         fusion.integrate(frame(0f, 2f))

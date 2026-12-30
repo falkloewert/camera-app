@@ -1,8 +1,14 @@
 package de.falkloewert.cameraapp.scan
 
 import android.opengl.GLES30.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.cos
+import kotlin.math.sin
 
 private const val MASK_SCALE = 4
+/** Camera brightness where nothing is measured or photographed yet. */
+internal const val DARK = .28f
 
 /** The room comes from the full-resolution camera. The measured surface controls how much light gets through. */
 internal class LiveMesh {
@@ -36,8 +42,8 @@ internal class LiveMesh {
             gl_Position = vp * vec4(position, 1.);
             float level = mix(light.x, light.y, progress);
             // Clearest while more photos are needed, bright for a moment when light arrives, calm when done.
-            float ink = level < .5 ? mix(.13, .22, level * 2.) : mix(.22, .11, level * 2. - 1.);
-            ink += .9 * max(0., light.y - light.x);
+            float ink = level < .5 ? mix(.08, .13, level * 2.) : mix(.13, .06, level * 2. - 1.);
+            ink += .7 * max(0., light.y - light.x);
             // Far away the lines move together.
             alpha = min(.85, ink) * clamp(2.2 / gl_Position.w, .35, 1.);
         }
@@ -47,6 +53,46 @@ internal class LiveMesh {
         in float alpha;
         out vec4 frag;
         void main() { frag = vec4(1., 1., 1., alpha); }
+    """)
+    // Without photos strong yellow, with too few viewpoints pale yellow, grey when done.
+    private val model = glProgram("""
+        #version 300 es
+        layout(location=0) in vec3 position;
+        layout(location=1) in vec2 light;
+        uniform mat4 vp;
+        uniform float progress;
+        out vec3 place;
+        out float level;
+        void main() {
+            gl_Position = vp * vec4(position, 1.);
+            place = position;
+            level = mix(light.x, light.y, progress);
+        }
+    """, """
+        #version 300 es
+        precision highp float;
+        in vec3 place;
+        in float level;
+        out vec4 frag;
+        void main() {
+            vec3 normal = normalize(cross(dFdx(place), dFdy(place)));
+            float shade = .55 + .45 * abs(dot(normal, vec3(.36, .8, .48)));
+            vec3 few = vec3(.72, .66, .36);
+            vec3 color = level < .5 ? mix(vec3(1., .91, .36), few, level * 2.) : mix(few, vec3(.5), level * 2. - 1.);
+            frag = vec4(color * shade, 1.);
+        }
+    """)
+    private val sign = glProgram("""
+        #version 300 es
+        layout(location=0) in vec3 position;
+        uniform mat4 vp;
+        void main() { gl_Position = vp * vec4(position, 1.); }
+    """, """
+        #version 300 es
+        precision mediump float;
+        uniform vec3 color;
+        out vec4 frag;
+        void main() { frag = vec4(color, 1.); }
     """)
     private val screen = """
         #version 300 es
@@ -84,7 +130,7 @@ internal class LiveMesh {
         void main() {
             // Depth is missing in a thin seam around every object. Such seams close, real gaps stay dark with a soft edge.
             vec2 light = smoothstep(.12, .55, texture(source, uv).rg);
-            float gain = mix(background, max(.56, background), light.r);
+            float gain = mix(background, max(.66, background), light.r);
             frag = vec4(vec3(mix(gain, 1., light.g)), 1.);
         }
     """)
@@ -98,6 +144,11 @@ internal class LiveMesh {
     private val wireProgress = glGetUniformLocation(wire, "progress")
     private val blurStride = glGetUniformLocation(blur, "stride")
     private val background = glGetUniformLocation(reveal, "background")
+    private val modelVp = glGetUniformLocation(model, "vp")
+    private val modelProgress = glGetUniformLocation(model, "progress")
+    private val signVp = glGetUniformLocation(sign, "vp")
+    private val signColor = glGetUniformLocation(sign, "color")
+    private val arrow = ByteBuffer.allocateDirect(6 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private var triangles = 0
     private var lines = 0
     private var uploaded = 0f
@@ -158,7 +209,7 @@ internal class LiveMesh {
         glDrawElements(GL_TRIANGLES, triangles, GL_UNSIGNED_INT, 0)
     }
 
-    fun draw(vp: FloatArray, seconds: Float, dark: Float = .18f) {
+    fun draw(vp: FloatArray, seconds: Float, dark: Float = DARK) {
         val progress = ((seconds - uploaded) / .25f).coerceIn(0f, 1f)
         // Unlit surfaces count as well: an unphotographed chair keeps the finished wall behind it dark.
         glBindFramebuffer(GL_FRAMEBUFFER, targets[0])
@@ -227,6 +278,53 @@ internal class LiveMesh {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
         glDisable(GL_BLEND)
         glDisable(GL_DEPTH_TEST)
+    }
+
+    /** The whole room from outside, instead of the camera. Walls and ceiling seen from behind are left out. */
+    fun drawModel(vp: FloatArray, seconds: Float, eye: Point, heading: Float) {
+        glViewport(0, 0, width, height)
+        glDepthMask(true)
+        glClearColor(0f, 0f, 0f, 1f)
+        glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
+        glDisable(GL_BLEND)
+        if (triangles > 0) {
+            glEnable(GL_DEPTH_TEST)
+            glDepthFunc(GL_LEQUAL)
+            glEnable(GL_CULL_FACE)
+            glBindBuffer(GL_ARRAY_BUFFER, buffers[0])
+            attributes(true)
+            glUseProgram(model)
+            glUniformMatrix4fv(modelVp, 1, false, vp, 0)
+            glUniform1f(modelProgress, ((seconds - uploaded) / .25f).coerceIn(0f, 1f))
+            drawSurface()
+            attributes(false)
+            glDisable(GL_CULL_FACE)
+            glDisable(GL_DEPTH_TEST)
+        }
+        // Where the phone is, always on top.
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0)
+        glUseProgram(sign)
+        glUniformMatrix4fv(signVp, 1, false, vp, 0)
+        glEnableVertexAttribArray(0)
+        for (rim in listOf(.05f, 0f)) {
+            val c = cos(heading)
+            val s = sin(heading)
+            fun corner(along: Float, across: Float) {
+                arrow.put(eye.x + s * along + c * across).put(eye.y).put(eye.z - c * along + s * across)
+            }
+            arrow.clear()
+            for (side in listOf(-1, 1)) {
+                corner(.24f + 2 * rim, 0f)
+                corner(-.16f - rim, side * (.16f + 1.4f * rim))
+                corner(-.08f - rim, 0f)
+            }
+            arrow.flip()
+            if (rim > 0) glUniform3f(signColor, 0f, 0f, 0f) else glUniform3f(signColor, 1f, 1f, 1f)
+            glVertexAttribPointer(0, 3, GL_FLOAT, false, 0, arrow)
+            glDrawArrays(GL_TRIANGLES, 0, 6)
+        }
+        glDisableVertexAttribArray(0)
     }
 
     private fun attributes(on: Boolean) {
