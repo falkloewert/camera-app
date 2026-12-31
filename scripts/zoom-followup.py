@@ -248,6 +248,7 @@ def align(dirs):
         if not pairs:
             print("no pairs")
         scores = []
+        shifted_scores = []
         for i in pairs:
             main = Image.open(directory / f"pair{i}-main.png").convert("L")
             corner = Image.open(directory / f"pair{i}-corner.png").convert("L")
@@ -261,10 +262,12 @@ def align(dirs):
             corr_whole = float(np.corrcoef(em.ravel(), whole.ravel())[0, 1])
             dx, dy, shifted = align_shift(crop, main)
             scores.append(corr)
+            shifted_scores.append(shifted)
             print(f"pair={i} center40_corr={corr:.3f} shifted_corr={shifted:.3f} "
                   f"whole_corr={corr_whole:.3f} shift=({dx:+.2f}%,{dy:+.2f}%)")
         if scores:
-            print(f"median center40_corr={st.median(scores):.3f}")
+            print(f"median center40_corr={st.median(scores):.3f} median shifted_corr={st.median(shifted_scores):.3f} "
+                  f"max shifted_corr={max(shifted_scores):.3f}")
 
 
 def heat(dirs):
@@ -300,10 +303,10 @@ def heat(dirs):
             if "heat shotAt=" in line:
                 saved = "saved=yes" in line
                 stopped = re.search(r"overviewStopped=(\w+)", line).group(1) if "overviewStopped=" in line else None
-            if "heat summary" in line:
-                print(line.split(" ", 1)[1])
+            if "heat summary" in line or " summary " in line or "start zoom=" in line:
+                print(line.split(" ", 1)[1] if not line[0].isdigit() else re.sub(r"^\d+\s+", "", line))
             if "afterClose" in line:
-                print(line.split(" ", 1)[1])
+                print(re.sub(r"^\d+\s+", "", line))
         print(f"maxHeat={max_heat} firstWarmAt={first_warm} temp={start_temp}->{end_temp} maxTemp={max_temp} "
               f"battery={battery0}->{battery1} shotSaved={saved} overviewStopped={stopped}")
 
