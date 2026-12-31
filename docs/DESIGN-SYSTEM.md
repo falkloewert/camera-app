@@ -270,16 +270,16 @@ Die eine Stelle, die festlegt, welcher Modus zu welcher Welt (Foto/Video-Umschal
 | Blasen-Randfarbe `BUBBLE_BORDER` | Einstellungs-Blatt | – | – | – | ✓ | – | – | – | – | – | ✓ | – | – |
 
 | Filmchen-Editor | Ort | Sichtbar |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Stabilisieren `EDITOR_STABILIZE` | Werkzeugleiste | An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl | – |
-| Tempo-Bereich `EDITOR_SPEED_RANGE` | Filmstreifen statt Zeitleiste | Zwei Griffe auf dem Film, solange „Speed“ für das gewählte Video offen ist | – |
+|---|---|---|
+| Stabilisieren `EDITOR_STABILIZE` | Werkzeugleiste | An/aus für das gewählte Video; blass bei Foto oder ohne Auswahl |
+| Tempo-Bereich `EDITOR_SPEED_RANGE` | Filmstreifen statt Zeitleiste | Zwei Griffe auf dem Film, solange „Speed“ für das gewählte Video offen ist |
 
 | Galerie-Betrachter | Ort | Sichtbar |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Voriges Bild `PREVIOUS_FRAME` | Links neben dem Zeitschieber | Videos im Betrachter | – |
-| Nächstes Bild `NEXT_FRAME` | Rechts neben dem Zeitschieber | Videos im Betrachter | – |
-| Zeitlupen-Bereich `SLO_RANGE` | Über der Zeitleiste | Eigene Zeitlupe außerhalb von Projekten und Papierkorb | – |
-| Original teilen `SLO_SHARE_ORIGINAL` | ⋮ | Bei eigener Zeitlupe mit eingestelltem Bereich | – |
+|---|---|---|
+| Voriges Bild `PREVIOUS_FRAME` | Links neben dem Zeitschieber | Videos im Betrachter |
+| Nächstes Bild `NEXT_FRAME` | Rechts neben dem Zeitschieber | Videos im Betrachter |
+| Zeitlupen-Bereich `SLO_RANGE` | Über der Zeitleiste | Eigene Zeitlupe außerhalb von Projekten und Papierkorb |
+| Original teilen `SLO_SHARE_ORIGINAL` | ⋮ | Bei eigener Zeitlupe mit eingestelltem Bereich |
 <!-- control-map:end -->
 
 Ein Knopf wie „Ganz zeigen“: an = hinterlegtes Symbol. Ist das Bild einmal berechnet, wechseln Bild und Knopf im selben Moment, auch beim Abspielen und ohne Lücke im Ton (#291). Solange das Bild berechnet wird, läuft ein Ladering um das Symbol und einer mitten auf dem Video (Original bleibt sichtbar und spielbar). Beim Einschalten steht 5 s ein Schild unten auf dem Video: dauert etwas, Rand wird leicht beschnitten, und nur bei Clips über 1080p, dass der Film 1080p bekommt. Kein Schild, wenn das Bild schon fertig ist, keine Rückfrage, kein Hinweis im Export-Blatt (Falk 2026-12-23).
