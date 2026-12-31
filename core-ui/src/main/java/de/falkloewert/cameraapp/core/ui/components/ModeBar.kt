@@ -92,8 +92,11 @@ object ModeBarDefaults {
     )
 }
 
-/** Between two labels, whatever their length. Measured from Google Camera. */
-private val LabelGap = 42.dp
+/** Between two labels, whatever their length. Tighter than Google Camera, so that the mode after a long name still shows. */
+private val LabelGap = 26.dp
+
+/** Where the strip fades out at both ends. */
+private val EdgeFade = 24.dp
 
 /** Per second. A quicker release goes on to the next mode in its direction. */
 private val FLING = 400.dp
@@ -195,7 +198,7 @@ fun ModeBar(
             }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
-                val edge = (40.dp.toPx() / size.width).coerceAtMost(0.5f)
+                val edge = (EdgeFade.toPx() / size.width).coerceAtMost(0.5f)
                 val mask = Brush.horizontalGradient(
                     0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent,
                 )
