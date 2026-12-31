@@ -137,11 +137,9 @@ fn rename_legacy_entries(root: &Path) -> io::Result<()> {
 fn rename_if_needed(dir: &Path, legacy: &str, current: &str) -> io::Result<()> {
     let old = dir.join(legacy);
     let new = dir.join(current);
-    if old.is_file() && !new.exists() {
-        if fs::rename(&old, &new).is_err() {
-            fs::copy(&old, &new)?;
-            let _ = fs::remove_file(&old);
-        }
+    if old.is_file() && !new.exists() && fs::rename(&old, &new).is_err() {
+        fs::copy(&old, &new)?;
+        let _ = fs::remove_file(&old);
     }
     Ok(())
 }
