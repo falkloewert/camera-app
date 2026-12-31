@@ -38,7 +38,7 @@ internal fun sweepFramePoses(wayCsv: String, framesCsv: String): List<SweepFrame
         val y = p[2].trim().toFloatOrNull() ?: return@mapNotNull null
         val turn = p[3].trim().toFloatOrNull() ?: return@mapNotNull null
         WayRow(ns, x, y, turn)
-    }.sortedBy { it.ns }
+    }.sortedBy { it.ns }.toList()
     if (way.isEmpty()) return emptyList()
 
     val lines = framesCsv.lines()
