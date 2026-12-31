@@ -60,7 +60,7 @@ internal fun GuidedCamera(
     val sweep = mode == ScreenMode.SWEEP
     val backOnly = sphere || sweep
     val context = LocalContext.current
-    val sweepSetup = remember { if (sweep) SweepCapability.setup(context) else null }
+    val sweepSetup = remember(sweep) { if (sweep) SweepCapability.setup(context) else null }
     val items = cameraModeItems(modes)
     // The series owns its lens (button and double tap); the arrows follow what it reports.
     val initialFacing = remember { if (backOnly) LensFacing.BACK else state.lens }
