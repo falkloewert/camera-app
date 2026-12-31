@@ -13,7 +13,7 @@ Von oben nach unten durchgehen, die erste passende Zeile gilt.
 | Frage | Platz | Heute dort |
 |---|---|---|
 | Gehört es zu **einem Ding im Bild**? | direkt an dieses Ding | Griff und Look an der Dual-Blase, Helligkeit und Warm/Kalt am Fokus-Ring (dort kommt nichts mehr dazu) |
-| Ist es eine **eigene Art aufzunehmen** (anderer Ablauf, anderes Ergebnis)? | **Moduswahl** unten | Astro, Nacht, Foto, Pano & 360°, Video, Zeitlupe, Zeitraffer |
+| Ist es eine **eigene Art aufzunehmen** (anderer Ablauf, anderes Ergebnis)? | **Moduswahl** unten | Astro, Nacht, Foto, Pano/360°, Video, Zeitlupe, Zeitraffer |
 | Ist es ein **Schalter, den man von Aufnahme zu Aufnahme umlegt**? | **Leiste oben rechts** | Licht, Auto-Nacht (nur Foto), Dual, Projekt; hinter dem Pfeil Timer, Raster. Beim Filmen: Kamerawechsel, in der Pause Pause-Timer |
 | **Verstellt** man es beim Blick aufs Bild, oft neu? | **Regler-Blatt** unten rechts | Helligkeit, Weißabgleich, Nacht, Geschwindigkeit (später Fokus, ISO, Verschlusszeit) |
 | Stellt man es **einmal ein** und lässt es so? | **Einstellungs-Blatt** (Zahnrad unten links), auch wenn es für Foto und Video gilt | Seitenverhältnis, Auflösung, Looks der Blase (später Bildrate, Stabilisierung, GPS) |

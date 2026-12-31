@@ -277,7 +277,7 @@ private fun ProSheet(onClose: () -> Unit, tiles: @Composable () -> Unit) {
     }
 }
 
-/** Sheet of „Pano & 360°“ (#335): one tile per kind this camera can take, a tap changes it at once and the sheet stays. */
+/** Sheet of „Pano/360°“ (#335): one tile per kind this camera can take, a tap changes it at once and the sheet stays. */
 @Composable
 internal fun PanoSheet(kinds: List<ScreenMode>, chosen: ScreenMode, angle: State<Float>, onChoose: (ScreenMode) -> Unit, onClose: () -> Unit) {
     ProSheet(onClose) {
