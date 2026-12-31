@@ -109,10 +109,7 @@ internal fun SweepScreen(
             }
             ShutterButton(
                 state = if (recording) ShutterButtonState.PhotoStop else ShutterButtonState.PhotoIdle,
-                enabled = when (state) {
-                    SweepCaptureState.READY, SweepCaptureState.RESULT -> true
-                    else -> false
-                },
+                enabled = state == SweepCaptureState.READY || state == SweepCaptureState.RECORDING || state == SweepCaptureState.RESULT,
                 contentDescription = stringResource(if (recording) R.string.sweep_stop else R.string.sweep_start),
                 onClick = { if (recording) capture?.stop() else capture?.start() },
             )
