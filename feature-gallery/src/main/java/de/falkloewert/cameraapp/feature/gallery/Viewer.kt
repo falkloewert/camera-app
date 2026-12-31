@@ -40,8 +40,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -75,13 +74,13 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import de.falkloewert.cameraapp.core.media.filmchen.SpeedRange
 import de.falkloewert.cameraapp.core.media.gallery.Capture
 import de.falkloewert.cameraapp.core.ui.components.Presence
-import de.falkloewert.cameraapp.core.ui.components.RANGE_LABEL_WIDTH
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
 import kotlinx.coroutines.delay
@@ -106,6 +105,7 @@ internal fun Viewer(
     onSphere: (uri: String) -> Unit,
     onTrash: (Capture) -> Unit,
     trash: TrashActions?,
+    onBottomBarHeight: (Dp) -> Unit,
     onEditVideo: (Capture, SpeedRange?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -165,12 +165,15 @@ internal fun Viewer(
     }
 
     var down by remember { mutableFloatStateOf(0f) }
-    val leaveAt = with(LocalDensity.current) { LEAVE_DISTANCE.toPx() }
+    val density = LocalDensity.current
+    var holdingStep by remember(capture.uri) { mutableStateOf(false) }
+    val adjusting = video.scrubbing || holdingStep || video.previewing
+    val leaveAt = with(density) { LEAVE_DISTANCE.toPx() }
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(
             state = pager,
             key = { captures[it].uri },
-            userScrollEnabled = !zoomed,
+            userScrollEnabled = !zoomed && !adjusting,
             pageSpacing = 16.dp,
             beyondViewportPageCount = 1,
             modifier = Modifier
@@ -178,7 +181,7 @@ internal fun Viewer(
                 .draggable(
                     rememberDraggableState { down = (down + it).coerceAtLeast(0f) },
                     Orientation.Vertical,
-                    enabled = !zoomed,
+                    enabled = !zoomed && !adjusting,
                     onDragStopped = { if (down > leaveAt) onBack() else animate(down, 0f) { value, _ -> down = value } },
                 )
                 .graphicsLayer {
@@ -193,19 +196,19 @@ internal fun Viewer(
                 Modifier.fillMaxSize().semantics {
                     contentDescription = description
                     onClick(toggleLabel) {
-                        controls = !controls
+                        if (!adjusting) controls = !controls
                         true
                     }
                 },
             ) {
                 if (shown.photo) {
-                    PhotoPage(shown, tiles, settled = shown.uri == settled?.uri, { controls = !controls }, { zoomed = it }, { hdr = it })
+                    PhotoPage(shown, tiles, settled = shown.uri == settled?.uri, { if (!adjusting) controls = !controls }, { zoomed = it }, { hdr = it })
                 } else {
-                    VideoPage(shown, tiles, video) { controls = !controls }
+                    VideoPage(shown, tiles, video) { if (!adjusting) controls = !controls }
                 }
                 // On its picture, so it goes along with it.
                 val mine = video.uri == shown.uri
-                Presence(if (controls && !zoomed) Presence.SHOWN else Presence.GONE, Modifier.align(Alignment.Center)) {
+                Presence(if (controls && !zoomed && !adjusting) Presence.SHOWN else Presence.GONE, Modifier.align(Alignment.Center)) {
                     when {
                         !shown.photo && !(mine && video.failed) -> MiddleButton(
                             if (mine && video.playing) R.drawable.ic_gallery_pause else R.drawable.ic_gallery_play,
@@ -238,24 +241,28 @@ internal fun Viewer(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(if (range != null) RANGE_SCRIM else Brush.verticalGradient(listOf(Color.Transparent, SCRIM)))
+                    .background(if (!capture.photo) VIDEO_SCRIM else Brush.verticalGradient(listOf(Color.Transparent, SCRIM)))
                     .windowInsetsPadding(viewerInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .onSizeChanged { onBottomBarHeight(with(density) { it.height.toDp() }) }
                     .padding(top = 24.dp, bottom = 8.dp),
             ) {
-                if (!capture.photo) {
+                if (!capture.photo) key(capture.uri) {
                     if (range != null) {
-                        SlowMotionRow(range, onChange = { next, position ->
-                            video.preview(position)
-                            video.setRange(next)
-                        }, onFinish = {
-                            video.endPreview()
-                            if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
-                        })
+                        Presence(when {
+                            video.scrubbing -> Presence.GONE
+                            holdingStep -> Presence.DIMMED
+                            else -> Presence.SHOWN
+                        }) {
+                            SlowMotionRow(range, onChange = { next, position ->
+                                video.preview(position)
+                                video.setRange(next)
+                            }, onFinish = {
+                                video.endPreview()
+                                if (video.uri == capture.uri) video.slowMotion?.let { capture.rememberRange(context, it) }
+                            })
+                        }
                     }
-                    SeekRow(if (video.uri == capture.uri) video.positionMs else 0, capture.durationMs, range, onDone = video::endScrub) {
-                        touches++
-                        video.scrub(it)
-                    }
+                    VideoControls(capture, video, range, holdingStep, onHold = { holdingStep = it }, onTouch = { touches++ })
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     if (trash != null) {
@@ -363,29 +370,6 @@ internal fun Action(@DrawableRes icon: Int, label: String, enabled: Boolean = tr
     }
 }
 
-@Composable
-private fun SeekRow(positionMs: Long, durationMs: Long, range: SlowMotion?, onDone: () -> Unit, onSeek: (Long) -> Unit) {
-    // At high playback speed the player's clock can briefly run ahead of the final sample.
-    val position = positionMs.coerceIn(0, durationMs)
-    val side = if (range != null) Modifier.widthIn(min = RANGE_LABEL_WIDTH) else Modifier
-    val label = stringResource(R.string.gallery_position)
-    // The slider follows the file like the handles above it, the clock what the viewer sees.
-    fun clock(ms: Long) = durationText(range?.playedMs(ms) ?: ms)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(clock(position), modifier = side, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
-        Slider(
-            value = position.toFloat(),
-            onValueChange = { onSeek(it.toLong()) },
-            onValueChangeFinished = onDone,
-            valueRange = 0f..durationMs.coerceAtLeast(1).toFloat(),
-            // The default dark gray would vanish in the darker scrim.
-            colors = if (range != null) SliderDefaults.colors(inactiveTrackColor = CameraChromeColors.primaryGlyph.copy(alpha = 0.3f)) else SliderDefaults.colors(),
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = label },
-        )
-        Text(clock(durationMs), modifier = side, textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = CameraChromeColors.primaryGlyph)
-    }
-}
-
 /** The one thing to do with a capture, in its middle. */
 @Composable
 private fun MiddleButton(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) {
@@ -450,6 +434,6 @@ internal val viewerInsets: WindowInsets
 private val SCRIM = Color.Black.copy(alpha = 0.75f)
 
 /** Dark enough behind the upper of two rows, where the plain gradient is still nearly clear. */
-private val RANGE_SCRIM = Brush.verticalGradient(0f to Color.Transparent, 0.15f to SCRIM.copy(alpha = 0.6f), 1f to SCRIM)
+private val VIDEO_SCRIM = Brush.verticalGradient(0f to Color.Transparent, 0.15f to SCRIM.copy(alpha = 0.6f), 1f to SCRIM)
 private val LEAVE_DISTANCE = 110.dp
 private const val CONTROLS_MS = 3_000L

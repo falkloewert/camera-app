@@ -75,6 +75,8 @@ class AgentCoverageTest {
     @Test
     fun galleryToolsWithoutACommandHaveAReason() {
         val withoutCommand = mapOf(
+            GalleryTool.PREVIOUS_FRAME to "noch nicht, der Kamera-Agent kann keine Aufnahme in der Galerie auswählen",
+            GalleryTool.NEXT_FRAME to "noch nicht, der Kamera-Agent kann keine Aufnahme in der Galerie auswählen",
             GalleryTool.SLO_RANGE to "noch nicht, der Kamera-Agent kann keine Aufnahme in der Galerie auswählen",
             GalleryTool.SLO_SHARE_ORIGINAL to "noch nicht, der Kamera-Agent kann keine Aufnahme in der Galerie auswählen",
         )

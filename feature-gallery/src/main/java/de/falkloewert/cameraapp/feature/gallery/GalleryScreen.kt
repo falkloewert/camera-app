@@ -75,6 +75,7 @@ fun GalleryScreen(
     var inTrash by rememberSaveable { mutableStateOf(false) }
     // In the viewer; the overview scrolls to it once and forgets it.
     var seen by rememberSaveable { mutableStateOf(start) }
+    var viewerBottomBar by remember { mutableStateOf(156.dp) }
     LaunchedEffect(show) {
         if (show == null) return@LaunchedEffect
         seen = show
@@ -295,6 +296,7 @@ fun GalleryScreen(
                             onSphere = onSphere,
                             onTrash = { moveToTrash(listOf(it.uri)) },
                             trash = trashActions.takeIf { inTrash },
+                            onBottomBarHeight = { viewerBottomBar = it },
                             onEditVideo = onEditVideo,
                         )
                     }
@@ -303,7 +305,7 @@ fun GalleryScreen(
         }
         val above = when {
             // Over the viewer's buttons and a video's slider.
-            viewing -> 136.dp
+            viewing -> viewerBottomBar
             selecting -> SELECTION_ACTIONS
             else -> 0.dp
         }

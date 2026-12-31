@@ -1,9 +1,6 @@
 package de.falkloewert.cameraapp.feature.filmchen.editor
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,29 +23,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.falkloewert.cameraapp.core.media.filmchen.FilmchenEdit
 import de.falkloewert.cameraapp.core.ui.components.FadeAway
-import de.falkloewert.cameraapp.core.ui.theme.CameraUiMetrics
+import de.falkloewert.cameraapp.core.ui.components.RepeatButton
 import de.falkloewert.cameraapp.feature.filmchen.FilmchenLabels
 import de.falkloewert.cameraapp.feature.filmchen.R
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * The row over the timeline (#128, like Snapchat): time / length left, ‹ play › in the middle, undo / redo right.
@@ -145,7 +131,14 @@ internal fun PhotoRow(holdMs: Long, zoom: Boolean, onHold: (Long) -> Unit, onZoo
     val step by rememberUpdatedState(onHold)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.filmchen_editor_hold), style = MaterialTheme.typography.bodyMedium)
-        RepeatButton(R.drawable.ic_frame_back, stringResource(R.string.filmchen_editor_hold_less), enabled = holdMs > FilmchenEdit.MIN_HOLD_MS) {
+        RepeatButton(
+            R.drawable.ic_frame_back,
+            stringResource(R.string.filmchen_editor_hold_less),
+            enabled = holdMs > FilmchenEdit.MIN_HOLD_MS,
+            startDelayMs = REPEAT_START_MS,
+            initialRepeatMs = REPEAT_START_MS * 3 / 4,
+            minRepeatMs = REPEAT_FAST_MS,
+        ) {
             step(hold - FilmchenEdit.HOLD_STEP_MS)
         }
         Text(
@@ -154,7 +147,14 @@ internal fun PhotoRow(holdMs: Long, zoom: Boolean, onHold: (Long) -> Unit, onZoo
             textAlign = TextAlign.Center,
             modifier = Modifier.width(52.dp),
         )
-        RepeatButton(R.drawable.ic_frame_next, stringResource(R.string.filmchen_editor_hold_more), enabled = holdMs < FilmchenEdit.MAX_HOLD_MS) {
+        RepeatButton(
+            R.drawable.ic_frame_next,
+            stringResource(R.string.filmchen_editor_hold_more),
+            enabled = holdMs < FilmchenEdit.MAX_HOLD_MS,
+            startDelayMs = REPEAT_START_MS,
+            initialRepeatMs = REPEAT_START_MS * 3 / 4,
+            minRepeatMs = REPEAT_FAST_MS,
+        ) {
             step(hold + FilmchenEdit.HOLD_STEP_MS)
         }
         Spacer(Modifier.weight(1f))
@@ -165,47 +165,6 @@ internal fun PhotoRow(holdMs: Long, zoom: Boolean, onHold: (Long) -> Unit, onZoo
             Text(stringResource(R.string.filmchen_editor_zoom), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 8.dp))
             Switch(checked = zoom, onCheckedChange = null)
         }
-    }
-}
-
-/** A button that fires on press and then repeats while held, from [REPEAT_START_MS] down to [REPEAT_FAST_MS]. */
-@Composable
-private fun RepeatButton(icon: Int, description: String, enabled: Boolean, onStep: () -> Unit) {
-    val step by rememberUpdatedState(onStep)
-    val live by rememberUpdatedState(enabled)
-    Box(
-        Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .alpha(if (enabled) 1f else CameraUiMetrics.DisabledAlpha)
-            .semantics {
-                contentDescription = description
-                role = Role.Button
-                if (enabled) onClick { step(); true } else disabled()
-            }
-            .pointerInput(Unit) {
-                // ponytail: every step is its own undo step and save; one step per press if undoing a long hold annoys.
-                coroutineScope {
-                    awaitEachGesture {
-                        awaitFirstDown()
-                        if (!live) return@awaitEachGesture
-                        val repeat = launch {
-                            step()
-                            var wait = REPEAT_START_MS
-                            while (live) {
-                                delay(wait)
-                                step()
-                                wait = (wait * 3 / 4).coerceAtLeast(REPEAT_FAST_MS)
-                            }
-                        }
-                        waitForUpOrCancellation()
-                        repeat.cancel()
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(icon), contentDescription = null)
     }
 }
 

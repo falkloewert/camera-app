@@ -28,4 +28,11 @@ class DaysTest {
         assertEquals("1:15", durationText(75_000))
         assertEquals("1:02:03", durationText(3_723_000))
     }
+
+    @Test
+    fun preciseDurations() {
+        assertEquals("0:00.00", preciseDurationText(0))
+        assertEquals("0:04.27", preciseDurationText(4_275))
+        assertEquals("1:02:03.45", preciseDurationText(3_723_456))
+    }
 }
