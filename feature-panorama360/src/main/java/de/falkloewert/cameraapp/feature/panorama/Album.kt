@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore.Images.Media
 import de.falkloewert.cameraapp.core.camera.CaptureMode
+import de.falkloewert.cameraapp.core.camera.media.MediaConfig
 import de.falkloewert.cameraapp.core.camera.media.MediaNaming
 import java.io.File
 import java.io.IOException

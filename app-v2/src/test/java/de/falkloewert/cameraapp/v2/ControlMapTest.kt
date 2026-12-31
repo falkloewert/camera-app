@@ -57,7 +57,7 @@ class ControlMapTest {
         assertEquals(listOf(ScreenMode.SCAN), modesWith(Control.SCAN_COVERAGE))
         val guided = listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE, ScreenMode.SWEEP)
         assertEquals(listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE), modesWith(Control.GUIDE))
-        assertEquals(all - ScreenMode.SCAN, modesWith(Control.LEVEL))
+        assertEquals(all - ScreenMode.SCAN - ScreenMode.SWEEP, modesWith(Control.LEVEL))
         assertEquals(guided, modesWith(Control.PANO_CANCEL))
         assertEquals(listOf(ScreenMode.PANORAMA, ScreenMode.SPHERE), modesWith(Control.PANO_LENS))
         // One entry of the bar (#335): all kinds show which one runs and offer the others.
