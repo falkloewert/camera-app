@@ -6,6 +6,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("device")
@@ -47,12 +48,26 @@ def readable(folder):
     shell(f"chmod -R ug+rwX {folder}")
 
 
+def own_folder(folder):
+    """The app has to create its folder itself. Made by adb, it lacks the ACL and the app sees no scans, without any error."""
+    check = f"test -d {folder} && echo yes || true"
+    if shell(check):
+        return
+    shell(f"am start -n {args.target}/de.falkloewert.cameraapp.v2.MainActivity")
+    for _ in range(20):
+        time.sleep(.5)
+        if shell(check):
+            return
+    sys.exit("Open the camera app once, then run this again.")
+
+
 def main():
     if not shell(f"pm path {args.target}").startswith("package:"):
         sys.exit("Camera app missing")
     manifest = inventory()
     key = hashlib.sha256(manifest.encode()).hexdigest()
     root = f"/sdcard/Android/data/{args.target}/files/scan-import"
+    own_folder(root.rsplit("/", 1)[0])
     shell(f"mkdir -p {root}")
     status = shell(f"cd {root} && if test -f {key}.ok; then echo imported; elif test -d {key}.ready; then echo staged; fi")
     print(f"{manifest.count('transforms.json')} packages, {manifest.count('.jpg')} photos, "
