@@ -11,8 +11,8 @@ import com.google.ar.core.exceptions.ResourceExhaustedException
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
-/** Patches with a photo, about a square metre, from which on the surface carries the light alone. */
-internal const val LIT_PATCHES = 60
+/** Patches with a photo, about five square metres, from which on the surface carries the light alone. */
+internal const val LIT_PATCHES = 200
 
 internal data class Guide(val hint: Int = R.string.starting, val plan: FloorPlan? = null, val views: Int = 0)
 

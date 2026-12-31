@@ -267,7 +267,9 @@ class LiveMeshTest {
                 if (shot !in views) continue
                 repeat(3) { scene.snapshot(.35f) }
                 val mesh = scene.snapshot(.35f)
-                val early = scene.map.coverage.photos.takeIf { scene.map.marks.count { it.level != CoverageLevel.MISSING } < LIT_PATCHES }.orEmpty()
+                val lit = scene.map.marks.count { it.level != CoverageLevel.MISSING }
+                status("view$shot", "depth image $i, lit patches $lit")
+                val early = scene.map.coverage.photos.takeIf { lit < LIT_PATCHES }.orEmpty()
                 for (paused in listOf(false, true)) {
                     val out = File(folder, if (paused) "replay-paused-$shot.jpg" else "replay-$shot.jpg")
                     draw(out, File(folder, shots[shot].getString("file_path")), shots[shot], poses[shot], mesh, early, paused)
