@@ -1,5 +1,6 @@
 package de.falkloewert.cameraapp.feature.gallery
 
+import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -132,7 +133,7 @@ internal fun PhotoPage(
             }
         }
 
-        val shownBitmap = if (smoothLevel > 0 && smoothed != null) smoothed!! else photo.bitmap
+        val shownBitmap = smoothed?.takeIf { smoothLevel > 0 } ?: photo.bitmap
         val whole = remember(shownBitmap) { shownBitmap.asImageBitmap() }
         val part = detail
         val sharp = remember(part) { part?.bitmap?.asImageBitmap() }
