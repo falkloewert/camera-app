@@ -8,6 +8,7 @@ Usage: scripts/acceptance/ui-walk.py <adb-serial> <out-dir>
 Writes <out-dir>/ui-<serial>.json and PNGs; scripts/acceptance/report.py judges them.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -153,7 +154,7 @@ def walk(dev: Device, out: Path, serial: str) -> list[dict]:
 def main():
     serial, out = sys.argv[1], Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
-    adb = str(Path.home() / "bin" / "adb") if (Path.home() / "bin" / "adb").exists() else "adb"
+    adb = os.environ.get("ADB") or "adb"  # on docker01 the PATH adb is the agent-adb wrapper, never raw adb
     states = walk(Device(serial, adb), out, serial)
     target = out / f"ui-{re.sub(r'[^A-Za-z0-9]', '_', serial)}.json"
     target.write_text(json.dumps({"serial": serial, "states": states}, indent=1))
