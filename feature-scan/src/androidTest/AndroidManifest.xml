@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- As in the camera app: a room in the best quality needs more than the normal heap. -->
+    <application android:largeHeap="true" />
+</manifest>
