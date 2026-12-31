@@ -37,6 +37,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.Locale
 import kotlin.math.abs
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -248,6 +249,7 @@ class ZoomFollowupTest {
         val order = args.getString("order", "DLLD")
         require(order.isNotEmpty() && order.all { it in "DL" })
         val settle = args.getString("settleMs", "900").toLong()
+        val warmup = args.getString("warmupMs", "1500").toLong()
         val thread = HandlerThread("FollowUp").apply { start() }
         worker = Handler(thread.looper)
         try {
@@ -290,6 +292,7 @@ class ZoomFollowupTest {
                                 manager.getCameraCharacteristics(info.logical)[C.SENSOR_ORIENTATION])
                             setVariant('D')
                             waitFor(5000, "first preview") { lastMain.get() != null }
+                            Thread.sleep(warmup)
                             var completed = 0
                             var failed = 0
                             for ((index, variant) in order.withIndex()) {
@@ -362,6 +365,9 @@ class ZoomFollowupTest {
         output = File(context.cacheDir, "followup-splits-${now()}").apply { check(mkdir()) }
         val patterns = args.getString("patterns", "3:1,2:1,1:1,simul").split(",")
         val window = args.getString("ms", "4000").toLong()
+        val exposureNs = args.getString("exposureNs", "0").toLong()
+        val iso = args.getString("iso", "0").toInt()
+        val warmup = args.getString("warmupMs", "1200").toLong()
         val thread = HandlerThread("FollowUp").apply { start() }
         worker = Handler(thread.looper)
         try {
@@ -399,6 +405,11 @@ class ZoomFollowupTest {
                                     set(Q.CONTROL_ZOOM_RATIO, zoom)
                                     if (tag != null) setTag(tag)
                                     if (fps != null) set(Q.CONTROL_AE_TARGET_FPS_RANGE, Range(fps, fps))
+                                    if (exposureNs > 0 && iso > 0) {
+                                        set(Q.CONTROL_AE_MODE, Q.CONTROL_AE_MODE_OFF)
+                                        set(Q.SENSOR_EXPOSURE_TIME, exposureNs)
+                                        set(Q.SENSOR_SENSITIVITY, iso)
+                                    }
                                 }.build()
                             }
                             for (pattern in patterns) {
@@ -408,8 +419,15 @@ class ZoomFollowupTest {
                                 }
                                 val spec = pattern.substringBefore("@")
                                 val fps = pattern.substringAfter("@", "").toIntOrNull()
-                                val mainReq = request(big, 30f, null, fps)
-                                val overReq = request(corner, 12f, "overview", fps)
+                                val mainReq: Q
+                                val overReq: Q
+                                try {
+                                    mainReq = request(big, 30f, null, fps)
+                                    overReq = request(corner, 12f, "overview", fps)
+                                } catch (e: Exception) {
+                                    log("split=$pattern request setup failed ${e.cause ?: e} ${thermalText()}")
+                                    break
+                                }
                                 val similarBefore = screen.mainTimes().size
                                 val cornerBefore = cornerTimes().size
                                 val failBefore = failures.get()
@@ -424,6 +442,11 @@ class ZoomFollowupTest {
                                                 addTarget(corner)
                                                 set(Q.CONTROL_ZOOM_RATIO, 30f)
                                                 if (fps != null) set(Q.CONTROL_AE_TARGET_FPS_RANGE, Range(fps, fps))
+                                                if (exposureNs > 0 && iso > 0) {
+                                                    set(Q.CONTROL_AE_MODE, Q.CONTROL_AE_MODE_OFF)
+                                                    set(Q.SENSOR_EXPOSURE_TIME, exposureNs)
+                                                    set(Q.SENSOR_SENSITIVITY, iso)
+                                                }
                                             }.build()
                                             s.setRepeatingRequest(both, previewCb, worker)
                                         }
@@ -434,7 +457,7 @@ class ZoomFollowupTest {
                                     continue
                                 }
                                 val deadline = now() + 3000
-                                Thread.sleep(700)
+                                Thread.sleep(warmup)
                                 while (screen.mainTimes().size == similarBefore && now() < deadline) Thread.sleep(10)
                                 if (spec != "simul") {
                                     while (cornerTimes().size == cornerBefore && now() < deadline) Thread.sleep(10)
@@ -452,9 +475,10 @@ class ZoomFollowupTest {
                                 val mainStats = gapStats(begin, end, mainTimes)
                                 val cornerStats = gapStats(begin, end, cornerTimes)
                                 log("split=$pattern ms=${end - begin} main=${mainTimes.size} corner=${cornerTimes.size} " +
-                                    "mainFps=${"%.2f".format(mainTimes.size * 1000.0 / (end - begin))} " +
-                                    "cornerFps=${"%.2f".format(cornerTimes.size * 1000.0 / (end - begin))} " +
+                                    "mainFps=${String.format(Locale.US, "%.2f", mainTimes.size * 1000.0 / (end - begin))} " +
+                                    "cornerFps=${String.format(Locale.US, "%.2f", cornerTimes.size * 1000.0 / (end - begin))} " +
                                     "main[$mainStats] corner[$cornerStats] failures=${failures.get() - failBefore} " +
+                                    "exposureNs=$exposureNs iso=$iso " +
                                     "${thermalText()} lastMain=[${lastMain.get()?.let(::describe)}] " +
                                     "lastOver=[${lastOver.get()?.let(::describe)}]")
                             }

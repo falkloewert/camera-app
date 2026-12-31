@@ -39,6 +39,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit.SECONDS
 
@@ -287,7 +288,7 @@ class ZoomProbeTest {
                     logHeat("t=${now() - begin} ${heatLine(delta)}")
                 }
                 val total = screen.frames - frames0
-                logHeat("summary ms=${now() - begin} frames=$total fps=${"%.1f".format(total * 1000.0 / (now() - begin))} ${heatLine()}")
+                logHeat("summary ms=${now() - begin} frames=$total fps=${String.format(Locale.US, "%.1f", total * 1000.0 / (now() - begin))} ${heatLine()}")
             } finally {
                 inst.runOnMainSync { provider.unbindAll() }
             }

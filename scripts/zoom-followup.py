@@ -64,13 +64,19 @@ def sharpness(gray):
 
 def parse_fields(line):
     result = {}
-    for key in ("variant", "file", "start", "completed", "received", "save", "thermal", "thermalBefore",
+    m = re.search(r"\bfile=(\S+)", line)
+    if m:
+        result["file"] = m.group(1)
+    m = re.search(r"\bvariant=([DLABC])\b", line)
+    if m:
+        result["variant"] = m.group(1)
+    for key in ("start", "completed", "received", "save", "thermal", "thermalBefore",
                 "mainUpdates", "cornerUpdates"):
         m = re.search(rf"\b{key}=(-?\d+|[A-Z])", line)
         if m:
             result[key] = m.group(1)
     for block in ("result", "ready", "still", "before"):
-        m = re.search(rf"\b{block}=\[?([^\]]*)\]?", line)
+        m = re.search(rf"\b{block}=\[?([^\]]*)", line)
         if m:
             inside = m.group(1)
             for key in ("z", "active", "mm", "iso", "ns", "af", "ae", "awb", "focus"):
@@ -150,29 +156,37 @@ def quality(dirs):
     variants = sorted({i["variant"] for i in items})
     for variant in variants:
         group = [i for i in items if i["variant"] == variant]
-        def med(key):
-            vals = [float(i[key]) for i in group if str(i.get(key, "")).replace("-", "", 1).isdigit() or isinstance(i.get(key), (int, float))]
-            return st.median(vals) if vals else float("nan")
-        def span(key):
-            vals = [float(i[key]) for i in group if str(i.get(key, "")).replace("-", "", 1).isdigit() or isinstance(i.get(key), (int, float))]
-            return (min(vals), max(vals)) if vals else (float("nan"), float("nan"))
-        def num(key, line_key=None):
+        def values(*keys):
             out = []
             for i in group:
-                v = i.get(key, i.get(line_key or "", ""))
-                try:
-                    out.append(float(v))
-                except (TypeError, ValueError):
-                    pass
+                for key in keys:
+                    v = i.get(key)
+                    if v is None or str(v) in ("", "null", "None", "-"):
+                        continue
+                    try:
+                        out.append(float(str(v).replace(",", ".")))
+                    except ValueError:
+                        continue
+                    break
             return out
+        def med(*keys):
+            vals = values(*keys)
+            return st.median(vals) if vals else float("nan")
+        def span(*keys):
+            vals = values(*keys)
+            return (min(vals), max(vals)) if vals else (float("nan"), float("nan"))
+        starts = values("start")
+        saves = values("received", "save")
+        afters = sorted({i.get("result_af", i.get("still_af", i.get("ready_af", i.get("before_af", "-")))) for i in group})
+        aes = sorted({i.get("result_ae", i.get("ready_ae", i.get("before_ae", "-"))) for i in group})
+        thermals = sorted({i.get("thermal", i.get("thermalBefore", "-")) for i in group})
+        zooms = sorted({i.get("result_z", i.get("ready_z", i.get("before_z", "-"))) for i in group})
         print(f"{variant}: n={len(group)} hdr={sorted({i['hdr'] for i in group})} "
               f"gray={med('brightness'):.1f} lap={med('sharp_lap'):.1f} grad={med('sharp_grad'):.2f} "
               f"startMs={med('start'):.0f} ({span('start')[0]:.0f}-{span('start')[1]:.0f}) "
-              f"recvMs={med('received', 'save'):.0f} "
-              f"af={sorted({i.get('result_af', i.get('still_af','-')) for i in group})} "
-              f"ae={sorted({i.get('result_ae','-') for i in group})} "
-              f"thermal={sorted({i.get('thermal', i.get('thermalBefore','-')) for i in group})}")
-        starts = num("start")
+              f"recvMs={med('received', 'save'):.0f} ({span('received', 'save')[0]:.0f}-{span('received', 'save')[1]:.0f}) "
+              f"af={afters} ae={aes} thermal={thermals} zoom={zooms} "
+              f"bytes={med('bytes'):.0f}")
         if len(starts) > 1:
             print(f"   start span {min(starts):.0f}-{max(starts):.0f} ms")
 
@@ -185,10 +199,10 @@ def parse_split_summary(lines):
         fields = parse_fields(line)
         pattern = re.search(r"split=(\S+)", line).group(1)
         ms = int(re.search(r"ms=(\d+)", line).group(1))
-        main_n = int(re.search(r"main=(\d+)", line).group(1))
+        main_n = int(re.search(r"\bmain=(\d+)", line).group(1))
         corner_n = int(re.search(r"corner=(\d+)", line).group(1))
-        main_fps = float(re.search(r"mainFps=([\d.]+)", line).group(1))
-        corner_fps = float(re.search(r"cornerFps=([\d.]+)", line).group(1))
+        main_fps = float(re.search(r"mainFps=([\d.,]+)", line).group(1).replace(",", "."))
+        corner_fps = float(re.search(r"cornerFps=([\d.,]+)", line).group(1).replace(",", "."))
         failures = int(re.search(r"failures=(\d+)", line).group(1))
         thermal = re.search(r"heat=(\d+)", line).group(1)
         rows.append((pattern, ms, main_n, corner_n, main_fps, corner_fps, failures, thermal, fields))
