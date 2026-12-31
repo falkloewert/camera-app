@@ -16,8 +16,6 @@ private const val WEIGHT_UNIT = 1f / 512
 /** Smoothed depth is partly guessed. Measured depth is about a quarter more accurate and has to prevail. */
 private const val GUESSED = .25f
 private const val KNOWN = 3 * 128 // Three close and steady guesses.
-/** One steady guess at the far end. Enough for a draft, which is drawn but counts for nothing. */
-private const val DRAFT = 8
 private const val DISTANCE_UNIT = 1f / 32767
 private const val EDGE = .10f
 private const val FAR = 4.5f
@@ -65,10 +63,7 @@ internal class DepthFrame {
     }
 }
 
-/**
- * Triangles, wire and light of the whole room, ready for the GPU. Position as three floats, then light before and now.
- * The [drafts] are wires over places measured too seldom to be sure of.
- */
+/** Triangles, wire and light of the whole room, ready for the GPU. Position as three floats, then light before and now. */
 internal class MeshSnapshot {
     var vertices: ByteBuffer = bytes(0)
         private set
@@ -76,18 +71,14 @@ internal class MeshSnapshot {
         private set
     var lines: IntBuffer = bytes(0).asIntBuffer()
         private set
-    var drafts: IntBuffer = bytes(0).asIntBuffer()
-        private set
 
     fun reserve(vertexCount: Int, triangleIndices: Int, lineIndices: Int) {
         if (vertices.capacity() < vertexCount * STRIDE) vertices = bytes(vertexCount * STRIDE * 5 / 4)
         if (triangles.capacity() < triangleIndices) triangles = bytes(triangleIndices * 5).asIntBuffer()
         if (lines.capacity() < lineIndices) lines = bytes(lineIndices * 5).asIntBuffer()
-        if (drafts.capacity() < lineIndices) drafts = bytes(lineIndices * 5).asIntBuffer()
         vertices.clear()
         triangles.clear()
         lines.clear()
-        drafts.clear()
     }
 
     companion object {
@@ -117,8 +108,6 @@ internal class RoomFusion {
         var vertexOf = NONE
         var cellOf = NONE
         var links = ByteArray(0)
-        /** All corners of the cell are [KNOWN]. The others only make up the draft and never touch these. */
-        var sure = BooleanArray(0)
         val position = Array(3) { FloatArray(0) }
         var normal = FloatArray(0)
         var quads = IntArray(0)
@@ -292,11 +281,9 @@ internal class RoomFusion {
     private val sample = FloatArray(9 * 9 * 9)
     // 0 unknown, 1 in front of the surface, 2 behind it.
     private val state = IntArray(9 * 9 * 9)
-    private val known = BooleanArray(9 * 9 * 9)
     private val work = ArrayList<Block>()
     private val scratchCells = ShortArray(CELLS)
     private val scratchLinks = ByteArray(CELLS)
-    private val scratchSure = BooleanArray(CELLS)
     private val scratchPosition = FloatArray(CELLS * 3)
     private val scratchNormal = FloatArray(CELLS * 3)
     private val scratchQuads = IntArray(CELLS * 3 * 4)
@@ -330,11 +317,10 @@ internal class RoomFusion {
             for (z in if (dz == 0) 0..7 else 8..8) for (y in if (dy == 0) 0..7 else 8..8) for (x in if (dx == 0) 0..7 else 8..8) {
                 val i = corner(x, y, z)
                 val j = cell(x and 7, y and 7, z and 7)
-                if (source == null || source.weight[j] < DRAFT) {
+                if (source == null || source.weight[j] < KNOWN) {
                     state[i] = 0
                     continue
                 }
-                known[i] = source.weight[j] >= KNOWN
                 val d = source.distance[j].toInt()
                 sample[i] = d * DISTANCE_UNIT
                 if (d < 0) negative = true else positive = true
@@ -365,7 +351,6 @@ internal class RoomFusion {
         block.count = n
         block.cellOf = scratchCells.copyOf(n)
         block.links = scratchLinks.copyOf(n)
-        block.sure = scratchSure.copyOf(n)
         block.normal = scratchNormal.copyOf(n * 3)
         block.position[0] = scratchPosition.copyOf(n * 3)
         var q = 0
@@ -399,11 +384,9 @@ internal class RoomFusion {
         val first = state[o]
         if (first == 0) return false
         var signs = 0
-        var sure = true
         for (c in 0..7) {
             val at = state[o + corners[c]]
             if (at == 0) return false
-            if (!known[o + corners[c]]) sure = false
             if (at == 2) signs = signs or (1 shl c)
         }
         if (signs == 0 || signs == 255) return false
@@ -443,7 +426,6 @@ internal class RoomFusion {
             if (part != 0 && part != faces[face]) links = links or (1 shl face)
         }
         scratchLinks[n] = links.toByte()
-        scratchSure[n] = sure
         return true
     }
 
@@ -465,7 +447,7 @@ internal class RoomFusion {
                 if (other.count == 0) continue
                 val i = other.vertexOf[ref and 511].toInt()
                 val p = other.position[stage]
-                if (i < 0 || p.size <= 3 * i || (block.sure[v] && !other.sure[i])) continue
+                if (i < 0 || p.size <= 3 * i) continue
                 sx += p[3 * i]
                 sy += p[3 * i + 1]
                 sz += p[3 * i + 2]
@@ -483,8 +465,6 @@ internal class RoomFusion {
     private var size = IntArray(0)
     private var used = BooleanArray(0)
     private var solid = BooleanArray(0)
-    private var sure = BooleanArray(0)
-    private var draft = BooleanArray(0)
     // Filling direct buffers value by value is slow on Android.
     private var buffer = IntArray(0)
 
@@ -516,19 +496,21 @@ internal class RoomFusion {
             size = IntArray(parent.size)
             used = BooleanArray(parent.size)
             solid = BooleanArray(parent.size)
-            sure = BooleanArray(parent.size)
-            draft = BooleanArray(parent.size)
         }
-        for (block in all) if (block.count > 0) block.sure.copyInto(sure, block.base, 0, block.count)
-        used.fill(false, 0, total)
+        for (i in 0 until total) {
+            parent[i] = i
+            size[i] = 0
+            used[i] = false
+        }
         out.reserve(total, quads * 6, total * 6)
         val longest = max(quads * 6, total * 6)
         if (buffer.size < longest) buffer = IntArray(longest * 5 / 4)
-        // Sure pieces have to be large enough on their own. A draft may lean on them.
-        join(total, onlySure = true)
-        for (i in 0 until total) solid[i] = sure[i] && size[root(i)] >= MIN_PATCH
-        join(total, onlySure = false)
-        for (i in 0 until total) draft[i] = !solid[i] && size[root(i)] >= MIN_PATCH
+        for (block in all) for (v in 0 until block.count) for (face in 1..5 step 2) {
+            val other = linked(block, v, face)
+            if (other >= 0) parent[root(block.base + v)] = root(other)
+        }
+        for (i in 0 until total) size[root(i)]++
+        for (i in 0 until total) solid[i] = size[root(i)] >= MIN_PATCH
         fading = false
         for (block in all) if (block.count > 0 || block.reported > 0) patches(block, seconds, target, change)
         var at = 0
@@ -551,31 +533,6 @@ internal class RoomFusion {
             }
         }
         out.lines.put(buffer, 0, at).flip()
-        at = 0
-        for (block in all) for (v in 0 until block.count) for (face in 1..5 step 2) {
-            val id = block.base + v
-            val other = linked(block, v, face)
-            if (other < 0 || !(draft[id] || draft[other]) || !(draft[id] || solid[id]) || !(draft[other] || solid[other])) continue
-            buffer[at++] = id
-            buffer[at++] = other
-        }
-        out.drafts.put(buffer, 0, at).flip()
-    }
-
-    /** Puts linked vertices into one piece each and counts them. */
-    private fun join(total: Int, onlySure: Boolean) {
-        for (i in 0 until total) {
-            parent[i] = i
-            size[i] = 0
-        }
-        for (block in all) for (v in 0 until block.count) {
-            if (onlySure && !block.sure[v]) continue
-            for (face in 1..5 step 2) {
-                val other = linked(block, v, face)
-                if (other >= 0 && (!onlySure || sure[other])) parent[root(block.base + v)] = root(other)
-            }
-        }
-        for (i in 0 until total) size[root(i)]++
     }
 
     private fun vertices(block: Block, start: Int): Int {
@@ -601,7 +558,7 @@ internal class RoomFusion {
             val b = vertex(block, quads[q + 1])
             val c = vertex(block, quads[q + 2])
             val d = vertex(block, quads[q + 3])
-            if (b < 0 || c < 0 || d < 0 || !sure[b] || !sure[c] || !sure[d]) continue
+            if (b < 0 || c < 0 || d < 0) continue
             buffer[at] = a
             buffer[at + 1] = b
             buffer[at + 2] = c

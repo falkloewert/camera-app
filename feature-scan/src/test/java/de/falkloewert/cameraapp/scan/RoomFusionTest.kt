@@ -99,46 +99,12 @@ class RoomFusionTest {
         assertEquals(2.1f, depth(-.7f, -.5f), .02f)
     }
 
-    @Test fun oneImageShowsOnlyADraftThatCountsForNothing() {
-        for (wall in listOf(1f, 3f, 4.2f)) {
-            val fusion = RoomFusion()
-            fusion.integrate(frame(0f, wall))
-            fusion.mesh()
-            assertEquals(0, out.triangles.limit())
-            assertEquals(0, out.lines.limit())
-            assertTrue(patches.isEmpty())
-            val all = vertices()
-            val draft = List(out.drafts.limit()) { all[out.drafts[it]] }
-            assertTrue("$wall ${draft.size}", draft.size > 500)
-            assertTrue(draft.all { abs(it.z + wall) < .05f })
-        }
-    }
-
-    /** The left half has been seen often, the right half once. */
-    @Test fun draftTurnsIntoSurfaceWithoutChangingWhatIsSure() {
-        fun half(x: Float) = frame(x, 2f).apply { for (i in mm.indices) if (i % 160 >= 80) mm[i] = 0 }
-        val sure = RoomFusion()
-        repeat(12) { sure.integrate(half(0f)) }
-        sure.mesh()
-        val expected = shown().toSet()
-        val marks = patches.size
-        patches.clear()
-        val both = RoomFusion()
-        both.integrate(frame(0f, 2f))
-        repeat(11) { both.integrate(half(0f)) }
-        both.mesh()
-        // Only the seam gains a column of cells, where the full image has no edge.
-        val middle = { p: Point -> p.x < -.15f }
-        assertEquals(expected.filter(middle).toSet(), shown().filter(middle).toSet())
-        assertTrue(shown().none { it.x > .1f })
-        assertEquals(marks.toFloat(), patches.size.toFloat(), marks * .1f)
-        assertTrue(vertices().let { v -> List(out.drafts.limit()) { v[out.drafts[it]] } }.any { it.x > .5f })
-        repeat(12) { both.integrate(frame(0f, 2f)) }
-        both.mesh()
-        assertTrue(shown().any { it.x > .5f })
-    }
-
-    @Test fun aSmallFragmentShowsNothing() {
+    @Test fun oneImageOrASmallFragmentShowsNothing() {
+        val fusion = RoomFusion()
+        fusion.integrate(frame(0f, 2f))
+        fusion.mesh()
+        assertEquals(0, out.triangles.limit())
+        assertTrue(patches.isEmpty())
         // Only a scrap of 20 cm has depth at all.
         val scrap = RoomFusion()
         repeat(30) { i ->
@@ -146,7 +112,6 @@ class RoomFusionTest {
         }
         scrap.mesh()
         assertEquals(0, out.triangles.limit())
-        assertEquals(0, out.drafts.limit())
         assertTrue(patches.isEmpty())
     }
 

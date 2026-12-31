@@ -11,6 +11,9 @@ import com.google.ar.core.exceptions.ResourceExhaustedException
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
+/** Patches with a photo, about a square metre, from which on the surface carries the light alone. */
+internal const val LIT_PATCHES = 60
+
 internal data class Guide(val hint: Int = R.string.starting, val plan: FloorPlan? = null, val views: Int = 0)
 
 /** All AR and map operations run on the GL thread. The activity reads the result only after onPause. */
@@ -32,6 +35,8 @@ internal class RoomRenderer(
     @Volatile private var paused = false
     private var gain = .5f
     private var gaps = 0f
+    /** The surface shows the light of photos. Before that, [LiveMesh.photos] does. */
+    private var litUp = false
     private var lastDraw = 0L
     private var draws = 0
     private var centerSince = 0L
@@ -99,6 +104,7 @@ internal class RoomRenderer(
         if (capture.collect()) {
             if (report.firstPhotoMs < 0) report.firstPhotoMs = elapsedMs()
             relight()
+            if (!litUp) mesh.photos(map.coverage.photos, elapsedMs() * .001f)
             nextUpdate = 0 // Show the photo at once.
         }
         draws++
@@ -106,7 +112,7 @@ internal class RoomRenderer(
             (anchor == null || anchor?.trackingState == TrackingState.TRACKING) && !lost
         val target = when {
             !tracking || paused -> 1f
-            mesh.visible -> DARK
+            mesh.visible || capture.count > 0 -> DARK
             else -> .5f
         }
         val step = (now - lastDraw).coerceIn(0, 50) / 300f
@@ -133,7 +139,11 @@ internal class RoomRenderer(
         report.points(map.marks.size, elapsedMs())
         val snapshot = fusion.take() ?: return
         mesh.upload(snapshot, seconds)
-        if (report.firstDraftMs < 0 && snapshot.drafts.hasRemaining()) report.firstDraftMs = elapsedMs()
+        if (!litUp && map.marks.count { it.level != CoverageLevel.MISSING } >= LIT_PATCHES) {
+            litUp = true
+            report.surfaceLitMs = elapsedMs()
+            mesh.releasePhotos(seconds)
+        }
         fusion.recycle(snapshot)
     }
 

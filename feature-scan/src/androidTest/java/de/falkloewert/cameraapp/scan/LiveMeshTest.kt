@@ -59,7 +59,7 @@ class LiveMeshTest {
         }
     }
 
-    private fun LiveMesh.picture(mesh: MeshSnapshot, shift: Float, paused: Boolean = false): IntArray {
+    private fun LiveMesh.picture(mesh: MeshSnapshot, shift: Float, paused: Boolean = false, at: Float = 1f): IntArray {
         upload(mesh, 0f)
         val projection = FloatArray(16)
         val view = FloatArray(16)
@@ -72,7 +72,7 @@ class LiveMeshTest {
         // The camera is blue-green. The surface may change its brightness, never its color.
         glClearColor(0f, .8f, .4f, 1f)
         glClear(GL_COLOR_BUFFER_BIT)
-        if (paused) draw(vp, 1f, 1f, 1f) else draw(vp, 1f)
+        if (paused) draw(vp, at, 1f, 1f) else draw(vp, at)
         assertEquals(GL_NO_ERROR, glGetError())
         val pixels = ByteBuffer.allocateDirect(512 * 512 * 4).order(ByteOrder.BIG_ENDIAN)
         glReadPixels(0, 0, 512, 512, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
@@ -108,19 +108,27 @@ class LiveMeshTest {
         assertEquals(edge(full) - .3f * 256 / 2 * 2, edge(mesh.picture(scene.settle(), .3f)).toFloat(), 8f)
     }
 
-    /** After one depth image: wires on the wall, the camera between them as bright as without any mesh. */
-    @Test fun oneDepthImageDrawsADraftOverAnUnchangedCamera() = withGl(512, 512) {
-        val scene = Scene()
+    /** The first photo comes before any depth: its part of the room lights up at once, softly, and the surface takes over. */
+    @Test fun firstPhotoLightsUpWithoutASurface() = withGl(512, 512) {
         val mesh = LiveMesh().apply { resize(512, 512) }
-        val nothing = mesh.picture(scene.snapshot(1f), 0f)
-        scene.fusion.integrate(frame(aim(0f)) { u, _ -> if (u * 2f < .35f) 2f else 0f })
-        val draft = mesh.picture(scene.snapshot(1f), 0f)
-        assertFalse(mesh.visible)
-        fun wires(x: IntRange) = (150 until 360).sumOf { y -> x.count { (draft[y * 512 + it] ushr 24) > 40 } }
-        assertTrue("${wires(130..270)}", wires(130..270) > 2000)
-        // The wall ends at column 345.
-        assertEquals(0, wires(356..500))
-        assertEquals(nothing.green(200, 256), draft.green(200, 256), .03f)
+        val nothing = MeshSnapshot()
+        assertEquals(.224f, mesh.picture(nothing, 0f).green(256, 256), .02f)
+        mesh.photos(listOf(CoveragePhoto(0, aim(0f), k, null)), 0f)
+        val lit = mesh.picture(nothing, 0f)
+        // As bright as a surface with one photo. Its picture ends at row 448.
+        assertEquals(.528f, lit.green(256, 256), .02f)
+        assertEquals(.224f, lit.green(256, 480), .02f)
+        // No hard line: from row to row the light changes only a little.
+        val column = (12..499).map { lit.green(256, it) }
+        assertTrue(column.zipWithNext().all { (a, b) -> kotlin.math.abs(a - b) < .02f })
+        // The surface arrives without that photo's light. Nothing gets darker, until it takes over.
+        val scene = Scene()
+        repeat(20) { scene.fusion.integrate(frame(aim(it * .02f - .2f)) { _, _ -> 2f }) }
+        assertEquals(.528f, mesh.picture(scene.settle(), 0f).green(256, 256), .02f)
+        mesh.releasePhotos(1f)
+        val half = mesh.picture(scene.settle(), 0f, at = 2.5f).green(256, 256)
+        assertTrue("$half", half > .25f && half <= .53f)
+        assertEquals(.224f, mesh.picture(scene.settle(), 0f, at = 4.1f).green(256, 256), .02f)
     }
 
     @Test fun unphotographedObjectHidesTheFinishedWallBehindIt() = withGl(512, 512) {
@@ -259,9 +267,10 @@ class LiveMeshTest {
                 if (shot !in views) continue
                 repeat(3) { scene.snapshot(.35f) }
                 val mesh = scene.snapshot(.35f)
+                val early = scene.map.coverage.photos.takeIf { scene.map.marks.count { it.level != CoverageLevel.MISSING } < LIT_PATCHES }.orEmpty()
                 for (paused in listOf(false, true)) {
                     val out = File(folder, if (paused) "replay-paused-$shot.jpg" else "replay-$shot.jpg")
-                    draw(out, File(folder, shots[shot].getString("file_path")), shots[shot], poses[shot], mesh, paused)
+                    draw(out, File(folder, shots[shot].getString("file_path")), shots[shot], poses[shot], mesh, early, paused)
                 }
             }
         }
@@ -303,7 +312,7 @@ class LiveMeshTest {
         }
     }
 
-    private fun draw(out: File, photo: File, shot: JSONObject, pose: LensPose, snapshot: MeshSnapshot, paused: Boolean) {
+    private fun draw(out: File, photo: File, shot: JSONObject, pose: LensPose, snapshot: MeshSnapshot, early: List<CoveragePhoto>, paused: Boolean) {
         val picture = BitmapFactory.decodeFile(photo.path)
         val w = picture.width
         val h = picture.height
@@ -325,6 +334,7 @@ class LiveMeshTest {
             """)
             val mesh = LiveMesh().apply { resize(w, h) }
             mesh.upload(snapshot, 0f)
+            if (early.isNotEmpty()) mesh.photos(early, 0f)
             val texture = IntArray(1).also { glGenTextures(1, it, 0) }[0]
             glBindTexture(GL_TEXTURE_2D, texture)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
