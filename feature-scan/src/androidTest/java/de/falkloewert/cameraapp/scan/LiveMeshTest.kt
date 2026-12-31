@@ -118,7 +118,8 @@ class LiveMeshTest {
         assertFalse(mesh.visible)
         fun wires(x: IntRange) = (150 until 360).sumOf { y -> x.count { (draft[y * 512 + it] ushr 24) > 40 } }
         assertTrue("${wires(130..270)}", wires(130..270) > 2000)
-        assertEquals(0, wires(330..500))
+        // The wall ends at column 345.
+        assertEquals(0, wires(356..500))
         assertEquals(nothing.green(200, 256), draft.green(200, 256), .03f)
     }
 
