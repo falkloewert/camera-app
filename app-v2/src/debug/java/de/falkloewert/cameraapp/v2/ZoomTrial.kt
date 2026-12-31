@@ -152,7 +152,8 @@ private fun TrialScreen(spec: TrialCameraSpec, rotation: Float, exit: () -> Unit
                 5f..30f, camera::changeZoom, pinching = false, haptics = true, glyphAngle = angle)
         }
         ShutterButton(
-            if (camera.busy) ShutterButtonState.PhotoCapturing else ShutterButtonState.PhotoIdle,
+            // Keep the button clickable while saving so every tap is counted (accepted or dropped).
+            ShutterButtonState.PhotoIdle,
             onClick = {
                 val before = camera.dropped
                 camera.shoot(rotation.toInt())
@@ -160,7 +161,8 @@ private fun TrialScreen(spec: TrialCameraSpec, rotation: Float, exit: () -> Unit
             },
             // Tap counting: a tap while the previous shot is still saving must reach shoot() and be counted.
             enabled = camera.operational,
-            modifier = Modifier.testTag("ZOOM_TRIAL_SHUTTER"),
+            modifier = Modifier.testTag("ZOOM_TRIAL_SHUTTER")
+                .graphicsLayer { alpha = if (camera.busy) 0.6f else 1f },
         )
     }
 }
