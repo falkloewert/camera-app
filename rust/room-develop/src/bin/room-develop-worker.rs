@@ -36,7 +36,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4 || args.len() > 5 {
         eprintln!(
-            "Usage: {} <capture_dir> <work_dir> <output_ply> [PREVIEW|FULL|MEDIUM|MAXIMUM]",
+            "Usage: {} <capture_dir> <work_dir> <output_ply> [FULL|MEDIUM|MAXIMUM]",
             args.first()
                 .map(String::as_str)
                 .unwrap_or("room-develop-worker")

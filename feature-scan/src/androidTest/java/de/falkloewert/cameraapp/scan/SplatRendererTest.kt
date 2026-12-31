@@ -1,0 +1,142 @@
+package de.falkloewert.cameraapp.scan
+
+import android.graphics.Bitmap
+import android.opengl.GLES30.*
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import kotlin.math.exp
+import kotlin.math.ln
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Draws without a window, so it also runs with the screen locked. */
+@RunWith(AndroidJUnit4::class)
+class SplatRendererTest {
+    private fun file(vararg splats: FloatArray): ByteArray {
+        val names = "x y z scale_0 scale_1 scale_2 opacity rot_0 rot_1 rot_2 rot_3 f_dc_0 f_dc_1 f_dc_2".split(' ') + List(9) { "f_rest_$it" }
+        val header = "ply\nformat binary_little_endian 1.0\nelement vertex ${splats.size}\n" +
+            names.joinToString("") { "property float $it\n" } + "end_header\n"
+        val body = ByteBuffer.allocate(splats.size * names.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        splats.forEach { s -> s.forEach(body::putFloat) }
+        return header.toByteArray() + body.array()
+    }
+
+    /** Opacity one half. [slope] makes red depend on the horizontal viewing direction. */
+    private fun splat(x: Float, z: Float, size: List<Float>, rgb: List<Float>, slope: Float = 0f) =
+        floatArrayOf(x, 0f, z, ln(size[0]), ln(size[1]), ln(size[2]), 0f, 1f, 0f, 0f, 0f) +
+            rgb.map { (it - .5f) / .2820948f } + floatArrayOf(0f, 0f, slope, 0f, 0f, 0f, 0f, 0f, 0f)
+
+    private fun <T> offscreen(width: Int, height: Int, cloud: SplatCloud, start: ScanPose, block: SplatRenderer.(draw: (ScanPose) -> IntArray) -> T): T {
+        return withGl(width, height) {
+            renderSplats(width, height, cloud, start, block)
+        }
+    }
+
+    private fun <T> renderSplats(width: Int, height: Int, cloud: SplatCloud, start: ScanPose, block: SplatRenderer.(draw: (ScanPose) -> IntArray) -> T): T {
+        val sorted = Semaphore(0)
+        val renderer = SplatRenderer(cloud, start) { sorted.release() }
+        try {
+            renderer.onSurfaceCreated(null, null)
+            renderer.onSurfaceChanged(null, width, height)
+            renderer.onDrawFrame(null)
+            assertTrue(sorted.tryAcquire(10, TimeUnit.SECONDS))
+            return renderer.block { pose ->
+                renderer.pose = pose
+                renderer.onDrawFrame(null)
+                assertEquals(GL_NO_ERROR, glGetError())
+                val pixels = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.BIG_ENDIAN)
+                glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
+                IntArray(width * height).also { pixels.asIntBuffer().get(it) }
+            }
+        } finally {
+            renderer.close()
+        }
+    }
+
+    private fun assertColor(red: Float, green: Float, blue: Float, rgba: Int) {
+        val found = List(3) { (rgba ushr (24 - 8 * it) and 255) / 255f }
+        listOf(red, green, blue).zip(found).forEach { (a, b) -> assertEquals("$found", a, b, .02f) }
+    }
+
+    @Test fun blendsFlatColoredSplatsInDepthOrder() {
+        val size = 200
+        val flat = listOf(.4f, .1f, .001f)
+        // The nearer one comes first in the file, so an unsorted picture would be wrong.
+        val cloud = SplatCloud.read(file(
+            splat(0f, -2f, flat, listOf(1f, .2f, 0f)),
+            splat(0f, -3f, flat, listOf(0f, .4f, 1f)),
+            splat(3f, -3f, flat, listOf(.5f, .5f, .5f), slope = .5f),
+        ).inputStream())
+        val front = ScanPose(Point(0f, 0f, 0f), 0f, 0f)
+        offscreen(size, size, cloud, front) { draw ->
+            fun IntArray.at(x: Int, y: Int) = this[(size / 2 + y) * size + size / 2 + x]
+            val picture = draw(front)
+            // Half of the near color, a quarter of the far one. Every pixel is half a step off the center.
+            assertColor(.5f, .2f, .25f, picture.at(0, 0))
+            // One standard deviation of the near one to the right and up: ellipses lie flat, wider than high.
+            val near = focalLength(size, size) / 2
+            val right = Math.round(.4f * near)
+            val alpha = .5f * exp(-.5f)
+            assertEquals(alpha, (picture.at(right, 0) ushr 24) / 255f, .03f)
+            assertEquals(alpha, (picture.at(0, Math.round(.1f * near)) ushr 24) / 255f, .04f)
+            assertEquals(0, picture.at(0, Math.round(.45f * near)) ushr 8)
+            // Coarser while moving, but the same picture.
+            moving = true
+            assertColor(.5f, .2f, .25f, draw(front).at(0, 0))
+            moving = false
+            // Seen at 45 degrees, x is .707: red changes by -.4886 * .707 * slope, then half of it shows.
+            val aside = draw(front.turn(-Math.PI.toFloat() / 4, 0f)).at(0, 0)
+            assertColor((.5f - .4886f * .7071f * .5f) / 2, .25f, .25f, aside)
+        }
+    }
+
+    /** Opt-in: draws files/room.ply on this device, leaves a picture and logs the time per frame. */
+    @Test fun drawRoomWhenRequested() {
+        val arguments = InstrumentationRegistry.getArguments()
+        if (arguments.getString("drawRoom") != "true") return
+        // The emulator draws in software and needs seconds per frame: -e frames 1
+        val frames = arguments.getString("frames")?.toInt() ?: 40
+        val files = InstrumentationRegistry.getInstrumentation().targetContext.filesDir
+        val before = System.nanoTime()
+        val cloud = File(files, "scan.ply").inputStream().use(SplatCloud::read)
+        Log.i("SplatRendererTest", "read ${cloud.count} splats in ${(System.nanoTime() - before) / 1_000_000} ms")
+        val start = cloud.entrance
+        val width = 900
+        val height = 1760
+        offscreen(width, height, cloud, start) { draw ->
+            draw(start)
+            repeat(4) { side ->
+                val pose = start.turn(side * Math.PI.toFloat() / 2, 0f)
+                draw(pose)
+                Thread.sleep(500) // The order for this direction arrives with the next frame.
+                val picture = draw(pose)
+                val rows = IntArray(picture.size) { i ->
+                    val rgba = picture[(height - 1 - i / width) * width + i % width]
+                    (rgba ushr 8) or 0xff000000.toInt()
+                }
+                File(files, "room-$side.jpg").outputStream().use {
+                    Bitmap.createBitmap(rows, width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
+                }
+                for (quick in listOf(false, true)) {
+                    moving = quick
+                    val begin = System.nanoTime()
+                    // A slow step sideways while turning: colors and order change all the time.
+                    repeat(frames) {
+                        this.pose = pose.walk(it * .005f, 0f, 0f).turn(it * .01f, 0f)
+                        onDrawFrame(null)
+                        glFinish()
+                    }
+                    Log.i("SplatRendererTest", "side $side moving=$quick: ${(System.nanoTime() - begin) / 1_000_000 / frames} ms per frame")
+                }
+                moving = false
+            }
+        }
+    }
+}

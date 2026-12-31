@@ -65,6 +65,7 @@ import de.falkloewert.cameraapp.feature.filmchen.rememberDateText
 import de.falkloewert.cameraapp.feature.gallery.GalleryScreen
 import de.falkloewert.cameraapp.feature.panorama.PanoramaQueue
 import de.falkloewert.cameraapp.feature.panorama.SphereViewer
+import de.falkloewert.cameraapp.scan.rememberScans
 import kotlinx.coroutines.launch
 
 /**
@@ -74,6 +75,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: HelpServices) {
     val activity = LocalActivity.current ?: return
+    val scans = rememberScans(activity, viewModel::onScanAvailable)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filmchenEditor by viewModel.filmchenEditor.collectAsStateWithLifecycle()
     val guided by viewModel.guided.collectAsStateWithLifecycle()
@@ -236,7 +238,12 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
     when (state.access) {
         CameraAccess.UNKNOWN -> Box(Modifier.fillMaxSize().background(Color.Black))
         // Instead of the camera, which unbinds meanwhile.
-        CameraAccess.GRANTED -> if (filmchenEditor != null && filmchen != null) {
+        CameraAccess.GRANTED -> if (scans.capturing) {
+            ImmersiveStatusBar()
+            scans.Capture(scanFooter().shutterBottom, viewModel::openScans)
+        } else if (scans.viewing) {
+            scans.Viewer()
+        } else if (filmchenEditor != null && filmchen != null) {
             val folder = filmchenEditor?.folder
             val video = filmchenEditor?.video
             val editing = filmchen.all.firstOrNull { it.folder == folder && it.deletedAt == null }
@@ -308,6 +315,11 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
                     captures = viewModel.galleryCaptures,
                     trash = viewModel.galleryTrash,
                     filmchenTab = gallery?.filmchenTab == true,
+                    scansTab = gallery?.scansTab == true,
+                    scans = if (scans.hasScans || ScreenMode.SCAN in state.modes || gallery?.scansTab == true) {
+                        { scans.Gallery() }
+                    } else null,
+                    onScansTab = viewModel::openScans,
                     onFilmchenTab = viewModel::showFilmchenTab,
                     filmchen = {
                         if (filmchen != null) FilmchenListScreen(
@@ -351,11 +363,12 @@ fun CameraApp(viewModel: CameraViewModel, developerStore: DeveloperStore, help: 
             ImmersiveStatusBar()
             CompositionLocalProvider(LocalPillPlaces provides pillPlaces) {
                 val series = shownGuided
-                if (series != null) GuidedCamera(viewModel, state, series, leaving = guided == null, modeBar, handover, updateStatus is UpdateStatus.Available)
+                if (series == ScreenMode.SCAN) ScanCameraScreen(viewModel, state, scans, modeBar, updateStatus is UpdateStatus.Available)
+                else if (series != null) GuidedCamera(viewModel, state, series, leaving = guided == null, modeBar, handover, updateStatus is UpdateStatus.Available)
                 else CameraScreen(
                     viewModel = viewModel,
                     // Everything already turns into the series that comes next.
-                    state = guided?.let { next ->
+                    state = guided?.takeIf { it.guided }?.let { next ->
                         val lens = capabilities.forFacing(if (next == ScreenMode.SPHERE) LensFacing.BACK else state.lens)
                         lens?.let { state.toward(next, it, capabilities.supportsDual) }
                     } ?: state,

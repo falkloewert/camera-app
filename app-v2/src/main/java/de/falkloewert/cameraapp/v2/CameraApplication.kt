@@ -13,7 +13,8 @@ class CameraApplication : Application(), CameraXConfig.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        CameraXBootstrap.prewarm(this)
+        // The scan transfer runs in its own process and has no camera.
+        if (getProcessName() == packageName) CameraXBootstrap.prewarm(this)
     }
 
     override fun getCameraXConfig(): CameraXConfig {

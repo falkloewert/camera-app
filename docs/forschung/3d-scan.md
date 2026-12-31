@@ -4,6 +4,14 @@
 
 Ziel von [#411](https://github.com/falkloewert/camera-app/issues/411) ist eine ruhige räumliche Aufnahmehilfe. Der Prototyp verwendet ARCore 1.58.0 und die aufbereitete Tiefenkarte. Ein Pixel der Tiefenkarte gibt den Abstand entlang der optischen Achse an. Für die Projektion gelten die Achsen der Kameratextur, für den Sucher zusätzlich die Displaydrehung.
 
+> **Seit #445 (30.12.2026)** steckt der Scan als Modus „3D scan“ in der Kamera-App (`:feature-scan`). Entwickelt wird nur am PC, Falks Entscheidung wegen Akku und Dateigröße (58 MB Bibliothek). Die Abschnitte zum Entwickeln am Handy, zur damaligen Rust-Bibliothek, „Quick preview“ und zur früheren Downloads-Ablage sind Geschichte.
+
+## Kamerawechsel zwischen CameraX und ARCore (30.12., #445)
+
+`ScanCameraTest` am Pixel 9 Pro, 20 Runden im selben Prozess, auf beiden Seiten je ein echtes Bild, kein Fehler. Vom Öffnen der Sitzung bis nach dem Schließen braucht ARCore 0,72 bis 0,77 s, CameraX vom Anmelden bis zur bestätigten Freigabe rund 0,35 s (Runden 18 bis 20). Bedingung ist das Warten auf `awaitClosed` nach dem Abmelden. ARCore ohne diese Bestätigung zu starten wurde nicht versucht. Der Test enthält nicht die Oberfläche der App und keine langen Scans. In der App einzeln geprüft: Start und Zurück, Zurück 0,3 s nach dem Auslöser, Home 0,5 s nach dem Auslöser, danach Foto und Video. Nach Home hielt niemand mehr die Kamera.
+
+**Per adb kopierte Dateien** unter `Android/data/<App>` liest die App nur über eine ACL. `mktemp -d` und `tar` legen Ordner nur für den Besitzer an und sperren sie damit aus, der Import scheiterte dann. `scripts/import-scans` setzt deshalb die Gruppenrechte.
+
 ## Versuche und Messwerte
 
 - Früher Hardwareversuch [#248](https://github.com/falkloewert/camera-app/issues/248), Pixel 9 Pro. Beim Rundgang 1.253 Tiefenkarten mit 160 × 90 Pixeln. Schon bei 46 cm maximalem Abstand vom Start war das Limit von 12.000 Punkten erreicht. Roh-Tiefe blieb im damaligen Versuch leer.
@@ -107,7 +115,7 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 
 - **Hohe Kamera-Auflösung:** `ScanActivity` wählt vor `session.configure()` die höchste unterstützte ARCore-Rückkamera-`CameraConfig` bis 2,5 MP (z. B. 1920 × 1080 bei 30 fps) statt des Standard-640×480-Streams.
 - **Auswahl für einen kompletten Scan (`CaptureSet.kt`):** Bis zu 150 Ansichten (`MAX_CAPTURE_FRAMES = 150`), Mindestabstand 14 cm oder 11° Drehung, Geschwindigkeitsfilter (> 0,55 m/s oder > 32°/s verworfen), schneller Laplacian-Schärfe-/Helligkeitsfilter und Schärfe-Ersatz (+25 % schärfer am selben Ort). Ist das 150er-Budget voll, wird für neue Bereiche das redundanteste Paar ausgedünnt — kein Abbruch mehr nach der ersten Ecke. Aufnahmen laufen auch bei fehlender Tiefe (z. B. hohe Decken > 5 m).
-- **Speicherformat (`CaptureRecorder.kt`):** Asynchrone JPEG-Kompression (Qualität 92) auf Hintergrund-Thread mit begrenztem Puffer (kein Bitmap-Stau im RAM). Nach Stopp entsteht in `files/captures/Scan-<Zeitstempel>/` ein direkt Brush-kompatibles Nerfstudio-Paket (`images/frame_XXXX.jpg`, `transforms.json` mit OpenGL-c2w-Posen und `camera.imageIntrinsics`, `points3d.ply`, `meta.json`). Maximal die letzten 5 Pakete bleiben privat im App-Speicher; die Vorschau-Punktwolke landet wie bisher in `Downloads → 3D scans/`.
+- **Speicherformat (`CaptureRecorder.kt`):** Asynchrone JPEG-Kompression (Qualität 92) auf Hintergrund-Thread mit begrenztem Puffer (kein Bitmap-Stau im RAM). Nach Stopp entsteht in `files/captures/Scan-<Zeitstempel>/` ein direkt Brush-kompatibles Nerfstudio-Paket (`images/frame_XXXX.jpg`, `transforms.json` mit OpenGL-c2w-Posen und `camera.imageIntrinsics`, `points3d.ply`, `meta.json`). Maximal die letzten 5 Pakete bleiben privat im App-Speicher; die Punktwolke liegt heute ebenfalls privat in der App (früher in Downloads).
 - **Offener Test:** Echter Komplett-Rundgang am Pixel 9 Pro → danach direkter Brush-Vulkan-Lauf auf diesem realen Capture-Paket, um echte Schärfe und den Bedarf an Posen-Feinjustierung (Stufe 3) zu messen.
 
 ### Ergebnis Stufe 2: Erster realer 1080p-Capture + Brush-GPU-Lauf auf dem Pixel 9 Pro (2026-12-29)
@@ -184,7 +192,7 @@ Geräteprobe mit `SceneTest`, Stand 24cda9eea. Zwölf synthetische Ansichten ein
 - Jeder Scan behält alle 1080p-Fotos, bis er gelöscht wird. Die frühere Grenze von fünf Paketen ist weg, auch Pause und Tracking-Fehler verwerfen nichts mehr.
 - „Develop“ fragt nach (Wärme, Dauer, Ladekabel) und bietet daneben „Quick preview“ an, solange es noch keinen vollen Scan gibt. Kein Training ohne Tippen.
 - Das Entwickeln läuft als Vordergrunddienst in einem eigenen Prozess. Abbrechen beendet den Prozess, damit wirkt es sofort und gibt den Grafikspeicher frei. Stürzt der Grafiktreiber ab, bleibt die App stehen.
-- Ergebnis: `Scan-<Zeit>-3d.ply` (oder `-preview.ply`) in Downloads → 3D scans, das übliche Gaussian-Splat-Format, auch in anderen Programmen lesbar. Der CPU-Trainer und sein Betrachter sind entfernt. Alte v2-Dateien öffnen weiter, aber nur als Punktwolke.
+- Ergebnis: `Scan-<Zeit>-3d.ply` (früher `-preview.ply`) in der privaten Ablage bzw. im Export, das übliche Gaussian-Splat-Format, auch in anderen Programmen lesbar. Der CPU-Trainer und sein Betrachter sind entfernt. Alte v2-Dateien öffnen weiter, aber nur als Punktwolke.
 
 **3D-Ansicht (`SplatRenderer.kt`, OpenGL ES 3):**
 - Flache, gedrehte Ellipsen mit blickabhängigen Farben bis SH3, von hinten nach vorn gemischt, mit derselben Mip-Formel wie Brush im Training.

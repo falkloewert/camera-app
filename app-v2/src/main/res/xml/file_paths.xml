@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FileProvider (#138): only the cache folder SHARED_DIR (core-media, SharedFiles.kt), never the Filmchen manifests or settings. -->
+<!-- FileProvider (#138): shared cache and scan results (core-media, SharedFiles.kt), never the Filmchen manifests or settings. -->
 <paths>
     <cache-path name="shared" path="shared/" />
+    <files-path name="scan_results" path="scans/" />
 </paths>

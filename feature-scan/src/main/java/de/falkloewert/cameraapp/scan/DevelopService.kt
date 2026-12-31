@@ -1,0 +1,292 @@
+package de.falkloewert.cameraapp.scan
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+private const val CHANNEL = "develop"
+private const val RUNNING_ID = 4451
+private const val RESULT_ID = 4452
+private const val CANCEL = "cancel"
+private const val TAG = "ComputerStage"
+private const val REMOTE_RECONNECT_WINDOW_MS = 60_000L
+
+/** Uploads scans and collects completed results, also with the screen off. */
+class DevelopService : Service() {
+    private var run: DevelopRun? = null
+    private var stored = false
+    private var remoteHost: String? = null
+    private val cancelling = AtomicBoolean(false)
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == CANCEL) {
+            if (!cancelling.compareAndSet(false, true)) return START_NOT_STICKY
+            // Never do network I/O on the main thread: mark cancelled immediately, then notify PC in background.
+            val current = synchronized(this) { run ?: DevelopRun.read(this) }
+            val host = remoteHost
+            if (current != null && current.running) {
+                val cancelled = current.copy(state = DevelopRun.State.CANCELLED)
+                synchronized(this) { run = cancelled }
+                cancelled.write(this)
+            }
+            if (current != null && current.running && !stored) {
+                thread(name = "develop-cancel") {
+                    runCatching {
+                        val pc = CompanionStore(filesDir).load()
+                        val targetHost = host ?: pc?.hosts?.firstOrNull()
+                        if (pc != null && targetHost != null) {
+                            CompanionClient.cancelJob(pc, targetHost, current.stamp)
+                        }
+                    }
+                    teardownAndExit()
+                }
+            } else {
+                teardownAndExit()
+            }
+            return START_NOT_STICKY
+        }
+        if (run != null) return START_NOT_STICKY
+        val stamp = checkNotNull(intent?.getStringExtra("stamp"))
+        val preset = Preset.valueOf(checkNotNull(intent?.getStringExtra("preset")))
+        val host = intent?.getStringExtra("remoteHost") ?: return START_NOT_STICKY
+        val remoteName = intent?.getStringExtra("remoteName")?.takeIf { it.isNotBlank() }
+        remoteHost = host
+        stored = intent.getBooleanExtra("stored", false)
+
+        val next = DevelopRun(
+            stamp = stamp,
+            preset = preset,
+            stage = ComputerStage.UPLOADING,
+            remoteName = remoteName,
+        )
+        run = next
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, getString(R.string.develop_channel), NotificationManager.IMPORTANCE_LOW),
+        )
+        try {
+            startForeground(RUNNING_ID, notification(next), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "No foreground service: ${e.javaClass.simpleName}")
+            finish(DevelopRun.State.FAILED, null)
+            return START_NOT_STICKY
+        }
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "scan3d:develop")
+            .acquire(TimeUnit.HOURS.toMillis(3))
+        thread(name = "develop") {
+            workRemote(next, host, intent.getBooleanExtra("queue", false), intent.getBooleanExtra("download", false))
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) = finish(DevelopRun.State.FAILED, null)
+
+    private fun workRemote(first: DevelopRun, host: String, queue: Boolean, download: Boolean) {
+        val started = SystemClock.elapsedRealtime()
+        var failureMessage: String? = null
+        val result = try {
+            if (filesDir.usableSpace < first.preset.freeMegabytes shl 20) {
+                failureMessage = getString(R.string.develop_no_space)
+                error("low local storage")
+            }
+            val pc = CompanionStore(filesDir).load() ?: run {
+                failureMessage = getString(R.string.develop_pc_not_paired)
+                error("not paired")
+            }
+            val work = workFolder(this).apply { deleteRecursively(); mkdirs() }
+            val store = ScanStore(filesDir)
+            val captureDir = store.photos(first.stamp)
+
+            if (stored) {
+                updateProgress(ComputerStage.DOWNLOADING, 0, 0)
+                val output = File(work, "scan.ply")
+                CompanionClient.downloadResult(pc, host, first.stamp, output, first.preset, CompanionClient.captureProof(captureDir))
+                FileInputStream(output).use(SplatCloud::read)
+                store.saveSplats(first.stamp, output, first.preset)
+                finish(DevelopRun.State.DONE, null)
+                return
+            }
+            val initial = if (download) {
+                CompanionClient.pollJob(pc, host, first.stamp)
+            } else {
+                updateProgress(ComputerStage.UPLOADING, 0, 0)
+                val zipFile = File(work, "capture.zip")
+                CompanionClient.packCaptureZip(captureDir, zipFile)
+                try {
+                    CompanionClient.startOrAttach(pc, host, first.stamp, first.preset, zipFile)
+                } finally {
+                    zipFile.delete()
+                }
+            }
+            if (queue && !download) {
+                // The computer owns this run now. No wake lock while waiting.
+                finish(DevelopRun.State.SENT, null)
+                return
+            }
+            // A run that was already going keeps its quality.
+            synchronized(this) { run = run?.copy(preset = initial.preset) }
+            updateProgress(initial.stage, initial.step, initial.splats, initial.totalSteps)
+
+            var status = initial
+            var lastOkMs = SystemClock.elapsedRealtime()
+            while (status.state == "running") {
+                if (cancelling.get()) return
+                Thread.sleep(1000)
+                if (cancelling.get()) return
+                try {
+                    status = CompanionClient.pollJob(pc, host, first.stamp)
+                    lastOkMs = SystemClock.elapsedRealtime()
+                    updateProgress(status.stage, status.step, status.splats, status.totalSteps)
+                } catch (e: CompanionHttpException) {
+                    if (e.code == 404 || e.code == 401) throw e
+                    if (SystemClock.elapsedRealtime() - lastOkMs > REMOTE_RECONNECT_WINDOW_MS) throw e
+                } catch (e: Exception) {
+                    if (SystemClock.elapsedRealtime() - lastOkMs > REMOTE_RECONNECT_WINDOW_MS) {
+                        failureMessage = getString(R.string.develop_pc_lost, pc.name)
+                        throw e
+                    }
+                }
+            }
+            if (cancelling.get()) return
+            if (status.state != "done") {
+                failureMessage = status.error ?: getString(R.string.develop_failed)
+                error("remote state=${status.state} err=${status.error}")
+            }
+
+            updateProgress(ComputerStage.DOWNLOADING, status.step, status.splats, status.totalSteps)
+            val output = File(work, "scan.ply")
+            CompanionClient.downloadResult(pc, host, first.stamp, output)
+
+            // Verify PLY before replacing any existing room on this phone.
+            FileInputStream(output).use(SplatCloud::read)
+            store.saveSplats(first.stamp, output, status.preset)
+
+            // Only delete remote result after local save succeeded.
+            runCatching { CompanionClient.deleteJob(pc, host, first.stamp) }
+            "ok remote ${status.summary.orEmpty()}".trim()
+        } catch (e: CompanionHttpException) {
+            if (failureMessage == null) {
+                failureMessage = when (e.code) {
+                    409 -> getString(R.string.develop_pc_busy)
+                    507 -> getString(R.string.develop_pc_full)
+                    else -> e.message
+                }
+            }
+            "error remote http ${e.code}: ${e.message}"
+        } catch (e: Throwable) {
+            if (failureMessage == null) failureMessage = getString(R.string.develop_pc_failed)
+            "error remote $e"
+        }
+        if (cancelling.get()) return
+        val seconds = (SystemClock.elapsedRealtime() - started) / 1000
+        Log.i(TAG, "REMOTE ${run?.preset} ${seconds}s $result")
+        runCatching { ScanReport.save(filesDir, "develop=REMOTE preset=${run?.preset} seconds=$seconds splats=${run?.splats} $result\n") }
+        finish(
+            if (result.startsWith("ok")) DevelopRun.State.DONE else DevelopRun.State.FAILED,
+            if (result.startsWith("ok")) null else failureMessage,
+        )
+    }
+
+    private var shownPercent = -1
+
+    @Synchronized
+    private fun updateProgress(stage: Int, step: Int, splats: Int, totalSteps: Int? = null) {
+        val now = run?.takeIf { it.running } ?: return
+        val next = now.copy(stage = stage, step = step, splats = splats, totalSteps = totalSteps ?: now.totalSteps)
+        run = next
+        next.write(this)
+        if (next.percent != shownPercent) {
+            shownPercent = next.percent
+            getSystemService(NotificationManager::class.java).notify(RUNNING_ID, notification(next))
+        }
+    }
+
+    @Synchronized private fun finish(state: DevelopRun.State, error: String?) {
+        val last = (run ?: DevelopRun.read(this))?.takeIf { it.running }
+        if (last != null) {
+            val done = last.copy(state = state, error = error)
+            run = done
+            done.write(this)
+            if (state == DevelopRun.State.DONE || state == DevelopRun.State.FAILED) {
+                val text = if (state == DevelopRun.State.DONE) R.string.develop_done else R.string.develop_failed
+                getSystemService(NotificationManager::class.java).notify(
+                    RESULT_ID, builder(getString(text)).setAutoCancel(true).build(),
+                )
+            }
+        }
+        teardownAndExit()
+    }
+
+    private fun teardownAndExit() {
+        workFolder(this).deleteRecursively()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        Process.killProcess(Process.myPid())
+    }
+
+    private fun builder(title: String) = Notification.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_scan)
+        .setContentTitle(title)
+        .setContentIntent(PendingIntent.getActivity(
+            this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE,
+        ))
+
+    private fun notification(run: DevelopRun) = builder(getString(R.string.developing, run.percent))
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setProgress(100, run.percent, run.stage < ComputerStage.TRAINING)
+        .addAction(Notification.Action.Builder(null, getString(R.string.scan_cancel), PendingIntent.getService(
+            this, 0, cancelIntent(this), PendingIntent.FLAG_IMMUTABLE,
+        )).build())
+        .build()
+
+    companion object {
+        private fun workFolder(context: Context) = File(context.filesDir, "develop/work")
+        private fun cancelIntent(context: Context) = Intent(context, DevelopService::class.java).setAction(CANCEL)
+
+        internal fun start(
+            context: Context,
+            stamp: String,
+            preset: Preset,
+            remoteHost: String,
+            remoteName: String? = null,
+            queue: Boolean = false,
+            download: Boolean = false,
+            stored: Boolean = false,
+        ): DevelopRun {
+            val run = DevelopRun(
+                stamp = stamp,
+                preset = preset,
+                stage = if (download) ComputerStage.DOWNLOADING else ComputerStage.UPLOADING,
+                remoteName = remoteName,
+            )
+            run.write(context)
+            val intent = Intent(context, DevelopService::class.java)
+                .putExtra("stamp", stamp)
+                .putExtra("preset", preset.name)
+                .putExtra("queue", queue)
+                .putExtra("download", download)
+                .putExtra("stored", stored)
+                .putExtra("remoteHost", remoteHost)
+            if (remoteName != null) intent.putExtra("remoteName", remoteName)
+            context.startForegroundService(intent)
+            return run
+        }
+
+        internal fun cancel(context: Context) {
+            context.startService(cancelIntent(context))
+        }
+    }
+}
