@@ -1,6 +1,9 @@
 package de.falkloewert.cameraapp.feature.gallery
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,6 +18,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -29,6 +33,15 @@ import de.falkloewert.cameraapp.core.media.gallery.Capture
 import de.falkloewert.cameraapp.core.ui.components.RepeatButton
 import de.falkloewert.cameraapp.core.ui.theme.CameraChromeColors
 import kotlin.math.roundToLong
+
+private val TRACK_INSET = 2.dp
+
+/** Absolute file time at the finger, including the final up event. No relative drag or touch-slop offset. */
+internal fun sliderTimeMs(x: Float, width: Int, inset: Float, durationMs: Long): Long {
+    val track = width - 2 * inset
+    if (track <= 0f || durationMs <= 0L) return 0L
+    return (((x - inset) / track).coerceIn(0f, 1f).toDouble() * durationMs).roundToLong()
+}
 
 /** The slider and preview share one file timeline. Only the clocks follow the chosen playback speed. */
 @Composable
@@ -85,7 +98,7 @@ internal fun VideoControls(
         FilmstripPreview(
             capture, loaded, position.takeIf { mine && video.scrubbing },
             // Each frame button takes 48 dp. The Material thumb center stops 2 dp inside the track.
-            Modifier.padding(horizontal = rowPad + 48.dp + sliderPad + 2.dp),
+            Modifier.padding(horizontal = rowPad + 48.dp + sliderPad + TRACK_INSET),
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(clock(position), style = style, color = color)
@@ -93,21 +106,46 @@ internal fun VideoControls(
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = rowPad), verticalAlignment = Alignment.CenterVertically) {
             frameButton(back = true)
-            Slider(
-                value = position.toFloat(),
-                onValueChange = {
-                    onTouch()
-                    video.scrub(it.roundToLong().coerceIn(0L, duration))
-                },
-                onValueChangeFinished = video::endScrub,
-                enabled = enabled && !holdingStep,
-                valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                colors = SliderDefaults.colors(inactiveTrackColor = color.copy(alpha = 0.3f)),
-                modifier = Modifier.weight(1f).padding(horizontal = sliderPad).semantics {
-                    contentDescription = label
-                    stateDescription = durationText(range?.playedMs(position) ?: position)
-                },
-            )
+            val seekable = enabled && !holdingStep
+            Box(Modifier.weight(1f).padding(horizontal = sliderPad)) {
+                // Keep Material's keyboard and accessibility actions. Touch uses the absolute position below.
+                Slider(
+                    value = position.toFloat(),
+                    onValueChange = {
+                        onTouch()
+                        video.scrub(it.roundToLong().coerceIn(0L, duration))
+                    },
+                    onValueChangeFinished = video::endScrub,
+                    enabled = seekable,
+                    valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                    colors = SliderDefaults.colors(inactiveTrackColor = color.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        contentDescription = label
+                        stateDescription = durationText(range?.playedMs(position) ?: position)
+                    },
+                )
+                Box(Modifier.matchParentSize().pointerInput(seekable, duration) {
+                    if (!seekable) return@pointerInput
+                    val inset = TRACK_INSET.roundToPx().toFloat()
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        onTouch()
+                        try {
+                            video.scrub(sliderTimeMs(down.position.x, size.width, inset, duration))
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                change.consume()
+                                val time = sliderTimeMs(change.position.x, size.width, inset, duration)
+                                if (time != video.positionMs) video.scrub(time)
+                                if (!change.pressed) break
+                            }
+                        } finally {
+                            if (video.uri == capture.uri) video.endScrub()
+                        }
+                    }
+                })
+            }
             frameButton(back = false)
         }
     }

@@ -9,6 +9,17 @@ import org.junit.Test
 
 class VideoFramesTest {
     @Test
+    fun sliderHitsTheSameFileTimeFromEitherDirectionAndClampsAtBothEnds() {
+        // 1080 px emulator, track spans x=152..928. Include the two end points of the device drags.
+        val points = listOf(0, 152, 475, 540, 895, 928, 1080, 895, 540, 475, 152)
+        assertEquals(
+            listOf(0L, 0L, 4995L, 6000L, 11490L, 12000L, 12000L, 11490L, 6000L, 4995L, 0L),
+            points.map { sliderTimeMs(it - 147f, 786, 5f, 12_000L) },
+        )
+        assertEquals(0L, sliderTimeMs(1f, 0, 5f, 12_000L))
+    }
+
+    @Test
     fun fixedStripSamplesTheWholeFileAtCellCenters() {
         assertEquals(listOf(125_000L, 375_000L, 625_000L, 875_000L), previewTimesUs(1000L, 4))
         assertEquals(listOf(500L), previewTimesUs(1L, 1))
