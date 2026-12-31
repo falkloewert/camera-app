@@ -28,10 +28,10 @@ internal class ScanReport {
     }
 
     fun summary(reason: String, elapsed: Long, count: Int, survey: Survey) = listOf(
-        "end=$reason durationMs=$elapsed points=$count firstPointMs=$firstPointMs firstDraftMs=$firstDraftMs firstPhotoMs=$firstPhotoMs maxOffsetCm=${(survey.furthest * 100).toInt()}",
+        "end=$reason durationMs=$elapsed points=$count firstPointMs=$firstPointMs maxOffsetCm=${(survey.furthest * 100).toInt()}",
         "maxSeen=${survey.maxSeen} maxMeasured=${survey.maxMeasured}",
         "tracked=$tracked untracked=$untracked noDepth=$missingDepth repeatedDepth=$repeatedDepth stationary=$stationary",
-        "panSamples=$pans stepSamples=$steps",
+        "panSamples=$pans stepSamples=$steps firstDraftMs=$firstDraftMs firstPhotoMs=$firstPhotoMs",
     ).joinToString("\n", postfix = "\n")
 
     companion object {

@@ -108,6 +108,20 @@ class LiveMeshTest {
         assertEquals(edge(full) - .3f * 256 / 2 * 2, edge(mesh.picture(scene.settle(), .3f)).toFloat(), 8f)
     }
 
+    /** After one depth image: wires on the wall, the camera between them as bright as without any mesh. */
+    @Test fun oneDepthImageDrawsADraftOverAnUnchangedCamera() = withGl(512, 512) {
+        val scene = Scene()
+        val mesh = LiveMesh().apply { resize(512, 512) }
+        val nothing = mesh.picture(scene.snapshot(1f), 0f)
+        scene.fusion.integrate(frame(aim(0f)) { u, _ -> if (u * 2f < .35f) 2f else 0f })
+        val draft = mesh.picture(scene.snapshot(1f), 0f)
+        assertFalse(mesh.visible)
+        fun wires(x: IntRange) = (150 until 360).sumOf { y -> x.count { (draft[y * 512 + it] ushr 24) > 40 } }
+        assertTrue("${wires(130..270)}", wires(130..270) > 2000)
+        assertEquals(0, wires(330..500))
+        assertEquals(nothing.green(200, 256), draft.green(200, 256), .03f)
+    }
+
     @Test fun unphotographedObjectHidesTheFinishedWallBehindIt() = withGl(512, 512) {
         val fusion = RoomFusion()
         repeat(40) { i ->
