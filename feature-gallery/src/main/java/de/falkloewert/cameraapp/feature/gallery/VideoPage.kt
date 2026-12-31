@@ -39,10 +39,12 @@ internal class VideoState(private val context: Context) : Player.Listener {
     private var filtered = false
 
     /** The picture shows another moment than [positionMs]; see [preview]. */
-    private var previewing = false
+    var previewing by mutableStateOf(false)
+        private set
 
     /** A finger holds the position, see [scrub]; [resume]: it played before and goes on after. */
-    private var scrubbing = false
+    var scrubbing by mutableStateOf(false)
+        private set
     private var resume = false
     private var player by mutableStateOf(newPlayer())
 
@@ -62,6 +64,13 @@ internal class VideoState(private val context: Context) : Player.Listener {
     var failed by mutableStateOf(false)
         private set
     var positionMs by mutableLongStateOf(0)
+        private set
+
+    var afterPlayback by mutableStateOf(false)
+        private set
+    var preciseTime by mutableStateOf(false)
+        private set
+    var frameRate by mutableStateOf(VideoFrameIndex.DEFAULT_FPS)
         private set
 
     var slowMotion by mutableStateOf<SlowMotion?>(null)
@@ -88,6 +97,9 @@ internal class VideoState(private val context: Context) : Player.Listener {
         leavePreview()
         leaveScrub()
         positionMs = 0
+        afterPlayback = false
+        preciseTime = false
+        frameRate = VideoFrameIndex.DEFAULT_FPS
         if (uri == null) {
             setRange(null)
             return player.clearMediaItems()
@@ -145,6 +157,17 @@ internal class VideoState(private val context: Context) : Player.Listener {
         player.setScrubbingModeEnabled(false)
     }
 
+    /** Pause on the actual player position, even between two ticks of followPosition. */
+    fun step(frames: VideoFrameIndex, delta: Int) {
+        if (scrubbing || previewing || failed) return
+        val from = if (playing) player.currentPosition else positionMs
+        if (!frames.canStep(from, delta, afterPlayback)) return
+        val next = frames.step(from, delta, afterPlayback)
+        pause()
+        preciseTime = true
+        seek(next)
+    }
+
     /** Goes to [ms] and holds the video there until [endScrub], else it would run on under a resting finger. */
     @androidx.annotation.OptIn(UnstableApi::class)
     fun scrub(ms: Long) {
@@ -155,6 +178,7 @@ internal class VideoState(private val context: Context) : Player.Listener {
             player.pause()
             player.setScrubbingModeEnabled(true)
         }
+        preciseTime = true
         seek(ms)
     }
 
@@ -175,13 +199,14 @@ internal class VideoState(private val context: Context) : Player.Listener {
 
     private fun seek(ms: Long) {
         leavePreview()
+        afterPlayback = false
         positionMs = ms
         updateSpeed(ms)
         player.seekTo(ms)
     }
 
     suspend fun followPosition() {
-        while (!previewing) {
+        while (playing && !previewing && !scrubbing) {
             positionMs = player.currentPosition
             updateSpeed(positionMs)
             // Wake at the next boundary even when crossing the lead-in at 8x.
@@ -198,10 +223,20 @@ internal class VideoState(private val context: Context) : Player.Listener {
 
     fun release() = player.release()
 
+    @androidx.annotation.OptIn(UnstableApi::class)
+    override fun onEvents(player: Player, events: Player.Events) {
+        val fps = this.player.videoFormat?.frameRate ?: return
+        if (fps.isFinite() && fps >= 1f) frameRate = fps
+    }
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         playing = isPlaying
-        // Also the end, which the loop above no longer sees.
-        if (!isPlaying && !previewing) positionMs = player.currentPosition
+        if (isPlaying) {
+            afterPlayback = true
+            preciseTime = false
+        } else if (!previewing && !scrubbing && afterPlayback) {
+            positionMs = player.currentPosition
+        }
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {

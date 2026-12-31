@@ -26,6 +26,8 @@
     <string name="gallery_play">Play</string>
     <string name="gallery_pause">Pause</string>
     <string name="gallery_position">Position</string>
+    <string name="gallery_frame_back">Previous frame</string>
+    <string name="gallery_frame_next">Next frame</string>
     <string name="gallery_controls">Show or hide controls</string>
     <string name="gallery_no_app">No app found for this</string>
     <string name="gallery_unreadable">This file can\'t be shown</string>
